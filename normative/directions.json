@@ -1,0 +1,446 @@
+{
+  "formatVersion": 1,
+  "bindings": [
+    {
+      "version": "1.6",
+      "binding": "json",
+      "rules": [
+        {
+          "type": "CALL",
+          "sender": "station",
+          "receiver": "csms",
+          "source": "OCPP 1.6 Edition 2 §4",
+          "actions": [
+            "Authorize",
+            "BootNotification",
+            "DataTransfer",
+            "DiagnosticsStatusNotification",
+            "FirmwareStatusNotification",
+            "Heartbeat",
+            "MeterValues",
+            "StartTransaction",
+            "StatusNotification",
+            "StopTransaction"
+          ]
+        },
+        {
+          "type": "CALL",
+          "sender": "csms",
+          "receiver": "station",
+          "source": "OCPP 1.6 Edition 2 §5",
+          "actions": [
+            "CancelReservation",
+            "ChangeAvailability",
+            "ChangeConfiguration",
+            "ClearCache",
+            "ClearChargingProfile",
+            "DataTransfer",
+            "GetCompositeSchedule",
+            "GetConfiguration",
+            "GetDiagnostics",
+            "GetLocalListVersion",
+            "RemoteStartTransaction",
+            "RemoteStopTransaction",
+            "ReserveNow",
+            "Reset",
+            "SendLocalList",
+            "SetChargingProfile",
+            "TriggerMessage",
+            "UnlockConnector",
+            "UpdateFirmware"
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.6",
+      "binding": "soap",
+      "rules": [
+        {
+          "type": "CALL",
+          "sender": "station",
+          "receiver": "csms",
+          "source": "CentralSystemService WSDL portType",
+          "actions": [
+            "Authorize",
+            "BootNotification",
+            "DataTransfer",
+            "DiagnosticsStatusNotification",
+            "FirmwareStatusNotification",
+            "Heartbeat",
+            "MeterValues",
+            "StartTransaction",
+            "StatusNotification",
+            "StopTransaction"
+          ]
+        },
+        {
+          "type": "CALL",
+          "sender": "csms",
+          "receiver": "station",
+          "source": "ChargePointService WSDL portType",
+          "actions": [
+            "CancelReservation",
+            "ChangeAvailability",
+            "ChangeConfiguration",
+            "ClearCache",
+            "ClearChargingProfile",
+            "DataTransfer",
+            "GetCompositeSchedule",
+            "GetConfiguration",
+            "GetDiagnostics",
+            "GetLocalListVersion",
+            "RemoteStartTransaction",
+            "RemoteStopTransaction",
+            "ReserveNow",
+            "Reset",
+            "SendLocalList",
+            "SetChargingProfile",
+            "TriggerMessage",
+            "UnlockConnector",
+            "UpdateFirmware"
+          ]
+        }
+      ]
+    },
+    {
+      "version": "2.0.1",
+      "binding": "json",
+      "rules": [
+        {
+          "type": "CALL",
+          "sender": "station",
+          "receiver": "csms",
+          "source": "OCPP Part 2, Messages, Datatypes & Enumerations, section 1 and the corresponding functional use cases",
+          "actions": [
+            "Authorize",
+            "BootNotification",
+            "ClearedChargingLimit",
+            "FirmwareStatusNotification",
+            "Get15118EVCertificate",
+            "GetCertificateStatus",
+            "Heartbeat",
+            "LogStatusNotification",
+            "MeterValues",
+            "NotifyChargingLimit",
+            "NotifyCustomerInformation",
+            "NotifyDisplayMessages",
+            "NotifyEVChargingNeeds",
+            "NotifyEVChargingSchedule",
+            "NotifyEvent",
+            "NotifyMonitoringReport",
+            "NotifyReport",
+            "ReportChargingProfiles",
+            "ReservationStatusUpdate",
+            "SecurityEventNotification",
+            "SignCertificate",
+            "StatusNotification",
+            "TransactionEvent"
+          ]
+        },
+        {
+          "type": "CALL",
+          "sender": "csms",
+          "receiver": "station",
+          "source": "OCPP Part 2, Messages, Datatypes & Enumerations, section 1 and the corresponding functional use cases",
+          "actions": [
+            "CancelReservation",
+            "CertificateSigned",
+            "ChangeAvailability",
+            "ClearCache",
+            "ClearChargingProfile",
+            "ClearDisplayMessage",
+            "ClearVariableMonitoring",
+            "CostUpdated",
+            "CustomerInformation",
+            "DeleteCertificate",
+            "GetBaseReport",
+            "GetChargingProfiles",
+            "GetCompositeSchedule",
+            "GetDisplayMessages",
+            "GetInstalledCertificateIds",
+            "GetLocalListVersion",
+            "GetLog",
+            "GetMonitoringReport",
+            "GetReport",
+            "GetTransactionStatus",
+            "GetVariables",
+            "InstallCertificate",
+            "RequestStartTransaction",
+            "RequestStopTransaction",
+            "ReserveNow",
+            "Reset",
+            "SendLocalList",
+            "SetChargingProfile",
+            "SetDisplayMessage",
+            "SetMonitoringBase",
+            "SetMonitoringLevel",
+            "SetNetworkProfile",
+            "SetVariableMonitoring",
+            "SetVariables",
+            "TriggerMessage",
+            "UnlockConnector",
+            "UpdateFirmware"
+          ]
+        },
+        {
+          "type": "CALL",
+          "sender": "station",
+          "receiver": "csms",
+          "source": "OCPP Part 2, Functional Block P",
+          "actions": ["DataTransfer"]
+        },
+        {
+          "type": "CALL",
+          "sender": "csms",
+          "receiver": "station",
+          "source": "OCPP Part 2, Functional Block P",
+          "actions": ["DataTransfer"]
+        },
+        {
+          "type": "CALL",
+          "sender": "csms",
+          "receiver": "local-controller",
+          "source": "OCPP Part 2, use cases L03 and L04",
+          "actions": ["PublishFirmware", "UnpublishFirmware"]
+        },
+        {
+          "type": "CALL",
+          "sender": "local-controller",
+          "receiver": "csms",
+          "source": "OCPP Part 2, L03.FR.01",
+          "actions": ["PublishFirmwareStatusNotification"]
+        }
+      ]
+    },
+    {
+      "version": "2.1",
+      "binding": "json",
+      "rules": [
+        {
+          "type": "CALL",
+          "sender": "station",
+          "receiver": "csms",
+          "source": "OCPP Part 2, Messages, Datatypes & Enumerations, section 1 and the corresponding functional use cases",
+          "actions": [
+            "Authorize",
+            "BootNotification",
+            "ClearedChargingLimit",
+            "FirmwareStatusNotification",
+            "Get15118EVCertificate",
+            "GetCertificateStatus",
+            "Heartbeat",
+            "LogStatusNotification",
+            "MeterValues",
+            "NotifyChargingLimit",
+            "NotifyCustomerInformation",
+            "NotifyDisplayMessages",
+            "NotifyEVChargingNeeds",
+            "NotifyEVChargingSchedule",
+            "NotifyEvent",
+            "NotifyMonitoringReport",
+            "NotifyReport",
+            "ReportChargingProfiles",
+            "ReservationStatusUpdate",
+            "SecurityEventNotification",
+            "SignCertificate",
+            "StatusNotification",
+            "TransactionEvent"
+          ]
+        },
+        {
+          "type": "CALL",
+          "sender": "csms",
+          "receiver": "station",
+          "source": "OCPP Part 2, Messages, Datatypes & Enumerations, section 1 and the corresponding functional use cases",
+          "actions": [
+            "CancelReservation",
+            "CertificateSigned",
+            "ChangeAvailability",
+            "ClearCache",
+            "ClearChargingProfile",
+            "ClearDisplayMessage",
+            "ClearVariableMonitoring",
+            "CostUpdated",
+            "CustomerInformation",
+            "DeleteCertificate",
+            "GetBaseReport",
+            "GetChargingProfiles",
+            "GetCompositeSchedule",
+            "GetDisplayMessages",
+            "GetInstalledCertificateIds",
+            "GetLocalListVersion",
+            "GetLog",
+            "GetMonitoringReport",
+            "GetReport",
+            "GetTransactionStatus",
+            "GetVariables",
+            "InstallCertificate",
+            "RequestStartTransaction",
+            "RequestStopTransaction",
+            "ReserveNow",
+            "Reset",
+            "SendLocalList",
+            "SetChargingProfile",
+            "SetDisplayMessage",
+            "SetMonitoringBase",
+            "SetMonitoringLevel",
+            "SetNetworkProfile",
+            "SetVariableMonitoring",
+            "SetVariables",
+            "TriggerMessage",
+            "UnlockConnector",
+            "UpdateFirmware"
+          ]
+        },
+        {
+          "type": "CALL",
+          "sender": "station",
+          "receiver": "csms",
+          "source": "OCPP Part 2, Functional Block P",
+          "actions": ["DataTransfer"]
+        },
+        {
+          "type": "CALL",
+          "sender": "csms",
+          "receiver": "station",
+          "source": "OCPP Part 2, Functional Block P",
+          "actions": ["DataTransfer"]
+        },
+        {
+          "type": "CALL",
+          "sender": "csms",
+          "receiver": "local-controller",
+          "source": "OCPP Part 2, use cases L03 and L04",
+          "actions": ["PublishFirmware", "UnpublishFirmware"]
+        },
+        {
+          "type": "CALL",
+          "sender": "local-controller",
+          "receiver": "csms",
+          "source": "OCPP Part 2, L03.FR.01",
+          "actions": ["PublishFirmwareStatusNotification"]
+        },
+        {
+          "type": "CALL",
+          "sender": "csms",
+          "receiver": "station",
+          "source": "OCPP 2.1 Part 2, use case Q08",
+          "actions": ["AFRRSignal"]
+        },
+        {
+          "type": "CALL",
+          "sender": "csms",
+          "receiver": "station",
+          "source": "OCPP 2.1 Part 2, Functional Block N",
+          "actions": ["AdjustPeriodicEventStream", "GetPeriodicEventStream"]
+        },
+        {
+          "type": "CALL",
+          "sender": "csms",
+          "receiver": "station",
+          "source": "OCPP 2.1 Part 2, Functional Block I",
+          "actions": ["ChangeTransactionTariff", "ClearTariffs", "GetTariffs", "SetDefaultTariff"]
+        },
+        {
+          "type": "CALL",
+          "sender": "csms",
+          "receiver": "station",
+          "source": "OCPP 2.1 Part 2, Functional Block R",
+          "actions": ["ClearDERControl", "GetDERControl", "SetDERControl"]
+        },
+        {
+          "type": "CALL",
+          "sender": "csms",
+          "receiver": "station",
+          "source": "OCPP 2.1 Part 2, use case Q02",
+          "actions": ["NotifyAllowedEnergyTransfer"]
+        },
+        {
+          "type": "CALL",
+          "sender": "csms",
+          "receiver": "station",
+          "source": "OCPP 2.1 Part 2, Functional Block C web payment use case",
+          "actions": ["NotifyWebPaymentStarted"]
+        },
+        {
+          "type": "CALL",
+          "sender": "csms",
+          "receiver": "station",
+          "source": "OCPP 2.1 Part 2, use case S02",
+          "actions": ["RequestBatterySwap"]
+        },
+        {
+          "type": "CALL",
+          "sender": "station",
+          "receiver": "csms",
+          "source": "OCPP 2.1 Part 2, Functional Block S",
+          "actions": ["BatterySwap"]
+        },
+        {
+          "type": "CALL",
+          "sender": "station",
+          "receiver": "csms",
+          "source": "OCPP 2.1 Part 2, Functional Block N",
+          "actions": ["ClosePeriodicEventStream", "OpenPeriodicEventStream"]
+        },
+        {
+          "type": "CALL",
+          "sender": "station",
+          "receiver": "csms",
+          "source": "OCPP 2.1 Part 2, Functional Block M",
+          "actions": ["GetCertificateChainStatus"]
+        },
+        {
+          "type": "CALL",
+          "sender": "station",
+          "receiver": "csms",
+          "source": "OCPP 2.1 Part 2, Functional Block R",
+          "actions": ["NotifyDERAlarm", "NotifyDERStartStop", "ReportDERControl"]
+        },
+        {
+          "type": "CALL",
+          "sender": "station",
+          "receiver": "csms",
+          "source": "OCPP 2.1 Part 2, use cases C18–C22",
+          "actions": ["NotifySettlement", "VatNumberValidation"]
+        },
+        {
+          "type": "CALL",
+          "sender": "station",
+          "receiver": "csms",
+          "source": "OCPP 2.1 Part 2, Functional Block Q",
+          "actions": ["PullDynamicScheduleUpdate"]
+        },
+        {
+          "type": "SEND",
+          "sender": "station",
+          "receiver": "csms",
+          "source": "OCPP 2.1 Part 2, use case N15 and Messages, Datatypes & Enumerations §1.54",
+          "actions": ["NotifyPeriodicEventStream"]
+        },
+        {
+          "type": "CALL",
+          "sender": "csms",
+          "receiver": "station",
+          "source": "OCPP 2.1 Part 2, use cases K28 and Q04",
+          "actions": ["UpdateDynamicSchedule"]
+        },
+        {
+          "type": "CALL",
+          "sender": "csms",
+          "receiver": "station",
+          "source": "OCPP 2.1 Part 2, use case K21",
+          "actions": ["UsePriorityCharging"]
+        },
+        {
+          "type": "CALL",
+          "sender": "station",
+          "receiver": "csms",
+          "source": "OCPP 2.1 Part 2, use cases K21 and K22",
+          "actions": ["NotifyPriorityCharging"]
+        }
+      ]
+    }
+  ]
+}

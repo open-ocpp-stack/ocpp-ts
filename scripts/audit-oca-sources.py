@@ -1,0 +1,136 @@
+"""Verify pinned Open Charge Alliance archives and their action inventories."""
+
+import argparse
+import hashlib
+import io
+import json
+import urllib.request
+import xml.etree.ElementTree as ET
+import zipfile
+from pathlib import Path, PurePosixPath
+
+ROOT = Path(__file__).resolve().parents[1]
+MANIFEST = ROOT / "packages/sdk/provenance/sources.json"
+INVENTORY = ROOT / "normative/inventory.json"
+WSDL = "{http://schemas.xmlsoap.org/wsdl/}"
+
+
+def verify_digest(data, digest, label):
+    actual = hashlib.sha256(data).hexdigest()
+    if actual != digest:
+        raise ValueError(f"SHA-256 mismatch for {label}: expected {digest}, got {actual}")
+    return data
+
+
+def archive_bytes(source, archive_directory):
+    if archive_directory is None:
+        with urllib.request.urlopen(source["url"], timeout=45) as response:
+            data = response.read()
+    else:
+        data = (archive_directory / source["file"]).read_bytes()
+    return verify_digest(data, source["sha256"], source["file"])
+
+
+def archive_member(archive, artifact):
+    return verify_digest(archive.read(artifact["path"]), artifact["sha256"], artifact["path"])
+
+
+def json_actions(archive, directory, version):
+    stems = set()
+    for name in archive.namelist():
+        path = PurePosixPath(name)
+        if name.startswith(directory) and path.suffix == ".json":
+            if str(path.parent) + "/" != directory or path.stem in stems:
+                raise ValueError(f"Unexpected schema path {name}")
+            json.loads(archive.read(name))
+            stems.add(path.stem)
+    if not stems:
+        raise ValueError(f"No schemas found under {directory}")
+    responses = {name.removesuffix("Response") for name in stems if name.endswith("Response")}
+    if version == "1.6":
+        calls = stems - {name + "Response" for name in responses}
+        sends = set()
+    else:
+        calls = {name.removesuffix("Request") for name in stems if name.endswith("Request")}
+        sends = stems - {name + "Request" for name in calls} - {
+            name + "Response" for name in responses
+        }
+    if calls != responses:
+        raise ValueError(f"Unpaired request/response schemas for {version}: {calls ^ responses}")
+    return {"CALL": sorted(calls), "SEND": sorted(sends)}
+
+
+def soap_actions(archive, services):
+    operations = {}
+    for receiver, artifact in sorted(services.items()):
+        root = ET.fromstring(archive_member(archive, artifact))
+        port_operations = root.findall(f"{WSDL}portType/{WSDL}operation")
+        names = {operation.attrib["name"] for operation in port_operations}
+        if not names or len(names) != len(port_operations):
+            raise ValueError(f"Missing or duplicate WSDL operations in {artifact['path']}")
+        for operation in port_operations:
+            if operation.find(f"{WSDL}input") is None or operation.find(f"{WSDL}output") is None:
+                raise ValueError(f"Unexpected one-way SOAP operation: {operation.attrib['name']}")
+        operations[receiver] = sorted(names)
+    return operations
+
+
+def inventory_for_release(release, archive_directory, verified_archives):
+    source = release["archive"]
+    version = release["version"]
+    archive_data = archive_bytes(source, archive_directory)
+    verified_archives[source["file"]] = source["sha256"]
+    with zipfile.ZipFile(io.BytesIO(archive_data)) as archive:
+        for key in ("specification", "jsonSpecification", "soapSpecification"):
+            if key in release:
+                archive_member(archive, release[key])
+        for errata in release["errata"]:
+            archive_member(archive, errata)
+            if "archive" in errata:
+                errata_source = errata["archive"]
+                errata_data = archive_bytes(errata_source, archive_directory)
+                verified_archives[errata_source["file"]] = errata_source["sha256"]
+                with zipfile.ZipFile(io.BytesIO(errata_data)) as separate:
+                    verify_digest(
+                        separate.read(errata["archivePath"]), errata["sha256"], errata["archivePath"]
+                    )
+        schema = release["jsonSchema"]
+        if "path" in schema:
+            with zipfile.ZipFile(io.BytesIO(archive_member(archive, schema))) as nested:
+                actions = json_actions(nested, schema["directory"], version)
+        else:
+            actions = json_actions(archive, schema["directory"], version)
+        bindings = [{"version": version, "binding": "json", "types": actions}]
+        if "soapServices" in release:
+            operations = soap_actions(archive, release["soapServices"])
+            actions = {"CALL": sorted(set().union(*operations.values())), "SEND": []}
+            bindings.append({
+                "version": version,
+                "binding": "soap",
+                "types": actions,
+                "receivingServices": operations,
+            })
+    return bindings
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--archive-dir", type=Path, help="Use saved ZIPs; otherwise fetch from OCA.")
+    parser.add_argument("--write", action="store_true", help="Regenerate the reviewed inventory.")
+    args = parser.parse_args()
+
+    manifest = json.loads(MANIFEST.read_text())
+    verified_archives = {}
+    bindings = []
+    for release in manifest["releases"]:
+        bindings.extend(inventory_for_release(release, args.archive_dir, verified_archives))
+    inventory = {"formatVersion": 1, "verifiedArchives": verified_archives, "bindings": bindings}
+    if args.write:
+        INVENTORY.write_text(json.dumps(inventory, indent=2) + "\n")
+    elif json.loads(INVENTORY.read_text()) != inventory:
+        raise ValueError("Schema/WSDL inventory differs from the pinned OCA archives")
+    print("Verified all pinned OCA archives, errata and action inventories")
+
+
+if __name__ == "__main__":
+    main()
