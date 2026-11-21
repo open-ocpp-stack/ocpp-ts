@@ -1,0 +1,70 @@
+# Normative provenance
+
+[sources.json](../packages/sdk/provenance/sources.json) pins the official OCA
+archives, selected inner files and their SHA-256 values. The OCA download index
+lists the releases. These digests are the project's fingerprints of the OCA
+downloads retrieved on 2026-11-21.
+
+| OCPP edition    | JSON schema snapshot      | Errata in the manifest                    | SOAP inventory                              |
+| --------------- | ------------------------- | ----------------------------------------- | ------------------------------------------- |
+| 1.6 Edition 2   | 2025-04 archive snapshot  | General and JSON 2025-04, SOAP 2019-12-04 | CentralSystem and ChargePoint service WSDLs |
+| 2.0.1 Edition 4 | 2020-03-31 Part 3 archive | 2026-09 bundle with separate ZIP pin      | —                                           |
+| 2.1 Edition 2   | 2025-01-23 Part 3 archive | 2026-09 bundle with separate ZIP pin      | —                                           |
+
+The two 2.x edition readmes retain the earlier Part 3 schema snapshots. The
+2026-09 2.x errata describe corrections to requirements and test cases without
+changes to the message schemas. The 1.6 JSON 2025-04 errata accompanied updated
+JSON schema files in the 1.6 archive.
+
+## Reading the matrix
+
+[capabilities.json](../packages/sdk/provenance/capabilities.json) groups outgoing
+standard actions by version, binding, sender role and message type.
+[inventory.json](../normative/inventory.json) records the action identifiers
+observed in the pinned JSON schema filenames and 1.6 WSDL port operations.
+[directions.json](../normative/directions.json) assigns sender and receiver roles
+using the relevant initiator sections, WSDL services, message descriptions and
+functional use cases. The generator requires a reviewed direction for every
+inventoried action and a matching inventory entry for every rule.
+
+- 1.6 uses the initiators from Edition 2 sections 4 and 5 for JSON and exposes
+  requests and responses using the receiving service's WSDL for SOAP.
+- `CALLRESULT` rows reverse the corresponding `CALL` direction. For JSON,
+  `CALLERROR` uses the same response direction, and 2.1 `CALLRESULTERROR` uses
+  the original call direction. The wire error and response frames refer to
+  the original action by correlation ID. SOAP uses `CALL` and `CALLRESULT` as
+  labels for WSDL inputs and outputs.
+- 2.1 `NotifyPeriodicEventStream` goes from the station to the CSMS as `SEND`
+  without a response. Part 2 use case N15 and message definition 1.54 describe
+  that exchange.
+- The 2.x firmware publishing actions follow L03 and L04. L03.FR.01 assigns
+  `PublishFirmwareStatusNotification` to the Local Controller. The Part 2
+  message description also calls that sender a Charging Station. The rule
+  uses the explicit actor from the firmware publishing requirements.
+
+The matrix describes protocol operations. SDK implementation coverage, optional
+features, vendor extensions, routing topologies and conformance evidence are
+tracked separately.
+
+## Reproduce or update
+
+1. From a clean checkout, run `python3 scripts/audit-oca-sources.py`. The audit
+   fetches the pinned ZIPs, verifies full and inner SHA-256 values and compares
+   the extracted action inventories. It also verifies that the separate 2.x
+   errata PDFs exactly match the copies in the edition archives.
+2. For an offline archive audit, save the downloaded ZIPs outside the
+   checkout using the manifest's `file` names. Pass that directory as
+   `--archive-dir`.
+3. To update a release, verify the publisher, archive members, notices and
+   edition readme. Update the manifest with the new URLs and SHA-256 values,
+   then regenerate the inventory with the audit's `--write` option. Review
+   action changes against the new specification and errata, and update the
+   direction rules and notice.
+4. Run `mise exec -- node scripts/provenance.mjs --write`, format the generated
+   JSON with `mise exec -- bun run vp fmt packages/sdk/provenance normative`,
+   and run `mise exec -- bun run check`. The build repeats the local manifest,
+   notice and matrix checks.
+
+[NOTICE.md](../packages/sdk/provenance/NOTICE.md) describes the notices and
+artifact review policy. Keep source archives, specifications, schema data,
+WSDLs and schema-generated code outside the M0 package.

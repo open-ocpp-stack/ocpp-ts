@@ -1,0 +1,133 @@
+{
+  "formatVersion": 1,
+  "publisher": "Open Charge Alliance",
+  "sourceIndex": "https://openchargealliance.org/my-oca/ocpp/",
+  "retrievedOn": "2026-11-21",
+  "notice": "NOTICE.md",
+  "releases": [
+    {
+      "version": "1.6",
+      "edition": 2,
+      "archive": {
+        "file": "ocpp-16.zip",
+        "url": "https://openchargealliance.org/download/7b06ab293c68fb6b4f4ae0960e502579c1c5516aa2b7acf0fdcedba585b9ea7f",
+        "sha256": "2a1d80284ca60449e85951fc55bc0538b5d45bd6f97c6d9228745acacb52c11b"
+      },
+      "specification": {
+        "path": "OCPP_1.6_documentation/ocpp-1.6 edition 2.pdf",
+        "sha256": "2dff43381502ca107b788d6aaeacc8ba329ff97a0e6dbc85401cec7d8ad7bd45"
+      },
+      "jsonSpecification": {
+        "path": "OCPP_1.6_documentation/ocpp-j-1.6-specification.pdf",
+        "sha256": "3e4a481d74f9d290cb27acae1f4461ba7ba4feaa8a4266ef6ac8fe55a6b3db1d"
+      },
+      "soapSpecification": {
+        "path": "OCPP_1.6_documentation/ocpp-s-1.6-specification.pdf",
+        "sha256": "cd74df31b28ba1bcacb7c3e2833a8ca042b861890835ca53f70a5e014c58c022"
+      },
+      "errata": [
+        {
+          "path": "OCPP_1.6_documentation/ocpp-1.6-errata-sheet.pdf",
+          "sha256": "8fec6da49e35866eb3914c582507e9b6a0e3fdd86e52895353dbbb8bc1b45012",
+          "revision": "2025-04"
+        },
+        {
+          "path": "OCPP_1.6_documentation/ocpp-j-1.6-errata-sheet.pdf",
+          "sha256": "da082ddab84718af03bad4c44366b894d9d47e2d232086692b1d925ad1bae69b",
+          "revision": "2025-04"
+        },
+        {
+          "path": "OCPP_1.6_documentation/ocpp-s-1.6-errata-sheet.pdf",
+          "sha256": "db7ccf6c63803da8e1515cc81f0c905225ba158215251df7181713b45e738708",
+          "revision": "2019-12-04"
+        }
+      ],
+      "jsonSchema": {
+        "directory": "OCPP_1.6_documentation/schemas/json/",
+        "revision": "2025-04"
+      },
+      "soapServices": {
+        "csms": {
+          "path": "OCPP_1.6_documentation/schemas/soap/OCPP_CentralSystemService_1.6.wsdl",
+          "sha256": "7362c69bb8dcb62e9e6fd5d8fca6fd77bcdadbcc9d487df5032b7986e28e9a69"
+        },
+        "station": {
+          "path": "OCPP_1.6_documentation/schemas/soap/OCPP_ChargePointService_1.6.wsdl",
+          "sha256": "f01cbe77d6f49e4db36956e9d201c4e8634de3f8c96434fc6a159841dd658331"
+        }
+      }
+    },
+    {
+      "version": "2.0.1",
+      "edition": 4,
+      "archive": {
+        "file": "ocpp-201.zip",
+        "url": "https://openchargealliance.org/download/caaab79c63336ff203104d9940c8eba29adb7d324c384e0578f7f3b7265e03ac",
+        "sha256": "9e025b7d0ef45deb221a7b0bb24b6eb0d199dce8927e1512a8aa75419f511a64"
+      },
+      "specification": {
+        "path": "OCPP-2.0.1_all_files/OCPP-2.0.1_edition4_part2_specification.pdf",
+        "sha256": "2bd854c01abdf20290d016e05779f952655177f09fedff2149126921dd5557e2"
+      },
+      "jsonSpecification": {
+        "path": "OCPP-2.0.1_all_files/OCPP-2.0.1_edition4_part4_ocpp-j-specification.pdf",
+        "sha256": "63eff96483d453b79b299e0a40b054d106f28dfc9a6c175f1d97d82fbeba47b3"
+      },
+      "errata": [
+        {
+          "path": "OCPP-2.0.1_all_files/OCPP-2.0.1_edition4_errata_2026-09.pdf",
+          "sha256": "65827b28394462db57fe6d1b7520ed7f12e7127a2a5d071a5962c9547e9398dd",
+          "revision": "2026-09",
+          "archive": {
+            "file": "ocpp-201-errata.zip",
+            "url": "https://openchargealliance.org/download/46b1a248048c0221159baf9f5947af523110728e8666795a4c757bb868dd38ac",
+            "sha256": "3f80639b8570575d551211b503dcba88c1583a73702be43f6a0866eb5a685007"
+          },
+          "archivePath": "OCPP-2.0.1_edition4_errata_2026-09/OCPP-2.0.1_edition4_errata_2026-09.pdf"
+        }
+      ],
+      "jsonSchema": {
+        "path": "OCPP-2.0.1_all_files/OCPP-2.0.1_part3_JSON_schemas.zip",
+        "sha256": "6279c40b74929cce7fca439622194a8890a0d250de5665f3e4d80ef8529c51ce",
+        "directory": "OCPP-2.0.1_part3_JSON_schemas/",
+        "revision": "2020-03-31"
+      }
+    },
+    {
+      "version": "2.1",
+      "edition": 2,
+      "archive": {
+        "file": "ocpp-21.zip",
+        "url": "https://openchargealliance.org/download/f6531d9fc45e3603186edb68e78b11c281b260f71af967330aaa611bda4888da",
+        "sha256": "2774ada26a709e3bf8680ee6721b3b215b8bc345dc6d8979b4c6b3d77f3a1f69"
+      },
+      "specification": {
+        "path": "OCPP-2.1_all_files/OCPP-2.1_edition2_part2_specification.pdf",
+        "sha256": "264a0d16c45cfe28236dc8683df88ef44e78b19fd09f082a7815d689dd2a2ae7"
+      },
+      "jsonSpecification": {
+        "path": "OCPP-2.1_all_files/OCPP-2.1_edition2_part4_ocpp-j-specification.pdf",
+        "sha256": "c91b1d2b5c2adb7b4e1843dfade66effaaa33f3e802af3286a659567dfbd9a2f"
+      },
+      "errata": [
+        {
+          "path": "OCPP-2.1_all_files/OCPP-2.1_edition2_errata_2026-09.pdf",
+          "sha256": "f07e284f6f810179b8d0b56093c6d3e816fb57a62a8fc034a023496c3c0269fa",
+          "revision": "2026-09",
+          "archive": {
+            "file": "ocpp-21-errata.zip",
+            "url": "https://openchargealliance.org/download/a164930cec4d71ccc0801617091a291fd833fdebfb682ec65c659b23e085d749",
+            "sha256": "c9279e5e9cbb6373951b666d22263b2ee79865387a987a7374a44c38e9915872"
+          },
+          "archivePath": "OCPP-2.1_edition2_errata_2026-09/OCPP-2.1_edition2_errata_2026-09.pdf"
+        }
+      ],
+      "jsonSchema": {
+        "path": "OCPP-2.1_all_files/OCPP-2.1_part3_JSON_schemas.zip",
+        "sha256": "af012407f31f6e24600068c0f96759115a40eadcacb48e0a10eae8ccaf1cc499",
+        "directory": "OCPP-2.1_part3_JSON_schemas/",
+        "revision": "2025-01-23"
+      }
+    }
+  ]
+}
