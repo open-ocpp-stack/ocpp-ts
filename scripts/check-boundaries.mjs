@@ -1,0 +1,132 @@
+import { readFileSync, readdirSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import ts from "typescript";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+const sdk = join(root, "packages/sdk");
+const sdkSource = join(sdk, "src");
+const layer = (path) => path.split("/")[0];
+const names = (path) => path.toLowerCase().split(/[^a-z0-9]+/);
+const soap = (path) =>
+  names(path).some((name) =>
+    [
+      "soap",
+      "xml",
+      "wsdl",
+      "xml2js",
+      "js2xml",
+      "xmlbuilder",
+      "xmlbuilder2",
+      "xmldom",
+      "libxmljs",
+      "libxmljs2",
+      "sax",
+      "saxes",
+      "expat",
+    ].includes(name),
+  );
+
+export function checkGraph(graph, entries) {
+  const rules = [
+    ["JSON entry point", (path) => entries.includes(path), soap],
+    ["Model/RPC", (path) => ["model", "rpc"].includes(layer(path)), soap],
+    ["SDK runtime", (path) => layer(path) !== "lab", (path) => names(path).includes("simulator")],
+    ["Toolkit", (path) => layer(path) === "toolkit", (path) => names(path).includes("viewer")],
+  ];
+  for (const [name, applies, forbidden] of rules) {
+    for (const start of graph.keys()) {
+      if (!applies(start)) continue;
+      const seen = new Set([start]);
+      const paths = [[start]];
+      while (paths.length) {
+        const path = paths.pop();
+        for (const target of graph.get(path.at(-1)) ?? []) {
+          if (forbidden(target)) {
+            throw new Error(name + " dependency forbidden: " + [...path, target].join(" -> "));
+          }
+          if (!seen.has(target)) {
+            paths.push([...path, target]);
+            seen.add(target);
+          }
+        }
+      }
+    }
+  }
+}
+
+export function checkRuntimeDependencies(manifest) {
+  // A zero-dependency artifact also excludes SOAP stack dependencies of any name.
+  for (const key of [
+    "dependencies",
+    "optionalDependencies",
+    "peerDependencies",
+    "bundledDependencies",
+    "bundleDependencies",
+  ]) {
+    if (Object.keys(manifest[key] ?? {}).length) {
+      throw new Error("M0 SDK must have zero runtime dependencies: " + key);
+    }
+  }
+}
+
+export function moduleReferences(source) {
+  const { importedFiles, referencedFiles, typeReferenceDirectives } = ts.preProcessFile(
+    source,
+    true,
+    true,
+  );
+  return [...importedFiles, ...referencedFiles, ...typeReferenceDirectives].map(
+    ({ fileName }) => fileName,
+  );
+}
+
+export function checkBoundaries() {
+  const manifest = JSON.parse(readFileSync(join(sdk, "package.json"), "utf8"));
+  checkRuntimeDependencies(manifest);
+  const config = ts.readConfigFile(join(root, "tsconfig.json"), ts.sys.readFile);
+  if (config.error)
+    throw new Error(ts.flattenDiagnosticMessageText(config.error.messageText, "\n"));
+  const { options } = ts.parseJsonConfigFileContent(config.config, ts.sys, root);
+  const entries = new Map(
+    Object.entries(manifest.exports).map(([key, value]) => [
+      key === "." ? manifest.name : manifest.name + key.slice(1),
+      value.import.replace(/^\.\/dist\//, "").replace(/\.js$/, ".ts"),
+    ]),
+  );
+  const files = readdirSync(sdkSource, { recursive: true, withFileTypes: true });
+  const graph = new Map();
+  for (const file of files) {
+    if (!file.isFile() || !file.name.endsWith(".ts")) continue;
+    const path = join(file.parentPath, file.name);
+    const from = relative(sdkSource, path).split(sep).join("/");
+    const dependencies = moduleReferences(readFileSync(path, "utf8")).map((specifier) => {
+      if (entries.has(specifier)) return entries.get(specifier);
+      const result = ts.resolveModuleName(
+        specifier,
+        path,
+        options,
+        ts.sys,
+        undefined,
+        undefined,
+        ts.ModuleKind.ESNext,
+      );
+      const local = result.resolvedModule?.resolvedFileName;
+      if (local) {
+        const target = relative(sdkSource, local).split(sep).join("/");
+        if (!target.startsWith("../")) return target;
+      }
+      if (specifier.startsWith(".") || isAbsolute(specifier)) {
+        return relative(sdkSource, resolve(dirname(path), specifier))
+          .split(sep)
+          .join("/");
+      }
+      return specifier;
+    });
+    graph.set(from, dependencies);
+  }
+  checkGraph(graph, [...entries.values()]);
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url))
+  checkBoundaries();

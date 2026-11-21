@@ -27,6 +27,8 @@ jobs:
       - run: mise exec -- bun run check
       - run: mise exec -- bun run test
       - run: mise exec -- bun run build
+      - name: Check the npm tarball in external Node and Bun projects
+        run: mise exec -- bun run package:verify
       - name: Verify pinned OCA archives and inventories
         timeout-minutes: 4
         run: python3 scripts/audit-oca-sources.py
