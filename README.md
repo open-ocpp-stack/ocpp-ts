@@ -24,3 +24,5 @@ for the Developer Certificate of Origin.
 Verify the npm tarball from external Node and Bun projects with
 `mise exec -- bun run package:verify`. See the
 [package boundaries and M0 exit criteria](docs/package-boundaries.md).
+
+See the [changelog](CHANGELOG.md) for user-facing changes.
