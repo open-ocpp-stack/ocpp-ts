@@ -3,7 +3,36 @@
   "version": "0.0.1-alpha.0",
   "private": true,
   "license": "Apache-2.0",
+  "files": [
+    "dist",
+    "provenance/capabilities.json",
+    "provenance/NOTICE.md",
+    "provenance/sources.json"
+  ],
   "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./model": {
+      "types": "./dist/model/index.d.ts",
+      "import": "./dist/model/index.js"
+    },
+    "./rpc": {
+      "types": "./dist/rpc/index.d.ts",
+      "import": "./dist/rpc/index.js"
+    },
+    "./wire": {
+      "types": "./dist/wire/index.d.ts",
+      "import": "./dist/wire/index.js"
+    },
+    "./transports/memory": {
+      "types": "./dist/transports/memory.d.ts",
+      "import": "./dist/transports/memory.js"
+    }
+  },
   "engines": {
     "node": ">=26.13.1 <27"
   }

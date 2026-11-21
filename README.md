@@ -20,3 +20,7 @@ contract and emits the SDK's ESM and declarations.
 
 Original code is licensed under Apache-2.0. See [CONTRIBUTING.md](CONTRIBUTING.md)
 for the Developer Certificate of Origin.
+
+Verify the npm tarball from external Node and Bun projects with
+`mise exec -- bun run package:verify`. See the
+[package boundaries and M0 exit criteria](docs/package-boundaries.md).
