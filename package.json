@@ -6,7 +6,7 @@
   ],
   "type": "module",
   "scripts": {
-    "check": "vp check .github docs examples normative packages scripts README.md CONTRIBUTING.md package.json tsconfig.json && tsc --noEmit && node scripts/provenance.mjs --check",
+    "check": "vp check .github docs examples normative packages scripts README.md CONTRIBUTING.md CHANGELOG.md package.json tsconfig.json && tsc --noEmit && node scripts/provenance.mjs --check",
     "test": "vp test run",
     "build": "node scripts/provenance.mjs --check && tsc -p packages/sdk/tsconfig.build.json",
     "package:verify": "node scripts/verify-package.mjs"

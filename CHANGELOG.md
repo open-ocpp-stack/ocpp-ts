@@ -1,0 +1,17 @@
+# Changelog
+
+This file records notable changes to Open OCPP Stack TypeScript.
+
+The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/)
+and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- Standalone TypeScript SDK alpha for Node.js 26 and Bun with ESM exports and no runtime dependencies.
+- Typed negotiated sessions, request/response calls, deferred results, OCPP 2.1 SEND, and passive JSON frame inspection.
+- An in-memory transport and an external example that exchanges OCPP 1.6J BootNotification.
+- OCA provenance and capability data covering OCPP 1.6 JSON and SOAP, 2.0.1 JSON, and 2.1 JSON.
+
+[Unreleased]: https://github.com/open-ocpp-stack/ocpp-ts/compare/354f1889acb411a55d7dcc6b47b6c85a389dccfd...main
