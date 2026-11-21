@@ -1,0 +1,335 @@
+import { prototypeActions } from "../model/index.js";
+import type {
+  Binding,
+  BindingFor,
+  BootNotification16Request,
+  BootNotification16Response,
+  BootNotification2xRequest,
+  BootNotification2xResponse,
+  JsonProfile,
+  NotifyPeriodicEventStream,
+  ProtocolProfile,
+  Reset16Request,
+  Reset16Response,
+  Reset2xRequest,
+  Reset2xResponse,
+  Result,
+  Role,
+  Version,
+} from "../model/index.js";
+import { inspectWire } from "../wire/index.js";
+import type { Frame, Payload } from "../wire/index.js";
+
+declare class SessionIdentity {
+  private readonly identity: never;
+}
+
+type SessionFor<P extends ProtocolProfile, R extends Role> = P extends ProtocolProfile
+  ? R extends Role
+    ? P & SessionIdentity & { readonly role: R }
+    : never
+  : never;
+
+export type Session<V extends Version, B extends BindingFor<V>, R extends Role> = SessionFor<
+  Extract<ProtocolProfile, { version: V; binding: B }>,
+  R
+>;
+
+export type NegotiatedSession = Session<Version, Binding, Role>;
+
+type CallAction<R extends Role> = (typeof prototypeActions)[R]["CALL"];
+type SendAction = (typeof prototypeActions)["station"]["SEND"];
+
+type Peer<R extends Role> = R extends "station" ? "csms" : "station";
+
+type CallRequest<V extends Version, A extends CallAction<Role>> = A extends "BootNotification"
+  ? V extends "1.6"
+    ? BootNotification16Request
+    : BootNotification2xRequest
+  : V extends "1.6"
+    ? Reset16Request
+    : Reset2xRequest<Extract<V, "2.0.1" | "2.1">>;
+
+type CallResponse<V extends Version, A extends CallAction<Role>> = A extends "BootNotification"
+  ? V extends "1.6"
+    ? BootNotification16Response
+    : BootNotification2xResponse
+  : V extends "1.6"
+    ? Reset16Response
+    : Reset2xResponse;
+
+type HasUnion<T, Member = T> = T extends unknown ? ([Member] extends [T] ? false : true) : never;
+type Narrowed<S extends NegotiatedSession> = true extends HasUnion<S> ? never : S;
+
+export type SendFailure =
+  | { readonly kind: "unsupported-action" }
+  | { readonly kind: "transport"; readonly cause: unknown };
+
+export type CallFailure =
+  | SendFailure
+  | {
+      readonly kind: "remote";
+      readonly code: string;
+      readonly description: string;
+      readonly details: Payload;
+    };
+
+export interface Operation<T> {
+  readonly messageId: string;
+  readonly outcome: Promise<Result<T, CallFailure>>;
+}
+
+export interface WriteReceipt {
+  readonly messageId: string;
+  readonly written: true;
+}
+
+export type SessionEvent =
+  | {
+      readonly type: "frame";
+      readonly direction: "incoming" | "outgoing";
+      readonly messageType: Frame[0];
+      readonly messageId: string;
+    }
+  | { readonly type: "handler-error"; readonly messageId: string; readonly action: string };
+
+type Listener = (event: SessionEvent) => void;
+type Handler = (payload: Payload) => unknown;
+
+interface State {
+  readonly handlers: Map<string, Handler>;
+  readonly listeners: Set<Listener>;
+  readonly pending: Map<string, (result: Result<Payload, CallFailure>) => void>;
+  readonly write: (raw: string) => void;
+  nextId: number;
+}
+
+const states = new WeakMap<NegotiatedSession, State>();
+
+function stateFor(session: NegotiatedSession): State {
+  const state = states.get(session);
+  if (!state) throw new TypeError("Expected an SDK-negotiated session");
+  return state;
+}
+
+function emit(state: State, event: SessionEvent): void {
+  const observation = Object.freeze(event);
+  const observers = [...state.listeners];
+  for (const listener of observers) {
+    try {
+      void Promise.resolve(listener(observation)).catch(() => {});
+    } catch {
+      // Observers cannot change the outcome of protocol processing.
+    }
+  }
+}
+
+function emitFrame(state: State, direction: "incoming" | "outgoing", frame: Frame): void {
+  emit(state, { type: "frame", direction, messageType: frame[0], messageId: frame[1] });
+}
+
+function write(state: State, frame: readonly unknown[] & Pick<Frame, 0 | 1>): void {
+  const raw = JSON.stringify(frame);
+  if (!inspectWire(raw).ok) throw new TypeError("Expected a serializable OCPP envelope");
+  state.write(raw);
+  emit(state, {
+    type: "frame",
+    direction: "outgoing",
+    messageType: frame[0],
+    messageId: frame[1],
+  });
+}
+
+function supports(session: NegotiatedSession, role: Role, type: "CALL" | "SEND", action: string) {
+  if (type === "CALL") return prototypeActions[role].CALL === action;
+  return (
+    session.version === "2.1" &&
+    session.binding === "json" &&
+    role === "station" &&
+    prototypeActions.station.SEND === action
+  );
+}
+
+function peer(role: Role): Role {
+  return role === "station" ? "csms" : "station";
+}
+
+async function receive(session: NegotiatedSession, raw: string): Promise<void> {
+  const inspection = inspectWire(raw);
+  if (!inspection.ok) return;
+  const { frame } = inspection;
+  const [type, messageId] = frame;
+  const state = stateFor(session);
+  emitFrame(state, "incoming", frame);
+
+  if (type === 3 || type === 4) {
+    const resolve = state.pending.get(messageId);
+    if (!resolve) return;
+    state.pending.delete(messageId);
+    if (frame[0] === 3) {
+      resolve({ ok: true, value: frame[2] });
+    } else {
+      resolve({
+        ok: false,
+        error: { kind: "remote", code: frame[2], description: frame[3], details: frame[4] },
+      });
+    }
+    return;
+  }
+
+  if (type === 5) return;
+  const [, , action, payload] = frame;
+  const handler = state.handlers.get(action);
+  if (!handler || !supports(session, peer(session.role), type === 2 ? "CALL" : "SEND", action)) {
+    if (type === 2) write(state, [4, messageId, "NotImplemented", "", {}]);
+    return;
+  }
+
+  try {
+    const response = await handler(payload);
+    if (type === 2) {
+      if (response === null || typeof response !== "object" || Array.isArray(response)) {
+        throw new TypeError("Expected a CALL response object");
+      }
+      write(state, [3, messageId, response]);
+    }
+  } catch {
+    emit(state, { type: "handler-error", messageId, action });
+    if (type === 2) write(state, [4, messageId, "InternalError", "", {}]);
+  }
+}
+
+export function bindSession<V extends JsonProfile["version"], R extends Role>(
+  version: V,
+  role: R,
+  writeRaw: (raw: string) => void,
+  subscribe: (receiver: (raw: string) => void) => void,
+): Session<V, "json", R> {
+  const session = Object.freeze({ version, binding: "json", role }) as Session<V, "json", R>;
+  states.set(session, {
+    handlers: new Map(),
+    listeners: new Set(),
+    pending: new Map(),
+    write: writeRaw,
+    nextId: 0,
+  });
+  subscribe((raw) => {
+    void receive(session, raw);
+  });
+  return session;
+}
+
+export function submit<
+  const S extends NegotiatedSession,
+  const A extends CallAction<NoInfer<S>["role"]>,
+>(
+  session: S & Narrowed<S>,
+  action: A,
+  request: NoInfer<CallRequest<S["version"], A>>,
+): Operation<CallResponse<S["version"], A>> {
+  const state = stateFor(session);
+  const messageId = String(++state.nextId);
+  const outcome = new Promise<Result<Payload, CallFailure>>((resolve) => {
+    if (!supports(session, session.role, "CALL", action)) {
+      resolve({ ok: false, error: { kind: "unsupported-action" } });
+      return;
+    }
+
+    state.pending.set(messageId, resolve);
+    try {
+      write(state, [2, messageId, action, request]);
+    } catch (cause) {
+      state.pending.delete(messageId);
+      resolve({ ok: false, error: { kind: "transport", cause } });
+    }
+  });
+
+  // The caller's action selects its response type after OCPP message ID correlation.
+  return { messageId, outcome } as Operation<CallResponse<S["version"], A>>;
+}
+
+export function call<
+  const S extends NegotiatedSession,
+  const A extends CallAction<NoInfer<S>["role"]>,
+>(
+  session: S & Narrowed<S>,
+  action: A,
+  request: NoInfer<CallRequest<S["version"], A>>,
+): Promise<Result<CallResponse<S["version"], A>, CallFailure>> {
+  return submit<S, A>(session, action, request).outcome;
+}
+
+export async function send(
+  session: Session<"2.1", "json", "station">,
+  action: SendAction,
+  request: NotifyPeriodicEventStream,
+): Promise<Result<WriteReceipt, SendFailure>> {
+  const state = stateFor(session);
+  if (!supports(session, session.role, "SEND", action)) {
+    return { ok: false, error: { kind: "unsupported-action" } };
+  }
+  const messageId = String(++state.nextId);
+  try {
+    write(state, [6, messageId, action, request]);
+    return { ok: true, value: { messageId, written: true } };
+  } catch (cause) {
+    return { ok: false, error: { kind: "transport", cause } };
+  }
+}
+
+function register(
+  session: NegotiatedSession,
+  type: "CALL" | "SEND",
+  action: string,
+  handler: Handler,
+): () => void {
+  const state = stateFor(session);
+  if (!supports(session, peer(session.role), type, action)) {
+    throw new TypeError("Action cannot be received on this session");
+  }
+  if (state.handlers.has(action)) throw new Error("An action handler is already registered");
+  state.handlers.set(action, handler);
+  return () => {
+    if (state.handlers.get(action) === handler) state.handlers.delete(action);
+  };
+}
+
+export function onCall<
+  const S extends NegotiatedSession,
+  const A extends CallAction<Peer<NoInfer<S>["role"]>>,
+>(
+  session: S & Narrowed<S>,
+  action: A,
+  handler: (
+    request: NoInfer<CallRequest<S["version"], A>>,
+  ) => NoInfer<CallResponse<S["version"], A> | Promise<CallResponse<S["version"], A>>>,
+): () => void {
+  return register(session, "CALL", action, (raw) =>
+    handler(raw as unknown as CallRequest<S["version"], A>),
+  );
+}
+
+export function onSend<Outcome extends void | Promise<void>>(
+  session: Session<"2.1", "json", "csms">,
+  action: SendAction,
+  handler: (request: NotifyPeriodicEventStream) => Outcome,
+): () => void {
+  return register(session, "SEND", action, (raw) =>
+    handler(raw as unknown as NotifyPeriodicEventStream),
+  );
+}
+
+export function onEvent<E extends SessionEvent["type"]>(
+  session: NegotiatedSession,
+  type: E,
+  handler: (event: Extract<SessionEvent, { type: E }>) => void,
+): () => void {
+  const { listeners } = stateFor(session);
+  const listener: Listener = (event) => {
+    if (event.type === type) return handler(event as Extract<SessionEvent, { type: E }>);
+  };
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
