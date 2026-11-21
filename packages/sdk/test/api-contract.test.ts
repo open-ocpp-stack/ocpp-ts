@@ -1,0 +1,124 @@
+import { describe, expect, it } from "vite-plus/test";
+import {
+  call,
+  connectMemory,
+  inspectWire,
+  onCall,
+  onEvent,
+  onSend,
+  send,
+  submit,
+} from "../src/index.js";
+
+const legacy = { version: "1.6", binding: "json" } as const;
+const latest = { version: "2.1", binding: "json" } as const;
+const request = { chargePointVendor: "Example", chargePointModel: "A" };
+const response = { status: "Accepted", currentTime: "2026-01-01T00:00:00Z", interval: 60 } as const;
+
+describe("functional API prototype", () => {
+  it("exchanges BootNotification and Reset in opposite directions", async () => {
+    const { station, csms } = connectMemory(legacy, legacy);
+    expect(Object.isFrozen(station)).toBe(true);
+
+    const bootCalls: string[] = [];
+    const observed: number[] = [];
+    const unsubscribe = onEvent(station, "frame", async ({ messageType }) => {
+      observed.push(messageType);
+      throw Error("observer failure");
+    });
+    const removeBoot = onCall(csms, "BootNotification", (payload) => {
+      bootCalls.push(payload.chargePointVendor);
+      return response;
+    });
+    onCall(station, "Reset", () => ({ status: "Accepted" }));
+
+    const exchange = submit(station, "BootNotification", request);
+    expect(exchange.messageId).toBeTruthy();
+    await expect(exchange.outcome).resolves.toEqual({ ok: true, value: response });
+    await expect(call(csms, "Reset", { type: "Soft" })).resolves.toEqual({
+      ok: true,
+      value: { status: "Accepted" },
+    });
+
+    expect(bootCalls).toEqual(["Example"]);
+    expect(observed).toEqual([2, 3, 2, 3]);
+    unsubscribe();
+    unsubscribe();
+    removeBoot();
+    await expect(call(station, "BootNotification", request)).resolves.toMatchObject({
+      ok: false,
+      error: { kind: "remote", code: "NotImplemented" },
+    });
+  });
+
+  it("reports a local SEND independently of asynchronous peer processing", async () => {
+    const { station, csms } = connectMemory(latest, latest);
+    let receive!: (value: string) => void;
+    const received = new Promise<string>((resolve) => {
+      receive = resolve;
+    });
+    let finish!: () => void;
+    const completion = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const inboundTypes: number[] = [];
+    onEvent(station, "frame", (event) => {
+      if (event.type === "frame" && event.direction === "incoming")
+        inboundTypes.push(event.messageType);
+    });
+    onSend(csms, "NotifyPeriodicEventStream", async ({ data }) => {
+      receive(data[0].v);
+      await completion;
+    });
+
+    const result = await send(station, "NotifyPeriodicEventStream", {
+      id: 0,
+      pending: 0,
+      basetime: "2026-01-01T00:00:00Z",
+      data: [{ t: 0, v: "10" }],
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      value: { messageId: expect.any(String), written: true },
+    });
+    await expect(received).resolves.toBe("10");
+    finish();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(inboundTypes).toEqual([]);
+  });
+
+  it("reports handler faults as results and rejects forged sessions", async () => {
+    const { station, csms } = connectMemory(legacy, legacy);
+    onCall(csms, "BootNotification", () => {
+      throw Error("application failure");
+    });
+
+    await expect(call(station, "BootNotification", request)).resolves.toMatchObject({
+      ok: false,
+      error: { kind: "remote", code: "InternalError" },
+    });
+    const forged = { ...station };
+    expect(() => Reflect.apply(call, undefined, [forged, "BootNotification", request])).toThrow(
+      TypeError,
+    );
+  });
+
+  it("preserves original input while inspecting frames without a session", () => {
+    const raw = ' [2, "request-1", "Reset", { "type": "Soft" }] ';
+    expect(inspectWire(raw)).toEqual({
+      ok: true,
+      raw,
+      frame: [2, "request-1", "Reset", { type: "Soft" }],
+    });
+    expect(inspectWire("invalid json")).toEqual({
+      ok: false,
+      raw: "invalid json",
+      issue: "invalid-json",
+    });
+    expect(inspectWire('[2,"x","Reset",[]]')).toMatchObject({
+      ok: false,
+      issue: "invalid-envelope",
+    });
+  });
+});
