@@ -1,0 +1,23 @@
+{
+  "version": "v0.10.1",
+  "commit": "07f33a0c8a3d944a041a90cfc9a2889fafa5485a",
+  "contract": "0.8",
+  "fixtureSchema": "1.0",
+  "platforms": ["linux/amd64", "linux/arm64"],
+  "manifest": "https://github.com/otfabric/ocpp-interop/releases/download/v0.10.1/manifest.json",
+  "upstream": {
+    "mobilityhouse": {
+      "version": "2.1.0",
+      "revision": "91f4f89140a2198dc5a300cfea88d947ac91ae28"
+    },
+    "lorenzodonini": {
+      "version": "v0.19.0",
+      "revision": "a1eec917af884db0585752f909a61893aa667480"
+    }
+  },
+  "images": {
+    "mobilityhouse": "ghcr.io/otfabric/ocpp-interop-mobilityhouse@sha256:8c71c8c5806a7cc4f0a8373dff039fef07ea23d1f98474c2a9fc111e757d7d94",
+    "lorenzodonini": "ghcr.io/otfabric/ocpp-interop-lorenzodonini@sha256:30f8a53e1a3f9c90054c9c685459dde0390c96bab31611755f51054369060e80"
+  },
+  "manifestSha256": "bfb4d3781088ee6523c743e2eee37d4ae42858282eb2ef037df71eff2c03e24d"
+}

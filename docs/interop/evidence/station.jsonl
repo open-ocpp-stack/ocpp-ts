@@ -1,0 +1,8 @@
+{"event":"connection-opened","time":"2026-11-21T20:53:16.506Z","station":"OT-FABRIC-TEST-001","subprotocol":"ocpp1.6","remote":"ws://csms:9000/ocpp/OT-FABRIC-TEST-001","compression":false}
+{"event":"ready","time":"2026-11-21T20:53:16.506Z","station":"OT-FABRIC-TEST-001","version":"1.6","url":"ws://csms:9000/ocpp/OT-FABRIC-TEST-001"}
+{"event":"call-sent","time":"2026-11-21T20:53:16.895Z","station":"OT-FABRIC-TEST-001","messageId":"696043bd-ab66-453f-8776-7afd0e495662","action":"BootNotification","payload":{"chargePointModel":"TestStation","chargePointVendor":"OTFabric","chargePointSerialNumber":"OTF-0001","firmwareVersion":"1.0.0"}}
+{"event":"call-result","time":"2026-11-21T20:53:16.896Z","station":"OT-FABRIC-TEST-001","messageId":"696043bd-ab66-453f-8776-7afd0e495662","action":"BootNotification","payload":{"currentTime":"2026-11-21T20:53:16Z","interval":300,"status":"Accepted"}}
+{"event":"call-received","time":"2026-11-21T20:53:16.944Z","station":"OT-FABRIC-TEST-001","messageId":"1587470428","action":"Reset","payload":{"type":"Soft"}}
+{"event":"call-answered","time":"2026-11-21T20:53:16.945Z","station":"OT-FABRIC-TEST-001","messageId":"1587470428","action":"Reset","payload":{"status":"Accepted"}}
+{"event":"connection-closed","time":"2026-11-21T20:53:16.980Z","station":"OT-FABRIC-TEST-001","code":1000,"reason":""}
+{"event":"stopped","time":"2026-11-21T20:53:16.980Z"}
