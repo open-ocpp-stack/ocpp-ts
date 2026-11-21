@@ -1,0 +1,22 @@
+{
+  "schemaVersion": "1.0",
+  "adapter": "mobilityhouse",
+  "version": "1.6",
+  "operation": "BootNotification",
+  "ok": true,
+  "messageId": "696043bd-ab66-453f-8776-7afd0e495662",
+  "request": {
+    "chargePointModel": "TestStation",
+    "chargePointVendor": "OTFabric",
+    "chargePointSerialNumber": "OTF-0001",
+    "firmwareVersion": "1.0.0"
+  },
+  "response": {
+    "currentTime": "2026-11-21T20:53:16Z",
+    "interval": 300,
+    "status": "Accepted"
+  },
+  "callError": null,
+  "error": null,
+  "elapsedMs": 2
+}

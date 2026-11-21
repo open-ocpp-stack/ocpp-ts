@@ -1,0 +1,5 @@
+{
+  "dockerEngine": "29.9.3",
+  "os": "linux",
+  "architecture": "arm64"
+}

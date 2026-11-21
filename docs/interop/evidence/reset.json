@@ -1,0 +1,17 @@
+{
+  "schemaVersion": "1.0",
+  "adapter": "lorenzodonini",
+  "version": "1.6",
+  "operation": "Reset",
+  "ok": true,
+  "messageId": "1587470428",
+  "request": {
+    "type": "Soft"
+  },
+  "response": {
+    "status": "Accepted"
+  },
+  "callError": null,
+  "error": null,
+  "elapsedMs": 1
+}
