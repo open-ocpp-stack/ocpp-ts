@@ -19,13 +19,13 @@ validity reads the payload only: it does not know who sent it.
 
 ## Contracts
 
-| Call                           | Returns                              | Throws                                                                            |
-| ------------------------------ | ------------------------------------ | --------------------------------------------------------------------------------- |
-| `authorizeAction(input)`       | `Result<void, AuthorizationFailure>` | `TypeError`: non-string action, unknown version, frame or role, `send` before 2.1 |
-| `validator.validate(a, k, p)`  | `Result<void, ValidationFailure>`    | `TypeError`: non-string action, unknown kind, `send` before 2.1                   |
-| `validator.safeParse(a, k, p)` | `Result<payload, ValidationFailure>` | same as `validate`                                                                |
-| `validator.parse(a, k, p)`     | the payload, unchanged and typed     | same, plus `ValidationError` (carries `.failure`) when invalid                    |
-| `createValidator(options)`     | a frozen `Validator`                 | `TypeError`: schema set of another version, limit not a positive integer          |
+| Call                           | Returns                              | Throws                                                                                                         |
+| ------------------------------ | ------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `authorizeAction(input)`       | `Result<void, AuthorizationFailure>` | `TypeError`: non-string action, unknown version, frame or role, `send` before 2.1                              |
+| `validator.validate(a, k, p)`  | `Result<void, ValidationFailure>`    | `TypeError`: non-string action, unknown kind, `send` before 2.1                                                |
+| `validator.safeParse(a, k, p)` | `Result<payload, ValidationFailure>` | same as `validate`                                                                                             |
+| `validator.parse(a, k, p)`     | the payload, unchanged and typed     | same, plus `ValidationError` (carries `.failure`) when invalid                                                 |
+| `createValidator(options)`     | a frozen `Validator`                 | `TypeError`: schema set of another version, limit not a positive integer, a refused extension (see Extensions) |
 
 - An unknown action is a failure, never a throw: any string is accepted as an
   action, `toString` and `__proto__` included.
@@ -91,3 +91,43 @@ ignore is decided by the RPC layer (#19, #21).
   code, never a value of the payload. `ValidationError`'s message names the
   version, action, kind, diagnostic count and the first code and pointer only.
   The redaction policy is #39.
+
+## Extensions
+
+Registries are plain data passed to `createValidator({ version, schemas, extensions })`.
+The validator copies and freezes them at creation and compiles every
+registry schema then, with the same engine and rules as the vendored schemas:
+each schema declares `$schema` (draft-04 or draft-06) and uses only the
+supported keywords, else `createValidator` throws a `TypeError`. There is no
+module-level registry: two validators of one version with different registries
+give different results, and changing the input objects afterwards changes
+nothing.
+
+| Registry       | Descriptor                                                          | Applies to                                                              |
+| -------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `actions`      | `defineAction({ action, request, response, routes })`               | an action outside the version's catalog, as CALL request and response   |
+| `dataTransfer` | `defineDataTransfer({ vendorId, messageId?, request?, response? })` | the `data` of a DataTransfer with this exact `vendorId` and `messageId` |
+| `customData`   | `defineCustomData({ vendorId, schema })`                            | every object under a `customData` property with this `vendorId`         |
+
+- Extensions never override the standard: an action name of the version's
+  catalog, a key registered twice, or `customData` on a 1.6 validator is a
+  `TypeError`. The types refuse a catalog name and 1.6 CustomData too.
+- A registered action answers `safeParse` and `parse` with the payload types
+  given to `defineAction<Name, Req, Res>`; it has no SEND schema.
+  `authorizeAction(input, { extensions })` authorizes it along its `routes`,
+  as CALL only.
+- DataTransfer and CustomData schemas run only once the normative schema
+  passes. Their diagnostics carry the same categories and codes, at pointers
+  prefixed with `/data` or with the `customData` object's pointer.
+- A DataTransfer request carries its keys. A response does not: pass them as
+  the fourth argument, `safeParse("DataTransfer", "response", payload, { dataTransfer: { vendorId, messageId } })`;
+  without it only the normative schema applies. An absent `messageId` matches
+  a registration without one only, and an absent `data` is not checked.
+- In 1.6 `data` is a string and is validated as received: it is never
+  `JSON.parse`d, which would be a conversion.
+- An unregistered `vendorId` gets the normative schema only.
+- The CustomData walk visits the whole payload, free-form areas included (2.x
+  `data`, the inside of a `customData` object), and stops at `maxDepth` like
+  the engine: a deeper object yields a `maxDepth` diagnostic (GenericError).
+  Diagnostics of several registry schemas are not capped together by
+  `maxIssues`; #39 owns that bound.
