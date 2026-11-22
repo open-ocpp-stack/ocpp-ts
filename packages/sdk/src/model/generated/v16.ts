@@ -4,7 +4,9 @@
 // ocppVersion: 1.6
 // edition: 2
 // archiveSha256: 2a1d80284ca60449e85951fc55bc0538b5d45bd6f97c6d9228745acacb52c11b
-// schemaManifestSha256: 566808ca0e5beb77b095224f5b554d0708288082f3a272a6f11c2eb4735a9517
+// securityWhitepaperEdition: 4
+// securityWhitepaperArchiveSha256: 158b883e8ee712fd80fad3610b69fad355f7831d7a0ccdd996ce6b5452ce6859
+// schemaManifestSha256: 22e6baaa48fa3e5974a899bca61e40cb5370ce04eb4ac76abdb7d178ec236093
 
 export interface AuthorizeRequest {
   readonly idTag: string;
@@ -43,6 +45,25 @@ export interface CancelReservationRequest {
 export interface CancelReservationResponse {
   readonly status: "Accepted" | "Rejected";
 }
+
+export interface CertificateHashDataType {
+  readonly hashAlgorithm: HashAlgorithmEnumType;
+  readonly issuerNameHash: string;
+  readonly issuerKeyHash: string;
+  readonly serialNumber: string;
+}
+
+export interface CertificateSignedRequest {
+  readonly certificateChain: string;
+}
+
+export interface CertificateSignedResponse {
+  readonly status: CertificateSignedStatusEnumType;
+}
+
+export type CertificateSignedStatusEnumType = "Accepted" | "Rejected";
+
+export type CertificateUseEnumType = "CentralSystemRootCertificate" | "ManufacturerRootCertificate";
 
 export interface ChangeAvailabilityRequest {
   readonly connectorId: number;
@@ -92,6 +113,16 @@ export interface DataTransferResponse {
   readonly data?: string;
 }
 
+export interface DeleteCertificateRequest {
+  readonly certificateHashData: CertificateHashDataType;
+}
+
+export interface DeleteCertificateResponse {
+  readonly status: DeleteCertificateStatusEnumType;
+}
+
+export type DeleteCertificateStatusEnumType = "Accepted" | "Failed" | "NotFound";
+
 export interface DiagnosticsStatusNotificationRequest {
   readonly status: "Idle" | "Uploaded" | "UploadFailed" | "Uploading";
 }
@@ -99,6 +130,31 @@ export interface DiagnosticsStatusNotificationRequest {
 export interface DiagnosticsStatusNotificationResponse {
   readonly [key: string]: never;
 }
+
+export interface ExtendedTriggerMessageRequest {
+  readonly requestedMessage: MessageTriggerEnumType;
+  readonly connectorId?: number;
+}
+
+export interface ExtendedTriggerMessageResponse {
+  readonly status: TriggerMessageStatusEnumType;
+}
+
+export type FirmwareStatusEnumType =
+  | "Downloaded"
+  | "DownloadFailed"
+  | "Downloading"
+  | "DownloadScheduled"
+  | "DownloadPaused"
+  | "Idle"
+  | "InstallationFailed"
+  | "Installing"
+  | "Installed"
+  | "InstallRebooting"
+  | "InstallScheduled"
+  | "InstallVerificationFailed"
+  | "InvalidSignature"
+  | "SignatureVerified";
 
 export interface FirmwareStatusNotificationRequest {
   readonly status:
@@ -114,6 +170,16 @@ export interface FirmwareStatusNotificationRequest {
 export interface FirmwareStatusNotificationResponse {
   readonly [key: string]: never;
 }
+
+export interface FirmwareType {
+  readonly location: string;
+  readonly retrieveDateTime: string;
+  readonly installDateTime?: string;
+  readonly signingCertificate: string;
+  readonly signature: string;
+}
+
+export type GenericStatusEnumType = "Accepted" | "Rejected";
 
 export interface GetCompositeScheduleRequest {
   readonly connectorId: number;
@@ -163,6 +229,17 @@ export interface GetDiagnosticsResponse {
   readonly fileName?: string;
 }
 
+export interface GetInstalledCertificateIdsRequest {
+  readonly certificateType: CertificateUseEnumType;
+}
+
+export interface GetInstalledCertificateIdsResponse {
+  readonly certificateHashData?: readonly CertificateHashDataType[];
+  readonly status: GetInstalledCertificateStatusEnumType;
+}
+
+export type GetInstalledCertificateStatusEnumType = "Accepted" | "NotFound";
+
 export interface GetLocalListVersionRequest {
   readonly [key: string]: never;
 }
@@ -171,6 +248,21 @@ export interface GetLocalListVersionResponse {
   readonly listVersion: number;
 }
 
+export interface GetLogRequest {
+  readonly log: LogParametersType;
+  readonly logType: LogEnumType;
+  readonly requestId: number;
+  readonly retries?: number;
+  readonly retryInterval?: number;
+}
+
+export interface GetLogResponse {
+  readonly status: LogStatusEnumType;
+  readonly filename?: string;
+}
+
+export type HashAlgorithmEnumType = "SHA256" | "SHA384" | "SHA512";
+
 export interface HeartbeatRequest {
   readonly [key: string]: never;
 }
@@ -178,6 +270,45 @@ export interface HeartbeatRequest {
 export interface HeartbeatResponse {
   readonly currentTime: string;
 }
+
+export interface InstallCertificateRequest {
+  readonly certificateType: CertificateUseEnumType;
+  readonly certificate: string;
+}
+
+export interface InstallCertificateResponse {
+  readonly status: InstallCertificateStatusEnumType;
+}
+
+export type InstallCertificateStatusEnumType = "Accepted" | "Failed" | "Rejected";
+
+export type LogEnumType = "DiagnosticsLog" | "SecurityLog";
+
+export interface LogParametersType {
+  readonly remoteLocation: string;
+  readonly oldestTimestamp?: string;
+  readonly latestTimestamp?: string;
+}
+
+export type LogStatusEnumType = "Accepted" | "Rejected" | "AcceptedCanceled";
+
+export interface LogStatusNotificationRequest {
+  readonly status: UploadLogStatusEnumType;
+  readonly requestId?: number;
+}
+
+export interface LogStatusNotificationResponse {
+  readonly [key: string]: never;
+}
+
+export type MessageTriggerEnumType =
+  | "BootNotification"
+  | "LogStatusNotification"
+  | "FirmwareStatusNotification"
+  | "Heartbeat"
+  | "MeterValues"
+  | "SignChargePointCertificate"
+  | "StatusNotification";
 
 export interface MeterValuesRequest {
   readonly connectorId: number;
@@ -315,6 +446,16 @@ export interface ResetResponse {
   readonly status: "Accepted" | "Rejected";
 }
 
+export interface SecurityEventNotificationRequest {
+  readonly type: string;
+  readonly timestamp: string;
+  readonly techInfo?: string;
+}
+
+export interface SecurityEventNotificationResponse {
+  readonly [key: string]: never;
+}
+
 export interface SendLocalListRequest {
   readonly listVersion: number;
   readonly localAuthorizationList?: readonly {
@@ -359,6 +500,34 @@ export interface SetChargingProfileRequest {
 
 export interface SetChargingProfileResponse {
   readonly status: "Accepted" | "Rejected" | "NotSupported";
+}
+
+export interface SignCertificateRequest {
+  readonly csr: string;
+}
+
+export interface SignCertificateResponse {
+  readonly status: GenericStatusEnumType;
+}
+
+export interface SignedFirmwareStatusNotificationRequest {
+  readonly status: FirmwareStatusEnumType;
+  readonly requestId?: number;
+}
+
+export interface SignedFirmwareStatusNotificationResponse {
+  readonly [key: string]: never;
+}
+
+export interface SignedUpdateFirmwareRequest {
+  readonly retries?: number;
+  readonly retryInterval?: number;
+  readonly requestId: number;
+  readonly firmware: FirmwareType;
+}
+
+export interface SignedUpdateFirmwareResponse {
+  readonly status: UpdateFirmwareStatusEnumType;
 }
 
 export interface StartTransactionRequest {
@@ -528,6 +697,8 @@ export interface TriggerMessageResponse {
   readonly status: "Accepted" | "Rejected" | "NotImplemented";
 }
 
+export type TriggerMessageStatusEnumType = "Accepted" | "Rejected" | "NotImplemented";
+
 export interface UnlockConnectorRequest {
   readonly connectorId: number;
 }
@@ -547,29 +718,56 @@ export interface UpdateFirmwareResponse {
   readonly [key: string]: never;
 }
 
+export type UpdateFirmwareStatusEnumType =
+  | "Accepted"
+  | "Rejected"
+  | "AcceptedCanceled"
+  | "InvalidCertificate"
+  | "RevokedCertificate";
+
+export type UploadLogStatusEnumType =
+  | "BadMessage"
+  | "Idle"
+  | "NotSupportedOperation"
+  | "PermissionDenied"
+  | "Uploaded"
+  | "UploadFailure"
+  | "Uploading";
+
 export interface CallRequests {
   Authorize: AuthorizeRequest;
   BootNotification: BootNotificationRequest;
   CancelReservation: CancelReservationRequest;
+  CertificateSigned: CertificateSignedRequest;
   ChangeAvailability: ChangeAvailabilityRequest;
   ChangeConfiguration: ChangeConfigurationRequest;
   ClearCache: ClearCacheRequest;
   ClearChargingProfile: ClearChargingProfileRequest;
   DataTransfer: DataTransferRequest;
+  DeleteCertificate: DeleteCertificateRequest;
   DiagnosticsStatusNotification: DiagnosticsStatusNotificationRequest;
+  ExtendedTriggerMessage: ExtendedTriggerMessageRequest;
   FirmwareStatusNotification: FirmwareStatusNotificationRequest;
   GetCompositeSchedule: GetCompositeScheduleRequest;
   GetConfiguration: GetConfigurationRequest;
   GetDiagnostics: GetDiagnosticsRequest;
+  GetInstalledCertificateIds: GetInstalledCertificateIdsRequest;
   GetLocalListVersion: GetLocalListVersionRequest;
+  GetLog: GetLogRequest;
   Heartbeat: HeartbeatRequest;
+  InstallCertificate: InstallCertificateRequest;
+  LogStatusNotification: LogStatusNotificationRequest;
   MeterValues: MeterValuesRequest;
   RemoteStartTransaction: RemoteStartTransactionRequest;
   RemoteStopTransaction: RemoteStopTransactionRequest;
   ReserveNow: ReserveNowRequest;
   Reset: ResetRequest;
+  SecurityEventNotification: SecurityEventNotificationRequest;
   SendLocalList: SendLocalListRequest;
   SetChargingProfile: SetChargingProfileRequest;
+  SignCertificate: SignCertificateRequest;
+  SignedFirmwareStatusNotification: SignedFirmwareStatusNotificationRequest;
+  SignedUpdateFirmware: SignedUpdateFirmwareRequest;
   StartTransaction: StartTransactionRequest;
   StatusNotification: StatusNotificationRequest;
   StopTransaction: StopTransactionRequest;
@@ -582,25 +780,36 @@ export interface CallResponses {
   Authorize: AuthorizeResponse;
   BootNotification: BootNotificationResponse;
   CancelReservation: CancelReservationResponse;
+  CertificateSigned: CertificateSignedResponse;
   ChangeAvailability: ChangeAvailabilityResponse;
   ChangeConfiguration: ChangeConfigurationResponse;
   ClearCache: ClearCacheResponse;
   ClearChargingProfile: ClearChargingProfileResponse;
   DataTransfer: DataTransferResponse;
+  DeleteCertificate: DeleteCertificateResponse;
   DiagnosticsStatusNotification: DiagnosticsStatusNotificationResponse;
+  ExtendedTriggerMessage: ExtendedTriggerMessageResponse;
   FirmwareStatusNotification: FirmwareStatusNotificationResponse;
   GetCompositeSchedule: GetCompositeScheduleResponse;
   GetConfiguration: GetConfigurationResponse;
   GetDiagnostics: GetDiagnosticsResponse;
+  GetInstalledCertificateIds: GetInstalledCertificateIdsResponse;
   GetLocalListVersion: GetLocalListVersionResponse;
+  GetLog: GetLogResponse;
   Heartbeat: HeartbeatResponse;
+  InstallCertificate: InstallCertificateResponse;
+  LogStatusNotification: LogStatusNotificationResponse;
   MeterValues: MeterValuesResponse;
   RemoteStartTransaction: RemoteStartTransactionResponse;
   RemoteStopTransaction: RemoteStopTransactionResponse;
   ReserveNow: ReserveNowResponse;
   Reset: ResetResponse;
+  SecurityEventNotification: SecurityEventNotificationResponse;
   SendLocalList: SendLocalListResponse;
   SetChargingProfile: SetChargingProfileResponse;
+  SignCertificate: SignCertificateResponse;
+  SignedFirmwareStatusNotification: SignedFirmwareStatusNotificationResponse;
+  SignedUpdateFirmware: SignedUpdateFirmwareResponse;
   StartTransaction: StartTransactionResponse;
   StatusNotification: StatusNotificationResponse;
   StopTransaction: StopTransactionResponse;

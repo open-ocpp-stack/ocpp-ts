@@ -4,7 +4,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { emitPayloadTypes } from "./emit-payload-types.mjs";
-import { fingerprint, readJson } from "./provenance.mjs";
+import { fingerprint, readJson, supplements } from "./provenance.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const generated = "packages/sdk/src/model/generated";
@@ -142,13 +142,39 @@ function format(path, source) {
   return result.stdout;
 }
 
-async function loadSchemas(directory, manifest, { version, rootType }) {
+// The archives a release declares as schema sources: its own archive, then
+// each supplement nested under it (sources.json), each with its header keys.
+function declaredArchives(release) {
+  return [
+    { key: "archiveSha256", archive: release.archive },
+    ...[...supplements.keys()]
+      .filter((key) => Object.hasOwn(release, key))
+      .map((key) => ({
+        key: `${key}ArchiveSha256`,
+        edition: { key: `${key}Edition`, value: release[key].edition },
+        archive: release[key].archive,
+      })),
+  ];
+}
+
+async function loadSchemas(directory, manifest, { version, rootType }, release) {
   const files = manifest.files
     .filter((file) => file.version === version)
     .sort((left, right) => (left.path < right.path ? -1 : 1));
   assert(files.length > 0, `No vendored schemas for OCPP ${version}`);
-  const archives = [...new Set(files.map(({ archive }) => archive.sha256))];
-  assert.equal(archives.length, 1, `Expected one source archive for OCPP ${version}`);
+  const archives = declaredArchives(release);
+  for (const { archive } of files) {
+    assert(
+      archives.some((declared) => declared.archive.sha256 === archive.sha256),
+      `Archive mismatch for ${version}: ${archive.file} is not declared by the release`,
+    );
+  }
+  for (const { archive } of archives) {
+    assert(
+      files.some((file) => file.archive.sha256 === archive.sha256),
+      `No vendored schemas from ${archive.file} for OCPP ${version}`,
+    );
+  }
   const entries = await Promise.all(
     files.map(async ({ path }) => ({
       typeName: rootType(basename(path, ".json")),
@@ -156,7 +182,11 @@ async function loadSchemas(directory, manifest, { version, rootType }) {
       source: path,
     })),
   );
-  return { entries, archiveSha256: archives[0] };
+  const archiveHeader = archives.flatMap(({ key, edition, archive }) => [
+    ...(edition ? [`// ${edition.key}: ${edition.value}`] : []),
+    `// ${key}: ${archive.sha256}`,
+  ]);
+  return { entries, archiveHeader };
 }
 
 async function generateVersionModules(directory, catalog) {
@@ -170,18 +200,17 @@ async function generateVersionModules(directory, catalog) {
     generatedVersions.map(async (target) => {
       const release = releases.find(({ version }) => version === target.version);
       assert(release, `No release for OCPP ${target.version} in sources.json`);
-      const { entries, archiveSha256 } = await loadSchemas(directory, manifest, target);
+      const { entries, archiveHeader } = await loadSchemas(directory, manifest, target, release);
       const actionsOf = (kind) =>
         Object.entries(catalog[target.version])
           .filter(([, routes]) => routes[kind].length > 0)
           .map(([action]) => action);
-      assert.equal(archiveSha256, release.archive.sha256, `Archive mismatch for ${target.version}`);
       const headed = (body) =>
         [
           ...header,
           `// ocppVersion: ${target.version}`,
           `// edition: ${release.edition}`,
-          `// archiveSha256: ${archiveSha256}`,
+          ...archiveHeader,
           `// schemaManifestSha256: ${manifestSha256}`,
           "",
           body,

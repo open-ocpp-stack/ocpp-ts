@@ -4,7 +4,7 @@
 // ocppVersion: 2.0.1
 // edition: 4
 // archiveSha256: 9e025b7d0ef45deb221a7b0bb24b6eb0d199dce8927e1512a8aa75419f511a64
-// schemaManifestSha256: 566808ca0e5beb77b095224f5b554d0708288082f3a272a6f11c2eb4735a9517
+// schemaManifestSha256: 22e6baaa48fa3e5974a899bca61e40cb5370ce04eb4ac76abdb7d178ec236093
 
 export interface ACChargingParametersType {
   readonly customData?: CustomDataType;

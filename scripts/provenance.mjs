@@ -15,7 +15,7 @@ const editions = new Map([
 ]);
 const roles = ["station", "csms", "local-controller"];
 // Supplementary OCA archives nested under a release, keyed as in sources.json.
-const supplements = new Map([["securityWhitepaper", "Security Whitepaper"]]);
+export const supplements = new Map([["securityWhitepaper", "Security Whitepaper"]]);
 
 export async function readJson(directory, file) {
   return JSON.parse(await readFile(join(directory, file), "utf8"));

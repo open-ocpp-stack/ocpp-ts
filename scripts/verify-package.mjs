@@ -182,7 +182,7 @@ function verifyConsumer(directory, archive, runtime, node = process.execPath) {
   const loadedSchemaSet = JSON.parse(loaded.stdout);
   assert.deepEqual(loadedSchemaSet, {
     version: "1.6",
-    requests: 28,
+    requests: 39,
     frozen: true,
     valid: true,
     code: "OccurenceConstraintViolation",

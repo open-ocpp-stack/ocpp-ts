@@ -73,6 +73,27 @@ test("records the version, edition and schema digests in payload type headers", 
   assert.doesNotMatch(source, /^(?!\/\/ ).*\b(?:const|function|let|var)\b/m);
 });
 
+test("lists every archive the OCPP 1.6 schemas come from in its headers", async () => {
+  const manifest = await readJson(root, "packages/sdk/schemas/manifest.json");
+  const model = await generateModel(root);
+  for (const path of [`${generated}/v16.ts`, `${validation}/v16.ts`]) {
+    assert.equal(
+      model[path].split("\n\n")[0],
+      [
+        "// This file is generated, do not edit.",
+        "// Regenerate with: node scripts/generate-model.mjs --write",
+        "// formatVersion: 1",
+        "// ocppVersion: 1.6",
+        "// edition: 2",
+        "// archiveSha256: 2a1d80284ca60449e85951fc55bc0538b5d45bd6f97c6d9228745acacb52c11b",
+        "// securityWhitepaperEdition: 4",
+        "// securityWhitepaperArchiveSha256: 158b883e8ee712fd80fad3610b69fad355f7831d7a0ccdd996ce6b5452ce6859",
+        `// schemaManifestSha256: ${fingerprint(manifest)}`,
+      ].join("\n"),
+    );
+  }
+});
+
 test("names OCPP 1.6 request roots after their action", async () => {
   const source = (await generateModel(root))[`${generated}/v16.ts`];
   assert.match(source, /export interface BootNotificationRequest \{/);
@@ -189,6 +210,30 @@ test("rejects schemas vendored from another archive than the pinned release", as
     release.archive.sha256 = "0".repeat(64);
     await writeFile(path, JSON.stringify(sources, null, 2) + "\n");
     await assert.rejects(generateModel(directory), /Archive mismatch for 2\.0\.1/);
+  });
+});
+
+test("rejects schemas from an archive the release does not declare", async () => {
+  await withCopy(async (directory) => {
+    const path = join(directory, "packages/sdk/provenance/sources.json");
+    const sources = JSON.parse(await readFile(path, "utf8"));
+    const release = sources.releases.find(({ version }) => version === "1.6");
+    delete release.securityWhitepaper;
+    await writeFile(path, JSON.stringify(sources, null, 2) + "\n");
+    await assert.rejects(
+      generateModel(directory),
+      /Archive mismatch for 1\.6: ocpp-16-security\.zip is not declared by the release/,
+    );
+  });
+});
+
+test("rejects a declared supplement whose schemas are not vendored", async () => {
+  await withCopy(async (directory) => {
+    const path = join(directory, "packages/sdk/schemas/manifest.json");
+    const manifest = JSON.parse(await readFile(path, "utf8"));
+    manifest.files = manifest.files.filter(({ innerArchive }) => !innerArchive);
+    await writeFile(path, JSON.stringify(manifest, null, 2) + "\n");
+    await assert.rejects(generateModel(directory), /No vendored schemas from .*ocpp-16-security/);
   });
 });
 

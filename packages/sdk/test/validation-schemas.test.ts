@@ -28,7 +28,7 @@ const documents = [...documentsOf(v16), ...documentsOf(v201), ...documentsOf(v21
 describe("vendored schema keyword guard", () => {
   it("covers every vendored schema", () => {
     expect(documents).toHaveLength(manifest.files.length);
-    expect(documents).toHaveLength(365);
+    expect(documents).toHaveLength(387);
   });
 
   it("compiles every vendored schema with the internal engine", () => {
