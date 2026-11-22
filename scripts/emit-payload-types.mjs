@@ -87,7 +87,7 @@ function typeOf(schema, location, definitions) {
     if (!match) fail(location, `Unsupported $ref ${schema.$ref}`);
     if (!Object.hasOwn(definitions, match[1])) fail(location, `Unknown definition ${match[1]}`);
     const siblings = Object.keys(schema).filter(
-      (key) => key !== "$ref" && !annotations.includes(key),
+      (key) => key !== "$ref" && !projectionStripped.has(key),
     );
     if (siblings.length > 0) fail(location, `Unsupported keywords beside $ref: ${siblings}`);
     return match[1];
@@ -104,7 +104,7 @@ function typeOf(schema, location, definitions) {
     return schema.enum.map((value) => JSON.stringify(value)).join(" | ");
   }
   // A schema without any assertion accepts every JSON value (DataTransfer data).
-  if (Object.keys(schema).every((key) => annotations.includes(key))) return "unknown";
+  if (Object.keys(schema).every((key) => projectionStripped.has(key))) return "unknown";
   switch (schema.type) {
     case "string":
       return "string";
@@ -159,6 +159,22 @@ function declare(name, schema, location, definitions) {
     : `export type ${name} = ${type};`;
 }
 
+function checkMapName(name, declarations) {
+  if (declarations.has(name)) throw new Error(`Map ${name} clashes with a schema type`);
+}
+
+// Interface mapping each action, sorted, to the root type `rootOf` names.
+function actionMap(name, actions, kind, rootOf, declarations) {
+  const members = [...actions].sort(compare).map((action) => {
+    const type = rootOf(action);
+    if (!declarations.has(type)) {
+      throw new Error(`No ${type} root type for ${kind} action ${action}`);
+    }
+    return `${action}: ${type};`;
+  });
+  return `export interface ${name} {\n${members.join("\n")}\n}`;
+}
+
 // CALL maps keyed by action. SEND actions are not passed, so their payloads
 // stay out of the CALL maps.
 function callMaps(callActions, declarations) {
@@ -166,14 +182,8 @@ function callMaps(callActions, declarations) {
     ["CallRequests", "Request"],
     ["CallResponses", "Response"],
   ].map(([name, suffix]) => {
-    if (declarations.has(name)) throw new Error(`Map ${name} clashes with a schema type`);
-    const members = [...callActions].sort(compare).map((action) => {
-      if (!declarations.has(action + suffix)) {
-        throw new Error(`No ${action + suffix} root type for CALL action ${action}`);
-      }
-      return `${action}: ${action + suffix};`;
-    });
-    return `export interface ${name} {\n${members.join("\n")}\n}`;
+    checkMapName(name, declarations);
+    return actionMap(name, callActions, "CALL", (action) => action + suffix, declarations);
   });
 }
 
@@ -181,15 +191,9 @@ function callMaps(callActions, declarations) {
 // after its action; a version without SEND gets an empty map.
 function sendMap(sendActions, declarations) {
   const name = "SendPayloads";
-  if (declarations.has(name)) throw new Error(`Map ${name} clashes with a schema type`);
+  checkMapName(name, declarations);
   if (sendActions.length === 0) return `export type ${name} = Record<never, never>;`;
-  const members = [...sendActions].sort(compare).map((action) => {
-    if (!declarations.has(action)) {
-      throw new Error(`No ${action} root type for SEND action ${action}`);
-    }
-    return `${action}: ${action};`;
-  });
-  return `export interface ${name} {\n${members.join("\n")}\n}`;
+  return actionMap(name, sendActions, "SEND", (action) => action, declarations);
 }
 
 /**
