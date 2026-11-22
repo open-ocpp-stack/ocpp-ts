@@ -135,7 +135,13 @@ nothing.
 - A DataTransfer request carries its keys. A response does not: pass them as
   the fourth argument, `safeParse("DataTransfer", "response", payload, { dataTransfer: { vendorId, messageId } })`;
   without it only the normative schema applies. An absent `messageId` matches
-  a registration without one only, and an absent `data` is not checked.
+  a registration without one only.
+- An absent `data` is not checked, unless the registration sets
+  `required: true`: then a message of a kind with a registered schema must
+  carry `data`, and its absence yields a `required` diagnostic at the root
+  pointer (category `occurrence`: 1.6 `OccurenceConstraintViolation`, 2.x
+  `OccurrenceConstraintViolation`). A kind without a registered schema is not
+  affected.
 - In 1.6 `data` is a string and is validated as received: it is never
   `JSON.parse`d, which would be a conversion.
 - An unregistered `vendorId` gets the normative schema only.
