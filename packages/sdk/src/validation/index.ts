@@ -8,7 +8,11 @@
  *
  * @packageDocumentation
  */
-import { DEFAULT_MAX_DEPTH, createSchemaCompiler } from "../json-schema/index.js";
+import {
+  DEFAULT_MAX_DEPTH,
+  DEFAULT_MAX_ISSUES,
+  createSchemaCompiler,
+} from "../json-schema/index.js";
 import type {
   ActionName,
   ActionRole,
@@ -22,7 +26,14 @@ import type {
 } from "../model/index.js";
 import { categoryCodes, categoryOf } from "./codes.js";
 import type { DiagnosticCategory, ValidationErrorCode } from "./codes.js";
-import { compileExtensions, customDataIssues, dataTransferKey, issuesAt } from "./extensions.js";
+import {
+  MAX_ISSUES_ISSUE,
+  appendWithin,
+  compileExtensions,
+  customDataIssues,
+  dataTransferKey,
+  issuesAt,
+} from "./extensions.js";
 import type {
   ActionDescriptor,
   ExtensionIssue,
@@ -62,7 +73,13 @@ export interface ValidatorOptions<
   readonly version: V;
   /** Schema set of the same version; another version's set is a `TypeError`. */
   readonly schemas: VersionSchemas<NoInfer<V>>;
-  /** Resource bounds passed to the schema engine; positive integers. */
+  /**
+   * Resource bounds passed to the schema engine; positive integers.
+   * `maxIssues` also bounds the extension registries: the diagnostics of the
+   * DataTransfer `data` schema and of every CustomData schema share one
+   * budget, and the list ends with one `maxIssues` diagnostic when any was
+   * dropped.
+   */
   readonly limits?: { readonly maxDepth?: number; readonly maxIssues?: number };
   /**
    * Extension registries, copied and frozen at creation. An action name of
@@ -244,6 +261,7 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
   }
   const compiler = createSchemaCompiler({ ...options.limits });
   const maxDepth = options.limits?.maxDepth ?? DEFAULT_MAX_DEPTH;
+  const maxIssues = options.limits?.maxIssues ?? DEFAULT_MAX_ISSUES;
   const extensions = compileExtensions(version, compiler, options.extensions);
   const codes = categoryCodes[version] as Readonly<
     Record<DiagnosticCategory, ValidationErrorCode<V>>
@@ -269,7 +287,11 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
       : issuesAt(validator, payload, "");
   }
 
-  /** Issues of the DataTransfer and CustomData registries, once the payload is normative. */
+  /**
+   * Issues of the DataTransfer and CustomData registries, once the payload is
+   * normative. They share one `maxIssues` budget, DataTransfer data first; the
+   * list ends with one `maxIssues` issue when any issue was dropped.
+   */
   function registryIssues(
     action: string,
     kind: PayloadKind<V>,
@@ -277,6 +299,7 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
     context: ValidationContext | undefined,
   ): ExtensionIssue[] {
     const issues: ExtensionIssue[] = [];
+    let dropped = false;
     const message = payload as { vendorId?: string; messageId?: string; data?: unknown };
     const keys = kind === "request" ? message : context?.dataTransfer;
     if (action === "DataTransfer" && keys !== undefined && kind !== "send") {
@@ -285,16 +308,21 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
       );
       const validator = registered?.[kind as CallKind];
       if (validator !== undefined && Object.hasOwn(message, "data")) {
-        issues.push(...issuesAt(validator, message.data, "/data"));
+        dropped = appendWithin(issues, issuesAt(validator, message.data, "/data"), maxIssues);
       } else if (validator !== undefined && registered?.required === true) {
         // The engine's `required` diagnostic: at the object missing the property.
         issues.push({ instancePath: "", keyword: "required" });
       }
     }
-    if (extensions.customData.size > 0) {
-      issues.push(...customDataIssues(payload, extensions.customData, maxDepth));
+    if (!dropped && extensions.customData.size > 0) {
+      const remaining = maxIssues - issues.length;
+      dropped = appendWithin(
+        issues,
+        customDataIssues(payload, extensions.customData, maxDepth, remaining),
+        maxIssues,
+      );
     }
-    return issues;
+    return dropped ? [...issues, MAX_ISSUES_ISSUE] : issues;
   }
 
   const isKind = (kind: string): kind is PayloadKind<V> =>

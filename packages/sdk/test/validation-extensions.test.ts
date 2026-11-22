@@ -1,8 +1,10 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import type { SchemaValidator } from "../src/json-schema/index.js";
 import type { Version } from "../src/model/index.js";
 import { categoryCodes } from "../src/validation/codes.js";
+import { customDataIssues } from "../src/validation/extensions.js";
 import {
   ValidationError,
   authorizeAction,
@@ -32,7 +34,11 @@ const objectSchema = (
 ): JsonSchemaDocument => ({ $schema: DRAFT_06, type: "object", properties, required });
 
 /** Builds a validator; the extension input bypasses the per-version typing on purpose. */
-const validatorOf = (version: Version, extensions: object, limits?: { maxDepth: number }) =>
+const validatorOf = (
+  version: Version,
+  extensions: object,
+  limits?: { maxDepth?: number; maxIssues?: number },
+) =>
   createValidator({
     version,
     schemas: sets[version] as VersionSchemas<Version>,
@@ -351,6 +357,101 @@ describe("CustomData registry", () => {
     expect(() => validatorOf("2.1", { customData: [acme, acme] })).toThrow(
       /CustomData vendorId "acme" is registered twice/,
     );
+  });
+});
+
+describe("shared maxIssues budget of the registries", () => {
+  const level = objectSchema({ vendorId: { type: "string" }, level: { maximum: 5 } }, ["level"]);
+  const acme = defineCustomData({ vendorId: "acme", schema: level });
+  const invalidCustomData = (count: number) =>
+    Array.from({ length: count }, () => ({ customData: { vendorId: "acme" } }));
+  // The engine's marker for dropped issues, as a normative overflow reports it.
+  const marker = {
+    instancePath: "",
+    keyword: "maxIssues",
+    category: "limit",
+    code: "GenericError",
+  };
+
+  for (const maxIssues of [undefined, 7, 1]) {
+    it(`caps 5,000 invalid customData objects at maxIssues ${maxIssues ?? "100 (default)"}`, () => {
+      const limit = maxIssues ?? 100;
+      const validator = validatorOf(
+        "2.0.1",
+        { customData: [acme] },
+        maxIssues === undefined ? undefined : { maxIssues },
+      );
+      const failure = failureOf(
+        validator.validate("DataTransfer", "request", {
+          vendorId: "v",
+          data: invalidCustomData(5000),
+        }),
+      );
+      expect(failure.diagnostics).toHaveLength(limit + 1);
+      expect(failure.diagnostics.slice(0, limit).map(({ keyword }) => keyword)).toEqual(
+        Array.from({ length: limit }, () => "required"),
+      );
+      expect(failure.diagnostics.at(-1)).toEqual(marker);
+    });
+  }
+
+  it("stops running CustomData validators once the budget is spent", () => {
+    const spy = vi.fn<SchemaValidator>(() => ({
+      ok: false,
+      error: [
+        { instancePath: "/level", schemaPath: "#/required", keyword: "required", params: {} },
+      ],
+    }));
+    const issues = customDataIssues(invalidCustomData(5000), new Map([["acme", spy]]), 64, 3);
+    expect(spy.mock.calls.length).toBeLessThanOrEqual(4);
+    expect(issues).toEqual([
+      { instancePath: "/0/customData/level", keyword: "required" },
+      { instancePath: "/1/customData/level", keyword: "required" },
+      { instancePath: "/2/customData/level", keyword: "required" },
+      { instancePath: "", keyword: "maxIssues" },
+    ]);
+  });
+
+  describe("with DataTransfer data", () => {
+    const pair = defineDataTransfer({
+      vendorId: "v",
+      request: objectSchema({ a: { type: "integer" }, b: { type: "integer" } }),
+    });
+    const request = (limits: { maxIssues: number }, count = 2) =>
+      validatorOf("2.0.1", { dataTransfer: [pair], customData: [acme] }, limits).validate(
+        "DataTransfer",
+        "request",
+        { vendorId: "v", data: { a: "x", b: "x", items: invalidCustomData(count) } },
+      );
+
+    it("spends the budget on data first, then on customData", () => {
+      expect(pointers(request({ maxIssues: 3 }))).toEqual([
+        "type /data/a",
+        "type /data/b",
+        "required /data/items/0/customData",
+        "maxIssues ",
+      ]);
+      expect(pointers(request({ maxIssues: 2 }))).toEqual([
+        "type /data/a",
+        "type /data/b",
+        "maxIssues ",
+      ]);
+    });
+
+    it("absorbs the data validator's own marker into one root marker", () => {
+      expect(pointers(request({ maxIssues: 1 }))).toEqual(["type /data/a", "maxIssues "]);
+    });
+
+    it("adds no marker when nothing is dropped", () => {
+      const all = [
+        "type /data/a",
+        "type /data/b",
+        "required /data/items/0/customData",
+        "required /data/items/1/customData",
+      ];
+      expect(pointers(request({ maxIssues: 4 }))).toEqual(all);
+      expect(pointers(request({ maxIssues: 100 }))).toEqual(all);
+    });
   });
 });
 

@@ -294,37 +294,74 @@ export function issuesAt(
       }));
 }
 
+/** The engine's issue for dropped issues: one `maxIssues` issue at the root. */
+export const MAX_ISSUES_ISSUE: ExtensionIssue = Object.freeze({
+  instancePath: "",
+  keyword: "maxIssues",
+});
+
+/**
+ * Appends `found` to `issues` while `issues` holds fewer than `budget`. A
+ * validator's own `maxIssues` issue is dropped too: the caller ends the list
+ * with one {@link MAX_ISSUES_ISSUE} instead. Returns whether anything was dropped.
+ */
+export function appendWithin(
+  issues: ExtensionIssue[],
+  found: readonly ExtensionIssue[],
+  budget: number,
+): boolean {
+  let dropped = false;
+  for (const issue of found) {
+    if (issue.keyword === "maxIssues" || issues.length >= budget) {
+      dropped = true;
+    } else {
+      issues.push(issue);
+    }
+  }
+  return dropped;
+}
+
 /**
  * Validates every object under a `customData` property whose `vendorId` is
  * registered. The walk stops at `maxDepth` like the engine: a deeper object or
  * array is reported, not descended into.
+ *
+ * At most `budget` issues are kept, the remainder of the validator's
+ * `maxIssues` shared by all registries. Once an issue is dropped, the walk
+ * stops, runs no further validator, and the list ends with one
+ * {@link MAX_ISSUES_ISSUE}.
  */
 export function customDataIssues(
   payload: unknown,
   registry: ReadonlyMap<string, SchemaValidator>,
   maxDepth: number,
+  budget: number,
 ): ExtensionIssue[] {
   const issues: ExtensionIssue[] = [];
+  let dropped = false;
   const visit = (node: unknown, path: string, depth: number): void => {
-    if (typeof node !== "object" || node === null) {
+    if (dropped || typeof node !== "object" || node === null) {
       return;
     }
     if (depth > maxDepth) {
-      issues.push({ instancePath: path, keyword: "maxDepth" });
+      dropped ||= appendWithin(issues, [{ instancePath: path, keyword: "maxDepth" }], budget);
       return;
     }
     for (const [key, child] of Object.entries(node)) {
+      if (dropped) {
+        return;
+      }
       const at = `${path}/${escapePointer(key)}`;
       const validator =
         key === "customData" && !Array.isArray(node) && isObject(child)
           ? registry.get(child["vendorId"] as string)
           : undefined;
       if (validator !== undefined) {
-        issues.push(...issuesAt(validator, child, at));
+        dropped ||= appendWithin(issues, issuesAt(validator, child, at), budget);
       }
       visit(child, at, depth + 1);
     }
   };
   visit(payload, "", 0);
-  return issues;
+  return dropped ? [...issues, MAX_ISSUES_ISSUE] : issues;
 }
