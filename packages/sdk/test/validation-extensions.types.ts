@@ -1,0 +1,117 @@
+// Type checks on the extension registries of the ./validation entry point.
+import type { RequestOf } from "../src/model/index.js";
+import {
+  authorizeAction,
+  createValidator,
+  defineAction,
+  defineCustomData,
+  defineDataTransfer,
+} from "../src/validation/index.js";
+import type { ActionDescriptor, Validator } from "../src/validation/index.js";
+import { schemas as v16 } from "../src/validation/v16.js";
+import { schemas as v201 } from "../src/validation/v201.js";
+
+type Equal<A, B> =
+  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
+type Expect<T extends true> = T;
+type ValueOf<R> = R extends { readonly ok: true; readonly value: infer T } ? T : never;
+
+interface PlusRequest {
+  readonly seq: number;
+}
+interface PlusResponse {
+  readonly ack: boolean;
+}
+const schema = { $schema: "http://json-schema.org/draft-06/schema#" };
+const routes = [{ sender: "station", receiver: "csms" }] as const;
+
+const plus = defineAction<"HeartbeatPlus", PlusRequest, PlusResponse>({
+  action: "HeartbeatPlus",
+  request: schema,
+  response: schema,
+  routes,
+});
+const acme = defineCustomData<{ readonly level: number }>({ vendorId: "acme", schema });
+const transfer = defineDataTransfer({ vendorId: "acme", messageId: "Level", request: schema });
+
+const validator = createValidator({
+  version: "2.0.1",
+  schemas: v201,
+  extensions: { actions: [plus], dataTransfer: [transfer], customData: [acme] },
+});
+export const typed: Validator<"2.0.1", typeof plus> = validator;
+export const descriptor: ActionDescriptor = plus;
+
+const request = validator.safeParse("HeartbeatPlus", "request", {});
+export type PlusReq = Expect<Equal<ValueOf<typeof request>, PlusRequest>>;
+export const response: PlusResponse = validator.parse("HeartbeatPlus", "response", {});
+const unknownAction = validator.safeParse("HeartbeatMinus", "request", {});
+export type Unregistered = Expect<Equal<ValueOf<typeof unknownAction>, unknown>>;
+const authorize = validator.safeParse("Authorize", "request", {});
+export type Catalog = Expect<Equal<ValueOf<typeof authorize>, RequestOf<"2.0.1", "Authorize">>>;
+export const keyed = validator.validate(
+  "DataTransfer",
+  "response",
+  {},
+  {
+    dataTransfer: { vendorId: "acme", messageId: "Level" },
+  },
+);
+
+// A name of another version's catalog only is an extension action here.
+export const diagnostics = createValidator({
+  version: "2.0.1",
+  schemas: v201,
+  extensions: {
+    actions: [
+      defineAction({
+        action: "DiagnosticsStatusNotification",
+        request: schema,
+        response: schema,
+        routes,
+      }),
+    ],
+  },
+});
+export const authorized = authorizeAction(
+  { version: "2.0.1", action: "HeartbeatPlus", frame: "call", sender: "station", receiver: "csms" },
+  { extensions: { actions: [plus] } },
+);
+
+const authorizeAction201 = defineAction({
+  action: "Authorize",
+  request: schema,
+  response: schema,
+  routes,
+});
+export const catalogName = createValidator({
+  version: "2.0.1",
+  schemas: v201,
+  // @ts-expect-error an action of the version's catalog is not an extension
+  extensions: { actions: [authorizeAction201] },
+});
+export const customData16 = createValidator({
+  version: "1.6",
+  schemas: v16,
+  // @ts-expect-error OCPP 1.6 has no CustomData
+  extensions: { customData: [acme] },
+});
+// @ts-expect-error an action name is a string
+export const numericAction = defineAction({ action: 1, request: schema, response: schema, routes });
+export const badRole = defineAction({
+  action: "X",
+  request: schema,
+  response: schema,
+  // @ts-expect-error a route joins two known roles
+  routes: [{ sender: "charger", receiver: "csms" }],
+});
+// @ts-expect-error a schema is an object
+export const stringSchema = defineAction({ action: "X", request: "{}", response: schema, routes });
+// @ts-expect-error vendorId is a string
+export const numericVendor = defineDataTransfer({ vendorId: 7 });
+// @ts-expect-error messageId is a string
+export const numericMessage = defineDataTransfer({ vendorId: "acme", messageId: 7 });
+// @ts-expect-error a CustomData registration needs its schema
+export const noSchema = defineCustomData({ vendorId: "acme" });
+// @ts-expect-error the DataTransfer keys need a vendorId
+export const noVendor = validator.validate("DataTransfer", "response", {}, { dataTransfer: {} });
