@@ -75,8 +75,8 @@ function expect(condition: boolean, message: string): asserts condition {
   }
 }
 
-/** A frozen deep copy of `descriptor`, after checking the shape of `fields`. */
-function snapshot<T>(label: string, descriptor: unknown, fields: Record<string, string>): T {
+/** Checks the shape of `fields` in `descriptor`, which it neither copies nor freezes. */
+function checkFields(label: string, descriptor: unknown, fields: Record<string, string>): void {
   expect(isObject(descriptor), `${label} must be an object`);
   for (const [field, kind] of Object.entries(fields)) {
     const value = descriptor[field];
@@ -86,6 +86,10 @@ function snapshot<T>(label: string, descriptor: unknown, fields: Record<string, 
       (kind.startsWith("string") ? typeof value === "string" : isObject(value));
     expect(ok, `${label} ${field} must be ${kind.startsWith("string") ? "a string" : "a schema"}`);
   }
+}
+
+/** A frozen deep copy of `descriptor`, which must be checked already. */
+function freezeCopy<T>(label: string, descriptor: unknown): T {
   try {
     return deepFreeze(structuredClone(descriptor)) as T;
   } catch (error) {
@@ -93,10 +97,17 @@ function snapshot<T>(label: string, descriptor: unknown, fields: Record<string, 
   }
 }
 
-/** Checks and freezes an extension action. */
-export function defineAction<const Name extends string, Req = unknown, Res = unknown>(
-  descriptor: Omit<ActionDescriptor<Name, Req, Res>, "~types">,
-): ActionDescriptor<Name, Req, Res> {
+/** A frozen deep copy of `descriptor`, after checking the shape of `fields`. */
+function snapshot<T>(label: string, descriptor: unknown, fields: Record<string, string>): T {
+  checkFields(label, descriptor, fields);
+  return freezeCopy(label, descriptor);
+}
+
+/**
+ * Checks the shape of an extension action and returns it as is: no copy, no
+ * freeze. The authorization path, which reads only names and routes, uses it.
+ */
+export function checkAction(descriptor: unknown): ActionDescriptor {
   const { routes } = descriptor as { routes?: unknown };
   expect(
     Array.isArray(routes) &&
@@ -105,13 +116,21 @@ export function defineAction<const Name extends string, Req = unknown, Res = unk
         (route: unknown) =>
           isObject(route) && roles.includes(route["sender"]) && roles.includes(route["receiver"]),
       ),
-    `Extension action ${name(descriptor.action)} routes must be a non-empty list of sender/receiver role pairs`,
+    `Extension action ${name((descriptor as Descriptor).action)} routes must be a non-empty list of sender/receiver role pairs`,
   );
-  return snapshot("Extension action", descriptor, {
+  checkFields("Extension action", descriptor, {
     action: "string",
     request: "schema",
     response: "schema",
   });
+  return descriptor as ActionDescriptor;
+}
+
+/** Checks and freezes an extension action. */
+export function defineAction<const Name extends string, Req = unknown, Res = unknown>(
+  descriptor: Omit<ActionDescriptor<Name, Req, Res>, "~types">,
+): ActionDescriptor<Name, Req, Res> {
+  return freezeCopy("Extension action", checkAction(descriptor));
 }
 
 /** Checks and freezes a DataTransfer registration. */
@@ -142,13 +161,18 @@ function listOf<T>(registries: object | undefined, key: string, define: (x: neve
   return list.map((descriptor) => define(descriptor as never));
 }
 
-/** Registered actions of `version` by name: catalog names and duplicates are refused. */
+/**
+ * Registered actions of `version` by name: catalog names and duplicates are
+ * refused. `define` checks each descriptor: {@link defineAction} snapshots it,
+ * {@link checkAction} returns it as is.
+ */
 export function registeredActions(
   version: Version,
   extensions: object | undefined,
+  define: (descriptor: never) => ActionDescriptor,
 ): ReadonlyMap<string, ActionDescriptor> {
   const actions = new Map<string, ActionDescriptor>();
-  for (const descriptor of listOf(extensions, "actions", defineAction)) {
+  for (const descriptor of listOf(extensions, "actions", define)) {
     const { action } = descriptor;
     expect(
       !Object.hasOwn(actionCatalog[version], action),
@@ -201,7 +225,7 @@ export function compileExtensions(
   };
 
   const actions = new Map<string, Validators>();
-  for (const [action, descriptor] of registeredActions(version, extensions)) {
+  for (const [action, descriptor] of registeredActions(version, extensions, defineAction)) {
     actions.set(action, both(`Extension action ${name(action)}`, descriptor));
   }
 
