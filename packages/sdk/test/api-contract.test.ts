@@ -10,6 +10,8 @@ import {
   submit,
 } from "../src/index.js";
 
+import { bindSession } from "../src/rpc/session.js";
+
 const legacy = { version: "1.6", binding: "json" } as const;
 const latest = { version: "2.1", binding: "json" } as const;
 const request = { chargePointVendor: "Example", chargePointModel: "A" };
@@ -88,6 +90,40 @@ describe("functional API prototype", () => {
     expect(inboundTypes).toEqual([]);
   });
 
+  it("waits for local transport completion before reporting SEND written", async () => {
+    let resolveWrite!: () => void;
+    const write = new Promise<void>((resolve) => {
+      resolveWrite = resolve;
+    });
+    const station = bindSession(
+      "2.1",
+      "station",
+      () => write,
+      () => {},
+    );
+    const events: string[] = [];
+    onEvent(station, "frame", ({ direction }) => {
+      events.push(direction);
+    });
+    let settled = false;
+    const sending = send(station, "NotifyPeriodicEventStream", {
+      id: 0,
+      pending: 0,
+      basetime: "2026-01-01T00:00:00Z",
+      data: [{ t: 0, v: "10" }],
+    }).then((result) => {
+      settled = true;
+      return result;
+    });
+
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    expect(events).toEqual([]);
+    resolveWrite();
+    await expect(sending).resolves.toMatchObject({ ok: true, value: { written: true } });
+    expect(events).toEqual(["outgoing"]);
+  });
+
   it("reports handler faults as results and rejects forged sessions", async () => {
     const { station, csms } = connectMemory(legacy, legacy);
     onCall(csms, "BootNotification", () => {
@@ -103,6 +139,37 @@ describe("functional API prototype", () => {
       TypeError,
     );
   });
+
+  it.each([false, true])(
+    "contains a failed reply write (handler present: %s)",
+    async (hasHandler) => {
+      let receive!: (raw: string) => void;
+      const writes: number[] = [];
+      const events: string[] = [];
+      const csms = bindSession(
+        "1.6",
+        "csms",
+        (raw) => {
+          writes.push(JSON.parse(raw)[0]);
+          const error = new Error("transport write failed");
+          if (hasHandler) return Promise.reject(error);
+          throw error;
+        },
+        (receiver) => {
+          receive = receiver;
+        },
+      );
+      if (hasHandler) onCall(csms, "BootNotification", () => response);
+      onEvent(csms, "handler-error", ({ type }) => events.push(type));
+      onEvent(csms, "receive-error", ({ type }) => events.push(type));
+
+      receive(JSON.stringify([2, "boot-1", "BootNotification", request]));
+      await new Promise<void>((resolve) => setImmediate(resolve));
+
+      expect(writes).toEqual([hasHandler ? 3 : 4]);
+      expect(events).toEqual(["receive-error"]);
+    },
+  );
 
   it("preserves original input while inspecting frames without a session", () => {
     const raw = ' [2, "request-1", "Reset", { "type": "Soft" }] ';
