@@ -242,14 +242,8 @@ export type DecodeResult<V extends Version> =
   | { readonly ok: true; readonly raw: string; readonly frame: FrameFor<V> }
   | { readonly ok: false; readonly raw: string; readonly diagnostic: FrameDiagnostic<V> };
 
-export type EncodeReason =
-  | "unknown-message-type"
-  | "unsupported-message-type"
-  | "invalid-message-id"
-  | "invalid-action"
-  | "invalid-arity"
-  | "invalid-payload"
-  | "invalid-error";
+/** The encoder receives a value, not text: a non-array is `unknown-message-type`. */
+export type EncodeReason = Exclude<DiagnosticReason, "invalid-json" | "not-an-array">;
 
 export type EncodeResult =
   | { readonly ok: true; readonly raw: string }

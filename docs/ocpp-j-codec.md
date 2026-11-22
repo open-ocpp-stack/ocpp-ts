@@ -172,11 +172,15 @@ Notes:
 - an empty or non-string action, or a signed action without `-Signed`:
   `invalid-action`;
 - a payload that is not an object or `null`, a signed extension or payload that
-  is not an object, or a value JSON cannot write (BigInt, cycles):
-  `invalid-payload`;
+  is not an object, or a value JSON cannot write (BigInt, cycles, a throwing
+  getter): `invalid-payload`;
 - an error code outside `rpcErrorCodes[version]`, a description that is not a
   string or exceeds 255 characters on 2.x, or details that are not an object:
   `invalid-error`.
+
+These checks run on the frame as given and again on its serialised text, so a
+`toJSON` method (a `Date` payload, details that serialise as `null`) cannot
+produce a frame the decoder would refuse.
 
 A frame built with the right types encodes to compact JSON that decodes back to
 an equal frame, and decoding compact JSON then encoding it gives the same text.

@@ -30,12 +30,16 @@ export function encodeFrame<V extends Version>(
 ): EncodeResult {
   const { version } = options;
   if (!isVersion(version)) throw new TypeError(`Unknown OCPP version "${String(version)}"`);
-  const refusal = check(frame, version);
-  if (refusal) return refusal;
   try {
-    return { ok: true, raw: JSON.stringify(frame) };
+    // The given frame is checked so that JSON's silent rewrites (undefined
+    // or a function becoming null) are refused; the serialised snapshot is
+    // checked so that what `toJSON` produced is what the decoder accepts.
+    const before = check(frame, version);
+    if (before) return before;
+    const raw = JSON.stringify(frame);
+    return check(JSON.parse(raw), version) ?? { ok: true, raw };
   } catch {
-    // BigInt values and cycles cannot be written as JSON.
+    // BigInt values, cycles, throwing getters and Proxy traps.
     return refuse("invalid-payload", "Frame contains values JSON cannot represent");
   }
 }

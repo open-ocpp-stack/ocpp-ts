@@ -179,6 +179,67 @@ describe("encodeFrame accepts every permitted frame kind", () => {
   });
 });
 
+function cyclic(): Record<string, unknown> {
+  const payload: Record<string, unknown> = {};
+  payload.self = payload;
+  return payload;
+}
+
+function throwingGetter(): Record<string, unknown> {
+  return Object.defineProperty({}, "boom", {
+    enumerable: true,
+    get() {
+      throw new Error("getter");
+    },
+  });
+}
+
+/** Frames whose checked value and serialised text would differ, or that cannot be read. */
+const unserialisable: readonly (readonly [label: string, frame: unknown, reason: EncodeReason])[] =
+  [
+    ["payload serialised by toJSON as a string", [2, "1", "A", new Date(0)], "invalid-payload"],
+    [
+      "frame serialised by toJSON as an object",
+      { toJSON: () => ({ a: 1 }) },
+      "unknown-message-type",
+    ],
+    ["cyclic payload", [2, "1", "Heartbeat", cyclic()], "invalid-payload"],
+    ["payload with a throwing getter", [2, "1", "Heartbeat", throwingGetter()], "invalid-payload"],
+    [
+      "frame Proxy that throws on read",
+      new Proxy([3, "1", {}], {
+        get() {
+          throw new Error("trap");
+        },
+      }),
+      "invalid-payload",
+    ],
+    ["undefined payload serialised as null", [3, "1", undefined], "invalid-payload"],
+  ];
+
+describe("encodeFrame checks the serialised frame", () => {
+  it.each(unserialisable)("%s", (_label, frame, reason) => {
+    const result = encodeUnchecked(frame, "1.6");
+    if (result.ok) throw new Error(`expected a refusal, got ${result.raw}`);
+    expect(result.reason).toBe(reason);
+  });
+
+  it("refuses error details that toJSON serialises as null, without a cast", () => {
+    const result = encodeFrame([4, "1", "GenericError", "", { toJSON: () => null }], {
+      version: "2.1",
+    });
+    expect(result).toMatchObject({ ok: false, reason: "invalid-error" });
+  });
+
+  it("encodes the serialised text of a payload whose toJSON yields an object", () => {
+    const payload = { toJSON: () => ({ status: "Accepted" }) };
+    expect(encodeFrame([3, "1", payload], { version: "1.6" })).toStrictEqual({
+      ok: true,
+      raw: '[3,"1",{"status":"Accepted"}]',
+    });
+  });
+});
+
 describe("encodeFrame programmer errors", () => {
   it("throws TypeError for an unknown version, as decodeFrame does", () => {
     expect(() => encodeFrame([3, "1", {}], { version: "3.0" } as never)).toThrow(TypeError);
