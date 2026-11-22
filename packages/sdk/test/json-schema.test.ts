@@ -29,6 +29,15 @@ describe("schema compiler API", () => {
     expect(result.ok && result.value).toBe(instance);
   });
 
+  it("accepts only plain objects for type object, as JSON.parse produces", () => {
+    expect(validate({ type: "object" }, Object.create(null)).ok).toBe(true);
+    for (const instance of [new Date(0), new Map()]) {
+      expect(issues({ type: "object" }, instance)).toEqual([
+        { instancePath: "", schemaPath: "#/type", keyword: "type", params: { type: "object" } },
+      ]);
+    }
+  });
+
   it("caches validators per schema object and per compiler", () => {
     const schema = { type: "string" };
     const other = createSchemaCompiler({ defaultDraft: "draft-04" });
