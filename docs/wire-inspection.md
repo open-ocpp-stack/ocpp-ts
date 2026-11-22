@@ -52,13 +52,18 @@ socket.on("message", (text: string) => {
 | --------------- | ------------------ | --------------------------------------------------------------------- |
 | `capture`       | `"metadata"`       | `"metadata"` or `"raw"`: whether the observation keeps the text       |
 | `maxRawLength`  | `65536`            | UTF-8 bytes of text kept in raw capture                               |
-| `onObservation` | none               | Receives each observation; without it the inspector is disabled       |
-| `onError`       | none               | Receives observer failures, clock failures and invalid context values |
+| `onObservation` | none               | Receives each observation; unless it is a function, inspection is off |
+| `onError`       | none               | Receives observer failures, clock failures and context failures       |
 | `now`           | `() => new Date()` | Clock used for `timestamp`                                            |
 
 `maxRawLength` must be a non-negative safe integer, whatever the capture mode;
 any other value is a programmer error and `createWireInspector` throws
 `TypeError`. This is the only throw.
+
+The context is checked in two places only: a `null` or `undefined` context
+goes to `onError`, and a `version` that is not a supported version goes to
+`onError` with an observation that has empty `metadata`. `direction` and
+`encoding` are passed through to the observation unchecked.
 
 The context of each call carries `direction` (`"station-to-csms"` or
 `"csms-to-station"`, named after the peers like the model `Role`), the
@@ -121,8 +126,9 @@ kept only when the caller asks for `capture: "raw"`, and then at most
 
 ## Disabled inspector
 
-An inspector without `onObservation` is disabled. `observe` then returns at
-once: it reads neither the context nor the clock, computes no size and does
+An inspector whose `onObservation` is not a function is disabled: absent,
+`undefined`, or a runtime `null` from an untyped caller or a deserialized
+configuration. `observe` then returns at once: it reads neither the context nor the clock, computes no size and does
 not decode. Callers can keep the `observe` call in their hot path and turn
 inspection on by configuration; there is no separate switch.
 
@@ -228,3 +234,9 @@ Trace SDK: the mapping and the export are tracked by #37.
   with it, because a record's `raw` must decode to the record's fields.
 - `action` on a CALLRESULT or a CALLERROR needs correlation with the CALL,
   which the stateless inspector does not do (#28, #37).
+- The signed CALL of OCPP 2.0.1 and 2.1 (P4-201/P4-21 §7.1,
+  `SignedCallFrame` in `packages/sdk/src/wire/frames.ts`) has 5 elements:
+  element 2 is the extension object, element 3 the `-Signed` action that
+  `metadata.action` reports, and element 4 the JWS payload. A mapper that
+  decodes `raw` by position must handle this form rather than read element 3
+  as the payload; extracting the payload from the JWS is #54.
