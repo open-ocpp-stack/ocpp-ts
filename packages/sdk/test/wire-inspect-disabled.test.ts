@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type * as Decode from "../src/wire/decode.js";
 import { createWireInspector } from "../src/index.js";
+import type { WireInspectorOptions } from "../src/index.js";
 
 // Counts every call the inspector makes to the codec; the mock stays in this file.
 const decodes = vi.hoisted(() => ({ count: 0 }));
@@ -33,6 +34,20 @@ describe("a disabled wire inspector", () => {
     const now = vi.fn(() => new Date("2026-01-02T03:04:05.678Z"));
     const onError = vi.fn();
     const inspector = createWireInspector({ capture: "raw", now, onError });
+
+    for (const raw of frames) inspector.observe(raw, context);
+
+    expect(decodes.count).toBe(0);
+    expect(now).not.toHaveBeenCalled();
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it("never decodes nor reads the clock when onObservation is not a function", () => {
+    const now = vi.fn(() => new Date("2026-01-02T03:04:05.678Z"));
+    const onError = vi.fn();
+    // Runtime-only case: a JavaScript caller or a deserialized config passes null.
+    const onObservation = null as unknown as NonNullable<WireInspectorOptions["onObservation"]>;
+    const inspector = createWireInspector({ capture: "raw", now, onError, onObservation });
 
     for (const raw of frames) inspector.observe(raw, context);
 

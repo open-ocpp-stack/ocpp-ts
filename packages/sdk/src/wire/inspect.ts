@@ -51,7 +51,7 @@ export type WireInspectorOptions = {
   readonly capture?: WireCapture;
   /** UTF-8 bytes kept in raw capture, default 65 536. */
   readonly maxRawLength?: number;
-  /** Without it the inspector is disabled: `observe` returns at once. */
+  /** Without a function here the inspector is disabled: `observe` returns at once. */
   readonly onObservation?: (observation: WireObservation) => void | Promise<void>;
   /** Observer throw or rejection, clock failure, invalid context version. */
   readonly onError?: (error: unknown) => void;
@@ -90,7 +90,7 @@ export function createWireInspector(options: WireInspectorOptions = {}): WireIns
   const limit = capture === "raw" ? maxRawLength : Infinity;
 
   const observe = (raw: string, context: WireContext): void => {
-    if (onObservation === undefined) return;
+    if (typeof onObservation !== "function") return;
     try {
       const { direction, version, encoding, connection } = context;
       let timestamp: string;
