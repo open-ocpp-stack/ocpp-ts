@@ -1,13 +1,33 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { emitPayloadTypes } from "./emit-payload-types.mjs";
 import { fingerprint, readJson } from "./provenance.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const output = "packages/sdk/src/model/generated/actions.ts";
-const versions = ["1.6", "2.0.1", "2.1"];
+const generated = "packages/sdk/src/model/generated";
+const output = `${generated}/actions.ts`;
+const schemaManifest = "packages/sdk/schemas/manifest.json";
+const sources = "packages/sdk/provenance/sources.json";
+const header = [
+  "// This file is generated, do not edit.",
+  "// Regenerate with: node scripts/generate-model.mjs --write",
+  "// formatVersion: 1",
+];
+// The only list of generated OCPP versions. A JSON schema file stem names its
+// root type, except OCPP 1.6 requests, whose files are named after the action.
+const generatedVersions = [
+  { version: "1.6", output: `${generated}/v16.ts`, rootType: rootTypeFor16 },
+  { version: "2.0.1", output: `${generated}/v201.ts`, rootType: (stem) => stem },
+  { version: "2.1", output: `${generated}/v21.ts`, rootType: (stem) => stem },
+];
+const versions = generatedVersions.map(({ version }) => version);
+
+function rootTypeFor16(stem) {
+  return stem.endsWith("Response") ? stem : `${stem}Request`;
+}
 const kinds = ["CALL", "SEND"];
 const roles = ["station", "csms", "local-controller"];
 
@@ -65,17 +85,61 @@ function buildCatalog(version, { types }, { rules }) {
   );
 }
 
-function format(source) {
+function format(path, source) {
   const result = spawnSync(
     join(root, "node_modules/.bin/vp"),
-    ["fmt", "--stdin-filepath=" + output],
+    ["fmt", "--stdin-filepath=" + path],
     { cwd: root, input: source, encoding: "utf8" },
   );
   assert.equal(result.status, 0, `Formatter failed: ${result.error ?? result.stderr}`);
   return result.stdout;
 }
 
-export async function generateModel(directory = root) {
+async function loadSchemas(directory, manifest, { version, rootType }) {
+  const files = manifest.files
+    .filter((file) => file.version === version)
+    .sort((left, right) => (left.path < right.path ? -1 : 1));
+  assert(files.length > 0, `No vendored schemas for OCPP ${version}`);
+  const archives = [...new Set(files.map(({ archive }) => archive.sha256))];
+  assert.equal(archives.length, 1, `Expected one source archive for OCPP ${version}`);
+  const entries = await Promise.all(
+    files.map(async ({ path }) => ({
+      typeName: rootType(basename(path, ".json")),
+      schema: await readJson(directory, path),
+      source: path,
+    })),
+  );
+  return { entries, archiveSha256: archives[0] };
+}
+
+async function generatePayloadTypes(directory) {
+  const [manifest, { releases }] = await Promise.all([
+    readJson(directory, schemaManifest),
+    readJson(directory, sources),
+  ]);
+  assert.equal(manifest.formatVersion, 1);
+  const manifestSha256 = fingerprint(manifest);
+  return Promise.all(
+    generatedVersions.map(async (target) => {
+      const release = releases.find(({ version }) => version === target.version);
+      assert(release, `No release for OCPP ${target.version} in sources.json`);
+      const { entries, archiveSha256 } = await loadSchemas(directory, manifest, target);
+      assert.equal(archiveSha256, release.archive.sha256, `Archive mismatch for ${target.version}`);
+      const source = [
+        ...header,
+        `// ocppVersion: ${target.version}`,
+        `// edition: ${release.edition}`,
+        `// archiveSha256: ${archiveSha256}`,
+        `// schemaManifestSha256: ${manifestSha256}`,
+        "",
+        emitPayloadTypes(entries),
+      ].join("\n");
+      return [target.output, format(target.output, source)];
+    }),
+  );
+}
+
+async function generateActionCatalog(directory) {
   const [inventory, directions] = await Promise.all([
     readJson(directory, "normative/inventory.json"),
     readJson(directory, "normative/directions.json"),
@@ -93,9 +157,7 @@ export async function generateModel(directory = root) {
     ]),
   );
   const source = [
-    "// This file is generated, do not edit.",
-    "// Regenerate with: node scripts/generate-model.mjs --write",
-    "// formatVersion: 1",
+    ...header,
     `// inventorySha256: ${fingerprint(inventory)}`,
     `// directionRulesSha256: ${fingerprint(directions)}`,
     "",
@@ -105,21 +167,34 @@ export async function generateModel(directory = root) {
     )} as const;`,
     "",
   ].join("\n");
-  return format(source);
+  return format(output, source);
+}
+
+/** @returns {Promise<Record<string, string>>} Generated source by repository path. */
+export async function generateModel(directory = root) {
+  const [catalog, payloadTypes] = await Promise.all([
+    generateActionCatalog(directory),
+    generatePayloadTypes(directory),
+  ]);
+  return Object.fromEntries([[output, catalog], ...payloadTypes]);
 }
 
 export async function checkModel(directory = root) {
-  const [expected, actual] = await Promise.all([
-    generateModel(directory),
-    readFile(join(directory, output), "utf8"),
-  ]);
-  assert.equal(actual, expected, "Action catalog is stale. Regenerate it with --write.");
+  for (const [path, expected] of Object.entries(await generateModel(directory))) {
+    const actual = await readFile(join(directory, path), "utf8").catch((error) => {
+      if (error.code === "ENOENT") assert.fail(`${path} is missing. Regenerate it with --write.`);
+      throw error;
+    });
+    assert(actual === expected, `${path} is stale. Regenerate it with --write.`);
+  }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   switch (process.argv[2]) {
     case "--write":
-      await writeFile(join(root, output), await generateModel(root));
+      for (const [path, source] of Object.entries(await generateModel(root))) {
+        await writeFile(join(root, path), source);
+      }
       break;
     case "--check":
       await checkModel();
