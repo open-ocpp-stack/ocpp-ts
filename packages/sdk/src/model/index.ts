@@ -1,4 +1,7 @@
 import { actionCatalog as generatedActionCatalog } from "./generated/actions.js";
+import type * as v16 from "./generated/v16.js";
+import type * as v201 from "./generated/v201.js";
+import type * as v21 from "./generated/v21.js";
 
 export type Version = "1.6" | "2.0.1" | "2.1";
 export type Binding = "json" | "soap";
@@ -174,6 +177,36 @@ export type SendAction<V extends Version, Sender extends ActionRole = ActionRole
 export type InitiatorOf<V extends Version, A extends ActionName<V>> = V extends Version
   ? (DirectionsOf<V, A, "CALL"> | DirectionsOf<V, A, "SEND">)["sender"]
   : never;
+
+type CallRequestMaps = {
+  readonly "1.6": v16.CallRequests;
+  readonly "2.0.1": v201.CallRequests;
+  readonly "2.1": v21.CallRequests;
+};
+type CallResponseMaps = {
+  readonly "1.6": v16.CallResponses;
+  readonly "2.0.1": v201.CallResponses;
+  readonly "2.1": v21.CallResponses;
+};
+type PayloadIn<Maps extends Record<Version, object>, V extends Version, A> = V extends Version
+  ? A extends keyof Maps[V]
+    ? Maps[V][A]
+    : never
+  : never;
+
+/** Request payload of CALL action `A` in version `V`, whoever initiates it. */
+export type RequestOf<V extends Version, A extends CallAction<V, ActionRole>> = PayloadIn<
+  CallRequestMaps,
+  V,
+  A
+>;
+
+/** Response payload of CALL action `A` in version `V`, whoever initiates it. */
+export type ResponseOf<V extends Version, A extends CallAction<V, ActionRole>> = PayloadIn<
+  CallResponseMaps,
+  V,
+  A
+>;
 
 function deepFreeze<T>(value: T): T {
   if (typeof value === "object" && value !== null) {

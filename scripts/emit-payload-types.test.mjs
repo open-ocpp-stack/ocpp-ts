@@ -227,3 +227,32 @@ test("maps a schema made only of annotations to unknown", () => {
     /file0\.json#\/properties\/data/,
   );
 });
+
+test("maps each CALL action to its request and response root types", () => {
+  const output = emitPayloadTypes(
+    ["ResetRequest", "ResetResponse", "BootRequest", "BootResponse", "Stream"].map(
+      (typeName, index) => ({ typeName, schema: root({}), source: `file${index}.json` }),
+    ),
+    ["Reset", "Boot"],
+  ).replace(/\s+/g, " ");
+  assert.match(
+    output,
+    /export interface CallRequests \{ Boot: BootRequest; Reset: ResetRequest; \}/,
+  );
+  assert.match(
+    output,
+    /export interface CallResponses \{ Boot: BootResponse; Reset: ResetResponse; \}/,
+  );
+  assert.doesNotMatch(output, /Stream;/);
+});
+
+test("rejects a CALL action without a request or response root type", () => {
+  const entries = (...names) =>
+    names.map((typeName) => ({ typeName, schema: root({}), source: `${typeName}.json` }));
+  assert.throws(() => emitPayloadTypes(entries("ResetRequest"), ["Reset"]), /ResetResponse.*Reset/);
+  assert.throws(() => emitPayloadTypes(entries("ResetResponse"), ["Reset"]), /ResetRequest.*Reset/);
+  assert.throws(
+    () => emitPayloadTypes(entries("CallRequests", "AResponse", "ARequest"), ["A"]),
+    /CallRequests/,
+  );
+});

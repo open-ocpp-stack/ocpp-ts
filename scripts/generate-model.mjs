@@ -112,7 +112,7 @@ async function loadSchemas(directory, manifest, { version, rootType }) {
   return { entries, archiveSha256: archives[0] };
 }
 
-async function generatePayloadTypes(directory) {
+async function generatePayloadTypes(directory, catalog) {
   const [manifest, { releases }] = await Promise.all([
     readJson(directory, schemaManifest),
     readJson(directory, sources),
@@ -124,6 +124,9 @@ async function generatePayloadTypes(directory) {
       const release = releases.find(({ version }) => version === target.version);
       assert(release, `No release for OCPP ${target.version} in sources.json`);
       const { entries, archiveSha256 } = await loadSchemas(directory, manifest, target);
+      const callActions = Object.entries(catalog[target.version])
+        .filter(([, { CALL }]) => CALL.length > 0)
+        .map(([action]) => action);
       assert.equal(archiveSha256, release.archive.sha256, `Archive mismatch for ${target.version}`);
       const source = [
         ...header,
@@ -132,14 +135,14 @@ async function generatePayloadTypes(directory) {
         `// archiveSha256: ${archiveSha256}`,
         `// schemaManifestSha256: ${manifestSha256}`,
         "",
-        emitPayloadTypes(entries),
+        emitPayloadTypes(entries, callActions),
       ].join("\n");
       return [target.output, format(target.output, source)];
     }),
   );
 }
 
-async function generateActionCatalog(directory) {
+async function loadActionCatalog(directory) {
   const [inventory, directions] = await Promise.all([
     readJson(directory, "normative/inventory.json"),
     readJson(directory, "normative/directions.json"),
@@ -156,6 +159,10 @@ async function generateActionCatalog(directory) {
       ),
     ]),
   );
+  return { catalog, inventory, directions };
+}
+
+function generateActionCatalog({ catalog, inventory, directions }) {
   const source = [
     ...header,
     `// inventorySha256: ${fingerprint(inventory)}`,
@@ -172,11 +179,9 @@ async function generateActionCatalog(directory) {
 
 /** @returns {Promise<Record<string, string>>} Generated source by repository path. */
 export async function generateModel(directory = root) {
-  const [catalog, payloadTypes] = await Promise.all([
-    generateActionCatalog(directory),
-    generatePayloadTypes(directory),
-  ]);
-  return Object.fromEntries([[output, catalog], ...payloadTypes]);
+  const actions = await loadActionCatalog(directory);
+  const payloadTypes = await generatePayloadTypes(directory, actions.catalog);
+  return Object.fromEntries([[output, generateActionCatalog(actions)], ...payloadTypes]);
 }
 
 export async function checkModel(directory = root) {
