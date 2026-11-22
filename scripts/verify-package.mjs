@@ -181,6 +181,7 @@ try {
     "wire/frames",
     "wire/decode",
     "wire/encode",
+    "wire/inspect",
   ];
   const expectedFiles = [
     ...fixed,
