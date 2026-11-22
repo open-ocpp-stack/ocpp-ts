@@ -11,6 +11,13 @@ downloads retrieved on 2026-11-21.
 | 2.0.1 Edition 4 | 2020-03-31 Part 3 archive | 2026-09 bundle with separate ZIP pin      | —                                           |
 | 2.1 Edition 2   | 2025-01-23 Part 3 archive | 2026-09 bundle with separate ZIP pin      | —                                           |
 
+The 1.6 release also pins the OCPP 1.6 Security Whitepaper Edition 4
+(2026-02-05) as a supplement (`securityWhitepaper` in the manifest): its own
+archive, whitepaper PDF and inner `JSON_schemas.zip`. Its 22 JSON schemas add
+11 actions to the 1.6 JSON binding, for 39 in total. The whitepaper covers
+OCPP 1.6-J only and publishes no WSDL, so the 1.6 SOAP inventory keeps its 28
+actions. The Edition 4 schemas are byte-identical to the Edition 3 ones.
+
 The two 2.x edition readmes retain the earlier Part 3 schema snapshots. The
 2026-09 2.x errata describe corrections to requirements and test cases without
 changes to the message schemas. The 1.6 JSON 2025-04 errata accompanied updated
@@ -28,7 +35,9 @@ functional use cases. The generator requires a reviewed direction for every
 inventoried action and a matching inventory entry for every rule.
 
 - 1.6 uses the initiators from Edition 2 sections 4 and 5 for JSON and exposes
-  requests and responses using the receiving service's WSDL for SOAP.
+  requests and responses using the receiving service's WSDL for SOAP. The
+  whitepaper actions take their senders from the message definitions in
+  chapter 5 of the whitepaper.
 - `CALLRESULT` rows reverse the corresponding `CALL` direction. For JSON,
   `CALLERROR` uses the same response direction, and 2.1 `CALLRESULTERROR` uses
   the original call direction. The wire error and response frames refer to
@@ -51,7 +60,9 @@ tracked separately.
 1. From a clean checkout, run `python3 scripts/audit-oca-sources.py`. The audit
    fetches the pinned ZIPs, verifies full and inner SHA-256 values and compares
    the extracted action inventories. It also verifies that the separate 2.x
-   errata PDFs exactly match the copies in the edition archives.
+   errata PDFs exactly match the copies in the edition archives, and verifies
+   the supplementary archives of a release, such as the 1.6 security
+   whitepaper, with the same outer and inner digest checks.
 2. For an offline archive audit, save the downloaded ZIPs outside the
    checkout using the manifest's `file` names. Pass that directory as
    `--archive-dir`.
@@ -71,8 +82,10 @@ tracked separately.
 [packages/sdk/schemas](../packages/sdk/schemas/NOTICE.md) holds the official
 JSON schemas of the three releases, byte for byte as published, under `v16/`,
 `v201/` and `v21/`. Its `manifest.json` records the repository path, SHA-256,
-size, version, source archive with its SHA-256, inner Part 3 archive with its
-SHA-256 for 2.x, and archive member of every file. `provenance.mjs --check`
+size, version, source archive with its SHA-256, inner archive with its SHA-256
+(the 2.x Part 3 archives and the whitepaper's `JSON_schemas.zip`), and archive
+member of every file. The 1.6 directory holds the 56 core schemas and the 22
+whitepaper schemas; the manifest's `archive` field tells them apart. `provenance.mjs --check`
 verifies the files against the manifest offline: no unlisted file, no missing
 file, no changed digest. The archive audit also compares the manifest with the
 files in the pinned archives. `.gitattributes` disables line-ending conversion
@@ -87,7 +100,8 @@ python3 scripts/audit-oca-sources.py --archive-dir <dir> --extract-schemas packa
 ```
 
 The extraction verifies every archive and inner archive digest before it
-writes a file, and checks the expected schema count per release. Remove
+writes a file, checks the expected schema count per release (supplements
+included), and refuses two archives that publish the same schema file. Remove
 schemas a release no longer publishes by hand; the offline check reports them.
 
 [NOTICE.md](../packages/sdk/provenance/NOTICE.md) describes the notices and
