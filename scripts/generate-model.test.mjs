@@ -10,11 +10,13 @@ import { fingerprint, readJson } from "./provenance.mjs";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const generated = "packages/sdk/src/model/generated";
 const output = `${generated}/actions.ts`;
+const validation = "packages/sdk/src/validation/generated";
 const inputs = [
   "normative",
   "packages/sdk/schemas",
   "packages/sdk/provenance/sources.json",
   generated,
+  validation,
 ];
 
 async function withCopy(run) {
@@ -38,6 +40,9 @@ test("generates byte-identical output on repeated runs", async () => {
     `${generated}/v16.ts`,
     `${generated}/v201.ts`,
     `${generated}/v21.ts`,
+    `${validation}/v16.ts`,
+    `${validation}/v201.ts`,
+    `${validation}/v21.ts`,
   ]);
   for (const source of Object.values(first)) {
     assert.match(source, /generated, do not edit/);
@@ -97,6 +102,41 @@ test("maps every SEND action of the catalog to its payload type", async () => {
   }
 });
 
+test("imports every vendored schema of the version, and only those, as JSON", async () => {
+  const manifest = await readJson(root, "packages/sdk/schemas/manifest.json");
+  const model = await generateModel(root);
+  for (const [version, folder] of [
+    ["1.6", "v16"],
+    ["2.0.1", "v201"],
+    ["2.1", "v21"],
+  ]) {
+    const source = model[`${validation}/${folder}.ts`];
+    const imported = [...source.matchAll(/^import \w+ from "([^"]+)" with \{ type: "json" \};$/gm)]
+      .map(([, path]) => path)
+      .sort();
+    const expected = manifest.files
+      .filter((file) => file.version === version)
+      .map(({ path }) => path.replace("packages/sdk/", "../../../"))
+      .sort();
+    assert.deepEqual(imported, expected);
+    assert.match(source, new RegExp(`^// ocppVersion: ${version.replaceAll(".", "\\.")}$`, "m"));
+    assert.match(source, new RegExp(`export const schemas: VersionSchemas<"${version}"> = \\{`));
+  }
+});
+
+test("keys request, response and send schemas by catalog action", async () => {
+  const model = await generateModel(root);
+  const flat = (folder) => model[`${validation}/${folder}.ts`].replace(/\s+/g, " ");
+  assert.match(flat("v16"), /request: \{ Authorize: AuthorizeRequest,/);
+  assert.match(flat("v16"), /response: \{ Authorize: AuthorizeResponse,/);
+  assert.match(flat("v16"), /send: \{\},/);
+  assert.match(
+    flat("v21"),
+    /send: \{ NotifyPeriodicEventStream: NotifyPeriodicEventStreamSend,? \}/,
+  );
+  assert.doesNotMatch(flat("v21"), /request: \{[^}]*NotifyPeriodicEventStream:/);
+});
+
 test("accepts the committed generated files", async () => {
   await checkModel(root);
 });
@@ -116,6 +156,18 @@ test("rejects stale payload types", async () => {
     const committed = await readFile(path, "utf8");
     await writeFile(path, committed.replace("ImmediateAndResume", "Immediate"));
     await assert.rejects(checkModel(directory), /v21\.ts is stale/);
+  });
+});
+
+test("rejects a stale validation schema module", async () => {
+  await withCopy(async (directory) => {
+    const path = join(directory, validation, "v201.ts");
+    const committed = await readFile(path, "utf8");
+    await writeFile(
+      path,
+      committed.replace("Authorize: AuthorizeRequest", "Authorize: ResetRequest"),
+    );
+    await assert.rejects(checkModel(directory), /validation\/generated\/v201\.ts is stale/);
   });
 });
 

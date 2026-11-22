@@ -8,6 +8,7 @@ import { fingerprint, readJson } from "./provenance.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const generated = "packages/sdk/src/model/generated";
+const validationGenerated = "packages/sdk/src/validation/generated";
 const output = `${generated}/actions.ts`;
 const schemaManifest = "packages/sdk/schemas/manifest.json";
 const sources = "packages/sdk/provenance/sources.json";
@@ -20,11 +21,16 @@ const header = [
 // OCPP version, built from that version's vendored schemas. A JSON schema
 // file stem names its root type, except OCPP 1.6 requests, whose files are
 // named after the action.
+// Each version also gets a schema set module importing those same schemas.
 const generatedVersions = [
-  { version: "1.6", output: `${generated}/v16.ts`, rootType: rootTypeFor16 },
-  { version: "2.0.1", output: `${generated}/v201.ts`, rootType: (stem) => stem },
-  { version: "2.1", output: `${generated}/v21.ts`, rootType: (stem) => stem },
-];
+  { version: "1.6", folder: "v16", rootType: rootTypeFor16 },
+  { version: "2.0.1", folder: "v201", rootType: (stem) => stem },
+  { version: "2.1", folder: "v21", rootType: (stem) => stem },
+].map((target) => ({
+  ...target,
+  output: `${generated}/${target.folder}.ts`,
+  schemaSet: `${validationGenerated}/${target.folder}.ts`,
+}));
 const versions = generatedVersions.map(({ version }) => version);
 
 function rootTypeFor16(stem) {
@@ -87,6 +93,45 @@ function buildCatalog(version, { types }, { rules }) {
   );
 }
 
+// One static JSON import per schema, keyed by catalog action: a CALL action
+// names its request and response roots, a SEND action its own root.
+function emitSchemaSet(version, entries, callActions, sendActions) {
+  const byType = new Map(entries.map((entry) => [entry.typeName, entry]));
+  const imports = [];
+  const map = (actions, typeName, suffix) =>
+    actions.map((action) => {
+      const entry = byType.get(typeName(action));
+      assert(entry, `No schema for ${typeName(action)} in OCPP ${version}`);
+      byType.delete(entry.typeName);
+      const binding = action + suffix;
+      const path = `../../../${entry.source.replace(/^packages\/sdk\//, "")}`;
+      imports.push(`import ${binding} from ${JSON.stringify(path)} with { type: "json" };`);
+      return `    ${action}: ${binding},`;
+    });
+  const request = map(callActions, (action) => `${action}Request`, "Request");
+  const response = map(callActions, (action) => `${action}Response`, "Response");
+  const send = map(sendActions, (action) => action, "Send");
+  assert.deepEqual([...byType.keys()], [], `Schemas of OCPP ${version} used by no action`);
+  return [
+    'import type { VersionSchemas } from "../schemas.js";',
+    ...imports,
+    "",
+    `export const schemas: VersionSchemas<${JSON.stringify(version)}> = {`,
+    `  version: ${JSON.stringify(version)},`,
+    "  request: {",
+    ...request,
+    "  },",
+    "  response: {",
+    ...response,
+    "  },",
+    "  send: {",
+    ...send,
+    "  },",
+    "};",
+    "",
+  ].join("\n");
+}
+
 function format(path, source) {
   const result = spawnSync(
     join(root, "node_modules/.bin/vp"),
@@ -114,7 +159,7 @@ async function loadSchemas(directory, manifest, { version, rootType }) {
   return { entries, archiveSha256: archives[0] };
 }
 
-async function generatePayloadTypes(directory, catalog) {
+async function generateVersionModules(directory, catalog) {
   const [manifest, { releases }] = await Promise.all([
     readJson(directory, schemaManifest),
     readJson(directory, sources),
@@ -131,18 +176,26 @@ async function generatePayloadTypes(directory, catalog) {
           .filter(([, routes]) => routes[kind].length > 0)
           .map(([action]) => action);
       assert.equal(archiveSha256, release.archive.sha256, `Archive mismatch for ${target.version}`);
-      const source = [
-        ...header,
-        `// ocppVersion: ${target.version}`,
-        `// edition: ${release.edition}`,
-        `// archiveSha256: ${archiveSha256}`,
-        `// schemaManifestSha256: ${manifestSha256}`,
-        "",
-        emitPayloadTypes(entries, actionsOf("CALL"), actionsOf("SEND")),
-      ].join("\n");
-      return [target.output, format(target.output, source)];
+      const headed = (body) =>
+        [
+          ...header,
+          `// ocppVersion: ${target.version}`,
+          `// edition: ${release.edition}`,
+          `// archiveSha256: ${archiveSha256}`,
+          `// schemaManifestSha256: ${manifestSha256}`,
+          "",
+          body,
+        ].join("\n");
+      const types = headed(emitPayloadTypes(entries, actionsOf("CALL"), actionsOf("SEND")));
+      const schemaSet = headed(
+        emitSchemaSet(target.version, entries, actionsOf("CALL"), actionsOf("SEND")),
+      );
+      return [
+        [target.output, format(target.output, types)],
+        [target.schemaSet, format(target.schemaSet, schemaSet)],
+      ];
     }),
-  );
+  ).then((outputs) => outputs.flat());
 }
 
 async function loadActionCatalog(directory) {
@@ -183,8 +236,8 @@ function generateActionCatalog({ catalog, inventory, directions }) {
 /** @returns {Promise<Record<string, string>>} Generated source by repository path. */
 export async function generateModel(directory = root) {
   const actions = await loadActionCatalog(directory);
-  const payloadTypes = await generatePayloadTypes(directory, actions.catalog);
-  return Object.fromEntries([[output, generateActionCatalog(actions)], ...payloadTypes]);
+  const versionModules = await generateVersionModules(directory, actions.catalog);
+  return Object.fromEntries([[output, generateActionCatalog(actions)], ...versionModules]);
 }
 
 export async function checkModel(directory = root) {
