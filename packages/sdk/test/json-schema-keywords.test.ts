@@ -2,21 +2,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { createSchemaCompiler } from "../src/json-schema/index.js";
 import type { SchemaIssue } from "../src/json-schema/index.js";
+import { issues, refusesWithTypeError, validate } from "./json-schema-helpers.js";
 
-const compiler = createSchemaCompiler({ defaultDraft: "draft-04" });
-const validate = (schema: object, instance: unknown) => compiler.compile(schema)(instance);
-const issues = (schema: object, instance: unknown): readonly SchemaIssue[] => {
-  const result = validate(schema, instance);
-  if (result.ok) {
-    throw Error("expected validation to fail");
-  }
-  return result.error;
-};
-const refusesWithTypeError = (schema: unknown, message: RegExp) => {
-  const compile = () => createSchemaCompiler({ defaultDraft: "draft-06" }).compile(schema);
-  expect(compile).toThrow(TypeError);
-  expect(compile).toThrow(message);
-};
 const rootIssue = (keyword: string, params: SchemaIssue["params"]): SchemaIssue => ({
   instancePath: "",
   schemaPath: `#/${keyword}`,
