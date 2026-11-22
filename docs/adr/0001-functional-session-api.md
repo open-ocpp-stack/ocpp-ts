@@ -53,7 +53,8 @@ handlers.
 
 - M1 will align generated actions, payload validation and direction rules
   with the normative model. The matrix includes the OCPP 2.x Local Controller.
-  The M0 `Role` type models the station and CSMS pair. Define the Local
+  The M0 `Role` type models the CP and CSMS pair
+  ([ADR 0002](0002-cp-csms-vocabulary.md)). Define the Local
   Controller's role, routing and action eligibility with the generated
   model before stabilizing that type. [Model and action maps][models]
 - M2 owns RPC scheduling and queues, deadlines, cancellation, disconnect and
