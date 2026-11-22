@@ -35,7 +35,8 @@ their manifest and notice. Each `/validation` version entry point imports its
 own version's schemas only, as JSON modules, so importing one version never
 loads another. `/validation` loads no schema: its validator receives one
 version's set. The internal JSON Schema engine ships in `dist/json-schema/`
-without an export.
+without an export. [Validation](validation.md) describes the checks, their order
+and the error codes per version.
 
 M0 uses a zero-dependency rule for the prototype. In M1–M4, replace that
 rule as needed with dependency checks per module or installable package.
