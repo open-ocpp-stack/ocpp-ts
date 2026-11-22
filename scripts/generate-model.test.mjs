@@ -5,15 +5,24 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "vite-plus/test";
 import { checkModel, generateModel } from "./generate-model.mjs";
+import { fingerprint, readJson } from "./provenance.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const output = "packages/sdk/src/model/generated/actions.ts";
+const generated = "packages/sdk/src/model/generated";
+const output = `${generated}/actions.ts`;
+const inputs = [
+  "normative",
+  "packages/sdk/schemas",
+  "packages/sdk/provenance/sources.json",
+  generated,
+];
 
 async function withCopy(run) {
   const directory = await mkdtemp(join(tmpdir(), "ocpp-ts-generate-model-"));
   try {
-    await cp(join(root, "normative"), join(directory, "normative"), { recursive: true });
-    await cp(join(root, output), join(directory, output));
+    for (const path of inputs) {
+      await cp(join(root, path), join(directory, path), { recursive: true });
+    }
     await run(directory);
   } finally {
     await rm(directory, { recursive: true, force: true });
@@ -26,13 +35,47 @@ async function withCopy(run) {
 test("generates byte-identical output on repeated runs", { timeout: 30_000 }, async () => {
   const first = await generateModel(root);
   const second = await generateModel(root);
-  assert.equal(first, second);
-  assert.match(first, /generated, do not edit/);
-  assert.match(first, /\n$/);
-  assert.doesNotMatch(first, /\n\n$/);
+  assert.deepEqual(first, second);
+  assert.deepEqual(Object.keys(first).sort(), [
+    output,
+    `${generated}/v16.ts`,
+    `${generated}/v201.ts`,
+    `${generated}/v21.ts`,
+  ]);
+  for (const source of Object.values(first)) {
+    assert.match(source, /generated, do not edit/);
+    assert.match(source, /\n$/);
+    assert.doesNotMatch(source, /\n\n$/);
+  }
 });
 
-test("accepts the committed action catalog", async () => {
+test("records the version, edition and schema digests in payload type headers", async () => {
+  const manifest = await readJson(root, "packages/sdk/schemas/manifest.json");
+  const source = (await generateModel(root))[`${generated}/v201.ts`];
+  const header = source.split("\n\n")[0];
+  assert.equal(
+    header,
+    [
+      "// This file is generated, do not edit.",
+      "// Regenerate with: node scripts/generate-model.mjs --write",
+      "// formatVersion: 1",
+      "// ocppVersion: 2.0.1",
+      "// edition: 4",
+      "// archiveSha256: 9e025b7d0ef45deb221a7b0bb24b6eb0d199dce8927e1512a8aa75419f511a64",
+      `// schemaManifestSha256: ${fingerprint(manifest)}`,
+    ].join("\n"),
+  );
+  assert.doesNotMatch(source, /^(?!\/\/ ).*\b(?:const|function|let|var)\b/m);
+});
+
+test("names OCPP 1.6 request roots after their action", async () => {
+  const source = (await generateModel(root))[`${generated}/v16.ts`];
+  assert.match(source, /export interface BootNotificationRequest \{/);
+  assert.match(source, /export interface BootNotificationResponse \{/);
+  assert.doesNotMatch(source, /export interface BootNotification \{/);
+});
+
+test("accepts the committed generated files", async () => {
   await checkModel(root);
 });
 
@@ -41,7 +84,23 @@ test("rejects a stale action catalog", async () => {
     const path = join(directory, output);
     const committed = await readFile(path, "utf8");
     await writeFile(path, committed.replace("Authorize", "Authorise"));
-    await assert.rejects(checkModel(directory), /stale/);
+    await assert.rejects(checkModel(directory), /actions\.ts is stale/);
+  });
+});
+
+test("rejects stale payload types", async () => {
+  await withCopy(async (directory) => {
+    const path = join(directory, generated, "v21.ts");
+    const committed = await readFile(path, "utf8");
+    await writeFile(path, committed.replace("ImmediateAndResume", "Immediate"));
+    await assert.rejects(checkModel(directory), /v21\.ts is stale/);
+  });
+});
+
+test("rejects missing payload types", async () => {
+  await withCopy(async (directory) => {
+    await rm(join(directory, generated, "v16.ts"));
+    await assert.rejects(checkModel(directory), /v16\.ts is missing/);
   });
 });
 

@@ -11,6 +11,9 @@
         "src/rpc/index.ts",
         "src/wire/index.ts",
         "src/transports/memory.ts",
+        "src/model/generated/v16.ts",
+        "src/model/generated/v201.ts",
+        "src/model/generated/v21.ts",
         "test/**/*.{test,types}.{ts,mjs}"
       ],
       "project": ["src/**/*.ts", "test/**/*.{ts,mjs}"]
