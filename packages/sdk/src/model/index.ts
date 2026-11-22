@@ -1,3 +1,5 @@
+import { actionCatalog as generatedActionCatalog } from "./generated/actions.js";
+
 export type Version = "1.6" | "2.0.1" | "2.1";
 export type Binding = "json" | "soap";
 export type Role = "station" | "csms";
@@ -120,3 +122,66 @@ export const prototypeActions = Object.freeze({
   station: Object.freeze({ CALL: "BootNotification", SEND: "NotifyPeriodicEventStream" } as const),
   csms: Object.freeze({ CALL: "Reset" } as const),
 });
+
+type ActionCatalog = typeof generatedActionCatalog;
+type Direction = { readonly sender: ActionRole; readonly receiver: ActionRole };
+type DirectionsOf<
+  V extends Version,
+  A,
+  Kind extends "CALL" | "SEND",
+> = A extends keyof ActionCatalog[V]
+  ? ActionCatalog[V][A] extends { readonly [K in Kind]: readonly (infer D extends Direction)[] }
+    ? D
+    : never
+  : never;
+type ActionsWith<
+  V extends Version,
+  Kind extends "CALL" | "SEND",
+  Sender extends ActionRole,
+> = V extends Version
+  ? {
+      [A in ActionName<V>]: [
+        Extract<DirectionsOf<V, A, Kind>, { readonly sender: Sender }>,
+      ] extends [never]
+        ? never
+        : A;
+    }[ActionName<V>]
+  : never;
+
+/** Party that can send an OCPP-J message, including the OCPP 2.x Local Controller. */
+export type ActionRole = "station" | "csms" | "local-controller";
+
+/** Every JSON action of version `V`, whether it is sent as CALL or as SEND. */
+export type ActionName<V extends Version> = V extends Version
+  ? keyof ActionCatalog[V] & string
+  : never;
+
+/** Actions that `Sender` may initiate as a CALL in version `V`. */
+export type CallAction<V extends Version, Sender extends ActionRole> = ActionsWith<
+  V,
+  "CALL",
+  Sender
+>;
+
+/** Actions that `Sender` may send as a SEND in version `V`; `never` for 1.6 and 2.0.1. */
+export type SendAction<V extends Version, Sender extends ActionRole = ActionRole> = ActionsWith<
+  V,
+  "SEND",
+  Sender
+>;
+
+/** Roles that may initiate action `A` in version `V`, as CALL or as SEND. */
+export type InitiatorOf<V extends Version, A extends ActionName<V>> = V extends Version
+  ? (DirectionsOf<V, A, "CALL"> | DirectionsOf<V, A, "SEND">)["sender"]
+  : never;
+
+function deepFreeze<T>(value: T): T {
+  if (typeof value === "object" && value !== null) {
+    for (const child of Object.values(value)) deepFreeze(child);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+/** Deeply frozen catalog of JSON actions per version, with CALL and SEND directions. */
+export const actionCatalog: ActionCatalog = deepFreeze(generatedActionCatalog);

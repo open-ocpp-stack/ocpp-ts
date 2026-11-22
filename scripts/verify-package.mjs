@@ -182,6 +182,7 @@ try {
     "wire/decode",
     "wire/encode",
     "wire/inspect",
+    "model/generated/actions",
   ];
   const expectedFiles = [
     ...fixed,
