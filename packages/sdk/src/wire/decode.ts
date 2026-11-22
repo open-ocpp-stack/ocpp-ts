@@ -1,4 +1,5 @@
 import type { Version } from "../model/index.js";
+import { versionRules } from "./frames.js";
 import type {
   DecodeResult,
   DiagnosticReason,
@@ -9,7 +10,6 @@ import type {
 } from "./frames.js";
 
 const maxMessageIdLength = 36; // J16 §4.1.4, P4-201/P4-21 §4.1.4
-const maxDescriptionLength = 255; // P4-201 Table 7, P4-21 (2.x only)
 const unreadableId = "-1"; // P4 §4.2.3
 
 // Expected element count per message type (J16 §4.2.1-4.2.3, P4 §4.2.1-4.2.4).
@@ -19,9 +19,10 @@ const ignore = Object.freeze({ kind: "ignore" } as const);
 
 type AnyDue = DueResponse<Version>;
 type AnyCode = RpcErrorCode<Version>;
+type Rules = (typeof versionRules)[Version];
 
 function isVersion(value: unknown): value is Version {
-  return value === "1.6" || value === "2.0.1" || value === "2.1";
+  return typeof value === "string" && Object.hasOwn(versionRules, value);
 }
 
 function isObject(value: unknown): boolean {
@@ -36,9 +37,16 @@ function callError(messageId: string, code: AnyCode): AnyDue {
   return { kind: "call-error", messageId, code };
 }
 
+/** CALLRESULTERROR owed for a malformed CALLRESULT, or ignore (P2-21 FR.06). */
+function resultRefusal(rules: Rules, messageId: string, code: AnyCode): AnyDue {
+  if (!rules.callResultError) return ignore;
+  // Only versions with `callResultError` reach here, and their codes are 2.1 codes.
+  return { kind: "call-result-error", messageId, code: code as RpcErrorCode<"2.1"> };
+}
+
 /** Rows 1-2: the frame could not be read at all (P4 §4.2.3 "-1" rule; not specified on 1.6). */
-function unreadable(version: Version): AnyDue {
-  return version === "1.6" ? ignore : callError(unreadableId, "RpcFrameworkError");
+function unreadable(rules: Rules): AnyDue {
+  return rules.unreadable ? callError(unreadableId, rules.unreadable.code) : ignore;
 }
 
 /**
@@ -56,7 +64,7 @@ export function decodeFrame<V extends Version>(
 }
 
 function decode(raw: string, version: Version): DecodeResult<Version> {
-  const legacy = version === "1.6";
+  const rules: Rules = versionRules[version];
   const refuse = (
     reason: DiagnosticReason,
     message: string,
@@ -71,10 +79,10 @@ function decode(raw: string, version: Version): DecodeResult<Version> {
   try {
     value = JSON.parse(raw);
   } catch {
-    return refuse("invalid-json", "Frame is not valid JSON", unreadable(version));
+    return refuse("invalid-json", "Frame is not valid JSON", unreadable(rules));
   }
   if (!Array.isArray(value)) {
-    return refuse("not-an-array", "Frame is not a JSON array", unreadable(version));
+    return refuse("not-an-array", "Frame is not a JSON array", unreadable(rules));
   }
 
   const frame: readonly unknown[] = value;
@@ -86,11 +94,11 @@ function decode(raw: string, version: Version): DecodeResult<Version> {
     refuse(reason, message, response, evidence);
 
   // Row 3: J16 §4.1.3, E201 §4.1, E21 §4.1 — unknown types are ignored.
-  if (typeof type !== "number" || !Number.isInteger(type) || type < 2 || type > 6) {
+  if (typeof type !== "number" || arity[type] === undefined) {
     return fail("unknown-message-type", "Message type is not a known OCPP-J message type");
   }
-  // Row 4: CALLRESULTERROR and SEND exist on 2.1 only.
-  if ((type === 5 || type === 6) && version !== "2.1") {
+  // Row 4: known OCPP-J type the negotiated version does not define.
+  if (!rules.messageTypes.includes(type)) {
     return fail(
       "unsupported-message-type",
       `Message type ${type} is not defined in OCPP ${version}`,
@@ -98,30 +106,20 @@ function decode(raw: string, version: Version): DecodeResult<Version> {
   }
   // Row 5: unreadable id (P4 §4.2.3, §4.3; empty or too long: not specified).
   if (!isNonEmptyString(id) || id.length > maxMessageIdLength) {
-    const answered = !legacy && (type === 2 || type === 3);
     return fail(
       "invalid-message-id",
       `Message id is not a string of 1 to ${maxMessageIdLength} characters`,
-      answered ? callError(unreadableId, "RpcFrameworkError") : ignore,
+      rules.unreadable?.messageTypes.includes(type)
+        ? callError(unreadableId, rules.unreadable.code)
+        : ignore,
     );
   }
   // Row 6: wrong element count.
   if (frame.length !== arity[type]) {
     const message = `Message type ${type} expects ${arity[type]} elements, got ${frame.length}`;
-    if (type === 2) {
-      return fail(
-        "invalid-arity",
-        message,
-        callError(id, legacy ? "FormationViolation" : "RpcFrameworkError"),
-      );
-    }
-    if (type === 3 && version === "2.1") {
-      return fail("invalid-arity", message, {
-        kind: "call-result-error",
-        messageId: id,
-        code: "RpcFrameworkError",
-      });
-    }
+    if (type === 2) return fail("invalid-arity", message, callError(id, rules.wrapperCode));
+    if (type === 3)
+      return fail("invalid-arity", message, resultRefusal(rules, id, rules.wrapperCode));
     return fail("invalid-arity", message);
   }
   // Row 7: action (types 2 and 6). SEND is never answered (P4-21 §4.2.4).
@@ -129,7 +127,7 @@ function decode(raw: string, version: Version): DecodeResult<Version> {
     return fail(
       "invalid-action",
       "Action is not a non-empty string",
-      type === 2 ? callError(id, legacy ? "FormationViolation" : "RpcFrameworkError") : ignore,
+      type === 2 ? callError(id, rules.wrapperCode) : ignore,
     );
   }
   // Row 8: payload object or null (J16 Table 4, P4 §4.1.5).
@@ -137,21 +135,10 @@ function decode(raw: string, version: Version): DecodeResult<Version> {
     const payload = type === 3 ? frame[2] : frame[3];
     if (payload !== null && !isObject(payload)) {
       const message = "Payload is not a JSON object or null";
-      if (type === 2) {
-        // J16 Table 7 FormationViolation; P4-201 §4.3 ProtocolError ("not conform the PDU structure").
-        return fail(
-          "invalid-payload",
-          message,
-          callError(id, legacy ? "FormationViolation" : "ProtocolError"),
-        );
-      }
-      if (type === 3 && version === "2.1") {
-        // P2-21 FR.06.
-        return fail("invalid-payload", message, {
-          kind: "call-result-error",
-          messageId: id,
-          code: "ProtocolError",
-        });
+      // J16 Table 7 FormationViolation; P4-201 §4.3 ProtocolError ("not conform the PDU structure").
+      if (type === 2) return fail("invalid-payload", message, callError(id, rules.payloadCode));
+      if (type === 3) {
+        return fail("invalid-payload", message, resultRefusal(rules, id, rules.payloadCode));
       }
       return fail("invalid-payload", message);
     }
@@ -159,10 +146,11 @@ function decode(raw: string, version: Version): DecodeResult<Version> {
   // Row 9: error frames are never answered with an error (not specified).
   if (type === 4 || type === 5) {
     const [, , code, description, details] = frame;
+    const { maxDescriptionLength = Infinity } = rules;
     if (
       typeof code !== "string" ||
       typeof description !== "string" ||
-      (!legacy && description.length > maxDescriptionLength) ||
+      description.length > maxDescriptionLength ||
       !isObject(details)
     ) {
       return fail(

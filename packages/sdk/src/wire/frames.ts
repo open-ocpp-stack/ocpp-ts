@@ -81,6 +81,66 @@ export const rpcErrorCodes: {
 
 export type RpcErrorCode<V extends Version> = (typeof rpcErrorCodes)[V][number];
 
+/**
+ * Decoder rules that differ between OCPP-J versions. Supporting a new version
+ * is one entry in `versionRules`, never a new branch in the decoder.
+ */
+type VersionRules<V extends Version> = {
+  /** Message type numbers defined for the version (J16 §4.1.3, P4 Table 3). */
+  readonly messageTypes: readonly number[];
+  /**
+   * Answer owed when the frame or its message id cannot be read: CALLERROR
+   * `"-1"` with `code` (P4 §4.2.3, §4.3), for unreadable ids on `messageTypes`
+   * only. Absent: such frames are ignored (not specified on 1.6).
+   */
+  readonly unreadable?: {
+    readonly code: RpcErrorCode<V>;
+    readonly messageTypes: readonly number[];
+  };
+  /** Code for a CALL whose wrapper (arity, action) is malformed (by table description). */
+  readonly wrapperCode: RpcErrorCode<V>;
+  /** Code for a CALL whose payload is malformed ("not conform the PDU structure"). */
+  readonly payloadCode: RpcErrorCode<V>;
+  /** A malformed CALLRESULT owes a CALLRESULTERROR (P2-21 FR.06); otherwise ignored. */
+  readonly callResultError: boolean;
+  /** ErrorDescription limit (P4 Table 7 `string[255]`); absent when the spec sets none. */
+  readonly maxDescriptionLength?: number;
+  readonly errorCodes: (typeof rpcErrorCodes)[V];
+};
+
+const modernUnreadable = Object.freeze({
+  code: "RpcFrameworkError",
+  messageTypes: Object.freeze([2, 3]),
+} as const);
+
+export const versionRules: { readonly [V in Version]: VersionRules<V> } = Object.freeze({
+  "1.6": Object.freeze({
+    messageTypes: Object.freeze([2, 3, 4]),
+    wrapperCode: "FormationViolation",
+    payloadCode: "FormationViolation",
+    callResultError: false,
+    errorCodes: rpcErrorCodes["1.6"],
+  }),
+  "2.0.1": Object.freeze({
+    messageTypes: Object.freeze([2, 3, 4]),
+    unreadable: modernUnreadable,
+    wrapperCode: "RpcFrameworkError",
+    payloadCode: "ProtocolError",
+    callResultError: false,
+    maxDescriptionLength: 255,
+    errorCodes: rpcErrorCodes["2.0.1"],
+  }),
+  "2.1": Object.freeze({
+    messageTypes: Object.freeze([2, 3, 4, 5, 6]),
+    unreadable: modernUnreadable,
+    wrapperCode: "RpcFrameworkError",
+    payloadCode: "ProtocolError",
+    callResultError: true,
+    maxDescriptionLength: 255,
+    errorCodes: rpcErrorCodes["2.1"],
+  }),
+});
+
 export type DiagnosticReason =
   | "invalid-json"
   | "not-an-array"
