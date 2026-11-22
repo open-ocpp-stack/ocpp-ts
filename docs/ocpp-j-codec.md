@@ -21,6 +21,7 @@ Section references use these abbreviations for the pinned OCA documents (see
 | E201         | OCPP 2.0.1 Edition 4 errata, 2026-09                     |
 | P4-21        | OCPP 2.1 Edition 2, Part 4 (OCPP-J)                      |
 | E21          | OCPP 2.1 Edition 2 errata, 2026-09                       |
+| P2-201       | OCPP 2.0.1 Edition 4, Part 2 (specification)             |
 | P2-21        | OCPP 2.1 Edition 2, Part 2 (specification)               |
 | P4           | P4-201 and P4-21, when both say the same at that section |
 
@@ -93,22 +94,22 @@ Common field rules:
 
 ## Error codes
 
-| Code                            | 1.6 | 2.0.1 | 2.1 | Note                                        |
-| ------------------------------- | --- | ----- | --- | ------------------------------------------- |
-| `NotImplemented`                | yes | yes   | yes |                                             |
-| `NotSupported`                  | yes | yes   | yes |                                             |
-| `InternalError`                 | yes | yes   | yes |                                             |
-| `ProtocolError`                 | yes | yes   | yes |                                             |
-| `SecurityError`                 | yes | yes   | yes |                                             |
-| `PropertyConstraintViolation`   | yes | yes   | yes |                                             |
-| `TypeConstraintViolation`       | yes | yes   | yes |                                             |
-| `GenericError`                  | yes | yes   | yes |                                             |
-| `FormationViolation`            | yes | no    | no  | 1.6 spelling, kept on the wire by J16E §5.2 |
-| `OccurenceConstraintViolation`  | yes | no    | no  | 1.6 spelling, kept on the wire by J16E §5.1 |
-| `FormatViolation`               | no  | yes   | yes |                                             |
-| `OccurrenceConstraintViolation` | no  | yes   | yes |                                             |
-| `RpcFrameworkError`             | no  | yes   | yes |                                             |
-| `MessageTypeNotSupported`       | no  | yes   | yes | deprecated by E201 §4.2 and E21 §4.3        |
+| Code                            | 1.6 | 2.0.1 | 2.1 | Note                                             |
+| ------------------------------- | --- | ----- | --- | ------------------------------------------------ |
+| `NotImplemented`                | yes | yes   | yes |                                                  |
+| `NotSupported`                  | yes | yes   | yes |                                                  |
+| `InternalError`                 | yes | yes   | yes |                                                  |
+| `ProtocolError`                 | yes | yes   | yes |                                                  |
+| `SecurityError`                 | yes | yes   | yes |                                                  |
+| `PropertyConstraintViolation`   | yes | yes   | yes |                                                  |
+| `TypeConstraintViolation`       | yes | yes   | yes |                                                  |
+| `GenericError`                  | yes | yes   | yes |                                                  |
+| `FormationViolation`            | yes | no    | no  | 1.6 spelling, kept on the wire by J16E §5.1/§5.2 |
+| `OccurenceConstraintViolation`  | yes | no    | no  | 1.6 spelling, kept on the wire by J16E §5.1/§5.2 |
+| `FormatViolation`               | no  | yes   | yes |                                                  |
+| `OccurrenceConstraintViolation` | no  | yes   | yes |                                                  |
+| `RpcFrameworkError`             | no  | yes   | yes |                                                  |
+| `MessageTypeNotSupported`       | no  | yes   | yes | deprecated by E201 §4.2 and E21 §4.3             |
 
 Sources: J16 §4.2.3 Table 7, P4-201 §4.3 Table 8, P4-21 §4.3 Table 9.
 CALLERROR and CALLRESULTERROR share the table on 2.1 (P4-21 Table 7).
@@ -199,9 +200,9 @@ an equal frame, and decoding compact JSON then encoding it gives the same text.
 ## Signed messages
 
 On 2.0.1 and 2.1 a 5-element CALL whose element 3 ends with `-Signed` decodes
-as a `SignedCallFrame` (P4 §7.1). The codec checks its shape only: it neither
-extracts the encapsulated message nor verifies the JWS signature, which P4 §7.2
-requires of the receiver. Support for signed messages is tracked by #54.
+as a `SignedCallFrame` (P4 §7.1). The codec checks its shape only. It does not
+extract the encapsulated message, which P4 §7.2 asks the receiver to do, and
+it does not verify the JWS signature. Both are tracked by #54.
 
 ## Adding a version
 
