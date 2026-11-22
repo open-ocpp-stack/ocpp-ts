@@ -47,13 +47,17 @@ const payloadTypes = [
   "",
 ].join("\n");
 // Run by each consumer: the JSON imports of a schema set load without any
-// runtime warning.
+// runtime warning, and the validator uses them.
 const schemaSet = [
+  'import { createValidator } from "@open-ocpp-stack/ocpp-ts/validation";',
   'import { schemas } from "@open-ocpp-stack/ocpp-ts/validation/v16";',
+  'const validator = createValidator({ version: "1.6", schemas });',
   "console.log(JSON.stringify({",
   "  version: schemas.version,",
   "  requests: Object.keys(schemas.request).length,",
   "  frozen: Object.isFrozen(schemas.request.Authorize),",
+  '  valid: validator.validate("Authorize", "request", { idTag: "A" }).ok,',
+  '  code: validator.safeParse("Authorize", "request", {}).error?.code,',
   "}));",
   "",
 ].join("\n");
@@ -66,6 +70,7 @@ const entryPoints = new Map([
   ["./rpc", "rpc/index"],
   ["./wire", "wire/index"],
   ["./transports/memory", "transports/memory"],
+  ["./validation", "validation/index"],
   ["./validation/v16", "validation/v16"],
   ["./validation/v201", "validation/v201"],
   ["./validation/v21", "validation/v21"],
@@ -174,7 +179,13 @@ function verifyConsumer(directory, archive, runtime, node = process.execPath) {
   });
   assert.equal(loaded.status, 0, "schema-set.mjs failed\n" + loaded.stderr);
   assert.equal(loaded.stderr, "", "Loading a schema set must print no warning");
-  assert.deepEqual(JSON.parse(loaded.stdout), { version: "1.6", requests: 28, frozen: true });
+  assert.deepEqual(JSON.parse(loaded.stdout), {
+    version: "1.6",
+    requests: 28,
+    frozen: true,
+    valid: true,
+    code: "OccurenceConstraintViolation",
+  });
 
   if (runtime === "node") {
     const tree = JSON.parse(run("npm", ["ls", "--all", "--json"], directory, env));
@@ -242,6 +253,7 @@ try {
     "json-schema/index",
     "json-schema/compile",
     "json-schema/formats",
+    "validation/codes",
     "validation/schemas",
     "validation/generated/v16",
     "validation/generated/v201",

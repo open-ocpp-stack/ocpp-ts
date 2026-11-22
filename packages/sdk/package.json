@@ -45,6 +45,10 @@
       "types": "./dist/transports/memory.d.ts",
       "import": "./dist/transports/memory.js"
     },
+    "./validation": {
+      "types": "./dist/validation/index.d.ts",
+      "import": "./dist/validation/index.js"
+    },
     "./validation/v16": {
       "types": "./dist/validation/v16.d.ts",
       "import": "./dist/validation/v16.js"

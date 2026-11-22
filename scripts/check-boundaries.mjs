@@ -40,6 +40,12 @@ export function checkGraph(graph, entries) {
       (path) => !path.startsWith("json-schema/"),
     ],
     ["Validation", (path) => layer(path) === "validation", soap],
+    // The validator receives a schema set; importing it loads no schema.
+    [
+      "Validation API",
+      (path) => path === "validation/index.ts",
+      (path) => path.startsWith("../schemas/"),
+    ],
     // Importing one version's schema set never loads another version's schemas.
     ...["v16", "v201", "v21"].map((version) => [
       "Validation " + version + " schema",

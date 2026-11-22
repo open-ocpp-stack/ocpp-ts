@@ -95,6 +95,35 @@ for (const [name, graph] of [
   });
 }
 
+test("allows the validation API to reach the engine, the codes and the model", () => {
+  checkGraph(
+    new Map([
+      [
+        "validation/index.ts",
+        ["json-schema/index.ts", "validation/codes.ts", "validation/schemas.ts", "model/index.ts"],
+      ],
+      ["validation/codes.ts", ["validation/schemas.ts", "model/index.ts"]],
+    ]),
+    ["validation/index.ts"],
+  );
+});
+
+for (const [name, graph] of [
+  ["directly", [["validation/index.ts", ["../schemas/v16/Authorize.json"]]]],
+  [
+    "through a version module",
+    [
+      ["validation/index.ts", ["validation/v21.ts"]],
+      ["validation/v21.ts", ["validation/generated/v21.ts"]],
+      ["validation/generated/v21.ts", ["../schemas/v21/AuthorizeRequest.json"]],
+    ],
+  ],
+]) {
+  test("rejects the validation API reaching a schema file " + name, () => {
+    assert.throws(() => checkGraph(new Map(graph), []), /Validation API dependency forbidden/);
+  });
+}
+
 test("rejects a validation dependency on SOAP", () => {
   const graph = new Map([
     ["validation/index.ts", ["validation/shared.ts"]],
