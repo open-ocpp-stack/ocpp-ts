@@ -156,21 +156,28 @@ function jsonEqual(left: unknown, right: unknown): boolean {
   );
 }
 
+/**
+ * Name of the definition a `$ref` points at. Per RFC 6901 §6 the URI fragment
+ * is percent-decoded first, then split on `/` and unescaped (`~1` then `~0`),
+ * so `%2F` separates tokens and `%7E1` means `/`.
+ */
 function definitionName(ref: unknown, pointer: string): string {
-  const token =
+  const encoded =
     typeof ref === "string" && ref.startsWith(DEFINITIONS_PREFIX)
       ? ref.slice(DEFINITIONS_PREFIX.length)
       : undefined;
+  let token: string | undefined;
+  try {
+    token = encoded === undefined ? undefined : decodeURIComponent(encoded);
+  } catch {
+    throw new TypeError(`Malformed $ref ${JSON.stringify(ref)} at ${pointer}`);
+  }
   if (token === undefined || !/^(?:[^/~]|~[01])*$/.test(token)) {
     throw new TypeError(
       `Unsupported $ref ${JSON.stringify(ref)} at ${pointer}: only #/definitions/<name> is allowed`,
     );
   }
-  try {
-    return decodeURIComponent(token.replaceAll("~1", "/").replaceAll("~0", "~"));
-  } catch {
-    throw new TypeError(`Malformed $ref ${JSON.stringify(ref)} at ${pointer}`);
-  }
+  return token.replaceAll("~1", "/").replaceAll("~0", "~");
 }
 
 /** Deep copy of a JSON value, frozen so issue params cannot alter the compiled schema. */

@@ -392,6 +392,24 @@ describe("$ref and definitions", () => {
     ]);
   });
 
+  it("percent-decodes the $ref fragment before splitting and unescaping (RFC 6901 §6)", () => {
+    const tilde = {
+      definitions: { "~1": { type: "string" }, "/": { type: "integer" } },
+      $ref: "#/definitions/%7E1",
+    };
+    expect(validate(tilde, 1).ok).toBe(true);
+    expect(validate(tilde, "x").ok).toBe(false);
+    const tildeZero = {
+      definitions: { "~1": { type: "string" }, "/": { type: "integer" } },
+      $ref: "#/definitions/%7E01",
+    };
+    expect(validate(tildeZero, "x").ok).toBe(true);
+    refusesWithTypeError(
+      { definitions: { "a/b": { type: "integer" } }, $ref: "#/definitions/a%2Fb" },
+      /Unsupported \$ref "#\/definitions\/a%2Fb" at #\/\$ref/,
+    );
+  });
+
   it("validates recursive schemas", () => {
     const tree = {
       $ref: "#/definitions/Node",
