@@ -3,13 +3,13 @@
 The prerelease is one ESM package, `@open-ocpp-stack/ocpp-ts`. Runtime imports are
 side-effect free and portable across Node.js 22.13+, 24.x, 26.x and Bun 1.4.4. Its public exports are:
 
-| Import suffix        | Responsibility                                   |
-| -------------------- | ------------------------------------------------ |
-| none                 | Functional SDK facade                            |
-| `/model`             | Version, binding, role and message contracts     |
-| `/wire`              | Version-aware OCPP-J frame codec                 |
-| `/rpc`               | Session operations, handlers, results and events |
-| `/transports/memory` | In-process negotiation and exchange for M0       |
+| Import suffix        | Responsibility                                         |
+| -------------------- | ------------------------------------------------------ |
+| none                 | Functional SDK facade                                  |
+| `/model`             | Version, binding, role and message contracts           |
+| `/wire`              | Version-aware OCPP-J frame codec and passive inspector |
+| `/rpc`               | Session operations, handlers, results and events       |
+| `/transports/memory` | In-process negotiation and exchange for M0             |
 
 The [OCPP-J codec](ocpp-j-codec.md) owns frame decoding and encoding per
 negotiated version, and reports the response a refused frame is owed as data.

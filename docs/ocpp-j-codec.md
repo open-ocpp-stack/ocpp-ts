@@ -68,7 +68,8 @@ if (sent.ok) socket.send(sent.raw);
   `TypeError`.
 
 `inspectWire` and its `Frame` type are the M0 prototype. They stay exported
-unchanged for the session layer.
+unchanged for the session layer. Passive observation of frames, built on
+`decodeFrame`, is described in [wire inspection](wire-inspection.md).
 
 ## Frames per version
 

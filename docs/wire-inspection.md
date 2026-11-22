@@ -1,0 +1,226 @@
+# Wire inspection
+
+The `/wire` entry point provides a passive inspector for OCPP-J traffic. A
+caller that relays or terminates a connection shows it each text frame it sends
+or receives, and gets back an observation: who sent the frame, its size and the
+envelope metadata the [OCPP-J codec](ocpp-j-codec.md) reads from it. The
+inspector never sends, changes or blocks anything, and it never throws.
+
+Native endpoint and RPC events are tracked by #28, Open OCPP Trace export by
+#37 and gateway integration by #36.
+
+## What is observed
+
+- **Observed** is the text the caller hands to `observe`: a WebSocket text
+  message, or the text a caller decoded from a binary frame, or an HTTP body.
+  When the text did not come from a text message, the caller says so with
+  `encoding` (`"binary"` or `"lossy-binary"`); the inspector passes the value
+  through and never checks it. Nothing is claimed about TCP segments, TLS
+  records or WebSocket fragments: the inspector sees what the caller saw after
+  those layers.
+- **Decoded** means the result of `decodeFrame(raw, { version })`: the
+  envelope checks of the codec for the negotiated version, the same checks a
+  receiver runs. The inspector has no parser of its own.
+- **Validated** means checked against the message schemas. The inspector does
+  not do it; schema validation is tracked by #15.
+
+## API
+
+```ts
+import { createWireInspector } from "@open-ocpp-stack/ocpp-ts/wire";
+import type { WireObservation } from "@open-ocpp-stack/ocpp-ts/wire";
+
+const inspector = createWireInspector({
+  onObservation: (observation: WireObservation) => log.write(observation),
+  onError: (error) => log.warn(error),
+});
+
+socket.on("message", (text: string) => {
+  inspector.observe(text, {
+    direction: "station-to-csms",
+    version: "2.0.1",
+    encoding: "text",
+    connection: { chargePointId: "CP-1" },
+  });
+  upstream.send(text);
+});
+```
+
+`createWireInspector(options)` returns `{ observe(raw, context) }`. Options:
+
+| Option          | Default            | Meaning                                                               |
+| --------------- | ------------------ | --------------------------------------------------------------------- |
+| `capture`       | `"metadata"`       | `"metadata"` or `"raw"`: whether the observation keeps the text       |
+| `maxRawLength`  | `65536`            | UTF-8 bytes of text kept in raw capture                               |
+| `onObservation` | none               | Receives each observation; without it the inspector is disabled       |
+| `onError`       | none               | Receives observer failures, clock failures and invalid context values |
+| `now`           | `() => new Date()` | Clock used for `timestamp`                                            |
+
+`maxRawLength` must be a non-negative safe integer, whatever the capture mode;
+any other value is a programmer error and `createWireInspector` throws
+`TypeError`. This is the only throw.
+
+The context of each call carries `direction` (`"station-to-csms"` or
+`"csms-to-station"`, named after the peers like the model `Role`), the
+negotiated `version` used to decode, and the optional `encoding` and
+`connection`. `connection` is an open record (session id, tenant,
+`chargePointId`, ...) that the observation keeps by reference.
+
+A `WireObservation` holds:
+
+| Field        | Content                                                                         |
+| ------------ | ------------------------------------------------------------------------------- |
+| `direction`  | From the context                                                                |
+| `version`    | From the context                                                                |
+| `timestamp`  | ISO 8601 UTC string from the clock                                              |
+| `encoding`   | From the context, absent when the context has none                              |
+| `connection` | The context's object itself, absent when the context has none                   |
+| `size`       | UTF-8 byte length of the whole observed text, as `TextEncoder` counts it        |
+| `truncated`  | `true` iff `raw` holds fewer bytes than `size`; always `false` in metadata mode |
+| `metadata`   | Envelope facts, below                                                           |
+| `raw`        | Raw capture only: the observed text, or a prefix of it                          |
+
+`metadata` has these optional fields:
+
+- `messageType`: element 0 of the frame, or the type the codec's diagnostic
+  read from a refused frame;
+- `messageId`: element 1, or the id the diagnostic read from a refused frame;
+- `action`: on a CALL (element 2, or element 3 of the signed 5-element form,
+  P4 §7.1) and on a SEND;
+- `errorCode`: on a CALLERROR and a CALLRESULTERROR;
+- `diagnostic`: the codec's refusal reason (`invalid-json`,
+  `invalid-message-id`, ...), set iff `decodeFrame` refused the frame.
+
+The observation and its metadata are frozen.
+
+## Payload limits
+
+In raw capture, `raw` is the input string itself (the same reference) when its
+UTF-8 length fits in `maxRawLength`. Otherwise it is `input.slice(0, k)`, the
+longest prefix that fits, and `truncated` is `true`. The cut never splits a
+surrogate pair: a pair that would cross the limit is left out whole. A lone
+surrogate counts 3 bytes, as `TextEncoder` encodes it to U+FFFD. With
+`maxRawLength: 0`, a non-empty frame keeps an empty `raw` and is truncated; an
+empty frame is not.
+
+`size` is always the length of the whole input, truncated or not, and in both
+capture modes. It is counted without allocating an encoded copy.
+
+The text is never parsed into a new string, re-encoded or normalised.
+Whitespace, key order, duplicate keys, unicode escapes, a lone surrogate, a
+U+FFFD left by a lossy binary decode and numbers JSON cannot represent exactly
+all stay as received (`packages/sdk/test/wire-inspect-fidelity.test.ts`).
+
+## Privacy default
+
+Metadata only is the default. An observation in that mode carries no payload,
+no error description or details, and no `raw` key at all: only the envelope
+facts above, the size and what the caller put in the context. The text is
+kept only when the caller asks for `capture: "raw"`, and then at most
+`maxRawLength` bytes of it.
+
+## Disabled inspector
+
+An inspector without `onObservation` is disabled. `observe` then returns at
+once: it reads neither the context nor the clock, computes no size and does
+not decode. Callers can keep the `observe` call in their hot path and turn
+inspection on by configuration; there is no separate switch.
+
+`packages/sdk/test/wire-inspect-disabled.test.ts` proves it: it replaces the codec module
+with a counting wrapper, observes valid, refused and truncated frames through
+a disabled inspector, and asserts zero decodes and zero clock reads. The same
+file shows that an enabled inspector decodes exactly once per call, so the
+counter is wired.
+
+## Observer containment
+
+`observe` returns `void`, never throws and never rejects, whatever the input,
+the context or the callbacks do:
+
+- a synchronous throw from `onObservation` and a rejection of the promise it
+  returns are both passed to `onError`, so no unhandled rejection is left
+  behind. `observe` does not wait for that promise;
+- a throw from `onError` itself is swallowed; without `onError`, failures are
+  dropped;
+- a `context.version` that is not a supported version at runtime still
+  produces an observation, with empty `metadata` and no decode, and a
+  `TypeError` goes to `onError`;
+- a `null` or `undefined` context goes to `onError` and produces nothing.
+
+Decoding runs synchronously inside `observe`; only the observer's own
+asynchronous work is detached from the caller.
+
+## Clock
+
+`timestamp` comes from `now().toISOString()`. Tests and replays inject a fixed
+or simulated clock with `now`. A clock that throws, or returns an invalid
+`Date`, goes to `onError` and that call emits no observation. The clock is not
+read when the inspector is disabled.
+
+## Statelessness
+
+Each `observe` call stands alone. The inspector keeps no table of pending
+calls, so it does not correlate a CALLRESULT or a CALLERROR with its CALL:
+those observations carry a `messageId` but no `action`. Correlation belongs to
+the session layer (#28) or to a consumer that tracks message ids.
+
+## Difference from `inspectWire`
+
+`inspectWire(raw)` is the M0 prototype the session uses. It parses the text
+with `JSON.parse` and checks an unversioned envelope shape, and returns the
+parsed frame. It stays exported unchanged for the session layer.
+
+`createWireInspector` is for observation: it decodes with the codec for the
+negotiated version, returns metadata rather than the frame, adds direction,
+size, time and connection, controls whether the text is kept, and contains
+every failure. It does not replace `inspectWire` in the session.
+
+## Relay guarantee
+
+A relay that shows each text message to the inspector and then forwards it
+delivers the same string it received. `packages/sdk/test/wire-relay.test.ts` runs such a
+relay on 1.6, 2.0.1 and 2.1, in both directions, with a valid frame of each
+type the version defines and the fidelity vectors (refused frames, truncated
+JSON, whitespace, unicode, lone surrogates). It asserts that the far side gets
+byte-identical UTF-8, that the observation's `raw` is byte-identical too, and
+that forwarding goes on when the observer throws or rejects.
+
+## Open OCPP Trace v1.1 mapping
+
+[Open OCPP Trace](https://github.com/open-ocpp-trace/specification) records
+are JSON lines described by `schema/trace-v1.schema.json` in that repository;
+the schema allows extra properties. A `WireObservation` holds what a mapper
+needs to write a version 1.1 record. This contract has no dependency on any
+Trace SDK: the mapping and the export are tracked by #37.
+
+| Trace field                          | Required | Source in `WireObservation`                     | Notes                                                                |
+| ------------------------------------ | -------- | ----------------------------------------------- | -------------------------------------------------------------------- |
+| `schemaVersion`                      | yes      | constant                                        | `"1.1"`                                                              |
+| `timestamp`                          | yes      | `timestamp`                                     | `date-time`                                                          |
+| `transport`                          | yes      | constant                                        | `json` or `soap`; always `json` here                                 |
+| `direction`                          | yes      | `direction`                                     | `station-to-csms` to `cp-to-csms`, `csms-to-station` to `csms-to-cp` |
+| `messageType`                        | yes      | `metadata.messageType`                          | 2 to `CALL`, 3 to `CALLRESULT`, 4 to `CALLERROR`; see the gaps below |
+| `ocppVersion`                        | no       | `version`                                       |                                                                      |
+| `chargePointId`                      | no       | `connection.chargePointId`                      | Only when the caller supplies it                                     |
+| `connectorId`                        | no       | none                                            | Payload-level, not derivable from the envelope                       |
+| `messageId`                          | no       | `metadata.messageId`                            |                                                                      |
+| `action`                             | no       | `metadata.action`                               | CALL only; see the gaps below                                        |
+| `payload`                            | no       | `raw`, decoded by the mapper                    | Raw capture only                                                     |
+| `error.code`                         | no       | `metadata.errorCode`                            |                                                                      |
+| `error.description`, `error.details` | no       | `raw`, decoded by the mapper                    | Raw capture only                                                     |
+| `raw`                                | no       | `raw`                                           | Verbatim; must decode to the record's other fields                   |
+| `meta`                               | no       | `encoding`, `connection`, `metadata.diagnostic` |                                                                      |
+
+### Gaps for #37
+
+- Message types 5 (CALLRESULTERROR) and 6 (SEND) have no Trace `messageType`
+  value: these observations cannot be written as v1.1 records.
+- An undecodable frame (`invalid-json`, `not-an-array`,
+  `unknown-message-type`, or a refused frame whose diagnostic read no type)
+  and an observation made with an unsupported runtime version cannot satisfy
+  the required `messageType`: they carry no `metadata.messageType`, or one
+  outside 2 to 4.
+- A truncated or metadata-only observation must omit `raw`, and `payload`
+  with it, because a record's `raw` must decode to the record's fields.
+- `action` on a CALLRESULT or a CALLERROR needs correlation with the CALL,
+  which the stateless inspector does not do (#28, #37).
