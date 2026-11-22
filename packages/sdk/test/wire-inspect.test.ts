@@ -230,6 +230,31 @@ describe("createWireInspector capture", () => {
     expect(observeOne(text, context, { capture: "raw", maxRawLength: 4 }).raw).toBe("a\uD800");
   });
 
+  it("counts an isolated low surrogate as three bytes", () => {
+    const text = "a\uDC00b";
+    expect(utf8Length("\uDC00")).toBe(3);
+    expect(observeOne(text).size).toBe(utf8Length(text));
+    const below = observeOne(text, context, { capture: "raw", maxRawLength: 3 });
+    expect(below.raw).toBe("a");
+    expect(below.truncated).toBe(true);
+    const at = observeOne(text, context, { capture: "raw", maxRawLength: 4 });
+    expect(at.raw).toBe("a\uDC00");
+    expect(at.truncated).toBe(true);
+    expect(at.size).toBe(5);
+  });
+
+  it("counts a high surrogate at the very end as three bytes", () => {
+    const text = "a\uD800";
+    expect(observeOne(text).size).toBe(utf8Length(text));
+    const below = observeOne(text, context, { capture: "raw", maxRawLength: 3 });
+    expect(below.raw).toBe("a");
+    expect(below.truncated).toBe(true);
+    const exact = observeOne(text, context, { capture: "raw", maxRawLength: 4 });
+    expect(exact.raw).toBe(text);
+    expect(exact.truncated).toBe(false);
+    expect(exact.size).toBe(4);
+  });
+
   it.each([-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53])(
     "rejects maxRawLength %s at creation",
     (maxRawLength) => {
@@ -298,6 +323,22 @@ describe("createWireInspector containment", () => {
     await settle();
     expect(errors).toEqual([failure]);
     expect(unhandled).toEqual([]);
+  });
+
+  it("reports a thenable whose then throws", () => {
+    const errors: unknown[] = [];
+    const failure = new Error("then");
+    const throwing = () => {
+      throw failure;
+    };
+    // A Proxy keeps the `then` key out of an object literal (unicorn/no-thenable).
+    const thenable = new Proxy({}, { get: (_, key) => (key === "then" ? throwing : undefined) });
+    const inspector = createWireInspector({
+      onObservation: () => thenable as unknown as Promise<void>,
+      onError: (error) => errors.push(error),
+    });
+    expect(() => inspector.observe('[3,"a",{}]', context)).not.toThrow();
+    expect(errors).toEqual([failure]);
   });
 
   it("swallows a throwing onError on both paths", async () => {

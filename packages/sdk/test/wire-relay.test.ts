@@ -73,6 +73,8 @@ describe("a relay that inspects the frames it forwards", () => {
     const farSide = send(relay, direction, raw);
 
     expect(farSide).toHaveLength(1);
+    // String identity first: TextEncoder maps "\uD800" and "�" to the same bytes.
+    expect(farSide[0]).toBe(raw);
     expect(encoder.encode(farSide[0])).toEqual(encoder.encode(raw));
     expect(errors).toEqual([]);
     expect(observations).toHaveLength(1);
@@ -82,7 +84,10 @@ describe("a relay that inspects the frames it forwards", () => {
     expect(observation.encoding).toBe("text");
     expect(observation.connection).toBe(connection);
     expect(observation.metadata).toStrictEqual(expectedMetadata(raw, version));
+    expect(observation.raw).toBe(raw);
     expect(encoder.encode(observation.raw)).toEqual(encoder.encode(raw));
+    expect(observation.size).toBe(encoder.encode(raw).length);
+    expect(observation.truncated).toBe(false);
   });
 
   it("forwards metadata-only observations without raw text", () => {
@@ -95,8 +100,10 @@ describe("a relay that inspects the frames it forwards", () => {
 
     relay.fromStation(raw);
 
-    expect(encoder.encode(relay.received.csms[0])).toEqual(encoder.encode(raw));
+    expect(relay.received.csms).toEqual([raw]);
     expect(observations[0]!.raw).toBeUndefined();
+    expect(observations[0]!.size).toBe(encoder.encode(raw).length);
+    expect(observations[0]!.truncated).toBe(false);
     expect(observations[0]!.metadata).toStrictEqual({
       messageType: 2,
       messageId: "a1",
@@ -147,6 +154,6 @@ describe("a relay that inspects the frames it forwards", () => {
 
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(errors).toEqual([boom, boom]);
-    expect(encoder.encode(relay.received.csms[0])).toEqual(encoder.encode(call));
+    expect(relay.received.csms).toEqual([call]);
   });
 });

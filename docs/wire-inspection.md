@@ -181,9 +181,13 @@ A relay that shows each text message to the inspector and then forwards it
 delivers the same string it received. `packages/sdk/test/wire-relay.test.ts` runs such a
 relay on 1.6, 2.0.1 and 2.1, in both directions, with a valid frame of each
 type the version defines and the fidelity vectors (refused frames, truncated
-JSON, whitespace, unicode, lone surrogates). It asserts that the far side gets
-byte-identical UTF-8, that the observation's `raw` is byte-identical too, and
-that forwarding goes on when the observer throws or rejects.
+JSON, whitespace, unicode, lone surrogates, an unknown vendor action, an
+unknown message type). It asserts that the far side receives the same string,
+hence the same UTF-8 bytes, that the observation's `raw` is that same string
+with its full `size` and `truncated` false, and that forwarding goes on when
+the observer throws or rejects. String identity matters: UTF-8 encoding turns
+a lone surrogate into U+FFFD, so a byte comparison alone cannot tell them
+apart.
 
 ## Open OCPP Trace v1.1 mapping
 

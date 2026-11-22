@@ -21,6 +21,8 @@ export const fidelityVectors = [
   ["U+FFFD from a lossy binary decode", '[2,"a1","DataTransfer",{"data":"��"}]'],
   ["lone surrogate", '[2,"a1","DataTransfer",{"data":"\uD800"}]'],
   ["CALLERROR with details", '[4,"a1","GenericError","Boom",{"trace":["a","b"],"n":1.0}]'],
+  ["unknown vendor action", '[2,"a1","AcmeProbe",{}]'],
+  ["unknown message type", '[9,"a1"]'],
 ] as const;
 
 /** What the inspector should report, derived from the codec itself. */
