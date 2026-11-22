@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFile, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { readFile, readdir, writeFile } from "node:fs/promises";
+import { join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const published = "packages/sdk/provenance";
+const schemas = "packages/sdk/schemas";
+const unlistedSchemaFiles = ["NOTICE.md", "manifest.json"];
 const editions = new Map([
   ["1.6", 2],
   ["2.0.1", 4],
@@ -155,6 +157,33 @@ export async function checkProvenance(directory = root) {
   return actual;
 }
 
+export async function checkSchemas(directory = root) {
+  const base = join(directory, schemas);
+  const manifest = await readJson(base, "manifest.json");
+  assert.equal(manifest.formatVersion, 1);
+  const files = (await readdir(base, { recursive: true, withFileTypes: true }))
+    .filter((entry) => entry.isFile())
+    .map((entry) => relative(directory, join(entry.parentPath, entry.name)).split(sep).join("/"))
+    .filter((path) => !unlistedSchemaFiles.includes(path.slice(schemas.length + 1)))
+    .sort();
+  for (const name of unlistedSchemaFiles) await readFile(join(base, name));
+  const listed = manifest.files.map(({ path }) => path);
+  const extra = files.filter((path) => !listed.includes(path));
+  const missing = listed.filter((path) => !files.includes(path));
+  assert.deepEqual(
+    [extra, missing],
+    [[], []],
+    `Vendored schemas differ from manifest.json: unlisted ${extra}, missing ${missing}`,
+  );
+  for (const { path, sha256 } of manifest.files) {
+    const actual = createHash("sha256")
+      .update(await readFile(join(directory, path)))
+      .digest("hex");
+    assert.equal(actual, sha256, `SHA-256 mismatch for ${path}`);
+  }
+  return manifest;
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   switch (process.argv[2]) {
     case "--write": {
@@ -167,6 +196,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     }
     case "--check":
       await checkProvenance();
+      await checkSchemas();
       break;
     default:
       throw new Error("Expected --check or --write");
