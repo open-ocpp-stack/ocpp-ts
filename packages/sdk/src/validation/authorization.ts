@@ -3,7 +3,7 @@ import { actionCatalog } from "../model/index.js";
 import type { ActionRole, Result, Version } from "../model/index.js";
 import { authorizationCodes } from "./codes.js";
 import type { AuthorizationErrorCode, AuthorizationReason } from "./codes.js";
-import { checkAction, registeredActions } from "./extensions.js";
+import { checkAction, registeredActions, roles } from "./extensions.js";
 import type { ValidationExtensions } from "./extensions.js";
 
 /** Frames that carry an action in version `V`: SEND exists from OCPP 2.1 on. */
@@ -40,8 +40,6 @@ export interface AuthorizationOptions<V extends Version = Version> {
 
 type Route = { readonly sender: ActionRole; readonly receiver: ActionRole };
 type Routes = { readonly CALL: readonly Route[]; readonly SEND: readonly Route[] };
-
-const roles: readonly unknown[] = ["station", "csms", "local-controller"] satisfies ActionRole[];
 
 const describe = (value: unknown) =>
   typeof value === "string" ? JSON.stringify(value) : typeof value;

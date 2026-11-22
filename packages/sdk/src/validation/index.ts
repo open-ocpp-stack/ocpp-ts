@@ -8,7 +8,7 @@
  *
  * @packageDocumentation
  */
-import { createSchemaCompiler } from "../json-schema/index.js";
+import { DEFAULT_MAX_DEPTH, createSchemaCompiler } from "../json-schema/index.js";
 import type {
   ActionName,
   ActionRole,
@@ -22,13 +22,7 @@ import type {
 } from "../model/index.js";
 import { categoryCodes, categoryOf } from "./codes.js";
 import type { DiagnosticCategory, ValidationErrorCode } from "./codes.js";
-import {
-  DEFAULT_MAX_DEPTH,
-  compileExtensions,
-  customDataIssues,
-  dataTransferKey,
-  issuesAt,
-} from "./extensions.js";
+import { compileExtensions, customDataIssues, dataTransferKey, issuesAt } from "./extensions.js";
 import type {
   ActionDescriptor,
   ExtensionIssue,
@@ -303,6 +297,9 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
     return issues;
   }
 
+  const isKind = (kind: string): kind is PayloadKind<V> =>
+    kind === "request" || kind === "response" || (kind === "send" && version === "2.1");
+
   function validate(
     action: string,
     kind: string,
@@ -312,14 +309,13 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
     if (typeof action !== "string") {
       throw new TypeError(`Action must be a string, got ${typeof action}`);
     }
-    if (!(kind === "request" || kind === "response" || (kind === "send" && version === "2.1"))) {
+    if (!isKind(kind)) {
       throw new TypeError(`OCPP ${version} has no ${JSON.stringify(kind)} payload kind`);
     }
     checkContext(context);
-    const payloadKind = kind as PayloadKind<V>;
-    const issues = normativeIssues(action, payloadKind, payload);
+    const issues = normativeIssues(action, kind, payload);
     const diagnostics = (
-      issues.length > 0 ? issues : registryIssues(action, payloadKind, payload, context)
+      issues.length > 0 ? issues : registryIssues(action, kind, payload, context)
     ).map(diagnostic);
     const [first] = diagnostics;
     if (first === undefined) {
@@ -327,7 +323,7 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
     }
     return {
       ok: false,
-      error: { version, action, kind: payloadKind, code: first.code, diagnostics },
+      error: { version, action, kind, code: first.code, diagnostics },
     };
   }
 
