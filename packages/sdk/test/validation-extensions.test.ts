@@ -129,6 +129,16 @@ describe("registered actions", () => {
     expect(() => defineAction({ ...heartbeatPlus, routes: [{ sender: "x" }] } as never)).toThrow(
       TypeError,
     );
+    // The retired "station" role is no longer a role value.
+    expect(() =>
+      defineAction({
+        ...heartbeatPlus,
+        routes: [{ sender: "station", receiver: "csms" }],
+      } as never),
+    ).toThrow(/routes must be a non-empty list of sender\/receiver role pairs/);
+    expect(() =>
+      defineAction({ ...heartbeatPlus, routes: [{ sender: "cp", receiver: "station" }] } as never),
+    ).toThrow(/routes must be a non-empty list of sender\/receiver role pairs/);
     // No route would make every CALL of the action a `wrong-frame` failure.
     expect(() => defineAction({ ...heartbeatPlus, routes: [] } as never)).toThrow(
       /routes must be a non-empty list of sender\/receiver role pairs/,

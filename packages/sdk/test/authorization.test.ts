@@ -215,8 +215,10 @@ describe("authorizeAction", () => {
         { frame: "result" },
         { frame: 2 },
         { sender: "Station" },
+        { sender: "station" },
         { sender: "toString" },
         { receiver: "cs" },
+        { receiver: "station" },
         { receiver: undefined },
       ];
       for (const override of cases) {
