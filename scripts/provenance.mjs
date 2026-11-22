@@ -13,11 +13,11 @@ const editions = new Map([
 ]);
 const roles = ["station", "csms", "local-controller"];
 
-async function readJson(directory, file) {
+export async function readJson(directory, file) {
   return JSON.parse(await readFile(join(directory, file), "utf8"));
 }
 
-function fingerprint(value) {
+export function fingerprint(value) {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
 

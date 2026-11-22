@@ -1,20 +1,79 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
+import { actionCatalog } from "../src/model/generated/actions.js";
 import { prototypeActions } from "../src/model/index.js";
 import type { Binding, Version } from "../src/model/index.js";
+
+const roles = ["station", "csms", "local-controller"] as const;
+
+interface RoleCapabilities {
+  readonly CALL: readonly string[];
+  readonly CALLRESULT: readonly string[];
+  readonly SEND: readonly string[];
+}
 
 interface BindingCapabilities {
   readonly version: Version;
   readonly binding: Binding;
-  readonly actions: {
-    readonly station: { readonly CALL: readonly string[]; readonly SEND: readonly string[] };
-    readonly csms: { readonly CALL: readonly string[]; readonly SEND: readonly string[] };
-  };
+  readonly actions: Readonly<Record<(typeof roles)[number], RoleCapabilities>>;
+}
+
+interface Route {
+  readonly sender: string;
+  readonly receiver: string;
 }
 
 const matrix = JSON.parse(
   readFileSync(new URL("../provenance/capabilities.json", import.meta.url), "utf8"),
-) as { readonly bindings: readonly BindingCapabilities[] };
+) as {
+  readonly inventorySha256: string;
+  readonly directionRulesSha256: string;
+  readonly bindings: readonly BindingCapabilities[];
+};
+
+const catalog: Readonly<
+  Record<string, Readonly<Record<string, Readonly<Record<"CALL" | "SEND", readonly Route[]>>>>>
+> = actionCatalog;
+
+function actionsWhere(
+  version: string,
+  kind: "CALL" | "SEND",
+  matches: (route: Route) => boolean,
+): string[] {
+  return Object.entries(catalog[version] ?? {})
+    .filter(([, routes]) => routes[kind].some(matches))
+    .map(([action]) => action)
+    .sort();
+}
+
+describe("generated action catalog", () => {
+  it("matches the role directions of every JSON binding in the capability matrix", () => {
+    const json = matrix.bindings.filter(({ binding }) => binding === "json");
+    expect(json.map(({ version }) => version)).toEqual(Object.keys(catalog));
+    for (const { version, actions } of json) {
+      for (const role of roles) {
+        expect(actionsWhere(version, "CALL", ({ sender }) => sender === role)).toEqual(
+          actions[role].CALL,
+        );
+        expect(actionsWhere(version, "SEND", ({ sender }) => sender === role)).toEqual(
+          actions[role].SEND,
+        );
+        expect(actionsWhere(version, "CALL", ({ receiver }) => receiver === role)).toEqual(
+          actions[role].CALLRESULT,
+        );
+      }
+    }
+  });
+
+  it("records the fingerprints of the normative inputs in its header", () => {
+    const header = readFileSync(
+      new URL("../src/model/generated/actions.ts", import.meta.url),
+      "utf8",
+    );
+    expect(header).toContain(`// inventorySha256: ${matrix.inventorySha256}\n`);
+    expect(header).toContain(`// directionRulesSha256: ${matrix.directionRulesSha256}\n`);
+  });
+});
 
 describe("prototype action directions in the normative matrix", () => {
   it("recognizes all four profiles and verifies every modeled action", () => {
