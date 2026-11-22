@@ -41,7 +41,7 @@ limits) the codec exists to settle, and the package is pre-1.0.
   as received. A diagnostic carries a reason and the owed response as data
   (ignore, CALLERROR or CALLRESULTERROR with an id and a code). The codec
   sends nothing.
-- Frame types 5 (SEND) and 6 (CALLRESULTERROR) exist only in OCPP 2.1. On
+- Frame types 5 (CALLRESULTERROR) and 6 (SEND) exist only in OCPP 2.1. On
   1.6 and 2.0.1 they are refused. `encodeFrame` refuses kinds and codes a
   version lacks, in types and at runtime.
 - RPC error codes are one table per version, `rpcErrorCodes`, which the
@@ -63,10 +63,17 @@ limits) the codec exists to settle, and the package is pre-1.0.
 - Bad, because removing `inspectWire` breaks M0 callers; the package is
   pre-1.0.
 - Bad, because the session's behaviour changed with the migration (for
-  example `null` CALL and SEND payloads now reach handlers, and a CALLRESULT
-  whose payload is not a JSON object, `null` included, now settles its
-  pending call with an `invalid-response` failure); the changes are pinned
-  by tests in `session-frames.test.ts`.
+  example a CALLRESULT whose payload is not a JSON object, `null` included,
+  now settles its pending call with an `invalid-response` failure); the
+  changes are pinned by tests in `session-frames.test.ts`.
+- Neutral, because a valid wire envelope is not a valid typed request.
+  `decodeFrame` accepts a `null` CALL or SEND payload (J16 Table 4,
+  P4 §4.1.5), but the session keeps every payload that is not a JSON object
+  (`null`, an array, a scalar) away from typed handlers: a CALL is answered
+  with the version's payload code (`FormationViolation` for 1.6,
+  `ProtocolError` for 2.x), a 2.1 SEND is not answered, and both emit the
+  `invalid-payload` session event. A signed CALL whose extension or payload
+  is malformed stays ignored.
 - Neutral, because the session tolerates on reception a CALLERROR that the
   codec refuses only for a field limit (a 2.x description over 255
   characters) when its message id is usable: the pending call still settles
@@ -83,9 +90,22 @@ limits) the codec exists to settle, and the package is pre-1.0.
 
 Golden wire, round-trip and refusal matrices (version × frame kind), type
 tests for version gating, a test that `inspectWire` is no longer
-exported, and the `session-frames.test.ts` case « settles a CALLRESULT
-whose payload is … as an invalid-response failure » (`null`, an array, a
-number).
+exported, and these `session-frames.test.ts` cases:
+
+- « settles a CALLRESULT whose payload is … as an invalid-response
+  failure » (`null`, an array, a number);
+- « refuses a CALL whose payload is null on … with …, before its handler »
+  and « refuses a … CALL whose payload is … with its payload code » (arrays
+  and scalars, per version);
+- « answers a CALL with a null payload and no handler with the payload
+  code »;
+- « drops a 2.1 SEND whose payload is … before its handler »;
+- « neither answers nor reports a … signed CALL with a malformed
+  extension ».
+
+The type tests in `api-contract.types.ts` pin the `invalid-payload` event
+shape: it carries the message type (CALL or SEND only), the message ID and
+the action, and no payload.
 
 ## Pros and Cons of the Options
 
