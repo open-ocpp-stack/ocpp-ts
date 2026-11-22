@@ -182,19 +182,35 @@ Notes:
   `invalid-message-id`;
 - an empty or non-string action, or a signed action without `-Signed`:
   `invalid-action`;
-- a payload that is not an object or `null`, a signed extension or payload that
-  is not an object, or a value JSON cannot write (BigInt, cycles, a throwing
-  getter): `invalid-payload`;
+- a payload that is not an object or `null`, or a signed extension or payload
+  that is not an object: `invalid-payload`;
 - an error code outside `rpcErrorCodes[version]`, a description that is not a
   string or exceeds 255 characters on 2.x, or details that are not an object:
-  `invalid-error`.
+  `invalid-error`;
+- anywhere in the frame (payloads, error details, signed extension and
+  payload), a value JSON would drop or rewrite: `undefined` as a property or
+  an array element (holes included), `NaN` or `±Infinity`, a function, a
+  symbol, a bigint, a cycle, or an object whose prototype is neither
+  `Object.prototype` nor `null` (a `Date`, a `Map`, a class instance, a boxed
+  primitive). An object with a `toJSON` method is refused for that method.
+  The reason is `invalid-payload` and the message names the value's JSON
+  pointer in the frame, for example `/3/meterValue/0/timestamp`. A throwing
+  getter or Proxy trap is refused with the same reason.
 
-These checks run on the frame as given and again on its serialised text, so a
-`toJSON` method (a `Date` payload, details that serialise as `null`) cannot
-produce a frame the decoder would refuse.
+The envelope checks run first, then the walk, then the envelope checks again
+on the serialised text. A sub-object referenced twice is not a cycle and
+encodes twice. Sessions turn a refusal into a `TypeError` carrying its
+message: `call` resolves with a `transport` failure, and a handler response
+is answered with an `InternalError` CALLERROR.
 
-A frame built with the right types encodes to compact JSON that decodes back to
-an equal frame, and decoding compact JSON then encoding it gives the same text.
+The encoder refuses the values JSON would alter, listed above. For
+JSON-representable data, a frame built with the right types encodes to compact
+JSON that decodes back to an equal frame, and decoding compact JSON then
+encoding it gives the same text. This does not yet guarantee JavaScript object
+identity: own symbol-keyed properties, non-enumerable own properties,
+non-index array properties and signed zero (`-0`) are dropped or normalised by
+JSON serialisation, tracked in
+[#77](https://github.com/open-ocpp-stack/ocpp-ts/issues/77).
 
 ## Asymmetries between decode and encode
 

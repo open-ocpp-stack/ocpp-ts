@@ -22,6 +22,7 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 ### Changed
 
 - Sessions decode incoming frames with `decodeFrame` for their negotiated version, and frames the version refuses (message types it does not define, invalid message ids or actions) are ignored. A CALL or SEND whose payload is not a JSON object (`null`, accepted on the wire, an array or a scalar) never reaches its handler: a new `invalid-payload` session event reports it, and the CALL is answered with the version's payload code (`FormationViolation` for 1.6, `ProtocolError` for 2.x). A CALLRESULT whose payload is not a JSON object (`null`, an array or a scalar) settles its pending call with a new `invalid-response` failure. A CALLERROR refused only because its 2.x description exceeds 255 characters still settles its pending call as a `remote` error.
+- `encodeFrame` refuses, as `invalid-payload` naming the value's JSON pointer, frames carrying values JSON would drop or rewrite (`undefined`, non-finite numbers, functions, symbols, bigints, cycles, `Date`s and other non-plain objects, objects with `toJSON`) instead of sending a different message. Sessions throw a `TypeError` with that message when encoding one: `call` resolves with a `transport` failure and a handler response is answered with `InternalError`.
 
 ### Removed
 
