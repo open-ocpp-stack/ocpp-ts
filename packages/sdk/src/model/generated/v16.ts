@@ -546,3 +546,65 @@ export interface UpdateFirmwareRequest {
 export interface UpdateFirmwareResponse {
   readonly [key: string]: never;
 }
+
+export interface CallRequests {
+  Authorize: AuthorizeRequest;
+  BootNotification: BootNotificationRequest;
+  CancelReservation: CancelReservationRequest;
+  ChangeAvailability: ChangeAvailabilityRequest;
+  ChangeConfiguration: ChangeConfigurationRequest;
+  ClearCache: ClearCacheRequest;
+  ClearChargingProfile: ClearChargingProfileRequest;
+  DataTransfer: DataTransferRequest;
+  DiagnosticsStatusNotification: DiagnosticsStatusNotificationRequest;
+  FirmwareStatusNotification: FirmwareStatusNotificationRequest;
+  GetCompositeSchedule: GetCompositeScheduleRequest;
+  GetConfiguration: GetConfigurationRequest;
+  GetDiagnostics: GetDiagnosticsRequest;
+  GetLocalListVersion: GetLocalListVersionRequest;
+  Heartbeat: HeartbeatRequest;
+  MeterValues: MeterValuesRequest;
+  RemoteStartTransaction: RemoteStartTransactionRequest;
+  RemoteStopTransaction: RemoteStopTransactionRequest;
+  ReserveNow: ReserveNowRequest;
+  Reset: ResetRequest;
+  SendLocalList: SendLocalListRequest;
+  SetChargingProfile: SetChargingProfileRequest;
+  StartTransaction: StartTransactionRequest;
+  StatusNotification: StatusNotificationRequest;
+  StopTransaction: StopTransactionRequest;
+  TriggerMessage: TriggerMessageRequest;
+  UnlockConnector: UnlockConnectorRequest;
+  UpdateFirmware: UpdateFirmwareRequest;
+}
+
+export interface CallResponses {
+  Authorize: AuthorizeResponse;
+  BootNotification: BootNotificationResponse;
+  CancelReservation: CancelReservationResponse;
+  ChangeAvailability: ChangeAvailabilityResponse;
+  ChangeConfiguration: ChangeConfigurationResponse;
+  ClearCache: ClearCacheResponse;
+  ClearChargingProfile: ClearChargingProfileResponse;
+  DataTransfer: DataTransferResponse;
+  DiagnosticsStatusNotification: DiagnosticsStatusNotificationResponse;
+  FirmwareStatusNotification: FirmwareStatusNotificationResponse;
+  GetCompositeSchedule: GetCompositeScheduleResponse;
+  GetConfiguration: GetConfigurationResponse;
+  GetDiagnostics: GetDiagnosticsResponse;
+  GetLocalListVersion: GetLocalListVersionResponse;
+  Heartbeat: HeartbeatResponse;
+  MeterValues: MeterValuesResponse;
+  RemoteStartTransaction: RemoteStartTransactionResponse;
+  RemoteStopTransaction: RemoteStopTransactionResponse;
+  ReserveNow: ReserveNowResponse;
+  Reset: ResetResponse;
+  SendLocalList: SendLocalListResponse;
+  SetChargingProfile: SetChargingProfileResponse;
+  StartTransaction: StartTransactionResponse;
+  StatusNotification: StatusNotificationResponse;
+  StopTransaction: StopTransactionResponse;
+  TriggerMessage: TriggerMessageResponse;
+  UnlockConnector: UnlockConnectorResponse;
+  UpdateFirmware: UpdateFirmwareResponse;
+}

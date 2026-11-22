@@ -75,6 +75,19 @@ test("names OCPP 1.6 request roots after their action", async () => {
   assert.doesNotMatch(source, /export interface BootNotification \{/);
 });
 
+test("maps every CALL action, and no SEND action, to its payload types", async () => {
+  const model = await generateModel(root);
+  const v16 = model[`${generated}/v16.ts`].replace(/\s+/g, " ");
+  const v21 = model[`${generated}/v21.ts`].replace(/\s+/g, " ");
+  assert.match(
+    v16,
+    /export interface CallRequests \{[^}]* BootNotification: BootNotificationRequest;/,
+  );
+  assert.match(v16, /export interface CallResponses \{[^}]* Reset: ResetResponse;/);
+  assert.match(v21, /export interface CallRequests \{[^}]* Reset: ResetRequest;/);
+  assert.doesNotMatch(v21, /NotifyPeriodicEventStream: /);
+});
+
 test("accepts the committed generated files", async () => {
   await checkModel(root);
 });

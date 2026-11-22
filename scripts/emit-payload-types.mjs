@@ -158,12 +158,32 @@ function declare(name, schema, location, definitions) {
     : `export type ${name} = ${type};`;
 }
 
+// CALL maps keyed by action. SEND actions are not passed, so their payloads
+// stay out of the maps.
+function callMaps(callActions, declarations) {
+  return [
+    ["CallRequests", "Request"],
+    ["CallResponses", "Response"],
+  ].map(([name, suffix]) => {
+    if (declarations.has(name)) throw new Error(`Map ${name} clashes with a schema type`);
+    const members = [...callActions].sort(compare).map((action) => {
+      if (!declarations.has(action + suffix)) {
+        throw new Error(`No ${action + suffix} root type for CALL action ${action}`);
+      }
+      return `${action}: ${action + suffix};`;
+    });
+    return `export interface ${name} {\n${members.join("\n")}\n}`;
+  });
+}
+
 /**
  * @param {readonly { typeName: string, schema: object, source: string }[]} entries
  *   Root schemas of one OCPP version, each named by its root type.
+ * @param {readonly string[]} [callActions] CALL actions of that version; when
+ *   given, `CallRequests` and `CallResponses` maps follow the declarations.
  * @returns {string} Unformatted TypeScript declarations, sorted by name.
  */
-export function emitPayloadTypes(entries) {
+export function emitPayloadTypes(entries, callActions = []) {
   const roots = new Map(entries.map((entry) => [entry.typeName, entry]));
   const declarations = new Map();
   const seen = new Map();
@@ -187,9 +207,11 @@ export function emitPayloadTypes(entries) {
     }
     declarations.set(typeName, declare(typeName, schema, location, definitions));
   }
+  const maps = callActions.length > 0 ? callMaps(callActions, declarations) : [];
   return [...declarations.keys()]
     .sort(compare)
     .map((name) => declarations.get(name))
+    .concat(maps)
     .join("\n\n")
     .concat("\n");
 }
