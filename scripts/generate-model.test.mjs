@@ -20,7 +20,10 @@ async function withCopy(run) {
   }
 }
 
-test("generates byte-identical output on repeated runs", async () => {
+// Two full generations of every generated file, a cost that grows as payload
+// types and validation modules join the model: about 2.3 s locally on the M1
+// head, and over Vitest's 5 s default on GitHub runners (about 2.4x slower).
+test("generates byte-identical output on repeated runs", { timeout: 30_000 }, async () => {
   const first = await generateModel(root);
   const second = await generateModel(root);
   assert.equal(first, second);
