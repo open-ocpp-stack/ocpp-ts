@@ -22,7 +22,8 @@ Native endpoint and RPC events are tracked by #28, Open OCPP Trace export by
   envelope checks of the codec for the negotiated version, the same checks a
   receiver runs. The inspector has no parser of its own.
 - **Validated** means checked against the message schemas. The inspector does
-  not do it; schema validation is tracked by #15.
+  not do it; schema validation belongs to
+  [`/validation`](validation.md).
 
 ## API
 

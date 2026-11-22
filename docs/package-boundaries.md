@@ -20,7 +20,8 @@ side-effect free and portable across Node.js 22.13+, 24.x, 26.x and Bun 1.4.4. I
 
 The [OCPP-J codec](ocpp-j-codec.md) owns frame decoding and encoding per
 negotiated version, and reports the response a refused frame is owed as data.
-Payload validation against the message schemas is tracked by #15. Network
+Payload validation against the message schemas belongs to
+[`/validation`](validation.md). Network
 transports own negotiation and I/O. Transport implementations depend on the
 RPC contract. SOAP transport and XML codecs need an opt-in installation
 boundary before delivery. Toolkit will provide application-facing helpers and
