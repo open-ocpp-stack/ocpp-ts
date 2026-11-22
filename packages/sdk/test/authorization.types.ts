@@ -1,0 +1,130 @@
+// Type checks on authorizeAction, exported from the ./validation entry point.
+import type { Result } from "../src/model/index.js";
+import { authorizeAction } from "../src/validation/index.js";
+import type {
+  AuthorizationErrorCode,
+  AuthorizationFailure,
+  AuthorizationInput,
+  AuthorizationReason,
+  DiagnosticCategory,
+  ValidationErrorCode,
+} from "../src/validation/index.js";
+
+type Equal<A, B> =
+  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
+type Expect<T extends true> = T;
+
+export const boot = authorizeAction({
+  version: "1.6",
+  action: "BootNotification",
+  frame: "call",
+  sender: "station",
+  receiver: "csms",
+});
+export type Boot = Expect<Equal<typeof boot, Result<void, AuthorizationFailure<"1.6">>>>;
+export const stream = authorizeAction({
+  version: "2.1",
+  action: "NotifyPeriodicEventStream",
+  frame: "send",
+  sender: "station",
+  receiver: "csms",
+});
+export type Stream = Expect<Equal<typeof stream, Result<void, AuthorizationFailure<"2.1">>>>;
+// Any string is an action: an unknown one is a failure, not a type error.
+export const vendor = authorizeAction({
+  version: "2.0.1",
+  action: "VendorAction" as string,
+  frame: "call",
+  sender: "local-controller",
+  receiver: "csms",
+});
+export const input: AuthorizationInput = {
+  version: "2.1",
+  action: "Reset",
+  frame: "call",
+  sender: "csms",
+  receiver: "station",
+};
+
+export type Reasons = Expect<
+  Equal<AuthorizationReason, "unknown-action" | "wrong-frame" | "direction-not-allowed">
+>;
+export type Codes16 = Expect<
+  Equal<AuthorizationErrorCode<"1.6">, "NotImplemented" | "NotSupported">
+>;
+// Authorization codes do not widen the validation codes or categories.
+export type Validation16 = Expect<
+  Equal<
+    ValidationErrorCode<"1.6">,
+    | "FormationViolation"
+    | "OccurenceConstraintViolation"
+    | "TypeConstraintViolation"
+    | "PropertyConstraintViolation"
+    | "GenericError"
+    | "NotImplemented"
+  >
+>;
+export type Categories = Expect<
+  Equal<
+    DiagnosticCategory,
+    "structure" | "occurrence" | "type" | "value" | "limit" | "unknown-action"
+  >
+>;
+
+authorizeAction({
+  version: "1.6",
+  action: "Reset",
+  // @ts-expect-error OCPP 1.6 has no SEND frame
+  frame: "send",
+  sender: "csms",
+  receiver: "station",
+});
+authorizeAction({
+  version: "2.0.1",
+  action: "Reset",
+  // @ts-expect-error OCPP 2.0.1 has no SEND frame
+  frame: "send",
+  sender: "csms",
+  receiver: "station",
+});
+authorizeAction({
+  version: "2.1",
+  action: "Reset",
+  // @ts-expect-error the frame is call or send
+  frame: "result",
+  sender: "csms",
+  receiver: "station",
+});
+authorizeAction({
+  version: "2.1",
+  action: "Reset",
+  frame: "call",
+  // @ts-expect-error the sender is an ActionRole
+  sender: "cs",
+  receiver: "station",
+});
+authorizeAction({
+  version: "2.1",
+  action: "Reset",
+  frame: "call",
+  sender: "csms",
+  // @ts-expect-error the receiver is an ActionRole
+  receiver: "evse",
+});
+authorizeAction({
+  // @ts-expect-error OCPP 1.5 is not a supported version
+  version: "1.5",
+  action: "Reset",
+  frame: "call",
+  sender: "csms",
+  receiver: "station",
+});
+// @ts-expect-error the reason is one of three
+export const badReason: AuthorizationReason = "not-allowed";
+// @ts-expect-error NotSupported is no schema validation code
+export const notSupported: ValidationErrorCode<"2.0.1"> = "NotSupported";
+// @ts-expect-error SecurityError is no authorization code
+export const security: AuthorizationErrorCode<"2.1"> = "SecurityError";
+declare const failure: AuthorizationFailure<"2.0.1">;
+// @ts-expect-error the failure is read-only
+failure.reason = "wrong-frame";

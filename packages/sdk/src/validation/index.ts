@@ -25,6 +25,13 @@ import type { DiagnosticCategory, ValidationErrorCode } from "./codes.js";
 import type { JsonSchemaDocument, VersionSchemas } from "./schemas.js";
 
 export type { DiagnosticCategory, ValidationErrorCode, VersionSchemas };
+export { authorizeAction } from "./authorization.js";
+export type {
+  AuthorizationFailure,
+  AuthorizationFrame,
+  AuthorizationInput,
+} from "./authorization.js";
+export type { AuthorizationErrorCode, AuthorizationReason } from "./codes.js";
 
 /** Payload kinds of version `V`: SEND exists from OCPP 2.1 on. */
 export type PayloadKind<V extends Version> = V extends "2.1"

@@ -253,6 +253,7 @@ try {
     "json-schema/index",
     "json-schema/compile",
     "json-schema/formats",
+    "validation/authorization",
     "validation/codes",
     "validation/schemas",
     "validation/generated/v16",

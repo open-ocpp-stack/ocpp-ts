@@ -13,7 +13,7 @@ side-effect free and portable across Node.js 22.13+, 24.x, 26.x and Bun 1.4.4. I
 | `/wire`              | Version-aware OCPP-J frame codec and passive inspector       |
 | `/rpc`               | Session operations, handlers, results and events             |
 | `/transports/memory` | In-process negotiation and exchange for M0                   |
-| `/validation`        | Strict payload validator with per-version OCPP error codes   |
+| `/validation`        | Payload validator, action authorization, per-version codes   |
 | `/validation/v16`    | OCPP 1.6 vendored JSON schemas, keyed by action, frozen      |
 | `/validation/v201`   | OCPP 2.0.1 vendored JSON schemas, keyed by action, frozen    |
 | `/validation/v21`    | OCPP 2.1 vendored JSON schemas, keyed by action, frozen      |
