@@ -1,7 +1,7 @@
 # M0 package boundaries
 
 The prerelease is one ESM package, `@open-ocpp-stack/ocpp-ts`. Runtime imports are
-side-effect free and portable across Node 26 and Bun. Its public exports are:
+side-effect free and portable across Node.js 22.13+, 24.x, 26.x and Bun 1.4.4. Its public exports are:
 
 | Import suffix        | Responsibility                                   |
 | -------------------- | ------------------------------------------------ |
@@ -20,24 +20,50 @@ consumers. SDK runtime cannot depend on simulator code, toolkit cannot depend
 on the viewer, and model and RPC cannot depend on SOAP. The artifact has zero
 runtime dependencies, including optional, peer and bundled dependencies.
 
+M0 uses a zero-dependency rule for the prototype. In M1–M4, replace that
+rule as needed with dependency checks per module or installable package.
+Allow dependencies for validation and transports where required. Keep JSON
+consumers free of SOAP, XML and WSDL dependencies by preserving the opt-in
+installation boundary.
+
 ## Verification
 
-Run `mise exec -- bun run package:verify` from the workspace root. It builds and
-packs the artifact, checks its content, and installs the same file into two
-temporary projects. One uses npm and Node, the other uses Bun. Both compile the
-public imports and execute the example in [examples/boot-notification.ts](../examples/boot-notification.ts).
-The command prints the tarball size, file list and each installed dependency
-tree. Set `OCPP_PACK_DIR` to an absolute local directory to retain the tarball.
+Bun uses the isolated linker with hoisting disabled to expose undeclared
+workspace dependencies. CI verifies the frozen installation. Knip checks
+unused dependencies and code with the five public SDK entry points declared.
+The build uses TypeScript to emit unbundled ESM and declarations, preserving
+the module boundaries and explicit export map. Vite+ runs checks and tests.
+The packed artifacts and external resolver tests verify this build. Revisit
+a bundler if future deliverables require bundling.
+
+The package verifier builds and packs one artifact. publint validates its
+metadata and Are the Types Wrong? checks the ESM resolution profile. Each
+external project compiles the public imports with NodeNext and Bundler
+resolution and runs [the BootNotification example](../examples/boot-notification.ts).
+The npm installs enable engine checks. The verifier reports the tarball size,
+files and dependency trees. Set `OCPP_PACK_DIR` to an absolute directory to
+retain the tarball.
+
+```sh
+mise install node@22.13.0 node@24.0.0 node@24.22.1 node@26.0.0
+mise exec -- bun run package:verify 22.13.0 24.0.0 24.22.1 26.0.0
+```
+
+The default command checks the pinned build Node.js and Bun. The extra
+versions check all declared Node.js floors and a Node 24 LTS update. Routine
+PR CI runs these local checks. The Deep verification workflow audits the
+OCA downloads and replays the reference Docker experiment for normative or
+interop changes and on manual dispatch.
 
 ## M0 exit criteria
 
-| Scope                           | Evidence                                                                     |
-| ------------------------------- | ---------------------------------------------------------------------------- |
-| Standalone workspace (#9)       | Frozen lockfile, pinned runtimes, CI, and DCO                                |
-| Functional contract (#10)       | Compiled positive and negative cases and API ADR                             |
-| Normative provenance (#11)      | OCA source manifest, generated capability matrix and notices                 |
-| External interoperability (#12) | Pinned harness evidence and simulator fixture inventory                      |
-| Packaging (#13)                 | Packed external example, export checks, content allowlist and boundary tests |
+| Scope                            | Evidence                                                                     |
+| -------------------------------- | ---------------------------------------------------------------------------- |
+| Standalone workspace (#9)        | Frozen lockfile, pinned runtimes, CI, and DCO                                |
+| Functional contract (#10)        | Compiled positive and negative cases and API ADR                             |
+| Normative provenance (#11)       | OCA source manifest, generated capability matrix and notices                 |
+| Reference interoperability (#12) | External peer exchange and simulator fixture inventory                       |
+| Packaging (#13)                  | Packed external example, export checks, content allowlist and boundary tests |
 
 The alpha prototype makes no protocol conformance claim. The final conformance
 matrix and npm release are tracked by #38 and #41.

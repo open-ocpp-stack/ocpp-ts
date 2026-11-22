@@ -28,3 +28,12 @@ Record notable user-facing changes in the [changelog](CHANGELOG.md) under
 the impact for users and call out breaking changes. At release time, move the
 entries into a versioned section with the release date in `YYYY-MM-DD` format
 and update the comparison links.
+
+## Versioning
+
+For a package change that should ship in a later release, run
+`mise exec -- bun run changeset:add` and include the resulting Changeset. When
+preparing a release, `mise exec -- bun run changeset:version` applies the
+queued version bumps, including to the private alpha SDK. The root changelog
+is maintained by hand in Keep a Changelog format. Update it in the release
+change alongside the version bump. npm publication is tracked by #41.

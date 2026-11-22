@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { publint } from "publint";
+import { formatMessage } from "publint/utils";
 import { execFileSync } from "node:child_process";
 import {
   copyFileSync,
@@ -12,7 +14,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { delimiter, dirname, isAbsolute, join } from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { checkBoundaries, checkRuntimeDependencies } from "./check-boundaries.mjs";
@@ -22,7 +24,7 @@ const sdk = join(root, "packages", "sdk");
 const require = createRequire(import.meta.url);
 const tsc = require.resolve("typescript/bin/tsc");
 const name = "@open-ocpp-stack/ocpp-ts";
-const version = "0.0.1-alpha.0";
+const { version } = JSON.parse(readFileSync(join(sdk, "package.json"), "utf8"));
 const provenance = ["capabilities.json", "NOTICE.md", "sources.json"];
 const entryPoints = new Map([
   [".", "index"],
@@ -52,7 +54,8 @@ function run(binary, arguments_, cwd = root, env = process.env) {
   }
 }
 
-function verifyConsumer(directory, archive, runtime) {
+function verifyConsumer(directory, archive, runtime, node = process.execPath) {
+  const env = { ...process.env, PATH: [dirname(node), process.env.PATH].join(delimiter) };
   mkdirSync(directory);
   writeFileSync(
     join(directory, "package.json"),
@@ -68,7 +71,12 @@ function verifyConsumer(directory, archive, runtime) {
   );
 
   if (runtime === "node") {
-    run("npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund", archive], directory);
+    run(
+      "npm",
+      ["install", "--engine-strict", "--ignore-scripts", "--no-audit", "--no-fund", archive],
+      directory,
+      env,
+    );
   } else {
     run("bun", ["add", "--ignore-scripts", archive], directory, {
       ...process.env,
@@ -83,7 +91,7 @@ function verifyConsumer(directory, archive, runtime) {
   assert.equal(manifest.version, version);
   assert.equal(manifest.type, "module");
   assert.equal(manifest.sideEffects, false);
-  assert.equal(manifest.engines.node, ">=26.13.1 <27");
+  assert.equal(manifest.engines.node, "^22.13.0 || ^24.0.0 || ^26.0.0");
   assert.deepEqual(
     manifest.exports,
     Object.fromEntries(
@@ -108,13 +116,21 @@ function verifyConsumer(directory, archive, runtime) {
       files: ["boot-notification.ts"],
     }),
   );
-  run(process.execPath, [tsc, "-p", "."], directory);
-  const response = JSON.parse(run(runtime, ["compiled/boot-notification.js"], directory));
+  run(node, [tsc, "-p", "."], directory, env);
+  run(
+    node,
+    [tsc, "-p", ".", "--module", "ESNext", "--moduleResolution", "Bundler", "--noEmit"],
+    directory,
+    env,
+  );
+  const executable = runtime === "node" ? node : "bun";
+  const runtimeVersion = run(executable, ["--version"], directory, env);
+  const response = JSON.parse(run(executable, ["compiled/boot-notification.js"], directory, env));
   assert.equal(response.status, "Accepted");
   assert.equal(response.interval, 60);
 
   if (runtime === "node") {
-    const tree = JSON.parse(run("npm", ["ls", "--all", "--json"], directory));
+    const tree = JSON.parse(run("npm", ["ls", "--all", "--json"], directory, env));
     assert.deepEqual(Object.keys(tree.dependencies), [name]);
     assert.deepEqual(tree.dependencies[name].dependencies ?? {}, {});
   } else {
@@ -131,7 +147,11 @@ function verifyConsumer(directory, archive, runtime) {
     console.log(run("bun", ["pm", "ls", "--all"], directory));
   }
   console.log(
-    JSON.stringify({ runtime, response, dependencies: { [name]: manifest.version } }, null, 2),
+    JSON.stringify(
+      { runtime, runtimeVersion, response, dependencies: { [name]: manifest.version } },
+      null,
+      2,
+    ),
   );
 }
 
@@ -163,6 +183,15 @@ try {
   assert.deepEqual([...packed].sort(), expectedFiles.sort(), "Packed file allowlist changed");
   assert.deepEqual(readFileSync(join(sdk, "LICENSE")), readFileSync(join(root, "LICENSE")));
   const archive = join(scratch, artifact.filename);
+  const { messages, pkg } = await publint({
+    pack: { tarball: new Uint8Array(readFileSync(archive)).buffer },
+  });
+  assert.deepEqual(
+    messages.map((message) => formatMessage(message, pkg)),
+    [],
+    "publint diagnostics",
+  );
+  console.log(run("bun", ["run", "--silent", "package:types", archive]));
   console.log(
     JSON.stringify(
       {
@@ -177,6 +206,12 @@ try {
     ),
   );
   verifyConsumer(join(scratch, "node-consumer"), archive, "node");
+  for (const version of process.argv.slice(2)) {
+    assert.match(version, /^\d+\.\d+\.\d+$/, "Expected an exact Node.js version");
+    const node = join(run("mise", ["where", "node@" + version]), "bin", "node");
+    assert.equal(run(node, ["--version"]), "v" + version);
+    verifyConsumer(join(scratch, "node-" + version + "-consumer"), archive, "node", node);
+  }
   verifyConsumer(join(scratch, "bun-consumer"), archive, "bun");
   if (destination !== scratch) {
     mkdirSync(destination, { recursive: true });
