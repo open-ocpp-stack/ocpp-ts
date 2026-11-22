@@ -1,0 +1,229 @@
+import assert from "node:assert/strict";
+import { test } from "vite-plus/test";
+import { emitPayloadTypes } from "./emit-payload-types.mjs";
+
+function root(properties, extra = {}) {
+  return { type: "object", additionalProperties: false, properties, ...extra };
+}
+
+function emit(...entries) {
+  return emitPayloadTypes(
+    entries.map(([typeName, schema], index) => ({ typeName, schema, source: `file${index}.json` })),
+  ).replace(/\s+/g, " ");
+}
+
+const statusEnum = {
+  type: "string",
+  additionalProperties: false,
+  enum: ["Accepted", "Current.Import"],
+};
+
+test("emits a string enum as a string-literal union", () => {
+  const output = emit([
+    "Reset",
+    root(
+      { status: { $ref: "#/definitions/StatusEnumType" } },
+      {
+        required: ["status"],
+        definitions: { StatusEnumType: statusEnum },
+      },
+    ),
+  ]);
+  assert.match(output, /export type StatusEnumType = "Accepted" \| "Current\.Import";/);
+  assert.match(output, /export interface Reset \{ readonly status: StatusEnumType; \}/);
+});
+
+test("rejects a non-string enum", () => {
+  assert.throws(
+    () => emit(["Bad", root({ level: { type: "integer", enum: [1, 2] } })]),
+    /file0\.json#\/properties\/level/,
+  );
+});
+
+test("closes objects without additional properties and opens the others", () => {
+  const output = emit([
+    "Open",
+    {
+      type: "object",
+      properties: { vendorId: { type: "string", maxLength: 255 } },
+      required: ["vendorId"],
+    },
+  ]);
+  assert.match(
+    output,
+    /export interface Open \{ readonly vendorId: string; readonly \[key: string\]: unknown; \}/,
+  );
+});
+
+test("forbids every property on an empty closed object", () => {
+  const output = emit(["Heartbeat", root({})]);
+  assert.match(output, /export interface Heartbeat \{ readonly \[key: string\]: never; \}/);
+});
+
+test("marks properties outside required as optional", () => {
+  const output = emit([
+    "Boot",
+    root(
+      { vendor: { type: "string" }, model: { type: "string", format: "uri" } },
+      { required: ["vendor"] },
+    ),
+  ]);
+  assert.match(output, /readonly vendor: string;/);
+  assert.match(output, /readonly model\?: string;/);
+  assert.doesNotMatch(output, /undefined/);
+});
+
+test("maps nested arrays of inline objects and enums to readonly arrays", () => {
+  const output = emit([
+    "Meter",
+    root({
+      values: {
+        type: "array",
+        minItems: 1,
+        items: root(
+          {
+            phase: { type: "string", enum: ["L1", "L2"] },
+            flags: { type: "array", items: { type: "boolean" } },
+          },
+          { required: ["phase"] },
+        ),
+      },
+    }),
+  ]);
+  assert.match(
+    output,
+    /readonly values\?: readonly \{ readonly phase: "L1" \| "L2"; readonly flags\?: readonly boolean\[\]; \}\[\];/,
+  );
+  const enums = emit([
+    "Tags",
+    root({ tags: { type: "array", items: { type: "string", enum: ["a", "b"] } } }),
+  ]);
+  assert.match(enums, /readonly tags\?: readonly \("a" \| "b"\)\[\];/);
+});
+
+test("maps integer and number to number", () => {
+  const output = emit([
+    "Limits",
+    root(
+      {
+        limit: { type: "number", multipleOf: 0.1 },
+        count: { type: "integer", minimum: 0, maximum: 9 },
+      },
+      { required: ["count", "limit"] },
+    ),
+  ]);
+  assert.match(output, /readonly limit: number; readonly count: number;/);
+});
+
+test("quotes property names that are not identifiers", () => {
+  const output = emit(["Odd", root({ "x-vendor": { type: "string" } })]);
+  assert.match(output, /readonly "x-vendor"\?: string;/);
+});
+
+test("emits identical definitions once", () => {
+  const custom = (description) => ({
+    description,
+    javaType: "CustomData",
+    type: "object",
+    properties: { vendorId: { type: "string", maxLength: 255 } },
+    required: ["vendorId"],
+  });
+  const output = emit(
+    [
+      "A",
+      root(
+        { customData: { $ref: "#/definitions/CustomDataType" } },
+        { definitions: { CustomDataType: custom("one") } },
+      ),
+    ],
+    [
+      "B",
+      root(
+        { customData: { $ref: "#/definitions/CustomDataType" } },
+        { definitions: { CustomDataType: custom("two") } },
+      ),
+    ],
+  );
+  assert.equal(output.match(/export interface CustomDataType/g)?.length, 1);
+});
+
+test("rejects same-name definitions that differ", () => {
+  const status = (maxLength) => ({
+    type: "object",
+    properties: { info: { type: "string", maxLength } },
+  });
+  assert.throws(
+    () =>
+      emit(
+        ["A", root({}, { definitions: { StatusInfoType: status(512) } })],
+        ["B", root({}, { definitions: { StatusInfoType: status(1024) } })],
+      ),
+    /StatusInfoType.*file0\.json.*file1\.json/,
+  );
+});
+
+test("rejects a definition named like a root type", () => {
+  assert.throws(
+    () => emit(["A", root({})], ["B", root({}, { definitions: { A: statusEnum } })]),
+    /A.*file1\.json#\/definitions\/A/,
+  );
+});
+
+test("rejects unknown keywords, type arrays and non-local references", () => {
+  assert.throws(
+    () => emit(["A", root({ x: { type: "string", pattern: "^a$" } })]),
+    /pattern.*file0\.json#\/properties\/x/,
+  );
+  assert.throws(
+    () => emit(["A", root({ x: { type: ["string", "null"] } })]),
+    /file0\.json#\/properties\/x/,
+  );
+  assert.throws(
+    () => emit(["A", root({ x: { $ref: "other.json#/definitions/X" } })]),
+    /file0\.json#\/properties\/x/,
+  );
+  assert.throws(
+    () => emit(["A", root({ x: { $ref: "#/definitions/Missing" } })]),
+    /Missing.*file0\.json#\/properties\/x/,
+  );
+});
+
+test("never copies schema prose", () => {
+  const sentinel = "SENTINEL-PROSE-7f3a";
+  const output = emit([
+    "A",
+    root(
+      { x: { type: "string", description: sentinel, title: sentinel, default: sentinel } },
+      {
+        title: sentinel,
+        description: sentinel,
+        comment: sentinel,
+        javaType: sentinel,
+        definitions: { E: { ...statusEnum, description: sentinel, javaType: sentinel } },
+      },
+    ),
+  ]);
+  assert.doesNotMatch(output, new RegExp(sentinel));
+});
+
+test("orders types by name, whatever the input order", () => {
+  const entries = [
+    ["Zeta", root({}, { definitions: { Beta: statusEnum } })],
+    ["Alpha", root({})],
+  ];
+  const output = emit(...entries);
+  assert.equal(output, emit(...[...entries].reverse()));
+  assert.deepEqual(
+    [...output.matchAll(/export (?:type|interface) (\w+)/g)].map((match) => match[1]),
+    ["Alpha", "Beta", "Zeta"],
+  );
+});
+
+test("maps a schema made only of annotations to unknown", () => {
+  const output = emit(["Data", root({ data: { description: "Open to implementation" } })]);
+  assert.match(output, /readonly data\?: unknown;/);
+  assert.throws(
+    () => emit(["Data", root({ data: { maxLength: 3 } })]),
+    /file0\.json#\/properties\/data/,
+  );
+});
