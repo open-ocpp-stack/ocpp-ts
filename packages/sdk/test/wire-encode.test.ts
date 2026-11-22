@@ -1,0 +1,186 @@
+import { describe, expect, it } from "vite-plus/test";
+import { encodeFrame } from "../src/index.js";
+import type { EncodeReason, Version } from "../src/index.js";
+
+const versions = ["1.6", "2.0.1", "2.1"] as const;
+const modern = ["2.0.1", "2.1"] as const;
+
+/** Bypasses the type gating, as a JavaScript caller or a cast would. */
+function encodeUnchecked(frame: unknown, version: Version) {
+  return encodeFrame(frame as never, { version });
+}
+
+type Case = readonly [label: string, frame: unknown, reason: EncodeReason];
+
+const tooLongId = "x".repeat(37);
+const longDescription = "x".repeat(256);
+
+// Refused on every version: J16 §4.1.4 and §4.2.1-4.2.3, P4 §4.1.4 and §4.2.1-4.2.3.
+const everywhere: readonly Case[] = [
+  ["not an array", { type: 2 }, "unknown-message-type"],
+  ["null frame", null, "unknown-message-type"],
+  ["type 7 (J16 §4.1.3, P4 Table 3)", [7, "1", {}], "unknown-message-type"],
+  ["string type", ["2", "1", "Heartbeat", {}], "unknown-message-type"],
+  ["CALL with 3 elements", [2, "1", "Heartbeat"], "invalid-arity"],
+  ["CALLRESULT with 4 elements", [3, "1", {}, {}], "invalid-arity"],
+  ["CALLERROR with 4 elements", [4, "1", "GenericError", ""], "invalid-arity"],
+  ["CALL empty id (§4.1.4)", [2, "", "Heartbeat", {}], "invalid-message-id"],
+  ["CALL id of 37 characters (§4.1.4)", [2, tooLongId, "Heartbeat", {}], "invalid-message-id"],
+  ["CALL numeric id (§4.1.4)", [2, 1, "Heartbeat", {}], "invalid-message-id"],
+  ["CALLRESULT empty id (§4.1.4)", [3, "", {}], "invalid-message-id"],
+  [
+    "CALLERROR id of 37 characters (§4.1.4)",
+    [4, tooLongId, "GenericError", "", {}],
+    "invalid-message-id",
+  ],
+  ["CALL empty action", [2, "1", "", {}], "invalid-action"],
+  ["CALL numeric action", [2, "1", 7, {}], "invalid-action"],
+  ["CALL array payload", [2, "1", "Heartbeat", []], "invalid-payload"],
+  ["CALL string payload", [2, "1", "Heartbeat", "{}"], "invalid-payload"],
+  ["CALL payload JSON cannot hold", [2, "1", "Heartbeat", { n: 1n }], "invalid-payload"],
+  ["CALLRESULT number payload", [3, "1", 1], "invalid-payload"],
+  ["CALLERROR numeric code", [4, "1", 1, "", {}], "invalid-error"],
+  ["CALLERROR vendor code outside the table", [4, "1", "VendorError", "", {}], "invalid-error"],
+  ["CALLERROR numeric description", [4, "1", "GenericError", 1, {}], "invalid-error"],
+  [
+    "CALLERROR null details (MUST be an object)",
+    [4, "1", "GenericError", "", null],
+    "invalid-error",
+  ],
+  ["CALLERROR array details", [4, "1", "GenericError", "", []], "invalid-error"],
+];
+
+// J16 §4.1.3 (types 2-4 only), J16 §4.2.3 Table 7; signed messages are 2.x only (P4 §7.1).
+const legacy: readonly Case[] = [
+  ["CALLRESULTERROR (5) not in 1.6", [5, "1", "GenericError", "", {}], "unsupported-message-type"],
+  ["SEND (6) not in 1.6", [6, "1", "NotifyEvent", {}], "unsupported-message-type"],
+  ["signed CALL not in 1.6", [2, "1", {}, "Heartbeat-Signed", {}], "unsupported-message-type"],
+  ["2.x code RpcFrameworkError", [4, "1", "RpcFrameworkError", "", {}], "invalid-error"],
+  ["2.x spelling FormatViolation", [4, "1", "FormatViolation", "", {}], "invalid-error"],
+];
+
+// P4-201/P4-21 §4.3 Tables 8-9, Table 7 `string[255]`, §7.1 signed messages.
+const modernCases: readonly Case[] = [
+  ["1.6 code FormationViolation", [4, "1", "FormationViolation", "", {}], "invalid-error"],
+  [
+    "1.6 spelling OccurenceConstraintViolation",
+    [4, "1", "OccurenceConstraintViolation", "", {}],
+    "invalid-error",
+  ],
+  [
+    "description of 256 characters (Table 7)",
+    [4, "1", "GenericError", longDescription, {}],
+    "invalid-error",
+  ],
+  ["signed action without suffix (§7.1)", [2, "1", {}, "Heartbeat", {}], "invalid-action"],
+  ["signed action with an empty prefix (§7.1)", [2, "1", {}, "-Signed", {}], "invalid-action"],
+  [
+    "signed action with a lowercase suffix (§4.1.6)",
+    [2, "1", {}, "Heartbeat-signed", {}],
+    "invalid-action",
+  ],
+  ["signed null extension (§7.1)", [2, "1", null, "Heartbeat-Signed", {}], "invalid-payload"],
+  ["signed array payload (§7.1)", [2, "1", {}, "Heartbeat-Signed", []], "invalid-payload"],
+  ["signed CALL with an empty id", [2, "", {}, "Heartbeat-Signed", {}], "invalid-message-id"],
+];
+
+// OCPP 2.0.1 defines types 2-4 only (E201 §4.1); 2.1 adds 5 and 6 (P4-21 §4.2.4).
+const v201: readonly Case[] = [
+  [
+    "CALLRESULTERROR (5) not in 2.0.1",
+    [5, "1", "GenericError", "", {}],
+    "unsupported-message-type",
+  ],
+  ["SEND (6) not in 2.0.1", [6, "1", "NotifyEvent", {}], "unsupported-message-type"],
+];
+
+const v21: readonly Case[] = [
+  ["CALLRESULTERROR 1.6 code", [5, "1", "FormationViolation", "", {}], "invalid-error"],
+  [
+    "CALLRESULTERROR description of 256 characters",
+    [5, "1", "GenericError", longDescription, {}],
+    "invalid-error",
+  ],
+  ["CALLRESULTERROR null details", [5, "1", "GenericError", "", null], "invalid-error"],
+  ["CALLRESULTERROR with 4 elements", [5, "1", "GenericError", ""], "invalid-arity"],
+  ["CALLRESULTERROR empty id", [5, "", "GenericError", "", {}], "invalid-message-id"],
+  ["SEND empty action", [6, "1", "", {}], "invalid-action"],
+  ["SEND array payload", [6, "1", "NotifyPeriodicEventStream", []], "invalid-payload"],
+  [
+    "SEND id of 37 characters",
+    [6, tooLongId, "NotifyPeriodicEventStream", {}],
+    "invalid-message-id",
+  ],
+];
+
+const refusals = [
+  ...versions.flatMap((version) => everywhere.map((row) => [version, ...row] as const)),
+  ...legacy.map((row) => ["1.6", ...row] as const),
+  ...modern.flatMap((version) => modernCases.map((row) => [version, ...row] as const)),
+  ...v201.map((row) => ["2.0.1", ...row] as const),
+  ...v21.map((row) => ["2.1", ...row] as const),
+];
+
+describe("encodeFrame refusals", () => {
+  it.each(refusals)("%s %s", (version, _label, frame, reason) => {
+    const result = encodeUnchecked(frame, version);
+    if (result.ok) throw new Error("expected a refusal");
+    expect(result.reason).toBe(reason);
+    expect(result.message).toEqual(expect.any(String));
+    expect(result.message).not.toBe("");
+    expect(Object.keys(result).sort()).toStrictEqual(["message", "ok", "reason"]);
+  });
+});
+
+const common: readonly (readonly [label: string, frame: unknown])[] = [
+  ["CALL", [2, "19223201", "BootNotification", { chargePointVendor: "V" }]],
+  ["CALL with null payload (J16 Table 4, P4 §4.1.5)", [2, "19223201", "Heartbeat", null]],
+  ["CALL with an id of 36 characters", [2, "x".repeat(36), "Heartbeat", {}]],
+  ["CALLRESULT", [3, "19223201", { status: "Accepted" }]],
+  ["CALLRESULT with null payload", [3, "19223201", null]],
+  ["CALLERROR", [4, "162376037", "NotSupported", "SendLocalList.req not implemented", {}]],
+  ["CALLERROR with GenericError", [4, "1", "GenericError", "", { field: "x" }]],
+];
+
+type Accepted = readonly [version: Version, label: string, frame: unknown];
+
+const modernOnly: readonly (readonly [label: string, frame: unknown])[] = [
+  ["CALLERROR RpcFrameworkError (Table 8-9)", [4, "1", "RpcFrameworkError", "", {}]],
+  ["CALLERROR description of 255 (Table 7)", [4, "1", "GenericError", "x".repeat(255), {}]],
+  ["signed CALL (§7.1)", [2, "1", {}, "BootNotification-Signed", { payload: "eyJ9" }]],
+];
+
+const accepted: readonly Accepted[] = [
+  ...versions.flatMap((version) => common.map((row): Accepted => [version, ...row])),
+  ["1.6", "CALLERROR FormationViolation (J16 Table 7)", [4, "1", "FormationViolation", "", {}]],
+  [
+    "1.6",
+    "CALLERROR description over 255 (no limit in J16 Table 6)",
+    [4, "1", "GenericError", longDescription, {}],
+  ],
+  ...modern.flatMap((version) => modernOnly.map((row): Accepted => [version, ...row])),
+  [
+    "2.1",
+    "CALLRESULTERROR (P4-21 §4.2.4)",
+    [5, "19223201", "ProtocolError", "Bad tariff", { field: "x" }],
+  ],
+  ["2.1", "SEND (P4-21 §4.2.4)", [6, "19223201", "NotifyPeriodicEventStream", { id: 1 }]],
+  ["2.1", "SEND with null payload", [6, "19223201", "NotifyPeriodicEventStream", null]],
+];
+
+describe("encodeFrame accepts every permitted frame kind", () => {
+  it.each(accepted)("%s %s", (version, _label, frame) => {
+    expect(encodeUnchecked(frame, version)).toStrictEqual({ ok: true, raw: JSON.stringify(frame) });
+  });
+
+  it("writes the OCPP-J array literally (J16 §4.2.1)", () => {
+    const result = encodeFrame([2, "1", "Heartbeat", {}], { version: "1.6" });
+    expect(result).toStrictEqual({ ok: true, raw: '[2,"1","Heartbeat",{}]' });
+  });
+});
+
+describe("encodeFrame programmer errors", () => {
+  it("throws TypeError for an unknown version, as decodeFrame does", () => {
+    expect(() => encodeFrame([3, "1", {}], { version: "3.0" } as never)).toThrow(TypeError);
+  });
+});

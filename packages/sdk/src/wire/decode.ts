@@ -1,5 +1,15 @@
 import type { Version } from "../model/index.js";
-import { versionRules } from "./frames.js";
+import {
+  arity,
+  isNonEmptyString,
+  isObject,
+  isSignedAction,
+  isVersion,
+  maxMessageIdLength,
+  signedCallArity,
+  signedSuffix,
+  versionRules,
+} from "./frames.js";
 import type {
   DecodeResult,
   DiagnosticReason,
@@ -9,37 +19,13 @@ import type {
   RpcErrorCode,
 } from "./frames.js";
 
-const maxMessageIdLength = 36; // J16 §4.1.4, P4-201/P4-21 §4.1.4
 const unreadableId = "-1"; // P4 §4.2.3
-
-// Expected element count per message type (J16 §4.2.1-4.2.3, P4 §4.2.1-4.2.4).
-const arity: Readonly<Record<number, number>> = { 2: 4, 3: 3, 4: 5, 5: 5, 6: 4 };
-const signedCallArity = 5; // P4-201/P4-21 §7.1
-const signedSuffix = "-Signed"; // P4-201/P4-21 §7.1, case-sensitive (§4.1.6)
 
 const ignore = Object.freeze({ kind: "ignore" } as const);
 
 type AnyDue = DueResponse<Version>;
 type AnyCode = RpcErrorCode<Version>;
 type Rules = (typeof versionRules)[Version];
-
-function isVersion(value: unknown): value is Version {
-  return typeof value === "string" && Object.hasOwn(versionRules, value);
-}
-
-function isObject(value: unknown): boolean {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function isNonEmptyString(value: unknown): value is string {
-  return typeof value === "string" && value !== "";
-}
-
-function isSignedAction(value: unknown): boolean {
-  return (
-    typeof value === "string" && value.length > signedSuffix.length && value.endsWith(signedSuffix)
-  );
-}
 
 function callError(messageId: string, code: AnyCode): AnyDue {
   return { kind: "call-error", messageId, code };

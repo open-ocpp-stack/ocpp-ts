@@ -60,6 +60,9 @@ export type FrameFor<V extends Version> = FramesByVersion<string>[V];
 
 export type OcppFrame = FrameFor<Version>;
 
+/** A frame `encodeFrame` accepts for `V`: error codes come from `rpcErrorCodes[V]`. */
+export type EncodableFrame<V extends Version> = FramesByVersion<RpcErrorCode<V>>[V];
+
 /** Whether `V` defines CALLRESULTERROR, derived from the frame map. */
 type HasCallResultError<V extends Version> =
   CallResultErrorFrame extends FrameFor<V> ? true : false;
@@ -170,6 +173,38 @@ export const versionRules: { readonly [V in Version]: VersionRules<V> } = Object
   }),
 });
 
+// Frame checks shared by the decoder and the encoder (internal, not re-exported).
+export const maxMessageIdLength = 36; // J16 §4.1.4, P4-201/P4-21 §4.1.4
+
+/** Expected element count per message type (J16 §4.2.1-4.2.3, P4 §4.2.1-4.2.4). */
+export const arity: Readonly<Record<number, number>> = Object.freeze({
+  2: 4,
+  3: 3,
+  4: 5,
+  5: 5,
+  6: 4,
+});
+export const signedCallArity = 5; // P4-201/P4-21 §7.1
+export const signedSuffix = "-Signed"; // P4-201/P4-21 §7.1, case-sensitive (§4.1.6)
+
+export function isVersion(value: unknown): value is Version {
+  return typeof value === "string" && Object.hasOwn(versionRules, value);
+}
+
+export function isObject(value: unknown): boolean {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+export function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value !== "";
+}
+
+export function isSignedAction(value: unknown): boolean {
+  return (
+    typeof value === "string" && value.length > signedSuffix.length && value.endsWith(signedSuffix)
+  );
+}
+
 export type DiagnosticReason =
   | "invalid-json"
   | "not-an-array"
@@ -206,3 +241,16 @@ export type FrameDiagnostic<V extends Version> = {
 export type DecodeResult<V extends Version> =
   | { readonly ok: true; readonly raw: string; readonly frame: FrameFor<V> }
   | { readonly ok: false; readonly raw: string; readonly diagnostic: FrameDiagnostic<V> };
+
+export type EncodeReason =
+  | "unknown-message-type"
+  | "unsupported-message-type"
+  | "invalid-message-id"
+  | "invalid-action"
+  | "invalid-arity"
+  | "invalid-payload"
+  | "invalid-error";
+
+export type EncodeResult =
+  | { readonly ok: true; readonly raw: string }
+  | { readonly ok: false; readonly reason: EncodeReason; readonly message: string };
