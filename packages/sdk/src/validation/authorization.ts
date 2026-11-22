@@ -3,6 +3,8 @@ import { actionCatalog } from "../model/index.js";
 import type { ActionRole, Result, Version } from "../model/index.js";
 import { authorizationCodes } from "./codes.js";
 import type { AuthorizationErrorCode, AuthorizationReason } from "./codes.js";
+import { registeredActions } from "./extensions.js";
+import type { ValidationExtensions } from "./extensions.js";
 
 /** Frames that carry an action in version `V`: SEND exists from OCPP 2.1 on. */
 export type AuthorizationFrame<V extends Version> = V extends "2.1" ? "call" | "send" : "call";
@@ -30,6 +32,12 @@ export interface AuthorizationFailure<V extends Version = Version> {
   readonly code: AuthorizationErrorCode<V>;
 }
 
+/** Registries whose actions are authorized along their declared routes. */
+export interface AuthorizationOptions<V extends Version = Version> {
+  /** Registered actions travel as CALL only; a catalog action name is a `TypeError`. */
+  readonly extensions?: ValidationExtensions<V>;
+}
+
 type Route = { readonly sender: ActionRole; readonly receiver: ActionRole };
 type Routes = { readonly CALL: readonly Route[]; readonly SEND: readonly Route[] };
 
@@ -41,16 +49,19 @@ const describe = (value: unknown) =>
 /**
  * Checks that `action` is an action of `version`, carried by `frame`, from
  * `sender` to `receiver`, against the action catalog. Separate from schema
- * validity: it reads no payload and loads no schema.
+ * validity: it reads no payload and loads no schema. Actions registered in
+ * `options.extensions` are authorized along their routes, as CALL only.
  *
  * Never throws for any string action: an action the version does not list
  * is an `unknown-action` failure, with no version conversion.
  *
  * @throws TypeError when the action is not a string, or the version, frame or
- * a role is not one of its known values, or the frame is `send` before 2.1.
+ * a role is not one of its known values, or the frame is `send` before 2.1,
+ * or a registered action is malformed, duplicated or a catalog action.
  */
 export function authorizeAction<V extends Version>(
   input: InputOf<V>,
+  options?: AuthorizationOptions<NoInfer<V>>,
 ): Result<void, AuthorizationFailure<V>> {
   const { version, action, frame, sender, receiver } = input;
   if (typeof version !== "string" || !Object.hasOwn(actionCatalog, version)) {
@@ -66,10 +77,11 @@ export function authorizeAction<V extends Version>(
     throw new TypeError(`Action must be a string, got ${typeof action}`);
   }
   const catalog = actionCatalog[version] as Readonly<Record<string, Routes>>;
+  const registered = registeredActions(version, options?.extensions).get(action);
   // Own keys only: `toString` or `__proto__` is an unknown action.
   const routes = Object.hasOwn(catalog, action)
     ? catalog[action]?.[frame === "call" ? "CALL" : "SEND"]
-    : undefined;
+    : registered && (frame === "call" ? registered.routes : []);
   const reason: AuthorizationReason | undefined =
     routes === undefined
       ? "unknown-action"
