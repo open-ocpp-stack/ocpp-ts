@@ -1,13 +1,12 @@
 import type { Version } from "../model/index.js";
 import {
   arity,
+  bodyViolation,
   isNonEmptyString,
   isObject,
-  isSignedAction,
   isVersion,
   maxMessageIdLength,
   signedCallArity,
-  signedSuffix,
   versionRules,
 } from "./frames.js";
 import type {
@@ -106,59 +105,27 @@ function decode(raw: string, version: Version): DecodeResult<Version> {
     return fail(
       "invalid-message-id",
       `Message id is not a string of 1 to ${maxMessageIdLength} characters`,
-      rules.unreadable?.messageTypes.includes(type)
-        ? callError(unreadableId, rules.unreadable.code)
-        : ignore,
+      rules.unreadable?.messageTypes.includes(type) ? unreadable(rules) : ignore,
     );
   }
+  // Response owed for a refused CALL or CALLRESULT; other types are ignored.
+  const owed = (code: "wrapperCode" | "payloadCode"): AnyDue => {
+    if (type === 2) return callError(id, rules[code]);
+    if (type === 3) return resultRefusal(rules, id, code);
+    return ignore;
+  };
   // Row 6: wrong element count; a 5-element CALL is signed where the version allows it.
   const signed = type === 2 && rules.signedCall && frame.length === signedCallArity;
   if (frame.length !== arity[type] && !signed) {
-    const message = `Message type ${type} expects ${arity[type]} elements, got ${frame.length}`;
-    if (type === 2) return fail("invalid-arity", message, callError(id, rules.wrapperCode));
-    if (type === 3) return fail("invalid-arity", message, resultRefusal(rules, id, "wrapperCode"));
-    return fail("invalid-arity", message);
-  }
-  // Rows 7-8 for a signed CALL (P4 §7.1); the JWS is not inspected (#54).
-  if (signed) {
-    const [, , extension, signedAction, signedPayload] = frame;
-    if (!isSignedAction(signedAction)) {
-      return fail(
-        "invalid-action",
-        `Signed action is not a string ending with "${signedSuffix}"`,
-        callError(id, rules.wrapperCode),
-      );
-    }
-    if (!isObject(extension) || !isObject(signedPayload)) {
-      return fail(
-        "invalid-payload",
-        "Signed extension and payload are not JSON objects",
-        callError(id, rules.payloadCode),
-      );
-    }
-    return { ok: true, raw, frame: frame as FrameFor<Version> };
-  }
-  // Row 7: action (types 2 and 6). SEND is never answered (P4-21 §4.2.4).
-  if ((type === 2 || type === 6) && !isNonEmptyString(frame[2])) {
     return fail(
-      "invalid-action",
-      "Action is not a non-empty string",
-      type === 2 ? callError(id, rules.wrapperCode) : ignore,
+      "invalid-arity",
+      `Message type ${type} expects ${arity[type]} elements, got ${frame.length}`,
+      owed("wrapperCode"),
     );
   }
-  // Row 8: payload object or null (J16 Table 4, P4 §4.1.5).
-  if (type === 2 || type === 3 || type === 6) {
-    const payload = type === 3 ? frame[2] : frame[3];
-    if (payload !== null && !isObject(payload)) {
-      const message = "Payload is not a JSON object or null";
-      // J16 Table 7 FormationViolation; P4-201 §4.3 ProtocolError ("not conform the PDU structure").
-      if (type === 2) return fail("invalid-payload", message, callError(id, rules.payloadCode));
-      if (type === 3) {
-        return fail("invalid-payload", message, resultRefusal(rules, id, "payloadCode"));
-      }
-      return fail("invalid-payload", message);
-    }
-  }
+  // Rows 7-8 (signed CALL included; a signed CALL is type 2, so row 9 never sees it).
+  const violation = bodyViolation(frame, type, signed);
+  if (violation) return fail(violation.reason, violation.message, owed(violation.code));
   // Row 9: error frames are never answered with an error (not specified).
   if (type === 4 || type === 5) {
     const [, , code, description, details] = frame;

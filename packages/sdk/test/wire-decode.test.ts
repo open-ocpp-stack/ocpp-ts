@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { decodeFrame, rpcErrorCodes } from "../src/index.js";
 import type { Version } from "../src/index.js";
-
-const versions = ["1.6", "2.0.1", "2.1"] as const;
+import { versions } from "./wire-versions.js";
 
 // Frame shapes: J16 §4.2.1-4.2.3, P4-201 §4.2.1-4.2.3, P4-21 §4.2.1-4.2.4.
 const common = [

@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { createWireInspector } from "../src/index.js";
 import type { Version, WireContext, WireInspectorOptions, WireObservation } from "../src/index.js";
+import { versions } from "./wire-versions.js";
 
-const versions = ["1.6", "2.0.1", "2.1"] as const;
 const fixedDate = new Date("2026-01-02T03:04:05.678Z");
 const now = () => fixedDate;
 const context: WireContext = { direction: "station-to-csms", version: "2.1" };

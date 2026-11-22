@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 import { createWireInspector } from "../src/index.js";
 import type { Version, WireObservation } from "../src/index.js";
-import { expectedMetadata, fidelityVectors, versions } from "./wire-inspect-vectors.js";
+import { expectedMetadata, fidelityVectors } from "./wire-inspect-vectors.js";
+import { versions } from "./wire-versions.js";
 
 const encoder = new TextEncoder();
 

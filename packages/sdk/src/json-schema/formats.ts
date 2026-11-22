@@ -144,14 +144,11 @@ function isIPv4(value: string): boolean {
   const octets = value.split(".");
   return (
     octets.length === 4 &&
-    octets.every(
-      (octet) =>
-        octet.length > 0 &&
-        octet.length <= 3 &&
-        digits(octet, 0, octet.length) >= 0 &&
-        digits(octet, 0, octet.length) <= 255 &&
-        (octet.length === 1 || octet[0] !== "0"),
-    )
+    octets.every((octet) => {
+      if (octet.length === 0 || octet.length > 3) return false;
+      const n = digits(octet, 0, octet.length);
+      return n >= 0 && n <= 255 && (octet.length === 1 || octet[0] !== "0");
+    })
   );
 }
 

@@ -37,7 +37,7 @@ export interface SchemaCompilerOptions {
 }
 
 /** Default {@link SchemaCompilerOptions.maxDepth}. */
-const DEFAULT_MAX_DEPTH = 64;
+export const DEFAULT_MAX_DEPTH = 64;
 /** Default {@link SchemaCompilerOptions.maxIssues}. */
 const DEFAULT_MAX_ISSUES = 100;
 
