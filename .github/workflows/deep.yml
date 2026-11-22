@@ -8,6 +8,7 @@ on:
       - "docs/normative-provenance.md"
       - "normative/**"
       - "packages/sdk/provenance/**"
+      - "packages/sdk/schemas/**"
       - "scripts/audit-oca-sources.py"
       - "scripts/provenance.mjs"
 permissions:
