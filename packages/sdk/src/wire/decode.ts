@@ -14,6 +14,8 @@ const unreadableId = "-1"; // P4 §4.2.3
 
 // Expected element count per message type (J16 §4.2.1-4.2.3, P4 §4.2.1-4.2.4).
 const arity: Readonly<Record<number, number>> = { 2: 4, 3: 3, 4: 5, 5: 5, 6: 4 };
+const signedCallArity = 5; // P4-201/P4-21 §7.1
+const signedSuffix = "-Signed"; // P4-201/P4-21 §7.1, case-sensitive (§4.1.6)
 
 const ignore = Object.freeze({ kind: "ignore" } as const);
 
@@ -31,6 +33,12 @@ function isObject(value: unknown): boolean {
 
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value !== "";
+}
+
+function isSignedAction(value: unknown): boolean {
+  return (
+    typeof value === "string" && value.length > signedSuffix.length && value.endsWith(signedSuffix)
+  );
 }
 
 function callError(messageId: string, code: AnyCode): AnyDue {
@@ -114,13 +122,33 @@ function decode(raw: string, version: Version): DecodeResult<Version> {
         : ignore,
     );
   }
-  // Row 6: wrong element count.
-  if (frame.length !== arity[type]) {
+  // Row 6: wrong element count; a 5-element CALL is signed where the version allows it.
+  const signed = type === 2 && rules.signedCall && frame.length === signedCallArity;
+  if (frame.length !== arity[type] && !signed) {
     const message = `Message type ${type} expects ${arity[type]} elements, got ${frame.length}`;
     if (type === 2) return fail("invalid-arity", message, callError(id, rules.wrapperCode));
     if (type === 3)
       return fail("invalid-arity", message, resultRefusal(rules, id, rules.wrapperCode));
     return fail("invalid-arity", message);
+  }
+  // Rows 7-8 for a signed CALL (P4 §7.1); the JWS is not inspected (#54).
+  if (signed) {
+    const [, , extension, signedAction, signedPayload] = frame;
+    if (!isSignedAction(signedAction)) {
+      return fail(
+        "invalid-action",
+        `Signed action is not a string ending with "${signedSuffix}"`,
+        callError(id, rules.wrapperCode),
+      );
+    }
+    if (!isObject(extension) || !isObject(signedPayload)) {
+      return fail(
+        "invalid-payload",
+        "Signed extension and payload are not JSON objects",
+        callError(id, rules.payloadCode),
+      );
+    }
+    return { ok: true, raw, frame: frame as FrameFor<Version> };
   }
   // Row 7: action (types 2 and 6). SEND is never answered (P4-21 §4.2.4).
   if ((type === 2 || type === 6) && !isNonEmptyString(frame[2])) {

@@ -383,6 +383,71 @@ const modern: readonly Row<ModernVersion>[] = [
     { messageType: 4, messageId: "1" },
     ignore,
   ],
+  // Signed CALL [2, id, {extension}, "<Action>-Signed", {signedPayload}] (P4 §7.1):
+  // a 5-element type 2 is read as signed, so its element 3 is the action.
+  [
+    "7 signed CALL action without the -Signed suffix (P4 §7.1)",
+    '[2,"1",{},"BootNotification",{}]',
+    "invalid-action",
+    { messageType: 2, messageId: "1" },
+    rpcFrameworkError("1"),
+  ],
+  [
+    "7 signed CALL action with a lower-case suffix (P4 §7.1, case-sensitive §4.1.6)",
+    '[2,"1",{},"BootNotification-signed",{}]',
+    "invalid-action",
+    { messageType: 2, messageId: "1" },
+    rpcFrameworkError("1"),
+  ],
+  [
+    "7 signed CALL action with an empty prefix (P4 §7.1)",
+    '[2,"1",{},"-Signed",{}]',
+    "invalid-action",
+    { messageType: 2, messageId: "1" },
+    rpcFrameworkError("1"),
+  ],
+  [
+    "7 signed CALL action not a string (P4 §7.1)",
+    '[2,"1",{},42,{}]',
+    "invalid-action",
+    { messageType: 2, messageId: "1" },
+    rpcFrameworkError("1"),
+  ],
+  [
+    "7 five-element CALL with an unsigned layout (P4 §7.1)",
+    '[2,"1","Heartbeat",{},{}]',
+    "invalid-action",
+    { messageType: 2, messageId: "1" },
+    rpcFrameworkError("1"),
+  ],
+  [
+    "8 signed CALL extension null (P4 §7.1)",
+    '[2,"1",null,"Heartbeat-Signed",{}]',
+    "invalid-payload",
+    { messageType: 2, messageId: "1" },
+    protocolError("1"),
+  ],
+  [
+    "8 signed CALL extension an array (P4 §7.1)",
+    '[2,"1",[],"Heartbeat-Signed",{}]',
+    "invalid-payload",
+    { messageType: 2, messageId: "1" },
+    protocolError("1"),
+  ],
+  [
+    "8 signed CALL signed payload null (P4 §7.1)",
+    '[2,"1",{},"Heartbeat-Signed",null]',
+    "invalid-payload",
+    { messageType: 2, messageId: "1" },
+    protocolError("1"),
+  ],
+  [
+    "8 signed CALL signed payload a string (P4 §7.1)",
+    '[2,"1",{},"Heartbeat-Signed","eyJhbGciOiJFUzI1NiJ9"]',
+    "invalid-payload",
+    { messageType: 2, messageId: "1" },
+    protocolError("1"),
+  ],
 ];
 
 // OCPP 2.0.1 only: no CALLRESULTERROR, no SEND, malformed CALLRESULT ignored.

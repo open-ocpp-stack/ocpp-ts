@@ -13,6 +13,7 @@ export type {
   OcppFrame,
   RpcErrorCode,
   SendFrame,
+  SignedCallFrame,
 } from "./frames.js";
 export { rpcErrorCodes } from "./frames.js";
 export { decodeFrame } from "./decode.js";

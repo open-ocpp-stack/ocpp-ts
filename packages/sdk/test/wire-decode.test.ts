@@ -70,6 +70,22 @@ describe("decodeFrame accepts every permitted frame kind", () => {
   });
 });
 
+// Signed CALL (P4-201/P4-21 §7.1): decoded as a frame, the JWS is not inspected (#54).
+const signed = [
+  '[2,"19223201",{},"BootNotification-Signed",{"payload":"eyJ9","signatures":[]}]',
+  '[2,"19223201",{"vendorId":"X"},"Heartbeat-Signed",{}]',
+] as const;
+
+describe("decodeFrame accepts signed CALL frames on OCPP 2.x", () => {
+  it.each(
+    (["2.0.1", "2.1"] as const).flatMap((version) => signed.map((raw) => [version, raw] as const)),
+  )("%s %s", (version, raw) => {
+    const result = decodeFrame(raw, { version });
+    expect(result).toStrictEqual({ ok: true, raw, frame: JSON.parse(raw) });
+    expect(result.raw).toBe(raw);
+  });
+});
+
 describe("decodeFrame programmer errors", () => {
   it("throws a TypeError for an unknown version", () => {
     const decode = () => decodeFrame('[3,"1",{}]', { version: "3.0" as Version });

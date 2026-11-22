@@ -11,6 +11,7 @@ import type {
   OcppFrame,
   RpcErrorCode,
   SendFrame,
+  SignedCallFrame,
 } from "../src/index.js";
 
 declare const raw: string;
@@ -21,10 +22,28 @@ const callError: CallErrorFrame = [4, "1", "GenericError", "", {}];
 const callResultError: CallResultErrorFrame = [5, "1", "ProtocolError", "", {}];
 const sendFrame: SendFrame = [6, "1", "NotifyPeriodicEventStream", null];
 
+const signedCall: SignedCallFrame = [2, "1", {}, "BootNotification-Signed", { payload: "eyJ9" }];
+
 const legacyFrames: FrameFor<"1.6">[] = [call, callResult, callError];
-const modernFrames: FrameFor<"2.0.1">[] = [call, callResult, callError];
-const latestFrames: FrameFor<"2.1">[] = [call, callResult, callError, callResultError, sendFrame];
+const modernFrames: FrameFor<"2.0.1">[] = [call, signedCall, callResult, callError];
+const latestFrames: FrameFor<"2.1">[] = [
+  call,
+  signedCall,
+  callResult,
+  callError,
+  callResultError,
+  sendFrame,
+];
 const anyFrames: OcppFrame[] = [...latestFrames];
+
+// @ts-expect-error Signed messages do not exist on OCPP 1.6 (P4 §7.1 is 2.x only).
+const legacySigned: FrameFor<"1.6"> = signedCall;
+// @ts-expect-error A signed action ends with "-Signed" (P4 §7.1).
+const unsignedAction: SignedCallFrame = [2, "1", {}, "BootNotification", {}];
+// @ts-expect-error The extension is an object, never null.
+const nullExtension: SignedCallFrame = [2, "1", null, "Heartbeat-Signed", {}];
+// @ts-expect-error The signed payload is an object, never null.
+const nullSignedPayload: SignedCallFrame = [2, "1", {}, "Heartbeat-Signed", null];
 
 // @ts-expect-error CALLRESULTERROR does not exist on OCPP 1.6.
 const legacyResultError: FrameFor<"1.6"> = callResultError;
@@ -104,6 +123,10 @@ void [
   legacyFrames,
   modernFrames,
   anyFrames,
+  legacySigned,
+  unsignedAction,
+  nullExtension,
+  nullSignedPayload,
   legacyResultError,
   modernSend,
   nullDetails,

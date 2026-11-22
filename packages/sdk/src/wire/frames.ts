@@ -10,6 +10,18 @@ export type CallFrame = readonly [
   action: string,
   payload: Payload | null,
 ];
+/**
+ * Signed CALL of OCPP 2.0.1 and 2.1 (P4-201/P4-21 §7.1): the action carries the
+ * `-Signed` suffix and `signedPayload` holds the flattened JWS. Decoded as is:
+ * the JWS is neither extracted nor verified (follow-up: issue #54).
+ */
+export type SignedCallFrame = readonly [
+  type: 2,
+  messageId: string,
+  extension: Payload,
+  signedAction: `${string}-Signed`,
+  signedPayload: Payload,
+];
 export type CallResultFrame = readonly [type: 3, messageId: string, payload: Payload | null];
 export type CallErrorFrame = readonly [
   type: 4,
@@ -35,8 +47,10 @@ export type SendFrame = readonly [
 type LegacyFrame = CallFrame | CallResultFrame | CallErrorFrame;
 
 export type FrameFor<V extends Version> = V extends "2.1"
-  ? LegacyFrame | CallResultErrorFrame | SendFrame
-  : LegacyFrame;
+  ? LegacyFrame | SignedCallFrame | CallResultErrorFrame | SendFrame
+  : V extends "2.0.1"
+    ? LegacyFrame | SignedCallFrame
+    : LegacyFrame;
 
 export type OcppFrame = FrameFor<Version>;
 
@@ -88,6 +102,8 @@ export type RpcErrorCode<V extends Version> = (typeof rpcErrorCodes)[V][number];
 type VersionRules<V extends Version> = {
   /** Message type numbers defined for the version (J16 §4.1.3, P4 Table 3). */
   readonly messageTypes: readonly number[];
+  /** A 5-element CALL is a signed message (P4 §7.1); otherwise it has the wrong arity. */
+  readonly signedCall: boolean;
   /**
    * Answer owed when the frame or its message id cannot be read: CALLERROR
    * `"-1"` with `code` (P4 §4.2.3, §4.3), for unreadable ids on `messageTypes`
@@ -116,6 +132,7 @@ const modernUnreadable = Object.freeze({
 export const versionRules: { readonly [V in Version]: VersionRules<V> } = Object.freeze({
   "1.6": Object.freeze({
     messageTypes: Object.freeze([2, 3, 4]),
+    signedCall: false,
     wrapperCode: "FormationViolation",
     payloadCode: "FormationViolation",
     callResultError: false,
@@ -123,6 +140,7 @@ export const versionRules: { readonly [V in Version]: VersionRules<V> } = Object
   }),
   "2.0.1": Object.freeze({
     messageTypes: Object.freeze([2, 3, 4]),
+    signedCall: true,
     unreadable: modernUnreadable,
     wrapperCode: "RpcFrameworkError",
     payloadCode: "ProtocolError",
@@ -132,6 +150,7 @@ export const versionRules: { readonly [V in Version]: VersionRules<V> } = Object
   }),
   "2.1": Object.freeze({
     messageTypes: Object.freeze([2, 3, 4, 5, 6]),
+    signedCall: true,
     unreadable: modernUnreadable,
     wrapperCode: "RpcFrameworkError",
     payloadCode: "ProtocolError",
