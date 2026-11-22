@@ -105,6 +105,13 @@ export const badRole = defineAction({
   // @ts-expect-error a route joins two known roles
   routes: [{ sender: "charger", receiver: "csms" }],
 });
+export const noRoute = defineAction({
+  action: "X",
+  request: schema,
+  response: schema,
+  // @ts-expect-error an action travels along at least one route
+  routes: [],
+});
 // @ts-expect-error a schema is an object
 export const stringSchema = defineAction({ action: "X", request: "{}", response: schema, routes });
 // @ts-expect-error vendorId is a string
