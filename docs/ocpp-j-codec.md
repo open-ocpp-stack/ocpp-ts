@@ -67,9 +67,15 @@ if (sent.ok) socket.send(sent.raw);
 - An unknown `version` value is a programmer error: both functions throw
   `TypeError`.
 
-`inspectWire` and its `Frame` type are the M0 prototype. They stay exported
-unchanged for the session layer. Passive observation of frames, built on
-`decodeFrame`, is described in [wire inspection](wire-inspection.md).
+`decodeFrame` is the only decoder: the session decodes incoming text with it
+for its negotiated version and encodes outgoing frames with `encodeFrame`. The
+codec accepts a `null` CALL or SEND payload, but the session never hands a
+payload that is not an object to a typed handler: it reports an
+`invalid-payload` session event and answers a CALL with the version's payload
+code (`FormationViolation` for 1.6, `ProtocolError` for 2.x). The
+M0 `inspectWire` prototype and its `Frame` and `WireInspection` types were
+removed. Passive observation of frames, built on `decodeFrame`, is described
+in [wire inspection](wire-inspection.md).
 
 ## Frames per version
 

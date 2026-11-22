@@ -19,4 +19,12 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 - Payload types for OCPP 1.6, 2.0.1 and 2.1 generated from the vendored OCA JSON schemas, `RequestOf`/`ResponseOf` for CALL actions, `SendPayloadOf` for SEND actions, and type-only `./model/v16`, `./model/v201` and `./model/v21` entry points.
 - Strict payload validation for OCPP 1.6, 2.0.1 and 2.1 against the vendored OCA JSON schemas, shipped by the `./validation/v16`, `./validation/v201` and `./validation/v21` entry points: `createValidator` with an internal JSON Schema subset engine (no `eval`, no dependency) and per-version OCPP error codes, `authorizeAction` for action, frame and direction, and per-validator extension registries for vendor actions, DataTransfer data (optionally `required`) and CustomData.
 
+### Changed
+
+- Sessions decode incoming frames with `decodeFrame` for their negotiated version, and frames the version refuses (message types it does not define, invalid message ids or actions) are ignored. A CALL or SEND whose payload is not a JSON object (`null`, accepted on the wire, an array or a scalar) never reaches its handler: a new `invalid-payload` session event reports it, and the CALL is answered with the version's payload code (`FormationViolation` for 1.6, `ProtocolError` for 2.x). A CALLRESULT whose payload is not a JSON object (`null`, an array or a scalar) settles its pending call with a new `invalid-response` failure. A CALLERROR refused only because its 2.x description exceeds 255 characters still settles its pending call as a `remote` error.
+
+### Removed
+
+- **Breaking:** `inspectWire` and its `Frame` and `WireInspection` types are removed from `/wire` and the root entry point; use `decodeFrame(raw, { version })`.
+
 [Unreleased]: https://github.com/open-ocpp-stack/ocpp-ts/compare/354f1889acb411a55d7dcc6b47b6c85a389dccfd...main
