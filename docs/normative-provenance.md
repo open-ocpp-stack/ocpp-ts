@@ -91,7 +91,9 @@ writes a file, and checks the expected schema count per release. Remove
 schemas a release no longer publishes by hand; the offline check reports them.
 
 [NOTICE.md](../packages/sdk/provenance/NOTICE.md) describes the notices and
-artifact review policy. From M1, the official JSON schemas copied verbatim and
-types generated from them without their `description` text may be distributed.
+artifact review policy. From M1, the package ships types generated from the
+official JSON schemas without their `description` text, with the per-version
+schema attribution in that notice. The schemas themselves, copied verbatim,
+stay in the repository; the package does not ship them yet.
 Keep source archives, specification and errata documents, and WSDLs outside the
 repository and the package.

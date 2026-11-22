@@ -16,8 +16,10 @@ const header = [
   "// Regenerate with: node scripts/generate-model.mjs --write",
   "// formatVersion: 1",
 ];
-// The only list of generated OCPP versions. A JSON schema file stem names its
-// root type, except OCPP 1.6 requests, whose files are named after the action.
+// The single table driving payload type generation: one output module per
+// OCPP version, built from that version's vendored schemas. A JSON schema
+// file stem names its root type, except OCPP 1.6 requests, whose files are
+// named after the action.
 const generatedVersions = [
   { version: "1.6", output: `${generated}/v16.ts`, rootType: rootTypeFor16 },
   { version: "2.0.1", output: `${generated}/v201.ts`, rootType: (stem) => stem },
