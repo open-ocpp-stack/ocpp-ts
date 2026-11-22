@@ -7,7 +7,8 @@
     "dist",
     "provenance/capabilities.json",
     "provenance/NOTICE.md",
-    "provenance/sources.json"
+    "provenance/sources.json",
+    "schemas"
   ],
   "type": "module",
   "sideEffects": false,
