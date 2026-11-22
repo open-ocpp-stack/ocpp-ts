@@ -1,5 +1,27 @@
 export type Payload = Readonly<Record<string, unknown>>;
 
+export type {
+  CallErrorFrame,
+  CallFrame,
+  CallResultErrorFrame,
+  CallResultFrame,
+  DecodeResult,
+  DiagnosticReason,
+  DueResponse,
+  EncodableFrame,
+  EncodeReason,
+  EncodeResult,
+  FrameDiagnostic,
+  FrameFor,
+  OcppFrame,
+  RpcErrorCode,
+  SendFrame,
+  SignedCallFrame,
+} from "./frames.js";
+export { isRpcErrorCode, rpcErrorCodes } from "./frames.js";
+export { decodeFrame } from "./decode.js";
+export { encodeFrame } from "./encode.js";
+
 export type Frame =
   | readonly [type: 2, messageId: string, action: string, payload: Payload]
   | readonly [type: 6, messageId: string, action: string, payload: Payload]

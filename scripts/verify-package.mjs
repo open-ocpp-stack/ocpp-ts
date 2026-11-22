@@ -175,7 +175,13 @@ try {
     "package.json",
     ...provenance.map((path) => "provenance/" + path),
   ];
-  const runtimeFiles = [...entryPoints.values(), "rpc/session"];
+  const runtimeFiles = [
+    ...entryPoints.values(),
+    "rpc/session",
+    "wire/frames",
+    "wire/decode",
+    "wire/encode",
+  ];
   const expectedFiles = [
     ...fixed,
     ...runtimeFiles.flatMap((path) => ["dist/" + path + ".d.ts", "dist/" + path + ".js"]),

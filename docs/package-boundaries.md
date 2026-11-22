@@ -7,18 +7,21 @@ side-effect free and portable across Node.js 22.13+, 24.x, 26.x and Bun 1.4.4. I
 | -------------------- | ------------------------------------------------ |
 | none                 | Functional SDK facade                            |
 | `/model`             | Version, binding, role and message contracts     |
-| `/wire`              | Passive, lossless wire inspection prototype      |
+| `/wire`              | Version-aware OCPP-J frame codec                 |
 | `/rpc`               | Session operations, handlers, results and events |
 | `/transports/memory` | In-process negotiation and exchange for M0       |
 
-Future wire codecs own frame encoding and validation. Network transports own
-negotiation and I/O. Transport implementations depend on the RPC contract.
-SOAP transport and XML codecs need an opt-in installation boundary before
-delivery. Toolkit will provide application-facing helpers and Lab will expose
-opt-in raw test operations. The viewer, simulator and TCK are downstream
-consumers. SDK runtime cannot depend on simulator code, toolkit cannot depend
-on the viewer, and model and RPC cannot depend on SOAP. The artifact has zero
-runtime dependencies, including optional, peer and bundled dependencies.
+The [OCPP-J codec](ocpp-j-codec.md) owns frame decoding and encoding per
+negotiated version, and reports the response a refused frame is owed as data.
+Payload validation against the message schemas is tracked by #15. Network
+transports own negotiation and I/O. Transport implementations depend on the
+RPC contract. SOAP transport and XML codecs need an opt-in installation
+boundary before delivery. Toolkit will provide application-facing helpers and
+Lab will expose opt-in raw test operations. The viewer, simulator and TCK are
+downstream consumers. SDK runtime cannot depend on simulator code, toolkit
+cannot depend on the viewer, and model and RPC cannot depend on SOAP. The
+artifact has zero runtime dependencies, including optional, peer and bundled
+dependencies.
 
 M0 uses a zero-dependency rule for the prototype. In M1–M4, replace that
 rule as needed with dependency checks per module or installable package.

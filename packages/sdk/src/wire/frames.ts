@@ -1,0 +1,265 @@
+import type { Version } from "../model/index.js";
+import type { Payload } from "./index.js";
+
+// Frame shapes: J16 §4.2.1-4.2.3, P4-201 §4.2.1-4.2.3, P4-21 §4.2.1-4.2.4.
+// CALL, CALLRESULT and SEND payloads may be `null` (J16 Table 4, P4 §4.1.5);
+// error details are always objects ("MUST fill in an empty object").
+export type CallFrame = readonly [
+  type: 2,
+  messageId: string,
+  action: string,
+  payload: Payload | null,
+];
+/**
+ * Signed CALL of OCPP 2.0.1 and 2.1 (P4-201/P4-21 §7.1): the action carries the
+ * `-Signed` suffix and `signedPayload` holds the flattened JWS. Decoded as is:
+ * the JWS is neither extracted nor verified (follow-up: issue #54).
+ */
+export type SignedCallFrame = readonly [
+  type: 2,
+  messageId: string,
+  extension: Payload,
+  signedAction: `${string}-Signed`,
+  signedPayload: Payload,
+];
+export type CallResultFrame = readonly [type: 3, messageId: string, payload: Payload | null];
+/** `Code` narrows the error code; decoded frames keep any string (facts "spelling trap"). */
+export type CallErrorFrame<Code extends string = string> = readonly [
+  type: 4,
+  messageId: string,
+  code: Code,
+  description: string,
+  details: Payload,
+];
+export type CallResultErrorFrame<Code extends string = string> = readonly [
+  type: 5,
+  messageId: string,
+  code: Code,
+  description: string,
+  details: Payload,
+];
+export type SendFrame = readonly [
+  type: 6,
+  messageId: string,
+  action: string,
+  payload: Payload | null,
+];
+
+/**
+ * Frames each OCPP-J version defines (J16 §4.1.3, P4-201 §4.2 and §7.1, P4-21
+ * §4.2 and §7.1), keyed by version; `Code` types the error codes. Supporting a
+ * new version is one entry here.
+ */
+interface FramesByVersion<Code extends string> {
+  "1.6": CallFrame | CallResultFrame | CallErrorFrame<Code>;
+  "2.0.1": FramesByVersion<Code>["1.6"] | SignedCallFrame;
+  "2.1": FramesByVersion<Code>["2.0.1"] | CallResultErrorFrame<Code> | SendFrame;
+}
+
+export type FrameFor<V extends Version> = FramesByVersion<string>[V];
+
+export type OcppFrame = FrameFor<Version>;
+
+/** A frame `encodeFrame` accepts for `V`: error codes come from `rpcErrorCodes[V]`. */
+export type EncodableFrame<V extends Version> = FramesByVersion<RpcErrorCode<V>>[V];
+
+/** Whether `V` defines CALLRESULTERROR, derived from the frame map. */
+type HasCallResultError<V extends Version> =
+  CallResultErrorFrame extends FrameFor<V> ? true : false;
+
+const legacyCodes = Object.freeze([
+  "NotImplemented",
+  "NotSupported",
+  "InternalError",
+  "ProtocolError",
+  "SecurityError",
+  "FormationViolation",
+  "PropertyConstraintViolation",
+  "OccurenceConstraintViolation",
+  "TypeConstraintViolation",
+  "GenericError",
+] as const);
+
+const modernCodes = Object.freeze([
+  "FormatViolation",
+  "GenericError",
+  "InternalError",
+  "MessageTypeNotSupported",
+  "NotImplemented",
+  "NotSupported",
+  "OccurrenceConstraintViolation",
+  "PropertyConstraintViolation",
+  "ProtocolError",
+  "RpcFrameworkError",
+  "SecurityError",
+  "TypeConstraintViolation",
+] as const);
+
+/**
+ * RPC error codes per OCPP version: J16 §4.2.3 Table 7 (misspellings kept by
+ * J16E §5.1/§5.2), P4-201 §4.3 Table 8, P4-21 §4.3 Table 9.
+ * `MessageTypeNotSupported` is deprecated by E201 §4.2 and E21 §4.3.
+ */
+export const rpcErrorCodes = Object.freeze({
+  "1.6": legacyCodes,
+  "2.0.1": modernCodes,
+  "2.1": modernCodes,
+} as const satisfies { readonly [V in Version]: readonly string[] });
+
+export type RpcErrorCode<V extends Version> = (typeof rpcErrorCodes)[V][number];
+
+/**
+ * Whether `code` is in `rpcErrorCodes[version]`, narrowing a decoded error
+ * code so the frame can be passed back to `encodeFrame`. The match is exact:
+ * 1.6 and 2.x spellings differ (J16E §5.2). Throws `TypeError` on an unknown
+ * version, like `decodeFrame` and `encodeFrame`.
+ */
+export function isRpcErrorCode<V extends Version>(
+  version: V,
+  code: string,
+): code is RpcErrorCode<V> {
+  if (!isVersion(version)) throw new TypeError(`Unknown OCPP version "${String(version)}"`);
+  const codes: readonly string[] = rpcErrorCodes[version];
+  return codes.includes(code);
+}
+
+/**
+ * Decoder rules that differ between OCPP-J versions. Supporting a new version
+ * is one entry in `versionRules`, never a new branch in the decoder.
+ */
+type VersionRules<V extends Version> = {
+  /** Message type numbers defined for the version (J16 §4.1.3, P4 Table 3). */
+  readonly messageTypes: readonly number[];
+  /** A 5-element CALL is a signed message (P4 §7.1); otherwise it has the wrong arity. */
+  readonly signedCall: boolean;
+  /**
+   * Answer owed when the frame or its message id cannot be read: CALLERROR
+   * `"-1"` with `code` (P4 §4.2.3, §4.3), for unreadable ids on `messageTypes`
+   * only. Absent: such frames are ignored (not specified on 1.6).
+   */
+  readonly unreadable?: {
+    readonly code: RpcErrorCode<V>;
+    readonly messageTypes: readonly number[];
+  };
+  /** Code for a CALL whose wrapper (arity, action) is malformed (by table description). */
+  readonly wrapperCode: RpcErrorCode<V>;
+  /** Code for a CALL whose payload is malformed ("not conform the PDU structure"). */
+  readonly payloadCode: RpcErrorCode<V>;
+  /** A malformed CALLRESULT owes a CALLRESULTERROR (P2-21 FR.06); otherwise ignored. */
+  readonly callResultError: HasCallResultError<V>;
+  /** ErrorDescription limit (P4 Table 7 `string[255]`); absent when the spec sets none. */
+  readonly maxDescriptionLength?: number;
+  readonly errorCodes: (typeof rpcErrorCodes)[V];
+};
+
+const modernUnreadable = Object.freeze({
+  code: "RpcFrameworkError",
+  messageTypes: Object.freeze([2, 3]),
+} as const);
+
+export const versionRules: { readonly [V in Version]: VersionRules<V> } = Object.freeze({
+  "1.6": Object.freeze({
+    messageTypes: Object.freeze([2, 3, 4]),
+    signedCall: false,
+    wrapperCode: "FormationViolation",
+    payloadCode: "FormationViolation",
+    callResultError: false,
+    errorCodes: rpcErrorCodes["1.6"],
+  }),
+  "2.0.1": Object.freeze({
+    messageTypes: Object.freeze([2, 3, 4]),
+    signedCall: true,
+    unreadable: modernUnreadable,
+    wrapperCode: "RpcFrameworkError",
+    payloadCode: "ProtocolError",
+    callResultError: false,
+    maxDescriptionLength: 255,
+    errorCodes: rpcErrorCodes["2.0.1"],
+  }),
+  "2.1": Object.freeze({
+    messageTypes: Object.freeze([2, 3, 4, 5, 6]),
+    signedCall: true,
+    unreadable: modernUnreadable,
+    wrapperCode: "RpcFrameworkError",
+    payloadCode: "ProtocolError",
+    callResultError: true,
+    maxDescriptionLength: 255,
+    errorCodes: rpcErrorCodes["2.1"],
+  }),
+});
+
+// Frame checks shared by the decoder and the encoder (internal, not re-exported).
+export const maxMessageIdLength = 36; // J16 §4.1.4, P4-201/P4-21 §4.1.4
+
+/** Expected element count per message type (J16 §4.2.1-4.2.3, P4 §4.2.1-4.2.4). */
+export const arity: Readonly<Record<number, number>> = Object.freeze({
+  2: 4,
+  3: 3,
+  4: 5,
+  5: 5,
+  6: 4,
+});
+export const signedCallArity = 5; // P4-201/P4-21 §7.1
+export const signedSuffix = "-Signed"; // P4-201/P4-21 §7.1, case-sensitive (§4.1.6)
+
+export function isVersion(value: unknown): value is Version {
+  return typeof value === "string" && Object.hasOwn(versionRules, value);
+}
+
+export function isObject(value: unknown): boolean {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+export function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value !== "";
+}
+
+export function isSignedAction(value: unknown): boolean {
+  return (
+    typeof value === "string" && value.length > signedSuffix.length && value.endsWith(signedSuffix)
+  );
+}
+
+export type DiagnosticReason =
+  | "invalid-json"
+  | "not-an-array"
+  | "unknown-message-type"
+  | "unsupported-message-type"
+  | "invalid-message-id"
+  | "invalid-action"
+  | "invalid-arity"
+  | "invalid-payload"
+  | "invalid-error";
+
+/** What the receiver owes the peer for a refused frame; the codec sends nothing. */
+export type DueResponse<V extends Version> =
+  | { readonly kind: "ignore" }
+  | { readonly kind: "call-error"; readonly messageId: string; readonly code: RpcErrorCode<V> }
+  | (V extends Version
+      ? HasCallResultError<V> extends true
+        ? {
+            readonly kind: "call-result-error";
+            readonly messageId: string;
+            readonly code: RpcErrorCode<V>;
+          }
+        : never
+      : never);
+
+export type FrameDiagnostic<V extends Version> = {
+  readonly reason: DiagnosticReason;
+  readonly message: string;
+  readonly messageType?: number;
+  readonly messageId?: string;
+  readonly response: DueResponse<V>;
+};
+
+export type DecodeResult<V extends Version> =
+  | { readonly ok: true; readonly raw: string; readonly frame: FrameFor<V> }
+  | { readonly ok: false; readonly raw: string; readonly diagnostic: FrameDiagnostic<V> };
+
+/** The encoder receives a value, not text: a non-array is `unknown-message-type`. */
+export type EncodeReason = Exclude<DiagnosticReason, "invalid-json" | "not-an-array">;
+
+export type EncodeResult =
+  | { readonly ok: true; readonly raw: string }
+  | { readonly ok: false; readonly reason: EncodeReason; readonly message: string };
