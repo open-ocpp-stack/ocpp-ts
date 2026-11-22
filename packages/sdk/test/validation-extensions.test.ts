@@ -1,3 +1,4 @@
+import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { Version } from "../src/model/index.js";
@@ -357,5 +358,65 @@ describe("authorizeAction with extensions", () => {
         { extensions: { actions: [{ ...heartbeatPlus, action: "Reset" }] } },
       ),
     ).toThrow(TypeError);
+  });
+});
+
+describe("registry independence", () => {
+  const limited = (maximum: number) =>
+    objectSchema({ vendorId: { type: "string" }, level: { maximum } });
+  const payload = {
+    idToken: { idToken: "X", type: "Central", customData: { vendorId: "acme", level: 4 } },
+  };
+
+  it("gives two validators of one version their own registries", () => {
+    const strict = validatorOf("2.1", { customData: [{ vendorId: "acme", schema: limited(3) }] });
+    const loose = validatorOf("2.1", { customData: [{ vendorId: "acme", schema: limited(5) }] });
+    const plain = validatorOf("2.1", {});
+    expect(strict.validate("Authorize", "request", payload).ok).toBe(false);
+    expect(loose.validate("Authorize", "request", payload).ok).toBe(true);
+    expect(plain.validate("Authorize", "request", payload).ok).toBe(true);
+  });
+
+  it("ignores changes to the caller's objects after creation", () => {
+    const schema = limited(5) as {
+      properties: { level: { maximum: number } };
+      required: string[];
+    };
+    const customData = [{ vendorId: "acme", schema }];
+    const actions: object[] = [];
+    const validator = validatorOf("2.1", { customData, actions });
+    schema.properties.level.maximum = 3;
+    // The engine keeps `required` by reference: only a copy isolates it.
+    schema.required.push("absent");
+    customData.push({ vendorId: "other", schema });
+    customData[0]!.vendorId = "renamed";
+    actions.push(heartbeatPlus);
+    expect(validator.validate("Authorize", "request", payload).ok).toBe(true);
+    expect(validator.validate("HeartbeatPlus", "request", { seq: 1 }).ok).toBe(false);
+  });
+
+  it("freezes descriptors and validators", () => {
+    const transfer = defineDataTransfer({ vendorId: "acme", request: limited(1) });
+    for (const value of [heartbeatPlus, heartbeatPlus.routes[0], heartbeatPlus.request, transfer]) {
+      expect(Object.isFrozen(value)).toBe(true);
+    }
+    expect(Object.isFrozen(validatorOf("2.0.1", { dataTransfer: [transfer] }))).toBe(true);
+  });
+
+  it("keeps no module-level state in src/validation", () => {
+    const folder = new URL("../src/validation/", import.meta.url);
+    const files = readdirSync(folder, { recursive: true, encoding: "utf8" }).filter((file) =>
+      file.endsWith(".ts"),
+    );
+    expect(files).toContain("extensions.ts");
+    const state = files.flatMap((file) =>
+      readFileSync(new URL(file, folder), "utf8")
+        .split("\n")
+        .filter((line) =>
+          /^(export )?(let|var) |^(export )?const \w+.*= new (Weak)?(Map|Set)\b/.test(line),
+        )
+        .map((line) => `${file}: ${line}`),
+    );
+    expect(state).toEqual([]);
   });
 });
