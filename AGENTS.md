@@ -18,8 +18,12 @@ mise exec -- bun run package:verify
 For the complete runtime matrix, see [package verification](docs/package-boundaries.md).
 For changes to supported editions or schemas, follow
 [normative provenance](docs/normative-provenance.md) and verify the
-official archive digests before regenerating the capability matrix. Keep
-archives, schemas, WSDLs and schema-generated code out of M0 tarballs.
+official archive digests before regenerating the capability matrix. From M1,
+the repository and the package may carry the official JSON schemas verbatim
+(`packages/sdk/schemas/`, checked against its manifest) and types generated
+from them without their `description` text. Keep source archives,
+specification PDFs and WSDLs out of the repository and the package, and never
+edit, format or lint the vendored schemas.
 
 Add a focused regression test for behavior changes, and positive and negative
 type tests for public API changes. Review generated diffs and run the

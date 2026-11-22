@@ -57,7 +57,8 @@ tracked separately.
    `--archive-dir`.
 3. To update a release, verify the publisher, archive members, notices and
    edition readme. Update the manifest with the new URLs and SHA-256 values,
-   then regenerate the inventory with the audit's `--write` option. Review
+   then regenerate the inventory with the audit's `--write` option and the
+   vendored schemas with `--extract-schemas packages/sdk/schemas`. Review
    action changes against the new specification and errata, and update the
    direction rules and notice.
 4. Run `mise exec -- node scripts/provenance.mjs --write`, format the generated
@@ -65,6 +66,32 @@ tracked separately.
    and run `mise exec -- bun run check`. The build repeats the local manifest,
    notice and matrix checks.
 
+## Vendored JSON schemas
+
+[packages/sdk/schemas](../packages/sdk/schemas/NOTICE.md) holds the official
+JSON schemas of the three releases, byte for byte as published, under `v16/`,
+`v201/` and `v21/`. Its `manifest.json` records the repository path, SHA-256,
+size, version, source archive with its SHA-256, inner Part 3 archive with its
+SHA-256 for 2.x, and archive member of every file. `provenance.mjs --check`
+verifies the files against the manifest offline: no unlisted file, no missing
+file, no changed digest. The archive audit also compares the manifest with the
+files in the pinned archives. `.gitattributes` disables line-ending conversion
+for the directory, and `vite.config.ts` keeps the schemas out of formatting and
+linting.
+
+To update them, extract the schemas from the verified archives into the
+directory, then review the diff and run the checks:
+
+```sh
+python3 scripts/audit-oca-sources.py --archive-dir <dir> --extract-schemas packages/sdk/schemas
+```
+
+The extraction verifies every archive and inner archive digest before it
+writes a file, and checks the expected schema count per release. Remove
+schemas a release no longer publishes by hand; the offline check reports them.
+
 [NOTICE.md](../packages/sdk/provenance/NOTICE.md) describes the notices and
-artifact review policy. Keep source archives, specifications, schema data,
-WSDLs and schema-generated code outside the M0 package.
+artifact review policy. From M1, the official JSON schemas copied verbatim and
+types generated from them without their `description` text may be distributed.
+Keep source archives, specification and errata documents, and WSDLs outside the
+repository and the package.
