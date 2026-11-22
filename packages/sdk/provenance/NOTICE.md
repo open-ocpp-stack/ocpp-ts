@@ -36,8 +36,11 @@ statement. The Apache-2.0 license covers the original SDK code.
 
 The distributed matrix is an independently structured index of protocol facts,
 including versions, bindings, action identifiers, message types and directions.
-M0 ships the source manifest, that matrix and this notice. ZIPs, specification
-and errata documents, JSON schemas, WSDLs and code generated from them require
+The package ships the source manifest, that matrix and this notice. From M1,
+the repository also carries the official JSON schemas, copied verbatim with
+their attribution in [schemas/NOTICE.md](../schemas/NOTICE.md), and may ship
+them with TypeScript types generated from them. Generated types do not copy
+the schema `description` text. ZIPs, specification and errata documents and
+WSDLs stay out of the repository and the package. Any other artifact requires
 an artifact-specific redistribution review before inclusion. Review the
-upstream terms and notices and obtain permission where needed, including for
-generated code if it incorporates material subject to the NoDerivatives terms.
+upstream terms and notices and obtain permission where needed.
