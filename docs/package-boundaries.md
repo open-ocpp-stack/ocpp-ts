@@ -7,6 +7,9 @@ side-effect free and portable across Node.js 22.13+, 24.x, 26.x and Bun 1.4.4. I
 | -------------------- | ------------------------------------------------------------ |
 | none                 | Functional SDK facade                                        |
 | `/model`             | Version, binding, role, message contracts and action catalog |
+| `/model/v16`         | OCPP 1.6 payload types and CALL maps, types only             |
+| `/model/v201`        | OCPP 2.0.1 payload types and CALL maps, types only           |
+| `/model/v21`         | OCPP 2.1 payload types and CALL maps, types only             |
 | `/wire`              | Version-aware OCPP-J frame codec and passive inspector       |
 | `/rpc`               | Session operations, handlers, results and events             |
 | `/transports/memory` | In-process negotiation and exchange for M0                   |
@@ -33,7 +36,7 @@ installation boundary.
 
 Bun uses the isolated linker with hoisting disabled to expose undeclared
 workspace dependencies. CI verifies the frozen installation. Knip checks
-unused dependencies and code with the five public SDK entry points declared.
+unused dependencies and code with the eight public SDK entry points declared.
 The build uses TypeScript to emit unbundled ESM and declarations, preserving
 the module boundaries and explicit export map. Vite+ runs checks and tests.
 The packed artifacts and external resolver tests verify this build. Revisit
@@ -43,6 +46,8 @@ The package verifier builds and packs one artifact. publint validates its
 metadata and Are the Types Wrong? checks the ESM resolution profile. Each
 external project compiles the public imports with NodeNext and Bundler
 resolution and runs [the BootNotification example](../examples/boot-notification.ts).
+It also compiles payload types imported from the type-only version entry
+points, whose JavaScript modules are empty.
 The npm installs enable engine checks. The verifier reports the tarball size,
 files and dependency trees. Set `OCPP_PACK_DIR` to an absolute directory to
 retain the tarball.

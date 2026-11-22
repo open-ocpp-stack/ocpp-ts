@@ -20,6 +20,18 @@
       "types": "./dist/model/index.d.ts",
       "import": "./dist/model/index.js"
     },
+    "./model/v16": {
+      "types": "./dist/model/v16.d.ts",
+      "import": "./dist/model/v16.js"
+    },
+    "./model/v201": {
+      "types": "./dist/model/v201.d.ts",
+      "import": "./dist/model/v201.js"
+    },
+    "./model/v21": {
+      "types": "./dist/model/v21.d.ts",
+      "import": "./dist/model/v21.js"
+    },
     "./rpc": {
       "types": "./dist/rpc/index.d.ts",
       "import": "./dist/rpc/index.js"
