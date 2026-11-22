@@ -68,9 +68,10 @@ goes to `onError`, and a `version` that is not a supported version goes to
 
 The context of each call carries `direction` (`"cp-to-csms"` or
 `"csms-to-cp"`, named after the peers like the model `Role` and identical to
-the Open OCPP Trace v1.1 directions), the negotiated `version` used to
-decode, and the optional `encoding` and `connection`. `connection` is an open record (session id, tenant,
-`chargePointId`, ...) that the observation keeps by reference.
+the Open OCPP Trace v1.1 directions), the negotiated `version` used to decode,
+and the optional `encoding` and `connection`. `connection` is an open record
+(session id, tenant, `chargePointId`, ...) that the observation keeps by
+reference.
 
 A `WireObservation` holds:
 

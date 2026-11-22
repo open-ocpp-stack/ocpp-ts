@@ -36,6 +36,10 @@ Station for 2.0.1 and 2.1, and field names such as `chargePointId` or
   `WireDirection` and `prototypeActions`: code that passes `"station"`,
   reads `connectMemory(...).station` or matches `station-to-csms` no longer
   compiles.
+- Untyped JavaScript callers that still pass `"station"` get the existing
+  unknown-role refusal: `authorizeAction` throws a `TypeError`, an extension
+  route naming `"station"` is refused, and `connectMemory(...).station` is
+  `undefined`. Nothing else changes at runtime.
 - A Trace mapper writes `direction` unchanged.
 - Documentation may still say "station" or "charging station" when it
   describes the device rather than an SDK identifier.
