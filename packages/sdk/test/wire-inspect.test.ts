@@ -109,6 +109,12 @@ describe("createWireInspector metadata", () => {
       { messageType: 6, messageId: "a" },
       "unsupported-message-type",
     ],
+    [
+      "1.6",
+      '[2,"a",{},"BootNotification-Signed",{"payload":"eyJ9"}]',
+      { messageType: 2, messageId: "a" },
+      "invalid-arity",
+    ],
     ["2.1", '[2,123,"Heartbeat",{}]', { messageType: 2 }, "invalid-message-id"],
     ["2.1", '[2,"a","Heartbeat"]', { messageType: 2, messageId: "a" }, "invalid-arity"],
     ["2.1", '[9,"a"]', { messageType: 9, messageId: "a" }, "unknown-message-type"],
