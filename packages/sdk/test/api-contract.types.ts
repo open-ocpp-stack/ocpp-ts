@@ -8,7 +8,13 @@ import {
   send,
   submit,
 } from "../src/index.js";
-import type { EndpointConfig, NegotiatedSession, Session, SessionEvent } from "../src/index.js";
+import type {
+  CallFailure,
+  EndpointConfig,
+  NegotiatedSession,
+  Session,
+  SessionEvent,
+} from "../src/index.js";
 import * as root from "../src/index.js";
 import * as wire from "../src/wire/index.js";
 
@@ -117,5 +123,22 @@ async function contract() {
   // @ts-expect-error A SEND handler has no response.
   onSend(csms21, "NotifyPeriodicEventStream", async () => ({ status: "Accepted" }));
 }
+
+async function callResults() {
+  const result = await call(json16, "BootNotification", legacyBoot);
+  if (result.ok) {
+    // @ts-expect-error A successful CALLRESULT payload is always an object.
+    const value: typeof result.value = null;
+    void value;
+  } else if (result.error.kind === "invalid-response") {
+    const message: string = result.error.message;
+    void message;
+  }
+  // @ts-expect-error CallFailure has no such kind.
+  const unknown: CallFailure = { kind: "invalid-payload", message: "" };
+  void unknown;
+}
+
+void callResults;
 
 void contract;

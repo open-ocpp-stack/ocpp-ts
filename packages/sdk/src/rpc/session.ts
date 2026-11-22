@@ -17,6 +17,7 @@ import type {
   Role,
   Version,
 } from "../model/index.js";
+import { isObject } from "../wire/frames.js";
 import { decodeFrame, encodeFrame } from "../wire/index.js";
 import type { EncodableFrame, OcppFrame, Payload } from "../wire/index.js";
 
@@ -67,6 +68,7 @@ export type SendFailure =
 
 export type CallFailure =
   | SendFailure
+  | { readonly kind: "invalid-response"; readonly message: string }
   | {
       readonly kind: "remote";
       readonly code: string;
@@ -100,7 +102,7 @@ type Handler = (payload: Payload | null) => unknown;
 interface State {
   readonly handlers: Map<string, Handler>;
   readonly listeners: Set<Listener>;
-  readonly pending: Map<string, (result: Result<Payload | null, CallFailure>) => void>;
+  readonly pending: Map<string, (result: Result<Payload, CallFailure>) => void>;
   readonly write: (raw: string) => void | Promise<void>;
   readonly version: Version;
   nextId: number;
@@ -181,9 +183,28 @@ function toleratedCallError(
   return [4, messageId, code, description, details as Payload];
 }
 
+function settle(state: State, messageId: string, result: Result<Payload, CallFailure>): void {
+  const resolve = state.pending.get(messageId);
+  if (!resolve) return;
+  state.pending.delete(messageId);
+  resolve(result);
+}
+
+function invalidResponse(message: string): Result<Payload, CallFailure> {
+  return { ok: false, error: { kind: "invalid-response", message } };
+}
+
 async function receive(session: NegotiatedSession, raw: string): Promise<void> {
   // Refused frames are ignored: the response they are owed is not sent yet.
   const decoded = decodeFrame(raw, { version: session.version });
+  if (!decoded.ok) {
+    const { reason, message, messageType, messageId } = decoded.diagnostic;
+    // A CALLRESULT whose payload is not an object still settles its call.
+    if (reason === "invalid-payload" && messageType === 3 && messageId !== undefined) {
+      settle(stateFor(session), messageId, invalidResponse(message));
+      return;
+    }
+  }
   const frame = decoded.ok ? decoded.frame : toleratedCallError(decoded);
   if (!frame) return;
   // Signed CALLs (P4 §7.1) are not supported by the session and are ignored.
@@ -192,18 +213,22 @@ async function receive(session: NegotiatedSession, raw: string): Promise<void> {
   const state = stateFor(session);
   emitFrame(state, "incoming", frame);
 
-  if (type === 3 || type === 4) {
-    const resolve = state.pending.get(messageId);
-    if (!resolve) return;
-    state.pending.delete(messageId);
-    if (frame[0] === 3) {
-      resolve({ ok: true, value: frame[2] });
-    } else {
-      resolve({
-        ok: false,
-        error: { kind: "remote", code: frame[2], description: frame[3], details: frame[4] },
-      });
-    }
+  if (frame[0] === 3) {
+    const payload = frame[2];
+    settle(
+      state,
+      messageId,
+      isObject(payload)
+        ? { ok: true, value: payload as Payload }
+        : invalidResponse("CALLRESULT payload is not a JSON object"),
+    );
+    return;
+  }
+  if (frame[0] === 4) {
+    settle(state, messageId, {
+      ok: false,
+      error: { kind: "remote", code: frame[2], description: frame[3], details: frame[4] },
+    });
     return;
   }
 
@@ -265,7 +290,7 @@ export function submit<
 ): Operation<CallResponse<S["version"], A>> {
   const state = stateFor(session);
   const messageId = String(++state.nextId);
-  const outcome = new Promise<Result<Payload | null, CallFailure>>((resolve) => {
+  const outcome = new Promise<Result<Payload, CallFailure>>((resolve) => {
     if (!supports(session, session.role, "CALL", action)) {
       resolve({ ok: false, error: { kind: "unsupported-action" } });
       return;

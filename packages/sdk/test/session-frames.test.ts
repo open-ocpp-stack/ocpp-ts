@@ -49,13 +49,23 @@ const modernBoot = {
 } as const;
 
 describe("session frame decoding", () => {
-  it("resolves a CALLRESULT whose payload is null", async () => {
-    const station = peer("1.6", "station");
-    const outcome = call(station.session, "BootNotification", legacyBoot);
-    await station.receive([3, "1", null]);
-    expect(await settles(outcome)).toBe(true);
-    await expect(outcome).resolves.toEqual({ ok: true, value: null });
-  });
+  it.each([
+    ["null", null],
+    ["an array", []],
+    ["a number", 1],
+  ] as const)(
+    "settles a CALLRESULT whose payload is %s as an invalid-response failure",
+    async (_, payload) => {
+      const station = peer("1.6", "station");
+      const outcome = call(station.session, "BootNotification", legacyBoot);
+      await station.receive([3, "1", payload]);
+      expect(await settles(outcome)).toBe(true);
+      await expect(outcome).resolves.toEqual({
+        ok: false,
+        error: { kind: "invalid-response", message: expect.any(String) },
+      });
+    },
+  );
 
   it.each(["1.6", "2.0.1", "2.1"] as const)(
     "dispatches a CALL whose payload is null on %s",
