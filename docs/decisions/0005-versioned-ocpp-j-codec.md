@@ -65,11 +65,17 @@ limits) the codec exists to settle, and the package is pre-1.0.
 - Bad, because the session's behaviour changed with the migration (for
   example `null` payloads now reach handlers); the changes are pinned by
   tests in `session-frames.test.ts`.
+- Neutral, because the session tolerates on reception a CALLERROR that the
+  codec refuses only for a field limit (a 2.x description over 255
+  characters) when its message id is usable: the pending call still settles
+  as a `remote` error carrying the frame's code, description and details.
+  `decodeFrame` still reports the diagnostic.
 - Bad, because the session still does not send the response a refused frame
   is owed (M2, #18, #19).
 - Bad, because `encodeFrame` serializes with `JSON.stringify`: a property
   whose value is `undefined` is dropped silently instead of being reported.
-  This is a known limitation; follow-up issue to be linked.
+  This is a known limitation, tracked in
+  [#67](https://github.com/open-ocpp-stack/ocpp-ts/issues/67).
 
 ### Confirmation
 
