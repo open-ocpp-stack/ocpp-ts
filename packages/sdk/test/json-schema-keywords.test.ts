@@ -364,3 +364,141 @@ describe("format", () => {
     expect(performance.now() - started).toBeLessThan(1_000);
   });
 });
+
+const nestedArrays = (depth: number): unknown => {
+  let value: unknown = [];
+  for (let level = 0; level < depth; level += 1) value = [value];
+  return value;
+};
+
+describe("resource bounds", () => {
+  const recursive = {
+    $ref: "#/definitions/List",
+    definitions: { List: { type: "array", items: { $ref: "#/definitions/List" } } },
+  };
+
+  it("refuses options that are not positive integers", () => {
+    for (const option of ["maxDepth", "maxIssues"]) {
+      for (const limit of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, "1"]) {
+        const create = () => createSchemaCompiler({ defaultDraft: "draft-04", [option]: limit });
+        expect(create).toThrow(TypeError);
+        expect(create).toThrow(new RegExp(option));
+      }
+    }
+  });
+
+  it("stops descending below maxDepth with one issue at the schema node", () => {
+    const shallow = createSchemaCompiler({ defaultDraft: "draft-04", maxDepth: 1 });
+    expect(shallow.compile(recursive)([[]])).toEqual({ ok: true, value: [[]] });
+    expect(shallow.compile({ items: { items: { type: "string" } } })([[1]])).toEqual({
+      ok: false,
+      error: [
+        {
+          instancePath: "/0/0",
+          schemaPath: "#/items/items/type",
+          keyword: "type",
+          params: { type: "string" },
+        },
+      ],
+    });
+    expect(shallow.compile(recursive)([[[1]], []])).toEqual({
+      ok: false,
+      error: [
+        {
+          instancePath: "/0/0",
+          schemaPath: "#/definitions/List",
+          keyword: "maxDepth",
+          params: { limit: 1 },
+        },
+      ],
+    });
+    expect(
+      shallow.compile({ properties: { a: { properties: { b: {} } } } })({ a: { b: {} } }),
+    ).toEqual({
+      ok: false,
+      error: [
+        {
+          instancePath: "/a/b",
+          schemaPath: "#/properties/a/properties/b",
+          keyword: "maxDepth",
+          params: { limit: 1 },
+        },
+      ],
+    });
+  });
+
+  it("validates a 10,000-level nested array without overflowing the stack", () => {
+    const deep = nestedArrays(10_000);
+    expect(validate(recursive, deep)).toEqual({
+      ok: false,
+      error: [
+        {
+          instancePath: "/0".repeat(65),
+          schemaPath: "#/definitions/List",
+          keyword: "maxDepth",
+          params: { limit: 64 },
+        },
+      ],
+    });
+    expect(validate({ type: "array" }, deep).ok).toBe(true);
+    expect(validate(recursive, nestedArrays(64)).ok).toBe(true);
+  });
+
+  it("stops at maxIssues and appends one maxIssues issue", () => {
+    const limited = createSchemaCompiler({ defaultDraft: "draft-04", maxIssues: 3 });
+    const validator = limited.compile({ items: { type: "string" } });
+    const typeIssue = (index: number): SchemaIssue => ({
+      instancePath: `/${index}`,
+      schemaPath: "#/items/type",
+      keyword: "type",
+      params: { type: "string" },
+    });
+    const sentinel = {
+      instancePath: "",
+      schemaPath: "#",
+      keyword: "maxIssues",
+      params: { limit: 3 },
+    };
+    expect(validator([1, 2])).toEqual({ ok: false, error: [typeIssue(0), typeIssue(1)] });
+    expect(validator([1, 2, 3])).toEqual({
+      ok: false,
+      error: [typeIssue(0), typeIssue(1), typeIssue(2), sentinel],
+    });
+    expect(validator([1, 2, 3, 4, 5, 6])).toEqual({
+      ok: false,
+      error: [typeIssue(0), typeIssue(1), typeIssue(2), sentinel],
+    });
+  });
+
+  it("bounds the issues of a large instance by the default maxIssues of 100", () => {
+    const result = validate(
+      { items: { type: "string" } },
+      Array.from({ length: 10_000 }, () => 0),
+    );
+    expect(result.ok).toBe(false);
+    const error = result.ok ? [] : result.error;
+    expect(error).toHaveLength(101);
+    expect(error[100]).toEqual({
+      instancePath: "",
+      schemaPath: "#",
+      keyword: "maxIssues",
+      params: { limit: 100 },
+    });
+  });
+
+  it("counts depth issues toward maxIssues", () => {
+    const limited = createSchemaCompiler({ defaultDraft: "draft-04", maxDepth: 1, maxIssues: 1 });
+    expect(limited.compile(recursive)([[[]], [[]]])).toEqual({
+      ok: false,
+      error: [
+        {
+          instancePath: "/0/0",
+          schemaPath: "#/definitions/List",
+          keyword: "maxDepth",
+          params: { limit: 1 },
+        },
+        { instancePath: "", schemaPath: "#", keyword: "maxIssues", params: { limit: 1 } },
+      ],
+    });
+  });
+});

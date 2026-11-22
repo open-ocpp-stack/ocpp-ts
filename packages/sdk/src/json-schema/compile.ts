@@ -17,12 +17,32 @@ export type SchemaResult =
 
 export type SchemaValidator = (instance: unknown) => SchemaResult;
 
-type Check = (instance: unknown, instancePath: string, issues: SchemaIssue[]) => void;
+/** Resource bounds of one compiled document, validated by the caller. */
+export interface ValidationLimits {
+  readonly maxDepth: number;
+  readonly maxIssues: number;
+}
+
+/** Mutable state of one validation run; `stopped` is set once `maxIssues` is reached. */
+interface ValidationState {
+  readonly issues: SchemaIssue[];
+  readonly maxIssues: number;
+  stopped: boolean;
+}
+
+/** `depth` is the nesting level of `instance`, 0 for the root. */
+type Check = (
+  instance: unknown,
+  instancePath: string,
+  state: ValidationState,
+  depth: number,
+) => void;
 type SchemaObject = Readonly<Record<string, unknown>>;
 
 interface DocumentContext {
   readonly root: SchemaObject;
   readonly definitions: Map<string, Check>;
+  readonly maxDepth: number;
 }
 
 const KEYWORDS = new Set([
@@ -152,13 +172,29 @@ function definitionName(ref: unknown, pointer: string): string {
   }
 }
 
-const fail = (
-  issues: SchemaIssue[],
+/**
+ * Records an issue. The `maxIssues`-th issue stops the run and is followed by
+ * one `maxIssues` issue at the root.
+ */
+function fail(
+  state: ValidationState,
   instancePath: string,
   schemaPath: string,
   keyword: string,
   params: SchemaIssue["params"],
-) => issues.push({ instancePath, schemaPath, keyword, params });
+): void {
+  if (state.stopped) return;
+  state.issues.push({ instancePath, schemaPath, keyword, params });
+  if (state.issues.length >= state.maxIssues) {
+    state.issues.push({
+      instancePath: "",
+      schemaPath: "#",
+      keyword: "maxIssues",
+      params: { limit: state.maxIssues },
+    });
+    state.stopped = true;
+  }
+}
 
 function compileNode(schema: unknown, pointer: string, context: DocumentContext): Check {
   if (!isPlainObject(schema)) {
@@ -191,8 +227,8 @@ function compileNode(schema: unknown, pointer: string, context: DocumentContext)
       throw invalid("type", `one of ${Object.keys(TYPES).join(", ")}`);
     }
     const schemaPath = at("type");
-    checks.push((value, path, issues) => {
-      if (!test(value)) fail(issues, path, schemaPath, "type", { type });
+    checks.push((value, path, state) => {
+      if (!test(value)) fail(state, path, schemaPath, "type", { type });
     });
   }
 
@@ -202,9 +238,9 @@ function compileNode(schema: unknown, pointer: string, context: DocumentContext)
       throw invalid("enum", "a non-empty array");
     }
     const schemaPath = at("enum");
-    checks.push((value, path, issues) => {
+    checks.push((value, path, state) => {
       if (!allowedValues.some((allowed) => jsonEqual(allowed, value))) {
-        fail(issues, path, schemaPath, "enum", { allowedValues });
+        fail(state, path, schemaPath, "enum", { allowedValues });
       }
     });
   }
@@ -219,11 +255,11 @@ function compileNode(schema: unknown, pointer: string, context: DocumentContext)
       throw invalid("required", "an array of unique strings");
     }
     const schemaPath = at("required");
-    checks.push((value, path, issues) => {
+    checks.push((value, path, state) => {
       if (!isObjectValue(value)) return;
       for (const missingProperty of required as readonly string[]) {
         if (!Object.hasOwn(value, missingProperty))
-          fail(issues, path, schemaPath, "required", { missingProperty });
+          fail(state, path, schemaPath, "required", { missingProperty });
       }
     });
   }
@@ -240,10 +276,13 @@ function compileNode(schema: unknown, pointer: string, context: DocumentContext)
       ] as const,
   );
   if (propertyChecks.length > 0) {
-    checks.push((value, path, issues) => {
+    checks.push((value, path, state, depth) => {
       if (!isObjectValue(value)) return;
       for (const [name, check] of propertyChecks) {
-        if (Object.hasOwn(value, name)) check(value[name], `${path}/${escapeToken(name)}`, issues);
+        if (state.stopped) return;
+        if (Object.hasOwn(value, name)) {
+          check(value[name], `${path}/${escapeToken(name)}`, state, depth + 1);
+        }
       }
     });
   }
@@ -254,11 +293,12 @@ function compileNode(schema: unknown, pointer: string, context: DocumentContext)
     }
     const known = new Set(Object.keys(properties));
     const schemaPath = at("additionalProperties");
-    checks.push((value, path, issues) => {
+    checks.push((value, path, state) => {
       if (!isObjectValue(value)) return;
       for (const additionalProperty of Object.keys(value)) {
+        if (state.stopped) return;
         if (!known.has(additionalProperty)) {
-          fail(issues, path, schemaPath, "additionalProperties", { additionalProperty });
+          fail(state, path, schemaPath, "additionalProperties", { additionalProperty });
         }
       }
     });
@@ -266,9 +306,11 @@ function compileNode(schema: unknown, pointer: string, context: DocumentContext)
 
   if (has("items")) {
     const itemCheck = compileNode(schema["items"], at("items"), context);
-    checks.push((value, path, issues) => {
+    checks.push((value, path, state, depth) => {
       if (!Array.isArray(value)) return;
-      value.forEach((item: unknown, index) => itemCheck(item, `${path}/${index}`, issues));
+      for (let index = 0; index < value.length && !state.stopped; index += 1) {
+        itemCheck(value[index], `${path}/${index}`, state, depth + 1);
+      }
     });
   }
 
@@ -282,9 +324,9 @@ function compileNode(schema: unknown, pointer: string, context: DocumentContext)
       throw invalid(keyword, "a non-negative integer");
     }
     const schemaPath = at(keyword);
-    checks.push((value, path, issues) => {
+    checks.push((value, path, state) => {
       if (Array.isArray(value) && (tooShort ? value.length < limit : value.length > limit)) {
-        fail(issues, path, schemaPath, keyword, { limit });
+        fail(state, path, schemaPath, keyword, { limit });
       }
     });
   }
@@ -295,10 +337,10 @@ function compileNode(schema: unknown, pointer: string, context: DocumentContext)
       throw invalid("maxLength", "a non-negative integer");
     }
     const schemaPath = at("maxLength");
-    checks.push((value, path, issues) => {
+    checks.push((value, path, state) => {
       // A string has at least length / 2 code points: skip the count when it cannot exceed.
       if (typeof value === "string" && value.length > limit && codePointLength(value) > limit) {
-        fail(issues, path, schemaPath, "maxLength", { limit });
+        fail(state, path, schemaPath, "maxLength", { limit });
       }
     });
   }
@@ -313,9 +355,9 @@ function compileNode(schema: unknown, pointer: string, context: DocumentContext)
       throw invalid(keyword, "a finite number");
     }
     const schemaPath = at(keyword);
-    checks.push((value, path, issues) => {
+    checks.push((value, path, state) => {
       if (typeof value === "number" && (tooSmall ? value < limit : value > limit)) {
-        fail(issues, path, schemaPath, keyword, { limit });
+        fail(state, path, schemaPath, keyword, { limit });
       }
     });
   }
@@ -326,9 +368,9 @@ function compileNode(schema: unknown, pointer: string, context: DocumentContext)
       throw invalid("multipleOf", "a positive finite number");
     }
     const schemaPath = at("multipleOf");
-    checks.push((value, path, issues) => {
+    checks.push((value, path, state) => {
       if (typeof value === "number" && !isMultipleOf(value, multipleOf)) {
-        fail(issues, path, schemaPath, "multipleOf", { multipleOf });
+        fail(state, path, schemaPath, "multipleOf", { multipleOf });
       }
     });
   }
@@ -341,9 +383,9 @@ function compileNode(schema: unknown, pointer: string, context: DocumentContext)
       throw invalid("format", `one of ${Object.keys(FORMATS).join(", ")}`);
     }
     const schemaPath = at("format");
-    checks.push((value, path, issues) => {
+    checks.push((value, path, state) => {
       if (typeof value === "string" && !test(value)) {
-        fail(issues, path, schemaPath, "format", { format });
+        fail(state, path, schemaPath, "format", { format });
       }
     });
   }
@@ -370,11 +412,21 @@ function compileNode(schema: unknown, pointer: string, context: DocumentContext)
     if (!isPlainObject(definitions) || !Object.hasOwn(definitions, name)) {
       throw new TypeError(`Unresolved $ref ${JSON.stringify(schema["$ref"])} at ${at("$ref")}`);
     }
-    return (value, path, issues) => context.definitions.get(name)?.(value, path, issues);
+    return (value, path, state, depth) =>
+      context.definitions.get(name)?.(value, path, state, depth);
   }
 
-  return (value, path, issues) => {
-    for (const check of checks) check(value, path, issues);
+  const { maxDepth } = context;
+  return (value, path, state, depth) => {
+    // Bound recursion: an object or array nested too deep is reported, not descended into.
+    if (depth > maxDepth && typeof value === "object" && value !== null) {
+      fail(state, path, pointer, "maxDepth", { limit: maxDepth });
+      return;
+    }
+    for (const check of checks) {
+      if (state.stopped) return;
+      check(value, path, state, depth);
+    }
   };
 }
 
@@ -404,17 +456,20 @@ function rejectReferenceCycles(root: SchemaObject): void {
 export function compileDocument(
   root: unknown,
   selectDraft: (root: SchemaObject) => unknown,
+  limits: ValidationLimits,
 ): SchemaValidator {
   if (!isPlainObject(root)) {
     throw new TypeError("Schema at # must be a plain object");
   }
   selectDraft(root);
-  const context: DocumentContext = { root, definitions: new Map() };
+  const context: DocumentContext = { root, definitions: new Map(), maxDepth: limits.maxDepth };
   const check = compileNode(root, "#", context);
   rejectReferenceCycles(root);
   return (instance) => {
-    const issues: SchemaIssue[] = [];
-    check(instance, "", issues);
-    return issues.length === 0 ? { ok: true, value: instance } : { ok: false, error: issues };
+    const state: ValidationState = { issues: [], maxIssues: limits.maxIssues, stopped: false };
+    check(instance, "", state, 0);
+    return state.issues.length === 0
+      ? { ok: true, value: instance }
+      : { ok: false, error: state.issues };
   };
 }
