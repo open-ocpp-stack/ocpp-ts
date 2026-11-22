@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   call,
   connectMemory,
-  inspectWire,
+  decodeFrame,
   onCall,
   onEvent,
   onSend,
@@ -171,21 +171,21 @@ describe("functional API prototype", () => {
     },
   );
 
-  it("preserves original input while inspecting frames without a session", () => {
+  it("preserves original input while decoding frames without a session", () => {
     const raw = ' [2, "request-1", "Reset", { "type": "Soft" }] ';
-    expect(inspectWire(raw)).toEqual({
+    expect(decodeFrame(raw, legacy)).toEqual({
       ok: true,
       raw,
       frame: [2, "request-1", "Reset", { type: "Soft" }],
     });
-    expect(inspectWire("invalid json")).toEqual({
+    expect(decodeFrame("invalid json", legacy)).toMatchObject({
       ok: false,
       raw: "invalid json",
-      issue: "invalid-json",
+      diagnostic: { reason: "invalid-json" },
     });
-    expect(inspectWire('[2,"x","Reset",[]]')).toMatchObject({
+    expect(decodeFrame('[2,"x","Reset",[]]', legacy)).toMatchObject({
       ok: false,
-      issue: "invalid-envelope",
+      diagnostic: { reason: "invalid-payload" },
     });
   });
 });

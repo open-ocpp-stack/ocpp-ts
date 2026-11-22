@@ -17,8 +17,9 @@ import type {
   Role,
   Version,
 } from "../model/index.js";
-import { inspectWire } from "../wire/index.js";
-import type { Frame, Payload } from "../wire/index.js";
+import { isObject, versionRules } from "../wire/frames.js";
+import { decodeFrame, encodeFrame } from "../wire/index.js";
+import type { EncodableFrame, OcppFrame, Payload } from "../wire/index.js";
 
 declare class SessionIdentity {
   private readonly identity: never;
@@ -67,6 +68,7 @@ export type SendFailure =
 
 export type CallFailure =
   | SendFailure
+  | { readonly kind: "invalid-response"; readonly message: string }
   | {
       readonly kind: "remote";
       readonly code: string;
@@ -88,20 +90,27 @@ export type SessionEvent =
   | {
       readonly type: "frame";
       readonly direction: "incoming" | "outgoing";
-      readonly messageType: Frame[0];
+      readonly messageType: OcppFrame[0];
       readonly messageId: string;
     }
   | { readonly type: "handler-error"; readonly messageId: string; readonly action: string }
+  | {
+      readonly type: "invalid-payload";
+      readonly messageType: 2 | 6;
+      readonly messageId: string;
+      readonly action: string;
+    }
   | { readonly type: "receive-error" };
 
 type Listener = (event: SessionEvent) => void;
-type Handler = (payload: Payload) => unknown;
+type Handler = (payload: Payload | null) => unknown;
 
 interface State {
   readonly handlers: Map<string, Handler>;
   readonly listeners: Set<Listener>;
   readonly pending: Map<string, (result: Result<Payload, CallFailure>) => void>;
   readonly write: (raw: string) => void | Promise<void>;
+  readonly version: Version;
   nextId: number;
 }
 
@@ -125,19 +134,25 @@ function emit(state: State, event: SessionEvent): void {
   }
 }
 
-function emitFrame(state: State, direction: "incoming" | "outgoing", frame: Frame): void {
+function emitFrame(state: State, direction: "incoming" | "outgoing", frame: OcppFrame): void {
   emit(state, { type: "frame", direction, messageType: frame[0], messageId: frame[1] });
 }
 
-type OutgoingFrame = readonly unknown[] & Pick<Frame, 0 | 1>;
+type OutgoingFrame = readonly unknown[] & Pick<OcppFrame, 0 | 1>;
 
-function encode(frame: OutgoingFrame): string {
-  const raw = JSON.stringify(frame);
-  if (!inspectWire(raw).ok) throw new TypeError("Expected a serializable OCPP envelope");
-  return raw;
+function encode(state: State, frame: OutgoingFrame): string {
+  // The session only builds frames its version defines, with payloads typed by
+  // the action; `encodeFrame` checks the same rules again at runtime.
+  const encoded = encodeFrame(frame as EncodableFrame<Version>, { version: state.version });
+  if (!encoded.ok) throw new TypeError("Expected a serializable OCPP envelope");
+  return encoded.raw;
 }
 
-async function write(state: State, frame: OutgoingFrame, raw = encode(frame)): Promise<void> {
+async function write(
+  state: State,
+  frame: OutgoingFrame,
+  raw = encode(state, frame),
+): Promise<void> {
   await state.write(raw);
   emit(state, {
     type: "frame",
@@ -161,31 +176,115 @@ function peer(role: Role): Role {
   return role === "station" ? "csms" : "station";
 }
 
+// A CALLERROR refused only for a field limit (the 2.x description over
+// 255 characters, P4 Table 7) still settles its pending call.
+function toleratedCallError(
+  decoded: Extract<ReturnType<typeof decodeFrame>, { ok: false }>,
+): OcppFrame | undefined {
+  const { reason, messageType, messageId } = decoded.diagnostic;
+  if (reason !== "invalid-error" || messageType !== 4 || messageId === undefined) return undefined;
+  const [, , code, description, details]: unknown[] = JSON.parse(decoded.raw);
+  if (typeof code !== "string" || typeof description !== "string") return undefined;
+  if (details === null || typeof details !== "object" || Array.isArray(details)) return undefined;
+  return [4, messageId, code, description, details as Payload];
+}
+
+function settle(state: State, messageId: string, result: Result<Payload, CallFailure>): void {
+  const resolve = state.pending.get(messageId);
+  if (!resolve) return;
+  state.pending.delete(messageId);
+  resolve(result);
+}
+
+function invalidResponse(message: string): Result<Payload, CallFailure> {
+  return { ok: false, error: { kind: "invalid-response", message } };
+}
+
+type PayloadRefusal = Omit<Extract<SessionEvent, { type: "invalid-payload" }>, "type">;
+
+// An unsigned CALL or SEND refused only for its payload (an array or a
+// scalar), with the action the decoder checked before the payload (row 7).
+function refusedPayload(
+  decoded: Extract<ReturnType<typeof decodeFrame>, { ok: false }>,
+): PayloadRefusal | undefined {
+  const { reason, messageType, messageId } = decoded.diagnostic;
+  if (reason !== "invalid-payload" || messageId === undefined) return undefined;
+  if (messageType !== 2 && messageType !== 6) return undefined;
+  const frame: unknown[] = JSON.parse(decoded.raw);
+  // A signed CALL (P4 §7.1) refused for its extension or payload stays ignored.
+  if (frame.length !== 4 || typeof frame[2] !== "string") return undefined;
+  return { messageType, messageId, action: frame[2] };
+}
+
+// Typed handlers only ever see an object payload: a CALL or SEND carrying
+// anything else is reported, and a CALL is answered with its payload code.
+async function refusePayload(
+  state: State,
+  refused: PayloadRefusal,
+  code: string | undefined,
+): Promise<void> {
+  emit(state, { type: "invalid-payload", ...refused });
+  if (refused.messageType === 2 && code !== undefined) {
+    await write(state, [4, refused.messageId, code, "", {}]);
+  }
+}
+
 async function receive(session: NegotiatedSession, raw: string): Promise<void> {
-  const inspection = inspectWire(raw);
-  if (!inspection.ok) return;
-  const { frame } = inspection;
+  // Refused frames are ignored, except a CALLRESULT, CALL or SEND refused for
+  // its payload and a CALLERROR refused only for its description length.
+  const decoded = decodeFrame(raw, { version: session.version });
+  if (!decoded.ok) {
+    const { reason, message, messageType, messageId, response } = decoded.diagnostic;
+    // A CALLRESULT whose payload is not an object still settles its call.
+    if (reason === "invalid-payload" && messageType === 3 && messageId !== undefined) {
+      settle(stateFor(session), messageId, invalidResponse(message));
+      return;
+    }
+    const refused = refusedPayload(decoded);
+    if (refused) {
+      const code = response.kind === "call-error" ? response.code : undefined;
+      await refusePayload(stateFor(session), refused, code);
+      return;
+    }
+  }
+  const frame = decoded.ok ? decoded.frame : toleratedCallError(decoded);
+  if (!frame) return;
+  // Signed CALLs (P4 §7.1) are not supported by the session and are ignored.
+  if (frame.length === 5 && frame[0] === 2) return;
   const [type, messageId] = frame;
   const state = stateFor(session);
   emitFrame(state, "incoming", frame);
 
-  if (type === 3 || type === 4) {
-    const resolve = state.pending.get(messageId);
-    if (!resolve) return;
-    state.pending.delete(messageId);
-    if (frame[0] === 3) {
-      resolve({ ok: true, value: frame[2] });
-    } else {
-      resolve({
-        ok: false,
-        error: { kind: "remote", code: frame[2], description: frame[3], details: frame[4] },
-      });
-    }
+  if (frame[0] === 3) {
+    const payload = frame[2];
+    settle(
+      state,
+      messageId,
+      isObject(payload)
+        ? { ok: true, value: payload as Payload }
+        : invalidResponse("CALLRESULT payload is not a JSON object"),
+    );
+    return;
+  }
+  if (frame[0] === 4) {
+    settle(state, messageId, {
+      ok: false,
+      error: { kind: "remote", code: frame[2], description: frame[3], details: frame[4] },
+    });
     return;
   }
 
   if (type === 5) return;
   const [, , action, payload] = frame;
+  // `decodeFrame` accepts a null payload (J16 Table 4, P4 §4.1.5); handlers do not.
+  if (!isObject(payload)) {
+    await refusePayload(
+      state,
+      { messageType: frame[0], messageId, action },
+      versionRules[session.version].payloadCode,
+    );
+    return;
+  }
   const handler = state.handlers.get(action);
   if (!handler || !supports(session, peer(session.role), type === 2 ? "CALL" : "SEND", action)) {
     if (type === 2) await write(state, [4, messageId, "NotImplemented", "", {}]);
@@ -201,7 +300,7 @@ async function receive(session: NegotiatedSession, raw: string): Promise<void> {
       throw new TypeError("Expected a CALL response object");
     }
     reply = [3, messageId, response];
-    rawReply = encode(reply);
+    rawReply = encode(state, reply);
   } catch {
     emit(state, { type: "handler-error", messageId, action });
     if (type === 2) await write(state, [4, messageId, "InternalError", "", {}]);
@@ -222,6 +321,7 @@ export function bindSession<V extends JsonProfile["version"], R extends Role>(
     listeners: new Set(),
     pending: new Map(),
     write: writeRaw,
+    version,
     nextId: 0,
   };
   states.set(session, state);
