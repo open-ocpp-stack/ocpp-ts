@@ -10,7 +10,7 @@ A receiver applies them in this order and stops at the first failure.
 
 | Order | Layer           | API                                      | Checks                                                          |
 | ----- | --------------- | ---------------------------------------- | --------------------------------------------------------------- |
-| 1     | Parse validity  | version-aware codec (#16, other branch)  | JSON text, frame shape, message type, message id                |
+| 1     | Parse validity  | version-aware codec (#16)                | JSON text, frame shape, message type, message id                |
 | 2     | Authorization   | `authorizeAction(input)`                 | action known to the version, carried by this frame, this sender |
 | 3     | Schema validity | `createValidator(options).validate(...)` | payload against the version's vendored JSON schema              |
 
@@ -59,6 +59,8 @@ this SDK's choice, read from the code's meaning.
   `InternalError` and `SecurityError`, which belong to the codec or the
   application, and `MessageTypeNotSupported`, deprecated by the 2026-09 errata
   (2.0.1 errata §4.2, 2.1 errata §4.3). The validator never returns them.
+  2.1 examples answer an invalid response with `FormatViolation`; see the
+  note under Malformed messages.
 - An engine keyword missing from the table falls back to `limit`.
 - The tables are data in `packages/sdk/src/validation/codes.ts`, one row per
   version.
@@ -70,11 +72,18 @@ What the standard asks of a receiver whose message is parsed but invalid.
 | Case                    | 1.6                                          | 2.0.1                                                                   | 2.1                                          |
 | ----------------------- | -------------------------------------------- | ----------------------------------------------------------------------- | -------------------------------------------- |
 | Schema-invalid request  | CALLERROR, code by table (errata sheet §3.3) | « SHALL » CALLERROR (§4.1.7, FR.03) versus « allowed to drop » (§4.2.3) | as 2.0.1                                     |
-| Schema-invalid response | not specified                                | not specified                                                           | CALLRESULTERROR (FR.06)                      |
+| Schema-invalid response | not specified                                | not specified                                                           | CALLRESULTERROR (FR.06), code by table [^fv] |
 | Schema-invalid SEND     | no SEND                                      | no SEND                                                                 | no answer: a SEND is never answered (§4.2.4) |
 
 The validator returns the code in every case; whether to answer, drop or
 ignore is decided by the RPC layer (#19, #21).
+
+[^fv]:
+    P4-21 §4.2.5 (diagram) and a P2-21 use case (local cost, tariff in
+    `AuthorizeResponse`) answer an invalid response with a CALLRESULTERROR
+    carrying `FormatViolation` (or `InternalError` in the use case). These
+    are examples, not a mapping: the validator returns the code of the
+    Error codes table, and the « not specified » mappings stand.
 
 ## Strictness
 
@@ -90,7 +99,11 @@ ignore is decided by the RPC layer (#19, #21).
 - A diagnostic carries the JSON Pointer, the keyword, the category and the
   code, never a value of the payload. `ValidationError`'s message names the
   version, action, kind, diagnostic count and the first code and pointer only.
-  The redaction policy is #39.
+- A pointer is not free of payload content. The engine's pointers name only
+  schema property names and array indices, but the CustomData walk, and any
+  free-form area a registry schema checks, reports at payload-chosen keys:
+  those keys reach `instancePath`, hence the `ValidationError` message. The
+  redaction policy is #39.
 
 ## Extensions
 
