@@ -60,8 +60,9 @@ passed by value".
   profile.
 - Bad, because the category to code rows are our reading of the code meanings,
   not the standard's.
-- Bad, because `customData` diagnostics are not capped by a shared
-  `maxIssues` budget yet (#39).
+- Good, because the DataTransfer `data` and `customData` diagnostics share
+  the validator's `maxIssues` budget: many invalid `customData` objects
+  cannot multiply it.
 - Bad, because a 1.6 `data` that carries JSON is not decoded; an opt-in
   decoding is a possible follow-up.
 

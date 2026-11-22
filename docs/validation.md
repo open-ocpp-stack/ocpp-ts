@@ -95,7 +95,10 @@ ignore is decided by the RPC layer (#19, #21).
 ## Bounds and diagnostics
 
 - Engine defaults: `maxDepth` 64, `maxIssues` 100, set per validator through
-  `limits`. The thresholds are revisited by #39.
+  `limits`. The thresholds are revisited by #39. The registry diagnostics
+  (DataTransfer `data` first, then every CustomData object) share one
+  `maxIssues` budget; when any is dropped, the list ends with one `maxIssues`
+  diagnostic at the root, as for a normative overflow.
 - A diagnostic carries the JSON Pointer, the keyword, the category and the
   code, never a value of the payload. `ValidationError`'s message names the
   version, action, kind, diagnostic count and the first code and pointer only.
@@ -148,5 +151,5 @@ nothing.
 - The CustomData walk visits the whole payload, free-form areas included (2.x
   `data`, the inside of a `customData` object), and stops at `maxDepth` like
   the engine: a deeper object yields a `maxDepth` diagnostic (GenericError).
-  Diagnostics of several registry schemas are not capped together by
-  `maxIssues`; #39 owns that bound.
+  The walk stops, running no further CustomData schema, once the shared
+  `maxIssues` budget is spent.
