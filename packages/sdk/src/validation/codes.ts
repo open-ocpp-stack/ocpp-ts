@@ -1,5 +1,6 @@
 // Diagnostic categories and their OCPP error codes, as data per version.
 import type { Version } from "../model/index.js";
+import type { RpcErrorCode } from "../wire/frames.js";
 import { deepFreeze } from "./schemas.js";
 
 /** Kind of rule a payload breaks, independent of the OCPP version. */
@@ -44,6 +45,11 @@ export const keywordCategories = deepFreeze({
   maxIssues: "limit",
 } as const satisfies Record<EngineKeyword, DiagnosticCategory>);
 
+/** Shape of {@link categoryCodes}: every code comes from `rpcErrorCodes`. */
+export type CategoryCodeTable = {
+  readonly [V in Version]: Record<DiagnosticCategory, RpcErrorCode<V>>;
+};
+
 /**
  * OCPP error code of each category, per version: J16 §4.2.3 Table 7 for 1.6,
  * P4-201 §4.3 Table 8 for 2.0.1 and P4-21 §4.3 Table 9 for 2.1.
@@ -84,7 +90,7 @@ export const categoryCodes = deepFreeze({
     limit: "GenericError",
     "unknown-action": "NotImplemented",
   },
-} as const satisfies Record<Version, Record<DiagnosticCategory, string>>);
+} as const satisfies CategoryCodeTable);
 
 type CodesOf = { readonly [V in Version]: (typeof categoryCodes)[V][DiagnosticCategory] };
 
@@ -93,6 +99,11 @@ export type ValidationErrorCode<V extends Version> = CodesOf[V];
 
 /** Why an action may not travel in a frame between two roles. */
 export type AuthorizationReason = "unknown-action" | "wrong-frame" | "direction-not-allowed";
+
+/** Shape of {@link authorizationCodes}: every code comes from `rpcErrorCodes`. */
+export type AuthorizationCodeTable = {
+  readonly [V in Version]: Record<AuthorizationReason, RpcErrorCode<V>>;
+};
 
 /**
  * OCPP error code of each authorization reason, per version, from the same
@@ -118,7 +129,7 @@ export const authorizationCodes = deepFreeze({
     "wrong-frame": "NotSupported",
     "direction-not-allowed": "NotSupported",
   },
-} as const satisfies Record<Version, Record<AuthorizationReason, string>>);
+} as const satisfies AuthorizationCodeTable);
 
 type AuthorizationCodesOf = {
   readonly [V in Version]: (typeof authorizationCodes)[V][AuthorizationReason];
