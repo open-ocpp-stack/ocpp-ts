@@ -1,7 +1,7 @@
 // Emits TypeScript payload types from already parsed OCPP JSON schemas.
 // Only the keyword subset used by the OCA schemas is accepted; anything else
 // fails with the file and JSON pointer, so a new schema shape cannot be
-// silently mistyped. Prose (description, title, comment, javaType) is never
+// silently mistyped. Prose (description, title, comment, $comment, javaType) is never
 // copied into the output.
 
 const annotations = [
@@ -11,6 +11,7 @@ const annotations = [
   "title",
   "description",
   "comment",
+  "$comment",
   "javaType",
   "default",
 ];
@@ -35,7 +36,7 @@ const structural = [
   "items",
 ];
 const keywords = new Set([...annotations, ...validationOnly, ...structural]);
-const projectionStripped = new Set([...annotations, "$comment"]);
+const projectionStripped = new Set(annotations);
 const identifier = /^[A-Za-z_$][\w$]*$/;
 
 function fail(location, message) {

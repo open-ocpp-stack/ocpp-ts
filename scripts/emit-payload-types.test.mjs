@@ -188,6 +188,30 @@ test("rejects unknown keywords, type arrays and non-local references", () => {
   );
 });
 
+test("rejects an assertion keyword beside a $ref", () => {
+  const schema = root(
+    { x: { $ref: "#/definitions/E", maxLength: 3 } },
+    { definitions: { E: statusEnum } },
+  );
+  assert.throws(() => emit(["A", schema]), /beside \$ref: maxLength.*file0\.json#\/properties\/x/);
+});
+
+test("rejects a schema-valued additionalProperties", () => {
+  const open = { type: "object", additionalProperties: { type: "string" } };
+  assert.throws(
+    () => emit(["A", root({ x: open })]),
+    /additionalProperties.*file0\.json#\/properties\/x/,
+  );
+});
+
+test("rejects a required property that is not declared", () => {
+  const object = { type: "object", properties: {}, required: ["ghost"] };
+  assert.throws(
+    () => emit(["A", root({ x: object })]),
+    /ghost is not declared.*file0\.json#\/properties\/x/,
+  );
+});
+
 test("never copies schema prose", () => {
   const sentinel = "SENTINEL-PROSE-7f3a";
   const output = emit([
@@ -198,8 +222,11 @@ test("never copies schema prose", () => {
         title: sentinel,
         description: sentinel,
         comment: sentinel,
+        $comment: sentinel,
         javaType: sentinel,
-        definitions: { E: { ...statusEnum, description: sentinel, javaType: sentinel } },
+        definitions: {
+          E: { ...statusEnum, description: sentinel, $comment: sentinel, javaType: sentinel },
+        },
       },
     ),
   ]);
@@ -251,8 +278,15 @@ test("rejects a CALL action without a request or response root type", () => {
     names.map((typeName) => ({ typeName, schema: root({}), source: `${typeName}.json` }));
   assert.throws(() => emitPayloadTypes(entries("ResetRequest"), ["Reset"]), /ResetResponse.*Reset/);
   assert.throws(() => emitPayloadTypes(entries("ResetResponse"), ["Reset"]), /ResetRequest.*Reset/);
-  assert.throws(
-    () => emitPayloadTypes(entries("CallRequests", "AResponse", "ARequest"), ["A"]),
-    /CallRequests/,
-  );
+});
+
+test("rejects a CALL map named like a schema type", () => {
+  const entries = (...names) =>
+    names.map((typeName) => ({ typeName, schema: root({}), source: `${typeName}.json` }));
+  for (const map of ["CallRequests", "CallResponses"]) {
+    assert.throws(
+      () => emitPayloadTypes(entries(map, "AResponse", "ARequest"), ["A"]),
+      new RegExp(`Map ${map} clashes with a schema type`),
+    );
+  }
 });
