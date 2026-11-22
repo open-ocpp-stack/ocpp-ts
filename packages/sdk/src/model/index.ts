@@ -38,27 +38,8 @@ export type Reset2xRequest<V extends "2.0.1" | "2.1"> = V extends "2.1"
   ? v21.ResetRequest
   : v201.ResetRequest;
 export type Reset2xResponse = v201.ResetResponse;
-
-interface CustomData {
-  readonly vendorId: string;
-  readonly [extension: string]: unknown;
-}
-
-interface StreamDataElement {
-  readonly t: number;
-  readonly v: string;
-  readonly customData?: CustomData;
-}
-
-// Not an alias yet: the prototype types data as a non-empty tuple, while the
-// generated type keeps minItems as validation only.
-export interface NotifyPeriodicEventStream {
-  readonly id: number;
-  readonly pending: number;
-  readonly basetime: string;
-  readonly data: readonly [StreamDataElement, ...StreamDataElement[]];
-  readonly customData?: CustomData;
-}
+// Arrays stay `T[]` even with minItems: value constraints are validation's job.
+export type NotifyPeriodicEventStream = v21.NotifyPeriodicEventStream;
 
 export const prototypeActions = Object.freeze({
   station: Object.freeze({ CALL: "BootNotification", SEND: "NotifyPeriodicEventStream" } as const),
