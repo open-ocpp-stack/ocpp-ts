@@ -80,7 +80,7 @@ const isObjectValue = (value: unknown): value is Readonly<Record<string, unknown
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 const TYPES: Readonly<Record<string, (value: unknown) => boolean>> = {
-  object: isObjectValue,
+  object: (value) => isPlainObject(value),
   string: (value) => typeof value === "string",
   integer: (value) => Number.isInteger(value),
   number: (value) => typeof value === "number" && Number.isFinite(value),
