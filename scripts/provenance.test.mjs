@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { appendFile, cp, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { appendFile, cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -51,5 +51,16 @@ test("requires the schema notice", async () => {
   await withCopy(async (directory, copy) => {
     await rm(join(directory, "NOTICE.md"));
     await assert.rejects(checkSchemas(copy), /NOTICE\.md/);
+  });
+});
+
+test("rejects a manifest entry whose size differs", async () => {
+  await withCopy(async (directory, copy) => {
+    const path = join(directory, "manifest.json");
+    const manifest = JSON.parse(await readFile(path, "utf8"));
+    const entry = manifest.files.find((file) => file.path.endsWith("v21/HeartbeatRequest.json"));
+    entry.size += 1;
+    await writeFile(path, JSON.stringify(manifest, null, 2) + "\n");
+    await assert.rejects(checkSchemas(copy), /Size mismatch.*HeartbeatRequest\.json/);
   });
 });

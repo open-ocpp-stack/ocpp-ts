@@ -175,11 +175,11 @@ export async function checkSchemas(directory = root) {
     [[], []],
     `Vendored schemas differ from manifest.json: unlisted ${extra}, missing ${missing}`,
   );
-  for (const { path, sha256 } of manifest.files) {
-    const actual = createHash("sha256")
-      .update(await readFile(join(directory, path)))
-      .digest("hex");
+  for (const { path, sha256, size } of manifest.files) {
+    const bytes = await readFile(join(directory, path));
+    const actual = createHash("sha256").update(bytes).digest("hex");
     assert.equal(actual, sha256, `SHA-256 mismatch for ${path}`);
+    assert.equal(bytes.length, size, `Size mismatch for ${path}`);
   }
   return manifest;
 }
