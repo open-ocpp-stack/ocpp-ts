@@ -144,7 +144,7 @@ function encode(state: State, frame: OutgoingFrame): string {
   // The session only builds frames its version defines, with payloads typed by
   // the action; `encodeFrame` checks the same rules again at runtime.
   const encoded = encodeFrame(frame as EncodableFrame<Version>, { version: state.version });
-  if (!encoded.ok) throw new TypeError("Expected a serializable OCPP envelope");
+  if (!encoded.ok) throw new TypeError(`Expected a serializable OCPP frame: ${encoded.message}`);
   return encoded.raw;
 }
 

@@ -81,10 +81,12 @@ limits) the codec exists to settle, and the package is pre-1.0.
   `decodeFrame` still reports the diagnostic.
 - Bad, because the session still does not send the response a refused frame
   is owed (M2, #18, #19).
-- Bad, because `encodeFrame` serializes with `JSON.stringify`: a property
-  whose value is `undefined` is dropped silently instead of being reported.
-  This is a known limitation, tracked in
-  [#67](https://github.com/open-ocpp-stack/ocpp-ts/issues/67).
+- Good, because `encodeFrame` refuses, as `invalid-payload` naming the
+  value's JSON pointer, a frame carrying a value `JSON.stringify` would drop
+  or rewrite (`undefined`, a non-finite number, a function, a symbol, a
+  bigint, a cycle, a non-plain object such as a `Date` or an object with
+  `toJSON`), so the text it returns decodes back to an equal frame. This
+  resolves [#67](https://github.com/open-ocpp-stack/ocpp-ts/issues/67).
 
 ### Confirmation
 
@@ -106,6 +108,12 @@ exported, and these `session-frames.test.ts` cases:
 The type tests in `api-contract.types.ts` pin the `invalid-payload` event
 shape: it carries the message type (CALL or SEND only), the message ID and
 the action, and no payload.
+
+In `wire-encode.test.ts`, « encodeFrame refuses values JSON would
+alter (#67) » (one case per value category, nested in objects and arrays of
+every frame kind, CALLERROR details and a signed CALL) and « encodeFrame
+output decodes back to an equal frame » (every accepted frame kind and
+version, deep payloads included).
 
 ## Pros and Cons of the Options
 

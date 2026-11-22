@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { encodeFrame } from "../src/index.js";
+import { decodeFrame, encodeFrame } from "../src/index.js";
 import type { EncodeReason, Version } from "../src/index.js";
 import { modern, versions } from "./wire-versions.js";
 
@@ -222,19 +222,149 @@ describe("encodeFrame checks the serialised frame", () => {
     expect(result.reason).toBe(reason);
   });
 
-  it("refuses error details that toJSON serialises as null, without a cast", () => {
+  it("refuses error details carrying a toJSON method, without a cast", () => {
     const result = encodeFrame([4, "1", "GenericError", "", { toJSON: () => null }], {
       version: "2.1",
     });
-    expect(result).toMatchObject({ ok: false, reason: "invalid-error" });
+    expect(result).toMatchObject({ ok: false, reason: "invalid-payload" });
   });
 
-  it("encodes the serialised text of a payload whose toJSON yields an object", () => {
+  it("refuses a payload whose toJSON yields an object instead of encoding its text", () => {
     const payload = { toJSON: () => ({ status: "Accepted" }) };
-    expect(encodeFrame([3, "1", payload], { version: "1.6" })).toStrictEqual({
-      ok: true,
-      raw: '[3,"1",{"status":"Accepted"}]',
+    const result = encodeFrame([3, "1", payload], { version: "1.6" });
+    expect(result).toStrictEqual({
+      ok: false,
+      reason: "invalid-payload",
+      message: expect.stringContaining("/2/toJSON"),
     });
+  });
+});
+
+class Reading {
+  readonly value = 1;
+}
+
+/** One case per value JSON would drop or rewrite (#67), nested in objects and arrays. */
+const altered: readonly (readonly [label: string, value: unknown])[] = [
+  ["undefined", undefined],
+  ["NaN", Number.NaN],
+  ["Infinity", Number.POSITIVE_INFINITY],
+  ["-Infinity", Number.NEGATIVE_INFINITY],
+  ["a function", () => 1],
+  ["a symbol", Symbol("s")],
+  ["a bigint", 1n],
+  ["a Date", new Date(0)],
+  ["a Map", new Map()],
+  ["a class instance", new Reading()],
+  ["a boxed string", Object("s")],
+  ["an object with toJSON", { toJSON: () => ({}) }],
+];
+
+const placements: readonly (readonly [
+  label: string,
+  version: Version,
+  build: (value: unknown) => unknown,
+  pointer: string,
+])[] = [
+  ["CALL payload property", "1.6", (v) => [2, "1", "DataTransfer", { a: v }], "/3/a"],
+  [
+    "CALL payload nested in an array",
+    "2.0.1",
+    (v) => [2, "1", "DataTransfer", { a: [{ b: [0, v] }] }],
+    "/3/a/0/b/1",
+  ],
+  ["CALLRESULT payload key with ~ and /", "2.1", (v) => [3, "1", { "a/b~c": v }], "/2/a~1b~0c"],
+  ["CALLERROR details", "1.6", (v) => [4, "1", "GenericError", "", { d: [v] }], "/4/d/0"],
+  [
+    "CALLRESULTERROR details",
+    "2.1",
+    (v) => [5, "1", "GenericError", "", { d: { e: v } }],
+    "/4/d/e",
+  ],
+  ["SEND payload", "2.1", (v) => [6, "1", "NotifyPeriodicEventStream", { a: v }], "/3/a"],
+  [
+    "signed CALL extension",
+    "2.0.1",
+    (v) => [2, "1", { x: v }, "Heartbeat-Signed", { payload: "e" }],
+    "/2/x",
+  ],
+  [
+    "signed CALL payload",
+    "2.1",
+    (v) => [2, "1", {}, "Heartbeat-Signed", { payload: [v] }],
+    "/4/payload/0",
+  ],
+];
+
+const alteredMatrix = altered.flatMap(([valueLabel, value]) =>
+  placements.map(([where, version, build, pointer]) => {
+    const suffix = valueLabel === "an object with toJSON" ? "/toJSON" : "";
+    return [`${valueLabel} in ${where}`, version, build(value), pointer + suffix] as const;
+  }),
+);
+
+describe("encodeFrame refuses values JSON would alter (#67)", () => {
+  it.each(alteredMatrix)("%s", (_label, version, frame, pointer) => {
+    const result = encodeUnchecked(frame, version);
+    expect(result).toStrictEqual({
+      ok: false,
+      reason: "invalid-payload",
+      message: expect.stringContaining(` ${pointer} `),
+    });
+  });
+
+  it("refuses an array hole, which JSON writes as null", () => {
+    // oxlint-disable-next-line no-sparse-arrays
+    const result = encodeUnchecked([3, "1", { a: [1, , 3] }], "1.6");
+    expect(result).toMatchObject({ ok: false, message: expect.stringContaining(" /2/a/1 ") });
+  });
+
+  it("refuses a cycle and names where it closes", () => {
+    const result = encodeUnchecked([3, "1", cyclic()], "1.6");
+    expect(result).toMatchObject({
+      ok: false,
+      reason: "invalid-payload",
+      message: expect.stringContaining(" /2/self "),
+    });
+  });
+
+  it("accepts a sub-object shared by two properties, which is not a cycle", () => {
+    const shared = { n: 1 };
+    const result = encodeUnchecked([3, "1", { a: shared, b: [shared] }], "1.6");
+    expect(result).toStrictEqual({ ok: true, raw: '[3,"1",{"a":{"n":1},"b":[{"n":1}]}]' });
+  });
+
+  it("walks a deep payload without recursing", () => {
+    let payload: Record<string, unknown> = { leaf: undefined };
+    for (let i = 0; i < 100_000; i++) payload = { n: payload };
+    const result = encodeUnchecked([3, "1", payload], "1.6");
+    expect(result).toMatchObject({ ok: false, reason: "invalid-payload" });
+  });
+});
+
+const deep = {
+  a: [{ b: [1, "x", true, null, { c: -1.5e-3 }] }, []],
+  e: { f: { g: { h: "é\u0000 " } } },
+};
+
+const roundTrips: readonly Accepted[] = [
+  ...accepted,
+  ...versions.flatMap((version): Accepted[] => [
+    [version, "CALL with a deep payload", [2, "1", "DataTransfer", deep]],
+    [version, "CALLRESULT with a deep payload", [3, "1", deep]],
+    [version, "CALLERROR with deep details", [4, "1", "GenericError", "", deep]],
+  ]),
+  ["2.1", "SEND with a deep payload", [6, "1", "NotifyPeriodicEventStream", deep]],
+  ["2.1", "signed CALL with deep parts", [2, "1", deep, "DataTransfer-Signed", deep]],
+];
+
+describe("encodeFrame output decodes back to an equal frame", () => {
+  it.each(roundTrips)("%s %s", (version, _label, frame) => {
+    const encoded = encodeUnchecked(frame, version);
+    if (!encoded.ok) throw new Error(`expected an encoding, got ${encoded.message}`);
+    const decoded = decodeFrame(encoded.raw, { version });
+    if (!decoded.ok) throw new Error(`expected a decoding, got ${decoded.diagnostic.message}`);
+    expect(decoded.frame).toStrictEqual(frame);
   });
 });
 
