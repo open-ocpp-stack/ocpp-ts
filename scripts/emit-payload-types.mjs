@@ -160,7 +160,7 @@ function declare(name, schema, location, definitions) {
 }
 
 // CALL maps keyed by action. SEND actions are not passed, so their payloads
-// stay out of the maps.
+// stay out of the CALL maps.
 function callMaps(callActions, declarations) {
   return [
     ["CallRequests", "Request"],
@@ -177,14 +177,31 @@ function callMaps(callActions, declarations) {
   });
 }
 
+// SEND map keyed by action. A SEND payload has a single root type, named
+// after its action; a version without SEND gets an empty map.
+function sendMap(sendActions, declarations) {
+  const name = "SendPayloads";
+  if (declarations.has(name)) throw new Error(`Map ${name} clashes with a schema type`);
+  if (sendActions.length === 0) return `export type ${name} = Record<never, never>;`;
+  const members = [...sendActions].sort(compare).map((action) => {
+    if (!declarations.has(action)) {
+      throw new Error(`No ${action} root type for SEND action ${action}`);
+    }
+    return `${action}: ${action};`;
+  });
+  return `export interface ${name} {\n${members.join("\n")}\n}`;
+}
+
 /**
  * @param {readonly { typeName: string, schema: object, source: string }[]} entries
  *   Root schemas of one OCPP version, each named by its root type.
  * @param {readonly string[]} [callActions] CALL actions of that version; when
  *   given, `CallRequests` and `CallResponses` maps follow the declarations.
+ * @param {readonly string[]} [sendActions] SEND actions of that version; when
+ *   given, even empty, a `SendPayloads` map follows the CALL maps.
  * @returns {string} Unformatted TypeScript declarations, sorted by name.
  */
-export function emitPayloadTypes(entries, callActions = []) {
+export function emitPayloadTypes(entries, callActions = [], sendActions) {
   const roots = new Map(entries.map((entry) => [entry.typeName, entry]));
   const declarations = new Map();
   const seen = new Map();
@@ -209,6 +226,7 @@ export function emitPayloadTypes(entries, callActions = []) {
     declarations.set(typeName, declare(typeName, schema, location, definitions));
   }
   const maps = callActions.length > 0 ? callMaps(callActions, declarations) : [];
+  if (sendActions !== undefined) maps.push(sendMap(sendActions, declarations));
   return [...declarations.keys()]
     .sort(compare)
     .map((name) => declarations.get(name))

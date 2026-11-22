@@ -85,7 +85,19 @@ test("maps every CALL action, and no SEND action, to its payload types", async (
   );
   assert.match(v16, /export interface CallResponses \{[^}]* Reset: ResetResponse;/);
   assert.match(v21, /export interface CallRequests \{[^}]* Reset: ResetRequest;/);
-  assert.doesNotMatch(v21, /NotifyPeriodicEventStream: /);
+  assert.doesNotMatch(v21, /export interface Call\w+ \{[^}]* NotifyPeriodicEventStream: /);
+});
+
+test("maps every SEND action of the catalog to its payload type", async () => {
+  const model = await generateModel(root);
+  const flat = (version) => model[`${generated}/${version}.ts`].replace(/\s+/g, " ");
+  assert.match(
+    flat("v21"),
+    /export interface SendPayloads \{ NotifyPeriodicEventStream: NotifyPeriodicEventStream; \}/,
+  );
+  for (const version of ["v16", "v201"]) {
+    assert.match(flat(version), /export type SendPayloads = Record<never, never>;/);
+  }
 });
 
 test("accepts the committed generated files", async () => {

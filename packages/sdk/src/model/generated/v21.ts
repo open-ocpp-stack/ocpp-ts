@@ -3078,3 +3078,7 @@ export interface CallResponses {
   UsePriorityCharging: UsePriorityChargingResponse;
   VatNumberValidation: VatNumberValidationResponse;
 }
+
+export interface SendPayloads {
+  NotifyPeriodicEventStream: NotifyPeriodicEventStream;
+}
