@@ -19,7 +19,8 @@ export interface ActionDescriptor<Name extends string = string, Req = unknown, R
   readonly action: Name;
   readonly request: JsonSchemaDocument;
   readonly response: JsonSchemaDocument;
-  readonly routes: readonly ExtensionRoute[];
+  /** At least one route: an action with none could never travel. */
+  readonly routes: readonly [ExtensionRoute, ...ExtensionRoute[]];
   readonly "~types"?: { readonly request: Req; readonly response: Res };
 }
 
@@ -99,11 +100,12 @@ export function defineAction<const Name extends string, Req = unknown, Res = unk
   const { routes } = descriptor as { routes?: unknown };
   expect(
     Array.isArray(routes) &&
+      routes.length > 0 &&
       routes.every(
         (route: unknown) =>
           isObject(route) && roles.includes(route["sender"]) && roles.includes(route["receiver"]),
       ),
-    `Extension action ${name(descriptor.action)} routes must be sender/receiver role pairs`,
+    `Extension action ${name(descriptor.action)} routes must be a non-empty list of sender/receiver role pairs`,
   );
   return snapshot("Extension action", descriptor, {
     action: "string",

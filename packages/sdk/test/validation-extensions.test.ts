@@ -129,6 +129,10 @@ describe("registered actions", () => {
     expect(() => defineAction({ ...heartbeatPlus, routes: [{ sender: "x" }] } as never)).toThrow(
       TypeError,
     );
+    // No route would make every CALL of the action a `wrong-frame` failure.
+    expect(() => defineAction({ ...heartbeatPlus, routes: [] } as never)).toThrow(
+      /routes must be a non-empty list of sender\/receiver role pairs/,
+    );
     expect(() => defineDataTransfer({ vendorId: 1 } as never)).toThrow(TypeError);
     expect(() => defineCustomData({ vendorId: "acme", schema: "x" } as never)).toThrow(TypeError);
     expect(() => validatorOf("2.0.1", { actions: {} })).toThrow(TypeError);
