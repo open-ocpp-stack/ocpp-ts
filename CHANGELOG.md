@@ -27,4 +27,8 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 
 - **Breaking:** `inspectWire` and its `Frame` and `WireInspection` types are removed from `/wire` and the root entry point; use `decodeFrame(raw, { version })`.
 
+### Fixed
+
+- The DataTransfer `data` and CustomData registries share the validator's `limits.maxIssues` budget: many invalid `customData` objects no longer yield more than `maxIssues` diagnostics, and the list ends with one `maxIssues` diagnostic when any was dropped.
+
 [Unreleased]: https://github.com/open-ocpp-stack/ocpp-ts/compare/354f1889acb411a55d7dcc6b47b6c85a389dccfd...main

@@ -39,7 +39,7 @@ export interface SchemaCompilerOptions {
 /** Default {@link SchemaCompilerOptions.maxDepth}. */
 export const DEFAULT_MAX_DEPTH = 64;
 /** Default {@link SchemaCompilerOptions.maxIssues}. */
-const DEFAULT_MAX_ISSUES = 100;
+export const DEFAULT_MAX_ISSUES = 100;
 
 function positiveInteger(name: string, value: number | undefined, fallback: number): number {
   if (value === undefined) {
