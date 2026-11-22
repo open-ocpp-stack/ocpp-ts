@@ -222,8 +222,24 @@ describe("diagnostics", () => {
   it("names the version, action, kind, count and first code in the error message", () => {
     const validator = createValidator({ version: "1.6", schemas: v16 });
     expect(() => validator.parse("Authorize", "request", { extra: 1 })).toThrow(
-      'OCPP 1.6 Authorize request payload is invalid: 2 diagnostics, first OccurenceConstraintViolation at ""',
+      'OCPP 1.6 "Authorize" request payload is invalid: 2 diagnostics, first OccurenceConstraintViolation at ""',
     );
+  });
+
+  it("quotes and bounds the action name in the error message", () => {
+    const action = `A\n${"x".repeat(10_000)}`;
+    const { message } = new ValidationError({
+      version: "2.0.1",
+      action,
+      kind: "request",
+      code: "ProtocolError",
+      diagnostics: [],
+    });
+    expect(message).toBe(
+      `OCPP 2.0.1 ${JSON.stringify(action.slice(0, 64))}… request payload is invalid: 0 diagnostics`,
+    );
+    expect(message).not.toContain("\n");
+    expect(message.length).toBeLessThan(200);
   });
 });
 
