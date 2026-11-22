@@ -32,5 +32,5 @@ type tests for public API changes. Review generated diffs and run the
 Keep model and RPC free of SOAP and keep SOAP/XML dependencies outside the
 JSON installation path. Keep SDK runtime independent of simulator code and
 toolkit independent of the viewer. Follow the
-[prototype ADR](docs/adr/0001-functional-session-api.md) for session semantics
+[prototype decision record](docs/decisions/0001-functional-session-api.md) for session semantics
 and stabilization criteria.
