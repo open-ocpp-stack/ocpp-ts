@@ -82,19 +82,7 @@
         "SEND": []
       },
       "receivingServices": {
-        "csms": [
-          "Authorize",
-          "BootNotification",
-          "DataTransfer",
-          "DiagnosticsStatusNotification",
-          "FirmwareStatusNotification",
-          "Heartbeat",
-          "MeterValues",
-          "StartTransaction",
-          "StatusNotification",
-          "StopTransaction"
-        ],
-        "station": [
+        "cp": [
           "CancelReservation",
           "ChangeAvailability",
           "ChangeConfiguration",
@@ -114,6 +102,18 @@
           "TriggerMessage",
           "UnlockConnector",
           "UpdateFirmware"
+        ],
+        "csms": [
+          "Authorize",
+          "BootNotification",
+          "DataTransfer",
+          "DiagnosticsStatusNotification",
+          "FirmwareStatusNotification",
+          "Heartbeat",
+          "MeterValues",
+          "StartTransaction",
+          "StatusNotification",
+          "StopTransaction"
         ]
       }
     },

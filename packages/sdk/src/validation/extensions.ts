@@ -69,7 +69,7 @@ export interface ValidationContext {
 
 type Descriptor = Readonly<Record<string, unknown>>;
 
-const roles: readonly unknown[] = ["station", "csms", "local-controller"] satisfies ActionRole[];
+const roles: readonly unknown[] = ["cp", "csms", "local-controller"] satisfies ActionRole[];
 const isObject = (value: unknown): value is Descriptor =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const name = (value: unknown) => JSON.stringify(value);

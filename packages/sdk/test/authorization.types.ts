@@ -18,7 +18,7 @@ export const boot = authorizeAction({
   version: "1.6",
   action: "BootNotification",
   frame: "call",
-  sender: "station",
+  sender: "cp",
   receiver: "csms",
 });
 export type Boot = Expect<Equal<typeof boot, Result<void, AuthorizationFailure<"1.6">>>>;
@@ -26,7 +26,7 @@ export const stream = authorizeAction({
   version: "2.1",
   action: "NotifyPeriodicEventStream",
   frame: "send",
-  sender: "station",
+  sender: "cp",
   receiver: "csms",
 });
 export type Stream = Expect<Equal<typeof stream, Result<void, AuthorizationFailure<"2.1">>>>;
@@ -43,7 +43,7 @@ export const input: AuthorizationInput = {
   action: "Reset",
   frame: "call",
   sender: "csms",
-  receiver: "station",
+  receiver: "cp",
 };
 
 export type Reasons = Expect<
@@ -77,7 +77,7 @@ authorizeAction({
   // @ts-expect-error OCPP 1.6 has no SEND frame
   frame: "send",
   sender: "csms",
-  receiver: "station",
+  receiver: "cp",
 });
 authorizeAction({
   version: "2.0.1",
@@ -85,7 +85,7 @@ authorizeAction({
   // @ts-expect-error OCPP 2.0.1 has no SEND frame
   frame: "send",
   sender: "csms",
-  receiver: "station",
+  receiver: "cp",
 });
 authorizeAction({
   version: "2.1",
@@ -93,7 +93,7 @@ authorizeAction({
   // @ts-expect-error the frame is call or send
   frame: "result",
   sender: "csms",
-  receiver: "station",
+  receiver: "cp",
 });
 authorizeAction({
   version: "2.1",
@@ -101,7 +101,7 @@ authorizeAction({
   frame: "call",
   // @ts-expect-error the sender is an ActionRole
   sender: "cs",
-  receiver: "station",
+  receiver: "cp",
 });
 authorizeAction({
   version: "2.1",
@@ -117,7 +117,7 @@ authorizeAction({
   action: "Reset",
   frame: "call",
   sender: "csms",
-  receiver: "station",
+  receiver: "cp",
 });
 // @ts-expect-error the reason is one of three
 export const badReason: AuthorizationReason = "not-allowed";

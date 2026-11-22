@@ -53,7 +53,7 @@ const heartbeatPlus = defineAction({
   action: "HeartbeatPlus",
   request: objectSchema({ seq: { type: "integer" } }, ["seq"]),
   response: objectSchema({ ack: { type: "boolean" } }, ["ack"]),
-  routes: [{ sender: "station", receiver: "csms" }],
+  routes: [{ sender: "cp", receiver: "csms" }],
 });
 
 describe("registered actions", () => {
@@ -408,7 +408,7 @@ describe("authorizeAction with extensions", () => {
   const extensions = { actions: [heartbeatPlus] };
 
   it("honours the routes of a registered action", () => {
-    const input = { action: "HeartbeatPlus", sender: "station", receiver: "csms" } as const;
+    const input = { action: "HeartbeatPlus", sender: "cp", receiver: "csms" } as const;
     for (const version of versions) {
       expect(authorizeAction({ version, frame: "call", ...input }, { extensions })).toEqual({
         ok: true,
@@ -420,7 +420,7 @@ describe("authorizeAction with extensions", () => {
     }
     expect(
       authorizeAction(
-        { version: "2.0.1", frame: "call", ...input, sender: "csms", receiver: "station" },
+        { version: "2.0.1", frame: "call", ...input, sender: "csms", receiver: "cp" },
         { extensions },
       ),
     ).toMatchObject({ error: { reason: "direction-not-allowed", code: "NotSupported" } });
@@ -436,13 +436,13 @@ describe("authorizeAction with extensions", () => {
         action: "HeartbeatPlus",
         request: objectSchema({}),
         response: objectSchema({}),
-        routes: [{ sender: "station", receiver: "csms" }],
+        routes: [{ sender: "cp", receiver: "csms" }],
       };
       const input = {
         version: "2.0.1",
         action: "HeartbeatPlus",
         frame: "call",
-        sender: "station",
+        sender: "cp",
         receiver: "csms",
       } as const;
       const actions = [descriptor] as never;
@@ -469,7 +469,7 @@ describe("authorizeAction with extensions", () => {
   it("refuses a registered catalog action", () => {
     expect(() =>
       authorizeAction(
-        { version: "1.6", action: "Reset", frame: "call", sender: "csms", receiver: "station" },
+        { version: "1.6", action: "Reset", frame: "call", sender: "csms", receiver: "cp" },
         { extensions: { actions: [{ ...heartbeatPlus, action: "Reset" }] } },
       ),
     ).toThrow(TypeError);

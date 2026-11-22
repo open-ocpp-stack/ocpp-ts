@@ -7,17 +7,17 @@ type Receiver = (raw: string) => void;
 type Offer<V extends JsonProfile["version"]> = { readonly version: V; readonly binding: "json" };
 
 export function connectMemory<const V extends JsonProfile["version"]>(
-  stationOffer: Offer<V>,
+  cpOffer: Offer<V>,
   csmsOffer: Offer<NoInfer<V>>,
 ): {
-  readonly station: Session<V, "json", "station">;
+  readonly cp: Session<V, "json", "cp">;
   readonly csms: Session<V, "json", "csms">;
 } {
   if (
-    stationOffer.binding !== "json" ||
+    cpOffer.binding !== "json" ||
     csmsOffer.binding !== "json" ||
-    stationOffer.version !== csmsOffer.version ||
-    !["1.6", "2.0.1", "2.1"].includes(stationOffer.version)
+    cpOffer.version !== csmsOffer.version ||
+    !["1.6", "2.0.1", "2.1"].includes(cpOffer.version)
   ) {
     throw new TypeError("In-memory endpoints must agree on a supported JSON profile");
   }
@@ -25,7 +25,7 @@ export function connectMemory<const V extends JsonProfile["version"]>(
   const receivers = new Map<Role, Receiver>();
   const bind = <R extends Role>(role: R, peer: Role): Session<V, "json", R> =>
     bindSession(
-      stationOffer.version,
+      cpOffer.version,
       role,
       async (raw) => {
         const receiver = receivers.get(peer);
@@ -38,5 +38,5 @@ export function connectMemory<const V extends JsonProfile["version"]>(
       },
     );
 
-  return Object.freeze({ station: bind("station", "csms"), csms: bind("csms", "station") });
+  return Object.freeze({ cp: bind("cp", "csms"), csms: bind("csms", "cp") });
 }

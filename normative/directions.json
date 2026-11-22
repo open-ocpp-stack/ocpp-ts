@@ -7,7 +7,7 @@
       "rules": [
         {
           "type": "CALL",
-          "sender": "station",
+          "sender": "cp",
           "receiver": "csms",
           "source": "OCPP 1.6 Edition 2 §4",
           "actions": [
@@ -26,7 +26,7 @@
         {
           "type": "CALL",
           "sender": "csms",
-          "receiver": "station",
+          "receiver": "cp",
           "source": "OCPP 1.6 Edition 2 §5",
           "actions": [
             "CancelReservation",
@@ -58,7 +58,7 @@
       "rules": [
         {
           "type": "CALL",
-          "sender": "station",
+          "sender": "cp",
           "receiver": "csms",
           "source": "CentralSystemService WSDL portType",
           "actions": [
@@ -77,7 +77,7 @@
         {
           "type": "CALL",
           "sender": "csms",
-          "receiver": "station",
+          "receiver": "cp",
           "source": "ChargePointService WSDL portType",
           "actions": [
             "CancelReservation",
@@ -109,7 +109,7 @@
       "rules": [
         {
           "type": "CALL",
-          "sender": "station",
+          "sender": "cp",
           "receiver": "csms",
           "source": "OCPP Part 2, Messages, Datatypes & Enumerations, section 1 and the corresponding functional use cases",
           "actions": [
@@ -141,7 +141,7 @@
         {
           "type": "CALL",
           "sender": "csms",
-          "receiver": "station",
+          "receiver": "cp",
           "source": "OCPP Part 2, Messages, Datatypes & Enumerations, section 1 and the corresponding functional use cases",
           "actions": [
             "CancelReservation",
@@ -185,7 +185,7 @@
         },
         {
           "type": "CALL",
-          "sender": "station",
+          "sender": "cp",
           "receiver": "csms",
           "source": "OCPP Part 2, Functional Block P",
           "actions": ["DataTransfer"]
@@ -193,7 +193,7 @@
         {
           "type": "CALL",
           "sender": "csms",
-          "receiver": "station",
+          "receiver": "cp",
           "source": "OCPP Part 2, Functional Block P",
           "actions": ["DataTransfer"]
         },
@@ -219,7 +219,7 @@
       "rules": [
         {
           "type": "CALL",
-          "sender": "station",
+          "sender": "cp",
           "receiver": "csms",
           "source": "OCPP Part 2, Messages, Datatypes & Enumerations, section 1 and the corresponding functional use cases",
           "actions": [
@@ -251,7 +251,7 @@
         {
           "type": "CALL",
           "sender": "csms",
-          "receiver": "station",
+          "receiver": "cp",
           "source": "OCPP Part 2, Messages, Datatypes & Enumerations, section 1 and the corresponding functional use cases",
           "actions": [
             "CancelReservation",
@@ -295,7 +295,7 @@
         },
         {
           "type": "CALL",
-          "sender": "station",
+          "sender": "cp",
           "receiver": "csms",
           "source": "OCPP Part 2, Functional Block P",
           "actions": ["DataTransfer"]
@@ -303,7 +303,7 @@
         {
           "type": "CALL",
           "sender": "csms",
-          "receiver": "station",
+          "receiver": "cp",
           "source": "OCPP Part 2, Functional Block P",
           "actions": ["DataTransfer"]
         },
@@ -324,97 +324,97 @@
         {
           "type": "CALL",
           "sender": "csms",
-          "receiver": "station",
+          "receiver": "cp",
           "source": "OCPP 2.1 Part 2, use case Q08",
           "actions": ["AFRRSignal"]
         },
         {
           "type": "CALL",
           "sender": "csms",
-          "receiver": "station",
+          "receiver": "cp",
           "source": "OCPP 2.1 Part 2, Functional Block N",
           "actions": ["AdjustPeriodicEventStream", "GetPeriodicEventStream"]
         },
         {
           "type": "CALL",
           "sender": "csms",
-          "receiver": "station",
+          "receiver": "cp",
           "source": "OCPP 2.1 Part 2, Functional Block I",
           "actions": ["ChangeTransactionTariff", "ClearTariffs", "GetTariffs", "SetDefaultTariff"]
         },
         {
           "type": "CALL",
           "sender": "csms",
-          "receiver": "station",
+          "receiver": "cp",
           "source": "OCPP 2.1 Part 2, Functional Block R",
           "actions": ["ClearDERControl", "GetDERControl", "SetDERControl"]
         },
         {
           "type": "CALL",
           "sender": "csms",
-          "receiver": "station",
+          "receiver": "cp",
           "source": "OCPP 2.1 Part 2, use case Q02",
           "actions": ["NotifyAllowedEnergyTransfer"]
         },
         {
           "type": "CALL",
           "sender": "csms",
-          "receiver": "station",
+          "receiver": "cp",
           "source": "OCPP 2.1 Part 2, Functional Block C web payment use case",
           "actions": ["NotifyWebPaymentStarted"]
         },
         {
           "type": "CALL",
           "sender": "csms",
-          "receiver": "station",
+          "receiver": "cp",
           "source": "OCPP 2.1 Part 2, use case S02",
           "actions": ["RequestBatterySwap"]
         },
         {
           "type": "CALL",
-          "sender": "station",
+          "sender": "cp",
           "receiver": "csms",
           "source": "OCPP 2.1 Part 2, Functional Block S",
           "actions": ["BatterySwap"]
         },
         {
           "type": "CALL",
-          "sender": "station",
+          "sender": "cp",
           "receiver": "csms",
           "source": "OCPP 2.1 Part 2, Functional Block N",
           "actions": ["ClosePeriodicEventStream", "OpenPeriodicEventStream"]
         },
         {
           "type": "CALL",
-          "sender": "station",
+          "sender": "cp",
           "receiver": "csms",
           "source": "OCPP 2.1 Part 2, Functional Block M",
           "actions": ["GetCertificateChainStatus"]
         },
         {
           "type": "CALL",
-          "sender": "station",
+          "sender": "cp",
           "receiver": "csms",
           "source": "OCPP 2.1 Part 2, Functional Block R",
           "actions": ["NotifyDERAlarm", "NotifyDERStartStop", "ReportDERControl"]
         },
         {
           "type": "CALL",
-          "sender": "station",
+          "sender": "cp",
           "receiver": "csms",
           "source": "OCPP 2.1 Part 2, use cases C18–C22",
           "actions": ["NotifySettlement", "VatNumberValidation"]
         },
         {
           "type": "CALL",
-          "sender": "station",
+          "sender": "cp",
           "receiver": "csms",
           "source": "OCPP 2.1 Part 2, Functional Block Q",
           "actions": ["PullDynamicScheduleUpdate"]
         },
         {
           "type": "SEND",
-          "sender": "station",
+          "sender": "cp",
           "receiver": "csms",
           "source": "OCPP 2.1 Part 2, use case N15 and Messages, Datatypes & Enumerations §1.54",
           "actions": ["NotifyPeriodicEventStream"]
@@ -422,20 +422,20 @@
         {
           "type": "CALL",
           "sender": "csms",
-          "receiver": "station",
+          "receiver": "cp",
           "source": "OCPP 2.1 Part 2, use cases K28 and Q04",
           "actions": ["UpdateDynamicSchedule"]
         },
         {
           "type": "CALL",
           "sender": "csms",
-          "receiver": "station",
+          "receiver": "cp",
           "source": "OCPP 2.1 Part 2, use case K21",
           "actions": ["UsePriorityCharging"]
         },
         {
           "type": "CALL",
-          "sender": "station",
+          "sender": "cp",
           "receiver": "csms",
           "source": "OCPP 2.1 Part 2, use cases K21 and K22",
           "actions": ["NotifyPriorityCharging"]

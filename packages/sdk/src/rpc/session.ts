@@ -38,9 +38,9 @@ export type Session<V extends Version, B extends BindingFor<V>, R extends Role> 
 export type NegotiatedSession = Session<Version, Binding, Role>;
 
 type CallAction<R extends Role> = (typeof prototypeActions)[R]["CALL"];
-type SendAction = (typeof prototypeActions)["station"]["SEND"];
+type SendAction = (typeof prototypeActions)["cp"]["SEND"];
 
-type Peer<R extends Role> = R extends "station" ? "csms" : "station";
+type Peer<R extends Role> = R extends "cp" ? "csms" : "cp";
 
 type CallRequest<V extends Version, A extends CallAction<Role>> = A extends "BootNotification"
   ? V extends "1.6"
@@ -152,13 +152,13 @@ function supports(session: NegotiatedSession, role: Role, type: "CALL" | "SEND",
   return (
     session.version === "2.1" &&
     session.binding === "json" &&
-    role === "station" &&
-    prototypeActions.station.SEND === action
+    role === "cp" &&
+    prototypeActions.cp.SEND === action
   );
 }
 
 function peer(role: Role): Role {
-  return role === "station" ? "csms" : "station";
+  return role === "cp" ? "csms" : "cp";
 }
 
 async function receive(session: NegotiatedSession, raw: string): Promise<void> {
@@ -270,7 +270,7 @@ export function call<
 }
 
 export async function send(
-  session: Session<"2.1", "json", "station">,
+  session: Session<"2.1", "json", "cp">,
   action: SendAction,
   request: NotifyPeriodicEventStream,
 ): Promise<Result<WriteReceipt, SendFailure>> {

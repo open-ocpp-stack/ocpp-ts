@@ -23,17 +23,17 @@ describe("normative provenance", () => {
   it("checks the generated matrix and verifies representative directions", async () => {
     const matrix = await checkProvenance(fixture);
     for (const { actions, binding, version } of matrix.bindings) {
-      expect(actions.station.CALL).toContain("BootNotification");
+      expect(actions.cp.CALL).toContain("BootNotification");
       expect(actions.csms.CALL).toContain("Reset");
       expect(actions.csms.CALL).not.toContain("BootNotification");
       expect(actions.csms.CALLRESULT).toContain("BootNotification");
       if (version === "2.1" && binding === "json") {
-        expect(actions.station.SEND).toEqual(["NotifyPeriodicEventStream"]);
-        expect(actions.station.CALL).not.toContain("NotifyPeriodicEventStream");
+        expect(actions.cp.SEND).toEqual(["NotifyPeriodicEventStream"]);
+        expect(actions.cp.CALL).not.toContain("NotifyPeriodicEventStream");
         expect(actions.csms.CALLRESULT).not.toContain("NotifyPeriodicEventStream");
-        expect(actions.station.CALLRESULTERROR).toContain("BootNotification");
+        expect(actions.cp.CALLRESULTERROR).toContain("BootNotification");
       } else {
-        expect(actions.station.SEND).toEqual([]);
+        expect(actions.cp.SEND).toEqual([]);
       }
     }
   });
@@ -54,7 +54,7 @@ describe("normative provenance", () => {
   it("rejects a stale matrix", async () => {
     const path = join(fixture, "packages/sdk/provenance/capabilities.json");
     const matrix = JSON.parse(await readFile(path, "utf8"));
-    matrix.bindings[0].actions.station.CALL.pop();
+    matrix.bindings[0].actions.cp.CALL.pop();
     await writeFile(path, JSON.stringify(matrix));
     await expect(checkProvenance(fixture)).rejects.toThrow(/matrix is stale/);
   });

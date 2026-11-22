@@ -4,7 +4,7 @@ import { actionCatalog } from "../src/model/generated/actions.js";
 import { prototypeActions } from "../src/model/index.js";
 import type { Binding, Version } from "../src/model/index.js";
 
-const roles = ["station", "csms", "local-controller"] as const;
+const roles = ["cp", "csms", "local-controller"] as const;
 
 interface RoleCapabilities {
   readonly CALL: readonly string[];
@@ -85,17 +85,17 @@ describe("prototype action directions in the normative matrix", () => {
     ]);
 
     for (const { version, binding, actions } of matrix.bindings) {
-      const boot = prototypeActions.station.CALL;
+      const boot = prototypeActions.cp.CALL;
       const reset = prototypeActions.csms.CALL;
-      const stream = prototypeActions.station.SEND;
-      expect(actions.station.CALL).toContain(boot);
+      const stream = prototypeActions.cp.SEND;
+      expect(actions.cp.CALL).toContain(boot);
       expect(actions.csms.CALL).toContain(reset);
-      expect(actions.station.CALL).not.toContain(reset);
+      expect(actions.cp.CALL).not.toContain(reset);
       expect(actions.csms.CALL).not.toContain(boot);
-      expect(actions.station.CALL).not.toContain(stream);
+      expect(actions.cp.CALL).not.toContain(stream);
       expect(actions.csms.CALL).not.toContain(stream);
       expect(actions.csms.SEND).not.toContain(stream);
-      expect(actions.station.SEND.includes(stream)).toBe(version === "2.1" && binding === "json");
+      expect(actions.cp.SEND.includes(stream)).toBe(version === "2.1" && binding === "json");
     }
   });
 });

@@ -51,7 +51,7 @@
           "path": "OCPP_1.6_documentation/schemas/soap/OCPP_CentralSystemService_1.6.wsdl",
           "sha256": "7362c69bb8dcb62e9e6fd5d8fca6fd77bcdadbcc9d487df5032b7986e28e9a69"
         },
-        "station": {
+        "cp": {
           "path": "OCPP_1.6_documentation/schemas/soap/OCPP_ChargePointService_1.6.wsdl",
           "sha256": "f01cbe77d6f49e4db36956e9d201c4e8634de3f8c96434fc6a159841dd658331"
         }

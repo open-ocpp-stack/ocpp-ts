@@ -23,7 +23,7 @@ interface PlusResponse {
   readonly ack: boolean;
 }
 const schema = { $schema: "http://json-schema.org/draft-06/schema#" };
-const routes = [{ sender: "station", receiver: "csms" }] as const;
+const routes = [{ sender: "cp", receiver: "csms" }] as const;
 
 const plus = defineAction<"HeartbeatPlus", PlusRequest, PlusResponse>({
   action: "HeartbeatPlus",
@@ -74,7 +74,7 @@ export const diagnostics = createValidator({
   },
 });
 export const authorized = authorizeAction(
-  { version: "2.0.1", action: "HeartbeatPlus", frame: "call", sender: "station", receiver: "csms" },
+  { version: "2.0.1", action: "HeartbeatPlus", frame: "call", sender: "cp", receiver: "csms" },
   { extensions: { actions: [plus] } },
 );
 

@@ -5,8 +5,8 @@ import { connectMemory } from "@open-ocpp-stack/ocpp-ts/transports/memory";
 import * as wire from "@open-ocpp-stack/ocpp-ts/wire";
 
 const descriptor = { version: "1.6", binding: "json" } as const satisfies model.JsonProfile;
-const { station, csms } = connectMemory(descriptor, descriptor);
-const session: Session<"1.6", "json", "station"> = station;
+const { cp, csms } = connectMemory(descriptor, descriptor);
+const session: Session<"1.6", "json", "cp"> = cp;
 const unregister = onCall(csms, "BootNotification", (request) => ({
   status: request.chargePointVendor === "Example Vendor" ? "Accepted" : "Rejected",
   interval: 60,

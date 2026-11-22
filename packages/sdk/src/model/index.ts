@@ -5,7 +5,7 @@ import type * as v21 from "./generated/v21.js";
 
 export type Version = "1.6" | "2.0.1" | "2.1";
 export type Binding = "json" | "soap";
-export type Role = "station" | "csms";
+export type Role = "cp" | "csms";
 export type BindingFor<V extends Version> = V extends "1.6" ? Binding : "json";
 
 export type ProtocolProfile =
@@ -42,7 +42,7 @@ export type Reset2xResponse = v201.ResetResponse;
 export type NotifyPeriodicEventStream = v21.NotifyPeriodicEventStream;
 
 export const prototypeActions = Object.freeze({
-  station: Object.freeze({ CALL: "BootNotification", SEND: "NotifyPeriodicEventStream" } as const),
+  cp: Object.freeze({ CALL: "BootNotification", SEND: "NotifyPeriodicEventStream" } as const),
   csms: Object.freeze({ CALL: "Reset" } as const),
 });
 
@@ -72,7 +72,7 @@ type ActionsWith<
   : never;
 
 /** Party that can send an OCPP-J message, including the OCPP 2.x Local Controller. */
-export type ActionRole = "station" | "csms" | "local-controller";
+export type ActionRole = "cp" | "csms" | "local-controller";
 
 /** Every JSON action of version `V`, whether it is sent as CALL or as SEND. */
 export type ActionName<V extends Version> = V extends Version

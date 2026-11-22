@@ -1,14 +1,14 @@
 {
   "formatVersion": 1,
-  "sourceManifestSha256": "30ed1dd1f1a92345bc201e00c943189805f11e025a6ca6dbd4c09ec8c2c14654",
-  "inventorySha256": "8927a500255dc8ec484be4eb6b8585bd4313894216667ec8de3f46294fdd77f5",
-  "directionRulesSha256": "27d535bd4539a9e0206e272ed8b2990814a45c23c841b8555cbdeb9eb7c7ea56",
+  "sourceManifestSha256": "ff0de379201d2638ae8f5563de678c5eba0f88790163c03859489b2e4bc0c075",
+  "inventorySha256": "18720eb16a43b34c23ae7de45c09948a66d84bef1c54209e5c3fc198ba75ddef",
+  "directionRulesSha256": "bc9410ad2c75e3e5c334456f2ab70f0798a4d4f9a295878b6d7673234c633179",
   "bindings": [
     {
       "version": "1.6",
       "binding": "json",
       "actions": {
-        "station": {
+        "cp": {
           "CALL": [
             "Authorize",
             "BootNotification",
@@ -128,7 +128,7 @@
       "version": "1.6",
       "binding": "soap",
       "actions": {
-        "station": {
+        "cp": {
           "CALL": [
             "Authorize",
             "BootNotification",
@@ -217,7 +217,7 @@
       "version": "2.0.1",
       "binding": "json",
       "actions": {
-        "station": {
+        "cp": {
           "CALL": [
             "Authorize",
             "BootNotification",
@@ -440,7 +440,7 @@
       "version": "2.1",
       "binding": "json",
       "actions": {
-        "station": {
+        "cp": {
           "CALL": [
             "Authorize",
             "BatterySwap",

@@ -17,11 +17,11 @@ describe("action catalog", () => {
     expect(Object.isFrozen(stream.SEND)).toBe(true);
     expect(Object.isFrozen(stream.SEND[0])).toBe(true);
     expect(() => {
-      (stream.SEND as unknown as unknown[]).push({ sender: "csms", receiver: "station" });
+      (stream.SEND as unknown as unknown[]).push({ sender: "csms", receiver: "cp" });
     }).toThrow(TypeError);
     expect(() => {
       (stream.SEND[0] as { sender: string }).sender = "csms";
     }).toThrow(TypeError);
-    expect(stream.SEND).toEqual([{ sender: "station", receiver: "csms" }]);
+    expect(stream.SEND).toEqual([{ sender: "cp", receiver: "csms" }]);
   });
 });

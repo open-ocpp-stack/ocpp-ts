@@ -41,7 +41,7 @@ export interface AuthorizationOptions<V extends Version = Version> {
 type Route = { readonly sender: ActionRole; readonly receiver: ActionRole };
 type Routes = { readonly CALL: readonly Route[]; readonly SEND: readonly Route[] };
 
-const roles: readonly unknown[] = ["station", "csms", "local-controller"] satisfies ActionRole[];
+const roles: readonly unknown[] = ["cp", "csms", "local-controller"] satisfies ActionRole[];
 
 const describe = (value: unknown) =>
   typeof value === "string" ? JSON.stringify(value) : typeof value;

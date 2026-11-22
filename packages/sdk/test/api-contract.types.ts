@@ -8,12 +8,25 @@ import {
   send,
   submit,
 } from "../src/index.js";
-import type { EndpointConfig, NegotiatedSession, Session } from "../src/index.js";
+import type { EndpointConfig, NegotiatedSession, Role, Session } from "../src/index.js";
+import type { prototypeActions } from "../src/model/index.js";
 
-declare const json16: Session<"1.6", "json", "station">;
-declare const soap16: Session<"1.6", "soap", "station">;
-declare const json201: Session<"2.0.1", "json", "station">;
-declare const json21: Session<"2.1", "json", "station">;
+type Equal<A, B> =
+  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
+type Expect<T extends true> = T;
+type Has<U, Member> = [Member] extends [U] ? true : false;
+
+export type RoleUnion = Expect<Equal<Role, "cp" | "csms">>;
+// @ts-expect-error "station" is no longer a role
+export type NoLegacyRole = Expect<Has<Role, "station">>;
+export type PrototypeRoles = Expect<Equal<keyof typeof prototypeActions, "cp" | "csms">>;
+// @ts-expect-error "station" is no longer a role
+export type NoLegacyPrototypeKey = (typeof prototypeActions)["station"];
+
+declare const json16: Session<"1.6", "json", "cp">;
+declare const soap16: Session<"1.6", "soap", "cp">;
+declare const json201: Session<"2.0.1", "json", "cp">;
+declare const json21: Session<"2.1", "json", "cp">;
 declare const csms21: Session<"2.1", "json", "csms">;
 declare const negotiated: NegotiatedSession;
 declare const config: EndpointConfig;
@@ -48,12 +61,21 @@ async function contract() {
   });
   const inspection = inspectWire('[2,"id","BootNotification",{}]');
   if (inspection.ok && inspection.frame[0] === 2) void inspection.frame[2].toLowerCase();
+  const memory = connectMemory(
+    { version: "2.1", binding: "json" },
+    { version: "2.1", binding: "json" },
+  );
+  const memoryCp: Session<"2.1", "json", "cp"> = memory.cp;
+  const memoryCsms: Session<"2.1", "json", "csms"> = memory.csms;
+  void [memoryCp, memoryCsms];
+  // @ts-expect-error "station" is no longer a role
+  void memory.station;
 
-  if (negotiated.version === "2.1" && negotiated.role === "station") {
+  if (negotiated.version === "2.1" && negotiated.role === "cp") {
     await call(negotiated, "BootNotification", modernBoot);
     await send(negotiated, "NotifyPeriodicEventStream", stream);
   }
-  if (negotiated.binding === "soap" && negotiated.role === "station") {
+  if (negotiated.binding === "soap" && negotiated.role === "cp") {
     const version: "1.6" = negotiated.version;
     void version;
     await call(negotiated, "BootNotification", legacyBoot);
@@ -64,15 +86,15 @@ async function contract() {
   // @ts-expect-error Endpoint configuration is a pre-negotiation value.
   await call(config, "BootNotification", legacyBoot);
   // @ts-expect-error A structural object cannot manufacture a negotiated session.
-  await call({ version: "1.6", binding: "json", role: "station" }, "BootNotification", legacyBoot);
+  await call({ version: "1.6", binding: "json", role: "cp" }, "BootNotification", legacyBoot);
   // @ts-expect-error Copying the public metadata cannot copy the session identity.
   await call({ ...json16 }, "BootNotification", legacyBoot);
   // @ts-expect-error The two in-memory peers must select the same profile.
   connectMemory({ version: "1.6", binding: "json" }, { version: "2.1", binding: "json" });
   // @ts-expect-error Session metadata is immutable.
-  json16.role = "station";
+  json16.role = "cp";
   // @ts-expect-error OCPP 2.x has no SOAP binding.
-  const invalid: Session<"2.1", "soap", "station"> = json21;
+  const invalid: Session<"2.1", "soap", "cp"> = json21;
   void invalid;
   // @ts-expect-error OCPP 2.x has no SOAP binding in offered profiles.
   connectMemory({ version: "2.1", binding: "soap" }, { version: "2.1", binding: "soap" });

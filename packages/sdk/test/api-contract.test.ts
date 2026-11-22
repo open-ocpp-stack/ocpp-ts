@@ -19,12 +19,12 @@ const response = { status: "Accepted", currentTime: "2026-01-01T00:00:00Z", inte
 
 describe("functional API prototype", () => {
   it("exchanges BootNotification and Reset in opposite directions", async () => {
-    const { station, csms } = connectMemory(legacy, legacy);
-    expect(Object.isFrozen(station)).toBe(true);
+    const { cp, csms } = connectMemory(legacy, legacy);
+    expect(Object.isFrozen(cp)).toBe(true);
 
     const bootCalls: string[] = [];
     const observed: number[] = [];
-    const unsubscribe = onEvent(station, "frame", async ({ messageType }) => {
+    const unsubscribe = onEvent(cp, "frame", async ({ messageType }) => {
       observed.push(messageType);
       throw Error("observer failure");
     });
@@ -32,9 +32,9 @@ describe("functional API prototype", () => {
       bootCalls.push(payload.chargePointVendor);
       return response;
     });
-    onCall(station, "Reset", () => ({ status: "Accepted" }));
+    onCall(cp, "Reset", () => ({ status: "Accepted" }));
 
-    const exchange = submit(station, "BootNotification", request);
+    const exchange = submit(cp, "BootNotification", request);
     expect(exchange.messageId).toBeTruthy();
     await expect(exchange.outcome).resolves.toEqual({ ok: true, value: response });
     await expect(call(csms, "Reset", { type: "Soft" })).resolves.toEqual({
@@ -47,14 +47,14 @@ describe("functional API prototype", () => {
     unsubscribe();
     unsubscribe();
     removeBoot();
-    await expect(call(station, "BootNotification", request)).resolves.toMatchObject({
+    await expect(call(cp, "BootNotification", request)).resolves.toMatchObject({
       ok: false,
       error: { kind: "remote", code: "NotImplemented" },
     });
   });
 
   it("reports a local SEND independently of asynchronous peer processing", async () => {
-    const { station, csms } = connectMemory(latest, latest);
+    const { cp, csms } = connectMemory(latest, latest);
     let receive!: (value: string) => void;
     const received = new Promise<string>((resolve) => {
       receive = resolve;
@@ -64,7 +64,7 @@ describe("functional API prototype", () => {
       finish = resolve;
     });
     const inboundTypes: number[] = [];
-    onEvent(station, "frame", (event) => {
+    onEvent(cp, "frame", (event) => {
       if (event.type === "frame" && event.direction === "incoming")
         inboundTypes.push(event.messageType);
     });
@@ -73,7 +73,7 @@ describe("functional API prototype", () => {
       await completion;
     });
 
-    const result = await send(station, "NotifyPeriodicEventStream", {
+    const result = await send(cp, "NotifyPeriodicEventStream", {
       id: 0,
       pending: 0,
       basetime: "2026-01-01T00:00:00Z",
@@ -95,18 +95,18 @@ describe("functional API prototype", () => {
     const write = new Promise<void>((resolve) => {
       resolveWrite = resolve;
     });
-    const station = bindSession(
+    const cp = bindSession(
       "2.1",
-      "station",
+      "cp",
       () => write,
       () => {},
     );
     const events: string[] = [];
-    onEvent(station, "frame", ({ direction }) => {
+    onEvent(cp, "frame", ({ direction }) => {
       events.push(direction);
     });
     let settled = false;
-    const sending = send(station, "NotifyPeriodicEventStream", {
+    const sending = send(cp, "NotifyPeriodicEventStream", {
       id: 0,
       pending: 0,
       basetime: "2026-01-01T00:00:00Z",
@@ -125,16 +125,16 @@ describe("functional API prototype", () => {
   });
 
   it("reports handler faults as results and rejects forged sessions", async () => {
-    const { station, csms } = connectMemory(legacy, legacy);
+    const { cp, csms } = connectMemory(legacy, legacy);
     onCall(csms, "BootNotification", () => {
       throw Error("application failure");
     });
 
-    await expect(call(station, "BootNotification", request)).resolves.toMatchObject({
+    await expect(call(cp, "BootNotification", request)).resolves.toMatchObject({
       ok: false,
       error: { kind: "remote", code: "InternalError" },
     });
-    const forged = { ...station };
+    const forged = { ...cp };
     expect(() => Reflect.apply(call, undefined, [forged, "BootNotification", request])).toThrow(
       TypeError,
     );

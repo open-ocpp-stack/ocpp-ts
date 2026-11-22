@@ -25,15 +25,15 @@ describe("authorizeAction", () => {
       const codes = authorizationCodes[version];
 
       it("allows a station BootNotification and a CSMS Reset", () => {
-        expect(call(version, "BootNotification", "station", "csms")).toEqual({
+        expect(call(version, "BootNotification", "cp", "csms")).toEqual({
           ok: true,
           value: undefined,
         });
-        expect(call(version, "Reset", "csms", "station")).toEqual({ ok: true, value: undefined });
+        expect(call(version, "Reset", "csms", "cp")).toEqual({ ok: true, value: undefined });
       });
 
       it("refuses the reverse directions", () => {
-        expect(call(version, "BootNotification", "csms", "station")).toEqual({
+        expect(call(version, "BootNotification", "csms", "cp")).toEqual({
           ok: false,
           error: {
             version,
@@ -43,7 +43,7 @@ describe("authorizeAction", () => {
             code: codes["direction-not-allowed"],
           },
         });
-        const reset = call(version, "Reset", "station", "csms");
+        const reset = call(version, "Reset", "cp", "csms");
         expect(reset.ok || reset.error.reason).toBe("direction-not-allowed");
       });
 
@@ -84,16 +84,16 @@ describe("authorizeAction", () => {
         for (const { action, sender, receiver } of routes) {
           expect(call(version, action, sender, receiver).ok, action).toBe(true);
           // A Local Controller route does not open the same action to a station.
-          const asStation = sender === "local-controller" ? { sender: "station" } : {};
-          const asStationTarget = receiver === "local-controller" ? { receiver: "station" } : {};
+          const asCp = sender === "local-controller" ? { sender: "cp" } : {};
+          const asCpTarget = receiver === "local-controller" ? { receiver: "cp" } : {};
           const result = authorizeUnchecked({
             version,
             action,
             frame: "call",
             sender,
             receiver,
-            ...asStation,
-            ...asStationTarget,
+            ...asCp,
+            ...asCpTarget,
           });
           expect(result.ok || result.error.reason, action).toBe("direction-not-allowed");
         }
@@ -107,7 +107,7 @@ describe("authorizeAction", () => {
           .filter((action) => !Object.hasOwn(actionCatalog[version], action));
         expect(foreign.length).toBeGreaterThan(0);
         for (const action of new Set(foreign)) {
-          expect(call(version, action, "station", "csms"), action).toEqual({
+          expect(call(version, action, "cp", "csms"), action).toEqual({
             ok: false,
             error: {
               version,
@@ -122,7 +122,7 @@ describe("authorizeAction", () => {
 
       it("treats any string as an action without throwing", () => {
         for (const action of ["", "toString", "__proto__", "constructor", "bootnotification"]) {
-          const result = call(version, action, "station", "csms");
+          const result = call(version, action, "cp", "csms");
           expect(result.ok || result.error.reason, action).toBe("unknown-action");
         }
       });
@@ -142,7 +142,7 @@ describe("authorizeAction", () => {
     const stream = {
       version: "2.1",
       action: "NotifyPeriodicEventStream",
-      sender: "station",
+      sender: "cp",
       receiver: "csms",
     } as const;
 
@@ -168,7 +168,7 @@ describe("authorizeAction", () => {
         version: "2.1",
         action: "BootNotification",
         frame: "send",
-        sender: "station",
+        sender: "cp",
         receiver: "csms",
       });
       expect(result.ok || result.error).toEqual({
@@ -185,7 +185,7 @@ describe("authorizeAction", () => {
         ...stream,
         frame: "send",
         sender: "csms",
-        receiver: "station",
+        receiver: "cp",
       });
       expect(result.ok || result.error.reason).toBe("direction-not-allowed");
     });
@@ -196,7 +196,7 @@ describe("authorizeAction", () => {
       version: "2.0.1",
       action: "BootNotification",
       frame: "call",
-      sender: "station",
+      sender: "cp",
       receiver: "csms",
     };
 

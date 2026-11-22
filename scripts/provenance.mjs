@@ -13,7 +13,7 @@ const editions = new Map([
   ["2.0.1", 4],
   ["2.1", 2],
 ]);
-const roles = ["station", "csms", "local-controller"];
+const roles = ["cp", "csms", "local-controller"];
 
 export async function readJson(directory, file) {
   return JSON.parse(await readFile(join(directory, file), "utf8"));

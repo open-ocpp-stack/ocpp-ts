@@ -37,7 +37,7 @@ function rootTypeFor16(stem) {
   return stem.endsWith("Response") ? stem : `${stem}Request`;
 }
 const kinds = ["CALL", "SEND"];
-const roles = ["station", "csms", "local-controller"];
+const roles = ["cp", "csms", "local-controller"];
 
 function selectBinding(bindings, version) {
   const matches = bindings.filter(
