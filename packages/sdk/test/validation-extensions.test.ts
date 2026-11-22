@@ -1,5 +1,5 @@
 import { readFileSync, readdirSync } from "node:fs";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { Version } from "../src/model/index.js";
 import { categoryCodes } from "../src/validation/codes.js";
@@ -353,6 +353,43 @@ describe("authorizeAction with extensions", () => {
     expect(
       authorizeAction({ version: "2.1", frame: "send", ...input }, { extensions }),
     ).toMatchObject({ error: { reason: "wrong-frame" } });
+  });
+
+  it("checks the descriptors without copying or freezing them", () => {
+    const clone = vi.spyOn(globalThis, "structuredClone");
+    try {
+      const descriptor = {
+        action: "HeartbeatPlus",
+        request: objectSchema({}),
+        response: objectSchema({}),
+        routes: [{ sender: "station", receiver: "csms" }],
+      };
+      const input = {
+        version: "2.0.1",
+        action: "HeartbeatPlus",
+        frame: "call",
+        sender: "station",
+        receiver: "csms",
+      } as const;
+      const actions = [descriptor] as never;
+      expect(authorizeAction(input, { extensions: { actions } }).ok).toBe(true);
+      expect(clone).not.toHaveBeenCalled();
+      expect(Object.isFrozen(descriptor)).toBe(false);
+      expect(Object.isFrozen(descriptor.routes)).toBe(false);
+      // The shape is still checked.
+      for (const broken of [{ routes: [] }, { request: "x" }]) {
+        expect(() =>
+          authorizeAction(input, {
+            extensions: { actions: [{ ...descriptor, ...broken }] as never },
+          }),
+        ).toThrow(TypeError);
+      }
+      expect(() =>
+        authorizeAction(input, { extensions: { actions: [descriptor, descriptor] as never } }),
+      ).toThrow(/registered twice/);
+    } finally {
+      clone.mockRestore();
+    }
   });
 
   it("refuses a registered catalog action", () => {

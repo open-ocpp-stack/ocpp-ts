@@ -3,7 +3,7 @@ import { actionCatalog } from "../model/index.js";
 import type { ActionRole, Result, Version } from "../model/index.js";
 import { authorizationCodes } from "./codes.js";
 import type { AuthorizationErrorCode, AuthorizationReason } from "./codes.js";
-import { registeredActions } from "./extensions.js";
+import { checkAction, registeredActions } from "./extensions.js";
 import type { ValidationExtensions } from "./extensions.js";
 
 /** Frames that carry an action in version `V`: SEND exists from OCPP 2.1 on. */
@@ -77,7 +77,8 @@ export function authorizeAction<V extends Version>(
     throw new TypeError(`Action must be a string, got ${typeof action}`);
   }
   const catalog = actionCatalog[version] as Readonly<Record<string, Routes>>;
-  const registered = registeredActions(version, options?.extensions).get(action);
+  // Checked, never copied: the registry is scanned on every call.
+  const registered = registeredActions(version, options?.extensions, checkAction).get(action);
   // Own keys only: `toString` or `__proto__` is an unknown action.
   const routes = Object.hasOwn(catalog, action)
     ? catalog[action]?.[frame === "call" ? "CALL" : "SEND"]
