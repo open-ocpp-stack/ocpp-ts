@@ -14,5 +14,6 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 - An in-memory transport and an external example that exchanges OCPP 1.6J BootNotification.
 - OCA provenance and capability data covering OCPP 1.6 JSON and SOAP, 2.0.1 JSON, and 2.1 JSON.
 - OCPP-J frame decoding and encoding for OCPP 1.6, 2.0.1 and 2.1, which keeps the received text, reports the response a refused frame is owed, and narrows decoded error codes with `isRpcErrorCode`.
+- Passive wire inspection with `createWireInspector`, which observes OCPP-J frames without changing them, captures metadata only by default, bounds raw capture in UTF-8 bytes, and contains observer failures.
 
 [Unreleased]: https://github.com/open-ocpp-stack/ocpp-ts/compare/354f1889acb411a55d7dcc6b47b6c85a389dccfd...main

@@ -21,6 +21,17 @@ export type {
 export { isRpcErrorCode, rpcErrorCodes } from "./frames.js";
 export { decodeFrame } from "./decode.js";
 export { encodeFrame } from "./encode.js";
+export type {
+  WireCapture,
+  WireContext,
+  WireDirection,
+  WireEncoding,
+  WireInspector,
+  WireInspectorOptions,
+  WireObservation,
+  WireObservationMetadata,
+} from "./inspect.js";
+export { createWireInspector } from "./inspect.js";
 
 export type Frame =
   | readonly [type: 2, messageId: string, action: string, payload: Payload]
