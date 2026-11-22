@@ -208,9 +208,20 @@ try {
     "model/generated/v16",
     "model/generated/v201",
     "model/generated/v21",
+    "json-schema/index",
+    "json-schema/compile",
+    "json-schema/formats",
+  ];
+  // The vendored schemas ship verbatim, with their manifest and notice.
+  const schemaManifest = JSON.parse(readFileSync(join(sdk, "schemas", "manifest.json"), "utf8"));
+  const schemaFiles = [
+    "schemas/manifest.json",
+    "schemas/NOTICE.md",
+    ...schemaManifest.files.map(({ path }) => path.replace(/^packages\/sdk\//, "")),
   ];
   const expectedFiles = [
     ...fixed,
+    ...schemaFiles,
     ...runtimeFiles.flatMap((path) => ["dist/" + path + ".d.ts", "dist/" + path + ".js"]),
   ];
   assert.deepEqual([...packed].sort(), expectedFiles.sort(), "Packed file allowlist changed");
