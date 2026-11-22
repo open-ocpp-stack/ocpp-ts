@@ -100,6 +100,14 @@ export interface ValidationFailure<V extends Version> {
   readonly diagnostics: readonly ValidationDiagnostic<V>[];
 }
 
+/** Code units of an action name kept in a message; the name comes from the wire. */
+const ACTION_NAME_LIMIT = 64;
+
+/** The action name quoted on one line, cut after {@link ACTION_NAME_LIMIT} code units. */
+const quoteAction = (action: string) =>
+  JSON.stringify(action.slice(0, ACTION_NAME_LIMIT)) +
+  (action.length > ACTION_NAME_LIMIT ? "…" : "");
+
 /** Thrown by {@link Validator.parse} for an invalid payload; carries the failure. */
 export class ValidationError<V extends Version = Version> extends Error {
   override readonly name = "ValidationError";
@@ -109,7 +117,7 @@ export class ValidationError<V extends Version = Version> extends Error {
     const count = failure.diagnostics.length;
     const first = failure.diagnostics[0];
     super(
-      `OCPP ${failure.version} ${failure.action} ${failure.kind} payload is invalid: ` +
+      `OCPP ${failure.version} ${quoteAction(failure.action)} ${failure.kind} payload is invalid: ` +
         `${count} diagnostic${count === 1 ? "" : "s"}` +
         (first === undefined
           ? ""
