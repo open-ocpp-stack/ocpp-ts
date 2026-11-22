@@ -200,7 +200,7 @@ export const arity: Readonly<Record<number, number>> = Object.freeze({
   6: 4,
 });
 export const signedCallArity = 5; // P4-201/P4-21 §7.1
-export const signedSuffix = "-Signed"; // P4-201/P4-21 §7.1, case-sensitive (§4.1.6)
+const signedSuffix = "-Signed"; // P4-201/P4-21 §7.1, case-sensitive (§4.1.6)
 
 export function isVersion(value: unknown): value is Version {
   return typeof value === "string" && Object.hasOwn(versionRules, value);
@@ -214,10 +214,68 @@ export function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value !== "";
 }
 
-export function isSignedAction(value: unknown): boolean {
+function isSignedAction(value: unknown): boolean {
   return (
     typeof value === "string" && value.length > signedSuffix.length && value.endsWith(signedSuffix)
   );
+}
+
+/** A malformed action or payload, with the `versionRules` code a CALL refusal carries. */
+type BodyViolation = {
+  readonly reason: "invalid-action" | "invalid-payload";
+  readonly message: string;
+  readonly code: "wrapperCode" | "payloadCode";
+};
+
+/**
+ * Checks the action and payload of a frame whose type, id and arity are
+ * already valid (decision-table rows 7-8). Error frames (4, 5) pass.
+ */
+export function bodyViolation(
+  frame: readonly unknown[],
+  type: number,
+  signed: boolean,
+): BodyViolation | undefined {
+  // Rows 7-8 for a signed CALL (P4 §7.1); the JWS is not inspected (#54).
+  if (signed) {
+    const [, , extension, signedAction, signedPayload] = frame;
+    if (!isSignedAction(signedAction)) {
+      return {
+        reason: "invalid-action",
+        message: `Signed action is not a string ending with "${signedSuffix}"`,
+        code: "wrapperCode",
+      };
+    }
+    if (!isObject(extension) || !isObject(signedPayload)) {
+      return {
+        reason: "invalid-payload",
+        message: "Signed extension and payload are not JSON objects",
+        code: "payloadCode",
+      };
+    }
+    return undefined;
+  }
+  // Row 7: action (types 2 and 6). SEND is never answered (P4-21 §4.2.4).
+  if ((type === 2 || type === 6) && !isNonEmptyString(frame[2])) {
+    return {
+      reason: "invalid-action",
+      message: "Action is not a non-empty string",
+      code: "wrapperCode",
+    };
+  }
+  // Row 8: payload object or null (J16 Table 4, P4 §4.1.5).
+  if (type === 2 || type === 3 || type === 6) {
+    const payload = type === 3 ? frame[2] : frame[3];
+    if (payload !== null && !isObject(payload)) {
+      // J16 Table 7 FormationViolation; P4-201 §4.3 ProtocolError ("not conform the PDU structure").
+      return {
+        reason: "invalid-payload",
+        message: "Payload is not a JSON object or null",
+        code: "payloadCode",
+      };
+    }
+  }
+  return undefined;
 }
 
 export type DiagnosticReason =

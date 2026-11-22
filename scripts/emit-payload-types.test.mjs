@@ -313,6 +313,10 @@ test("rejects a SEND map named like a schema type", () => {
     () => emitPayloadTypes(entries, [], ["Stream"]),
     /Map SendPayloads clashes with a schema type/,
   );
+  assert.throws(
+    () => emitPayloadTypes(entries, [], []),
+    /Map SendPayloads clashes with a schema type/,
+  );
 });
 
 test("rejects a CALL map named like a schema type", () => {

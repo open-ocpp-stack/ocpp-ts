@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { decodeFrame, encodeFrame } from "../src/index.js";
 import type { Version } from "../src/index.js";
-
-const versions = ["1.6", "2.0.1", "2.1"] as const;
-const modern = ["2.0.1", "2.1"] as const;
+import { modern, versions } from "./wire-versions.js";
 
 type Golden = readonly [label: string, wire: string, frame: readonly unknown[]];
 

@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { encodeFrame } from "../src/index.js";
 import type { EncodeReason, Version } from "../src/index.js";
-
-const versions = ["1.6", "2.0.1", "2.1"] as const;
-const modern = ["2.0.1", "2.1"] as const;
+import { modern, versions } from "./wire-versions.js";
 
 /** Bypasses the type gating, as a JavaScript caller or a cast would. */
 function encodeUnchecked(frame: unknown, version: Version) {

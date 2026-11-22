@@ -73,6 +73,7 @@ const ANNOTATIONS = new Set([
   "javaType",
   "default",
 ]);
+const KNOWN = new Set([...KEYWORDS, ...ANNOTATIONS, "$schema", "additionalItems"]);
 const ROOT_ONLY = new Set(["$schema", "id", "$id"]);
 const DEFINITIONS_PREFIX = "#/definitions/";
 
@@ -229,12 +230,7 @@ function compileNode(schema: unknown, pointer: string, context: DocumentContext)
     if (ROOT_ONLY.has(key) && !isRoot) {
       throw new TypeError(`Keyword "${key}" is only allowed at the root, found at ${pointer}`);
     }
-    if (
-      !KEYWORDS.has(key) &&
-      !ANNOTATIONS.has(key) &&
-      key !== "$schema" &&
-      key !== "additionalItems"
-    ) {
+    if (!KNOWN.has(key)) {
       throw new TypeError(`Unsupported keyword "${key}" at ${pointer}`);
     }
   }
@@ -293,20 +289,21 @@ function compileNode(schema: unknown, pointer: string, context: DocumentContext)
   if (!isPlainObject(properties)) {
     throw invalid("properties", "an object of schemas");
   }
-  const propertyChecks = Object.keys(properties).map(
-    (name) =>
-      [
-        name,
-        compileNode(properties[name], `${at("properties")}/${escapeToken(name)}`, context),
-      ] as const,
-  );
+  const propertyChecks = Object.keys(properties).map((name) => {
+    const segment = `/${escapeToken(name)}`;
+    return [
+      name,
+      segment,
+      compileNode(properties[name], at("properties") + segment, context),
+    ] as const;
+  });
   if (propertyChecks.length > 0) {
     checks.push((value, path, state, depth) => {
       if (!isObjectValue(value)) return;
-      for (const [name, check] of propertyChecks) {
+      for (const [name, segment, check] of propertyChecks) {
         if (state.stopped) return;
         if (Object.hasOwn(value, name)) {
-          check(value[name], `${path}/${escapeToken(name)}`, state, depth + 1);
+          check(value[name], path + segment, state, depth + 1);
         }
       }
     });
@@ -437,8 +434,10 @@ function compileNode(schema: unknown, pointer: string, context: DocumentContext)
     if (!isPlainObject(definitions) || !Object.hasOwn(definitions, name)) {
       throw new TypeError(`Unresolved $ref ${JSON.stringify(schema["$ref"])} at ${at("$ref")}`);
     }
+    // Resolved on first use: the root registers its definitions only once each is compiled.
+    let target: Check | undefined;
     return (value, path, state, depth) =>
-      context.definitions.get(name)?.(value, path, state, depth);
+      (target ??= context.definitions.get(name))?.(value, path, state, depth);
   }
 
   const { maxDepth } = context;

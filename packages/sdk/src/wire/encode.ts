@@ -1,13 +1,12 @@
 import type { Version } from "../model/index.js";
 import {
   arity,
+  bodyViolation,
   isNonEmptyString,
   isObject,
-  isSignedAction,
   isVersion,
   maxMessageIdLength,
   signedCallArity,
-  signedSuffix,
   versionRules,
 } from "./frames.js";
 import type { EncodableFrame, EncodeReason, EncodeResult } from "./frames.js";
@@ -70,29 +69,10 @@ function check(value: unknown, version: Version): Refusal | undefined {
       `Message id is not a string of 1 to ${maxMessageIdLength} characters`,
     );
   }
-  if (signed) {
-    const [, , extension, signedAction, signedPayload] = frame;
-    if (!isSignedAction(signedAction)) {
-      return refuse(
-        "invalid-action",
-        `Signed action is not a string ending with "${signedSuffix}"`,
-      );
-    }
-    if (!isObject(extension) || !isObject(signedPayload)) {
-      return refuse("invalid-payload", "Signed extension and payload are not JSON objects");
-    }
-    return undefined;
-  }
-  if ((type === 2 || type === 6) && !isNonEmptyString(frame[2])) {
-    return refuse("invalid-action", "Action is not a non-empty string");
-  }
-  if (type === 2 || type === 3 || type === 6) {
-    const payload = type === 3 ? frame[2] : frame[3];
-    if (payload !== null && !isObject(payload)) {
-      return refuse("invalid-payload", "Payload is not a JSON object or null");
-    }
-    return undefined;
-  }
+  const violation = bodyViolation(frame, type, signed);
+  if (violation) return refuse(violation.reason, violation.message);
+  // A signed CALL is type 2.
+  if (type === 2 || type === 3 || type === 6) return undefined;
   // Error frames (4, 5): the code table is enforced on encode only.
   const [, , code, description, details] = frame;
   const codes: readonly string[] = rules.errorCodes;

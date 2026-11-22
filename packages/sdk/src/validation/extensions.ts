@@ -69,7 +69,12 @@ export interface ValidationContext {
 
 type Descriptor = Readonly<Record<string, unknown>>;
 
-const roles: readonly unknown[] = ["station", "csms", "local-controller"] satisfies ActionRole[];
+/** Every {@link ActionRole}, typed so that any value can be looked up. */
+export const roles: readonly unknown[] = [
+  "station",
+  "csms",
+  "local-controller",
+] satisfies ActionRole[];
 const isObject = (value: unknown): value is Descriptor =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const name = (value: unknown) => JSON.stringify(value);
@@ -271,9 +276,6 @@ export interface ExtensionIssue {
   readonly instancePath: string;
   readonly keyword: string;
 }
-
-/** The engine's `maxDepth` default, which it does not export. */
-export const DEFAULT_MAX_DEPTH = 64;
 
 const escapePointer = (key: string) => key.replaceAll("~", "~0").replaceAll("/", "~1");
 

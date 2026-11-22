@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const published = "packages/sdk/provenance";
 const schemas = "packages/sdk/schemas";
-const unlistedSchemaFiles = ["NOTICE.md", "manifest.json"];
+const unlistedSchemaFiles = new Set(["NOTICE.md", "manifest.json"]);
 const editions = new Map([
   ["1.6", 2],
   ["2.0.1", 4],
@@ -164,12 +164,14 @@ export async function checkSchemas(directory = root) {
   const files = (await readdir(base, { recursive: true, withFileTypes: true }))
     .filter((entry) => entry.isFile())
     .map((entry) => relative(directory, join(entry.parentPath, entry.name)).split(sep).join("/"))
-    .filter((path) => !unlistedSchemaFiles.includes(path.slice(schemas.length + 1)))
+    .filter((path) => !unlistedSchemaFiles.has(path.slice(schemas.length + 1)))
     .sort();
   for (const name of unlistedSchemaFiles) await readFile(join(base, name));
   const listed = manifest.files.map(({ path }) => path);
-  const extra = files.filter((path) => !listed.includes(path));
-  const missing = listed.filter((path) => !files.includes(path));
+  const listedSet = new Set(listed);
+  const fileSet = new Set(files);
+  const extra = files.filter((path) => !listedSet.has(path));
+  const missing = listed.filter((path) => !fileSet.has(path));
   assert.deepEqual(
     [extra, missing],
     [[], []],

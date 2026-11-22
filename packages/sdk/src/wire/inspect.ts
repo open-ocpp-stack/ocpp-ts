@@ -1,6 +1,6 @@
 import type { Version } from "../model/index.js";
 import { decodeFrame } from "./decode.js";
-import { isVersion } from "./frames.js";
+import { isVersion, signedCallArity } from "./frames.js";
 import type { DiagnosticReason } from "./frames.js";
 
 /** Who sent the frame, named after the peers (matches the model `Role`). */
@@ -63,6 +63,8 @@ export type WireInspector = { readonly observe: (raw: string, context: WireConte
 
 const defaultMaxRawLength = 65_536;
 
+type Mutable<T> = { -readonly [K in keyof T]: T[K] };
+
 /**
  * Creates a passive observer of OCPP-J text frames. `observe` never throws,
  * never rejects and never changes the text: metadata comes from `decodeFrame`,
@@ -89,6 +91,23 @@ export function createWireInspector(options: WireInspectorOptions = {}): WireIns
   };
   const limit = capture === "raw" ? maxRawLength : Infinity;
 
+  const notify = (observation: WireObservation): void => {
+    let result: unknown;
+    try {
+      result = onObservation?.(observation);
+    } catch (error) {
+      report(error);
+      return;
+    }
+    if (isThenable(result)) {
+      try {
+        result.then(undefined, report);
+      } catch (error) {
+        report(error);
+      }
+    }
+  };
+
   const observe = (raw: string, context: WireContext): void => {
     if (typeof onObservation !== "function") return;
     try {
@@ -107,7 +126,7 @@ export function createWireInspector(options: WireInspectorOptions = {}): WireIns
       } else {
         report(new TypeError(`Unknown OCPP version "${String(version)}"`));
       }
-      const observation: { -readonly [K in keyof WireObservation]: WireObservation[K] } = {
+      const observation: Mutable<WireObservation> = {
         direction,
         version,
         timestamp,
@@ -124,23 +143,6 @@ export function createWireInspector(options: WireInspectorOptions = {}): WireIns
       notify(Object.freeze(observation));
     } catch (error) {
       report(error);
-    }
-  };
-
-  const notify = (observation: WireObservation): void => {
-    let result: unknown;
-    try {
-      result = onObservation?.(observation);
-    } catch (error) {
-      report(error);
-      return;
-    }
-    if (isThenable(result)) {
-      try {
-        result.then(undefined, report);
-      } catch (error) {
-        report(error);
-      }
     }
   };
 
@@ -188,8 +190,7 @@ function describeFrame(raw: string, version: Version): WireObservationMetadata {
   const result = decodeFrame(raw, { version });
   if (!result.ok) {
     const { reason, messageType, messageId } = result.diagnostic;
-    const metadata: { -readonly [K in keyof WireObservationMetadata]: WireObservationMetadata[K] } =
-      {};
+    const metadata: Mutable<WireObservationMetadata> = {};
     if (messageType !== undefined) metadata.messageType = messageType;
     if (messageId !== undefined) metadata.messageId = messageId;
     metadata.diagnostic = reason;
@@ -202,7 +203,7 @@ function describeFrame(raw: string, version: Version): WireObservationMetadata {
       return {
         messageType: 2,
         messageId: frame[1],
-        action: frame.length === 5 ? frame[3] : frame[2],
+        action: frame.length === signedCallArity ? frame[3] : frame[2],
       };
     case 6:
       return { messageType: 6, messageId: frame[1], action: frame[2] };

@@ -186,10 +186,10 @@ async function generateVersionModules(directory, catalog) {
           "",
           body,
         ].join("\n");
-      const types = headed(emitPayloadTypes(entries, actionsOf("CALL"), actionsOf("SEND")));
-      const schemaSet = headed(
-        emitSchemaSet(target.version, entries, actionsOf("CALL"), actionsOf("SEND")),
-      );
+      const callActions = actionsOf("CALL");
+      const sendActions = actionsOf("SEND");
+      const types = headed(emitPayloadTypes(entries, callActions, sendActions));
+      const schemaSet = headed(emitSchemaSet(target.version, entries, callActions, sendActions));
       return [
         [target.output, format(target.output, types)],
         [target.schemaSet, format(target.schemaSet, schemaSet)],
