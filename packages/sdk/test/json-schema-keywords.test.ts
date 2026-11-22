@@ -444,6 +444,28 @@ describe("resource bounds", () => {
     expect(validate(recursive, nestedArrays(64)).ok).toBe(true);
   });
 
+  it("appends the maxIssues issue only when an issue is actually dropped", () => {
+    const limited = createSchemaCompiler({ defaultDraft: "draft-04", maxIssues: 2 });
+    const missing = (missingProperty: string): SchemaIssue => ({
+      instancePath: "",
+      schemaPath: "#/required",
+      keyword: "required",
+      params: { missingProperty },
+    });
+    expect(limited.compile({ required: ["a", "b"] })({})).toEqual({
+      ok: false,
+      error: [missing("a"), missing("b")],
+    });
+    expect(limited.compile({ required: ["a", "b", "c"] })({})).toEqual({
+      ok: false,
+      error: [
+        missing("a"),
+        missing("b"),
+        { instancePath: "", schemaPath: "#", keyword: "maxIssues", params: { limit: 2 } },
+      ],
+    });
+  });
+
   it("stops at maxIssues and appends one maxIssues issue", () => {
     const limited = createSchemaCompiler({ defaultDraft: "draft-04", maxIssues: 3 });
     const validator = limited.compile({ items: { type: "string" } });
@@ -461,6 +483,10 @@ describe("resource bounds", () => {
     };
     expect(validator([1, 2])).toEqual({ ok: false, error: [typeIssue(0), typeIssue(1)] });
     expect(validator([1, 2, 3])).toEqual({
+      ok: false,
+      error: [typeIssue(0), typeIssue(1), typeIssue(2)],
+    });
+    expect(validator([1, 2, 3, 4])).toEqual({
       ok: false,
       error: [typeIssue(0), typeIssue(1), typeIssue(2), sentinel],
     });
