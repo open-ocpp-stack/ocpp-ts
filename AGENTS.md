@@ -15,7 +15,24 @@ mise exec -- bun run build
 mise exec -- bun run package:verify
 ```
 
+While iterating, run one test file with `mise exec -- bun run test <path>`
+(Vitest, `scripts/*.test.mjs` included; not `node --test`), and
+fix formatting that `check` reports with `mise exec -- bun x vp fmt <files>`.
+
 For the complete runtime matrix, see [package verification](docs/package-boundaries.md).
+A new entry point or `dist` file needs `packages/sdk/package.json` `exports`,
+`knip.json` entries, `scripts/verify-package.mjs` (entry points, exports and the
+exact tarball allowlist) and `docs/package-boundaries.md` updated together.
+
+## Layout
+
+`packages/sdk/src/`: `wire` (OCPP-J codec), `rpc` (session), `model`
+(generated types, action maps), `validation`, `transports/memory`; each is a
+public entry point in `packages/sdk/package.json` `exports`. `json-schema` is
+internal and not exported.
+
+## Normative sources
+
 For changes to supported editions or schemas, follow
 [normative provenance](docs/normative-provenance.md) and verify the
 official archive digests before regenerating the capability matrix. From M1,
@@ -23,14 +40,41 @@ the repository and the package may carry the official JSON schemas verbatim
 (`packages/sdk/schemas/`, checked against its manifest) and types generated
 from them without their `description` text. Keep source archives,
 specification PDFs and WSDLs out of the repository and the package, and never
-edit, format or lint the vendored schemas.
+edit, format or lint the vendored schemas. Inspect `packages/sdk/schemas/` and
+`packages/sdk/src/model/generated/` with `wc`, `head` or `grep`; do not read
+them whole. After changing `normative/` or the schemas, regenerate with
+`mise exec -- node scripts/generate-model.mjs --write` (`check` runs `--check`).
+
+Take OCPP-J frame rules and error codes from the pinned sources, cited by
+section as in `docs/ocpp-j-codec.md`, never from memory; OCPP 1.6 keeps the
+spellings `FormationViolation` and `OccurenceConstraintViolation`.
+
+## Tests
 
 Add a focused regression test for behavior changes, and positive and negative
-type tests for public API changes. Review generated diffs and run the
+type tests for public API changes. Type tests are `packages/sdk/test/*.types.ts`,
+compiled by `check` (not `test`), with negative cases as
+`// @ts-expect-error <reason>`. Review generated diffs and run the
 [reference interop replay](docs/interop/README.md) for changes to the harness.
+Run `gh workflow run deep.yml --ref <branch>` (reference interop and normative
+sources) on the top branch of a change to the codec, session or schemas.
+
+## Architecture
 
 Keep model and RPC free of SOAP and keep SOAP/XML dependencies outside the
 JSON installation path. Keep SDK runtime independent of simulator code and
 toolkit independent of the viewer. Follow the
 [prototype decision record](docs/decisions/0001-functional-session-api.md) for session semantics
-and stabilization criteria.
+and stabilization criteria. Expected failures are `Result` values
+(`{ ok: false, error }`), never thrown; only programmer errors throw (ADR 0001).
+A valid wire frame is not a valid typed message:
+the session must never hand application code (call results, `onCall`/`onSend`
+handlers) a value its public type excludes; check both directions when
+changing one.
+
+## Conventions
+
+Record architecture decisions as MADR 4.0.0 records in `docs/decisions/`
+(`NNNN-title.md`, listed in its `README.md`), with the options considered.
+Name milestone branches `m<milestone>/<issue>-<slug>` (e.g. `m1/16-codec`); a
+stacked PR targets the branch below it and its prose body says « Stacked on #n ».
