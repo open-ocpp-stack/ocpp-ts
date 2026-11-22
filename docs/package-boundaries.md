@@ -39,6 +39,9 @@ version's set. The internal JSON Schema engine ships in `dist/json-schema/`
 without an export. [Validation](validation.md) describes the checks, their order
 and the error codes per version.
 
+Architecture decisions are recorded as MADR in
+[`docs/decisions/`](decisions/README.md).
+
 M0 uses a zero-dependency rule for the prototype. In M1–M4, replace that
 rule as needed with dependency checks per module or installable package.
 Allow dependencies for validation and transports where required. Keep JSON
