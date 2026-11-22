@@ -1,3 +1,5 @@
+import { FORMATS } from "./formats.js";
+
 /** One validation failure, located in both the instance and the schema. */
 export interface SchemaIssue {
   /** RFC 6901 JSON Pointer to the failing instance node, `""` for the root. */
@@ -36,6 +38,7 @@ const KEYWORDS = new Set([
   "minimum",
   "maximum",
   "multipleOf",
+  "format",
   "$ref",
   "definitions",
 ]);
@@ -326,6 +329,21 @@ function compileNode(schema: unknown, pointer: string, context: DocumentContext)
     checks.push((value, path, issues) => {
       if (typeof value === "number" && !isMultipleOf(value, multipleOf)) {
         fail(issues, path, schemaPath, "multipleOf", { multipleOf });
+      }
+    });
+  }
+
+  if (has("format")) {
+    const format = schema["format"];
+    const test =
+      typeof format === "string" && Object.hasOwn(FORMATS, format) ? FORMATS[format] : undefined;
+    if (test === undefined) {
+      throw invalid("format", `one of ${Object.keys(FORMATS).join(", ")}`);
+    }
+    const schemaPath = at("format");
+    checks.push((value, path, issues) => {
+      if (typeof value === "string" && !test(value)) {
+        fail(issues, path, schemaPath, "format", { format });
       }
     });
   }
