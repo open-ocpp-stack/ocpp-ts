@@ -76,6 +76,12 @@ export type PublishStatusByLocalController21 = Expect<
 export type PublishStatusNotByStation21 = Expect<
   Equal<Has<CallAction<"2.1", "station">, "PublishFirmwareStatusNotification">, false>
 >;
+export type PublishStatusByLocalController201 = Expect<
+  Has<CallAction<"2.0.1", "local-controller">, "PublishFirmwareStatusNotification">
+>;
+export type PublishStatusNotByStation201 = Expect<
+  Equal<Has<CallAction<"2.0.1", "station">, "PublishFirmwareStatusNotification">, false>
+>;
 export type NoLocalControllerIn16 = Expect<Equal<CallAction<"1.6", "local-controller">, never>>;
 // @ts-expect-error "charger" is not an action role
 export type UnknownRole = CallAction<"2.1", "charger">;
@@ -91,6 +97,7 @@ export type StreamIsNotCsmsSend21 = Expect<
   Equal<Has<SendAction<"2.1", "csms">, "NotifyPeriodicEventStream">, false>
 >;
 export type BootIsNotSend21 = Expect<Equal<Has<SendAction<"2.1">, "BootNotification">, false>>;
+export type NoLocalControllerSend21 = Expect<Equal<SendAction<"2.1", "local-controller">, never>>;
 export type NoSendIn201 = Expect<Equal<SendAction<"2.0.1">, never>>;
 export type NoSendIn16 = Expect<Equal<SendAction<"1.6">, never>>;
 
@@ -99,6 +106,9 @@ export type StreamInitiator21 = Expect<
 >;
 export type DataTransferInitiators16 = Expect<
   Equal<InitiatorOf<"1.6", "DataTransfer">, "station" | "csms">
+>;
+export type RemoteStartInitiatorAcrossVersions = Expect<
+  Equal<InitiatorOf<"1.6" | "2.1", "RemoteStartTransaction">, "csms">
 >;
 export type BootInitiator201 = Expect<Equal<InitiatorOf<"2.0.1", "BootNotification">, "station">>;
 // @ts-expect-error NotifyPeriodicEventStream does not exist in OCPP 2.0.1

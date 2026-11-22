@@ -171,10 +171,9 @@ export type SendAction<V extends Version, Sender extends ActionRole = ActionRole
 >;
 
 /** Roles that may initiate action `A` in version `V`, as CALL or as SEND. */
-export type InitiatorOf<V extends Version, A extends ActionName<V>> = (
-  | DirectionsOf<V, A, "CALL">
-  | DirectionsOf<V, A, "SEND">
-)["sender"];
+export type InitiatorOf<V extends Version, A extends ActionName<V>> = V extends Version
+  ? (DirectionsOf<V, A, "CALL"> | DirectionsOf<V, A, "SEND">)["sender"]
+  : never;
 
 function deepFreeze<T>(value: T): T {
   if (typeof value === "object" && value !== null) {
