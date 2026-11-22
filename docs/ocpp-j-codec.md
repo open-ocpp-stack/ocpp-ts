@@ -203,8 +203,14 @@ encodes twice. Sessions turn a refusal into a `TypeError` carrying its
 message: `call` resolves with a `transport` failure, and a handler response
 is answered with an `InternalError` CALLERROR.
 
-A frame built with the right types encodes to compact JSON that decodes back to
-an equal frame, and decoding compact JSON then encoding it gives the same text.
+The encoder refuses the values JSON would alter, listed above. For
+JSON-representable data, a frame built with the right types encodes to compact
+JSON that decodes back to an equal frame, and decoding compact JSON then
+encoding it gives the same text. This does not yet guarantee JavaScript object
+identity: own symbol-keyed properties, non-enumerable own properties,
+non-index array properties and signed zero (`-0`) are dropped or normalised by
+JSON serialisation, tracked in
+[#77](https://github.com/open-ocpp-stack/ocpp-ts/issues/77).
 
 ## Asymmetries between decode and encode
 

@@ -22,15 +22,23 @@ function refuse(reason: EncodeReason, message: string): Refusal {
  * only admits the kinds and error codes `V` defines; the same checks run at
  * runtime, so a frame that bypassed the types comes back as a refusal.
  *
- * Every value the frame carries must be one JSON writes unchanged, so that
- * the text decodes back to an equal frame. `undefined` (a property or an
- * array element, holes included), a non-finite number, a function, a symbol,
+ * Every value the frame carries must be one JSON writes unchanged: for
+ * JSON-representable data, the text decodes back to an equal frame.
+ * `undefined` (a property or an array element, holes included), a
+ * non-finite number, a function, a symbol,
  * a bigint, a cycle, or an object whose prototype is neither
  * `Object.prototype` nor `null` (a `Date`, a `Map`, a class instance, a boxed
  * primitive) is refused as `invalid-payload`, and the message names its JSON
  * pointer in the frame (RFC 6901). An object with a `toJSON` method is
- * refused for that method. Never throws for a bad frame; throws `TypeError`
- * only for an unknown version.
+ * refused for that method.
+ *
+ * This does not yet guarantee JavaScript object identity: own symbol-keyed
+ * properties, non-enumerable own properties, non-index array properties and
+ * signed zero (`-0`) are dropped or normalised by JSON serialisation, tracked
+ * in https://github.com/open-ocpp-stack/ocpp-ts/issues/77.
+ *
+ * Never throws for a bad frame; throws `TypeError` only for an unknown
+ * version.
  */
 export function encodeFrame<V extends Version>(
   frame: NoInfer<EncodableFrame<V>>,

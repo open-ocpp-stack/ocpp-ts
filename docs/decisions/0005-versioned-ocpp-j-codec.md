@@ -85,8 +85,14 @@ limits) the codec exists to settle, and the package is pre-1.0.
   value's JSON pointer, a frame carrying a value `JSON.stringify` would drop
   or rewrite (`undefined`, a non-finite number, a function, a symbol, a
   bigint, a cycle, a non-plain object such as a `Date` or an object with
-  `toJSON`), so the text it returns decodes back to an equal frame. This
-  resolves [#67](https://github.com/open-ocpp-stack/ocpp-ts/issues/67).
+  `toJSON`), so for JSON-representable data the text it returns decodes back
+  to an equal frame. This resolves
+  [#67](https://github.com/open-ocpp-stack/ocpp-ts/issues/67).
+- Bad, because `encodeFrame` does not yet guarantee JavaScript object
+  identity: own symbol-keyed properties, non-enumerable own properties,
+  non-index array properties and signed zero (`-0`) are dropped or
+  normalised by JSON serialisation, tracked in
+  [#77](https://github.com/open-ocpp-stack/ocpp-ts/issues/77).
 
 ### Confirmation
 
