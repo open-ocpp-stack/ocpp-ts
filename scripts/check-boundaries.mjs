@@ -33,6 +33,12 @@ export function checkGraph(graph, entries) {
     ["Model/RPC", (path) => ["model", "rpc"].includes(layer(path)), soap],
     ["SDK runtime", (path) => layer(path) !== "lab", (path) => names(path).includes("simulator")],
     ["Toolkit", (path) => layer(path) === "toolkit", (path) => names(path).includes("viewer")],
+    // The engine stays extractable: no other SDK layer, no node:* module, no package.
+    [
+      "JSON Schema engine",
+      (path) => layer(path) === "json-schema",
+      (path) => !path.startsWith("json-schema/"),
+    ],
   ];
   for (const [name, applies, forbidden] of rules) {
     for (const start of graph.keys()) {
