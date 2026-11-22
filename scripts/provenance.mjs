@@ -14,6 +14,8 @@ const editions = new Map([
   ["2.1", 2],
 ]);
 const roles = ["station", "csms", "local-controller"];
+// Supplementary OCA archives nested under a release, keyed as in sources.json.
+const supplements = new Map([["securityWhitepaper", "Security Whitepaper"]]);
 
 export async function readJson(directory, file) {
   return JSON.parse(await readFile(join(directory, file), "utf8"));
@@ -33,22 +35,42 @@ function verifySources(manifest, inventory, notice) {
     [...editions],
   );
   const archiveDigests = {};
+  const headings = notice.split("\n");
+  function requireHeading(heading) {
+    assert(headings.includes(heading), `NOTICE.md is missing ${heading}`);
+  }
   function recordArchive(archive) {
-    assert.match(archive.url, /^https:\/\/openchargealliance\.org\/download\/[a-f0-9]+$/);
+    assert.match(
+      archive.url,
+      /^https:\/\/openchargealliance\.org\/download\/[a-f0-9]+$/,
+      `Invalid OCA download URL for ${archive.file}`,
+    );
     assert.match(archive.sha256, /^[a-f0-9]{64}$/);
     assert(!Object.hasOwn(archiveDigests, archive.file), `Duplicate archive ${archive.file}`);
     archiveDigests[archive.file] = archive.sha256;
   }
 
-  for (const { version, edition, archive, errata } of manifest.releases) {
-    const heading = `## OCPP ${version} Edition ${edition}`;
-    assert(notice.split("\n").includes(heading), `NOTICE.md is missing ${heading}`);
+  for (const release of manifest.releases) {
+    const { version, edition, archive, errata } = release;
+    requireHeading(`## OCPP ${version} Edition ${edition}`);
     assert(errata.length > 0, `Missing errata for ${version}`);
     recordArchive(archive);
     for (const entry of errata) {
       assert.match(entry.sha256, /^[a-f0-9]{64}$/);
       assert(entry.revision, `Missing errata revision for ${version}`);
       if (entry.archive) recordArchive(entry.archive);
+    }
+    for (const [key, title] of supplements) {
+      if (!Object.hasOwn(release, key)) continue;
+      const supplement = release[key];
+      assert(Number.isInteger(supplement.edition), `Missing ${title} edition for ${version}`);
+      requireHeading(`## OCPP ${version} ${title} Edition ${supplement.edition}`);
+      recordArchive(supplement.archive);
+      for (const artifact of [supplement.specification, supplement.jsonSchema]) {
+        assert(artifact.path, `Missing ${title} artifact path for ${version}`);
+        assert.match(artifact.sha256, /^[a-f0-9]{64}$/);
+      }
+      assert(supplement.jsonSchema.directory, `Missing ${title} schema directory for ${version}`);
     }
   }
   assert.deepEqual(archiveDigests, inventory.verifiedArchives, "Unverified OCA source digest");
