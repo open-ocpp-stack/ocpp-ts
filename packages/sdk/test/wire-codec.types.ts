@@ -1,4 +1,4 @@
-import { decodeFrame, encodeFrame, rpcErrorCodes } from "../src/index.js";
+import { decodeFrame, encodeFrame, isRpcErrorCode, rpcErrorCodes } from "../src/index.js";
 import type {
   CallErrorFrame,
   CallFrame,
@@ -173,8 +173,27 @@ function encodeContract() {
   return [results, raw];
 }
 
+declare const decodedError: CallErrorFrame;
+
+function guardContract() {
+  const [type, messageId, code, description, details] = decodedError;
+  // @ts-expect-error A decoded code is a string until `isRpcErrorCode` narrows it.
+  encodeFrame([type, messageId, code, description, details], { version: "2.1" });
+  if (isRpcErrorCode("2.1", code)) {
+    const narrowed: RpcErrorCode<"2.1"> = code;
+    encodeFrame([type, messageId, code, description, details], { version: "2.1" });
+    // @ts-expect-error A code narrowed for 2.1 is not a 1.6 code.
+    encodeFrame([type, messageId, code, description, details], { version: "1.6" });
+    return narrowed;
+  }
+  // @ts-expect-error Unknown versions are rejected at compile time.
+  isRpcErrorCode("3.0", code);
+  return code;
+}
+
 void [
   encodeContract,
+  guardContract,
   legacyFrames,
   modernFrames,
   anyFrames,

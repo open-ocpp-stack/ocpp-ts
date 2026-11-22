@@ -109,6 +109,21 @@ export const rpcErrorCodes = Object.freeze({
 export type RpcErrorCode<V extends Version> = (typeof rpcErrorCodes)[V][number];
 
 /**
+ * Whether `code` is in `rpcErrorCodes[version]`, narrowing a decoded error
+ * code so the frame can be passed back to `encodeFrame`. The match is exact:
+ * 1.6 and 2.x spellings differ (J16E §5.2). Throws `TypeError` on an unknown
+ * version, like `decodeFrame` and `encodeFrame`.
+ */
+export function isRpcErrorCode<V extends Version>(
+  version: V,
+  code: string,
+): code is RpcErrorCode<V> {
+  if (!isVersion(version)) throw new TypeError(`Unknown OCPP version "${String(version)}"`);
+  const codes: readonly string[] = rpcErrorCodes[version];
+  return codes.includes(code);
+}
+
+/**
  * Decoder rules that differ between OCPP-J versions. Supporting a new version
  * is one entry in `versionRules`, never a new branch in the decoder.
  */

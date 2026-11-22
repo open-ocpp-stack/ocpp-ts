@@ -60,6 +60,10 @@ if (sent.ok) socket.send(sent.raw);
   over all versions.
 - `rpcErrorCodes[V]` is the frozen error code table of `V`, and
   `RpcErrorCode<V>` its union type.
+- `isRpcErrorCode(version, code)` is a type guard: it returns whether `code`
+  is exactly in `rpcErrorCodes[version]` and narrows a `string` to
+  `RpcErrorCode<V>`. A 1.6 spelling such as `FormationViolation` is refused
+  for 2.x, and `FormatViolation` or `RpcFrameworkError` for 1.6.
 - An unknown `version` value is a programmer error: both functions throw
   `TypeError`.
 
@@ -189,8 +193,10 @@ an equal frame, and decoding compact JSON then encoding it gives the same text.
 
 - Decoded error frames carry `code: string`, because any string code is
   accepted on decode. Encoding takes `RpcErrorCode<V>`, so a decoded CALLERROR
-  must be narrowed against `rpcErrorCodes[version]`, or cast, before it can be
-  passed to `encodeFrame`. A code outside the table is refused at runtime.
+  must be narrowed with `isRpcErrorCode(version, code)` before it can be
+  passed to `encodeFrame`, as a new tuple built from the narrowed code (a
+  guard on `frame[2]` does not narrow `frame` itself). A code outside the
+  table is refused at runtime.
 - A 5-element CALL on 1.6 is `invalid-arity` when decoded, but
   `unsupported-message-type` when encoded. The decoder only knows it received
   five elements; the encoder's caller asked for a signed frame the version

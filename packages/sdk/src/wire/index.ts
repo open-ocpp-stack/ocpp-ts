@@ -18,7 +18,7 @@ export type {
   SendFrame,
   SignedCallFrame,
 } from "./frames.js";
-export { rpcErrorCodes } from "./frames.js";
+export { isRpcErrorCode, rpcErrorCodes } from "./frames.js";
 export { decodeFrame } from "./decode.js";
 export { encodeFrame } from "./encode.js";
 
