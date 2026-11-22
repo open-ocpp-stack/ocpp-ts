@@ -1,0 +1,175 @@
+import type { Version } from "../model/index.js";
+import type {
+  DecodeResult,
+  DiagnosticReason,
+  DueResponse,
+  FrameDiagnostic,
+  FrameFor,
+  RpcErrorCode,
+} from "./frames.js";
+
+const maxMessageIdLength = 36; // J16 §4.1.4, P4-201/P4-21 §4.1.4
+const maxDescriptionLength = 255; // P4-201 Table 7, P4-21 (2.x only)
+const unreadableId = "-1"; // P4 §4.2.3
+
+// Expected element count per message type (J16 §4.2.1-4.2.3, P4 §4.2.1-4.2.4).
+const arity: Readonly<Record<number, number>> = { 2: 4, 3: 3, 4: 5, 5: 5, 6: 4 };
+
+const ignore = Object.freeze({ kind: "ignore" } as const);
+
+type AnyDue = DueResponse<Version>;
+type AnyCode = RpcErrorCode<Version>;
+
+function isVersion(value: unknown): value is Version {
+  return value === "1.6" || value === "2.0.1" || value === "2.1";
+}
+
+function isObject(value: unknown): boolean {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value !== "";
+}
+
+function callError(messageId: string, code: AnyCode): AnyDue {
+  return { kind: "call-error", messageId, code };
+}
+
+/** Rows 1-2: the frame could not be read at all (P4 §4.2.3 "-1" rule; not specified on 1.6). */
+function unreadable(version: Version): AnyDue {
+  return version === "1.6" ? ignore : callError(unreadableId, "RpcFrameworkError");
+}
+
+/**
+ * Decodes one OCPP-J text frame for a negotiated version. Never throws for a
+ * string input: refusals come back as a diagnostic carrying the response the
+ * receiver owes the peer. Throws `TypeError` only for an unknown version.
+ */
+export function decodeFrame<V extends Version>(
+  raw: string,
+  options: { readonly version: V },
+): DecodeResult<V> {
+  const { version } = options;
+  if (!isVersion(version)) throw new TypeError(`Unknown OCPP version "${String(version)}"`);
+  return decode(raw, version) as DecodeResult<V>;
+}
+
+function decode(raw: string, version: Version): DecodeResult<Version> {
+  const legacy = version === "1.6";
+  const refuse = (
+    reason: DiagnosticReason,
+    message: string,
+    response: AnyDue,
+    evidence: { messageType?: number; messageId?: string } = {},
+  ): DecodeResult<Version> => {
+    const diagnostic: FrameDiagnostic<Version> = { reason, message, ...evidence, response };
+    return { ok: false, raw, diagnostic };
+  };
+
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return refuse("invalid-json", "Frame is not valid JSON", unreadable(version));
+  }
+  if (!Array.isArray(value)) {
+    return refuse("not-an-array", "Frame is not a JSON array", unreadable(version));
+  }
+
+  const frame: readonly unknown[] = value;
+  const [type, id] = frame;
+  const evidence: { messageType?: number; messageId?: string } = {};
+  if (typeof type === "number") evidence.messageType = type;
+  if (typeof id === "string") evidence.messageId = id;
+  const fail = (reason: DiagnosticReason, message: string, response: AnyDue = ignore) =>
+    refuse(reason, message, response, evidence);
+
+  // Row 3: J16 §4.1.3, E201 §4.1, E21 §4.1 — unknown types are ignored.
+  if (typeof type !== "number" || !Number.isInteger(type) || type < 2 || type > 6) {
+    return fail("unknown-message-type", "Message type is not a known OCPP-J message type");
+  }
+  // Row 4: CALLRESULTERROR and SEND exist on 2.1 only.
+  if ((type === 5 || type === 6) && version !== "2.1") {
+    return fail(
+      "unsupported-message-type",
+      `Message type ${type} is not defined in OCPP ${version}`,
+    );
+  }
+  // Row 5: unreadable id (P4 §4.2.3, §4.3; empty or too long: not specified).
+  if (!isNonEmptyString(id) || id.length > maxMessageIdLength) {
+    const answered = !legacy && (type === 2 || type === 3);
+    return fail(
+      "invalid-message-id",
+      `Message id is not a string of 1 to ${maxMessageIdLength} characters`,
+      answered ? callError(unreadableId, "RpcFrameworkError") : ignore,
+    );
+  }
+  // Row 6: wrong element count.
+  if (frame.length !== arity[type]) {
+    const message = `Message type ${type} expects ${arity[type]} elements, got ${frame.length}`;
+    if (type === 2) {
+      return fail(
+        "invalid-arity",
+        message,
+        callError(id, legacy ? "FormationViolation" : "RpcFrameworkError"),
+      );
+    }
+    if (type === 3 && version === "2.1") {
+      return fail("invalid-arity", message, {
+        kind: "call-result-error",
+        messageId: id,
+        code: "RpcFrameworkError",
+      });
+    }
+    return fail("invalid-arity", message);
+  }
+  // Row 7: action (types 2 and 6). SEND is never answered (P4-21 §4.2.4).
+  if ((type === 2 || type === 6) && !isNonEmptyString(frame[2])) {
+    return fail(
+      "invalid-action",
+      "Action is not a non-empty string",
+      type === 2 ? callError(id, legacy ? "FormationViolation" : "RpcFrameworkError") : ignore,
+    );
+  }
+  // Row 8: payload object or null (J16 Table 4, P4 §4.1.5).
+  if (type === 2 || type === 3 || type === 6) {
+    const payload = type === 3 ? frame[2] : frame[3];
+    if (payload !== null && !isObject(payload)) {
+      const message = "Payload is not a JSON object or null";
+      if (type === 2) {
+        // J16 Table 7 FormationViolation; P4-201 §4.3 ProtocolError ("not conform the PDU structure").
+        return fail(
+          "invalid-payload",
+          message,
+          callError(id, legacy ? "FormationViolation" : "ProtocolError"),
+        );
+      }
+      if (type === 3 && version === "2.1") {
+        // P2-21 FR.06.
+        return fail("invalid-payload", message, {
+          kind: "call-result-error",
+          messageId: id,
+          code: "ProtocolError",
+        });
+      }
+      return fail("invalid-payload", message);
+    }
+  }
+  // Row 9: error frames are never answered with an error (not specified).
+  if (type === 4 || type === 5) {
+    const [, , code, description, details] = frame;
+    if (
+      typeof code !== "string" ||
+      typeof description !== "string" ||
+      (!legacy && description.length > maxDescriptionLength) ||
+      !isObject(details)
+    ) {
+      return fail(
+        "invalid-error",
+        "Error frame needs a string code, a string description and an object of details",
+      );
+    }
+  }
+  return { ok: true, raw, frame: frame as FrameFor<Version> };
+}

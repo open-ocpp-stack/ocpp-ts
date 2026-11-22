@@ -1,0 +1,117 @@
+import type { Version } from "../model/index.js";
+import type { Payload } from "./index.js";
+
+// Frame shapes: J16 §4.2.1-4.2.3, P4-201 §4.2.1-4.2.3, P4-21 §4.2.1-4.2.4.
+// CALL, CALLRESULT and SEND payloads may be `null` (J16 Table 4, P4 §4.1.5);
+// error details are always objects ("MUST fill in an empty object").
+export type CallFrame = readonly [
+  type: 2,
+  messageId: string,
+  action: string,
+  payload: Payload | null,
+];
+export type CallResultFrame = readonly [type: 3, messageId: string, payload: Payload | null];
+export type CallErrorFrame = readonly [
+  type: 4,
+  messageId: string,
+  code: string,
+  description: string,
+  details: Payload,
+];
+export type CallResultErrorFrame = readonly [
+  type: 5,
+  messageId: string,
+  code: string,
+  description: string,
+  details: Payload,
+];
+export type SendFrame = readonly [
+  type: 6,
+  messageId: string,
+  action: string,
+  payload: Payload | null,
+];
+
+type LegacyFrame = CallFrame | CallResultFrame | CallErrorFrame;
+
+export type FrameFor<V extends Version> = V extends "2.1"
+  ? LegacyFrame | CallResultErrorFrame | SendFrame
+  : LegacyFrame;
+
+export type OcppFrame = FrameFor<Version>;
+
+const legacyCodes = Object.freeze([
+  "NotImplemented",
+  "NotSupported",
+  "InternalError",
+  "ProtocolError",
+  "SecurityError",
+  "FormationViolation",
+  "PropertyConstraintViolation",
+  "OccurenceConstraintViolation",
+  "TypeConstraintViolation",
+  "GenericError",
+] as const);
+
+const modernCodes = Object.freeze([
+  "FormatViolation",
+  "GenericError",
+  "InternalError",
+  "MessageTypeNotSupported",
+  "NotImplemented",
+  "NotSupported",
+  "OccurrenceConstraintViolation",
+  "PropertyConstraintViolation",
+  "ProtocolError",
+  "RpcFrameworkError",
+  "SecurityError",
+  "TypeConstraintViolation",
+] as const);
+
+/**
+ * RPC error codes per OCPP version: J16 §4.2.3 Table 7 (misspellings kept by
+ * J16E §5.1/§5.2), P4-201 §4.3 Table 8, P4-21 §4.3 Table 9.
+ * `MessageTypeNotSupported` is deprecated by E201 §4.2 and E21 §4.3.
+ */
+export const rpcErrorCodes: {
+  readonly "1.6": typeof legacyCodes;
+  readonly "2.0.1": typeof modernCodes;
+  readonly "2.1": typeof modernCodes;
+} = Object.freeze({ "1.6": legacyCodes, "2.0.1": modernCodes, "2.1": modernCodes });
+
+export type RpcErrorCode<V extends Version> = (typeof rpcErrorCodes)[V][number];
+
+export type DiagnosticReason =
+  | "invalid-json"
+  | "not-an-array"
+  | "unknown-message-type"
+  | "unsupported-message-type"
+  | "invalid-message-id"
+  | "invalid-action"
+  | "invalid-arity"
+  | "invalid-payload"
+  | "invalid-error";
+
+/** What the receiver owes the peer for a refused frame; the codec sends nothing. */
+export type DueResponse<V extends Version> =
+  | { readonly kind: "ignore" }
+  | { readonly kind: "call-error"; readonly messageId: string; readonly code: RpcErrorCode<V> }
+  | (V extends "2.1"
+      ? {
+          readonly kind: "call-result-error";
+          readonly messageId: string;
+          readonly code: RpcErrorCode<"2.1">;
+        }
+      : never);
+
+export type FrameDiagnostic<V extends Version> = {
+  readonly reason: DiagnosticReason;
+  readonly message: string;
+  readonly messageType?: number;
+  readonly messageId?: string;
+  readonly response: DueResponse<V>;
+};
+
+export type DecodeResult<V extends Version> =
+  | { readonly ok: true; readonly raw: string; readonly frame: FrameFor<V> }
+  | { readonly ok: false; readonly raw: string; readonly diagnostic: FrameDiagnostic<V> };
