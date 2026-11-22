@@ -114,6 +114,17 @@ test("rejects missing payload types", async () => {
   });
 });
 
+test("rejects schemas vendored from another archive than the pinned release", async () => {
+  await withCopy(async (directory) => {
+    const path = join(directory, "packages/sdk/provenance/sources.json");
+    const sources = JSON.parse(await readFile(path, "utf8"));
+    const release = sources.releases.find(({ version }) => version === "2.0.1");
+    release.archive.sha256 = "0".repeat(64);
+    await writeFile(path, JSON.stringify(sources, null, 2) + "\n");
+    await assert.rejects(generateModel(directory), /Archive mismatch for 2\.0\.1/);
+  });
+});
+
 test("rejects an inventory action without a direction rule", async () => {
   await withCopy(async (directory) => {
     const path = join(directory, "normative/inventory.json");
