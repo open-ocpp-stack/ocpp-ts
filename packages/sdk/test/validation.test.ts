@@ -73,11 +73,12 @@ describe("createValidator", () => {
     ).toThrow(TypeError);
   });
 
-  it("throws a TypeError for a kind the version does not have", () => {
+  it("throws a TypeError for a missing kind or a non-string action", () => {
     const validator = createValidator({ version: "2.0.1", schemas: v201 });
     for (const call of [
       () => validator.validate("Authorize", "send" as "request", {}),
       () => validator.safeParse("Authorize", "result" as "request", {}),
+      () => validator.validate(42 as unknown as string, "request", {}),
       () => validator.parse("Authorize", "send" as "request", {}),
     ]) {
       expect(call).toThrow(TypeError);
@@ -249,6 +250,28 @@ describe("throw contract", () => {
       expect(validator.safeParse("Authorize", "response", payload).ok).toBe(false);
       expect(() => validator.parse("Authorize", "request", payload)).toThrow(ValidationError);
     }
+  });
+
+  it("stops at the default depth bound on a recursive schema", () => {
+    const validator = probe({
+      properties: { next: { $ref: "#/definitions/node" } },
+      definitions: { node: { properties: { next: { $ref: "#/definitions/node" } } } },
+    });
+    let payload: unknown = {};
+    for (let level = 0; level < 10_000; level += 1) {
+      payload = { next: payload };
+    }
+    const failure = failureOf(validator.validate("Authorize", "request", payload));
+    expect(failure.diagnostics).toEqual([
+      {
+        instancePath: "/next".repeat(65),
+        keyword: "maxDepth",
+        category: "limit",
+        code: "GenericError",
+      },
+    ]);
+    expect(validator.safeParse("Authorize", "request", payload).ok).toBe(false);
+    expect(() => validator.parse("Authorize", "request", payload)).toThrow(ValidationError);
   });
 
   it("bounds the depth of a deeply nested payload", () => {
