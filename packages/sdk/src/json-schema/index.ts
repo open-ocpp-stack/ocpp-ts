@@ -19,6 +19,36 @@ type SchemaDraft = "draft-04" | "draft-06";
 export interface SchemaCompilerOptions {
   /** Draft assumed for a schema document without `$schema`. */
   readonly defaultDraft?: SchemaDraft;
+  /**
+   * Deepest instance nesting level that is validated, the root being level 0.
+   * An object or array nested deeper is not descended into and yields one
+   * `maxDepth` issue at its pointer. Positive integer, default
+   * 64; the precise threshold is revisited by a later
+   * hardening issue.
+   */
+  readonly maxDepth?: number;
+  /**
+   * Number of issues after which validation stops; the issue list then ends
+   * with one extra `maxIssues` issue at the root. Positive integer, default
+   * 100; the precise threshold is revisited by a later
+   * hardening issue.
+   */
+  readonly maxIssues?: number;
+}
+
+/** Default {@link SchemaCompilerOptions.maxDepth}. */
+const DEFAULT_MAX_DEPTH = 64;
+/** Default {@link SchemaCompilerOptions.maxIssues}. */
+const DEFAULT_MAX_ISSUES = 100;
+
+function positiveInteger(name: string, value: number | undefined, fallback: number): number {
+  if (value === undefined) {
+    return fallback;
+  }
+  if (!Number.isInteger(value) || value < 1) {
+    throw new TypeError(`Option ${name} must be a positive integer, got ${String(value)}`);
+  }
+  return value;
 }
 
 export interface SchemaCompiler {
@@ -65,8 +95,16 @@ function selectDraft(schema: object, defaultDraft: SchemaDraft | undefined): Sch
   return draft;
 }
 
-/** Creates a compiler with its own cache; compilers share no state. */
+/**
+ * Creates a compiler with its own cache; compilers share no state.
+ *
+ * @throws TypeError when `maxDepth` or `maxIssues` is not a positive integer.
+ */
 export function createSchemaCompiler(options: SchemaCompilerOptions = {}): SchemaCompiler {
+  const limits = {
+    maxDepth: positiveInteger("maxDepth", options.maxDepth, DEFAULT_MAX_DEPTH),
+    maxIssues: positiveInteger("maxIssues", options.maxIssues, DEFAULT_MAX_ISSUES),
+  };
   const cache = new WeakMap<object, SchemaValidator>();
   return {
     compile(schema) {
@@ -76,7 +114,11 @@ export function createSchemaCompiler(options: SchemaCompilerOptions = {}): Schem
           return cached;
         }
       }
-      const validator = compileDocument(schema, (root) => selectDraft(root, options.defaultDraft));
+      const validator = compileDocument(
+        schema,
+        (root) => selectDraft(root, options.defaultDraft),
+        limits,
+      );
       cache.set(schema as object, validator);
       return validator;
     },

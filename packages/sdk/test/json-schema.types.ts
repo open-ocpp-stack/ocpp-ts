@@ -15,6 +15,14 @@ const result: Result<unknown, readonly SchemaIssue[]> = validator({});
 // @ts-expect-error only draft-04 and draft-06 are supported
 createSchemaCompiler({ defaultDraft: "draft-07" });
 
+createSchemaCompiler({ defaultDraft: "draft-04", maxDepth: 8, maxIssues: 10 });
+
+// @ts-expect-error resource bounds are numbers
+createSchemaCompiler({ maxDepth: "8" });
+
+// @ts-expect-error resource bounds are numbers
+createSchemaCompiler({ maxIssues: true });
+
 // @ts-expect-error issues are reported as an error list, not a single issue
 const single: Result<unknown, SchemaIssue> = local;
 
