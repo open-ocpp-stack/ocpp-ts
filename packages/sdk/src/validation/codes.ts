@@ -91,6 +91,42 @@ type CodesOf = { readonly [V in Version]: (typeof categoryCodes)[V][DiagnosticCa
 /** OCPP error code a validation failure maps to in version `V`. */
 export type ValidationErrorCode<V extends Version> = CodesOf[V];
 
+/** Why an action may not travel in a frame between two roles. */
+export type AuthorizationReason = "unknown-action" | "wrong-frame" | "direction-not-allowed";
+
+/**
+ * OCPP error code of each authorization reason, per version, from the same
+ * tables as {@link categoryCodes}. `unknown-action` is NotImplemented ("action
+ * not known by receiver"), as for a payload without schema. `wrong-frame` and
+ * `direction-not-allowed` are NotSupported ("action recognized but not
+ * supported"): the standard does not specify either mapping, this is the
+ * SDK's choice.
+ */
+export const authorizationCodes = deepFreeze({
+  "1.6": {
+    "unknown-action": "NotImplemented",
+    "wrong-frame": "NotSupported",
+    "direction-not-allowed": "NotSupported",
+  },
+  "2.0.1": {
+    "unknown-action": "NotImplemented",
+    "wrong-frame": "NotSupported",
+    "direction-not-allowed": "NotSupported",
+  },
+  "2.1": {
+    "unknown-action": "NotImplemented",
+    "wrong-frame": "NotSupported",
+    "direction-not-allowed": "NotSupported",
+  },
+} as const satisfies Record<Version, Record<AuthorizationReason, string>>);
+
+type AuthorizationCodesOf = {
+  readonly [V in Version]: (typeof authorizationCodes)[V][AuthorizationReason];
+};
+
+/** OCPP error code an authorization failure maps to in version `V`. */
+export type AuthorizationErrorCode<V extends Version> = AuthorizationCodesOf[V];
+
 /**
  * Category of an engine keyword. A keyword missing from the table would be an
  * engine change this module has not followed; it is reported as `limit`
