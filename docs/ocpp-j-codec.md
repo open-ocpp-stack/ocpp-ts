@@ -67,9 +67,11 @@ if (sent.ok) socket.send(sent.raw);
 - An unknown `version` value is a programmer error: both functions throw
   `TypeError`.
 
-`inspectWire` and its `Frame` type are the M0 prototype. They stay exported
-unchanged for the session layer. Passive observation of frames, built on
-`decodeFrame`, is described in [wire inspection](wire-inspection.md).
+`decodeFrame` is the only decoder: the session decodes incoming text with it
+for its negotiated version and encodes outgoing frames with `encodeFrame`. The
+M0 `inspectWire` prototype and its `Frame` and `WireInspection` types were
+removed. Passive observation of frames, built on `decodeFrame`, is described
+in [wire inspection](wire-inspection.md).
 
 ## Frames per version
 

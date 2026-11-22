@@ -17,8 +17,8 @@ import type {
   Role,
   Version,
 } from "../model/index.js";
-import { inspectWire } from "../wire/index.js";
-import type { Frame, Payload } from "../wire/index.js";
+import { decodeFrame, encodeFrame } from "../wire/index.js";
+import type { EncodableFrame, OcppFrame, Payload } from "../wire/index.js";
 
 declare class SessionIdentity {
   private readonly identity: never;
@@ -88,20 +88,21 @@ export type SessionEvent =
   | {
       readonly type: "frame";
       readonly direction: "incoming" | "outgoing";
-      readonly messageType: Frame[0];
+      readonly messageType: OcppFrame[0];
       readonly messageId: string;
     }
   | { readonly type: "handler-error"; readonly messageId: string; readonly action: string }
   | { readonly type: "receive-error" };
 
 type Listener = (event: SessionEvent) => void;
-type Handler = (payload: Payload) => unknown;
+type Handler = (payload: Payload | null) => unknown;
 
 interface State {
   readonly handlers: Map<string, Handler>;
   readonly listeners: Set<Listener>;
-  readonly pending: Map<string, (result: Result<Payload, CallFailure>) => void>;
+  readonly pending: Map<string, (result: Result<Payload | null, CallFailure>) => void>;
   readonly write: (raw: string) => void | Promise<void>;
+  readonly version: Version;
   nextId: number;
 }
 
@@ -125,19 +126,25 @@ function emit(state: State, event: SessionEvent): void {
   }
 }
 
-function emitFrame(state: State, direction: "incoming" | "outgoing", frame: Frame): void {
+function emitFrame(state: State, direction: "incoming" | "outgoing", frame: OcppFrame): void {
   emit(state, { type: "frame", direction, messageType: frame[0], messageId: frame[1] });
 }
 
-type OutgoingFrame = readonly unknown[] & Pick<Frame, 0 | 1>;
+type OutgoingFrame = readonly unknown[] & Pick<OcppFrame, 0 | 1>;
 
-function encode(frame: OutgoingFrame): string {
-  const raw = JSON.stringify(frame);
-  if (!inspectWire(raw).ok) throw new TypeError("Expected a serializable OCPP envelope");
-  return raw;
+function encode(state: State, frame: OutgoingFrame): string {
+  // The session only builds frames its version defines, with payloads typed by
+  // the action; `encodeFrame` checks the same rules again at runtime.
+  const encoded = encodeFrame(frame as EncodableFrame<Version>, { version: state.version });
+  if (!encoded.ok) throw new TypeError("Expected a serializable OCPP envelope");
+  return encoded.raw;
 }
 
-async function write(state: State, frame: OutgoingFrame, raw = encode(frame)): Promise<void> {
+async function write(
+  state: State,
+  frame: OutgoingFrame,
+  raw = encode(state, frame),
+): Promise<void> {
   await state.write(raw);
   emit(state, {
     type: "frame",
@@ -162,9 +169,12 @@ function peer(role: Role): Role {
 }
 
 async function receive(session: NegotiatedSession, raw: string): Promise<void> {
-  const inspection = inspectWire(raw);
-  if (!inspection.ok) return;
-  const { frame } = inspection;
+  // Refused frames are ignored: the response they are owed is not sent yet.
+  const decoded = decodeFrame(raw, { version: session.version });
+  if (!decoded.ok) return;
+  const { frame } = decoded;
+  // Signed CALLs (P4 §7.1) are not supported by the session and are ignored.
+  if (frame.length === 5 && frame[0] === 2) return;
   const [type, messageId] = frame;
   const state = stateFor(session);
   emitFrame(state, "incoming", frame);
@@ -201,7 +211,7 @@ async function receive(session: NegotiatedSession, raw: string): Promise<void> {
       throw new TypeError("Expected a CALL response object");
     }
     reply = [3, messageId, response];
-    rawReply = encode(reply);
+    rawReply = encode(state, reply);
   } catch {
     emit(state, { type: "handler-error", messageId, action });
     if (type === 2) await write(state, [4, messageId, "InternalError", "", {}]);
@@ -222,6 +232,7 @@ export function bindSession<V extends JsonProfile["version"], R extends Role>(
     listeners: new Set(),
     pending: new Map(),
     write: writeRaw,
+    version,
     nextId: 0,
   };
   states.set(session, state);
@@ -241,7 +252,7 @@ export function submit<
 ): Operation<CallResponse<S["version"], A>> {
   const state = stateFor(session);
   const messageId = String(++state.nextId);
-  const outcome = new Promise<Result<Payload, CallFailure>>((resolve) => {
+  const outcome = new Promise<Result<Payload | null, CallFailure>>((resolve) => {
     if (!supports(session, session.role, "CALL", action)) {
       resolve({ ok: false, error: { kind: "unsupported-action" } });
       return;

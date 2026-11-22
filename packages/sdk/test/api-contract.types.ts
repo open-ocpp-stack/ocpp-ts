@@ -1,14 +1,16 @@
 import {
   call,
   connectMemory,
-  inspectWire,
+  decodeFrame,
   onCall,
   onEvent,
   onSend,
   send,
   submit,
 } from "../src/index.js";
-import type { EndpointConfig, NegotiatedSession, Session } from "../src/index.js";
+import type { EndpointConfig, NegotiatedSession, Session, SessionEvent } from "../src/index.js";
+import * as root from "../src/index.js";
+import * as wire from "../src/wire/index.js";
 
 declare const json16: Session<"1.6", "json", "station">;
 declare const soap16: Session<"1.6", "soap", "station">;
@@ -46,8 +48,11 @@ async function contract() {
   onEvent(json21, "frame", (event) => {
     if (event.type === "frame") void event.direction;
   });
-  const inspection = inspectWire('[2,"id","BootNotification",{}]');
-  if (inspection.ok && inspection.frame[0] === 2) void inspection.frame[2].toLowerCase();
+  const decoded = decodeFrame('[2,"id","BootNotification",{}]', { version: "1.6" });
+  if (decoded.ok && decoded.frame[0] === 2) void decoded.frame[2].toLowerCase();
+  const messageType: Extract<SessionEvent, { type: "frame" }>["messageType"] = 6;
+  const messageTypes: 2 | 3 | 4 | 5 | 6 = messageType;
+  void messageTypes;
 
   if (negotiated.version === "2.1" && negotiated.role === "station") {
     await call(negotiated, "BootNotification", modernBoot);
@@ -59,6 +64,17 @@ async function contract() {
     await call(negotiated, "BootNotification", legacyBoot);
   }
 
+  // @ts-expect-error inspectWire was removed in favour of decodeFrame.
+  void root.inspectWire;
+  // @ts-expect-error inspectWire was removed from the wire entry point too.
+  void wire.inspectWire;
+  // @ts-expect-error The M0 inspection result was removed with inspectWire.
+  void (undefined as unknown as wire.WireInspection);
+  // @ts-expect-error The M0 envelope type was removed with inspectWire.
+  void (undefined as unknown as wire.Frame);
+  // @ts-expect-error SessionEvent message types are the OCPP-J message type numbers.
+  const unknownType: Extract<SessionEvent, { type: "frame" }>["messageType"] = 7;
+  void unknownType;
   // @ts-expect-error The version and role have not been narrowed.
   await call(negotiated, "BootNotification", legacyBoot);
   // @ts-expect-error Endpoint configuration is a pre-negotiation value.

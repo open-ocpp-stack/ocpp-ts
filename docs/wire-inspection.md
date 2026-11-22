@@ -171,16 +171,15 @@ calls, so it does not correlate a CALLRESULT or a CALLERROR with its CALL:
 those observations carry a `messageId` but no `action`. Correlation belongs to
 the session layer (#28) or to a consumer that tracks message ids.
 
-## Difference from `inspectWire`
+## Difference from `decodeFrame`
 
-`inspectWire(raw)` is the M0 prototype the session uses. It parses the text
-with `JSON.parse` and checks an unversioned envelope shape, and returns the
-parsed frame. It stays exported unchanged for the session layer.
+`decodeFrame(raw, { version })` is the decoder the session uses. It returns
+the parsed frame, or a diagnostic with the response the refused frame is owed.
 
-`createWireInspector` is for observation: it decodes with the codec for the
-negotiated version, returns metadata rather than the frame, adds direction,
-size, time and connection, controls whether the text is kept, and contains
-every failure. It does not replace `inspectWire` in the session.
+`createWireInspector` is for observation: it decodes with the same codec for
+the negotiated version, returns metadata rather than the frame, adds
+direction, size, time and connection, controls whether the text is kept, and
+contains every failure. It does not replace `decodeFrame` in the session.
 
 ## Relay guarantee
 

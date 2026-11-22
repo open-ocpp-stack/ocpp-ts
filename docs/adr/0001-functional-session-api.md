@@ -37,16 +37,18 @@ event follows local write completion. A reply write failure is observed at
 the receiver and does not trigger a second reply. The peer's pending call
 awaits a response in this prototype.
 
-`inspectWire` accepts text independently of a session, preserves the original
-text and reports whether it contains a recognized base OCPP-J envelope.
+`decodeFrame` accepts text independently of a session, preserves the original
+text and reports whether it is a valid OCPP-J frame for the negotiated
+version. It replaced the M0 `inspectWire` prototype in M1, and the session
+decodes incoming text with it.
 
 The memory transport requires both peers to select the same JSON profile and
 serializes exchanges across the two endpoints. SOAP 1.6 participates in
 type checking and has no runtime adapter in M0. The package uses hand-authored
 types for the prototype's BootNotification, Reset and NotifyPeriodicEventStream
 shapes. Provenance tests check that each action has the expected sender and
-message type in the pinned OCA matrix. The runtime validates the JSON envelope
-shape and delegates payload interpretation to the typed API and registered
+message type in the pinned OCA matrix. The runtime validates the OCPP-J frame
+for the session's version and delegates payload interpretation to the typed API and registered
 handlers.
 
 ## Follow-up milestones and API stabilization
@@ -57,8 +59,9 @@ handlers.
   Controller's role, routing and action eligibility with the generated
   model before stabilizing that type. [Model and action maps][models]
 - M2 owns RPC scheduling and queues, deadlines, cancellation, disconnect and
-  late response handling, and processing of CALLRESULTERROR. The M0 inspector
-  recognizes the base envelope. [RPC engine][rpc] · [Scheduling][scheduling] ·
+  late response handling, processing of CALLRESULTERROR, and sending the
+  response `decodeFrame` reports a refused frame is owed; the session ignores
+  refused frames until then. [RPC engine][rpc] · [Scheduling][scheduling] ·
   [OCPP 2.1 messages][message-types]
 - M3 will support subscriptions on endpoints before connect or listen so
   failed handshakes and transport lifecycle events are observable. Define
