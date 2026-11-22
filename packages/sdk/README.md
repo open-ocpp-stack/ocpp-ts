@@ -8,14 +8,14 @@ an in-memory transport.
 import { call, connectMemory, onCall } from "@open-ocpp-stack/ocpp-ts";
 
 const protocol = { version: "1.6", binding: "json" } as const;
-const { station, csms } = connectMemory(protocol, protocol);
+const { cp, csms } = connectMemory(protocol, protocol);
 onCall(csms, "BootNotification", () => ({
   status: "Accepted",
   currentTime: "2026-11-21T00:00:00Z",
   interval: 60,
 }));
 
-const result = await call(station, "BootNotification", {
+const result = await call(cp, "BootNotification", {
   chargePointVendor: "Example Vendor",
   chargePointModel: "Example Station",
 });
