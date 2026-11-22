@@ -179,7 +179,8 @@ function verifyConsumer(directory, archive, runtime, node = process.execPath) {
   });
   assert.equal(loaded.status, 0, "schema-set.mjs failed\n" + loaded.stderr);
   assert.equal(loaded.stderr, "", "Loading a schema set must print no warning");
-  assert.deepEqual(JSON.parse(loaded.stdout), {
+  const loadedSchemaSet = JSON.parse(loaded.stdout);
+  assert.deepEqual(loadedSchemaSet, {
     version: "1.6",
     requests: 28,
     frozen: true,
@@ -210,7 +211,7 @@ function verifyConsumer(directory, archive, runtime, node = process.execPath) {
         runtime,
         runtimeVersion,
         response,
-        schemaSet: JSON.parse(loaded.stdout),
+        schemaSet: loadedSchemaSet,
         dependencies: { [name]: manifest.version },
       },
       null,
