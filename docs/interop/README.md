@@ -3,7 +3,9 @@
 The experiment exercises the public container interface of
 [ocpp-interop v0.10.1](https://github.com/otfabric/ocpp-interop/releases/tag/v0.10.1)
 with a Mobility House station and a lorenzodonini ocpp-go CSMS. It evaluates
-the reference test bed for future SDK integration.
+the reference test bed for M3 SDK integration. The two external adapters are
+the endpoints under test. SDK interoperability will be measured in M3 by
+connecting the SDK WebSocket transport to those reference peers.
 
 ## Reproduce
 
