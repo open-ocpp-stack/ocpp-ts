@@ -23,17 +23,18 @@ export type SignedCallFrame = readonly [
   signedPayload: Payload,
 ];
 export type CallResultFrame = readonly [type: 3, messageId: string, payload: Payload | null];
-export type CallErrorFrame = readonly [
+/** `Code` narrows the error code; decoded frames keep any string (facts "spelling trap"). */
+export type CallErrorFrame<Code extends string = string> = readonly [
   type: 4,
   messageId: string,
-  code: string,
+  code: Code,
   description: string,
   details: Payload,
 ];
-export type CallResultErrorFrame = readonly [
+export type CallResultErrorFrame<Code extends string = string> = readonly [
   type: 5,
   messageId: string,
-  code: string,
+  code: Code,
   description: string,
   details: Payload,
 ];
@@ -44,15 +45,24 @@ export type SendFrame = readonly [
   payload: Payload | null,
 ];
 
-type LegacyFrame = CallFrame | CallResultFrame | CallErrorFrame;
+/**
+ * Frames each OCPP-J version defines (J16 §4.1.3, P4-201 §4.2 and §7.1, P4-21
+ * §4.2 and §7.1), keyed by version; `Code` types the error codes. Supporting a
+ * new version is one entry here.
+ */
+interface FramesByVersion<Code extends string> {
+  "1.6": CallFrame | CallResultFrame | CallErrorFrame<Code>;
+  "2.0.1": FramesByVersion<Code>["1.6"] | SignedCallFrame;
+  "2.1": FramesByVersion<Code>["2.0.1"] | CallResultErrorFrame<Code> | SendFrame;
+}
 
-export type FrameFor<V extends Version> = V extends "2.1"
-  ? LegacyFrame | SignedCallFrame | CallResultErrorFrame | SendFrame
-  : V extends "2.0.1"
-    ? LegacyFrame | SignedCallFrame
-    : LegacyFrame;
+export type FrameFor<V extends Version> = FramesByVersion<string>[V];
 
 export type OcppFrame = FrameFor<Version>;
+
+/** Whether `V` defines CALLRESULTERROR, derived from the frame map. */
+type HasCallResultError<V extends Version> =
+  CallResultErrorFrame extends FrameFor<V> ? true : false;
 
 const legacyCodes = Object.freeze([
   "NotImplemented",
@@ -87,11 +97,11 @@ const modernCodes = Object.freeze([
  * J16E §5.1/§5.2), P4-201 §4.3 Table 8, P4-21 §4.3 Table 9.
  * `MessageTypeNotSupported` is deprecated by E201 §4.2 and E21 §4.3.
  */
-export const rpcErrorCodes: {
-  readonly "1.6": typeof legacyCodes;
-  readonly "2.0.1": typeof modernCodes;
-  readonly "2.1": typeof modernCodes;
-} = Object.freeze({ "1.6": legacyCodes, "2.0.1": modernCodes, "2.1": modernCodes });
+export const rpcErrorCodes = Object.freeze({
+  "1.6": legacyCodes,
+  "2.0.1": modernCodes,
+  "2.1": modernCodes,
+} as const satisfies { readonly [V in Version]: readonly string[] });
 
 export type RpcErrorCode<V extends Version> = (typeof rpcErrorCodes)[V][number];
 
@@ -118,7 +128,7 @@ type VersionRules<V extends Version> = {
   /** Code for a CALL whose payload is malformed ("not conform the PDU structure"). */
   readonly payloadCode: RpcErrorCode<V>;
   /** A malformed CALLRESULT owes a CALLRESULTERROR (P2-21 FR.06); otherwise ignored. */
-  readonly callResultError: boolean;
+  readonly callResultError: HasCallResultError<V>;
   /** ErrorDescription limit (P4 Table 7 `string[255]`); absent when the spec sets none. */
   readonly maxDescriptionLength?: number;
   readonly errorCodes: (typeof rpcErrorCodes)[V];
@@ -175,12 +185,14 @@ export type DiagnosticReason =
 export type DueResponse<V extends Version> =
   | { readonly kind: "ignore" }
   | { readonly kind: "call-error"; readonly messageId: string; readonly code: RpcErrorCode<V> }
-  | (V extends "2.1"
-      ? {
-          readonly kind: "call-result-error";
-          readonly messageId: string;
-          readonly code: RpcErrorCode<"2.1">;
-        }
+  | (V extends Version
+      ? HasCallResultError<V> extends true
+        ? {
+            readonly kind: "call-result-error";
+            readonly messageId: string;
+            readonly code: RpcErrorCode<V>;
+          }
+        : never
       : never);
 
 export type FrameDiagnostic<V extends Version> = {

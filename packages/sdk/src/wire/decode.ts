@@ -46,10 +46,13 @@ function callError(messageId: string, code: AnyCode): AnyDue {
 }
 
 /** CALLRESULTERROR owed for a malformed CALLRESULT, or ignore (P2-21 FR.06). */
-function resultRefusal(rules: Rules, messageId: string, code: AnyCode): AnyDue {
+function resultRefusal(
+  rules: Rules,
+  messageId: string,
+  code: "wrapperCode" | "payloadCode",
+): AnyDue {
   if (!rules.callResultError) return ignore;
-  // Only versions with `callResultError` reach here, and their codes are 2.1 codes.
-  return { kind: "call-result-error", messageId, code: code as RpcErrorCode<"2.1"> };
+  return { kind: "call-result-error", messageId, code: rules[code] };
 }
 
 /** Rows 1-2: the frame could not be read at all (P4 §4.2.3 "-1" rule; not specified on 1.6). */
@@ -127,8 +130,7 @@ function decode(raw: string, version: Version): DecodeResult<Version> {
   if (frame.length !== arity[type] && !signed) {
     const message = `Message type ${type} expects ${arity[type]} elements, got ${frame.length}`;
     if (type === 2) return fail("invalid-arity", message, callError(id, rules.wrapperCode));
-    if (type === 3)
-      return fail("invalid-arity", message, resultRefusal(rules, id, rules.wrapperCode));
+    if (type === 3) return fail("invalid-arity", message, resultRefusal(rules, id, "wrapperCode"));
     return fail("invalid-arity", message);
   }
   // Rows 7-8 for a signed CALL (P4 §7.1); the JWS is not inspected (#54).
@@ -166,7 +168,7 @@ function decode(raw: string, version: Version): DecodeResult<Version> {
       // J16 Table 7 FormationViolation; P4-201 §4.3 ProtocolError ("not conform the PDU structure").
       if (type === 2) return fail("invalid-payload", message, callError(id, rules.payloadCode));
       if (type === 3) {
-        return fail("invalid-payload", message, resultRefusal(rules, id, rules.payloadCode));
+        return fail("invalid-payload", message, resultRefusal(rules, id, "payloadCode"));
       }
       return fail("invalid-payload", message);
     }
