@@ -91,7 +91,8 @@ export type SessionEvent =
       readonly messageType: Frame[0];
       readonly messageId: string;
     }
-  | { readonly type: "handler-error"; readonly messageId: string; readonly action: string };
+  | { readonly type: "handler-error"; readonly messageId: string; readonly action: string }
+  | { readonly type: "receive-error" };
 
 type Listener = (event: SessionEvent) => void;
 type Handler = (payload: Payload) => unknown;
@@ -100,7 +101,7 @@ interface State {
   readonly handlers: Map<string, Handler>;
   readonly listeners: Set<Listener>;
   readonly pending: Map<string, (result: Result<Payload, CallFailure>) => void>;
-  readonly write: (raw: string) => void;
+  readonly write: (raw: string) => void | Promise<void>;
   nextId: number;
 }
 
@@ -128,10 +129,16 @@ function emitFrame(state: State, direction: "incoming" | "outgoing", frame: Fram
   emit(state, { type: "frame", direction, messageType: frame[0], messageId: frame[1] });
 }
 
-function write(state: State, frame: readonly unknown[] & Pick<Frame, 0 | 1>): void {
+type OutgoingFrame = readonly unknown[] & Pick<Frame, 0 | 1>;
+
+function encode(frame: OutgoingFrame): string {
   const raw = JSON.stringify(frame);
   if (!inspectWire(raw).ok) throw new TypeError("Expected a serializable OCPP envelope");
-  state.write(raw);
+  return raw;
+}
+
+async function write(state: State, frame: OutgoingFrame, raw = encode(frame)): Promise<void> {
+  await state.write(raw);
   emit(state, {
     type: "frame",
     direction: "outgoing",
@@ -181,40 +188,45 @@ async function receive(session: NegotiatedSession, raw: string): Promise<void> {
   const [, , action, payload] = frame;
   const handler = state.handlers.get(action);
   if (!handler || !supports(session, peer(session.role), type === 2 ? "CALL" : "SEND", action)) {
-    if (type === 2) write(state, [4, messageId, "NotImplemented", "", {}]);
+    if (type === 2) await write(state, [4, messageId, "NotImplemented", "", {}]);
     return;
   }
 
+  let reply: OutgoingFrame;
+  let rawReply: string;
   try {
     const response = await handler(payload);
-    if (type === 2) {
-      if (response === null || typeof response !== "object" || Array.isArray(response)) {
-        throw new TypeError("Expected a CALL response object");
-      }
-      write(state, [3, messageId, response]);
+    if (type !== 2) return;
+    if (response === null || typeof response !== "object" || Array.isArray(response)) {
+      throw new TypeError("Expected a CALL response object");
     }
+    reply = [3, messageId, response];
+    rawReply = encode(reply);
   } catch {
     emit(state, { type: "handler-error", messageId, action });
-    if (type === 2) write(state, [4, messageId, "InternalError", "", {}]);
+    if (type === 2) await write(state, [4, messageId, "InternalError", "", {}]);
+    return;
   }
+  await write(state, reply, rawReply);
 }
 
 export function bindSession<V extends JsonProfile["version"], R extends Role>(
   version: V,
   role: R,
-  writeRaw: (raw: string) => void,
+  writeRaw: State["write"],
   subscribe: (receiver: (raw: string) => void) => void,
 ): Session<V, "json", R> {
   const session = Object.freeze({ version, binding: "json", role }) as Session<V, "json", R>;
-  states.set(session, {
+  const state: State = {
     handlers: new Map(),
     listeners: new Set(),
     pending: new Map(),
     write: writeRaw,
     nextId: 0,
-  });
+  };
+  states.set(session, state);
   subscribe((raw) => {
-    void receive(session, raw);
+    void receive(session, raw).catch(() => emit(state, { type: "receive-error" }));
   });
   return session;
 }
@@ -236,12 +248,10 @@ export function submit<
     }
 
     state.pending.set(messageId, resolve);
-    try {
-      write(state, [2, messageId, action, request]);
-    } catch (cause) {
+    void write(state, [2, messageId, action, request]).catch((cause: unknown) => {
       state.pending.delete(messageId);
       resolve({ ok: false, error: { kind: "transport", cause } });
-    }
+    });
   });
 
   // The caller's action selects its response type after OCPP message ID correlation.
@@ -270,7 +280,7 @@ export async function send(
   }
   const messageId = String(++state.nextId);
   try {
-    write(state, [6, messageId, action, request]);
+    await write(state, [6, messageId, action, request]);
     return { ok: true, value: { messageId, written: true } };
   } catch (cause) {
     return { ok: false, error: { kind: "transport", cause } };

@@ -27,10 +27,11 @@ export function connectMemory<const V extends JsonProfile["version"]>(
     bindSession(
       stationOffer.version,
       role,
-      (raw) => {
+      async (raw) => {
         const receiver = receivers.get(peer);
         if (!receiver) throw new Error("The peer is not connected");
-        queueMicrotask(() => receiver(raw));
+        await Promise.resolve();
+        receiver(raw);
       },
       (receiver) => {
         receivers.set(role, receiver);
