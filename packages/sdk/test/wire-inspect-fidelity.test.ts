@@ -22,7 +22,7 @@ describe("createWireInspector keeps the wire text unchanged", () => {
       onError: (error) => errors.push(error),
     });
 
-    inspector.observe(input, { direction: "station-to-csms", version, encoding: "text" });
+    inspector.observe(input, { direction: "cp-to-csms", version, encoding: "text" });
 
     expect(errors).toEqual([]);
     expect(observations).toHaveLength(1);
@@ -39,7 +39,7 @@ describe("createWireInspector keeps the wire text unchanged", () => {
     const observations: WireObservation[] = [];
     createWireInspector({ onObservation: (o) => void observations.push(o) }).observe(
       '[2,123,"Heartbeat",{}]',
-      { direction: "station-to-csms", version: "1.6" },
+      { direction: "cp-to-csms", version: "1.6" },
     );
     expect(observations[0]!.metadata).toStrictEqual({
       messageType: 2,

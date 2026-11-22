@@ -23,7 +23,7 @@ const frames = [
   '[2,"a1","Heartbeat",{]',
   '[2,"a1","Heart',
 ] as const;
-const context = { direction: "station-to-csms", version: "2.0.1" } as const;
+const context = { direction: "cp-to-csms", version: "2.0.1" } as const;
 
 beforeEach(() => {
   decodes.count = 0;

@@ -12,26 +12,26 @@ const connection = Object.freeze({ chargePointId: "CP-1", sessionId: "s-1" });
  * It never decodes or re-encodes what it relays.
  */
 function createRelay(inspector: WireInspector, version: Version) {
-  const station: string[] = [];
+  const cp: string[] = [];
   const csms: string[] = [];
   const forward = (raw: string, direction: WireDirection, to: string[]) => {
     inspector.observe(raw, { direction, version, encoding: "text", connection });
     to.push(raw);
   };
   return {
-    received: { station, csms },
-    fromStation: (raw: string) => forward(raw, "station-to-csms", csms),
-    fromCsms: (raw: string) => forward(raw, "csms-to-station", station),
+    received: { cp, csms },
+    fromCp: (raw: string) => forward(raw, "cp-to-csms", csms),
+    fromCsms: (raw: string) => forward(raw, "csms-to-cp", cp),
   };
 }
 
 function send(relay: ReturnType<typeof createRelay>, direction: WireDirection, raw: string) {
-  if (direction === "station-to-csms") {
-    relay.fromStation(raw);
+  if (direction === "cp-to-csms") {
+    relay.fromCp(raw);
     return relay.received.csms;
   }
   relay.fromCsms(raw);
-  return relay.received.station;
+  return relay.received.cp;
 }
 
 // Frame shapes: J16 §4.2.1-4.2.3, P4-201 §4.2.1-4.2.3, P4-21 §4.2.1-4.2.4 (types 5 and 6 on 2.1 only).
@@ -45,7 +45,7 @@ const only21 = [
   ["CALLRESULTERROR", '[5,"a1","GenericError","Boom",{}]'],
   ["SEND", '[6,"a1","NotifyPeriodicEventStream",{"id":1}]'],
 ] as const;
-const directions = ["station-to-csms", "csms-to-station"] as const;
+const directions = ["cp-to-csms", "csms-to-cp"] as const;
 
 const rows = versions.flatMap((version) =>
   [...common, ...(version === "2.1" ? only21 : [])].flatMap(([label, raw]) =>
@@ -98,7 +98,7 @@ describe("a relay that inspects the frames it forwards", () => {
     );
     const raw = '[2,"a1","BootNotification",{"chargePointVendor":"V","x-acme":1}]';
 
-    relay.fromStation(raw);
+    relay.fromCp(raw);
 
     expect(relay.received.csms).toEqual([raw]);
     expect(observations[0]!.raw).toBeUndefined();
@@ -126,11 +126,11 @@ describe("a relay that inspects the frames it forwards", () => {
     const call = '[2,"a1","Heartbeat",{}]';
     const result = '[3,"a1",{"currentTime":"2026-01-02T03:04:05Z"}]';
 
-    relay.fromStation(call);
+    relay.fromCp(call);
     relay.fromCsms(result);
 
     expect(relay.received.csms).toEqual([call]);
-    expect(relay.received.station).toEqual([result]);
+    expect(relay.received.cp).toEqual([result]);
     expect(errors).toEqual([boom, boom]);
   });
 
@@ -147,10 +147,10 @@ describe("a relay that inspects the frames it forwards", () => {
     const call = '[2,"a1","Heartbeat",{}]';
     const send6 = '[6,"a2","NotifyPeriodicEventStream",{"id":1}]';
 
-    relay.fromStation(call);
+    relay.fromCp(call);
     relay.fromCsms(send6);
     expect(relay.received.csms).toEqual([call]);
-    expect(relay.received.station).toEqual([send6]);
+    expect(relay.received.cp).toEqual([send6]);
 
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(errors).toEqual([boom, boom]);

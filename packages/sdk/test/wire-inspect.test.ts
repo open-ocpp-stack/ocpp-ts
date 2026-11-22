@@ -5,7 +5,7 @@ import type { Version, WireContext, WireInspectorOptions, WireObservation } from
 const versions = ["1.6", "2.0.1", "2.1"] as const;
 const fixedDate = new Date("2026-01-02T03:04:05.678Z");
 const now = () => fixedDate;
-const context: WireContext = { direction: "station-to-csms", version: "2.1" };
+const context: WireContext = { direction: "cp-to-csms", version: "2.1" };
 const utf8Length = (text: string) => new TextEncoder().encode(text).length;
 
 /** Collects observations; every other option is passed through. */
@@ -88,9 +88,9 @@ const accepted: Row[] = [
 
 describe("createWireInspector metadata", () => {
   it.each(accepted)("reports %s %s", (version, _label, raw, metadata) => {
-    const observation = observeOne(raw, { direction: "csms-to-station", version });
+    const observation = observeOne(raw, { direction: "csms-to-cp", version });
     expect(observation.metadata).toStrictEqual(metadata);
-    expect(observation.direction).toBe("csms-to-station");
+    expect(observation.direction).toBe("csms-to-cp");
     expect(observation.version).toBe(version);
     expect(observation.size).toBe(utf8Length(raw));
     expect(observation.truncated).toBe(false);
@@ -121,7 +121,7 @@ describe("createWireInspector metadata", () => {
     ["2.1", '{"not":"an array"}', {}, "not-an-array"],
     ["2.1", '[2,"a","Heartbeat",{', {}, "invalid-json"],
   ] as const)("refuses on %s %s with diagnostic and evidence", (version, raw, evidence, reason) => {
-    const observation = observeOne(raw, { direction: "station-to-csms", version });
+    const observation = observeOne(raw, { direction: "cp-to-csms", version });
     expect(observation.metadata).toStrictEqual({ ...evidence, diagnostic: reason });
   });
 
@@ -392,7 +392,7 @@ describe("createWireInspector containment", () => {
   it("emits empty metadata and reports a TypeError for an unknown runtime version", () => {
     const { inspector, observations, errors } = collect({ capture: "raw" });
     const raw = '[2,"a","Heartbeat",{}]';
-    const bad = { direction: "station-to-csms", version: "1.5" } as unknown as WireContext;
+    const bad = { direction: "cp-to-csms", version: "1.5" } as unknown as WireContext;
     expect(() => inspector.observe(raw, bad)).not.toThrow();
     expect(observations).toHaveLength(1);
     expect(observations[0]!.metadata).toStrictEqual({});

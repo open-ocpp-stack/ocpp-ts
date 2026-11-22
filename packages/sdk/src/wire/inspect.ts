@@ -4,7 +4,7 @@ import { isVersion } from "./frames.js";
 import type { DiagnosticReason } from "./frames.js";
 
 /** Who sent the frame, named after the peers (matches the model `Role`). */
-export type WireDirection = "station-to-csms" | "csms-to-station";
+export type WireDirection = "cp-to-csms" | "csms-to-cp";
 /** How the caller obtained the text it observes; passed through, never checked. */
 export type WireEncoding = "text" | "binary" | "lossy-binary";
 export type WireCapture = "metadata" | "raw";

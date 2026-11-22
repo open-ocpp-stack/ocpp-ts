@@ -38,7 +38,7 @@ const inspector = createWireInspector({
 
 socket.on("message", (text: string) => {
   inspector.observe(text, {
-    direction: "station-to-csms",
+    direction: "cp-to-csms",
     version: "2.0.1",
     encoding: "text",
     connection: { chargePointId: "CP-1" },
@@ -66,10 +66,10 @@ goes to `onError`, and a `version` that is not a supported version goes to
 `onError` with an observation that has empty `metadata`. `direction` and
 `encoding` are passed through to the observation unchecked.
 
-The context of each call carries `direction` (`"station-to-csms"` or
-`"csms-to-station"`, named after the peers like the model `Role`), the
-negotiated `version` used to decode, and the optional `encoding` and
-`connection`. `connection` is an open record (session id, tenant,
+The context of each call carries `direction` (`"cp-to-csms"` or
+`"csms-to-cp"`, named after the peers like the model `Role` and identical to
+the Open OCPP Trace v1.1 directions), the negotiated `version` used to
+decode, and the optional `encoding` and `connection`. `connection` is an open record (session id, tenant,
 `chargePointId`, ...) that the observation keeps by reference.
 
 A `WireObservation` holds:
@@ -209,7 +209,7 @@ Trace SDK: the mapping and the export are tracked by #37.
 | `schemaVersion`                      | yes      | constant                                        | `"1.1"`                                                              |
 | `timestamp`                          | yes      | `timestamp`                                     | `date-time`                                                          |
 | `transport`                          | yes      | constant                                        | `json` or `soap`; always `json` here                                 |
-| `direction`                          | yes      | `direction`                                     | `station-to-csms` to `cp-to-csms`, `csms-to-station` to `csms-to-cp` |
+| `direction`                          | yes      | `direction`                                     | Identity: same values (`cp-to-csms`, `csms-to-cp`)                   |
 | `messageType`                        | yes      | `metadata.messageType`                          | 2 to `CALL`, 3 to `CALLRESULT`, 4 to `CALLERROR`; see the gaps below |
 | `ocppVersion`                        | no       | `version`                                       |                                                                      |
 | `chargePointId`                      | no       | `connection.chargePointId`                      | Only when the caller supplies it                                     |
