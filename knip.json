@@ -1,0 +1,19 @@
+{
+  "workspaces": {
+    ".": {
+      "entry": ["scripts/**/*.mjs"],
+      "project": ["scripts/**/*.mjs"]
+    },
+    "packages/sdk": {
+      "entry": [
+        "src/index.ts",
+        "src/model/index.ts",
+        "src/rpc/index.ts",
+        "src/wire/index.ts",
+        "src/transports/memory.ts",
+        "test/**/*.{test,types}.{ts,mjs}"
+      ],
+      "project": ["src/**/*.ts", "test/**/*.{ts,mjs}"]
+    }
+  }
+}

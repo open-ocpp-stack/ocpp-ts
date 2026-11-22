@@ -6,13 +6,20 @@
   ],
   "type": "module",
   "scripts": {
-    "check": "vp check .github docs examples normative packages scripts README.md CONTRIBUTING.md CHANGELOG.md package.json tsconfig.json && tsc --noEmit && node scripts/provenance.mjs --check",
+    "check": "vp check .changeset .github docs examples normative packages scripts README.md CONTRIBUTING.md CHANGELOG.md AGENTS.md knip.json package.json tsconfig.json && tsc --noEmit && node scripts/provenance.mjs --check && knip",
     "test": "vp test run",
     "build": "node scripts/provenance.mjs --check && tsc -p packages/sdk/tsconfig.build.json",
-    "package:verify": "node scripts/verify-package.mjs"
+    "package:verify": "node scripts/verify-package.mjs",
+    "changeset:add": "changeset",
+    "changeset:version": "changeset version",
+    "package:types": "attw --profile esm-only"
   },
   "devDependencies": {
+    "@arethetypeswrong/cli": "0.18.5",
+    "@changesets/cli": "3.0.3",
     "@types/node": "26.0.0",
+    "knip": "6.47.0",
+    "publint": "0.3.25",
     "typescript": "6.0.3",
     "vite-plus": "1.3.0"
   },

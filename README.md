@@ -1,7 +1,8 @@
 # Open OCPP Stack TypeScript
 
 The monorepo contains the independently consumable TypeScript SDK in `packages/sdk`.
-The SDK targets Node.js 26.13.1 through 26.x and supports Bun 1.4.4.
+The SDK supports Node.js 22.13+ within 22.x, Node.js 24.x and 26.x, and Bun
+1.4.4. The workspace and CI pin Node.js 26.13.1 for builds and tooling.
 
 ## Development
 
@@ -9,7 +10,7 @@ Install [mise](https://mise.jdx.dev/) and run these commands from the repository
 
 ```sh
 mise install
-mise exec -- bun install --frozen-lockfile
+mise exec -- bun install --frozen-lockfile --linker isolated
 mise exec -- bun run check
 mise exec -- bun run test
 mise exec -- bun run build

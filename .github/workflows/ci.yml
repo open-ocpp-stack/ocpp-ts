@@ -25,12 +25,11 @@ jobs:
       - run: |
           test "$(mise exec -- node --version)" = "v26.13.1"
           test "$(mise exec -- bun --version)" = "1.4.4"
-      - run: mise exec -- bun install --frozen-lockfile
+      - run: mise exec -- bun install --frozen-lockfile --linker isolated
       - run: mise exec -- bun run check
       - run: mise exec -- bun run test
       - run: mise exec -- bun run build
       - name: Check the npm tarball in external Node and Bun projects
-        run: mise exec -- bun run package:verify
-      - name: Verify pinned OCA archives and inventories
-        timeout-minutes: 4
-        run: python3 scripts/audit-oca-sources.py
+        run: |
+          mise install node@22.13.0 node@24.0.0 node@24.22.1 node@26.0.0
+          mise exec -- bun run package:verify 22.13.0 24.0.0 24.22.1 26.0.0

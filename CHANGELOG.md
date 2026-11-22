@@ -9,7 +9,7 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 
 ### Added
 
-- Standalone TypeScript SDK alpha for Node.js 26 and Bun with ESM exports and no runtime dependencies.
+- Standalone TypeScript SDK alpha for Node.js 22.13+, 24 and 26, and Bun with ESM exports and no runtime dependencies.
 - Typed negotiated sessions, request/response calls, deferred results, OCPP 2.1 SEND, and passive JSON frame inspection.
 - An in-memory transport and an external example that exchanges OCPP 1.6J BootNotification.
 - OCA provenance and capability data covering OCPP 1.6 JSON and SOAP, 2.0.1 JSON, and 2.1 JSON.
