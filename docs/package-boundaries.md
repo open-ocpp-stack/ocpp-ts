@@ -13,6 +13,7 @@ side-effect free and portable across Node.js 22.13+, 24.x, 26.x and Bun 1.4.4. I
 | `/wire`              | Version-aware OCPP-J frame codec and passive inspector       |
 | `/rpc`               | Session operations, handlers, results and events             |
 | `/transports/memory` | In-process negotiation and exchange for M0                   |
+| `/validation`        | Strict payload validator with per-version OCPP error codes   |
 | `/validation/v16`    | OCPP 1.6 vendored JSON schemas, keyed by action, frozen      |
 | `/validation/v201`   | OCPP 2.0.1 vendored JSON schemas, keyed by action, frozen    |
 | `/validation/v21`    | OCPP 2.1 vendored JSON schemas, keyed by action, frozen      |
@@ -32,7 +33,8 @@ dependencies.
 The package ships the vendored JSON schemas verbatim under `schemas/`, with
 their manifest and notice. Each `/validation` version entry point imports its
 own version's schemas only, as JSON modules, so importing one version never
-loads another. The internal JSON Schema engine ships in `dist/json-schema/`
+loads another. `/validation` loads no schema: its validator receives one
+version's set. The internal JSON Schema engine ships in `dist/json-schema/`
 without an export.
 
 M0 uses a zero-dependency rule for the prototype. In M1–M4, replace that
@@ -45,7 +47,7 @@ installation boundary.
 
 Bun uses the isolated linker with hoisting disabled to expose undeclared
 workspace dependencies. CI verifies the frozen installation. Knip checks
-unused dependencies and code with the eleven public SDK entry points declared.
+unused dependencies and code with the twelve public SDK entry points declared.
 The build uses TypeScript to emit unbundled ESM and declarations, preserving
 the module boundaries and explicit export map. Vite+ runs checks and tests.
 The packed artifacts and external resolver tests verify this build. Revisit
@@ -57,7 +59,8 @@ external project compiles the public imports with NodeNext and Bundler
 resolution and runs [the BootNotification example](../examples/boot-notification.ts).
 It also compiles payload types imported from the type-only version entry
 points, whose JavaScript modules are empty, and loads a `/validation` schema
-set, whose JSON imports must print no runtime warning.
+set, whose JSON imports must print no runtime warning, into a `/validation`
+validator.
 The npm installs enable engine checks. The verifier reports the tarball size,
 files and dependency trees. Set `OCPP_PACK_DIR` to an absolute directory to
 retain the tarball.
