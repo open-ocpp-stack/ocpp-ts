@@ -3,6 +3,8 @@ import type {
   ActionRole,
   CallAction,
   InitiatorOf,
+  RequestOf,
+  ResponseOf,
   SendAction,
   Version,
   actionCatalog,
@@ -113,3 +115,52 @@ export type RemoteStartInitiatorAcrossVersions = Expect<
 export type BootInitiator201 = Expect<Equal<InitiatorOf<"2.0.1", "BootNotification">, "station">>;
 // @ts-expect-error NotifyPeriodicEventStream does not exist in OCPP 2.0.1
 export type StreamInitiator201 = InitiatorOf<"2.0.1", "NotifyPeriodicEventStream">;
+
+// OCPP 1.6 Security Whitepaper Edition 4 actions join the 1.6 JSON catalog
+// with the direction of their sender.
+export type SignCertificateByStation16 = Expect<
+  Has<CallAction<"1.6", "station">, "SignCertificate">
+>;
+export type SecurityEventByStation16 = Expect<
+  Has<CallAction<"1.6", "station">, "SecurityEventNotification">
+>;
+export type GetLogByCsms16 = Expect<Has<CallAction<"1.6", "csms">, "GetLog">>;
+export type InstallCertificateByCsms16 = Expect<
+  Has<CallAction<"1.6", "csms">, "InstallCertificate">
+>;
+export type SignCertificateNotByCsms16 = Expect<
+  Equal<Has<CallAction<"1.6", "csms">, "SignCertificate">, false>
+>;
+export type GetLogNotByStation16 = Expect<
+  Equal<Has<CallAction<"1.6", "station">, "GetLog">, false>
+>;
+export type WhitepaperNotIn201 = Expect<
+  Equal<Has<ActionName<"2.0.1">, "SignedUpdateFirmware">, false>
+>;
+export type GetLogRequest16 = Expect<
+  Equal<
+    RequestOf<"1.6", "GetLog">,
+    {
+      readonly log: {
+        readonly remoteLocation: string;
+        readonly oldestTimestamp?: string;
+        readonly latestTimestamp?: string;
+      };
+      readonly logType: "DiagnosticsLog" | "SecurityLog";
+      readonly requestId: number;
+      readonly retries?: number;
+      readonly retryInterval?: number;
+    }
+  >
+>;
+export type GetLogResponseStatus16 = Expect<
+  Equal<ResponseOf<"1.6", "GetLog">["status"], "Accepted" | "Rejected" | "AcceptedCanceled">
+>;
+type StationCall16<A extends CallAction<"1.6", "station">> = A;
+type CsmsCall16<A extends CallAction<"1.6", "csms">> = A;
+export type SignCertificateInitiator16 = StationCall16<"SignCertificate">;
+export type GetLogInitiator16 = CsmsCall16<"GetLog">;
+// @ts-expect-error GetLog is sent by the Central System, not the Charge Point
+export type GetLogFromStation16 = StationCall16<"GetLog">;
+// @ts-expect-error SignCertificate is sent by the Charge Point, not the Central System
+export type SignCertificateFromCsms16 = CsmsCall16<"SignCertificate">;

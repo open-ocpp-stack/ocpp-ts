@@ -112,6 +112,14 @@ describe("registered actions", () => {
     expect(validatorOf("2.0.1", { actions: [diagnostics] }).version).toBe("2.0.1");
   });
 
+  it("counts the OCPP 1.6 Security Whitepaper actions as 1.6 catalog actions", () => {
+    const signed = { ...heartbeatPlus, action: "SignedUpdateFirmware" };
+    expect(() => validatorOf("1.6", { actions: [signed] })).toThrow(
+      new TypeError('Extension action "SignedUpdateFirmware" is an OCPP 1.6 action'),
+    );
+    expect(validatorOf("2.0.1", { actions: [signed] }).version).toBe("2.0.1");
+  });
+
   it("compiles every registry schema eagerly with the validator's engine", () => {
     const oneOf = { ...heartbeatPlus, response: { $schema: DRAFT_06, oneOf: [] } };
     expect(() => validatorOf("2.0.1", { actions: [oneOf] })).toThrow(
