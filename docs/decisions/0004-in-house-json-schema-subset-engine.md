@@ -93,5 +93,7 @@ by documented defaults.
 
 Revisit trigger: a differential test against Ajv over the OCPP schemas and
 fixtures, asking whether both agree on every verdict. The external review
-asked for it. It is not done yet. A disagreement, or a keyword outside the
-subset in a future schema edition, reopens this decision.
+asked for it. It is not done yet;
+[#74](https://github.com/open-ocpp-stack/ocpp-ts/issues/74) owns it. A
+disagreement, or a keyword outside the subset in a future schema edition,
+reopens this decision.

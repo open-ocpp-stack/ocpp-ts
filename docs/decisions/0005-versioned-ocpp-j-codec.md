@@ -63,8 +63,10 @@ limits) the codec exists to settle, and the package is pre-1.0.
 - Bad, because removing `inspectWire` breaks M0 callers; the package is
   pre-1.0.
 - Bad, because the session's behaviour changed with the migration (for
-  example `null` payloads now reach handlers); the changes are pinned by
-  tests in `session-frames.test.ts`.
+  example `null` CALL and SEND payloads now reach handlers, and a CALLRESULT
+  whose payload is not a JSON object, `null` included, now settles its
+  pending call with an `invalid-response` failure); the changes are pinned
+  by tests in `session-frames.test.ts`.
 - Neutral, because the session tolerates on reception a CALLERROR that the
   codec refuses only for a field limit (a 2.x description over 255
   characters) when its message id is usable: the pending call still settles
@@ -80,8 +82,10 @@ limits) the codec exists to settle, and the package is pre-1.0.
 ### Confirmation
 
 Golden wire, round-trip and refusal matrices (version × frame kind), type
-tests for version gating, and a test that `inspectWire` is no longer
-exported.
+tests for version gating, a test that `inspectWire` is no longer
+exported, and the `session-frames.test.ts` case « settles a CALLRESULT
+whose payload is … as an invalid-response failure » (`null`, an array, a
+number).
 
 ## Pros and Cons of the Options
 
