@@ -126,9 +126,10 @@ async function generatePayloadTypes(directory, catalog) {
       const release = releases.find(({ version }) => version === target.version);
       assert(release, `No release for OCPP ${target.version} in sources.json`);
       const { entries, archiveSha256 } = await loadSchemas(directory, manifest, target);
-      const callActions = Object.entries(catalog[target.version])
-        .filter(([, { CALL }]) => CALL.length > 0)
-        .map(([action]) => action);
+      const actionsOf = (kind) =>
+        Object.entries(catalog[target.version])
+          .filter(([, routes]) => routes[kind].length > 0)
+          .map(([action]) => action);
       assert.equal(archiveSha256, release.archive.sha256, `Archive mismatch for ${target.version}`);
       const source = [
         ...header,
@@ -137,7 +138,7 @@ async function generatePayloadTypes(directory, catalog) {
         `// archiveSha256: ${archiveSha256}`,
         `// schemaManifestSha256: ${manifestSha256}`,
         "",
-        emitPayloadTypes(entries, callActions),
+        emitPayloadTypes(entries, actionsOf("CALL"), actionsOf("SEND")),
       ].join("\n");
       return [target.output, format(target.output, source)];
     }),

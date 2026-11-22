@@ -1841,3 +1841,5 @@ export interface CallResponses {
   UnpublishFirmware: UnpublishFirmwareResponse;
   UpdateFirmware: UpdateFirmwareResponse;
 }
+
+export type SendPayloads = Record<never, never>;

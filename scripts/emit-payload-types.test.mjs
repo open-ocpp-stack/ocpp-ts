@@ -280,6 +280,41 @@ test("rejects a CALL action without a request or response root type", () => {
   assert.throws(() => emitPayloadTypes(entries("ResetResponse"), ["Reset"]), /ResetRequest.*Reset/);
 });
 
+test("maps each SEND action to its root type", () => {
+  const entries = ["ResetRequest", "ResetResponse", "Stream"].map((typeName, index) => ({
+    typeName,
+    schema: root({}),
+    source: `file${index}.json`,
+  }));
+  const output = emitPayloadTypes(entries, ["Reset"], ["Stream"]).replace(/\s+/g, " ");
+  assert.match(output, /export interface SendPayloads \{ Stream: Stream; \}/);
+  assert.doesNotMatch(output, /CallRequests \{[^}]*Stream/);
+  const none = emitPayloadTypes(entries, ["Reset"], []).replace(/\s+/g, " ");
+  assert.match(none, /export type SendPayloads = Record<never, never>;/);
+  assert.doesNotMatch(emitPayloadTypes(entries, ["Reset"]), /SendPayloads/);
+});
+
+test("rejects a SEND action without a root type", () => {
+  const entries = ["ResetRequest", "ResetResponse"].map((typeName) => ({
+    typeName,
+    schema: root({}),
+    source: `${typeName}.json`,
+  }));
+  assert.throws(() => emitPayloadTypes(entries, ["Reset"], ["Stream"]), /No Stream root type/);
+});
+
+test("rejects a SEND map named like a schema type", () => {
+  const entries = ["SendPayloads", "Stream"].map((typeName) => ({
+    typeName,
+    schema: root({}),
+    source: `${typeName}.json`,
+  }));
+  assert.throws(
+    () => emitPayloadTypes(entries, [], ["Stream"]),
+    /Map SendPayloads clashes with a schema type/,
+  );
+});
+
 test("rejects a CALL map named like a schema type", () => {
   const entries = (...names) =>
     names.map((typeName) => ({ typeName, schema: root({}), source: `${typeName}.json` }));

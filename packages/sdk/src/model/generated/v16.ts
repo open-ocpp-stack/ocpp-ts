@@ -608,3 +608,5 @@ export interface CallResponses {
   UnlockConnector: UnlockConnectorResponse;
   UpdateFirmware: UpdateFirmwareResponse;
 }
+
+export type SendPayloads = Record<never, never>;

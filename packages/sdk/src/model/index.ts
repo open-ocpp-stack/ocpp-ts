@@ -128,11 +128,10 @@ export type ResponseOf<V extends Version, A extends CallAction<V, ActionRole>> =
   A
 >;
 
-// The generator emits CALL maps only; 2.1 is the only version with SEND actions.
 type SendPayloadMaps = {
-  readonly "1.6": Record<never, never>;
-  readonly "2.0.1": Record<never, never>;
-  readonly "2.1": { readonly NotifyPeriodicEventStream: v21.NotifyPeriodicEventStream };
+  readonly "1.6": v16.SendPayloads;
+  readonly "2.0.1": v201.SendPayloads;
+  readonly "2.1": v21.SendPayloads;
 };
 
 /** Payload of SEND action `A` in version `V`; no action qualifies in 1.6 and 2.0.1. */
