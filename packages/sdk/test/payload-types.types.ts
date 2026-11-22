@@ -1,11 +1,8 @@
-// Smoke checks on the generated payload types. The public type surface
-// (entry points, request/response maps) is tested once it is exported.
-import type {
-  HeartbeatRequest,
-  BootNotificationRequest as Boot16,
-} from "../src/model/generated/v16.js";
-import type { CustomDataType, ResetRequest as Reset201 } from "../src/model/generated/v201.js";
-import type { ResetRequest as Reset21 } from "../src/model/generated/v21.js";
+// Smoke checks on the generated payload types, through the type-only
+// ./model/v16, ./model/v201 and ./model/v21 entry points.
+import type { HeartbeatRequest, BootNotificationRequest as Boot16 } from "../src/model/v16.js";
+import type { CustomDataType, ResetRequest as Reset201 } from "../src/model/v201.js";
+import type { ResetRequest as Reset21 } from "../src/model/v21.js";
 
 export const boot16: Boot16 = { chargePointVendor: "Vendor", chargePointModel: "Model" };
 // @ts-expect-error chargePointModel is required

@@ -26,9 +26,30 @@ const tsc = require.resolve("typescript/bin/tsc");
 const name = "@open-ocpp-stack/ocpp-ts";
 const { version } = JSON.parse(readFileSync(join(sdk, "package.json"), "utf8"));
 const provenance = ["capabilities.json", "NOTICE.md", "sources.json"];
+// Compiled by each consumer: the type-only payload entry points resolve
+// through the package name and agree with RequestOf.
+const payloadTypes = [
+  'import type { RequestOf } from "@open-ocpp-stack/ocpp-ts/model";',
+  'import type * as v16 from "@open-ocpp-stack/ocpp-ts/model/v16";',
+  'import type * as v201 from "@open-ocpp-stack/ocpp-ts/model/v201";',
+  'import type * as v21 from "@open-ocpp-stack/ocpp-ts/model/v21";',
+  'const boot16: v16.BootNotificationRequest = { chargePointVendor: "V", chargePointModel: "M" };',
+  'const boot201: v201.CallRequests["BootNotification"] = {',
+  '  chargingStation: { model: "M", vendorName: "V" },',
+  '  reason: "PowerUp",',
+  "};",
+  'const reset21: v21.ResetRequest = { type: "ImmediateAndResume" };',
+  "// @ts-expect-error ImmediateAndResume is new in OCPP 2.1",
+  'export const reset201: v201.ResetRequest = { type: "ImmediateAndResume" };',
+  'export const requests: [RequestOf<"1.6", "BootNotification">, RequestOf<"2.0.1", "BootNotification">, RequestOf<"2.1", "Reset">] = [boot16, boot201, reset21];',
+  "",
+].join("\n");
 const entryPoints = new Map([
   [".", "index"],
   ["./model", "model/index"],
+  ["./model/v16", "model/v16"],
+  ["./model/v201", "model/v201"],
+  ["./model/v21", "model/v21"],
   ["./rpc", "rpc/index"],
   ["./wire", "wire/index"],
   ["./transports/memory", "transports/memory"],
@@ -69,6 +90,7 @@ function verifyConsumer(directory, archive, runtime, node = process.execPath) {
     join(root, "examples", "boot-notification.ts"),
     join(directory, "boot-notification.ts"),
   );
+  writeFileSync(join(directory, "payload-types.ts"), payloadTypes);
 
   if (runtime === "node") {
     run(
@@ -113,7 +135,7 @@ function verifyConsumer(directory, archive, runtime, node = process.execPath) {
         types: [],
         outDir: "compiled",
       },
-      files: ["boot-notification.ts"],
+      files: ["boot-notification.ts", "payload-types.ts"],
     }),
   );
   run(node, [tsc, "-p", "."], directory, env);
