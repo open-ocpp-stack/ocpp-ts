@@ -22,7 +22,20 @@ import type {
 } from "../model/index.js";
 import { categoryCodes, categoryOf } from "./codes.js";
 import type { DiagnosticCategory, ValidationErrorCode } from "./codes.js";
-import type { JsonSchemaDocument, VersionSchemas } from "./schemas.js";
+import {
+  DEFAULT_MAX_DEPTH,
+  compileExtensions,
+  customDataIssues,
+  dataTransferKey,
+  issuesAt,
+} from "./extensions.js";
+import type {
+  ActionDescriptor,
+  ExtensionIssue,
+  ValidationContext,
+  ValidationExtensions,
+} from "./extensions.js";
+import type { VersionSchemas } from "./schemas.js";
 
 export type { DiagnosticCategory, ValidationErrorCode, VersionSchemas };
 export { authorizeAction } from "./authorization.js";
@@ -30,20 +43,42 @@ export type {
   AuthorizationFailure,
   AuthorizationFrame,
   AuthorizationInput,
+  AuthorizationOptions,
 } from "./authorization.js";
 export type { AuthorizationErrorCode, AuthorizationReason } from "./codes.js";
+export { defineAction, defineCustomData, defineDataTransfer } from "./extensions.js";
+export type {
+  ActionDescriptor,
+  CustomDataDescriptor,
+  DataTransferDescriptor,
+  ExtensionRoute,
+  ValidationContext,
+  ValidationExtensions,
+} from "./extensions.js";
 
 /** Payload kinds of version `V`: SEND exists from OCPP 2.1 on. */
 export type PayloadKind<V extends Version> = V extends "2.1"
   ? "request" | "response" | "send"
   : "request" | "response";
 
-export interface ValidatorOptions<V extends Version> {
+export interface ValidatorOptions<
+  V extends Version,
+  A extends ActionDescriptor = ActionDescriptor,
+> {
   readonly version: V;
   /** Schema set of the same version; another version's set is a `TypeError`. */
   readonly schemas: VersionSchemas<NoInfer<V>>;
   /** Resource bounds passed to the schema engine; positive integers. */
   readonly limits?: { readonly maxDepth?: number; readonly maxIssues?: number };
+  /**
+   * Extension registries, copied and frozen at creation. An action name of
+   * the version's catalog is refused: extensions never override a normative
+   * schema.
+   */
+  readonly extensions?: ValidationExtensions<
+    NoInfer<V>,
+    A & { readonly action: Unlisted<NoInfer<V>, A["action"]> }
+  >;
 }
 
 /** One broken rule. It names where and which rule, never the offending value. */
@@ -87,6 +122,14 @@ export class ValidationError<V extends Version = Version> extends Error {
 /** A string that is not an action of version `V`, such as an extension action. */
 type Unlisted<V extends Version, A extends string> = A extends ActionName<V> ? never : A;
 type Failed<V extends Version, T> = Result<T, ValidationFailure<V>>;
+/** Payload kinds of a CALL action, the only kinds a registered action has. */
+type CallKind = "request" | "response";
+/** Payload type a registered action declares for `kind`. */
+type RegisteredPayload<
+  X extends ActionDescriptor,
+  A extends string,
+  K extends CallKind,
+> = NonNullable<Extract<X, { readonly action: A }>["~types"]>[K];
 
 /**
  * Validator of one OCPP version's payloads.
@@ -97,30 +140,48 @@ type Failed<V extends Version, T> = Result<T, ValidationFailure<V>>;
  * not have, or an action that is not a string. An action without a schema for
  * that kind is a failure with one `unknown-action` diagnostic, not a throw.
  */
-export interface Validator<V extends Version> {
+export interface Validator<V extends Version, X extends ActionDescriptor = never> {
   readonly version: V;
-  /** Checks `payload`; never throws for any payload. */
-  validate(action: string, kind: PayloadKind<V>, payload: unknown): Failed<V, void>;
+  /**
+   * Checks `payload`; never throws for any payload. `context` carries the keys
+   * of a DataTransfer response, which has none of its own.
+   */
+  validate(
+    action: string,
+    kind: PayloadKind<V>,
+    payload: unknown,
+    context?: ValidationContext,
+  ): Failed<V, void>;
   /** Checks `payload` and returns it, unchanged and typed; never throws for any payload. */
   safeParse<A extends CallAction<V, ActionRole>>(
     action: A,
     kind: "request",
     payload: unknown,
+    context?: ValidationContext,
   ): Failed<V, RequestOf<V, A>>;
   safeParse<A extends CallAction<V, ActionRole>>(
     action: A,
     kind: "response",
     payload: unknown,
+    context?: ValidationContext,
   ): Failed<V, ResponseOf<V, A>>;
   safeParse<A extends SendAction<V>>(
     action: A,
     kind: "send",
     payload: unknown,
+    context?: ValidationContext,
   ): Failed<V, SendPayloadOf<V, A>>;
+  safeParse<A extends X["action"], K extends CallKind>(
+    action: A,
+    kind: K,
+    payload: unknown,
+    context?: ValidationContext,
+  ): Failed<V, RegisteredPayload<X, A, K>>;
   safeParse<A extends string>(
     action: Unlisted<V, A>,
     kind: PayloadKind<V>,
     payload: unknown,
+    context?: ValidationContext,
   ): Failed<V, unknown>;
   /**
    * Checks `payload` and returns it, unchanged and typed.
@@ -131,24 +192,47 @@ export interface Validator<V extends Version> {
     action: A,
     kind: "request",
     payload: unknown,
+    context?: ValidationContext,
   ): RequestOf<V, A>;
   parse<A extends CallAction<V, ActionRole>>(
     action: A,
     kind: "response",
     payload: unknown,
+    context?: ValidationContext,
   ): ResponseOf<V, A>;
-  parse<A extends SendAction<V>>(action: A, kind: "send", payload: unknown): SendPayloadOf<V, A>;
-  parse<A extends string>(action: Unlisted<V, A>, kind: PayloadKind<V>, payload: unknown): unknown;
+  parse<A extends SendAction<V>>(
+    action: A,
+    kind: "send",
+    payload: unknown,
+    context?: ValidationContext,
+  ): SendPayloadOf<V, A>;
+  parse<A extends X["action"], K extends CallKind>(
+    action: A,
+    kind: K,
+    payload: unknown,
+    context?: ValidationContext,
+  ): RegisteredPayload<X, A, K>;
+  parse<A extends string>(
+    action: Unlisted<V, A>,
+    kind: PayloadKind<V>,
+    payload: unknown,
+    context?: ValidationContext,
+  ): unknown;
 }
 
 /**
  * Creates a validator for one version's schema set. Schemas compile lazily on
  * first use and are cached by this validator only: validators share no state.
+ * Extension registries are copied, frozen and compiled at creation.
  *
- * @throws TypeError when the schema set belongs to another version or a limit
- * is not a positive integer.
+ * @throws TypeError when the schema set belongs to another version, a limit
+ * is not a positive integer, or an extension registration is malformed,
+ * duplicated, names a catalog action, is CustomData for OCPP 1.6 or carries a
+ * schema the engine refuses.
  */
-export function createValidator<V extends Version>(options: ValidatorOptions<V>): Validator<V> {
+export function createValidator<V extends Version, X extends ActionDescriptor = never>(
+  options: ValidatorOptions<V, X>,
+): Validator<V, X> {
   const { version, schemas } = options;
   if (schemas.version !== version) {
     throw new TypeError(
@@ -156,59 +240,97 @@ export function createValidator<V extends Version>(options: ValidatorOptions<V>)
     );
   }
   const compiler = createSchemaCompiler({ ...options.limits });
+  const maxDepth = options.limits?.maxDepth ?? DEFAULT_MAX_DEPTH;
+  const extensions = compileExtensions(version, compiler, options.extensions);
   const codes = categoryCodes[version] as Readonly<
     Record<DiagnosticCategory, ValidationErrorCode<V>>
   >;
 
-  const diagnostic = (
-    instancePath: string,
-    keyword: string,
-    category: DiagnosticCategory,
-  ): ValidationDiagnostic<V> => ({ instancePath, keyword, category, code: codes[category] });
+  // Field by field: the engine's params may carry payload values.
+  const diagnostic = ({ instancePath, keyword }: ExtensionIssue): ValidationDiagnostic<V> => {
+    const category = keyword === "action" ? "unknown-action" : categoryOf(keyword);
+    return { instancePath, keyword, category, code: codes[category] };
+  };
 
-  function diagnose(
-    table: Readonly<Record<string, JsonSchemaDocument>>,
-    action: string,
-    payload: unknown,
-  ): readonly ValidationDiagnostic<V>[] {
+  /** Issues of the normative schema, else of a registered action, for `kind`. */
+  function normativeIssues(action: string, kind: PayloadKind<V>, payload: unknown) {
+    const table: Readonly<Record<string, object>> = schemas[kind];
     // Own keys only: `toString` or `__proto__` is an unknown action, not a schema.
-    if (!Object.hasOwn(table, action)) {
-      return [diagnostic("", "action", "unknown-action")];
-    }
-    const result = compiler.compile(table[action])(payload);
-    // Field by field: the engine's params may carry payload values.
-    return result.ok
-      ? []
-      : result.error.map((issue) =>
-          diagnostic(issue.instancePath, issue.keyword, categoryOf(issue.keyword)),
-        );
+    const validator = Object.hasOwn(table, action)
+      ? compiler.compile(table[action])
+      : kind === "send"
+        ? undefined
+        : extensions.actions.get(action)?.[kind as CallKind];
+    return validator === undefined
+      ? [{ instancePath: "", keyword: "action" }]
+      : issuesAt(validator, payload, "");
   }
 
-  function validate(action: string, kind: string, payload: unknown): Failed<V, void> {
+  /** Issues of the DataTransfer and CustomData registries, once the payload is normative. */
+  function registryIssues(
+    action: string,
+    kind: PayloadKind<V>,
+    payload: unknown,
+    context: ValidationContext | undefined,
+  ): ExtensionIssue[] {
+    const issues: ExtensionIssue[] = [];
+    const message = payload as { vendorId?: string; messageId?: string; data?: unknown };
+    const keys = kind === "request" ? message : context?.dataTransfer;
+    if (action === "DataTransfer" && keys !== undefined && kind !== "send") {
+      const registered = extensions.dataTransfer.get(
+        dataTransferKey(keys.vendorId!, keys.messageId),
+      );
+      const validator = registered?.[kind as CallKind];
+      if (validator !== undefined && Object.hasOwn(message, "data")) {
+        issues.push(...issuesAt(validator, message.data, "/data"));
+      }
+    }
+    if (extensions.customData.size > 0) {
+      issues.push(...customDataIssues(payload, extensions.customData, maxDepth));
+    }
+    return issues;
+  }
+
+  function validate(
+    action: string,
+    kind: string,
+    payload: unknown,
+    context?: ValidationContext,
+  ): Failed<V, void> {
     if (typeof action !== "string") {
       throw new TypeError(`Action must be a string, got ${typeof action}`);
     }
     if (!(kind === "request" || kind === "response" || (kind === "send" && version === "2.1"))) {
       throw new TypeError(`OCPP ${version} has no ${JSON.stringify(kind)} payload kind`);
     }
-    const diagnostics = diagnose(schemas[kind], action, payload);
+    checkContext(context);
+    const payloadKind = kind as PayloadKind<V>;
+    const issues = normativeIssues(action, payloadKind, payload);
+    const diagnostics = (
+      issues.length > 0 ? issues : registryIssues(action, payloadKind, payload, context)
+    ).map(diagnostic);
     const [first] = diagnostics;
     if (first === undefined) {
       return { ok: true, value: undefined };
     }
     return {
       ok: false,
-      error: { version, action, kind: kind as PayloadKind<V>, code: first.code, diagnostics },
+      error: { version, action, kind: payloadKind, code: first.code, diagnostics },
     };
   }
 
-  function safeParse(action: string, kind: string, payload: unknown): Failed<V, unknown> {
-    const result = validate(action, kind, payload);
+  function safeParse(
+    action: string,
+    kind: string,
+    payload: unknown,
+    context?: ValidationContext,
+  ): Failed<V, unknown> {
+    const result = validate(action, kind, payload, context);
     return result.ok ? { ok: true, value: payload } : result;
   }
 
-  function parse(action: string, kind: string, payload: unknown): unknown {
-    const result = validate(action, kind, payload);
+  function parse(action: string, kind: string, payload: unknown, context?: ValidationContext) {
+    const result = validate(action, kind, payload, context);
     if (!result.ok) {
       throw new ValidationError(result.error);
     }
@@ -216,5 +338,22 @@ export function createValidator<V extends Version>(options: ValidatorOptions<V>)
   }
 
   // The overloads only narrow the payload type; one implementation serves them all.
-  return Object.freeze({ version, validate, safeParse, parse }) as Validator<V>;
+  return Object.freeze({ version, validate, safeParse, parse }) as Validator<V, X>;
+}
+
+/** A malformed context is a programmer error, whatever the action. */
+function checkContext(context: unknown): void {
+  if (context === undefined) {
+    return;
+  }
+  const keys = (context as { dataTransfer?: unknown } | null)?.dataTransfer;
+  const { vendorId, messageId } = (keys ?? {}) as Record<string, unknown>;
+  if (
+    typeof context !== "object" ||
+    context === null ||
+    (keys !== undefined &&
+      (typeof vendorId !== "string" || !(messageId === undefined || typeof messageId === "string")))
+  ) {
+    throw new TypeError("Validation context dataTransfer needs a string vendorId and messageId");
+  }
 }

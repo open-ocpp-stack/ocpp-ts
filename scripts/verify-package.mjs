@@ -255,6 +255,7 @@ try {
     "json-schema/formats",
     "validation/authorization",
     "validation/codes",
+    "validation/extensions",
     "validation/schemas",
     "validation/generated/v16",
     "validation/generated/v201",
