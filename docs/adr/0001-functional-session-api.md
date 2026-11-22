@@ -31,8 +31,13 @@ response and its application status represent separate outcomes.
 
 `onCall` and `onSend` register one handler per action and return idempotent
 unsubscribe functions. `onEvent(session, name, listener)` exposes frame
-direction, type and correlation ID, handler error metadata, and a payload-free
-`receive-error` when processing an incoming frame rejects. An outgoing frame
+direction, type and correlation ID, handler error metadata, `invalid-payload`
+(message type, correlation ID and action of an incoming CALL or SEND whose
+payload is not a JSON object), and a payload-free `receive-error` when
+processing an incoming frame rejects. A handler only receives object
+payloads: a `null`, array or scalar CALL payload is answered with a CALLERROR
+carrying the version's payload code (`FormationViolation` for 1.6,
+`ProtocolError` for 2.x) and a SEND is not answered. An outgoing frame
 event follows local write completion. A reply write failure is observed at
 the receiver and does not trigger a second reply. The peer's pending call
 awaits a response in this prototype.

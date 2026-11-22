@@ -59,6 +59,17 @@ async function contract() {
   const messageType: Extract<SessionEvent, { type: "frame" }>["messageType"] = 6;
   const messageTypes: 2 | 3 | 4 | 5 | 6 = messageType;
   void messageTypes;
+  onEvent(csms21, "invalid-payload", (event) => {
+    const action: string = event.action;
+    const messageId: string = event.messageId;
+    const refusedType: 2 | 6 = event.messageType;
+    void [action, messageId, refusedType];
+    // @ts-expect-error An invalid-payload event carries no payload.
+    void event.payload;
+  });
+  // @ts-expect-error Only a CALL (2) or a SEND (6) is refused for its payload.
+  const refusedResult: Extract<SessionEvent, { type: "invalid-payload" }>["messageType"] = 3;
+  void refusedResult;
 
   if (negotiated.version === "2.1" && negotiated.role === "station") {
     await call(negotiated, "BootNotification", modernBoot);

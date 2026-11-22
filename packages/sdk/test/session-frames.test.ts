@@ -26,11 +26,15 @@ function peer<V extends "1.6" | "2.0.1" | "2.1", R extends Role>(version: V, rol
   onEvent(session, "frame", ({ direction, messageType }) => {
     if (direction === "incoming") incoming.push(messageType);
   });
+  const invalid: unknown[] = [];
+  onEvent(session, "invalid-payload", (event) => {
+    invalid.push({ ...event });
+  });
   const receive = async (frame: unknown) => {
     deliver(JSON.stringify(frame));
     await new Promise<void>((resolve) => setImmediate(resolve));
   };
-  return { session, written, incoming, receive };
+  return { session, written, incoming, invalid, receive };
 }
 
 async function settles(promise: Promise<unknown>): Promise<boolean> {
@@ -67,9 +71,13 @@ describe("session frame decoding", () => {
     },
   );
 
-  it.each(["1.6", "2.0.1", "2.1"] as const)(
-    "dispatches a CALL whose payload is null on %s",
-    async (version) => {
+  it.each([
+    ["1.6", "FormationViolation"],
+    ["2.0.1", "ProtocolError"],
+    ["2.1", "ProtocolError"],
+  ] as const)(
+    "refuses a CALL whose payload is null on %s with %s, before its handler",
+    async (version, code) => {
       // Typed as 2.1 to pick one payload shape; the session runs on `version`.
       const station = peer(version as "2.1", "station");
       const received: unknown[] = [];
@@ -78,27 +86,87 @@ describe("session frame decoding", () => {
         return { status: "Accepted" };
       });
       await station.receive([2, "reset-1", "Reset", null]);
-      expect(received).toEqual([null]);
-      expect(station.written).toEqual([[3, "reset-1", { status: "Accepted" }]]);
+      expect(received).toEqual([]);
+      expect(station.written).toEqual([[4, "reset-1", code, "", {}]]);
+      expect(station.invalid).toEqual([
+        { type: "invalid-payload", messageType: 2, messageId: "reset-1", action: "Reset" },
+      ]);
     },
   );
 
-  it("answers a CALL with a null payload and no handler with NotImplemented", async () => {
+  it("answers a CALL with a null payload and no handler with the payload code", async () => {
     const csms = peer("1.6", "csms");
     await csms.receive([2, "boot-1", "BootNotification", null]);
-    expect(csms.written).toEqual([[4, "boot-1", "NotImplemented", "", {}]]);
+    expect(csms.written).toEqual([[4, "boot-1", "FormationViolation", "", {}]]);
+    expect(csms.invalid).toEqual([
+      { type: "invalid-payload", messageType: 2, messageId: "boot-1", action: "BootNotification" },
+    ]);
   });
 
-  it("dispatches a SEND whose payload is null on 2.1", async () => {
+  it("answers a CALL with an object payload and no handler with NotImplemented", async () => {
+    const csms = peer("1.6", "csms");
+    await csms.receive([2, "boot-1", "BootNotification", {}]);
+    expect(csms.written).toEqual([[4, "boot-1", "NotImplemented", "", {}]]);
+    expect(csms.invalid).toEqual([]);
+  });
+
+  it.each([
+    ["1.6", "an array", [], "FormationViolation"],
+    ["1.6", "a scalar", 1, "FormationViolation"],
+    ["2.0.1", "an array", [], "ProtocolError"],
+    ["2.0.1", "a scalar", "x", "ProtocolError"],
+    ["2.1", "an array", [], "ProtocolError"],
+    ["2.1", "a scalar", true, "ProtocolError"],
+  ] as const)(
+    "refuses a %s CALL whose payload is %s with its payload code",
+    async (version, _, payload, code) => {
+      // Typed as 2.1 to pick one payload shape; the session runs on `version`.
+      const station = peer(version as "2.1", "station");
+      const received: unknown[] = [];
+      onCall(station.session, "Reset", (request) => {
+        received.push(request);
+        return { status: "Accepted" };
+      });
+      await station.receive([2, "reset-1", "Reset", payload]);
+      expect(received).toEqual([]);
+      expect(station.written).toEqual([[4, "reset-1", code, "", {}]]);
+      expect(station.invalid).toEqual([
+        { type: "invalid-payload", messageType: 2, messageId: "reset-1", action: "Reset" },
+      ]);
+    },
+  );
+
+  it.each([
+    ["null", null],
+    ["an array", []],
+  ] as const)("drops a 2.1 SEND whose payload is %s before its handler", async (_, payload) => {
     const csms = peer("2.1", "csms");
     const received: unknown[] = [];
     onSend(csms.session, "NotifyPeriodicEventStream", (request) => {
       received.push(request);
     });
-    await csms.receive([6, "send-1", "NotifyPeriodicEventStream", null]);
-    expect(received).toEqual([null]);
+    await csms.receive([6, "send-1", "NotifyPeriodicEventStream", payload]);
+    expect(received).toEqual([]);
     expect(csms.written).toEqual([]);
+    expect(csms.invalid).toEqual([
+      {
+        type: "invalid-payload",
+        messageType: 6,
+        messageId: "send-1",
+        action: "NotifyPeriodicEventStream",
+      },
+    ]);
   });
+
+  it.each(["2.0.1", "2.1"] as const)(
+    "neither answers nor reports a %s signed CALL with a malformed extension",
+    async (version) => {
+      const csms = peer(version, "csms");
+      await csms.receive([2, "signed-1", [], "BootNotification-Signed", { payload: "x" }]);
+      expect(csms.written).toEqual([]);
+      expect(csms.invalid).toEqual([]);
+    },
+  );
 
   it.each([
     ["1.6", 5],
