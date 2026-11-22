@@ -1,8 +1,6 @@
 import { decodeFrame } from "../src/index.js";
 import type { Version, WireObservationMetadata } from "../src/index.js";
 
-export const versions = ["1.6", "2.0.1", "2.1"] as const;
-
 // Each vector must be observed verbatim: never parsed, re-encoded or normalised.
 export const fidelityVectors = [
   ["numeric message id (refused, kept)", '[2,123,"Heartbeat",{}]'],
