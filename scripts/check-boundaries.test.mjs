@@ -35,6 +35,33 @@ for (const [start, target, entries, expected] of [
   });
 }
 
+test("allows the JSON Schema engine to depend on its own folder", () => {
+  checkGraph(
+    new Map([
+      ["json-schema/index.ts", ["json-schema/compile.ts"]],
+      ["json-schema/compile.ts", ["json-schema/formats.ts"]],
+    ]),
+    [],
+  );
+});
+
+for (const [target, graph] of [
+  ["model/index.ts", [["json-schema/index.ts", ["model/index.ts"]]]],
+  ["node:fs", [["json-schema/compile.ts", ["node:fs"]]]],
+  ["some-package", [["json-schema/formats.ts", ["some-package"]]]],
+  [
+    "a transitive wire/index.ts",
+    [
+      ["json-schema/a.ts", ["json-schema/b.ts"]],
+      ["json-schema/b.ts", ["wire/index.ts"]],
+    ],
+  ],
+]) {
+  test("rejects a JSON Schema engine dependency on " + target, () => {
+    assert.throws(() => checkGraph(new Map(graph), []), /JSON Schema engine dependency forbidden/);
+  });
+}
+
 test("rejects runtime, optional, peer and bundled dependencies", () => {
   checkRuntimeDependencies({ devDependencies: { typescript: "6.0.3" } });
   for (const key of [
