@@ -137,8 +137,9 @@ type RegisteredPayload<
  * Throw contract: `validate` and `safeParse` never throw for any payload;
  * `parse` throws only {@link ValidationError}, for an invalid payload. All
  * three throw a `TypeError` for a programmer error: a `kind` the version does
- * not have, or an action that is not a string. An action without a schema for
- * that kind is a failure with one `unknown-action` diagnostic, not a throw.
+ * not have, an action that is not a string, or a malformed `context`. An
+ * action without a schema for that kind is a failure with one
+ * `unknown-action` diagnostic, not a throw.
  */
 export interface Validator<V extends Version, X extends ActionDescriptor = never> {
   readonly version: V;

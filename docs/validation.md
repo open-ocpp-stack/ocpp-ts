@@ -19,13 +19,13 @@ validity reads the payload only: it does not know who sent it.
 
 ## Contracts
 
-| Call                           | Returns                              | Throws                                                                                                         |
-| ------------------------------ | ------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
-| `authorizeAction(input)`       | `Result<void, AuthorizationFailure>` | `TypeError`: non-string action, unknown version, frame or role, `send` before 2.1                              |
-| `validator.validate(a, k, p)`  | `Result<void, ValidationFailure>`    | `TypeError`: non-string action, unknown kind, `send` before 2.1                                                |
-| `validator.safeParse(a, k, p)` | `Result<payload, ValidationFailure>` | same as `validate`                                                                                             |
-| `validator.parse(a, k, p)`     | the payload, unchanged and typed     | same, plus `ValidationError` (carries `.failure`) when invalid                                                 |
-| `createValidator(options)`     | a frozen `Validator`                 | `TypeError`: schema set of another version, limit not a positive integer, a refused extension (see Extensions) |
+| Call                                    | Returns                              | Throws                                                                                                         |
+| --------------------------------------- | ------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `authorizeAction(input, options?)`      | `Result<void, AuthorizationFailure>` | `TypeError`: non-string action, unknown version, frame or role, `send` before 2.1, a refused registered action |
+| `validator.validate(a, k, p, context?)` | `Result<void, ValidationFailure>`    | `TypeError`: non-string action, unknown kind, `send` before 2.1, malformed `context`                           |
+| `validator.safeParse(a, k, p)`          | `Result<payload, ValidationFailure>` | same as `validate`                                                                                             |
+| `validator.parse(a, k, p)`              | the payload, unchanged and typed     | same, plus `ValidationError` (carries `.failure`) when invalid                                                 |
+| `createValidator(options)`              | a frozen `Validator`                 | `TypeError`: schema set of another version, limit not a positive integer, a refused extension (see Extensions) |
 
 - An unknown action is a failure, never a throw: any string is accepted as an
   action, `toString` and `__proto__` included.
