@@ -103,6 +103,19 @@ describe("compile-time refusals", () => {
     expect(validate({ additionalItems: false }, [1]).ok).toBe(true);
   });
 
+  it("refuses id and $id below the root, where they would change the $ref base URI", () => {
+    refusesWithTypeError(
+      { properties: { foo: { $id: "urn:foo", type: "string" } } },
+      /"\$id".*#\/properties\/foo/,
+    );
+    refusesWithTypeError(
+      { definitions: { x: { id: "urn:x", type: "string" } } },
+      /"id".*#\/definitions\/x/,
+    );
+    refusesWithTypeError({ items: { id: "urn:i" } }, /"id".*#\/items/);
+    expect(validate({ properties: { id: { type: "string" } } }, { id: "a" }).ok).toBe(true);
+  });
+
   it("refuses unsupported keyword values", () => {
     const cases: ReadonlyArray<readonly [object, RegExp]> = [
       [{ type: ["string", "null"] }, /type/],
@@ -232,6 +245,18 @@ describe("validation keywords", () => {
         { instancePath: "", schemaPath: "#/enum", keyword: "enum", params: { allowedValues } },
       ]);
     }
+  });
+
+  it("exposes enum values that cannot corrupt the compiled validator", () => {
+    const validator = compiler.compile({ enum: [1, 2, { k: [1] }] });
+    const first = validator(3);
+    const params = (first.ok ? {} : first.error[0]?.params) as {
+      allowedValues: [number, number, { k: number[] }];
+    };
+    expect(() => (params.allowedValues as unknown as number[]).push(3)).toThrow(TypeError);
+    expect(() => params.allowedValues[2].k.push(2)).toThrow(TypeError);
+    expect(validator(3).ok).toBe(false);
+    expect(validator({ k: [1, 2] }).ok).toBe(false);
   });
 
   it("checks items, minItems and maxItems", () => {

@@ -23,7 +23,7 @@ export interface ValidationLimits {
   readonly maxIssues: number;
 }
 
-/** Mutable state of one validation run; `stopped` is set once `maxIssues` is reached. */
+/** Mutable state of one validation run; `stopped` is set once an issue past `maxIssues` arrives. */
 interface ValidationState {
   readonly issues: SchemaIssue[];
   readonly maxIssues: number;
@@ -73,6 +73,7 @@ const ANNOTATIONS = new Set([
   "javaType",
   "default",
 ]);
+const ROOT_ONLY = new Set(["$schema", "id", "$id"]);
 const DEFINITIONS_PREFIX = "#/definitions/";
 
 const isObjectValue = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -172,9 +173,22 @@ function definitionName(ref: unknown, pointer: string): string {
   }
 }
 
+/** Deep copy of a JSON value, frozen so issue params cannot alter the compiled schema. */
+function frozenCopy(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return Object.freeze(value.map(frozenCopy));
+  }
+  if (isObjectValue(value)) {
+    return Object.freeze(
+      Object.fromEntries(Object.entries(value).map(([key, item]) => [key, frozenCopy(item)])),
+    );
+  }
+  return value;
+}
+
 /**
- * Records an issue. The `maxIssues`-th issue stops the run and is followed by
- * one `maxIssues` issue at the root.
+ * Records an issue. An issue arriving once `maxIssues` are recorded is dropped,
+ * replaced by one `maxIssues` issue at the root, and stops the run.
  */
 function fail(
   state: ValidationState,
@@ -184,7 +198,6 @@ function fail(
   params: SchemaIssue["params"],
 ): void {
   if (state.stopped) return;
-  state.issues.push({ instancePath, schemaPath, keyword, params });
   if (state.issues.length >= state.maxIssues) {
     state.issues.push({
       instancePath: "",
@@ -193,7 +206,9 @@ function fail(
       params: { limit: state.maxIssues },
     });
     state.stopped = true;
+    return;
   }
+  state.issues.push({ instancePath, schemaPath, keyword, params });
 }
 
 function compileNode(schema: unknown, pointer: string, context: DocumentContext): Check {
@@ -202,8 +217,10 @@ function compileNode(schema: unknown, pointer: string, context: DocumentContext)
   }
   const isRoot = schema === context.root;
   for (const key of Object.keys(schema)) {
-    if (key === "$schema" && !isRoot) {
-      throw new TypeError(`Keyword "$schema" is only allowed at the root, found at ${pointer}`);
+    // A nested `id` / `$id` would change the base URI `$ref` resolves against;
+    // only the root one is accepted, as an annotation.
+    if (ROOT_ONLY.has(key) && !isRoot) {
+      throw new TypeError(`Keyword "${key}" is only allowed at the root, found at ${pointer}`);
     }
     if (
       !KEYWORDS.has(key) &&
@@ -233,10 +250,11 @@ function compileNode(schema: unknown, pointer: string, context: DocumentContext)
   }
 
   if (has("enum")) {
-    const allowedValues = schema["enum"];
-    if (!Array.isArray(allowedValues) || allowedValues.length === 0) {
+    const declared = schema["enum"];
+    if (!Array.isArray(declared) || declared.length === 0) {
       throw invalid("enum", "a non-empty array");
     }
+    const allowedValues = frozenCopy(declared) as readonly unknown[];
     const schemaPath = at("enum");
     checks.push((value, path, state) => {
       if (!allowedValues.some((allowed) => jsonEqual(allowed, value))) {
