@@ -178,4 +178,16 @@ describe("decoding keeps evidence that encoding re-serialises", () => {
     expect(encode(frame, version)).toStrictEqual({ ok: true, raw: reencoded });
     expect(reencoded).not.toBe(wire);
   });
+
+  it("keeps the received key order, so only a value-equal frame re-serialises differently", () => {
+    const wire = '[3,"1",{"interval":300,"status":"Accepted"}]';
+    const decoded = decodeFrame(wire, { version: "2.1" });
+    if (!decoded.ok) throw new Error("expected a frame");
+    expect(encode(decoded.frame, "2.1")).toStrictEqual({ ok: true, raw: wire });
+    expect(decoded.frame).toStrictEqual([3, "1", { status: "Accepted", interval: 300 }]);
+    expect(encode([3, "1", { status: "Accepted", interval: 300 }], "2.1")).toStrictEqual({
+      ok: true,
+      raw: '[3,"1",{"status":"Accepted","interval":300}]',
+    });
+  });
 });
