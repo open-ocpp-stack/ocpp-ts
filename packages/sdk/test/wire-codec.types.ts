@@ -1,4 +1,4 @@
-import { decodeFrame, rpcErrorCodes } from "../src/index.js";
+import { decodeFrame, encodeFrame, rpcErrorCodes } from "../src/index.js";
 import type {
   CallErrorFrame,
   CallFrame,
@@ -6,6 +6,8 @@ import type {
   CallResultFrame,
   DecodeResult,
   DueResponse,
+  EncodableFrame,
+  EncodeResult,
   FrameDiagnostic,
   FrameFor,
   OcppFrame,
@@ -119,7 +121,60 @@ function decodeContract() {
   return [response, latest, latestFrame];
 }
 
+declare const latestFrame: FrameFor<"2.1">;
+declare const legacyEncodable: EncodableFrame<"1.6">;
+
+function encodeContract() {
+  // Every kind each version defines (J16 §4.2.1-4.2.3, P4-201/P4-21 §4.2, §7.1).
+  const results: EncodeResult[] = [
+    encodeFrame([2, "1", "Heartbeat", null], { version: "1.6" }),
+    encodeFrame([3, "1", {}], { version: "1.6" }),
+    encodeFrame([4, "1", "FormationViolation", "", {}], { version: "1.6" }),
+    encodeFrame(legacyEncodable, { version: "1.6" }),
+    encodeFrame([2, "1", "Heartbeat", {}], { version: "2.0.1" }),
+    encodeFrame([2, "1", {}, "Heartbeat-Signed", {}], { version: "2.0.1" }),
+    encodeFrame([3, "1", null], { version: "2.0.1" }),
+    encodeFrame([4, "1", "RpcFrameworkError", "", {}], { version: "2.0.1" }),
+    encodeFrame([2, "1", "Heartbeat", {}], { version: "2.1" }),
+    encodeFrame([2, "1", {}, "Heartbeat-Signed", {}], { version: "2.1" }),
+    encodeFrame([3, "1", null], { version: "2.1" }),
+    encodeFrame([4, "1", "FormatViolation", "", {}], { version: "2.1" }),
+    encodeFrame([5, "1", "ProtocolError", "", {}], { version: "2.1" }),
+    encodeFrame([6, "1", "NotifyPeriodicEventStream", null], { version: "2.1" }),
+    encodeFrame(latestFrame as EncodableFrame<"2.1">, { version: "2.1" }),
+  ];
+  const result = encodeFrame([3, "1", {}], { version: "1.6" });
+  const raw: string = result.ok ? result.raw : result.message;
+
+  // @ts-expect-error SEND does not exist on OCPP 1.6 (J16 §4.1.3).
+  encodeFrame([6, "1", "NotifyPeriodicEventStream", {}], { version: "1.6" });
+  // @ts-expect-error SEND does not exist on OCPP 2.0.1 (E201 §4.1).
+  encodeFrame([6, "1", "NotifyPeriodicEventStream", {}], { version: "2.0.1" });
+  // @ts-expect-error CALLRESULTERROR does not exist on OCPP 1.6 (J16 §4.1.3).
+  encodeFrame([5, "1", "ProtocolError", "", {}], { version: "1.6" });
+  // @ts-expect-error CALLRESULTERROR does not exist on OCPP 2.0.1 (E201 §4.1).
+  encodeFrame([5, "1", "ProtocolError", "", {}], { version: "2.0.1" });
+  // @ts-expect-error Signed messages do not exist on OCPP 1.6 (P4 §7.1 is 2.x only).
+  encodeFrame([2, "1", {}, "Heartbeat-Signed", {}], { version: "1.6" });
+  // @ts-expect-error RpcFrameworkError arrives with OCPP 2.0.1 (P4-201 §4.3 Table 8).
+  encodeFrame([4, "1", "RpcFrameworkError", "", {}], { version: "1.6" });
+  // @ts-expect-error OCPP 2.x spells it FormatViolation (J16E §5.2).
+  encodeFrame([4, "1", "FormationViolation", "", {}], { version: "2.0.1" });
+  // @ts-expect-error OCPP 2.1 spells it FormatViolation (P4-21 §4.3 Table 9).
+  encodeFrame([5, "1", "FormationViolation", "", {}], { version: "2.1" });
+  // @ts-expect-error A 2.1 frame may be a SEND, which OCPP 1.6 lacks: the version decides.
+  encodeFrame(latestFrame as EncodableFrame<"2.1">, { version: "1.6" });
+  // @ts-expect-error A FrameFor<"2.1"> is not a 1.6 frame.
+  encodeFrame(latestFrame, { version: "1.6" });
+  // @ts-expect-error A decoded 2.1 frame has a string code; narrow it to the table first.
+  encodeFrame(latestFrame, { version: "2.1" });
+  // @ts-expect-error The version option is required.
+  encodeFrame([3, "1", {}], {});
+  return [results, raw];
+}
+
 void [
+  encodeContract,
   legacyFrames,
   modernFrames,
   anyFrames,
