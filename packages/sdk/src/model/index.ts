@@ -128,6 +128,20 @@ export type ResponseOf<V extends Version, A extends CallAction<V, ActionRole>> =
   A
 >;
 
+// The generator emits CALL maps only; 2.1 is the only version with SEND actions.
+type SendPayloadMaps = {
+  readonly "1.6": Record<never, never>;
+  readonly "2.0.1": Record<never, never>;
+  readonly "2.1": { readonly NotifyPeriodicEventStream: v21.NotifyPeriodicEventStream };
+};
+
+/** Payload of SEND action `A` in version `V`; no action qualifies in 1.6 and 2.0.1. */
+export type SendPayloadOf<V extends Version, A extends SendAction<V, ActionRole>> = PayloadIn<
+  SendPayloadMaps,
+  V,
+  A
+>;
+
 function deepFreeze<T>(value: T): T {
   if (typeof value === "object" && value !== null) {
     for (const child of Object.values(value)) deepFreeze(child);
