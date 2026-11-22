@@ -253,3 +253,35 @@ describe("session frame decoding", () => {
     expect("inspectWire" in root).toBe(false);
   });
 });
+
+// #67: `encodeFrame` refuses values JSON would rewrite; the session's encode
+// step turns that refusal into a TypeError (ADR 0001, programmer error).
+describe("session encoding of values JSON would alter", () => {
+  it("resolves a call whose payload holds undefined as a transport failure carrying the TypeError", async () => {
+    const station = peer("1.6", "station");
+    const outgoing: number[] = [];
+    onEvent(station.session, "frame", ({ direction, messageType }) => {
+      if (direction === "outgoing") outgoing.push(messageType);
+    });
+    const request = { ...legacyBoot, firmwareVersion: undefined } as unknown as typeof legacyBoot;
+    const outcome = await call(station.session, "BootNotification", request);
+    expect(outcome).toEqual({
+      ok: false,
+      error: { kind: "transport", cause: expect.any(TypeError) },
+    });
+    const cause = (outcome as { error: { cause: Error } }).error.cause;
+    expect(cause.message).toContain("/3/firmwareVersion");
+    expect(station.written).toEqual([]);
+    expect(outgoing).toEqual([]);
+  });
+
+  it("answers InternalError when a handler response holds undefined", async () => {
+    const station = peer("2.1", "station");
+    const events: string[] = [];
+    onEvent(station.session, "handler-error", ({ type }) => events.push(type));
+    onCall(station.session, "Reset", () => ({ status: "Accepted", extra: undefined }) as never);
+    await station.receive([2, "reset-1", "Reset", { type: "Immediate" }]);
+    expect(events).toEqual(["handler-error"]);
+    expect(station.written).toEqual([[4, "reset-1", "InternalError", "", {}]]);
+  });
+});
