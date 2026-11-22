@@ -25,86 +25,23 @@ export type Result<T, E> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly error: E };
 
-export interface BootNotification16Request {
-  readonly chargePointVendor: string;
-  readonly chargePointModel: string;
-  readonly chargePointSerialNumber?: string;
-  readonly chargeBoxSerialNumber?: string;
-  readonly firmwareVersion?: string;
-  readonly iccid?: string;
-  readonly imsi?: string;
-  readonly meterType?: string;
-  readonly meterSerialNumber?: string;
-}
-
-interface Modem {
-  readonly iccid?: string;
-  readonly imsi?: string;
-  readonly customData?: CustomData;
-}
+// Prototype payload names, kept as aliases of the generated types. The 2.0.1
+// and 2.1 BootNotification and Reset responses only differ by validation-only
+// keywords, so the 2.0.1 types stand for both.
+export type BootNotification16Request = v16.BootNotificationRequest;
+export type BootNotification16Response = v16.BootNotificationResponse;
+export type BootNotification2xRequest = v201.BootNotificationRequest;
+export type BootNotification2xResponse = v201.BootNotificationResponse;
+export type Reset16Request = v16.ResetRequest;
+export type Reset16Response = v16.ResetResponse;
+export type Reset2xRequest<V extends "2.0.1" | "2.1"> = V extends "2.1"
+  ? v21.ResetRequest
+  : v201.ResetRequest;
+export type Reset2xResponse = v201.ResetResponse;
 
 interface CustomData {
   readonly vendorId: string;
   readonly [extension: string]: unknown;
-}
-
-interface StatusInfo {
-  readonly reasonCode: string;
-  readonly additionalInfo?: string;
-  readonly customData?: CustomData;
-}
-
-export interface BootNotification2xRequest {
-  readonly chargingStation: {
-    readonly model: string;
-    readonly vendorName: string;
-    readonly serialNumber?: string;
-    readonly firmwareVersion?: string;
-    readonly modem?: Modem;
-    readonly customData?: CustomData;
-  };
-  readonly reason:
-    | "ApplicationReset"
-    | "FirmwareUpdate"
-    | "LocalReset"
-    | "PowerUp"
-    | "RemoteReset"
-    | "ScheduledReset"
-    | "Triggered"
-    | "Unknown"
-    | "Watchdog";
-  readonly customData?: CustomData;
-}
-
-export interface BootNotification16Response {
-  readonly currentTime: string;
-  readonly interval: number;
-  readonly status: "Accepted" | "Pending" | "Rejected";
-}
-
-export interface BootNotification2xResponse extends BootNotification16Response {
-  readonly statusInfo?: StatusInfo;
-  readonly customData?: CustomData;
-}
-
-export interface Reset16Request {
-  readonly type: "Hard" | "Soft";
-}
-
-export interface Reset2xRequest<V extends "2.0.1" | "2.1"> {
-  readonly type: "Immediate" | "OnIdle" | (V extends "2.1" ? "ImmediateAndResume" : never);
-  readonly evseId?: number;
-  readonly customData?: CustomData;
-}
-
-export interface Reset16Response {
-  readonly status: "Accepted" | "Rejected";
-}
-
-export interface Reset2xResponse {
-  readonly status: Reset16Response["status"] | "Scheduled";
-  readonly statusInfo?: StatusInfo;
-  readonly customData?: CustomData;
 }
 
 interface StreamDataElement {
@@ -113,6 +50,8 @@ interface StreamDataElement {
   readonly customData?: CustomData;
 }
 
+// Not an alias yet: the prototype types data as a non-empty tuple, while the
+// generated type keeps minItems as validation only.
 export interface NotifyPeriodicEventStream {
   readonly id: number;
   readonly pending: number;
