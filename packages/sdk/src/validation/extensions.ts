@@ -33,6 +33,11 @@ export interface DataTransferDescriptor<Data = unknown, ResponseData = unknown> 
   readonly messageId?: string;
   readonly request?: JsonSchemaDocument;
   readonly response?: JsonSchemaDocument;
+  /**
+   * When `true`, a message of a kind with a registered schema must carry
+   * `data`: its absence fails like a missing required property.
+   */
+  readonly required?: boolean;
   readonly "~types"?: { readonly request: Data; readonly response: ResponseData };
 }
 
@@ -81,10 +86,11 @@ function checkFields(label: string, descriptor: unknown, fields: Record<string, 
   for (const [field, kind] of Object.entries(fields)) {
     const value = descriptor[field];
     const optional = kind.endsWith("?");
+    const type = kind.replace("?", "");
     const ok =
       (optional && value === undefined) ||
-      (kind.startsWith("string") ? typeof value === "string" : isObject(value));
-    expect(ok, `${label} ${field} must be ${kind.startsWith("string") ? "a string" : "a schema"}`);
+      (type === "schema" ? isObject(value) : typeof value === type);
+    expect(ok, `${label} ${field} must be ${type === "schema" ? "a schema" : `a ${type}`}`);
   }
 }
 
@@ -142,6 +148,7 @@ export function defineDataTransfer<Data = unknown, ResponseData = unknown>(
     messageId: "string?",
     request: "schema?",
     response: "schema?",
+    required: "boolean?",
   });
 }
 
@@ -189,11 +196,13 @@ export const dataTransferKey = (vendorId: string, messageId: string | undefined)
   JSON.stringify([vendorId, messageId ?? null]);
 
 type Validators = { readonly request?: SchemaValidator; readonly response?: SchemaValidator };
+/** A DataTransfer registration compiled; `required` only when `data` must be present. */
+type DataTransferValidators = Validators & { readonly required?: true };
 
 /** Registries of one validator, every schema compiled. */
 export interface CompiledExtensions {
   readonly actions: ReadonlyMap<string, Validators>;
-  readonly dataTransfer: ReadonlyMap<string, Validators>;
+  readonly dataTransfer: ReadonlyMap<string, DataTransferValidators>;
   readonly customData: ReadonlyMap<string, SchemaValidator>;
 }
 
@@ -229,7 +238,7 @@ export function compileExtensions(
     actions.set(action, both(`Extension action ${name(action)}`, descriptor));
   }
 
-  const dataTransfer = new Map<string, Validators>();
+  const dataTransfer = new Map<string, DataTransferValidators>();
   for (const descriptor of listOf(extensions, "dataTransfer", defineDataTransfer)) {
     const { vendorId, messageId } = descriptor;
     const label =
@@ -237,7 +246,10 @@ export function compileExtensions(
       (messageId === undefined ? " without messageId" : ` messageId ${name(messageId)}`);
     const key = dataTransferKey(vendorId, messageId);
     expect(!dataTransfer.has(key), `${label} is registered twice`);
-    dataTransfer.set(key, both(label, descriptor));
+    dataTransfer.set(key, {
+      ...both(label, descriptor),
+      ...(descriptor.required === true && { required: true as const }),
+    });
   }
 
   const customData = new Map<string, SchemaValidator>();

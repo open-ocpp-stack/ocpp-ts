@@ -292,6 +292,9 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
       const validator = registered?.[kind as CallKind];
       if (validator !== undefined && Object.hasOwn(message, "data")) {
         issues.push(...issuesAt(validator, message.data, "/data"));
+      } else if (validator !== undefined && registered?.required === true) {
+        // The engine's `required` diagnostic: at the object missing the property.
+        issues.push({ instancePath: "", keyword: "required" });
       }
     }
     if (extensions.customData.size > 0) {

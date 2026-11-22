@@ -118,6 +118,13 @@ export const stringSchema = defineAction({ action: "X", request: "{}", response:
 export const numericVendor = defineDataTransfer({ vendorId: 7 });
 // @ts-expect-error messageId is a string
 export const numericMessage = defineDataTransfer({ vendorId: "acme", messageId: 7 });
+export const requiredData = defineDataTransfer({
+  vendorId: "acme",
+  request: schema,
+  required: true,
+});
+// @ts-expect-error required is a boolean
+export const stringRequired = defineDataTransfer({ vendorId: "acme", required: "yes" });
 // @ts-expect-error a CustomData registration needs its schema
 export const noSchema = defineCustomData({ vendorId: "acme" });
 // @ts-expect-error the DataTransfer keys need a vendorId

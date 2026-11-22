@@ -203,6 +203,80 @@ describe("DataTransfer registry", () => {
     );
   });
 
+  describe("required data", () => {
+    const level = objectSchema({ level: { type: "integer" } });
+    const strict = defineDataTransfer({
+      vendorId: "acme",
+      request: level,
+      response: level,
+      required: true,
+    });
+    const occurrence = {
+      "1.6": "OccurenceConstraintViolation",
+      "2.0.1": "OccurrenceConstraintViolation",
+      "2.1": "OccurrenceConstraintViolation",
+    } as const;
+
+    for (const version of ["1.6", "2.0.1"] as const) {
+      it(`refuses a request and a response without data in ${version}`, () => {
+        const validator = validatorOf(version, { dataTransfer: [strict] });
+        const request = validator.validate("DataTransfer", "request", { vendorId: "acme" });
+        // The engine's `required` diagnostic at the root, as for a normative field.
+        expect(failureOf(request).diagnostics).toEqual([
+          {
+            instancePath: "",
+            keyword: "required",
+            category: "occurrence",
+            code: occurrence[version],
+          },
+        ]);
+        const keys = { dataTransfer: { vendorId: "acme" } };
+        const response = validator.validate(
+          "DataTransfer",
+          "response",
+          { status: "Accepted" },
+          keys,
+        );
+        expect(failureOf(response).code).toBe(occurrence[version]);
+        expect(pointers(response)).toEqual(["required "]);
+        // Present data goes to its schema, as before.
+        const data = version === "1.6" ? "x" : { level: "x" };
+        expect(
+          pointers(validator.validate("DataTransfer", "request", { vendorId: "acme", data })),
+        ).toEqual([version === "1.6" ? "type /data" : "type /data/level"]);
+      });
+    }
+
+    it("keeps absent data unchecked by default and for required false", () => {
+      const lax = defineDataTransfer({ vendorId: "acme", request: level, required: false });
+      for (const registration of [lax, { vendorId: "acme", request: level }]) {
+        const validator = validatorOf("2.1", { dataTransfer: [registration] });
+        expect(validator.validate("DataTransfer", "request", { vendorId: "acme" }).ok).toBe(true);
+      }
+    });
+
+    it("does not require data for a kind without a registered schema", () => {
+      const requestOnly = defineDataTransfer({ vendorId: "acme", request: level, required: true });
+      const validator = validatorOf("2.1", { dataTransfer: [requestOnly] });
+      const keys = { dataTransfer: { vendorId: "acme" } };
+      expect(validator.validate("DataTransfer", "response", { status: "Accepted" }, keys).ok).toBe(
+        true,
+      );
+      expect(
+        failureOf(validator.validate("DataTransfer", "request", { vendorId: "acme" })).code,
+      ).toBe("OccurrenceConstraintViolation");
+    });
+
+    it("refuses a non-boolean required", () => {
+      expect(() => defineDataTransfer({ vendorId: "acme", required: "yes" } as never)).toThrow(
+        new TypeError("DataTransfer registration required must be a boolean"),
+      );
+      expect(() =>
+        validatorOf("2.0.1", { dataTransfer: [{ vendorId: "acme", required: 1 }] }),
+      ).toThrow(TypeError);
+    });
+  });
+
   it("refuses the same vendorId and messageId registered twice", () => {
     expect(() => validatorOf("2.0.1", { dataTransfer: [acme, acmeAny] }).version).not.toThrow();
     expect(() => validatorOf("2.0.1", { dataTransfer: [acmeAny, { vendorId: "acme" }] })).toThrow(
