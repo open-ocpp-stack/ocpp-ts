@@ -21,7 +21,7 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 
 ### Changed
 
-- Sessions decode incoming frames with `decodeFrame` for their negotiated version: `null` CALL, CALLRESULT and SEND payloads are accepted, and frames the version refuses (message types it does not define, invalid message ids or actions, 2.x error descriptions over 255 characters) are ignored.
+- Sessions decode incoming frames with `decodeFrame` for their negotiated version: `null` CALL, CALLRESULT and SEND payloads are accepted, and frames the version refuses (message types it does not define, invalid message ids or actions) are ignored. A CALLERROR refused only because its 2.x description exceeds 255 characters still settles its pending call as a `remote` error.
 
 ### Removed
 

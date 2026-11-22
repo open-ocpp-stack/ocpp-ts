@@ -168,11 +168,24 @@ function peer(role: Role): Role {
   return role === "station" ? "csms" : "station";
 }
 
+// A CALLERROR refused only for a field limit (the 2.x description over
+// 255 characters, P4 Table 7) still settles its pending call.
+function toleratedCallError(
+  decoded: Extract<ReturnType<typeof decodeFrame>, { ok: false }>,
+): OcppFrame | undefined {
+  const { reason, messageType, messageId } = decoded.diagnostic;
+  if (reason !== "invalid-error" || messageType !== 4 || messageId === undefined) return undefined;
+  const [, , code, description, details]: unknown[] = JSON.parse(decoded.raw);
+  if (typeof code !== "string" || typeof description !== "string") return undefined;
+  if (details === null || typeof details !== "object" || Array.isArray(details)) return undefined;
+  return [4, messageId, code, description, details as Payload];
+}
+
 async function receive(session: NegotiatedSession, raw: string): Promise<void> {
   // Refused frames are ignored: the response they are owed is not sent yet.
   const decoded = decodeFrame(raw, { version: session.version });
-  if (!decoded.ok) return;
-  const { frame } = decoded;
+  const frame = decoded.ok ? decoded.frame : toleratedCallError(decoded);
+  if (!frame) return;
   // Signed CALLs (P4 §7.1) are not supported by the session and are ignored.
   if (frame.length === 5 && frame[0] === 2) return;
   const [type, messageId] = frame;

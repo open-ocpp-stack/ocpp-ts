@@ -125,17 +125,30 @@ describe("session frame decoding", () => {
   });
 
   it.each(["2.0.1", "2.1"] as const)(
-    "leaves a call pending on a %s CALLERROR whose description exceeds 255 characters",
+    "resolves a call on a %s CALLERROR whose description exceeds 255 characters",
     async (version) => {
       // Typed as 2.1 to pick one payload shape; the session runs on `version`.
       const station = peer(version as "2.1", "station");
       const outcome = call(station.session, "BootNotification", modernBoot);
-      // P4 Table 7: ErrorDescription is string[255].
-      await station.receive([4, "1", "InternalError", "x".repeat(256), {}]);
-      expect(station.incoming).toEqual([]);
-      expect(await settles(outcome)).toBe(false);
+      // P4 Table 7: ErrorDescription is string[255]. The codec still refuses
+      // the frame; the session tolerates a limit-only refusal of a CALLERROR.
+      const description = "x".repeat(256);
+      await station.receive([4, "1", "InternalError", description, { at: 1 }]);
+      expect(station.incoming).toEqual([4]);
+      await expect(outcome).resolves.toEqual({
+        ok: false,
+        error: { kind: "remote", code: "InternalError", description, details: { at: 1 } },
+      });
     },
   );
+
+  it("leaves a call pending on a 2.1 CALLERROR with an over-long description and an unusable message id", async () => {
+    const station = peer("2.1", "station");
+    const outcome = call(station.session, "BootNotification", modernBoot);
+    await station.receive([4, "", "InternalError", "x".repeat(256), {}]);
+    expect(station.incoming).toEqual([]);
+    expect(await settles(outcome)).toBe(false);
+  });
 
   it("resolves a 1.6 CALLERROR whatever its description length", async () => {
     const station = peer("1.6", "station");
