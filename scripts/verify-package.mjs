@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { publint } from "publint";
 import { formatMessage } from "publint/utils";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   copyFileSync,
   existsSync,
@@ -42,6 +42,23 @@ const payloadTypes = [
   "// @ts-expect-error ImmediateAndResume is new in OCPP 2.1",
   'export const reset201: v201.ResetRequest = { type: "ImmediateAndResume" };',
   'export const requests: [RequestOf<"1.6", "BootNotification">, RequestOf<"2.0.1", "BootNotification">, RequestOf<"2.1", "Reset">] = [boot16, boot201, reset21];',
+  'import { schemas } from "@open-ocpp-stack/ocpp-ts/validation/v16";',
+  'export const schemaVersion: "1.6" = schemas.version;',
+  "",
+].join("\n");
+// Run by each consumer: the JSON imports of a schema set load without any
+// runtime warning, and the validator uses them.
+const schemaSet = [
+  'import { createValidator } from "@open-ocpp-stack/ocpp-ts/validation";',
+  'import { schemas } from "@open-ocpp-stack/ocpp-ts/validation/v16";',
+  'const validator = createValidator({ version: "1.6", schemas });',
+  "console.log(JSON.stringify({",
+  "  version: schemas.version,",
+  "  requests: Object.keys(schemas.request).length,",
+  "  frozen: Object.isFrozen(schemas.request.Authorize),",
+  '  valid: validator.validate("Authorize", "request", { idTag: "A" }).ok,',
+  '  code: validator.safeParse("Authorize", "request", {}).error?.code,',
+  "}));",
   "",
 ].join("\n");
 const entryPoints = new Map([
@@ -53,6 +70,10 @@ const entryPoints = new Map([
   ["./rpc", "rpc/index"],
   ["./wire", "wire/index"],
   ["./transports/memory", "transports/memory"],
+  ["./validation", "validation/index"],
+  ["./validation/v16", "validation/v16"],
+  ["./validation/v201", "validation/v201"],
+  ["./validation/v21", "validation/v21"],
 ]);
 
 function run(binary, arguments_, cwd = root, env = process.env) {
@@ -91,6 +112,7 @@ function verifyConsumer(directory, archive, runtime, node = process.execPath) {
     join(directory, "boot-notification.ts"),
   );
   writeFileSync(join(directory, "payload-types.ts"), payloadTypes);
+  writeFileSync(join(directory, "schema-set.mjs"), schemaSet);
 
   if (runtime === "node") {
     run(
@@ -150,6 +172,20 @@ function verifyConsumer(directory, archive, runtime, node = process.execPath) {
   const response = JSON.parse(run(executable, ["compiled/boot-notification.js"], directory, env));
   assert.equal(response.status, "Accepted");
   assert.equal(response.interval, 60);
+  const loaded = spawnSync(executable, ["schema-set.mjs"], {
+    cwd: directory,
+    env,
+    encoding: "utf8",
+  });
+  assert.equal(loaded.status, 0, "schema-set.mjs failed\n" + loaded.stderr);
+  assert.equal(loaded.stderr, "", "Loading a schema set must print no warning");
+  assert.deepEqual(JSON.parse(loaded.stdout), {
+    version: "1.6",
+    requests: 28,
+    frozen: true,
+    valid: true,
+    code: "OccurenceConstraintViolation",
+  });
 
   if (runtime === "node") {
     const tree = JSON.parse(run("npm", ["ls", "--all", "--json"], directory, env));
@@ -170,7 +206,13 @@ function verifyConsumer(directory, archive, runtime, node = process.execPath) {
   }
   console.log(
     JSON.stringify(
-      { runtime, runtimeVersion, response, dependencies: { [name]: manifest.version } },
+      {
+        runtime,
+        runtimeVersion,
+        response,
+        schemaSet: JSON.parse(loaded.stdout),
+        dependencies: { [name]: manifest.version },
+      },
       null,
       2,
     ),
@@ -208,9 +250,27 @@ try {
     "model/generated/v16",
     "model/generated/v201",
     "model/generated/v21",
+    "json-schema/index",
+    "json-schema/compile",
+    "json-schema/formats",
+    "validation/authorization",
+    "validation/codes",
+    "validation/extensions",
+    "validation/schemas",
+    "validation/generated/v16",
+    "validation/generated/v201",
+    "validation/generated/v21",
+  ];
+  // The vendored schemas ship verbatim, with their manifest and notice.
+  const schemaManifest = JSON.parse(readFileSync(join(sdk, "schemas", "manifest.json"), "utf8"));
+  const schemaFiles = [
+    "schemas/manifest.json",
+    "schemas/NOTICE.md",
+    ...schemaManifest.files.map(({ path }) => path.replace(/^packages\/sdk\//, "")),
   ];
   const expectedFiles = [
     ...fixed,
+    ...schemaFiles,
     ...runtimeFiles.flatMap((path) => ["dist/" + path + ".d.ts", "dist/" + path + ".js"]),
   ];
   assert.deepEqual([...packed].sort(), expectedFiles.sort(), "Packed file allowlist changed");

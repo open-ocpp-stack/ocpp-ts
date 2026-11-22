@@ -39,6 +39,20 @@ export function checkGraph(graph, entries) {
       (path) => layer(path) === "json-schema",
       (path) => !path.startsWith("json-schema/"),
     ],
+    ["Validation", (path) => layer(path) === "validation", soap],
+    // The validator receives a schema set; importing it loads no schema.
+    [
+      "Validation API",
+      (path) => path === "validation/index.ts",
+      (path) => path.startsWith("../schemas/"),
+    ],
+    // Importing one version's schema set never loads another version's schemas.
+    ...["v16", "v201", "v21"].map((version) => [
+      "Validation " + version + " schema",
+      (path) => new RegExp("^validation/(?:generated/)?" + version + "\\.ts$").test(path),
+      (path) =>
+        /^\.\.\/schemas\/[^/]+\//.test(path) && !path.startsWith("../schemas/" + version + "/"),
+    ]),
   ];
   for (const [name, applies, forbidden] of rules) {
     for (const start of graph.keys()) {

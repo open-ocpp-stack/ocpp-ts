@@ -1,0 +1,328 @@
+// Extension registries: vendor actions, DataTransfer data and CustomData schemas.
+import type { SchemaCompiler, SchemaValidator } from "../json-schema/index.js";
+import { actionCatalog } from "../model/index.js";
+import type { ActionRole, Version } from "../model/index.js";
+import { deepFreeze } from "./schemas.js";
+import type { JsonSchemaDocument } from "./schemas.js";
+
+/** A direction an extension action may travel in, as a CALL. */
+export interface ExtensionRoute {
+  readonly sender: ActionRole;
+  readonly receiver: ActionRole;
+}
+
+/**
+ * An action outside the version's catalog, carried by CALL frames. `~types`
+ * exists in the type only: it carries the payload types `safeParse` returns.
+ */
+export interface ActionDescriptor<Name extends string = string, Req = unknown, Res = unknown> {
+  readonly action: Name;
+  readonly request: JsonSchemaDocument;
+  readonly response: JsonSchemaDocument;
+  /** At least one route: an action with none could never travel. */
+  readonly routes: readonly [ExtensionRoute, ...ExtensionRoute[]];
+  readonly "~types"?: { readonly request: Req; readonly response: Res };
+}
+
+/**
+ * Schemas of the `data` of the DataTransfer messages with this `vendorId` and
+ * `messageId` (an absent `messageId` matches an absent one only).
+ */
+export interface DataTransferDescriptor<Data = unknown, ResponseData = unknown> {
+  readonly vendorId: string;
+  readonly messageId?: string;
+  readonly request?: JsonSchemaDocument;
+  readonly response?: JsonSchemaDocument;
+  /**
+   * When `true`, a message of a kind with a registered schema must carry
+   * `data`: its absence fails like a missing required property.
+   */
+  readonly required?: boolean;
+  readonly "~types"?: { readonly request: Data; readonly response: ResponseData };
+}
+
+/** Schema of every `customData` object whose `vendorId` is this one (OCPP 2.x). */
+export interface CustomDataDescriptor<T = unknown> {
+  readonly vendorId: string;
+  readonly schema: JsonSchemaDocument;
+  readonly "~types"?: { readonly customData: T };
+}
+
+/**
+ * Extension registries of one validator. Every schema must declare `$schema`
+ * and stay inside the subset the vendored schemas use; OCPP 1.6 has no
+ * CustomData.
+ */
+export interface ValidationExtensions<
+  V extends Version = Version,
+  A extends ActionDescriptor = ActionDescriptor,
+> {
+  readonly actions?: readonly A[];
+  readonly dataTransfer?: readonly DataTransferDescriptor[];
+  readonly customData?: V extends "1.6" ? never : readonly CustomDataDescriptor[];
+}
+
+/** Keys of the DataTransfer response being validated, which carries none itself. */
+export interface ValidationContext {
+  readonly dataTransfer?: { readonly vendorId: string; readonly messageId?: string };
+}
+
+type Descriptor = Readonly<Record<string, unknown>>;
+
+const roles: readonly unknown[] = ["station", "csms", "local-controller"] satisfies ActionRole[];
+const isObject = (value: unknown): value is Descriptor =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const name = (value: unknown) => JSON.stringify(value);
+
+function expect(condition: boolean, message: string): asserts condition {
+  if (!condition) {
+    throw new TypeError(message);
+  }
+}
+
+/** Checks the shape of `fields` in `descriptor`, which it neither copies nor freezes. */
+function checkFields(label: string, descriptor: unknown, fields: Record<string, string>): void {
+  expect(isObject(descriptor), `${label} must be an object`);
+  for (const [field, kind] of Object.entries(fields)) {
+    const value = descriptor[field];
+    const optional = kind.endsWith("?");
+    const type = kind.replace("?", "");
+    const ok =
+      (optional && value === undefined) ||
+      (type === "schema" ? isObject(value) : typeof value === type);
+    expect(ok, `${label} ${field} must be ${type === "schema" ? "a schema" : `a ${type}`}`);
+  }
+}
+
+/** A frozen deep copy of `descriptor`, which must be checked already. */
+function freezeCopy<T>(label: string, descriptor: unknown): T {
+  try {
+    return deepFreeze(structuredClone(descriptor)) as T;
+  } catch (error) {
+    throw new TypeError(`${label} must be plain JSON data`, { cause: error });
+  }
+}
+
+/** A frozen deep copy of `descriptor`, after checking the shape of `fields`. */
+function snapshot<T>(label: string, descriptor: unknown, fields: Record<string, string>): T {
+  checkFields(label, descriptor, fields);
+  return freezeCopy(label, descriptor);
+}
+
+/**
+ * Checks the shape of an extension action and returns it as is: no copy, no
+ * freeze. The authorization path, which reads only names and routes, uses it.
+ */
+export function checkAction(descriptor: unknown): ActionDescriptor {
+  const { routes } = descriptor as { routes?: unknown };
+  expect(
+    Array.isArray(routes) &&
+      routes.length > 0 &&
+      routes.every(
+        (route: unknown) =>
+          isObject(route) && roles.includes(route["sender"]) && roles.includes(route["receiver"]),
+      ),
+    `Extension action ${name((descriptor as Descriptor).action)} routes must be a non-empty list of sender/receiver role pairs`,
+  );
+  checkFields("Extension action", descriptor, {
+    action: "string",
+    request: "schema",
+    response: "schema",
+  });
+  return descriptor as ActionDescriptor;
+}
+
+/** Checks and freezes an extension action. */
+export function defineAction<const Name extends string, Req = unknown, Res = unknown>(
+  descriptor: Omit<ActionDescriptor<Name, Req, Res>, "~types">,
+): ActionDescriptor<Name, Req, Res> {
+  return freezeCopy("Extension action", checkAction(descriptor));
+}
+
+/** Checks and freezes a DataTransfer registration. */
+export function defineDataTransfer<Data = unknown, ResponseData = unknown>(
+  descriptor: Omit<DataTransferDescriptor<Data, ResponseData>, "~types">,
+): DataTransferDescriptor<Data, ResponseData> {
+  return snapshot("DataTransfer registration", descriptor, {
+    vendorId: "string",
+    messageId: "string?",
+    request: "schema?",
+    response: "schema?",
+    required: "boolean?",
+  });
+}
+
+/** Checks and freezes a CustomData registration; OCPP 2.x validators only. */
+export function defineCustomData<T = unknown>(
+  descriptor: Omit<CustomDataDescriptor<T>, "~types">,
+): CustomDataDescriptor<T> {
+  return snapshot("CustomData registration", descriptor, { vendorId: "string", schema: "schema" });
+}
+
+function listOf<T>(registries: object | undefined, key: string, define: (x: never) => T): T[] {
+  const list: unknown = registries === undefined ? undefined : (registries as Descriptor)[key];
+  if (list === undefined) {
+    return [];
+  }
+  expect(Array.isArray(list), `Extension registry ${key} must be an array`);
+  return list.map((descriptor) => define(descriptor as never));
+}
+
+/**
+ * Registered actions of `version` by name: catalog names and duplicates are
+ * refused. `define` checks each descriptor: {@link defineAction} snapshots it,
+ * {@link checkAction} returns it as is.
+ */
+export function registeredActions(
+  version: Version,
+  extensions: object | undefined,
+  define: (descriptor: never) => ActionDescriptor,
+): ReadonlyMap<string, ActionDescriptor> {
+  const actions = new Map<string, ActionDescriptor>();
+  for (const descriptor of listOf(extensions, "actions", define)) {
+    const { action } = descriptor;
+    expect(
+      !Object.hasOwn(actionCatalog[version], action),
+      `Extension action ${name(action)} is an OCPP ${version} action`,
+    );
+    expect(!actions.has(action), `Extension action ${name(action)} is registered twice`);
+    actions.set(action, descriptor);
+  }
+  return actions;
+}
+
+/** Map key of a DataTransfer registration. */
+export const dataTransferKey = (vendorId: string, messageId: string | undefined) =>
+  JSON.stringify([vendorId, messageId ?? null]);
+
+type Validators = { readonly request?: SchemaValidator; readonly response?: SchemaValidator };
+/** A DataTransfer registration compiled; `required` only when `data` must be present. */
+type DataTransferValidators = Validators & { readonly required?: true };
+
+/** Registries of one validator, every schema compiled. */
+export interface CompiledExtensions {
+  readonly actions: ReadonlyMap<string, Validators>;
+  readonly dataTransfer: ReadonlyMap<string, DataTransferValidators>;
+  readonly customData: ReadonlyMap<string, SchemaValidator>;
+}
+
+/**
+ * Snapshots, checks and compiles the registries of a `version` validator.
+ *
+ * @throws TypeError on a malformed or duplicate registration, a catalog
+ * action name, CustomData for OCPP 1.6, or a schema the engine refuses.
+ */
+export function compileExtensions(
+  version: Version,
+  compiler: SchemaCompiler,
+  extensions: object | undefined,
+): CompiledExtensions {
+  const compile = (label: string, schema: JsonSchemaDocument | undefined) => {
+    try {
+      return schema === undefined ? undefined : compiler.compile(schema);
+    } catch (error) {
+      throw new TypeError(`${label} schema: ${(error as Error).message}`, { cause: error });
+    }
+  };
+  const both = (
+    label: string,
+    descriptor: { request?: JsonSchemaDocument; response?: JsonSchemaDocument },
+  ) => {
+    const request = compile(`${label} request`, descriptor.request);
+    const response = compile(`${label} response`, descriptor.response);
+    return { ...(request && { request }), ...(response && { response }) };
+  };
+
+  const actions = new Map<string, Validators>();
+  for (const [action, descriptor] of registeredActions(version, extensions, defineAction)) {
+    actions.set(action, both(`Extension action ${name(action)}`, descriptor));
+  }
+
+  const dataTransfer = new Map<string, DataTransferValidators>();
+  for (const descriptor of listOf(extensions, "dataTransfer", defineDataTransfer)) {
+    const { vendorId, messageId } = descriptor;
+    const label =
+      `DataTransfer vendorId ${name(vendorId)}` +
+      (messageId === undefined ? " without messageId" : ` messageId ${name(messageId)}`);
+    const key = dataTransferKey(vendorId, messageId);
+    expect(!dataTransfer.has(key), `${label} is registered twice`);
+    dataTransfer.set(key, {
+      ...both(label, descriptor),
+      ...(descriptor.required === true && { required: true as const }),
+    });
+  }
+
+  const customData = new Map<string, SchemaValidator>();
+  expect(
+    version !== "1.6" || (extensions as Descriptor | undefined)?.["customData"] === undefined,
+    "OCPP 1.6 has no CustomData",
+  );
+  for (const { vendorId, schema } of listOf(extensions, "customData", defineCustomData)) {
+    const label = `CustomData vendorId ${name(vendorId)}`;
+    expect(!customData.has(vendorId), `${label} is registered twice`);
+    customData.set(vendorId, compile(label, schema) as SchemaValidator);
+  }
+
+  return Object.freeze({ actions, dataTransfer, customData });
+}
+
+/** Where and which rule; the engine's params are never copied. */
+export interface ExtensionIssue {
+  readonly instancePath: string;
+  readonly keyword: string;
+}
+
+/** The engine's `maxDepth` default, which it does not export. */
+export const DEFAULT_MAX_DEPTH = 64;
+
+const escapePointer = (key: string) => key.replaceAll("~", "~0").replaceAll("/", "~1");
+
+/** Issues of `validator` on `instance`, located under `prefix`. */
+export function issuesAt(
+  validator: SchemaValidator,
+  instance: unknown,
+  prefix: string,
+): ExtensionIssue[] {
+  const result = validator(instance);
+  return result.ok
+    ? []
+    : result.error.map((issue) => ({
+        instancePath: prefix + issue.instancePath,
+        keyword: issue.keyword,
+      }));
+}
+
+/**
+ * Validates every object under a `customData` property whose `vendorId` is
+ * registered. The walk stops at `maxDepth` like the engine: a deeper object or
+ * array is reported, not descended into.
+ */
+export function customDataIssues(
+  payload: unknown,
+  registry: ReadonlyMap<string, SchemaValidator>,
+  maxDepth: number,
+): ExtensionIssue[] {
+  const issues: ExtensionIssue[] = [];
+  const visit = (node: unknown, path: string, depth: number): void => {
+    if (typeof node !== "object" || node === null) {
+      return;
+    }
+    if (depth > maxDepth) {
+      issues.push({ instancePath: path, keyword: "maxDepth" });
+      return;
+    }
+    for (const [key, child] of Object.entries(node)) {
+      const at = `${path}/${escapePointer(key)}`;
+      const validator =
+        key === "customData" && !Array.isArray(node) && isObject(child)
+          ? registry.get(child["vendorId"] as string)
+          : undefined;
+      if (validator !== undefined) {
+        issues.push(...issuesAt(validator, child, at));
+      }
+      visit(child, at, depth + 1);
+    }
+  };
+  visit(payload, "", 0);
+  return issues;
+}

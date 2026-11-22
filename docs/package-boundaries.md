@@ -13,10 +13,15 @@ side-effect free and portable across Node.js 22.13+, 24.x, 26.x and Bun 1.4.4. I
 | `/wire`              | Version-aware OCPP-J frame codec and passive inspector       |
 | `/rpc`               | Session operations, handlers, results and events             |
 | `/transports/memory` | In-process negotiation and exchange for M0                   |
+| `/validation`        | Payload validator, action authorization, per-version codes   |
+| `/validation/v16`    | OCPP 1.6 vendored JSON schemas, keyed by action, frozen      |
+| `/validation/v201`   | OCPP 2.0.1 vendored JSON schemas, keyed by action, frozen    |
+| `/validation/v21`    | OCPP 2.1 vendored JSON schemas, keyed by action, frozen      |
 
 The [OCPP-J codec](ocpp-j-codec.md) owns frame decoding and encoding per
 negotiated version, and reports the response a refused frame is owed as data.
-Payload validation against the message schemas is tracked by #15. Network
+Payload validation against the message schemas belongs to
+[`/validation`](validation.md). Network
 transports own negotiation and I/O. Transport implementations depend on the
 RPC contract. SOAP transport and XML codecs need an opt-in installation
 boundary before delivery. Toolkit will provide application-facing helpers and
@@ -25,6 +30,14 @@ downstream consumers. SDK runtime cannot depend on simulator code, toolkit
 cannot depend on the viewer, and model and RPC cannot depend on SOAP. The
 artifact has zero runtime dependencies, including optional, peer and bundled
 dependencies.
+
+The package ships the vendored JSON schemas verbatim under `schemas/`, with
+their manifest and notice. Each `/validation` version entry point imports its
+own version's schemas only, as JSON modules, so importing one version never
+loads another. `/validation` loads no schema: its validator receives one
+version's set. The internal JSON Schema engine ships in `dist/json-schema/`
+without an export. [Validation](validation.md) describes the checks, their order
+and the error codes per version.
 
 M0 uses a zero-dependency rule for the prototype. In M1–M4, replace that
 rule as needed with dependency checks per module or installable package.
@@ -36,7 +49,7 @@ installation boundary.
 
 Bun uses the isolated linker with hoisting disabled to expose undeclared
 workspace dependencies. CI verifies the frozen installation. Knip checks
-unused dependencies and code with the eight public SDK entry points declared.
+unused dependencies and code with the twelve public SDK entry points declared.
 The build uses TypeScript to emit unbundled ESM and declarations, preserving
 the module boundaries and explicit export map. Vite+ runs checks and tests.
 The packed artifacts and external resolver tests verify this build. Revisit
@@ -47,7 +60,9 @@ metadata and Are the Types Wrong? checks the ESM resolution profile. Each
 external project compiles the public imports with NodeNext and Bundler
 resolution and runs [the BootNotification example](../examples/boot-notification.ts).
 It also compiles payload types imported from the type-only version entry
-points, whose JavaScript modules are empty.
+points, whose JavaScript modules are empty, and loads a `/validation` schema
+set, whose JSON imports must print no runtime warning, into a `/validation`
+validator.
 The npm installs enable engine checks. The verifier reports the tarball size,
 files and dependency trees. Set `OCPP_PACK_DIR` to an absolute directory to
 retain the tarball.

@@ -62,6 +62,76 @@ for (const [target, graph] of [
   });
 }
 
+test("allows a validation version module to reach its own version's schemas", () => {
+  checkGraph(
+    new Map([
+      ["validation/v201.ts", ["validation/generated/v201.ts", "validation/schemas.ts"]],
+      ["validation/generated/v201.ts", ["../schemas/v201/AuthorizeRequest.json"]],
+      ["validation/schemas.ts", ["model/index.ts"]],
+    ]),
+    ["validation/v201.ts"],
+  );
+});
+
+for (const [name, graph] of [
+  ["directly", [["validation/generated/v16.ts", ["../schemas/v21/AuthorizeRequest.json"]]]],
+  [
+    "through a shared module",
+    [
+      ["validation/v21.ts", ["validation/schemas.ts"]],
+      ["validation/schemas.ts", ["../schemas/v201/AuthorizeRequest.json"]],
+    ],
+  ],
+  [
+    "through another version module",
+    [
+      ["validation/v201.ts", ["validation/generated/v16.ts"]],
+      ["validation/generated/v16.ts", ["../schemas/v16/Authorize.json"]],
+    ],
+  ],
+]) {
+  test("rejects a validation version module reaching another version's schemas " + name, () => {
+    assert.throws(() => checkGraph(new Map(graph), []), /Validation .* dependency forbidden/);
+  });
+}
+
+test("allows the validation API to reach the engine, the codes and the model", () => {
+  checkGraph(
+    new Map([
+      [
+        "validation/index.ts",
+        ["json-schema/index.ts", "validation/codes.ts", "validation/schemas.ts", "model/index.ts"],
+      ],
+      ["validation/codes.ts", ["validation/schemas.ts", "model/index.ts"]],
+    ]),
+    ["validation/index.ts"],
+  );
+});
+
+for (const [name, graph] of [
+  ["directly", [["validation/index.ts", ["../schemas/v16/Authorize.json"]]]],
+  [
+    "through a version module",
+    [
+      ["validation/index.ts", ["validation/v21.ts"]],
+      ["validation/v21.ts", ["validation/generated/v21.ts"]],
+      ["validation/generated/v21.ts", ["../schemas/v21/AuthorizeRequest.json"]],
+    ],
+  ],
+]) {
+  test("rejects the validation API reaching a schema file " + name, () => {
+    assert.throws(() => checkGraph(new Map(graph), []), /Validation API dependency forbidden/);
+  });
+}
+
+test("rejects a validation dependency on SOAP", () => {
+  const graph = new Map([
+    ["validation/index.ts", ["validation/shared.ts"]],
+    ["validation/shared.ts", ["transports/soap.ts"]],
+  ]);
+  assert.throws(() => checkGraph(graph, []), /Validation dependency forbidden/);
+});
+
 test("rejects runtime, optional, peer and bundled dependencies", () => {
   checkRuntimeDependencies({ devDependencies: { typescript: "6.0.3" } });
   for (const key of [

@@ -57,9 +57,9 @@ including versions, bindings, action identifiers, message types and directions.
 The package ships the source manifest, that matrix and this notice. From this
 release, it also ships TypeScript types generated from the official JSON
 schemas attributed above. Generated types do not copy the schema
-`description` text. The repository carries the schemas themselves, copied
-verbatim with their own attribution notice; the package does not ship them
-yet. ZIPs, specification and errata documents and
+`description` text. The package also ships the schemas themselves, copied
+verbatim with their manifest and their own attribution notice, for runtime
+validation. ZIPs, specification and errata documents and
 WSDLs stay out of the repository and the package. Any other artifact requires
 an artifact-specific redistribution review before inclusion. Review the
 upstream terms and notices and obtain permission where needed.

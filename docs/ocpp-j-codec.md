@@ -2,8 +2,8 @@
 
 The `/wire` entry point decodes and encodes OCPP-J frames (JSON over
 WebSocket) for a negotiated OCPP version: 1.6, 2.0.1 or 2.1. It checks the
-RPC envelope only. Payload validation against the message schemas is tracked
-by #15.
+RPC envelope only. Payload validation against the message schemas
+belongs to [`/validation`](validation.md).
 
 The codec is pure. It never sends anything and never throws for a bad frame.
 When a received frame is refused, the result describes what the receiver owes
