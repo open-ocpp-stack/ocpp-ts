@@ -15,5 +15,6 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 - OCA provenance and capability data covering OCPP 1.6 JSON and SOAP, 2.0.1 JSON, and 2.1 JSON.
 - OCPP-J frame decoding and encoding for OCPP 1.6, 2.0.1 and 2.1, which keeps the received text, reports the response a refused frame is owed, and narrows decoded error codes with `isRpcErrorCode`.
 - Passive wire inspection with `createWireInspector`, which observes OCPP-J frames without changing them, captures metadata only by default, bounds raw capture in UTF-8 bytes, and contains observer failures.
+- A versioned action catalog and action typing helpers for OCPP-J 1.6, 2.0.1 and 2.1, with SEND eligibility kept separate from CALL.
 
 [Unreleased]: https://github.com/open-ocpp-stack/ocpp-ts/compare/354f1889acb411a55d7dcc6b47b6c85a389dccfd...main

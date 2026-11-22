@@ -6,7 +6,7 @@ side-effect free and portable across Node.js 22.13+, 24.x, 26.x and Bun 1.4.4. I
 | Import suffix        | Responsibility                                         |
 | -------------------- | ------------------------------------------------------ |
 | none                 | Functional SDK facade                                  |
-| `/model`             | Version, binding, role and message contracts           |
+| `/model`             | Version, role, message contracts, action catalog       |
 | `/wire`              | Version-aware OCPP-J frame codec and passive inspector |
 | `/rpc`               | Session operations, handlers, results and events       |
 | `/transports/memory` | In-process negotiation and exchange for M0             |
