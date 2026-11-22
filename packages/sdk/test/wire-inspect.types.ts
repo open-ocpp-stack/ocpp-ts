@@ -56,4 +56,12 @@ const notAString: string = inspector.observe(raw, minimal);
 // @ts-expect-error observe returns void, not a promise
 const notAPromise: Promise<void> = inspector.observe(raw, minimal);
 
-void [captures, directions, encodings, notAPromise, notAString, nothing, syncObserver];
+declare const observation: WireObservation;
+// @ts-expect-error raw is readonly: observers cannot rewrite the text
+observation.raw = "";
+// @ts-expect-error metadata fields are readonly
+observation.metadata.messageId = "a1";
+// @ts-expect-error metadata carries no payload
+const payload: unknown = observation.metadata.payload;
+
+void [captures, directions, encodings, notAPromise, notAString, nothing, payload, syncObserver];
