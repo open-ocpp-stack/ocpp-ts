@@ -1,0 +1,215 @@
+# OCPP-J codec
+
+The `/wire` entry point decodes and encodes OCPP-J frames (JSON over
+WebSocket) for a negotiated OCPP version: 1.6, 2.0.1 or 2.1. It checks the
+RPC envelope only. Payload validation against the message schemas is tracked
+by #15.
+
+The codec is pure. It never sends anything and never throws for a bad frame.
+When a received frame is refused, the result describes what the receiver owes
+the peer as data. The session layer decides whether and when to send it
+(#19, #21).
+
+Section references use these abbreviations for the pinned OCA documents (see
+[normative provenance](normative-provenance.md)):
+
+| Abbreviation | Document                                                 |
+| ------------ | -------------------------------------------------------- |
+| J16          | OCPP-J 1.6 specification                                 |
+| J16E         | OCPP-J 1.6 errata sheet                                  |
+| P4-201       | OCPP 2.0.1 Edition 4, Part 4 (OCPP-J)                    |
+| E201         | OCPP 2.0.1 Edition 4 errata, 2026-09                     |
+| P4-21        | OCPP 2.1 Edition 2, Part 4 (OCPP-J)                      |
+| E21          | OCPP 2.1 Edition 2 errata, 2026-09                       |
+| P2-21        | OCPP 2.1 Edition 2, Part 2 (specification)               |
+| P4           | P4-201 and P4-21, when both say the same at that section |
+
+## API
+
+```ts
+import { decodeFrame, encodeFrame, rpcErrorCodes } from "@open-ocpp-stack/ocpp-ts/wire";
+import type { FrameFor } from "@open-ocpp-stack/ocpp-ts/wire";
+
+const received = decodeFrame(text, { version: "2.1" });
+if (received.ok) {
+  const frame: FrameFor<"2.1"> = received.frame;
+} else {
+  received.diagnostic.response; // { kind: "ignore" } or the error frame owed
+}
+
+const sent = encodeFrame([2, "19223201", "Heartbeat", {}], { version: "2.1" });
+if (sent.ok) socket.send(sent.raw);
+```
+
+- `decodeFrame(raw, { version })` returns `{ ok: true, raw, frame }` or
+  `{ ok: false, raw, diagnostic }`. `raw` is always the input string, unchanged,
+  so the received text stays available as evidence. A decoded frame is equal by
+  value to the parsed JSON: whitespace, key order, unicode escapes and vendor
+  fields are not normalised, and a `null` payload stays `null`.
+- `diagnostic` carries a `reason`, a human-readable `message`, the
+  `messageType` when element 0 is a number, the `messageId` when element 1 is a
+  string (even a refused one), and the due `response`: `{ kind: "ignore" }`,
+  `{ kind: "call-error", messageId, code }`, or, on 2.1 only,
+  `{ kind: "call-result-error", messageId, code }`.
+- `encodeFrame(frame, { version })` returns `{ ok: true, raw }` with compact
+  JSON, or `{ ok: false, reason, message }`. The frame type only admits the
+  message kinds and error codes of `version`, and the same checks run at
+  runtime for callers that bypass the types.
+- `FrameFor<V>` is the union of frames `V` defines. `OcppFrame` is the union
+  over all versions.
+- `rpcErrorCodes[V]` is the frozen error code table of `V`, and
+  `RpcErrorCode<V>` its union type.
+- An unknown `version` value is a programmer error: both functions throw
+  `TypeError`.
+
+`inspectWire` and its `Frame` type are the M0 prototype. They stay exported
+unchanged for the session layer.
+
+## Frames per version
+
+| Type | Frame                  | Shape                                              | 1.6 | 2.0.1 | 2.1 | Source                |
+| ---- | ---------------------- | -------------------------------------------------- | --- | ----- | --- | --------------------- |
+| 2    | `CallFrame`            | `[2, messageId, action, payload]`                  | yes | yes   | yes | J16 §4.2.1, P4 §4.2.1 |
+| 2    | `SignedCallFrame`      | `[2, messageId, extension, signedAction, payload]` | no  | yes   | yes | P4 §7.1               |
+| 3    | `CallResultFrame`      | `[3, messageId, payload]`                          | yes | yes   | yes | J16 §4.2.2, P4 §4.2.2 |
+| 4    | `CallErrorFrame`       | `[4, messageId, code, description, details]`       | yes | yes   | yes | J16 §4.2.3, P4 §4.2.3 |
+| 5    | `CallResultErrorFrame` | `[5, messageId, code, description, details]`       | no  | no    | yes | P4-21 §4.1.3, §4.2.3  |
+| 6    | `SendFrame`            | `[6, messageId, action, payload]`                  | no  | no    | yes | P4-21 §4.2.4          |
+
+Common field rules:
+
+- The message id is a non-empty string of at most 36 characters (J16 §4.1.4,
+  P4 §4.1.4). An empty id is refused; the specification only states the maximum.
+- An action is a non-empty, case-sensitive string (J16 §4.2.1, P4 §4.1.6). A
+  signed action ends with the case-sensitive suffix `-Signed` after a non-empty
+  name (P4 §7.1).
+- A payload is a JSON object or `null`. J16 Table 4 and P4 §4.1.5 allow `null`
+  for an empty payload and recommend `{}`.
+- Error details, the signed `extension` and the signed payload are JSON
+  objects; `null` and arrays are refused. J16 Table 6 and P4 Table 7 require
+  "an empty object" when there are no details.
+- An error description is a string. 2.0.1 and 2.1 limit it to 255 characters
+  (P4 Table 7 `string[255]`); 1.6 sets no limit.
+
+## Error codes
+
+| Code                            | 1.6 | 2.0.1 | 2.1 | Note                                        |
+| ------------------------------- | --- | ----- | --- | ------------------------------------------- |
+| `NotImplemented`                | yes | yes   | yes |                                             |
+| `NotSupported`                  | yes | yes   | yes |                                             |
+| `InternalError`                 | yes | yes   | yes |                                             |
+| `ProtocolError`                 | yes | yes   | yes |                                             |
+| `SecurityError`                 | yes | yes   | yes |                                             |
+| `PropertyConstraintViolation`   | yes | yes   | yes |                                             |
+| `TypeConstraintViolation`       | yes | yes   | yes |                                             |
+| `GenericError`                  | yes | yes   | yes |                                             |
+| `FormationViolation`            | yes | no    | no  | 1.6 spelling, kept on the wire by J16E §5.2 |
+| `OccurenceConstraintViolation`  | yes | no    | no  | 1.6 spelling, kept on the wire by J16E §5.1 |
+| `FormatViolation`               | no  | yes   | yes |                                             |
+| `OccurrenceConstraintViolation` | no  | yes   | yes |                                             |
+| `RpcFrameworkError`             | no  | yes   | yes |                                             |
+| `MessageTypeNotSupported`       | no  | yes   | yes | deprecated by E201 §4.2 and E21 §4.3        |
+
+Sources: J16 §4.2.3 Table 7, P4-201 §4.3 Table 8, P4-21 §4.3 Table 9.
+CALLERROR and CALLRESULTERROR share the table on 2.1 (P4-21 Table 7).
+
+`MessageTypeNotSupported` stays in the 2.x tables so that a peer still using it
+can be encoded and decoded. The decoder never proposes it as a due response:
+after the errata, an unknown message type is ignored (E201 §4.1, E21 §4.1).
+
+The code table is enforced on encode only. On decode any string code is
+accepted, because 2.x peers send the 1.6 spelling
+`OccurenceConstraintViolation` that P2-201 and P2-21 requirements use.
+
+## Decoder decisions
+
+The decoder runs these checks in order; the first failure wins. "id" in a due
+response is the message id of the received frame; `"-1"` is the id the
+specification prescribes when the message id cannot be read (P4 §4.2.3).
+Rows marked _not specified_ are cases the specification leaves open; the cell
+states the choice this codec makes.
+
+| #   | Check                                                                                                      | Reason                     | 1.6                                                                        | 2.0.1                                                                                    | 2.1                                                                                                                      |
+| --- | ---------------------------------------------------------------------------------------------------------- | -------------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| 1   | Text is not valid JSON                                                                                     | `invalid-json`             | ignore (_not specified_: J16 has no `"-1"` rule)                           | CALLERROR `"-1"` `RpcFrameworkError` (P4-201 §4.2.3; code by the §4.3 table description) | as 2.0.1 (P4-21 §4.2.3, §4.3)                                                                                            |
+| 2   | JSON value is not an array                                                                                 | `not-an-array`             | ignore (_not specified_)                                                   | CALLERROR `"-1"` `RpcFrameworkError` (_not specified_; closest table description)        | as 2.0.1                                                                                                                 |
+| 3   | Element 0 missing, not an integer, or outside 2 to 6                                                       | `unknown-message-type`     | ignore (J16 §4.1.3; a non-number type is _not specified_)                  | ignore (E201 §4.1)                                                                       | ignore (E21 §4.1)                                                                                                        |
+| 4   | Type 5 or 6 on a version that does not define it                                                           | `unsupported-message-type` | ignore (J16 §4.1.3)                                                        | ignore (E201 §4.1)                                                                       | not applicable                                                                                                           |
+| 5   | Message id not a string, empty, or longer than 36                                                          | `invalid-message-id`       | ignore (_not specified_)                                                   | types 2, 3: CALLERROR `"-1"` `RpcFrameworkError` (P4-201 §4.2.3, §4.3); type 4: ignore   | types 2, 3: as 2.0.1 (P4-21 §4.2.3, §4.3); types 4, 5, 6: ignore                                                         |
+| 6   | Wrong element count (CALL 4, or 5 when signed; CALLRESULT 3; error frames 5; SEND 4)                       | `invalid-arity`            | type 2: CALLERROR id `FormationViolation` (_not specified_); others ignore | type 2: CALLERROR id `RpcFrameworkError` (by table description); others ignore           | type 2: as 2.0.1; type 3: CALLRESULTERROR id `RpcFrameworkError` (P2-21 FR.06; code by table description); others ignore |
+| 7   | Action not a non-empty string (types 2, 6); signed action not ending with `-Signed` after a non-empty name | `invalid-action`           | type 2: CALLERROR id `FormationViolation` (_not specified_)                | type 2: CALLERROR id `RpcFrameworkError` (by table description)                          | type 2: as 2.0.1; type 6: ignore (P4-21 §4.2.4)                                                                          |
+| 8   | Payload not an object or `null` (types 2, 3, 6); signed extension or payload not an object                 | `invalid-payload`          | type 2: CALLERROR id `FormationViolation` (J16 Table 7); others ignore     | type 2: CALLERROR id `ProtocolError` (P4-201 §4.3); others ignore                        | type 2: as 2.0.1; type 3: CALLRESULTERROR id `ProtocolError` (P2-21 FR.06); type 6: ignore (P4-21 §4.2.4)                |
+| 9   | Error frame (4, 5): code or description not a string, description over 255 on 2.x, details not an object   | `invalid-error`            | ignore (_not specified_: an error is never answered with an error)         | ignore (_not specified_)                                                                 | ignore (_not specified_)                                                                                                 |
+
+Notes:
+
+- A malformed CALLRESULT is ignored on 1.6 and 2.0.1: CALLERROR answers
+  requests, and CALLRESULTERROR (P2-21 FR.06) exists on 2.1 only.
+- SEND is never answered, valid or not: "The receiver SHALL NOT respond to a
+  SEND message" (P4-21 §4.2.4). CALLRESULTERROR is never answered either.
+- A 5-element CALL on 1.6 has the wrong arity: 1.6 defines no signed messages.
+- Where the specification gives no code, the code is the one whose table
+  description fits the case ("by table description"): `RpcFrameworkError` for an
+  envelope that is not a valid RPC request, `ProtocolError` (2.x) or
+  `FormationViolation` (1.6) for a payload that does "not conform the PDU
+  structure".
+- The 2.x specifications also allow a receiver to drop a message that is not
+  conform the JSON schema (P4 §4.2.3). The due response is what the codec
+  proposes; the session layer may still choose to drop.
+
+## Encoder checks
+
+`encodeFrame` refuses, with the same reasons as the decoder:
+
+- a value that is not an array, or a type outside 2 to 6:
+  `unknown-message-type`;
+- a kind the version does not define (types 5 and 6 before 2.1, a signed CALL
+  on 1.6): `unsupported-message-type`;
+- a wrong element count: `invalid-arity`;
+- a message id that is not a string of 1 to 36 characters:
+  `invalid-message-id`;
+- an empty or non-string action, or a signed action without `-Signed`:
+  `invalid-action`;
+- a payload that is not an object or `null`, a signed extension or payload that
+  is not an object, or a value JSON cannot write (BigInt, cycles):
+  `invalid-payload`;
+- an error code outside `rpcErrorCodes[version]`, a description that is not a
+  string or exceeds 255 characters on 2.x, or details that are not an object:
+  `invalid-error`.
+
+A frame built with the right types encodes to compact JSON that decodes back to
+an equal frame, and decoding compact JSON then encoding it gives the same text.
+
+## Asymmetries between decode and encode
+
+- Decoded error frames carry `code: string`, because any string code is
+  accepted on decode. Encoding takes `RpcErrorCode<V>`, so a decoded CALLERROR
+  must be narrowed against `rpcErrorCodes[version]`, or cast, before it can be
+  passed to `encodeFrame`. A code outside the table is refused at runtime.
+- A 5-element CALL on 1.6 is `invalid-arity` when decoded, but
+  `unsupported-message-type` when encoded. The decoder only knows it received
+  five elements; the encoder's caller asked for a signed frame the version
+  lacks.
+- The decoder checks the message id before the element count, so that a frame
+  with an unreadable id gets the `"-1"` answer; the encoder checks the element
+  count first. A frame wrong in both ways gets a different reason on each side.
+- The encoder has no `invalid-json` or `not-an-array` reason: it receives a
+  value, not text.
+
+## Signed messages
+
+On 2.0.1 and 2.1 a 5-element CALL whose element 3 ends with `-Signed` decodes
+as a `SignedCallFrame` (P4 §7.1). The codec checks its shape only: it neither
+extracts the encapsulated message nor verifies the JWS signature, which P4 §7.2
+requires of the receiver. Support for signed messages is tracked by #54.
+
+## Adding a version
+
+The rules that differ between versions are data: message types, signed CALL
+support, the `"-1"` answer, the codes for malformed wrappers and payloads,
+CALLRESULTERROR support, the description limit and the error code table live
+in one entry per version of `versionRules` and `rpcErrorCodes` in
+`packages/sdk/src/wire/frames.ts`. The frame union of each version is one entry
+of a type map in the same file, from which `FrameFor` and the encodable frame
+type are derived. A new version (#55) is a new entry in each, not a new branch
+in the decoder or encoder.

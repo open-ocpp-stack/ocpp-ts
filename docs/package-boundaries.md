@@ -7,11 +7,14 @@ side-effect free and portable across Node.js 22.13+, 24.x, 26.x and Bun 1.4.4. I
 | -------------------- | ------------------------------------------------ |
 | none                 | Functional SDK facade                            |
 | `/model`             | Version, binding, role and message contracts     |
-| `/wire`              | Passive, lossless wire inspection prototype      |
+| `/wire`              | Version-aware OCPP-J frame codec                 |
 | `/rpc`               | Session operations, handlers, results and events |
 | `/transports/memory` | In-process negotiation and exchange for M0       |
 
-Future wire codecs own frame encoding and validation. Network transports own
+The [OCPP-J codec](ocpp-j-codec.md) owns frame decoding and encoding per
+negotiated version, and reports the response a refused frame is owed as data.
+Payload validation against the message schemas is tracked by #15. Network
+transports own
 negotiation and I/O. Transport implementations depend on the RPC contract.
 SOAP transport and XML codecs need an opt-in installation boundary before
 delivery. Toolkit will provide application-facing helpers and Lab will expose
