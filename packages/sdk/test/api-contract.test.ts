@@ -69,7 +69,7 @@ describe("functional API prototype", () => {
         inboundTypes.push(event.messageType);
     });
     onSend(csms, "NotifyPeriodicEventStream", async ({ data }) => {
-      receive(data[0].v);
+      receive(data[0]?.v ?? "");
       await completion;
     });
 

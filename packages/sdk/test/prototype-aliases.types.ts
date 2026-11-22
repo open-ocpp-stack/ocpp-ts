@@ -32,14 +32,8 @@ export type Boot2xResponse = Expect<
 export type Reset2xResponse_ = Expect<Equal<Reset2xResponse, v201.ResetResponse>>;
 export type Reset201 = Expect<Equal<Reset2xRequest<"2.0.1">, v201.ResetRequest>>;
 export type Reset21 = Expect<Equal<Reset2xRequest<"2.1">, v21.ResetRequest>>;
-// The prototype stream keeps a non-empty data tuple: it is narrower than the
-// generated type, which leaves minItems to validation.
-export type StreamNarrower = Expect<
-  Equal<[NotifyPeriodicEventStream] extends [v21.NotifyPeriodicEventStream] ? true : false, true>
->;
-export type StreamNotWider = Expect<
-  Equal<[v21.NotifyPeriodicEventStream] extends [NotifyPeriodicEventStream] ? true : false, false>
->;
+// Arrays stay `T[]` even with minItems: value constraints are validation's job.
+export type Stream21 = Expect<Equal<NotifyPeriodicEventStream, v21.NotifyPeriodicEventStream>>;
 
 // 2.0.1 and 2.1 only differ by validation-only keywords for these payloads.
 export type BootRequest2x = Expect<
