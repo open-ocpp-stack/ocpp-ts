@@ -23,10 +23,20 @@ its code, description and details. Invalid session identity and invalid handler
 registration throw as programmer errors.
 
 OCPP 2.1 `send` resolves with a local write receipt containing `messageId` and
-`written`. The peer may process the SEND after the receipt and it emits no
-response. `onCall` and `onSend` register one handler per action and return
-idempotent unsubscribe functions. `onEvent(session, name, listener)` exposes
-frame direction, type and correlation ID plus handler error metadata.
+`written` once the transport reports write completion. The memory transport
+completes the write after handing the serialized frame to the peer's receive
+callback. A completed write has no remote acknowledgement or business result.
+A queued message is still awaiting write completion. For CALL, the correlated
+response and its application status represent separate outcomes.
+
+`onCall` and `onSend` register one handler per action and return idempotent
+unsubscribe functions. `onEvent(session, name, listener)` exposes frame
+direction, type and correlation ID, handler error metadata, and a payload-free
+`receive-error` when processing an incoming frame rejects. An outgoing frame
+event follows local write completion. A reply write failure is observed at
+the receiver and does not trigger a second reply. The peer's pending call
+awaits a response in this prototype.
+
 `inspectWire` accepts text independently of a session, preserves the original
 text and reports whether it contains a recognized base OCPP-J envelope.
 
@@ -39,18 +49,28 @@ message type in the pinned OCA matrix. The runtime validates the JSON envelope
 shape and delegates payload interpretation to the typed API and registered
 handlers.
 
-## Open questions
+## Follow-up milestones and API stabilization
 
-- Keep message IDs independent of application operation IDs, and decide when
-  an ID becomes visible if writes are queued.
-- Define cancellation, deadlines, disconnect handling and scheduling before
-  adding external transports. A pending prototype call waits for its handler.
-- Decide how to make endpoint lifecycle events observable before negotiation
-  and how to include payloads in trusted diagnostic consumers.
-- Decide whether payload validation belongs at the RPC boundary or in an
-  injected codec. Specify signed/extended envelopes and SOAP inspection
-  alongside their respective adapters.
-- Define CALLRESULTERROR processing and cover invalid JSON wire cases in the
-  later runtime phases. The prototype inspector recognizes its base envelope.
+- M1 will align generated actions, payload validation and direction rules
+  with the normative model. The matrix includes the OCPP 2.x Local Controller.
+  The M0 `Role` type models the station and CSMS pair. Define the Local
+  Controller's role, routing and action eligibility with the generated
+  model before stabilizing that type. [Model and action maps][models]
+- M2 owns RPC scheduling and queues, deadlines, cancellation, disconnect and
+  late response handling, and processing of CALLRESULTERROR. The M0 inspector
+  recognizes the base envelope. [RPC engine][rpc] · [Scheduling][scheduling] ·
+  [OCPP 2.1 messages][message-types]
+- M3 will support subscriptions on endpoints before connect or listen so
+  failed handshakes and transport lifecycle events are observable. Define
+  session and endpoint event boundaries and transport completion semantics
+  together with the WebSocket adapter. [Transport events][events]
+- Stabilization requires real SDK exchanges in 1.6J, 2.1J and 1.6S, npm artifact
+  consumption, concurrent RPC and observability evidence. The functional API
+  and its signatures remain proposed during M0.
 
 [api-design]: https://app.notion.com/p/41f1c4daf27d81e1a1eae62a6944403b
+[models]: https://github.com/open-ocpp-stack/ocpp-ts/issues/14
+[rpc]: https://github.com/open-ocpp-stack/ocpp-ts/issues/19
+[scheduling]: https://github.com/open-ocpp-stack/ocpp-ts/issues/20
+[message-types]: https://github.com/open-ocpp-stack/ocpp-ts/issues/21
+[events]: https://github.com/open-ocpp-stack/ocpp-ts/issues/28
