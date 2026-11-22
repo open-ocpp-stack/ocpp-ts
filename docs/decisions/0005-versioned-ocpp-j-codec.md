@@ -1,0 +1,132 @@
+---
+status: "accepted"
+date: 2026-11-22
+decision-makers: Julien Herr
+---
+
+# Versioned OCPP-J codec that never throws
+
+## Context and Problem Statement
+
+The SDK must read and write OCPP-J text frames for OCPP 1.6, 2.0.1 and 2.1.
+The three versions differ on the frames they allow (SEND and CALLRESULTERROR
+exist only in 2.1), on the RPC error codes, and on what a receiver owes
+after a malformed frame. M0 had an `inspectWire` prototype that classified
+frames without version rules. How should the codec behave, and what happens
+to the prototype?
+
+## Decision Drivers
+
+- Untrusted text must never crash the caller: decoding is total.
+- The response a refused frame is owed is a protocol fact the codec knows, but
+  sending it belongs to the RPC engine (#18, #19).
+- One source of truth per version for frame kinds and error codes.
+- The standard leaves cases unspecified; the SDK's choices must be visible.
+- One decoder, not two.
+
+## Considered Options
+
+- `decodeFrame` as the only decoder; `inspectWire` removed
+- `decodeFrame` with `inspectWire` kept and deprecated
+- `decodeFrame` with `inspectWire` kept as a thin delegate
+
+## Decision Outcome
+
+Chosen option: "`decodeFrame` as the only decoder; `inspectWire` removed",
+because two decoders would diverge on the exact cases (versions, frame kinds,
+limits) the codec exists to settle, and the package is pre-1.0.
+
+- `decodeFrame(raw, { version })` never throws. It returns
+  `{ ok: true, raw, frame }` or `{ ok: false, raw, diagnostic }`, keeping `raw`
+  as received. A diagnostic carries a reason and the owed response as data
+  (ignore, CALLERROR or CALLRESULTERROR with an id and a code). The codec
+  sends nothing.
+- Frame types 5 (CALLRESULTERROR) and 6 (SEND) exist only in OCPP 2.1. On
+  1.6 and 2.0.1 they are refused. `encodeFrame` refuses kinds and codes a
+  version lacks, in types and at runtime.
+- RPC error codes are one table per version, `rpcErrorCodes`, which the
+  codec and the validator share. The 1.6 spellings `FormationViolation` and
+  `OccurenceConstraintViolation` stay on the wire for 1.6 only.
+- Cases the standard does not specify are SDK choices, marked
+  « not specified » in [OCPP-J codec](../ocpp-j-codec.md) with the section
+  behind each rule that is specified.
+- `inspectWire` and its `Frame` and `WireInspection` types are removed (a
+  breaking change, recorded in the changelog). The session decodes incoming
+  text with `decodeFrame` for its negotiated version.
+
+### Consequences
+
+- Good, because malformed input is data, never an exception.
+- Good, because version rules live in tables, one place per version.
+- Good, because passive observation can be built on the same decoder
+  ([wire inspection](../wire-inspection.md)).
+- Bad, because removing `inspectWire` breaks M0 callers; the package is
+  pre-1.0.
+- Bad, because the session's behaviour changed with the migration (for
+  example a CALLRESULT whose payload is not a JSON object, `null` included,
+  now settles its pending call with an `invalid-response` failure); the
+  changes are pinned by tests in `session-frames.test.ts`.
+- Neutral, because a valid wire envelope is not a valid typed request.
+  `decodeFrame` accepts a `null` CALL or SEND payload (J16 Table 4,
+  P4 §4.1.5), but the session keeps every payload that is not a JSON object
+  (`null`, an array, a scalar) away from typed handlers: a CALL is answered
+  with the version's payload code (`FormationViolation` for 1.6,
+  `ProtocolError` for 2.x), a 2.1 SEND is not answered, and both emit the
+  `invalid-payload` session event. A signed CALL whose extension or payload
+  is malformed stays ignored.
+- Neutral, because the session tolerates on reception a CALLERROR that the
+  codec refuses only for a field limit (a 2.x description over 255
+  characters) when its message id is usable: the pending call still settles
+  as a `remote` error carrying the frame's code, description and details.
+  `decodeFrame` still reports the diagnostic.
+- Bad, because the session still does not send the response a refused frame
+  is owed (M2, #18, #19).
+- Bad, because `encodeFrame` serializes with `JSON.stringify`: a property
+  whose value is `undefined` is dropped silently instead of being reported.
+  This is a known limitation, tracked in
+  [#67](https://github.com/open-ocpp-stack/ocpp-ts/issues/67).
+
+### Confirmation
+
+Golden wire, round-trip and refusal matrices (version × frame kind), type
+tests for version gating, a test that `inspectWire` is no longer
+exported, and these `session-frames.test.ts` cases:
+
+- « settles a CALLRESULT whose payload is … as an invalid-response
+  failure » (`null`, an array, a number);
+- « refuses a CALL whose payload is null on … with …, before its handler »
+  and « refuses a … CALL whose payload is … with its payload code » (arrays
+  and scalars, per version);
+- « answers a CALL with a null payload and no handler with the payload
+  code »;
+- « drops a 2.1 SEND whose payload is … before its handler »;
+- « neither answers nor reports a … signed CALL with a malformed
+  extension ».
+
+The type tests in `api-contract.types.ts` pin the `invalid-payload` event
+shape: it carries the message type (CALL or SEND only), the message ID and
+the action, and no payload.
+
+## Pros and Cons of the Options
+
+### `decodeFrame` as the only decoder; `inspectWire` removed
+
+- Good, because there is one decoder and one behaviour.
+- Bad, because it is a breaking change.
+
+### `decodeFrame` with `inspectWire` kept and deprecated
+
+- Good, because existing callers keep working for a while.
+- Bad, because two classifiers coexist with different rules until removal.
+
+### `decodeFrame` with `inspectWire` kept as a thin delegate
+
+- Good, because callers keep working on one implementation.
+- Bad, because the old result shape cannot express version refusals or owed
+  responses, so the delegate would have to drop information or lie.
+
+## More Information
+
+Signed 2.0.1 and 2.1 CALL frames (five elements, action suffixed `-Signed`)
+are decoded without extracting or verifying the signature (#54). Sending
+owed responses belongs to the RPC engine (#19, #21).

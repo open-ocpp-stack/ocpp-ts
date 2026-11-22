@@ -1,8 +1,11 @@
-# ADR 0001. Functional session API
+---
+status: "proposed for the M0 prototype"
+date: 2026-11-22
+---
 
-Status: proposed for the M0 prototype.
+# Functional session API
 
-## Context
+## Context and Problem Statement
 
 The [API design][api-design] calls for a functional API shared by tools that
 initiate exchanges and tools that observe OCPP traffic. Before handshake an
@@ -13,7 +16,7 @@ SDK-owned state. `NegotiatedSession` is a discriminated union. Callers narrow
 its version, binding and role before dispatching; event observers can use the
 union directly.
 
-## Decision
+## Decision Outcome
 
 `call` waits for a correlated `Result`. `submit` starts the same exchange and
 returns its message ID and an `outcome` promise. Both represent expected
@@ -56,7 +59,9 @@ message type in the pinned OCA matrix. The runtime validates the OCPP-J frame
 for the session's version and delegates payload interpretation to the typed API and registered
 handlers.
 
-## Follow-up milestones and API stabilization
+## More Information
+
+Follow-up milestones and API stabilization:
 
 - M1 will align generated actions, payload validation and direction rules
   with the normative model. The matrix includes the OCPP 2.x Local Controller.
