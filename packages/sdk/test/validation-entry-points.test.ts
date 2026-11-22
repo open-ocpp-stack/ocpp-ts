@@ -1,0 +1,97 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vite-plus/test";
+
+import { actionCatalog } from "../src/model/index.js";
+import type { Version } from "../src/model/index.js";
+import { schemas as v16 } from "../src/validation/v16.js";
+import { schemas as v201 } from "../src/validation/v201.js";
+import { schemas as v21 } from "../src/validation/v21.js";
+
+interface ManifestFile {
+  readonly path: string;
+  readonly version: Version;
+}
+
+const manifest = JSON.parse(
+  readFileSync(new URL("../schemas/manifest.json", import.meta.url), "utf8"),
+) as { readonly files: readonly ManifestFile[] };
+
+const readSchema = (path: string): unknown =>
+  JSON.parse(
+    readFileSync(new URL("../" + path.replace("packages/sdk/", ""), import.meta.url), "utf8"),
+  );
+
+const sets = [
+  { version: "1.6", folder: "v16", set: v16 },
+  { version: "2.0.1", folder: "v201", set: v201 },
+  { version: "2.1", folder: "v21", set: v21 },
+] as const;
+
+const actionsOf = (version: Version, kind: "CALL" | "SEND"): string[] =>
+  Object.entries(actionCatalog[version])
+    .filter(([, routes]) => routes[kind].length > 0)
+    .map(([action]) => action)
+    .sort();
+
+function isDeepFrozen(value: unknown): boolean {
+  if (typeof value !== "object" || value === null) {
+    return true;
+  }
+  return Object.isFrozen(value) && Object.values(value).every(isDeepFrozen);
+}
+
+describe("per-version schema sets", () => {
+  for (const { version, folder, set } of sets) {
+    describe(folder, () => {
+      const requestStem = (action: string): string =>
+        version === "1.6" ? action : action + "Request";
+
+      it("carries its version", () => {
+        expect(set.version).toBe(version);
+      });
+
+      it("keys requests and responses by CALL action and send by SEND action", () => {
+        expect(Object.keys(set.request).sort()).toEqual(actionsOf(version, "CALL"));
+        expect(Object.keys(set.response).sort()).toEqual(actionsOf(version, "CALL"));
+        expect(Object.keys(set.send).sort()).toEqual(actionsOf(version, "SEND"));
+      });
+
+      it("uses every vendored schema of its version exactly once, unchanged", () => {
+        const used = [
+          ...Object.entries(set.request).map(([action, schema]) => [
+            `${requestStem(action)}.json`,
+            schema,
+          ]),
+          ...Object.entries(set.response).map(([action, schema]) => [
+            `${action}Response.json`,
+            schema,
+          ]),
+          ...Object.entries(set.send).map(([action, schema]) => [`${action}.json`, schema]),
+        ] as const;
+        const prefix = `packages/sdk/schemas/${folder}/`;
+        expect(used.map(([file]) => prefix + file).sort()).toEqual(
+          manifest.files
+            .filter((file) => file.version === version)
+            .map(({ path }) => path)
+            .sort(),
+        );
+        for (const [file, schema] of used) {
+          expect(schema).toEqual(readSchema(prefix + file));
+        }
+      });
+
+      it("is deeply frozen", () => {
+        expect(isDeepFrozen(set)).toBe(true);
+        expect(() => {
+          (set.request as Record<string, unknown>)["Unknown"] = {};
+        }).toThrow(TypeError);
+      });
+    });
+  }
+
+  it("keeps the 2.1 SEND schema out of the earlier versions", () => {
+    expect(Object.keys(v16.send)).toEqual([]);
+    expect(Object.keys(v201.send)).toEqual([]);
+    expect(Object.keys(v21.send)).toEqual(["NotifyPeriodicEventStream"]);
+  });
+});

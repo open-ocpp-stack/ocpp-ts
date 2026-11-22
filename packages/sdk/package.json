@@ -44,6 +44,18 @@
     "./transports/memory": {
       "types": "./dist/transports/memory.d.ts",
       "import": "./dist/transports/memory.js"
+    },
+    "./validation/v16": {
+      "types": "./dist/validation/v16.d.ts",
+      "import": "./dist/validation/v16.js"
+    },
+    "./validation/v201": {
+      "types": "./dist/validation/v201.d.ts",
+      "import": "./dist/validation/v201.js"
+    },
+    "./validation/v21": {
+      "types": "./dist/validation/v21.d.ts",
+      "import": "./dist/validation/v21.js"
     }
   },
   "engines": {
