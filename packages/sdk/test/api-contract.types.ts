@@ -41,7 +41,7 @@ async function contract() {
     status: request.type === "Soft" ? "Accepted" : "Rejected",
   }));
   onSend(csms21, "NotifyPeriodicEventStream", (request) => {
-    void request.data[0].v.toUpperCase();
+    void request.data[0]?.v.toUpperCase();
   });
   onEvent(json21, "frame", (event) => {
     if (event.type === "frame") void event.direction;

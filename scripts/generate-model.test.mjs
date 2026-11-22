@@ -5,15 +5,24 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "vite-plus/test";
 import { checkModel, generateModel } from "./generate-model.mjs";
+import { fingerprint, readJson } from "./provenance.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const output = "packages/sdk/src/model/generated/actions.ts";
+const generated = "packages/sdk/src/model/generated";
+const output = `${generated}/actions.ts`;
+const inputs = [
+  "normative",
+  "packages/sdk/schemas",
+  "packages/sdk/provenance/sources.json",
+  generated,
+];
 
 async function withCopy(run) {
   const directory = await mkdtemp(join(tmpdir(), "ocpp-ts-generate-model-"));
   try {
-    await cp(join(root, "normative"), join(directory, "normative"), { recursive: true });
-    await cp(join(root, output), join(directory, output));
+    for (const path of inputs) {
+      await cp(join(root, path), join(directory, path), { recursive: true });
+    }
     await run(directory);
   } finally {
     await rm(directory, { recursive: true, force: true });
@@ -26,13 +35,72 @@ async function withCopy(run) {
 test("generates byte-identical output on repeated runs", { timeout: 30_000 }, async () => {
   const first = await generateModel(root);
   const second = await generateModel(root);
-  assert.equal(first, second);
-  assert.match(first, /generated, do not edit/);
-  assert.match(first, /\n$/);
-  assert.doesNotMatch(first, /\n\n$/);
+  assert.deepEqual(first, second);
+  assert.deepEqual(Object.keys(first).sort(), [
+    output,
+    `${generated}/v16.ts`,
+    `${generated}/v201.ts`,
+    `${generated}/v21.ts`,
+  ]);
+  for (const source of Object.values(first)) {
+    assert.match(source, /generated, do not edit/);
+    assert.match(source, /\n$/);
+    assert.doesNotMatch(source, /\n\n$/);
+  }
 });
 
-test("accepts the committed action catalog", async () => {
+test("records the version, edition and schema digests in payload type headers", async () => {
+  const manifest = await readJson(root, "packages/sdk/schemas/manifest.json");
+  const source = (await generateModel(root))[`${generated}/v201.ts`];
+  const header = source.split("\n\n")[0];
+  assert.equal(
+    header,
+    [
+      "// This file is generated, do not edit.",
+      "// Regenerate with: node scripts/generate-model.mjs --write",
+      "// formatVersion: 1",
+      "// ocppVersion: 2.0.1",
+      "// edition: 4",
+      "// archiveSha256: 9e025b7d0ef45deb221a7b0bb24b6eb0d199dce8927e1512a8aa75419f511a64",
+      `// schemaManifestSha256: ${fingerprint(manifest)}`,
+    ].join("\n"),
+  );
+  assert.doesNotMatch(source, /^(?!\/\/ ).*\b(?:const|function|let|var)\b/m);
+});
+
+test("names OCPP 1.6 request roots after their action", async () => {
+  const source = (await generateModel(root))[`${generated}/v16.ts`];
+  assert.match(source, /export interface BootNotificationRequest \{/);
+  assert.match(source, /export interface BootNotificationResponse \{/);
+  assert.doesNotMatch(source, /export interface BootNotification \{/);
+});
+
+test("maps every CALL action, and no SEND action, to its payload types", async () => {
+  const model = await generateModel(root);
+  const v16 = model[`${generated}/v16.ts`].replace(/\s+/g, " ");
+  const v21 = model[`${generated}/v21.ts`].replace(/\s+/g, " ");
+  assert.match(
+    v16,
+    /export interface CallRequests \{[^}]* BootNotification: BootNotificationRequest;/,
+  );
+  assert.match(v16, /export interface CallResponses \{[^}]* Reset: ResetResponse;/);
+  assert.match(v21, /export interface CallRequests \{[^}]* Reset: ResetRequest;/);
+  assert.doesNotMatch(v21, /export interface Call\w+ \{[^}]* NotifyPeriodicEventStream: /);
+});
+
+test("maps every SEND action of the catalog to its payload type", async () => {
+  const model = await generateModel(root);
+  const flat = (version) => model[`${generated}/${version}.ts`].replace(/\s+/g, " ");
+  assert.match(
+    flat("v21"),
+    /export interface SendPayloads \{ NotifyPeriodicEventStream: NotifyPeriodicEventStream; \}/,
+  );
+  for (const version of ["v16", "v201"]) {
+    assert.match(flat(version), /export type SendPayloads = Record<never, never>;/);
+  }
+});
+
+test("accepts the committed generated files", async () => {
   await checkModel(root);
 });
 
@@ -41,7 +109,34 @@ test("rejects a stale action catalog", async () => {
     const path = join(directory, output);
     const committed = await readFile(path, "utf8");
     await writeFile(path, committed.replace("Authorize", "Authorise"));
-    await assert.rejects(checkModel(directory), /stale/);
+    await assert.rejects(checkModel(directory), /actions\.ts is stale/);
+  });
+});
+
+test("rejects stale payload types", async () => {
+  await withCopy(async (directory) => {
+    const path = join(directory, generated, "v21.ts");
+    const committed = await readFile(path, "utf8");
+    await writeFile(path, committed.replace("ImmediateAndResume", "Immediate"));
+    await assert.rejects(checkModel(directory), /v21\.ts is stale/);
+  });
+});
+
+test("rejects missing payload types", async () => {
+  await withCopy(async (directory) => {
+    await rm(join(directory, generated, "v16.ts"));
+    await assert.rejects(checkModel(directory), /v16\.ts is missing/);
+  });
+});
+
+test("rejects schemas vendored from another archive than the pinned release", async () => {
+  await withCopy(async (directory) => {
+    const path = join(directory, "packages/sdk/provenance/sources.json");
+    const sources = JSON.parse(await readFile(path, "utf8"));
+    const release = sources.releases.find(({ version }) => version === "2.0.1");
+    release.archive.sha256 = "0".repeat(64);
+    await writeFile(path, JSON.stringify(sources, null, 2) + "\n");
+    await assert.rejects(generateModel(directory), /Archive mismatch for 2\.0\.1/);
   });
 });
 

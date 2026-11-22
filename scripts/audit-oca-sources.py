@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import io
 import json
+import os
 import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
@@ -12,6 +13,9 @@ from pathlib import Path, PurePosixPath
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "packages/sdk/provenance/sources.json"
 INVENTORY = ROOT / "normative/inventory.json"
+SCHEMAS = ROOT / "packages/sdk/schemas"
+SCHEMA_DIRECTORIES = {"1.6": "v16", "2.0.1": "v201", "2.1": "v21"}
+SCHEMA_COUNTS = {"1.6": 56, "2.0.1": 128, "2.1": 181}
 WSDL = "{http://schemas.xmlsoap.org/wsdl/}"
 
 
@@ -60,6 +64,50 @@ def json_actions(archive, directory, version):
     return {"CALL": sorted(calls), "SEND": sorted(sends)}
 
 
+def schema_files(archive, directory, version, origin):
+    files = []
+    for name in sorted(archive.namelist()):
+        if not name.startswith(directory) or not name.endswith(".json"):
+            continue
+        basename = name[len(directory):]
+        if "/" in basename or ".." in PurePosixPath(name).parts:
+            raise ValueError(f"Unexpected schema path {name}")
+        files.append({**origin, "version": version, "member": name, "data": archive.read(name)})
+    if len(files) != SCHEMA_COUNTS[version]:
+        raise ValueError(f"Expected {SCHEMA_COUNTS[version]} schemas for {version}, got {len(files)}")
+    return files
+
+
+def schema_manifest(schemas, prefix):
+    entries = []
+    for schema in schemas:
+        basename = PurePosixPath(schema["member"]).name
+        entry = {
+            "path": f"{prefix}/{SCHEMA_DIRECTORIES[schema['version']]}/{basename}",
+            "sha256": hashlib.sha256(schema["data"]).hexdigest(),
+            "size": len(schema["data"]),
+            "version": schema["version"],
+            "archive": schema["archive"],
+            "member": schema["member"],
+        }
+        if "innerArchive" in schema:
+            entry["innerArchive"] = schema["innerArchive"]
+        entries.append(entry)
+    return {"formatVersion": 1, "files": sorted(entries, key=lambda entry: entry["path"])}
+
+
+def extract_schemas(schemas, directory):
+    prefix = PurePosixPath(Path(os.path.relpath(directory.resolve(), ROOT)).as_posix())
+    manifest = schema_manifest(schemas, str(prefix))
+    for schema in schemas:
+        target = directory / SCHEMA_DIRECTORIES[schema["version"]] / PurePosixPath(schema["member"]).name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(schema["data"])
+    (directory / "manifest.json").write_text(
+        json.dumps(manifest, indent=2, sort_keys=True) + "\n", newline="\n"
+    )
+
+
 def soap_actions(archive, services):
     operations = {}
     for receiver, artifact in sorted(services.items()):
@@ -75,7 +123,7 @@ def soap_actions(archive, services):
     return operations
 
 
-def inventory_for_release(release, archive_directory, verified_archives):
+def inventory_for_release(release, archive_directory, verified_archives, schemas):
     source = release["archive"]
     version = release["version"]
     archive_data = archive_bytes(source, archive_directory)
@@ -95,11 +143,15 @@ def inventory_for_release(release, archive_directory, verified_archives):
                         separate.read(errata["archivePath"]), errata["sha256"], errata["archivePath"]
                     )
         schema = release["jsonSchema"]
+        origin = {"archive": {"file": source["file"], "sha256": source["sha256"]}}
         if "path" in schema:
+            origin["innerArchive"] = {"path": schema["path"], "sha256": schema["sha256"]}
             with zipfile.ZipFile(io.BytesIO(archive_member(archive, schema))) as nested:
                 actions = json_actions(nested, schema["directory"], version)
+                schemas.extend(schema_files(nested, schema["directory"], version, origin))
         else:
             actions = json_actions(archive, schema["directory"], version)
+            schemas.extend(schema_files(archive, schema["directory"], version, origin))
         bindings = [{"version": version, "binding": "json", "types": actions}]
         if "soapServices" in release:
             operations = soap_actions(archive, release["soapServices"])
@@ -117,13 +169,29 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--archive-dir", type=Path, help="Use saved ZIPs; otherwise fetch from OCA.")
     parser.add_argument("--write", action="store_true", help="Regenerate the reviewed inventory.")
+    parser.add_argument(
+        "--extract-schemas",
+        type=Path,
+        metavar="DIR",
+        help="Write the verified JSON schemas byte for byte and their manifest to DIR.",
+    )
     args = parser.parse_args()
 
     manifest = json.loads(MANIFEST.read_text())
     verified_archives = {}
     bindings = []
+    schemas = []
     for release in manifest["releases"]:
-        bindings.extend(inventory_for_release(release, args.archive_dir, verified_archives))
+        bindings.extend(
+            inventory_for_release(release, args.archive_dir, verified_archives, schemas)
+        )
+    if args.extract_schemas is not None:
+        extract_schemas(schemas, args.extract_schemas)
+        print(f"Extracted {len(schemas)} verified OCA JSON schemas")
+    else:
+        vendored = json.loads((SCHEMAS / "manifest.json").read_text())
+        if vendored != schema_manifest(schemas, SCHEMAS.relative_to(ROOT).as_posix()):
+            raise ValueError("Vendored schema manifest differs from the pinned OCA archives")
     inventory = {"formatVersion": 1, "verifiedArchives": verified_archives, "bindings": bindings}
     if args.write:
         INVENTORY.write_text(json.dumps(inventory, indent=2) + "\n")
