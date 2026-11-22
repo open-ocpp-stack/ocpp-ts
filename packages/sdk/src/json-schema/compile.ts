@@ -32,6 +32,10 @@ const KEYWORDS = new Set([
   "items",
   "minItems",
   "maxItems",
+  "maxLength",
+  "minimum",
+  "maximum",
+  "multipleOf",
   "$ref",
   "definitions",
 ]);
@@ -72,6 +76,40 @@ function isPlainObject(value: unknown): value is SchemaObject {
 
 const isCount = (value: unknown): value is number =>
   Number.isInteger(value) && (value as number) >= 0;
+
+/** Length in Unicode code points; a lone surrogate counts as one. */
+function codePointLength(value: string): number {
+  let length = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = value.charCodeAt(index + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) index += 1;
+    }
+    length += 1;
+  }
+  return length;
+}
+
+/**
+ * `multipleOf` rule. Two integers are compared exactly with `%`. Otherwise the
+ * quotient `q = value / divisor` must be finite and
+ * `|q - round(q)| <= 4 * Number.EPSILON * |q|`, a tolerance of a few units in
+ * the last place of `q` that absorbs binary rounding (`0.3 / 0.1`) without
+ * accepting near misses (`100000000000.05 / 0.1`). A quotient that overflows
+ * to `Infinity` is not a multiple. Limit: above 2^53 every finite quotient is
+ * an integer, so such values always pass.
+ */
+function isMultipleOf(value: number, divisor: number): boolean {
+  if (Number.isInteger(value) && Number.isInteger(divisor)) {
+    return value % divisor === 0;
+  }
+  const quotient = value / divisor;
+  return (
+    Number.isFinite(quotient) &&
+    Math.abs(quotient - Math.round(quotient)) <= 4 * Number.EPSILON * Math.abs(quotient)
+  );
+}
 
 function jsonEqual(left: unknown, right: unknown): boolean {
   if (left === right) {
@@ -244,6 +282,50 @@ function compileNode(schema: unknown, pointer: string, context: DocumentContext)
     checks.push((value, path, issues) => {
       if (Array.isArray(value) && (tooShort ? value.length < limit : value.length > limit)) {
         fail(issues, path, schemaPath, keyword, { limit });
+      }
+    });
+  }
+
+  if (has("maxLength")) {
+    const limit = schema["maxLength"];
+    if (!isCount(limit)) {
+      throw invalid("maxLength", "a non-negative integer");
+    }
+    const schemaPath = at("maxLength");
+    checks.push((value, path, issues) => {
+      // A string has at least length / 2 code points: skip the count when it cannot exceed.
+      if (typeof value === "string" && value.length > limit && codePointLength(value) > limit) {
+        fail(issues, path, schemaPath, "maxLength", { limit });
+      }
+    });
+  }
+
+  for (const [keyword, tooSmall] of [
+    ["minimum", true],
+    ["maximum", false],
+  ] as const) {
+    if (!has(keyword)) continue;
+    const limit = schema[keyword];
+    if (typeof limit !== "number" || !Number.isFinite(limit)) {
+      throw invalid(keyword, "a finite number");
+    }
+    const schemaPath = at(keyword);
+    checks.push((value, path, issues) => {
+      if (typeof value === "number" && (tooSmall ? value < limit : value > limit)) {
+        fail(issues, path, schemaPath, keyword, { limit });
+      }
+    });
+  }
+
+  if (has("multipleOf")) {
+    const multipleOf = schema["multipleOf"];
+    if (typeof multipleOf !== "number" || !Number.isFinite(multipleOf) || multipleOf <= 0) {
+      throw invalid("multipleOf", "a positive finite number");
+    }
+    const schemaPath = at("multipleOf");
+    checks.push((value, path, issues) => {
+      if (typeof value === "number" && !isMultipleOf(value, multipleOf)) {
+        fail(issues, path, schemaPath, "multipleOf", { multipleOf });
       }
     });
   }

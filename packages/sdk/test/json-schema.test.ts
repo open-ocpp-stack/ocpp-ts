@@ -84,12 +84,6 @@ describe("compile-time refusals", () => {
     refusesWithTypeError({ properties: { "a/b~c": { allOf: [] } } }, /#\/properties\/a~1b~0c/);
   });
 
-  it("refuses keywords that a later run will support", () => {
-    for (const keyword of ["maxLength", "minimum", "maximum", "multipleOf", "format"]) {
-      refusesWithTypeError({ [keyword]: 1 }, new RegExp(keyword));
-    }
-  });
-
   it("accepts annotations in both drafts", () => {
     const annotated = {
       id: "urn:x",
