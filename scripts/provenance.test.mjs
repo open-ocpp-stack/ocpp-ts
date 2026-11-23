@@ -13,6 +13,7 @@ import {
   releaseHeading,
   requiredLegacyReleaseKeys,
   requiredReleaseKeys,
+  soapReceivers,
   supplementKeys,
   validateRelease,
   validateSources,
@@ -74,6 +75,11 @@ async function legacyRelease(version) {
     release.soapServices[receiver].path = `wsdl/${receiver}-${version}.wsdl`;
   }
   return { ...release, version, errata: [] };
+}
+
+// Synthetic: no legacy release declares an errata.
+function legacyErrata(extra = {}) {
+  return { path: "errata/errata.pdf", sha256: "0".repeat(64), revision: "2012-06", ...extra };
 }
 
 function bindingOf({ bindings }, version, binding) {
@@ -142,6 +148,7 @@ test("lists the same manifest keys in the JavaScript check and the Python audit"
     ["REQUIRED_LEGACY_RELEASE_KEYS", requiredLegacyReleaseKeys],
     ["OPTIONAL_LEGACY_RELEASE_KEYS", optionalLegacyReleaseKeys],
     ["SUPPLEMENT_KEYS", supplementKeys],
+    ["SOAP_RECEIVERS", soapReceivers],
   ]) {
     assert(keys.length > 0);
     assert.deepEqual(
@@ -497,16 +504,16 @@ for (const version of ["1.2", "1.5"]) {
   });
 
   test(`checks the errata a legacy OCPP ${version} release declares`, async () => {
-    const { errata } = release16(await readSources());
+    const errata = [legacyErrata()];
     const release = { ...(await legacyRelease(version)), errata };
     validateRelease(release);
     delete errata[0].revision;
     assert.throws(
       () => validateRelease(release),
-      new RegExp(`Missing errata revision for ${version}`),
+      new RegExp(`Missing key revision in ${label}\\.errata\\[0\\]`),
     );
-    errata[0].sha256 = "nope";
-    assert.throws(() => validateRelease(release), /Invalid SHA-256 for OCPP_1\.6_documentation/);
+    errata[0] = legacyErrata({ sha256: "nope" });
+    assert.throws(() => validateRelease(release), /Invalid SHA-256 for errata\/errata\.pdf/);
     release.errata = {};
     assert.throws(() => validateRelease(release), new RegExp(`Missing errata for ${version}`));
   });
@@ -527,6 +534,32 @@ for (const version of ["1.2", "1.5"]) {
   }
 
   for (const [name, edit, message] of [
+    [
+      "with an unknown archive key",
+      ({ archive }) => (archive.revision = "1"),
+      /Unknown key revision in .* release\.archive/,
+    ],
+    [
+      "with an archive without its URL",
+      ({ archive }) => delete archive.url,
+      /Missing key url in .* release\.archive/,
+    ],
+    [
+      "with an errata without its path",
+      (release) => {
+        const { path: _path, ...entry } = legacyErrata();
+        release.errata = [entry];
+      },
+      /Missing key path in .*\.errata\[0\]/,
+    ],
+    ...["title", "archive", "archivePath"].map((key) => [
+      `with the errata key ${key}`,
+      (release) => {
+        const value = key === "archive" ? { ...release.archive } : "errata.pdf";
+        release.errata = [legacyErrata(), legacyErrata({ [key]: value })];
+      },
+      new RegExp(`Unknown key ${key} in .*\\.errata\\[1\\]`),
+    ]),
     [
       "without a SOAP receiver",
       ({ soapServices }) => delete soapServices.station,

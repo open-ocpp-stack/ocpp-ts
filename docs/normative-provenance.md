@@ -57,14 +57,16 @@ key that no tool reads is refused instead of ignored.
   nested objects, such as `jsonSchema`, are not checked. `errata` has at least
   one entry.
 - A release whose version is in `legacyVersions`, that is 1.2 or 1.5, has the
-  legacy shape instead:
-  OCA publishes no JSON schema, OCPP-J specification or edition for these
-  versions. It has exactly the keys `version`, `archive`, `specification`,
-  `errata` and `soapServices`, and may add `soapSpecification`. Its `errata`
-  may be empty. `specification` and `soapSpecification` have exactly `path` and
-  `sha256`, and `soapServices` has exactly `csms` and `station`, each with
-  `path` and `sha256`. Any other version needs the keys above, so it cannot
-  leave out `edition`.
+  legacy shape instead: OCA publishes no JSON schema, OCPP-J specification or
+  edition for these versions. It has exactly the keys `version`, `archive`,
+  `specification`, `errata` and `soapServices`, and may add
+  `soapSpecification`. `archive` has exactly `file`, `url` and `sha256`.
+  `errata` may be empty, and each entry has exactly `path`, `sha256` and
+  `revision`, so a legacy errata cannot come from a separate archive.
+  `specification` and `soapSpecification` have exactly `path` and `sha256`, and
+  `soapServices` has exactly `csms` and `station`, each with `path` and
+  `sha256`. Any other version needs the keys above, so it cannot leave out
+  `edition`.
 - The declared releases are exactly those of `reviewedReleases` in
   `scripts/provenance.mjs`, in the same order: version, and edition when the
   release has one. An unreviewed release, a duplicate, a missing one, another
@@ -108,6 +110,7 @@ so change both together:
 | `REQUIRED_LEGACY_RELEASE_KEYS` | `requiredLegacyReleaseKeys`                      |
 | `OPTIONAL_LEGACY_RELEASE_KEYS` | `optionalLegacyReleaseKeys`                      |
 | `SUPPLEMENT_KEYS`              | `supplementKeys`                                 |
+| `SOAP_RECEIVERS`               | `soapReceivers`                                  |
 
 A test of `scripts/provenance.test.mjs` compares the Python and JavaScript
 lists, without running the audit.

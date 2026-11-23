@@ -14,8 +14,8 @@ const reviewedReleases = new Map([["1.2"], ["1.5"], ["1.6", 2], ["2.0.1", 4], ["
 // Supplementary OCA archives a release must declare: version, id, edition.
 const reviewedSupplements = [["1.6", "security-whitepaper", 4]];
 // Versions OCA publishes without JSON schema, OCPP-J specification or edition.
-// This list and the key lists below have counterparts in audit-oca-sources.py:
-// provenance.test.mjs compares them.
+// This list and the lists exported below have counterparts in
+// audit-oca-sources.py: provenance.test.mjs compares them.
 export const legacyVersions = ["1.2", "1.5"];
 export const requiredLegacyReleaseKeys = [
   "version",
@@ -44,6 +44,9 @@ export const supplementKeys = [
   "specification",
   "jsonSchema",
 ];
+// Roles whose WSDL a legacy release pins.
+export const soapReceivers = ["csms", "station"];
+const archiveKeys = ["file", "url", "sha256"];
 const roles = ["station", "csms", "local-controller"];
 export async function readJson(directory, file) {
   return JSON.parse(await readFile(join(directory, file), "utf8"));
@@ -91,7 +94,7 @@ function validateSupplement(supplement, label) {
   requireString(id, `${label}.id`);
   requireString(title, `${label}.title`);
   assert(Number.isInteger(edition), `${label}.edition must be an integer`);
-  requireStrings(archive, `${label}.archive`, ["file", "url", "sha256"]);
+  requireStrings(archive, `${label}.archive`, archiveKeys);
   requireStrings(specification, `${label}.specification`, ["path", "sha256"]);
   requireStrings(jsonSchema, `${label}.jsonSchema`, ["path", "sha256", "directory"]);
   requireDigest(specification.sha256, `${label}.specification`);
@@ -135,14 +138,14 @@ export function validateRelease(release) {
   const legacy = legacyVersions.includes(release?.version);
   if (legacy) {
     requireKeys(release, label, requiredLegacyReleaseKeys, optionalLegacyReleaseKeys);
-    const { soapServices } = release;
+    const { archive, soapServices } = release;
+    requireStrings(archive, `${label}.archive`, archiveKeys);
     requireDocument(release.specification, `${label}.specification`);
     if (Object.hasOwn(release, "soapSpecification")) {
       requireDocument(release.soapSpecification, `${label}.soapSpecification`);
     }
-    const receivers = ["csms", "station"];
-    requireKeys(soapServices, `${label}.soapServices`, receivers);
-    for (const receiver of receivers) {
+    requireKeys(soapServices, `${label}.soapServices`, soapReceivers);
+    for (const receiver of soapReceivers) {
       requireDocument(soapServices[receiver], `${label}.soapServices.${receiver}`);
     }
   } else {
@@ -150,7 +153,8 @@ export function validateRelease(release) {
   }
   const { version, errata } = release;
   assert(Array.isArray(errata) && (legacy || errata.length > 0), `Missing errata for ${version}`);
-  for (const entry of errata) {
+  for (const [index, entry] of errata.entries()) {
+    if (legacy) requireStrings(entry, `${label}.errata[${index}]`, ["path", "sha256", "revision"]);
     requireDigest(entry.sha256, entry.path);
     assert(entry.revision, `Missing errata revision for ${version}`);
   }

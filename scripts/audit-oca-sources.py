@@ -16,8 +16,8 @@ INVENTORY = ROOT / "normative/inventory.json"
 SCHEMAS = ROOT / "packages/sdk/schemas"
 SCHEMA_DIRECTORIES = {"1.6": "v16", "2.0.1": "v201", "2.1": "v21"}
 SCHEMA_COUNTS = {"1.6": 78, "2.0.1": 128, "2.1": 181}
-# provenance.mjs holds the same legacy versions and the same keys, compared by
-# provenance.test.mjs, and the rest of the manifest validation.
+# provenance.mjs holds the same legacy versions, keys and SOAP receivers, compared
+# by provenance.test.mjs, and the rest of the manifest validation.
 # Versions OCA publishes without JSON schema, OCPP-J specification or edition.
 LEGACY_VERSIONS = {"1.2", "1.5"}
 REQUIRED_LEGACY_RELEASE_KEYS = {
