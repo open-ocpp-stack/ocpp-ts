@@ -10,11 +10,7 @@ const schemas = "packages/sdk/schemas";
 const unlistedSchemaFiles = new Set(["NOTICE.md", "manifest.json"]);
 // Reviewed releases in manifest order: version and edition, or the version
 // alone for a release that has no edition.
-const reviewedReleases = new Map([
-  ["1.6", 2],
-  ["2.0.1", 4],
-  ["2.1", 2],
-]);
+const reviewedReleases = new Map([["1.2"], ["1.5"], ["1.6", 2], ["2.0.1", 4], ["2.1", 2]]);
 // Supplementary OCA archives a release must declare: version, id, edition.
 const reviewedSupplements = [["1.6", "security-whitepaper", 4]];
 // Versions OCA publishes without JSON schema, OCPP-J specification or edition.
@@ -359,7 +355,7 @@ async function generateCapabilities(directory) {
   assert.equal(directions.formatVersion, 1);
   verifySources(manifest, inventory, notice);
   const key = ({ version, binding }) => `${version}/${binding}`;
-  const supported = ["1.6/json", "1.6/soap", "2.0.1/json", "2.1/json"];
+  const supported = ["1.2/soap", "1.5/soap", "1.6/json", "1.6/soap", "2.0.1/json", "2.1/json"];
   assert.deepEqual(inventory.bindings.map(key), supported);
   assert.deepEqual(directions.bindings.map(key), supported);
   return {

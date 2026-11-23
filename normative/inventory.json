@@ -1,6 +1,8 @@
 {
   "formatVersion": 1,
   "verifiedArchives": {
+    "ocpp-12.zip": "74ce66710971de0393602ba4ac56cdcfd5e9c0d3c990d45ccb57e93f501d0461",
+    "ocpp-15.zip": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160",
     "ocpp-16.zip": "2a1d80284ca60449e85951fc55bc0538b5d45bd6f97c6d9228745acacb52c11b",
     "ocpp-16-security.zip": "158b883e8ee712fd80fad3610b69fad355f7831d7a0ccdd996ce6b5452ce6859",
     "ocpp-201.zip": "9e025b7d0ef45deb221a7b0bb24b6eb0d199dce8927e1512a8aa75419f511a64",
@@ -9,6 +11,171 @@
     "ocpp-21-errata.zip": "c9279e5e9cbb6373951b666d22263b2ee79865387a987a7374a44c38e9915872"
   },
   "bindings": [
+    {
+      "version": "1.2",
+      "binding": "soap",
+      "types": {
+        "CALL": [
+          "Authorize",
+          "BootNotification",
+          "ChangeAvailability",
+          "ChangeConfiguration",
+          "ClearCache",
+          "DiagnosticsStatusNotification",
+          "FirmwareStatusNotification",
+          "GetDiagnostics",
+          "Heartbeat",
+          "MeterValues",
+          "RemoteStartTransaction",
+          "RemoteStopTransaction",
+          "Reset",
+          "StartTransaction",
+          "StatusNotification",
+          "StopTransaction",
+          "UnlockConnector",
+          "UpdateFirmware"
+        ],
+        "SEND": []
+      },
+      "origins": {
+        "specification": [
+          "Authorize",
+          "BootNotification",
+          "ChangeAvailability",
+          "ChangeConfiguration",
+          "ClearCache",
+          "DiagnosticsStatusNotification",
+          "FirmwareStatusNotification",
+          "GetDiagnostics",
+          "Heartbeat",
+          "MeterValues",
+          "RemoteStartTransaction",
+          "RemoteStopTransaction",
+          "Reset",
+          "StartTransaction",
+          "StatusNotification",
+          "StopTransaction",
+          "UnlockConnector",
+          "UpdateFirmware"
+        ]
+      },
+      "receivingServices": {
+        "csms": [
+          "Authorize",
+          "BootNotification",
+          "DiagnosticsStatusNotification",
+          "FirmwareStatusNotification",
+          "Heartbeat",
+          "MeterValues",
+          "StartTransaction",
+          "StatusNotification",
+          "StopTransaction"
+        ],
+        "station": [
+          "ChangeAvailability",
+          "ChangeConfiguration",
+          "ClearCache",
+          "GetDiagnostics",
+          "RemoteStartTransaction",
+          "RemoteStopTransaction",
+          "Reset",
+          "UnlockConnector",
+          "UpdateFirmware"
+        ]
+      }
+    },
+    {
+      "version": "1.5",
+      "binding": "soap",
+      "types": {
+        "CALL": [
+          "Authorize",
+          "BootNotification",
+          "CancelReservation",
+          "ChangeAvailability",
+          "ChangeConfiguration",
+          "ClearCache",
+          "DataTransfer",
+          "DiagnosticsStatusNotification",
+          "FirmwareStatusNotification",
+          "GetConfiguration",
+          "GetDiagnostics",
+          "GetLocalListVersion",
+          "Heartbeat",
+          "MeterValues",
+          "RemoteStartTransaction",
+          "RemoteStopTransaction",
+          "ReserveNow",
+          "Reset",
+          "SendLocalList",
+          "StartTransaction",
+          "StatusNotification",
+          "StopTransaction",
+          "UnlockConnector",
+          "UpdateFirmware"
+        ],
+        "SEND": []
+      },
+      "origins": {
+        "specification": [
+          "Authorize",
+          "BootNotification",
+          "CancelReservation",
+          "ChangeAvailability",
+          "ChangeConfiguration",
+          "ClearCache",
+          "DataTransfer",
+          "DiagnosticsStatusNotification",
+          "FirmwareStatusNotification",
+          "GetConfiguration",
+          "GetDiagnostics",
+          "GetLocalListVersion",
+          "Heartbeat",
+          "MeterValues",
+          "RemoteStartTransaction",
+          "RemoteStopTransaction",
+          "ReserveNow",
+          "Reset",
+          "SendLocalList",
+          "StartTransaction",
+          "StatusNotification",
+          "StopTransaction",
+          "UnlockConnector",
+          "UpdateFirmware"
+        ]
+      },
+      "receivingServices": {
+        "csms": [
+          "Authorize",
+          "BootNotification",
+          "DataTransfer",
+          "DiagnosticsStatusNotification",
+          "FirmwareStatusNotification",
+          "Heartbeat",
+          "MeterValues",
+          "StartTransaction",
+          "StatusNotification",
+          "StopTransaction"
+        ],
+        "station": [
+          "CancelReservation",
+          "ChangeAvailability",
+          "ChangeConfiguration",
+          "ClearCache",
+          "DataTransfer",
+          "GetConfiguration",
+          "GetDiagnostics",
+          "GetLocalListVersion",
+          "RemoteStartTransaction",
+          "RemoteStopTransaction",
+          "ReserveNow",
+          "Reset",
+          "SendLocalList",
+          "UnlockConnector",
+          "UpdateFirmware"
+        ]
+      }
+    },
     {
       "version": "1.6",
       "binding": "json",

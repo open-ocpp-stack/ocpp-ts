@@ -190,6 +190,8 @@ test("traces every action to the specification or the supplement that publishes 
   assert(origins.specification.includes("BootNotification"));
   assert(origins["security-whitepaper"].includes("SignCertificate"));
   for (const [version, binding, size] of [
+    ["1.2", "soap", 18],
+    ["1.5", "soap", 24],
     ["1.6", "soap", 28],
     ["2.0.1", "json", 64],
     ["2.1", "json", 91],
@@ -478,7 +480,7 @@ for (const [name, edit, message] of refusedSources) {
 
 test("accepts each pinned release on its own", async () => {
   const { releases } = await readSources();
-  assert.equal(releases.length, 3);
+  assert.equal(releases.length, 5);
   for (const release of releases) validateRelease(release);
 });
 
@@ -585,12 +587,37 @@ for (const version of ["1.2", "1.5"]) {
     });
   }
 
-  test(`rejects the legacy OCPP ${version} release until it is reviewed`, async () => {
+  test(`rejects an edition added to the pinned OCPP ${version} release`, async () => {
     const manifest = await readSources();
-    manifest.releases.unshift(await legacyRelease(version));
+    const release = manifest.releases.find((entry) => entry.version === version);
+    validateSources(manifest);
+    release.edition = 1;
     assert.throws(
       () => validateSources(manifest),
-      new RegExp(`Unreviewed OCPP release ${version}`),
+      new RegExp(`Unknown key edition in OCPP ${version} release`),
+    );
+  });
+
+  test(`requires the reviewed OCPP ${version} release`, async () => {
+    const manifest = await readSources();
+    const releases = manifest.releases.filter((entry) => entry.version !== version);
+    assert.equal(releases.length, manifest.releases.length - 1);
+    assert.throws(
+      () => validateSources({ ...manifest, releases }),
+      new RegExp(`Missing reviewed OCPP release ${version}`),
+    );
+  });
+
+  test(`requires the OCPP ${version} attribution`, async () => {
+    await assert.rejects(
+      checkEditedProvenance(async (directory) => {
+        const path = join(directory, provenance, "NOTICE.md");
+        const notice = await readFile(path, "utf8");
+        const edited = notice.replace(`## OCPP ${version}\n`, "");
+        assert.notEqual(edited, notice);
+        await writeFile(path, edited);
+      }),
+      new RegExp(`NOTICE\\.md is missing ## OCPP ${version}$`),
     );
   });
 }
