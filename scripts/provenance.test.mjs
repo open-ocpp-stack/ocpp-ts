@@ -7,9 +7,15 @@ import { test } from "vite-plus/test";
 import {
   checkProvenance,
   checkSchemas,
+  legacyVersions,
+  optionalLegacyReleaseKeys,
   optionalReleaseKeys,
+  releaseHeading,
+  requiredLegacyReleaseKeys,
   requiredReleaseKeys,
   supplementKeys,
+  validateRelease,
+  validateSources,
 } from "./provenance.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -52,13 +58,31 @@ function whitepaper(manifest) {
   return release16(manifest).supplements.find(({ id }) => id === "security-whitepaper");
 }
 
+async function readSources() {
+  return JSON.parse(await readFile(join(root, provenance, "sources.json"), "utf8"));
+}
+
+// The shape of a release OCA publishes without JSON schema, OCPP-J
+// specification, edition or errata, derived from the pinned 1.6 one.
+async function legacyRelease(version) {
+  const release = release16(await readSources());
+  for (const key of ["edition", "jsonSpecification", "jsonSchema", "supplements"]) {
+    assert(Object.hasOwn(release, key));
+    delete release[key];
+  }
+  for (const receiver of ["csms", "station"]) {
+    release.soapServices[receiver].path = `wsdl/${receiver}-${version}.wsdl`;
+  }
+  return { ...release, version, errata: [] };
+}
+
 function bindingOf({ bindings }, version, binding) {
   return bindings.find((entry) => entry.version === version && entry.binding === binding);
 }
 
-// The keys of the only `name = {…}` of a Python source, read as text: the job
-// that runs these tests provisions no Python. Anything but a set of distinct
-// string literals is refused, so no element can be lost unnoticed.
+// The keys or versions of the only `name = {…}` of a Python source, read as
+// text: the job that runs these tests provisions no Python. Anything but a set
+// of distinct string literals is refused, so no element can be lost unnoticed.
 function pythonKeys(source, name) {
   const label = `${name} in ${audit}`;
   const assignments = source.match(new RegExp(`\\b${name}\\b[^\\n=]*=(?!=)`, "g")) ?? [];
@@ -67,7 +91,7 @@ function pythonKeys(source, name) {
   assert(body !== undefined, `${label} must be a set literal`);
   const elements = body.replace(/#.*/g, "").trim().replace(/,$/, "").split(",");
   const keys = elements.map((element) => {
-    const key = /^"([A-Za-z]+)"$/.exec(element.trim())?.[1];
+    const key = /^"([A-Za-z]+|\d+(?:\.\d+)+)"$/.exec(element.trim())?.[1];
     assert(key !== undefined, `${label} must hold plain string literals, not ${element.trim()}`);
     return key;
   });
@@ -109,13 +133,17 @@ test("accepts the pinned sources and capability matrix", async () => {
 
 test("lists the same manifest keys in the JavaScript check and the Python audit", async () => {
   const source = await readFile(join(root, audit), "utf8");
-  for (const keys of [requiredReleaseKeys, optionalReleaseKeys, supplementKeys]) {
+  for (const keys of [requiredReleaseKeys, optionalReleaseKeys]) {
     assert(keys.length > 0);
   }
   for (const [name, keys] of [
     ["RELEASE_KEYS", [...requiredReleaseKeys, ...optionalReleaseKeys]],
+    ["LEGACY_VERSIONS", legacyVersions],
+    ["REQUIRED_LEGACY_RELEASE_KEYS", requiredLegacyReleaseKeys],
+    ["OPTIONAL_LEGACY_RELEASE_KEYS", optionalLegacyReleaseKeys],
     ["SUPPLEMENT_KEYS", supplementKeys],
   ]) {
+    assert(keys.length > 0);
     assert.deepEqual(
       pythonKeys(source, name).sort(),
       [...keys].sort(),
@@ -129,6 +157,7 @@ test("refuses a Python key list it cannot read whole", () => {
     "id",
     "title",
   ]);
+  assert.deepEqual(pythonKeys('KEYS = {"1.2", "2.0.1"}', "KEYS"), ["1.2", "2.0.1"]);
   for (const [source, message] of [
     ['OTHER_KEYS = {"id"}', /Expected one assignment of KEYS/],
     ['KEYS = {"id"}\nKEYS |= {"title"}', /Expected one assignment of KEYS/],
@@ -138,6 +167,11 @@ test("refuses a Python key list it cannot read whole", () => {
     ["KEYS = {\"id\", 'title'}", /must hold plain string literals, not 'title'/],
     ['KEYS = {"id" "title"}', /must hold plain string literals, not "id" "title"/],
     ['KEYS = {"id", "id"}', /Duplicate key in KEYS/],
+    ['KEYS = {"1.2", 1.5}', /must hold plain string literals, not 1\.5/],
+    ['KEYS = {"1.2" "1.5"}', /must hold plain string literals, not "1\.2" "1\.5"/],
+    ['KEYS = {"1."}', /must hold plain string literals, not "1\."/],
+    ['KEYS = {"release.id"}', /must hold plain string literals, not "release\.id"/],
+    ['KEYS = {"1.2", "1.2"}', /Duplicate key in KEYS/],
   ]) {
     assert.throws(() => pythonKeys(source, "KEYS"), message);
   }
@@ -350,6 +384,83 @@ const refusedSources = [
     },
     /Duplicate archive ocpp-16\.zip/,
   ],
+  [
+    "a release without its edition",
+    (release) => {
+      delete release.edition;
+    },
+    /Missing key edition in OCPP 1\.6 release/,
+  ],
+  [
+    "a release without any errata entry",
+    (release) => {
+      release.errata = [];
+    },
+    /Missing errata for 1\.6/,
+  ],
+  [
+    "errata that are not an array",
+    (release) => {
+      release.errata = { ...release.errata };
+    },
+    /Missing errata for 1\.6/,
+  ],
+  [
+    "a malformed errata digest",
+    (release) => {
+      release.errata[1].sha256 = "nope";
+    },
+    /Invalid SHA-256 for OCPP_1\.6_documentation\/ocpp-j-1\.6-errata-sheet\.pdf/,
+  ],
+  [
+    "an errata entry without its revision",
+    (release) => {
+      delete release.errata[1].revision;
+    },
+    /Missing errata revision for 1\.6/,
+  ],
+  [
+    "a release that was not reviewed",
+    (release, manifest) => {
+      manifest.releases.unshift({ ...structuredClone(release), version: "1.4" });
+    },
+    /Unreviewed OCPP release 1\.4/,
+  ],
+  [
+    "a duplicate release",
+    (release, manifest) => {
+      manifest.releases.push(structuredClone(release));
+    },
+    /Duplicate OCPP release 1\.6/,
+  ],
+  [
+    "a missing release",
+    (_release, manifest) => {
+      manifest.releases.pop();
+    },
+    /Missing reviewed OCPP release 2\.1/,
+  ],
+  [
+    "a release edition that was not reviewed",
+    (release) => {
+      release.edition = 3;
+    },
+    /Unreviewed edition 3 of OCPP 1\.6/,
+  ],
+  [
+    "a release edition that is not a number",
+    (release) => {
+      release.edition = "2";
+    },
+    /Unreviewed edition 2 of OCPP 1\.6/,
+  ],
+  [
+    "releases out of order",
+    (_release, manifest) => {
+      manifest.releases.reverse();
+    },
+    /OCPP releases must be listed in reviewed order/,
+  ],
 ];
 
 for (const [name, edit, message] of refusedSources) {
@@ -364,6 +475,159 @@ for (const [name, edit, message] of refusedSources) {
     );
   });
 }
+
+test("accepts each pinned release on its own", async () => {
+  const { releases } = await readSources();
+  assert.equal(releases.length, 3);
+  for (const release of releases) validateRelease(release);
+});
+
+// Literal on purpose: these tests also pin the legacy versions themselves.
+for (const version of ["1.2", "1.5"]) {
+  const label = `OCPP ${version} release`;
+
+  test(`accepts the legacy shape of OCPP ${version} with empty errata`, async () => {
+    const release = await legacyRelease(version);
+    assert(Object.hasOwn(release, "soapSpecification"));
+    validateRelease(release);
+    delete release.soapSpecification;
+    validateRelease(release);
+  });
+
+  test(`checks the errata a legacy OCPP ${version} release declares`, async () => {
+    const { errata } = release16(await readSources());
+    const release = { ...(await legacyRelease(version)), errata };
+    validateRelease(release);
+    delete errata[0].revision;
+    assert.throws(
+      () => validateRelease(release),
+      new RegExp(`Missing errata revision for ${version}`),
+    );
+    errata[0].sha256 = "nope";
+    assert.throws(() => validateRelease(release), /Invalid SHA-256 for OCPP_1\.6_documentation/);
+    release.errata = {};
+    assert.throws(() => validateRelease(release), new RegExp(`Missing errata for ${version}`));
+  });
+
+  for (const key of ["edition", "jsonSpecification", "jsonSchema", "supplements", "revision"]) {
+    test(`rejects ${key} in a legacy OCPP ${version} release`, async () => {
+      const release = { ...(await legacyRelease(version)), [key]: null };
+      assert.throws(() => validateRelease(release), new RegExp(`Unknown key ${key} in ${label}`));
+    });
+  }
+
+  for (const key of ["archive", "specification", "errata", "soapServices"]) {
+    test(`rejects a legacy OCPP ${version} release without ${key}`, async () => {
+      const release = await legacyRelease(version);
+      delete release[key];
+      assert.throws(() => validateRelease(release), new RegExp(`Missing key ${key} in ${label}`));
+    });
+  }
+
+  for (const [name, edit, message] of [
+    [
+      "without a SOAP receiver",
+      ({ soapServices }) => delete soapServices.station,
+      /Missing key station in .*\.soapServices/,
+    ],
+    [
+      "with an unknown SOAP receiver",
+      ({ soapServices }) => (soapServices["local-controller"] = soapServices.csms),
+      /Unknown key local-controller in .*\.soapServices/,
+    ],
+    [
+      "with SOAP services that are not an object",
+      (release) => (release.soapServices = Object.values(release.soapServices)),
+      /\.soapServices must be an object/,
+    ],
+    [
+      "with an unknown SOAP service key",
+      ({ soapServices }) => (soapServices.csms.revision = "1"),
+      /Unknown key revision in .*\.soapServices\.csms/,
+    ],
+    [
+      "with an empty WSDL path",
+      ({ soapServices }) => (soapServices.station.path = " "),
+      /\.soapServices\.station\.path must be a non-empty string/,
+    ],
+    ...["csms", "station"].map((receiver) => [
+      `with a malformed ${receiver} WSDL digest`,
+      ({ soapServices }) => (soapServices[receiver].sha256 = "nope"),
+      new RegExp(`Invalid SHA-256 for .*\\.soapServices\\.${receiver}`),
+    ]),
+    ...["specification", "soapSpecification"].flatMap((key) => [
+      [
+        `with an unknown ${key} key`,
+        (release) => (release[key].revision = "1"),
+        new RegExp(`Unknown key revision in .*\\.${key}`),
+      ],
+      [
+        `with a ${key} without its path`,
+        (release) => delete release[key].path,
+        new RegExp(`Missing key path in .*\\.${key}`),
+      ],
+      [
+        `with a malformed ${key} digest`,
+        (release) => (release[key].sha256 = "nope"),
+        new RegExp(`Invalid SHA-256 for .*\\.${key}`),
+      ],
+      [
+        `with a null ${key}`,
+        (release) => (release[key] = null),
+        new RegExp(`\\.${key} must be an object`),
+      ],
+    ]),
+  ]) {
+    test(`rejects a legacy OCPP ${version} release ${name}`, async () => {
+      const release = await legacyRelease(version);
+      edit(release);
+      assert.throws(() => validateRelease(release), message);
+    });
+  }
+
+  test(`rejects the legacy OCPP ${version} release until it is reviewed`, async () => {
+    const manifest = await readSources();
+    manifest.releases.unshift(await legacyRelease(version));
+    assert.throws(
+      () => validateSources(manifest),
+      new RegExp(`Unreviewed OCPP release ${version}`),
+    );
+  });
+}
+
+for (const version of ["1.4", "1.6", "2.0.1", "2.1"]) {
+  test(`rejects the legacy shape for OCPP ${version}`, async () => {
+    const release = await legacyRelease(version);
+    assert.throws(
+      () => validateRelease(release),
+      new RegExp(`Missing key edition in OCPP ${version} release`),
+    );
+  });
+}
+
+test("rejects the legacy shape without a version", async () => {
+  const release = await legacyRelease("1.5");
+  delete release.version;
+  assert.throws(() => validateRelease(release), /Missing key version in OCPP undefined release/);
+});
+
+test("heads the notice of a release with its edition, when it has one", () => {
+  assert.equal(releaseHeading({ version: "1.5" }), "## OCPP 1.5");
+  assert.equal(releaseHeading({ version: "1.6", edition: 2 }), "## OCPP 1.6 Edition 2");
+});
+
+test("requires the edition in the notice heading of a release that has one", async () => {
+  await assert.rejects(
+    checkEditedProvenance(async (directory) => {
+      const path = join(directory, provenance, "NOTICE.md");
+      const notice = await readFile(path, "utf8");
+      const edited = notice.replace("## OCPP 1.6 Edition 2\n", "## OCPP 1.6\n");
+      assert.notEqual(edited, notice);
+      await writeFile(path, edited);
+    }),
+    /NOTICE\.md is missing ## OCPP 1\.6 Edition 2/,
+  );
+});
 
 function moveWhitepaperActions({ origins }) {
   origins.specification.push(...origins["security-whitepaper"].splice(0));

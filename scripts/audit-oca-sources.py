@@ -16,8 +16,14 @@ INVENTORY = ROOT / "normative/inventory.json"
 SCHEMAS = ROOT / "packages/sdk/schemas"
 SCHEMA_DIRECTORIES = {"1.6": "v16", "2.0.1": "v201", "2.1": "v21"}
 SCHEMA_COUNTS = {"1.6": 78, "2.0.1": 128, "2.1": 181}
-# provenance.mjs holds the same keys, compared by provenance.test.mjs, and the
-# rest of the manifest validation.
+# provenance.mjs holds the same legacy versions and the same keys, compared by
+# provenance.test.mjs, and the rest of the manifest validation.
+# Versions OCA publishes without JSON schema, OCPP-J specification or edition.
+LEGACY_VERSIONS = {"1.2", "1.5"}
+REQUIRED_LEGACY_RELEASE_KEYS = {
+    "version", "archive", "specification", "errata", "soapServices",
+}
+OPTIONAL_LEGACY_RELEASE_KEYS = {"soapSpecification"}
 RELEASE_KEYS = {
     "version", "edition", "archive", "specification", "jsonSpecification", "soapSpecification",
     "errata", "jsonSchema", "soapServices", "supplements",
@@ -25,6 +31,7 @@ RELEASE_KEYS = {
 SUPPLEMENT_KEYS = {
     "id", "title", "edition", "bindings", "archive", "specification", "jsonSchema",
 }
+SOAP_RECEIVERS = {"csms", "station"}
 # Origin of the actions a release publishes itself, next to the supplement ids.
 BASE_ORIGIN = "specification"
 WSDL = "{http://schemas.xmlsoap.org/wsdl/}"
@@ -33,8 +40,16 @@ WSDL = "{http://schemas.xmlsoap.org/wsdl/}"
 def check_release_keys(release):
     """Refuse declarations this audit would not read."""
     label = f"OCPP {release['version']}"
-    if unknown := sorted(release.keys() - RELEASE_KEYS):
+    legacy = release["version"] in LEGACY_VERSIONS
+    known = REQUIRED_LEGACY_RELEASE_KEYS | OPTIONAL_LEGACY_RELEASE_KEYS if legacy else RELEASE_KEYS
+    if unknown := sorted(release.keys() - known):
         raise ValueError(f"Unknown keys {unknown} in {label} release")
+    if legacy:
+        if missing := sorted(REQUIRED_LEGACY_RELEASE_KEYS - release.keys()):
+            raise ValueError(f"Missing keys {missing} in {label} release")
+        services = release["soapServices"]
+        if not isinstance(services, dict) or services.keys() != SOAP_RECEIVERS:
+            raise ValueError(f"{label} soapServices must have exactly {sorted(SOAP_RECEIVERS)}")
     for supplement in release.get("supplements", []):
         if unknown := sorted(supplement.keys() - SUPPLEMENT_KEYS):
             raise ValueError(f"Unknown keys {unknown} in {label} supplement")
@@ -211,18 +226,22 @@ def inventory_for_release(release, archive_directory, verified_archives, schemas
                     verify_digest(
                         separate.read(errata["archivePath"]), errata["sha256"], errata["archivePath"]
                     )
-        actions, files = json_schema_source(archive, source, release["jsonSchema"], version)
-        origins = {BASE_ORIGIN: action_names(actions)}
-        for supplement in release.get("supplements", []):
-            supplement_actions, supplement_files = supplement_inventory(
-                supplement, version, archive_directory, verified_archives
+        bindings = []
+        if version not in LEGACY_VERSIONS:
+            actions, files = json_schema_source(archive, source, release["jsonSchema"], version)
+            origins = {BASE_ORIGIN: action_names(actions)}
+            for supplement in release.get("supplements", []):
+                supplement_actions, supplement_files = supplement_inventory(
+                    supplement, version, archive_directory, verified_archives
+                )
+                origins[supplement["id"]] = action_names(supplement_actions)
+                merge_actions(actions, supplement_actions, f"OCPP {version} {supplement['id']}")
+                files.extend(supplement_files)
+            check_schema_count(files, version)
+            schemas.extend(files)
+            bindings.append(
+                {"version": version, "binding": "json", "types": actions, "origins": origins}
             )
-            origins[supplement["id"]] = action_names(supplement_actions)
-            merge_actions(actions, supplement_actions, f"OCPP {version} {supplement['id']}")
-            files.extend(supplement_files)
-        check_schema_count(files, version)
-        schemas.extend(files)
-        bindings = [{"version": version, "binding": "json", "types": actions, "origins": origins}]
         if "soapServices" in release:
             operations = soap_actions(archive, release["soapServices"])
             actions = {"CALL": sorted(set().union(*operations.values())), "SEND": []}

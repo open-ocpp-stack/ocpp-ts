@@ -33,7 +33,20 @@ key that no tool reads is refused instead of ignored.
 - A release has exactly the keys `version`, `edition`, `archive`,
   `specification`, `jsonSpecification`, `errata` and `jsonSchema`, and may add
   `soapSpecification`, `soapServices` and `supplements`. The keys of its own
-  nested objects, such as `jsonSchema`, are not checked.
+  nested objects, such as `jsonSchema`, are not checked. `errata` has at least
+  one entry.
+- A release whose version is in `legacyVersions` has the legacy shape instead:
+  OCA publishes no JSON schema, OCPP-J specification or edition for these
+  versions. It has exactly the keys `version`, `archive`, `specification`,
+  `errata` and `soapServices`, and may add `soapSpecification`. Its `errata`
+  may be empty. `specification` and `soapSpecification` have exactly `path` and
+  `sha256`, and `soapServices` has exactly `csms` and `station`, each with
+  `path` and `sha256`. Any other version needs the keys above, so it cannot
+  leave out `edition`.
+- The declared releases are exactly those of `reviewedReleases` in
+  `scripts/provenance.mjs`, in the same order: version, and edition when the
+  release has one. An unreviewed release, a duplicate, a missing one, another
+  edition and another order each fail with their own message.
 - `supplements` is an array of supplementary OCA archives. An absent field
   means none. Each entry and the objects nested in it have exactly these keys:
 
@@ -54,18 +67,28 @@ key that no tool reads is refused instead of ignored.
 - Every archive has an OCA download URL and a SHA-256, and no archive file name
   is declared twice, whether by a release, an errata or a supplement.
 
-The notice check runs with the capability matrix: `NOTICE.md` needs a heading
-`## OCPP <version> <title> Edition <edition>` for every supplement, next to the
-one of its release.
+The notice check runs with the capability matrix. `NOTICE.md` needs a heading
+line `## OCPP <version> Edition <edition>` for every release, or
+`## OCPP <version>` when the release has no edition, and
+`## OCPP <version> <title> Edition <edition>` for every supplement.
 
 The archive audit also runs alone in CI, so it makes its own checks on every
-release before it fetches anything: no unknown release or supplement key,
-`["json"]` as the bindings of a supplement, and no supplement named
-`specification`. Its `RELEASE_KEYS` and `SUPPLEMENT_KEYS` must list the same
-keys as `requiredReleaseKeys` plus `optionalReleaseKeys` and as
-`supplementKeys` in `scripts/provenance.mjs`: change both together. A test of
-`scripts/provenance.test.mjs` compares the key names of the Python and
-JavaScript lists, without running the audit.
+release before it fetches anything: no unknown release or supplement key, no
+required key missing from a legacy release, `csms` and `station` as its only
+SOAP services, `["json"]` as the bindings of a supplement, and no supplement
+named `specification`. Its lists must match those of `scripts/provenance.mjs`,
+so change both together:
+
+| `audit-oca-sources.py`         | `provenance.mjs`                                 |
+| ------------------------------ | ------------------------------------------------ |
+| `RELEASE_KEYS`                 | `requiredReleaseKeys` plus `optionalReleaseKeys` |
+| `LEGACY_VERSIONS`              | `legacyVersions`                                 |
+| `REQUIRED_LEGACY_RELEASE_KEYS` | `requiredLegacyReleaseKeys`                      |
+| `OPTIONAL_LEGACY_RELEASE_KEYS` | `optionalLegacyReleaseKeys`                      |
+| `SUPPLEMENT_KEYS`              | `supplementKeys`                                 |
+
+A test of `scripts/provenance.test.mjs` compares the Python and JavaScript
+lists, without running the audit.
 
 ## Reading the matrix
 
