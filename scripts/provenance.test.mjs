@@ -5,8 +5,11 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "vite-plus/test";
 import {
+  archiveKeys,
   checkProvenance,
   checkSchemas,
+  documentKeys,
+  legacyErrataKeys,
   legacyVersions,
   optionalLegacyReleaseKeys,
   optionalReleaseKeys,
@@ -97,7 +100,7 @@ function pythonKeys(source, name) {
   assert(body !== undefined, `${label} must be a set literal`);
   const elements = body.replace(/#.*/g, "").trim().replace(/,$/, "").split(",");
   const keys = elements.map((element) => {
-    const key = /^"([A-Za-z]+|\d+(?:\.\d+)+)"$/.exec(element.trim())?.[1];
+    const key = /^"([A-Za-z][A-Za-z\d]*|\d+(?:\.\d+)+)"$/.exec(element.trim())?.[1];
     assert(key !== undefined, `${label} must hold plain string literals, not ${element.trim()}`);
     return key;
   });
@@ -147,6 +150,9 @@ test("lists the same manifest keys in the JavaScript check and the Python audit"
     ["LEGACY_VERSIONS", legacyVersions],
     ["REQUIRED_LEGACY_RELEASE_KEYS", requiredLegacyReleaseKeys],
     ["OPTIONAL_LEGACY_RELEASE_KEYS", optionalLegacyReleaseKeys],
+    ["LEGACY_ARCHIVE_KEYS", archiveKeys],
+    ["LEGACY_DOCUMENT_KEYS", documentKeys],
+    ["LEGACY_ERRATA_KEYS", legacyErrataKeys],
     ["SUPPLEMENT_KEYS", supplementKeys],
     ["SOAP_RECEIVERS", soapReceivers],
   ]) {
@@ -165,6 +171,7 @@ test("refuses a Python key list it cannot read whole", () => {
     "title",
   ]);
   assert.deepEqual(pythonKeys('KEYS = {"1.2", "2.0.1"}', "KEYS"), ["1.2", "2.0.1"]);
+  assert.deepEqual(pythonKeys('KEYS = {"url", "sha256"}', "KEYS"), ["url", "sha256"]);
   for (const [source, message] of [
     ['OTHER_KEYS = {"id"}', /Expected one assignment of KEYS/],
     ['KEYS = {"id"}\nKEYS |= {"title"}', /Expected one assignment of KEYS/],

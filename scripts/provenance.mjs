@@ -46,7 +46,9 @@ export const supplementKeys = [
 ];
 // Roles whose WSDL a legacy release pins.
 export const soapReceivers = ["csms", "station"];
-const archiveKeys = ["file", "url", "sha256"];
+export const archiveKeys = ["file", "url", "sha256"];
+export const documentKeys = ["path", "sha256"];
+export const legacyErrataKeys = [...documentKeys, "revision"];
 const roles = ["station", "csms", "local-controller"];
 export async function readJson(directory, file) {
   return JSON.parse(await readFile(join(directory, file), "utf8"));
@@ -84,7 +86,7 @@ function requireDigest(digest, label) {
 }
 
 function requireDocument(document, label) {
-  requireStrings(document, label, ["path", "sha256"]);
+  requireStrings(document, label, documentKeys);
   requireDigest(document.sha256, label);
 }
 
@@ -95,7 +97,7 @@ function validateSupplement(supplement, label) {
   requireString(title, `${label}.title`);
   assert(Number.isInteger(edition), `${label}.edition must be an integer`);
   requireStrings(archive, `${label}.archive`, archiveKeys);
-  requireStrings(specification, `${label}.specification`, ["path", "sha256"]);
+  requireStrings(specification, `${label}.specification`, documentKeys);
   requireStrings(jsonSchema, `${label}.jsonSchema`, ["path", "sha256", "directory"]);
   requireDigest(specification.sha256, `${label}.specification`);
   requireDigest(jsonSchema.sha256, `${label}.jsonSchema`);
@@ -154,7 +156,7 @@ export function validateRelease(release) {
   const { version, errata } = release;
   assert(Array.isArray(errata) && (legacy || errata.length > 0), `Missing errata for ${version}`);
   for (const [index, entry] of errata.entries()) {
-    if (legacy) requireStrings(entry, `${label}.errata[${index}]`, ["path", "sha256", "revision"]);
+    if (legacy) requireStrings(entry, `${label}.errata[${index}]`, legacyErrataKeys);
     requireDigest(entry.sha256, entry.path);
     assert(entry.revision, `Missing errata revision for ${version}`);
   }

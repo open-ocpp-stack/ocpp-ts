@@ -99,9 +99,10 @@ line `## OCPP <version> Edition <edition>` for every release, or
 The archive audit also runs alone in CI, so it makes its own checks on every
 release before it fetches anything: no unknown release or supplement key, no
 required key missing from a legacy release, `csms` and `station` as its only
-SOAP services, `["json"]` as the bindings of a supplement, and no supplement
-named `specification`. Its lists must match those of `scripts/provenance.mjs`,
-so change both together:
+SOAP services, the exact keys of its archive, errata entries and documents,
+`["json"]` as the bindings of a supplement, and no supplement named
+`specification`. Its lists must match those of `scripts/provenance.mjs`, so
+change both together:
 
 | `audit-oca-sources.py`         | `provenance.mjs`                                 |
 | ------------------------------ | ------------------------------------------------ |
@@ -109,6 +110,9 @@ so change both together:
 | `LEGACY_VERSIONS`              | `legacyVersions`                                 |
 | `REQUIRED_LEGACY_RELEASE_KEYS` | `requiredLegacyReleaseKeys`                      |
 | `OPTIONAL_LEGACY_RELEASE_KEYS` | `optionalLegacyReleaseKeys`                      |
+| `LEGACY_ARCHIVE_KEYS`          | `archiveKeys`                                    |
+| `LEGACY_DOCUMENT_KEYS`         | `documentKeys`                                   |
+| `LEGACY_ERRATA_KEYS`           | `legacyErrataKeys`                               |
 | `SUPPLEMENT_KEYS`              | `supplementKeys`                                 |
 | `SOAP_RECEIVERS`               | `soapReceivers`                                  |
 

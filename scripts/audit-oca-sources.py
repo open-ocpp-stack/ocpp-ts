@@ -24,6 +24,9 @@ REQUIRED_LEGACY_RELEASE_KEYS = {
     "version", "archive", "specification", "errata", "soapServices",
 }
 OPTIONAL_LEGACY_RELEASE_KEYS = {"soapSpecification"}
+LEGACY_ARCHIVE_KEYS = {"file", "url", "sha256"}
+LEGACY_ERRATA_KEYS = {"path", "sha256", "revision"}
+LEGACY_DOCUMENT_KEYS = {"path", "sha256"}
 RELEASE_KEYS = {
     "version", "edition", "archive", "specification", "jsonSpecification", "soapSpecification",
     "errata", "jsonSchema", "soapServices", "supplements",
@@ -37,6 +40,11 @@ BASE_ORIGIN = "specification"
 WSDL = "{http://schemas.xmlsoap.org/wsdl/}"
 
 
+def check_exact_keys(value, label, keys):
+    if not isinstance(value, dict) or value.keys() != keys:
+        raise ValueError(f"{label} must have exactly {sorted(keys)}")
+
+
 def check_release_keys(release):
     """Refuse declarations this audit would not read."""
     label = f"OCPP {release['version']}"
@@ -47,9 +55,17 @@ def check_release_keys(release):
     if legacy:
         if missing := sorted(REQUIRED_LEGACY_RELEASE_KEYS - release.keys()):
             raise ValueError(f"Missing keys {missing} in {label} release")
-        services = release["soapServices"]
-        if not isinstance(services, dict) or services.keys() != SOAP_RECEIVERS:
-            raise ValueError(f"{label} soapServices must have exactly {sorted(SOAP_RECEIVERS)}")
+        check_exact_keys(release["archive"], f"{label} archive", LEGACY_ARCHIVE_KEYS)
+        for key in ("specification", "soapSpecification"):
+            if key in release:
+                check_exact_keys(release[key], f"{label} {key}", LEGACY_DOCUMENT_KEYS)
+        check_exact_keys(release["soapServices"], f"{label} soapServices", SOAP_RECEIVERS)
+        for receiver, document in release["soapServices"].items():
+            check_exact_keys(document, f"{label} soapServices.{receiver}", LEGACY_DOCUMENT_KEYS)
+        if not isinstance(release["errata"], list):
+            raise ValueError(f"{label} errata must be a list")
+        for index, entry in enumerate(release["errata"]):
+            check_exact_keys(entry, f"{label} errata[{index}]", LEGACY_ERRATA_KEYS)
     for supplement in release.get("supplements", []):
         if unknown := sorted(supplement.keys() - SUPPLEMENT_KEYS):
             raise ValueError(f"Unknown keys {unknown} in {label} supplement")
