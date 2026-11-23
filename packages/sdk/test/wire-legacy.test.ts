@@ -9,8 +9,8 @@ import { authorizeAction, createValidator } from "../src/validation/index.js";
 import type { AuthorizationInput, ValidationFailure } from "../src/validation/index.js";
 import { schemas as v12 } from "../src/validation/v12.js";
 import { schemas as v15 } from "../src/validation/v15.js";
+import type { LegacyVersion } from "./legacy-payloads.js";
 
-type LegacyVersion = "1.2" | "1.5";
 type Kind = "request" | "response";
 type Payload = Readonly<Record<string, unknown>>;
 type Golden<Frame> = readonly [wire: string, frame: Frame];

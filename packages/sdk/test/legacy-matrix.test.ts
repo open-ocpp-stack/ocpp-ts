@@ -235,7 +235,9 @@ const verdictOf = (narrow: Version, wide: Version, action: string, kind: Kind): 
   const schema = field(narrow, action, kind)?.effective;
   return schema ? verdict(schema, field(wide, action, kind)?.effective) : "—";
 };
-const pairNames = pairs.map(([narrow, wide]) => `${narrow} in ${wide}`);
+const verdictColumns = pairs.flatMap(([narrow, wide]) =>
+  kinds.map((kind) => `${narrow} in ${wide}, ${kind}`),
+);
 const verdictRows = () =>
   legacyActions.map((action) => [
     action,
@@ -287,19 +289,19 @@ const tables: Readonly<Record<string, () => readonly (readonly string[])[]>> = {
         originOf(action),
       ]),
   ],
-  verdicts: () => [
-    ["Action", ...pairNames.flatMap((name) => kinds.map((kind) => `${name}, ${kind}`))],
-    ...verdictRows(),
-  ],
-  "verdict-counts": () => [
-    ["Verdict", ...pairNames.flatMap((name) => kinds.map((kind) => `${name}, ${kind}`))],
-    ...["same", "subset", "no", "absent"].map((name) => [
-      name,
-      ...[1, 2, 3, 4, 5, 6].map((column) =>
-        String(verdictRows().filter((row) => row[column] === name).length),
-      ),
-    ]),
-  ],
+  verdicts: () => [["Action", ...verdictColumns], ...verdictRows()],
+  "verdict-counts": () => {
+    const rows = verdictRows();
+    return [
+      ["Verdict", ...verdictColumns],
+      ...["same", "subset", "no", "absent"].map((name) => [
+        name,
+        ...verdictColumns.map((_, column) =>
+          String(rows.filter((row) => row[column + 1] === name).length),
+        ),
+      ]),
+    ];
+  },
   "not-in-1.6": () => [["Message", "Versions"], ...notIncluded("1.6")],
   "not-in-1.5": () => [["Message"], ...notIncluded("1.5").map(([message = ""]) => [message])],
   fields: () => [

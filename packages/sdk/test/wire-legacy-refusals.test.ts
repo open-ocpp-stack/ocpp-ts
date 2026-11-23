@@ -7,8 +7,8 @@ import { authorizeAction, createValidator } from "../src/validation/index.js";
 import type { AuthorizationInput } from "../src/validation/index.js";
 import { schemas as v12 } from "../src/validation/v12.js";
 import { schemas as v15 } from "../src/validation/v15.js";
+import type { LegacyVersion } from "./legacy-payloads.js";
 
-type LegacyVersion = "1.2" | "1.5";
 const versions = ["1.2", "1.5"] as const;
 const levels = ["ignore", "warn", "block"] as const;
 
