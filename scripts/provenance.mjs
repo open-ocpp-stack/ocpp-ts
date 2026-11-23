@@ -418,6 +418,10 @@ function generateBinding(inventoried, rules, originIds) {
   };
 }
 
+function bindingOf({ bindings }, version, binding) {
+  return bindings.find((entry) => entry.version === version && entry.binding === binding);
+}
+
 /**
  * Checks that the JSON binding of each legacy version has the actions and the
  * routes of its SOAP binding: the WSDLs it is derived from describe no other.
@@ -425,9 +429,8 @@ function generateBinding(inventoried, rules, originIds) {
 function checkDerivedBindings(inventory, directions) {
   for (const version of legacyVersions) {
     const listed = ["json", "soap"].map((binding) => {
-      const ofBinding = (entry) => entry.version === version && entry.binding === binding;
-      const { types } = inventory.bindings.find(ofBinding);
-      const { rules } = directions.bindings.find(ofBinding);
+      const { types } = bindingOf(inventory, version, binding);
+      const { rules } = bindingOf(directions, version, binding);
       return {
         actions: Object.entries(types).flatMap(([type, actions]) =>
           actions.map((action) => `${type} ${action}`),
@@ -560,9 +563,7 @@ function expectedDerivedEntries({ releases }, inventory) {
   const entries = new Map();
   for (const [version, release] of derivedReleases) {
     const { archive, soapServices } = releases.find((source) => source.version === version);
-    const { receivingServices } = inventory.bindings.find(
-      (inventoried) => inventoried.version === version && inventoried.binding === "soap",
-    );
+    const { receivingServices } = bindingOf(inventory, version, "soap");
     const actions = new Set(soapReceivers.flatMap((receiver) => receivingServices[receiver]));
     assert.equal(
       actions.size * 2,
@@ -574,7 +575,7 @@ function expectedDerivedEntries({ releases }, inventory) {
         .filter((receiver) => receivingServices[receiver].includes(action))
         .map((receiver) => soapServices[receiver]);
       for (const name of [action, `${action}Response`]) {
-        const path = `${derivedSchemas}/${release.directory}/${name}.json`;
+        const path = derivedSchemaPath(version, name);
         entries.set(path, {
           version,
           archive: { file: archive.file, sha256: archive.sha256 },
@@ -623,6 +624,17 @@ export async function checkDerivedSchemas(directory = root) {
   return manifest;
 }
 
+function requireDivergenceObject(value, id, where) {
+  assert(isObject(value), `Schema of divergence rule ${id} must be an object at ${where}`);
+}
+
+function requireDerived(parent, name, where, id, derivedPath) {
+  assert(
+    isObject(parent) && Object.hasOwn(parent, name),
+    `Divergence rule ${id}: ${where}/${name} does not exist in ${derivedPath}`,
+  );
+}
+
 /**
  * Walks a divergence schema down to its constraint, along the derived schema it
  * completes: one keyword per level, and one field per `properties`.
@@ -630,16 +642,7 @@ export async function checkDerivedSchemas(directory = root) {
  * schema `at` that pointer.
  */
 function divergenceLeaf(schema, at, id, derivedPath, pointer = "#") {
-  function requireObject(value, where) {
-    assert(isObject(value), `Schema of divergence rule ${id} must be an object at ${where}`);
-  }
-  function requireDerived(parent, name, where) {
-    assert(
-      isObject(parent) && Object.hasOwn(parent, name),
-      `Divergence rule ${id}: ${where}/${name} does not exist in ${derivedPath}`,
-    );
-  }
-  requireObject(schema, pointer);
+  requireDivergenceObject(schema, id, pointer);
   const keywords = Object.keys(schema);
   for (const keyword of keywords) {
     assert(
@@ -666,18 +669,18 @@ function divergenceLeaf(schema, at, id, derivedPath, pointer = "#") {
   const below = `${pointer}/${keyword}`;
   switch (keyword) {
     case "properties": {
-      requireObject(value, below);
+      requireDivergenceObject(value, id, below);
       const names = Object.keys(value);
       assert(
         names.length === 1,
         `Divergence rule ${id} must constrain one field at ${below}, not ${names.length > 0 ? names : "none"}`,
       );
       const [name] = names;
-      requireDerived(at.properties, name, below);
+      requireDerived(at.properties, name, below, id, derivedPath);
       return divergenceLeaf(value[name], at.properties[name], id, derivedPath, `${below}/${name}`);
     }
     case "items":
-      requireDerived(at, "items", pointer);
+      requireDerived(at, "items", pointer, id, derivedPath);
       return divergenceLeaf(value, at.items, id, derivedPath, below);
     default:
       return { pointer, keyword, value, at };
@@ -694,10 +697,7 @@ function checkDivergenceSchema(schema, derived, id, derivedPath) {
   );
   if (keyword === "required") {
     const [name] = value;
-    assert(
-      isObject(at.properties) && Object.hasOwn(at.properties, name),
-      `Divergence rule ${id}: ${pointer}/properties/${name} does not exist in ${derivedPath}`,
-    );
+    requireDerived(at.properties, name, `${pointer}/properties`, id, derivedPath);
   }
   assert(
     !isImplied(value, at),
@@ -715,9 +715,8 @@ function compareDivergences(left, right) {
   );
 }
 
-function derivedSchemaPath({ version, action, kind }) {
-  const { directory } = derivedReleases.get(version);
-  return `${derivedSchemas}/${directory}/${action}${kind === "response" ? "Response" : ""}.json`;
+function derivedSchemaPath(version, name) {
+  return `${derivedSchemas}/${derivedReleases.get(version).directory}/${name}.json`;
 }
 
 /**
@@ -750,9 +749,7 @@ export function validateDivergences(divergences, { sources, inventory, derived }
       id.startsWith(prefix) && kebabCase.test(id.slice(prefix.length)),
       `Divergence rule ${id} must be ${prefix} followed by a kebab-case name`,
     );
-    const { types } = inventory.bindings.find(
-      (inventoried) => inventoried.version === version && inventoried.binding === "json",
-    );
+    const { types } = bindingOf(inventory, version, "json");
     assert(
       types.CALL.includes(action),
       `${action} of divergence rule ${id} is not a CALL action of OCPP ${version}`,
@@ -769,7 +766,7 @@ export function validateDivergences(divergences, { sources, inventory, derived }
       /^\d+(?:\.\d+)*$/,
       `Section of divergence rule ${id} must be a dotted number`,
     );
-    const path = derivedSchemaPath(rule);
+    const path = derivedSchemaPath(version, `${action}${kind === "response" ? "Response" : ""}`);
     assert(derived.has(path), `No derived schema ${path} for divergence rule ${id}`);
     pathById.set(id, path);
   }
