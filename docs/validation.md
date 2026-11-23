@@ -197,22 +197,25 @@ set, and before the DataTransfer `data` schema. An extension action has no rule.
 
 ### What is a rule
 
-Rules come from the structural columns of the specification: types, lengths,
-cardinality, enumeration members and data type definitions. Today there are two
-kinds:
+Rules come from the structural columns of the specification: types and the
+bounds in their cells, lengths, cardinality, enumeration members and data type
+definitions. Today there are three kinds:
 
 - string lengths, with the keyword `maxLength`, hence the category `value`;
+- lower bounds of `connectorId`, 0 or 1 depending on the action, with the
+  keyword `minimum` and the category `value` too;
 - `1.2-remote-start-transaction-connector-id`. The specification lists
   `connectorId` in the 1.2 RemoteStartTransaction request and the WSDL omits it.
   The schema and the type have it, as the one exception of ADR 0008, so the rule
   works the other way: `"block"` refuses its presence, at the root pointer, with
   the keyword `additionalProperties` and the category `structure`; `"warn"`
-  accepts it with a warning; `"ignore"` accepts it.
+  accepts it with a warning; `"ignore"` accepts it. The specification bounds
+  that `connectorId` too, with no rule of its own: this one already reports or
+  refuses every value.
 
 These are not rules:
 
-- a numeric bound of `connectorId`, or any bound stated in prose or in a
-  description;
+- a bound stated in prose or in a description;
 - any other point where the WSDL is stricter than the specification: the schema
   applies.
 
@@ -223,8 +226,8 @@ the rules: their id, action and kind, the document and section they cite, and a
 schema. It holds names, limits and section numbers of the specifications, none
 of their text. `VersionSchemas.divergences` carries the rules of a version,
 frozen with its schemas. `createValidator` throws a `TypeError` for a malformed
-`divergences` list in a schema set, at `"warn"` and `"block"`. To add or change one, see
-[normative provenance](normative-provenance.md#derived-json-schemas).
+`divergences` list in a schema set, at `"warn"` and `"block"`. To add or change
+one, see [normative provenance](normative-provenance.md#derived-json-schemas).
 
 ## Extensions
 

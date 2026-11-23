@@ -84,15 +84,16 @@ rules of the version's schema set.
   whose `rule` names the rule.
 - 1.6, 2.0.1 and 2.1 refuse the option, in the types and with a `TypeError`.
   Their results and diagnostics are unchanged.
-- Rules come from the structural columns of the specification: types, lengths,
-  cardinality, enumeration members and data type definitions. Today they are
-  string lengths, plus the `connectorId` of the 1.2 RemoteStartTransaction
-  request, the exception of ADR 0008. That property is in the schema, so `block`
-  refuses its presence, `warn` accepts it with a warning and `ignore` accepts
-  it.
-- A numeric bound of `connectorId` and a bound stated in prose or in a
-  description are not rules. Any other point where the WSDL is the stricter
-  source is not one either: the schema applies.
+- Rules come from the structural columns of the specification: types and the
+  bounds in their cells, lengths, cardinality, enumeration members and data type
+  definitions. Today they are string lengths and the lower bounds of
+  `connectorId`, plus the presence of `connectorId` in the 1.2
+  RemoteStartTransaction request, the exception of ADR 0008. That property is in
+  the schema, so `block` refuses its presence, `warn` accepts it with a warning
+  and `ignore` accepts it. Its lower bound has no rule of its own, since the
+  presence rule already reports or refuses every value.
+- A bound stated in prose or in a description is not a rule. Any other point
+  where the WSDL is the stricter source is not one either: the schema applies.
 - `warn` is the default because both sources are official and a peer may follow
   either one. `block` would refuse payloads one of them allows, and `ignore`
   would hide that the other does not allow them. `warn` keeps the verdict of the
