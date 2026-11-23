@@ -4,10 +4,13 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { actionCatalog } from "../src/model/index.js";
 import type { Result } from "../src/model/index.js";
-import { createValidator } from "../src/validation/index.js";
-import type { ValidationFailure } from "../src/validation/index.js";
+import { ValidationError, createValidator } from "../src/validation/index.js";
+import type { ValidationFailure, ValidatorOptions } from "../src/validation/index.js";
 import { schemas as v12 } from "../src/validation/v12.js";
 import { schemas as v15 } from "../src/validation/v15.js";
+import { schemas as v16 } from "../src/validation/v16.js";
+import { schemas as v201 } from "../src/validation/v201.js";
+import { schemas as v21 } from "../src/validation/v21.js";
 import { legacyPayloads, payloadsOf } from "./legacy-payloads.js";
 import type { LegacyPayload, LegacyVersion } from "./legacy-payloads.js";
 
@@ -122,5 +125,369 @@ describe.each(versions)("OCPP %s valid payloads", (version) => {
     expect(parsed.ok && parsed.value).toBe(payload);
     expect(validator.parse(action, kind, payload)).toBe(payload);
     expect(JSON.stringify(payload)).toBe(before);
+  });
+});
+
+// Expected faults. The codes are the OCPP-J 1.6 spellings, written out rather
+// than read from categoryCodes, so that another version's row goes red here.
+const faults = {
+  additionalProperties: { category: "structure", code: "FormationViolation" },
+  required: { category: "occurrence", code: "OccurenceConstraintViolation" },
+  type: { category: "type", code: "TypeConstraintViolation" },
+  format: { category: "type", code: "TypeConstraintViolation" },
+  enum: { category: "value", code: "PropertyConstraintViolation" },
+  maxLength: { category: "value", code: "PropertyConstraintViolation" },
+  action: { category: "unknown-action", code: "NotImplemented" },
+} as const;
+const fault = (keyword: keyof typeof faults, instancePath: string) => ({
+  instancePath,
+  keyword,
+  ...faults[keyword],
+});
+
+const validate = (
+  version: LegacyVersion,
+  { action, kind }: Pick<LegacyPayload, "action" | "kind">,
+  payload: unknown,
+) => validators[version].validate(action, kind as "request", payload);
+/** Diagnostics of a refused payload; `undefined` when it is accepted. */
+const diagnosticsOf = (...args: Parameters<typeof validate>) => {
+  const result = validate(...args);
+  return result.ok ? undefined : result.error.diagnostics;
+};
+
+interface PayloadNode {
+  readonly pointer: string;
+  /** Last property name of the pointer: an array item takes its array's. */
+  readonly name: string;
+  readonly value: unknown;
+}
+const nodesOf = (value: unknown, pointer = "", name = ""): PayloadNode[] => {
+  const children = typeof value === "object" && value !== null ? Object.entries(value) : [];
+  return [
+    { pointer, name, value },
+    ...children.flatMap(([key, child]) =>
+      nodesOf(child, `${pointer}/${key}`, Array.isArray(value) ? name : key),
+    ),
+  ];
+};
+
+/** A copy of `payload` whose node at `pointer` is changed by `change`. */
+const changed = (payload: object, pointer: string, change: (node: unknown) => unknown): unknown => {
+  const apply = (node: unknown, [key, ...rest]: readonly string[]): unknown => {
+    if (key === undefined) return change(node);
+    const child = apply((node as Record<string, unknown>)[key], rest);
+    if (Array.isArray(node))
+      return node.map((item, index) => (String(index) === key ? child : item));
+    return { ...(node as object), [key]: child };
+  };
+  return apply(payload, pointer.split("/").slice(1));
+};
+const without = (key: string) => (node: unknown) =>
+  Object.fromEntries(Object.entries(node as object).filter(([name]) => name !== key));
+
+// What each string property is, by name and not by schema: a constraint that
+// the derived schemas lost, or gained, does not match its name any more.
+const dateTimes = [
+  "currentTime",
+  "expiryDate",
+  "retrieveDate",
+  "startTime",
+  "stopTime",
+  "timestamp",
+];
+const enums = [
+  "context",
+  "errorCode",
+  "format",
+  "measurand",
+  "status",
+  "type",
+  "unit",
+  "updateType",
+];
+const maxLengths15: Readonly<Record<string, number>> = {
+  idTag: 20,
+  parentIdTag: 20,
+  chargePointVendor: 20,
+  chargePointModel: 20,
+  chargePointSerialNumber: 25,
+  chargeBoxSerialNumber: 25,
+  firmwareVersion: 50,
+  iccid: 20,
+  imsi: 20,
+  meterType: 25,
+  meterSerialNumber: 25,
+};
+const stringKind = (action: string, name: string): "date-time" | "uri" | "enum" | "text" => {
+  if (dateTimes.includes(name)) return "date-time";
+  // The location of a sampled value is a place, not an address.
+  if (name === "location")
+    return action.startsWith("MeterValues") || action === "StopTransaction" ? "enum" : "uri";
+  return enums.includes(name) ? "enum" : "text";
+};
+const wrongTypes = (value: unknown): readonly unknown[] => {
+  if (Array.isArray(value)) return [null, {}, "x", 1];
+  if (typeof value === "object") return [null, [], "x", 1];
+  if (typeof value === "number") return [null, "1", 1.5, true, {}];
+  if (typeof value === "boolean") return [null, "true", 1, {}];
+  return [null, 42, true, {}, []];
+};
+
+const complete = versions.flatMap((version) =>
+  payloadsOf(version).filter(({ index }) => index === 0),
+);
+const variantsOf = ({ version, action, kind }: LegacyPayload) =>
+  payloadsOf(version).filter((entry) => entry.action === action && entry.kind === kind);
+
+describe("OCPP 1.2 and 1.5 refusals", () => {
+  it.each(complete)("$version $action $kind refuses an unknown property", (entry) => {
+    for (const { pointer, value } of nodesOf(entry.payload).filter((node) =>
+      isObject(node.value),
+    )) {
+      const payload = changed(entry.payload, pointer, () => ({ ...(value as object), extra: 1 }));
+      expect(diagnosticsOf(entry.version, entry, payload), pointer).toEqual([
+        fault("additionalProperties", pointer),
+      ]);
+    }
+  });
+
+  it.each(complete)("$version $action $kind requires its properties, and no other", (entry) => {
+    const members = membersOf(variantsOf(entry));
+    for (const { pointer, value } of nodesOf(entry.payload).filter((node) =>
+      isObject(node.value),
+    )) {
+      const required = members[pointer.replaceAll(/\/\d+/g, "/*")]?.required;
+      for (const key of Object.keys(value as object)) {
+        const payload = changed(entry.payload, pointer, without(key));
+        expect(diagnosticsOf(entry.version, entry, payload), `${pointer}/${key}`).toEqual(
+          required?.includes(key) ? [fault("required", pointer)] : undefined,
+        );
+      }
+    }
+  });
+
+  it.each(complete)("$version $action $kind refuses a value of another type", (entry) => {
+    for (const { pointer, name, value } of nodesOf(entry.payload)) {
+      for (const wrong of wrongTypes(value)) {
+        const payload = changed(entry.payload, pointer, () => wrong);
+        const isEnum = typeof value === "string" && stringKind(entry.action, name) === "enum";
+        expect(
+          diagnosticsOf(entry.version, entry, payload),
+          `${pointer} ${JSON.stringify(wrong)}`,
+        ).toEqual([fault("type", pointer), ...(isEnum ? [fault("enum", pointer)] : [])]);
+      }
+    }
+  });
+
+  it.each(complete)("$version $action $kind checks each string by its name", (entry) => {
+    const diagnostics = (pointer: string, value: string) =>
+      diagnosticsOf(
+        entry.version,
+        entry,
+        changed(entry.payload, pointer, () => value),
+      );
+    for (const { pointer, name, value } of nodesOf(entry.payload)) {
+      if (typeof value !== "string") continue;
+      const kind = stringKind(entry.action, name);
+      const max = entry.version === "1.5" ? maxLengths15[name] : undefined;
+      if (kind === "date-time") {
+        for (const bad of [
+          "yesterday",
+          "2026-11-22",
+          "2026-11-22T10:00:00",
+          "2026-13-01T00:00:00Z",
+        ])
+          expect(diagnostics(pointer, bad), pointer).toEqual([fault("format", pointer)]);
+      } else if (kind === "uri") {
+        for (const bad of ["", "not a uri", "/upload", "logs.example.com"])
+          expect(diagnostics(pointer, bad), pointer).toEqual([fault("format", pointer)]);
+      } else if (kind === "enum") {
+        for (const bad of ["", "NoSuchValue", value.toLowerCase() + " "])
+          expect(diagnostics(pointer, bad), pointer).toEqual([fault("enum", pointer)]);
+      } else if (max === undefined) {
+        expect(diagnostics(pointer, "x".repeat(10_000)), pointer).toBeUndefined();
+      } else {
+        expect(diagnostics(pointer, "x".repeat(max)), pointer).toBeUndefined();
+        expect(diagnostics(pointer, "x".repeat(max + 1)), pointer).toEqual([
+          fault("maxLength", pointer),
+        ]);
+      }
+    }
+  });
+
+  it.each(complete)("$version $action $kind is not its other payload", (entry) => {
+    const other = entry.kind === "request" ? "response" : "request";
+    const keywords = diagnosticsOf(entry.version, { ...entry, kind: other }, entry.payload);
+    expect(keywords?.length).toBeGreaterThan(0);
+    for (const { keyword } of keywords ?? []) {
+      expect(["additionalProperties", "required"]).toContain(keyword);
+    }
+  });
+
+  it("report the version, action and kind, and throw them from parse", () => {
+    for (const version of versions) {
+      const failure = {
+        version,
+        action: "Authorize",
+        kind: "request",
+        code: "OccurenceConstraintViolation",
+        diagnostics: [fault("required", "")],
+      };
+      const validator = validators[version];
+      expect(validator.safeParse("Authorize", "request", {})).toEqual({
+        ok: false,
+        error: failure,
+      });
+      expect(() => validator.parse("Authorize", "request", {})).toThrow(
+        expect.objectContaining({ name: "ValidationError", failure }),
+      );
+      expect(() => validator.parse("Authorize", "request", {})).toThrow(ValidationError);
+    }
+  });
+});
+
+describe("OCPP 1.2 and 1.5 names and shapes of other versions", () => {
+  const boot = { action: "BootNotification", kind: "response" } as const;
+  const bootNotification = { status: "Accepted", currentTime: "2026-11-22T10:00:00Z" };
+  const meterValues = { action: "MeterValues", kind: "request" } as const;
+  const timestamp = "2026-11-22T10:00:00Z";
+
+  it("refuse the 1.6 interval in place of heartbeatInterval", () => {
+    const renamed = { ...bootNotification, interval: 300 };
+    const unknown = fault("additionalProperties", "");
+    expect(diagnosticsOf("1.2", boot, renamed)).toEqual([unknown]);
+    const both = diagnosticsOf("1.5", boot, renamed);
+    expect(both).toHaveLength(2);
+    expect(both).toEqual(expect.arrayContaining([fault("required", ""), unknown]));
+    for (const version of versions) {
+      expect(diagnosticsOf(version, boot, { ...renamed, heartbeatInterval: 300 })).toEqual([
+        unknown,
+      ]);
+      expect(
+        validate(version, boot, { ...bootNotification, heartbeatInterval: 300 }).ok,
+        version,
+      ).toBe(true);
+    }
+  });
+
+  it("refuse the values[].values[] spelling in 1.5 MeterValues", () => {
+    const at = (reading: object) => ({ connectorId: 1, values: [{ timestamp, ...reading }] });
+    const diagnostics = diagnosticsOf("1.5", meterValues, at({ values: [{ value: "1" }] }));
+    expect(diagnostics).toHaveLength(2);
+    expect(diagnostics).toEqual(
+      expect.arrayContaining([
+        fault("required", "/values/0"),
+        fault("additionalProperties", "/values/0"),
+      ]),
+    );
+    expect(validate("1.5", meterValues, at({ value: [{ value: "1" }] })).ok).toBe(true);
+  });
+
+  it("keep the 1.2 and 1.5 meter readings apart", () => {
+    const at = (value: unknown) => ({ connectorId: 1, values: [{ timestamp, value }] });
+    const refused = [fault("type", "/values/0/value")];
+    expect(diagnosticsOf("1.2", meterValues, at([{ value: "1" }]))).toEqual(refused);
+    expect(diagnosticsOf("1.5", meterValues, at(1))).toEqual(refused);
+  });
+
+  it.each([
+    ["1.2", "BootNotification", "response", "/status", "Pending"],
+    ["1.5", "BootNotification", "response", "/status", "Pending"],
+    ["1.2", "StatusNotification", "request", "/status", "Reserved"],
+    ["1.5", "StatusNotification", "request", "/status", "Charging"],
+    ["1.2", "StatusNotification", "request", "/errorCode", "OtherError"],
+    ["1.5", "StatusNotification", "request", "/errorCode", "EVCommunicationError"],
+    ["1.5", "MeterValues", "request", "/values/0/value/0/measurand", "SoC"],
+    ["1.5", "MeterValues", "request", "/values/0/value/0/unit", "Percent"],
+    ["1.2", "UnlockConnector", "response", "/status", "Unlocked"],
+    ["1.5", "UnlockConnector", "response", "/status", "Unlocked"],
+  ] as const)("refuse, on %s %s %s %s, the later %s", (version, action, kind, pointer, value) => {
+    const [entry] = payloadsOf(version).filter(
+      (candidate) => candidate.action === action && candidate.kind === kind,
+    );
+    const payload = changed(entry?.payload ?? {}, pointer, () => value);
+    expect(diagnosticsOf(version, { action, kind }, payload)).toEqual([fault("enum", pointer)]);
+  });
+
+  it.each([
+    ["StartTransaction", "reservationId"],
+    ["MeterValues", "transactionId"],
+    ["StatusNotification", "info"],
+    ["StopTransaction", "transactionData"],
+  ])("refuse, on 1.2 %s, the 1.5 %s", (action, key) => {
+    const find = (version: LegacyVersion) =>
+      payloadsOf(version).find((entry) => entry.action === action && entry.kind === "request");
+    const added = Object.entries(find("1.5")?.payload ?? {}).find(([name]) => name === key)?.[1];
+    expect(added).toBeDefined();
+    const payload = { ...find("1.2")?.payload, [key]: added };
+    expect(diagnosticsOf("1.2", { action, kind: "request" }, payload)).toEqual([
+      fault("additionalProperties", ""),
+    ]);
+  });
+
+  // ADR 0008: the one exception to the 1.2 WSDL, which omits connectorId.
+  it("accept 1.2 RemoteStartTransaction with and without connectorId", () => {
+    const start = { action: "RemoteStartTransaction", kind: "request" } as const;
+    expect(validate("1.2", start, { idTag: "A", connectorId: 1 }).ok).toBe(true);
+    expect(validate("1.2", start, { idTag: "A" }).ok).toBe(true);
+    expect(diagnosticsOf("1.2", start, { idTag: "A", connectorId: "1" })).toEqual([
+      fault("type", "/connectorId"),
+    ]);
+  });
+
+  const foreign = {
+    "1.2": [
+      "CancelReservation",
+      "DataTransfer",
+      "GetConfiguration",
+      "GetLocalListVersion",
+      "ReserveNow",
+      "SendLocalList",
+      "TriggerMessage",
+      "SecurityEventNotification",
+    ],
+    "1.5": [
+      "ClearChargingProfile",
+      "GetCompositeSchedule",
+      "SetChargingProfile",
+      "TriggerMessage",
+      "SecurityEventNotification",
+      "RequestStartTransaction",
+    ],
+  };
+  it.each(
+    versions.flatMap((version) => foreign[version].map((action) => [version, action] as const)),
+  )("refuse, on %s, the action %s", (version, action) => {
+    for (const kind of ["request", "response"] as const) {
+      expect(validate(version, { action, kind }, {})).toEqual({
+        ok: false,
+        error: {
+          version,
+          action,
+          kind,
+          code: "NotImplemented",
+          diagnostics: [fault("action", "")],
+        },
+      });
+    }
+  });
+
+  it.each(versions)("throw a TypeError for the kind send on %s", (version) => {
+    const send = "send" as "request";
+    for (const method of ["validate", "safeParse", "parse"] as const) {
+      expect(() => validators[version][method]("Heartbeat", send, {}), method).toThrow(TypeError);
+    }
+  });
+
+  it("throw a TypeError for the schema set of another version", () => {
+    const sets = [v12, v15, v16, v201, v21];
+    for (const { version } of sets) {
+      for (const schemas of sets) {
+        const create = () => createValidator({ version, schemas } as ValidatorOptions<"1.2">);
+        if (schemas.version === version) expect(create).not.toThrow();
+        else expect(create, `${version} ${schemas.version}`).toThrow(TypeError);
+      }
+    }
   });
 });
