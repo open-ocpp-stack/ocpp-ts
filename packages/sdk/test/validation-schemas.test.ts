@@ -195,3 +195,35 @@ describe("derived schema keyword guard", () => {
     ).toEqual(problems.map((problem) => `#/properties/a/items: ${problem}`));
   });
 });
+
+const { rules } = JSON.parse(
+  readFileSync(new URL("../../../normative/legacy-divergences.json", import.meta.url), "utf8"),
+) as {
+  readonly rules: readonly { readonly id: string; readonly schema: JsonSchemaDocument }[];
+};
+
+describe("specification divergence keyword guard", () => {
+  // The rules name no draft: OCPP 1.2 and 1.5 use the one of the derived schemas.
+  const compiler = createSchemaCompiler({ defaultDraft: "draft-04" });
+
+  it("covers every rule", () => {
+    expect(rules).toHaveLength(19 + 14);
+  });
+
+  it("compiles every rule with the internal engine", () => {
+    const failures = rules.flatMap(({ id, schema }) => {
+      try {
+        compiler.compile(schema);
+        return [];
+      } catch (error) {
+        return [`${id}: ${String(error)}`];
+      }
+    });
+    expect(failures).toEqual([]);
+  });
+
+  it("refuses a rule carrying an unsupported keyword", () => {
+    const schema = { properties: { idTag: { minLength: 1 } } };
+    expect(() => compiler.compile(schema)).toThrow(/minLength.*#\/properties\/idTag/);
+  });
+});

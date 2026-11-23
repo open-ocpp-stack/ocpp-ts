@@ -14,6 +14,7 @@ const unlistedSchemaFiles = new Set(["NOTICE.md", "manifest.json"]);
 const reviewedReleases = new Map([["1.2"], ["1.5"], ["1.6", 2], ["2.0.1", 4], ["2.1", 2]]);
 // Supplementary OCA archives a release must declare: version, id, edition.
 const reviewedSupplements = [["1.6", "security-whitepaper", 4]];
+const kebabCase = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 // Versions OCA publishes without JSON schema, OCPP-J specification or edition.
 // This list and the constants exported below have counterparts in
 // audit-oca-sources.py: provenance.test.mjs compares them.
@@ -69,6 +70,23 @@ const derivedExceptions = new Map([
 ]);
 // Keys of a derived entry that follow from the sources and the inventory.
 const derivedOriginKeys = ["version", "archive", "members", "generator"];
+const divergenceRules = "normative/legacy-divergences.json";
+const divergenceKinds = ["request", "response"];
+// Engine keywords a divergence rule may use: those a structural column of a
+// specification can state, without annotation, reference or draft.
+const divergenceKeywords = new Set([
+  "properties",
+  "items",
+  "required",
+  "type",
+  "enum",
+  "maxLength",
+  "minItems",
+  "maxItems",
+  "minimum",
+  "maximum",
+  "additionalProperties",
+]);
 const roles = ["station", "csms", "local-controller"];
 export async function readJson(directory, file) {
   return JSON.parse(await readFile(join(directory, file), "utf8"));
@@ -78,11 +96,12 @@ export function fingerprint(value) {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
 
+function isObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 function requireKeys(value, label, required, optional = []) {
-  assert(
-    value !== null && typeof value === "object" && !Array.isArray(value),
-    `${label} must be an object`,
-  );
+  assert(isObject(value), `${label} must be an object`);
   for (const key of Object.keys(value)) {
     assert(required.includes(key) || optional.includes(key), `Unknown key ${key} in ${label}`);
   }
@@ -120,7 +139,7 @@ function validateSupplement(supplement, label) {
   requireDocument(specification, `${label}.specification`);
   requireStrings(jsonSchema, `${label}.jsonSchema`, ["path", "sha256", "directory"]);
   requireDigest(jsonSchema.sha256, `${label}.jsonSchema`);
-  assert.match(id, /^[a-z0-9]+(?:-[a-z0-9]+)*$/, `${label}.id must be kebab-case: ${id}`);
+  assert.match(id, kebabCase, `${label}.id must be kebab-case: ${id}`);
   assert.deepEqual(
     bindings,
     ["json"],
@@ -566,6 +585,151 @@ export async function checkDerivedSchemas(directory = root) {
   return manifest;
 }
 
+/**
+ * Checks a divergence schema against the derived schema it completes, where each
+ * of its fields must exist: the rule would otherwise never apply.
+ * @returns {boolean} Whether it uses additionalProperties at any level.
+ */
+function checkDivergenceSchema(schema, derived, id, derivedPath, pointer = "#") {
+  function requireObject(value, at) {
+    assert(isObject(value), `Schema of divergence rule ${id} must be an object at ${at}`);
+  }
+  requireObject(schema, pointer);
+  for (const keyword of Object.keys(schema)) {
+    assert(
+      divergenceKeywords.has(keyword),
+      `Unsupported keyword ${keyword} in divergence rule ${id} at ${pointer}`,
+    );
+  }
+  let closed = Object.hasOwn(schema, "additionalProperties");
+  assert(
+    !closed || schema.additionalProperties === false,
+    `additionalProperties of divergence rule ${id} must be false at ${pointer}`,
+  );
+  function checkChild(parent, parentDerived, name, parentPointer) {
+    const at = `${parentPointer}/${name}`;
+    assert(
+      isObject(parentDerived) && Object.hasOwn(parentDerived, name),
+      `Divergence rule ${id}: ${at} does not exist in ${derivedPath}`,
+    );
+    if (checkDivergenceSchema(parent[name], parentDerived[name], id, derivedPath, at)) {
+      closed = true;
+    }
+  }
+  if (Object.hasOwn(schema, "properties")) {
+    const { properties } = schema;
+    const at = `${pointer}/properties`;
+    requireObject(properties, at);
+    for (const name of Object.keys(properties)) {
+      checkChild(properties, derived.properties, name, at);
+    }
+  }
+  if (Object.hasOwn(schema, "items")) checkChild(schema, derived, "items", pointer);
+  return closed;
+}
+
+function compareDivergences(left, right) {
+  const compare = (key) => (left[key] < right[key] ? -1 : Number(left[key] > right[key]));
+  return (
+    legacyVersions.indexOf(left.version) - legacyVersions.indexOf(right.version) ||
+    compare("action") ||
+    divergenceKinds.indexOf(left.kind) - divergenceKinds.indexOf(right.kind) ||
+    compare("id")
+  );
+}
+
+function derivedSchemaPath({ version, action, kind }) {
+  const { directory } = derivedReleases.get(version);
+  return `${derivedSchemas}/${directory}/${action}${kind === "response" ? "Response" : ""}.json`;
+}
+
+/**
+ * Checks the divergence rules against the sources, the inventory and the derived
+ * schemas by path.
+ */
+export function validateDivergences(divergences, { sources, inventory, derived }) {
+  requireKeys(divergences, "divergence rules", ["formatVersion", "rules"]);
+  const { formatVersion, rules } = divergences;
+  assert.equal(
+    formatVersion,
+    1,
+    `Unsupported formatVersion ${formatVersion} of the divergence rules`,
+  );
+  assert(Array.isArray(rules), "Divergence rules must be an array");
+  const pathById = new Map();
+  const closedIds = [];
+  for (const [index, rule] of rules.entries()) {
+    const label = `divergence rules[${index}]`;
+    requireKeys(rule, label, ["id", "version", "action", "kind", "source", "schema"]);
+    const { id, version, action, kind, source, schema } = rule;
+    requireString(id, `${label}.id`);
+    requireStrings(source, `${label}.source`, ["document", "section"]);
+    assert(!pathById.has(id), `Duplicate divergence rule ${id}`);
+    assert(
+      legacyVersions.includes(version),
+      `Unexpected version ${version} of divergence rule ${id}`,
+    );
+    const prefix = `${version}-`;
+    assert(
+      id.startsWith(prefix) && kebabCase.test(id.slice(prefix.length)),
+      `Divergence rule ${id} must be ${prefix} followed by a kebab-case name`,
+    );
+    const { types } = inventory.bindings.find(
+      (inventoried) => inventoried.version === version && inventoried.binding === "json",
+    );
+    assert(
+      types.CALL.includes(action),
+      `${action} of divergence rule ${id} is not a CALL action of OCPP ${version}`,
+    );
+    assert(divergenceKinds.includes(kind), `Unexpected kind ${kind} of divergence rule ${id}`);
+    const { specification } = sources.releases.find((release) => release.version === version);
+    assert.equal(
+      source.document,
+      specification.path,
+      `Divergence rule ${id} must cite ${specification.path}`,
+    );
+    assert.match(
+      source.section,
+      /^\d+(?:\.\d+)*$/,
+      `Section of divergence rule ${id} must be a dotted number`,
+    );
+    const path = derivedSchemaPath(rule);
+    assert(derived.has(path), `No derived schema ${path} for divergence rule ${id}`);
+    if (checkDivergenceSchema(schema, derived.get(path), id, path)) closedIds.push(id);
+    assert(Object.keys(schema).length > 0, `Schema of divergence rule ${id} must not be empty`);
+    pathById.set(id, path);
+  }
+  for (const [path, id] of derivedExceptions) {
+    assert(pathById.get(id) === path, `Missing divergence rule ${id} for ${path}`);
+  }
+  const exceptionIds = new Set(derivedExceptions.values());
+  for (const id of closedIds) {
+    assert(
+      exceptionIds.has(id),
+      `Divergence rule ${id} uses additionalProperties without a derived exception`,
+    );
+  }
+  assert.deepEqual(
+    rules,
+    rules.toSorted(compareDivergences),
+    "Divergence rules must be sorted by version, action, kind and id",
+  );
+}
+
+export async function checkDivergences(directory = root) {
+  const [divergences, sources, inventory, { files }] = await Promise.all([
+    readJson(directory, divergenceRules),
+    readJson(directory, `${published}/sources.json`),
+    readJson(directory, "normative/inventory.json"),
+    readJson(directory, `${derivedSchemas}/manifest.json`),
+  ]);
+  const derived = new Map(
+    await Promise.all(files.map(async ({ path }) => [path, await readJson(directory, path)])),
+  );
+  validateDivergences(divergences, { sources, inventory, derived });
+  return divergences;
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   switch (process.argv[2]) {
     case "--write": {
@@ -580,6 +744,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       await checkProvenance();
       await checkSchemas();
       await checkDerivedSchemas();
+      await checkDivergences();
       break;
     default:
       throw new Error("Expected --check or --write");
