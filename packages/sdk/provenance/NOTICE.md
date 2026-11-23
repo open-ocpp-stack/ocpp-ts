@@ -27,9 +27,11 @@ the prior written consent of Logica".
 None of the three files carries an Open Charge Alliance copyright notice or a
 CC BY-ND notice. They come from the
 [OCPP 1.2 archive](https://openchargealliance.org/download/8f974cb33e065b2ac8f7b3a5cab9d09ee2e5977be2f0cef9ebeb3a44e13311fb).
-The package redistributes no OCPP 1.2 material, only the manifest entry of its
-archive and the independently structured index of its version, binding, action
-identifiers and directions.
+The repository carries 36 JSON schemas that this project derives from the two
+WSDLs, in `packages/sdk/derived-schemas/v12/`: see "Redistribution" below for
+their status. The package ships the manifest entry of the archive and the
+independently structured index of the version, binding, action identifiers and
+directions.
 
 ## OCPP 1.5
 
@@ -45,9 +47,11 @@ draft for approval (1.5 RC4)", although the file names say FINAL.
 None of the three files carries an Open Charge Alliance copyright notice or a
 CC BY-ND notice. They come from the
 [OCPP 1.5 archive](https://openchargealliance.org/download/5082cb08bfcb786d7e2e14d38d94ca96b56469db10b87667cd3cbfcfbc5d14f4).
-The package redistributes no OCPP 1.5 material, only the manifest entry of its
-archive and the independently structured index of its version, binding, action
-identifiers and directions.
+The repository carries 48 JSON schemas that this project derives from the two
+WSDLs, in `packages/sdk/derived-schemas/v15/`: see "Redistribution" below for
+their status. The package ships the manifest entry of the archive and the
+independently structured index of the version, binding, action identifiers and
+directions.
 
 ## OCPP 1.6 Edition 2
 
@@ -104,6 +108,19 @@ Each file carries the
 
 The OCPP 1.2 and 1.5 sections above state the notices of those files. Their
 terms differ from the ones below, and no CC BY-ND notice applies to them.
+
+The OCPP 1.2 and 1.5 JSON schemas are derived by this project and are not Open
+Charge Alliance schemas. They copy from the WSDLs the names, enumeration
+literals, types, cardinality and lengths of the messages, and not the files,
+their comments or their documentation text. One property, `connectorId` of the
+1.2 RemoteStartTransaction request, comes from the 1.2 specification instead.
+The project claims no OCA conformance and no interoperability for them, and
+the Apache-2.0 license of the SDK does not relicense the upstream material.
+Their redistribution review is recorded in
+`docs/decisions/0008-derived-json-binding-for-ocpp-12-and-15.md` of the
+repository. The project has not cleared their redistribution under the notices
+above; the maintainer accepted this residual risk on 2026-11-23. The package
+does not ship these schemas yet.
 
 The cited OCPP 1.6, 2.0.1 and 2.1 specifications and errata carry
 [CC BY-ND 4.0](https://creativecommons.org/licenses/by-nd/4.0/) notices.
