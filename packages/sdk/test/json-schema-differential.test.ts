@@ -1,0 +1,458 @@
+// Differential test of the in-house JSON Schema engine against Ajv standalone
+// (ADR 0004, #74): both give the same valid or invalid verdict on every
+// instance, except for the disagreements of differential/explained.ts.
+import { readFileSync } from "node:fs";
+
+import { describe, expect, it } from "vite-plus/test";
+
+import { DEFAULT_MAX_DEPTH, createSchemaCompiler } from "../src/json-schema/index.js";
+import type { SchemaIssue } from "../src/json-schema/index.js";
+import { compileReference, declaredDraft } from "./differential/ajv-reference.js";
+import type { Draft } from "./differential/ajv-reference.js";
+import { describeDisagreement, disagreement, explanationsOf } from "./differential/compare.js";
+import type { Objection, Validator } from "./differential/compare.js";
+import { EXPLAINED, RECURSIVE, isDecimalMultiple, nested } from "./differential/explained.js";
+import {
+  DATE_TIMES,
+  NUMBERS,
+  URIS,
+  inventory,
+  mutations,
+  validInstance,
+} from "./differential/instances.js";
+import type { SchemaNode } from "./differential/instances.js";
+import { suiteFiles } from "./json-schema-suite-fixtures.js";
+
+interface SchemaFile {
+  readonly path: string;
+  readonly version: string;
+}
+
+const repository = new URL("../../../", import.meta.url);
+const readJson = (path: string): unknown =>
+  JSON.parse(readFileSync(new URL(path, repository), "utf8"));
+const { files } = readJson("packages/sdk/schemas/manifest.json") as {
+  readonly files: readonly SchemaFile[];
+};
+
+const drafts: readonly Draft[] = ["draft-04", "draft-06"];
+const sizes = ["minimal", "maximal"] as const;
+
+/** The tenths from 0 to 1000, as JSON text spells them and as `i * 0.1` computes them. */
+const TENTHS = Array.from({ length: 10_001 }, (_, index) => index / 10);
+const COMPUTED_TENTHS = TENTHS.map((_, index) => index * 0.1);
+
+const pad = (value: number, length = 2) => String(value).padStart(length, "0");
+
+const compileEngine = (schema: object, draft: Draft) => {
+  const validate = createSchemaCompiler({ defaultDraft: draft }).compile(schema);
+  return (instance: unknown): readonly SchemaIssue[] => {
+    const result = validate(instance);
+    return result.ok ? [] : result.error;
+  };
+};
+
+/** Verdict counts and unexplained disagreements of both validators over `instances`. */
+function run(engine: Validator, ajv: Validator, instances: Iterable<unknown>) {
+  const counts = { valid: 0, invalid: 0 };
+  const failures: string[] = [];
+  const explainedIds = new Set<string>();
+  const verdicts: string[] = [];
+  for (const instance of instances) {
+    const engineIssues = engine(instance);
+    const ajvIssues = ajv(instance);
+    counts[engineIssues.length === 0 ? "valid" : "invalid"] += 1;
+    verdicts.push(`engine ${engineIssues.length === 0}, ajv ${ajvIssues.length === 0}`);
+    const found = disagreement(instance, engineIssues, ajvIssues);
+    if (found === undefined) continue;
+    const unexplained: Objection[] = [];
+    for (const objection of found.objections) {
+      const entries = explanationsOf(found.accepts, objection, EXPLAINED);
+      if (entries.length === 0) unexplained.push(objection);
+      for (const { id } of entries) explainedIds.add(id);
+    }
+    if (unexplained.length > 0) failures.push(describeDisagreement(found, unexplained));
+  }
+  return { counts, failures, verdicts, explainedIds: [...explainedIds].sort() };
+}
+
+const compare = (schema: object, draft: Draft, instances: Iterable<unknown>) =>
+  run(compileEngine(schema, draft), compileReference(schema, draft), instances);
+
+describe("vendored OCPP schemas", () => {
+  const totals = new Map<string, { valid: number; invalid: number }>();
+  const explainedIds = new Set<string>();
+
+  for (const { path, version } of files) {
+    it(`agrees with Ajv on ${path}`, () => {
+      const schema = readJson(path) as SchemaNode & { readonly $schema?: unknown };
+      const draft = declaredDraft(schema);
+      const engine = compileEngine(schema, draft);
+      const ajv = compileReference(schema, draft);
+
+      for (const size of sizes) {
+        const instance = validInstance(schema, size);
+        expect(engine(instance), `engine on the ${size} instance`).toEqual([]);
+        expect(ajv(instance), `Ajv on the ${size} instance`).toEqual([]);
+      }
+
+      const violated = new Set<string>();
+      const recording: Validator = (instance) => {
+        const found = engine(instance);
+        for (const { schemaPath } of found) violated.add(schemaPath);
+        return found;
+      };
+      const result = run(recording, ajv, mutations(schema));
+      expect(result.failures.slice(0, 5)).toEqual([]);
+      const { pointers, depth } = inventory(schema);
+      expect([...pointers].filter((pointer) => !violated.has(pointer))).toEqual([]);
+      // The engine's depth bound cannot refuse a message these schemas describe.
+      expect(depth).toBeLessThan(DEFAULT_MAX_DEPTH);
+
+      const total = totals.get(version) ?? { valid: 0, invalid: 0 };
+      total.valid += result.counts.valid + sizes.length;
+      total.invalid += result.counts.invalid;
+      totals.set(version, total);
+      for (const id of result.explainedIds) explainedIds.add(id);
+    });
+  }
+
+  it("covers every version with valid and invalid instances", () => {
+    expect(files.length).toBeGreaterThan(0);
+    expect([...totals.keys()].sort()).toEqual([...new Set(files.map((f) => f.version))].sort());
+    for (const { valid, invalid } of totals.values()) {
+      expect(valid).toBeGreaterThan(0);
+      expect(invalid).toBeGreaterThan(valid);
+    }
+  });
+
+  it("meets these explained disagreements only", () => {
+    expect([...explainedIds].sort()).toEqual([
+      "date-time-fraction-rounding",
+      "date-time-out-of-range-time",
+      "date-time-short-offset",
+      "date-time-whitespace-separator",
+      "multiple-of-ajv-absolute-precision",
+      "multiple-of-ajv-rounding",
+      "multiple-of-engine-overflow",
+      "multiple-of-engine-saturation",
+      "uri-empty-path",
+      "uri-invalid-authority",
+      "uri-ipv4-leading-zero",
+      "uri-single-slash-ip-literal",
+    ]);
+  });
+});
+
+describe("JSON-Schema-Test-Suite", () => {
+  const compared = new Map<Draft, number>();
+
+  for (const { file, draft, groups } of suiteFiles) {
+    it(`agrees with Ajv on the supported groups of ${file}`, () => {
+      for (const { description, schema, tests } of groups) {
+        let engine: Validator;
+        try {
+          engine = compileEngine(schema as object, draft);
+        } catch (error) {
+          // Outside the subset: json-schema-suite.test.ts lists and checks these groups.
+          expect(error).toBeInstanceOf(TypeError);
+          continue;
+        }
+        const ajv = compileReference(schema as object, draft);
+        const instances = tests.map(({ data }) => data);
+        expect(run(engine, ajv, instances).failures, description).toEqual([]);
+        compared.set(draft, (compared.get(draft) ?? 0) + instances.length);
+      }
+    });
+  }
+
+  it("compares cases of both drafts", () => {
+    for (const draft of drafts) expect(compared.get(draft)).toBeGreaterThan(0);
+  });
+});
+
+describe("recorded reference exchanges", () => {
+  // The only payloads of the repository that other implementations produced (docs/interop).
+  const record = (name: string) =>
+    readJson(`docs/interop/evidence/${name}.json`) as {
+      readonly operation: string;
+      readonly request: unknown;
+      readonly response: unknown;
+    };
+
+  it.each(["boot-notification", "reset"])("agrees with Ajv on %s", (name) => {
+    const { operation, request, response } = record(name);
+    for (const [file, payload] of [
+      [operation, request],
+      [`${operation}Response`, response],
+    ] as const) {
+      const schema = readJson(`packages/sdk/schemas/v16/${file}.json`) as object;
+      expect(compare(schema, declaredDraft(schema), [payload]).verdicts).toEqual([
+        "engine true, ajv true",
+      ]);
+    }
+  });
+});
+
+/** Verdicts of the targeted cases, in order, to compare the drafts with each other. */
+const targetedVerdicts = new Map<Draft, string[]>(drafts.map((draft) => [draft, []]));
+
+describe.each(drafts)("targeted %s cases", (draft) => {
+  const agrees = (schema: object, instances: readonly unknown[]) => {
+    const { counts, failures, verdicts } = compare(schema, draft, instances);
+    targetedVerdicts.get(draft)?.push(...verdicts);
+    expect(failures).toEqual([]);
+    // A case where every instance has the same verdict shows nothing.
+    expect(counts.valid).toBeGreaterThan(0);
+    expect(counts.invalid).toBeGreaterThan(0);
+  };
+
+  it("agrees on date-time", () => {
+    agrees({ type: "string", format: "date-time" }, DATE_TIMES);
+  });
+
+  it("agrees on calendar days", () => {
+    const days: string[] = [];
+    for (const year of [0, 1900, 2000, 2024, 2026, 9999]) {
+      for (let month = 0; month <= 13; month += 1) {
+        for (let day = 0; day <= 32; day += 1) {
+          days.push(`${pad(year, 4)}-${pad(month)}-${pad(day)}T00:00:00Z`);
+        }
+      }
+    }
+    agrees({ type: "string", format: "date-time" }, days);
+  });
+
+  it("agrees on leap seconds under every offset", () => {
+    const clock = (minutes: number) => `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
+    const times: string[] = [];
+    for (let offset = -1439; offset <= 1439; offset += 1) {
+      // 23:58, 23:59 and 00:00 UTC, as local times of this offset.
+      for (const utc of [1438, 1439, 1440]) {
+        const local = clock((((utc + offset) % 1440) + 1440) % 1440);
+        const zone = (offset < 0 ? "-" : "+") + clock(Math.abs(offset));
+        for (const second of ["59", "60", "60.5", "61"]) {
+          times.push(`2026-12-31T${local}:${second}${zone}`);
+        }
+      }
+    }
+    agrees({ type: "string", format: "date-time" }, times);
+  });
+
+  it("agrees on uri", () => {
+    agrees({ type: "string", format: "uri" }, URIS);
+  });
+
+  it("agrees on every ASCII character in every URI component", () => {
+    const characters = [
+      ...Array.from({ length: 128 }, (_, code) => String.fromCharCode(code)),
+      "\u00E9",
+      "%41",
+      "%4g",
+    ];
+    const components: readonly ((character: string) => string)[] = [
+      (c) => `${c}b:c`,
+      (c) => `a${c}:c`,
+      (c) => `a:${c}`,
+      (c) => `a:/${c}`,
+      (c) => `a:/x${c}y`,
+      (c) => `a:x${c}y`,
+      (c) => `a://x${c}y`,
+      (c) => `a://x${c}y/z`,
+      (c) => `a://u${c}v@h`,
+      (c) => `a://h:${c}`,
+      (c) => `a://h:8${c}0/`,
+      (c) => `a://[v${c}.x]`,
+      (c) => `a://[v1.${c}]`,
+      (c) => `a://[${c}::1]`,
+      (c) => `a://[::1]${c}`,
+      (c) => `a://h/x${c}y`,
+      (c) => `a://h?x${c}y`,
+      (c) => `a://h#x${c}y`,
+    ];
+    agrees(
+      { type: "string", format: "uri" },
+      components.flatMap((component) => characters.map(component)),
+    );
+  });
+
+  it("agrees on maxLength in code points", () => {
+    agrees({ type: "string", maxLength: 3 }, [
+      "abc",
+      "abcd",
+      "\u{1F50C}\u{1F50C}\u{1F50C}",
+      "\u{1F50C}\u{1F50C}\u{1F50C}\u{1F50C}",
+      "\uD83D\uD83D\uD83D",
+      "\uD83D\uD83D\uD83D\uD83D",
+      "\uDD0C\u{1F50C}a",
+      "\uDD0C\uD83Daa",
+      "e\u0301e",
+      "e\u0301e\u0301",
+      "\u{1F468}\u200D\u{1F469}",
+    ]);
+  });
+
+  it.each([0.1, 0.01, 0.0001, 1.5, 2, 1e-7])("agrees on multipleOf %d", (multipleOf) => {
+    agrees({ type: "number", multipleOf }, [...NUMBERS, ...TENTHS, ...COMPUTED_TENTHS]);
+  });
+
+  it("agrees on integers, including those only the JSON number grammar distinguishes", () => {
+    agrees({ type: "integer" }, [0, -0, 1.0, 1.5, 1e21, 2 ** 53, 5e-324, "1", null, true, [1]]);
+  });
+
+  it("agrees on inherited and special property names", () => {
+    const parse = (text: string): unknown => JSON.parse(text);
+    agrees(
+      {
+        type: "object",
+        properties: { valueOf: { type: "string" } },
+        additionalProperties: false,
+      },
+      [{}, { valueOf: "x" }, { valueOf: 1 }, { toString: 1 }, parse('{"__proto__":1}')],
+    );
+    agrees({ type: "object", required: ["toString", "__proto__"] }, [
+      {},
+      parse('{"toString":1}'),
+      parse('{"__proto__":1,"toString":1}'),
+    ]);
+  });
+
+  it("agrees on local $ref: escapes, chains, and ignored siblings", () => {
+    const definitions = {
+      "a/b": { type: "string", maxLength: 1 },
+      "c~d": { type: "integer", minimum: 1 },
+      "e%f": { type: "boolean" },
+      chain: { $ref: "#/definitions/a~1b" },
+    };
+    agrees(
+      {
+        type: "object",
+        properties: {
+          slash: { $ref: "#/definitions/a~1b" },
+          tilde: { $ref: "#/definitions/c~0d" },
+          percent: { $ref: "#/definitions/e%25f" },
+          chain: { $ref: "#/definitions/chain" },
+          sibling: { $ref: "#/definitions/a~1b", maxLength: 0 },
+        },
+        definitions,
+      },
+      [
+        { slash: "x" },
+        { slash: "xx" },
+        { tilde: 1 },
+        { tilde: 0 },
+        { percent: true },
+        { percent: "true" },
+        { chain: "x" },
+        { chain: "xx" },
+        { sibling: "x" },
+        { sibling: "xx" },
+      ],
+    );
+  });
+
+  it("agrees on recursive structures up to the depth bound", () => {
+    const depths = [0, 1, 10, DEFAULT_MAX_DEPTH];
+    agrees(RECURSIVE, [
+      ...depths.map((depth) => nested(depth)),
+      ...depths.map((depth) => nested(depth, { unknown: 1 })),
+      ...depths.map((depth) => nested(depth, { name: "long" })),
+    ]);
+    expect(compare(RECURSIVE, draft, [nested(DEFAULT_MAX_DEPTH + 1)])).toEqual({
+      counts: { valid: 0, invalid: 1 },
+      verdicts: ["engine false, ajv true"],
+      failures: [],
+      explainedIds: ["engine-max-depth"],
+    });
+  });
+
+  it("agrees when the issue bound stops the engine", () => {
+    agrees({ type: "array", items: { type: "integer" } }, [
+      Array.from({ length: 1000 }, () => 1),
+      Array.from({ length: 1000 }, () => "x"),
+      [...Array.from({ length: 1000 }, () => 1), "x"],
+    ]);
+  });
+
+  it.each(EXPLAINED.map((entry) => [entry.id, entry] as const))(
+    "reproduces the explained disagreement %s",
+    (_id, { accepts, keyword, matches, reproductions }) => {
+      expect(reproductions.length).toBeGreaterThan(0);
+      for (const { schema, instance } of reproductions) {
+        const found = disagreement(
+          instance,
+          compileEngine(schema, draft)(instance),
+          compileReference(schema, draft)(instance),
+        );
+        expect(found?.accepts, JSON.stringify(instance)).toBe(accepts);
+        expect(found?.objections.map((objection) => objection.keyword)).toEqual([keyword]);
+        expect(found?.objections.every(matches)).toBe(true);
+      }
+    },
+  );
+});
+
+describe("drafts", () => {
+  it("give the same verdicts on every targeted case", () => {
+    const [draft04 = [], draft06 = []] = drafts.map((draft) => targetedVerdicts.get(draft));
+    expect(draft04.length).toBeGreaterThan(0);
+    expect(draft04).toEqual(draft06);
+  });
+});
+
+describe("reference configuration", () => {
+  it("needs multipleOfPrecision: default Ajv refuses tenths", () => {
+    const schema = { type: "number", multipleOf: 0.1 };
+    const byDefault = compileReference(schema, "draft-06", { multipleOfPrecision: 0 });
+    expect(TENTHS.every((value) => isDecimalMultiple(value, 0.1))).toBe(true);
+    expect(TENTHS.filter((value) => byDefault(value).length > 0)).toHaveLength(3228);
+  });
+
+  it("refuses keywords and formats it does not know", () => {
+    expect(() => compileReference({ unknownKeyword: 1 }, "draft-06")).toThrow(/unknownKeyword/);
+    expect(() => compileReference({ type: "string", format: "nope" }, "draft-06")).toThrow(/nope/);
+  });
+});
+
+describe("harness", () => {
+  const schema = {
+    type: "object",
+    properties: { name: { type: "string", maxLength: 2 } },
+    required: ["name"],
+    additionalProperties: false,
+  } satisfies SchemaNode;
+  const engine = compileEngine(schema, "draft-06");
+  const ajv = compileReference(schema, "draft-06");
+
+  it("passes the real engine", () => {
+    expect(run(engine, ajv, mutations(schema)).failures).toEqual([]);
+  });
+
+  it("refuses a schema keyword the generator does not know", () => {
+    const unknown: object = { properties: { name: { type: "string", minLength: 1 } } };
+    expect(() => inventory(unknown)).toThrow(/minLength at #\/properties\/name/);
+  });
+
+  it("reports an engine that counts UTF-16 units", () => {
+    const utf16: Validator = (instance) => {
+      const name = (instance as { readonly name?: unknown } | null)?.name;
+      return typeof name === "string" && name.length > 2
+        ? [{ instancePath: "/name", keyword: "maxLength", params: { limit: 2 } }]
+        : engine(instance);
+    };
+    expect(run(utf16, ajv, mutations(schema)).failures).toEqual([
+      'only ajv accepts {"name":"\u{1F50C}\u{1F50C}"}: maxLength at "/name" on "\u{1F50C}\u{1F50C}"',
+    ]);
+  });
+
+  it.each(["required", "additionalProperties", "type"])(
+    "reports an engine that ignores %s",
+    (ignored) => {
+      const blind: Validator = (instance) =>
+        engine(instance).filter(({ keyword }) => keyword !== ignored);
+      const { failures } = run(blind, ajv, mutations(schema));
+      expect(failures.length).toBeGreaterThan(0);
+      expect(failures.every((failure) => failure.includes(`: ${ignored} at `))).toBe(true);
+    },
+  );
+});
