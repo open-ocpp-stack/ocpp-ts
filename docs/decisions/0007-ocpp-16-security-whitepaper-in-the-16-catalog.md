@@ -91,7 +91,7 @@ protocol answer of an implementation that does not use them unchanged.
 - Bad, because `/validation/v16` loads 78 schemas instead of 56.
 - Bad, because a new supplement needs a reviewed line in `provenance.mjs`, and
   a new manifest key needs the same change in the JavaScript and Python key
-  lists, which no test compares.
+  lists, whose names a provenance test compares.
 
 ### Confirmation
 

@@ -63,8 +63,9 @@ release before it fetches anything: no unknown release or supplement key,
 `["json"]` as the bindings of a supplement, and no supplement named
 `specification`. Its `RELEASE_KEYS` and `SUPPLEMENT_KEYS` must list the same
 keys as `requiredReleaseKeys` plus `optionalReleaseKeys` and as
-`supplementKeys` in `scripts/provenance.mjs`. No test compares the Python and
-JavaScript lists: change both together.
+`supplementKeys` in `scripts/provenance.mjs`: change both together. A test of
+`scripts/provenance.test.mjs` compares the key names of the Python and
+JavaScript lists, without running the audit.
 
 ## Reading the matrix
 

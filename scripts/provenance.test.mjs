@@ -4,12 +4,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "vite-plus/test";
-import { checkProvenance, checkSchemas } from "./provenance.mjs";
+import {
+  checkProvenance,
+  checkSchemas,
+  optionalReleaseKeys,
+  requiredReleaseKeys,
+  supplementKeys,
+} from "./provenance.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const schemas = "packages/sdk/schemas";
 const provenance = "packages/sdk/provenance";
 const securityArchive = "ocpp-16-security.zip";
+const audit = "scripts/audit-oca-sources.py";
 
 async function withCopyOf(paths, run) {
   const directory = await mkdtemp(join(tmpdir(), "ocpp-ts-provenance-"));
@@ -49,6 +56,25 @@ function bindingOf({ bindings }, version, binding) {
   return bindings.find((entry) => entry.version === version && entry.binding === binding);
 }
 
+// The keys of the only `name = {…}` of a Python source, read as text: the job
+// that runs these tests provisions no Python. Anything but a set of distinct
+// string literals is refused, so no element can be lost unnoticed.
+function pythonKeys(source, name) {
+  const label = `${name} in ${audit}`;
+  const assignments = source.match(new RegExp(`\\b${name}\\b[^\\n=]*=(?!=)`, "g")) ?? [];
+  assert.equal(assignments.length, 1, `Expected one assignment of ${label}`);
+  const body = new RegExp(`^${name} = \\{([^{}]*)\\}$`, "m").exec(source)?.[1];
+  assert(body !== undefined, `${label} must be a set literal`);
+  const elements = body.replace(/#.*/g, "").trim().replace(/,$/, "").split(",");
+  const keys = elements.map((element) => {
+    const key = /^"([A-Za-z]+)"$/.exec(element.trim())?.[1];
+    assert(key !== undefined, `${label} must hold plain string literals, not ${element.trim()}`);
+    return key;
+  });
+  assert.equal(new Set(keys).size, keys.length, `Duplicate key in ${label}`);
+  return keys;
+}
+
 function withCopy(run) {
   return withCopyOf([schemas], (directory) => run(join(directory, schemas), directory));
 }
@@ -79,6 +105,42 @@ test("accepts the pinned sources and capability matrix", async () => {
   );
   assert(json16.actions.station.CALL.includes("SignCertificate"));
   assert(json16.actions.csms.CALL.includes("InstallCertificate"));
+});
+
+test("lists the same manifest keys in the JavaScript check and the Python audit", async () => {
+  const source = await readFile(join(root, audit), "utf8");
+  for (const keys of [requiredReleaseKeys, optionalReleaseKeys, supplementKeys]) {
+    assert(keys.length > 0);
+  }
+  for (const [name, keys] of [
+    ["RELEASE_KEYS", [...requiredReleaseKeys, ...optionalReleaseKeys]],
+    ["SUPPLEMENT_KEYS", supplementKeys],
+  ]) {
+    assert.deepEqual(
+      pythonKeys(source, name).sort(),
+      [...keys].sort(),
+      `${name} in ${audit} and the key lists of scripts/provenance.mjs differ`,
+    );
+  }
+});
+
+test("refuses a Python key list it cannot read whole", () => {
+  assert.deepEqual(pythonKeys('KEYS = {\n    "id",  # "old"\n    "title",\n}\n', "KEYS"), [
+    "id",
+    "title",
+  ]);
+  for (const [source, message] of [
+    ['OTHER_KEYS = {"id"}', /Expected one assignment of KEYS/],
+    ['KEYS = {"id"}\nKEYS |= {"title"}', /Expected one assignment of KEYS/],
+    ['KEYS = {"id"} | OTHER', /KEYS .* must be a set literal/],
+    ["KEYS = {}", /KEYS .* must hold plain string literals/],
+    ['KEYS = {"id", *OTHER}', /must hold plain string literals, not \*OTHER/],
+    ["KEYS = {\"id\", 'title'}", /must hold plain string literals, not 'title'/],
+    ['KEYS = {"id" "title"}', /must hold plain string literals, not "id" "title"/],
+    ['KEYS = {"id", "id"}', /Duplicate key in KEYS/],
+  ]) {
+    assert.throws(() => pythonKeys(source, "KEYS"), message);
+  }
 });
 
 test("traces every action to the specification or the supplement that publishes it", async () => {

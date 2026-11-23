@@ -15,8 +15,9 @@ const editions = new Map([
 ]);
 // Supplementary OCA archives a release must declare: version, id, edition.
 const reviewedSupplements = [["1.6", "security-whitepaper", 4]];
-// RELEASE_KEYS and SUPPLEMENT_KEYS of audit-oca-sources.py list the same keys.
-const requiredReleaseKeys = [
+// RELEASE_KEYS and SUPPLEMENT_KEYS of audit-oca-sources.py list the same keys:
+// provenance.test.mjs compares them.
+export const requiredReleaseKeys = [
   "version",
   "edition",
   "archive",
@@ -25,8 +26,8 @@ const requiredReleaseKeys = [
   "errata",
   "jsonSchema",
 ];
-const optionalReleaseKeys = ["soapSpecification", "soapServices", "supplements"];
-const supplementKeys = [
+export const optionalReleaseKeys = ["soapSpecification", "soapServices", "supplements"];
+export const supplementKeys = [
   "id",
   "title",
   "edition",

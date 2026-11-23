@@ -16,7 +16,8 @@ INVENTORY = ROOT / "normative/inventory.json"
 SCHEMAS = ROOT / "packages/sdk/schemas"
 SCHEMA_DIRECTORIES = {"1.6": "v16", "2.0.1": "v201", "2.1": "v21"}
 SCHEMA_COUNTS = {"1.6": 78, "2.0.1": 128, "2.1": 181}
-# provenance.mjs holds the same keys and the rest of the manifest validation.
+# provenance.mjs holds the same keys, compared by provenance.test.mjs, and the
+# rest of the manifest validation.
 RELEASE_KEYS = {
     "version", "edition", "archive", "specification", "jsonSpecification", "soapSpecification",
     "errata", "jsonSchema", "soapServices", "supplements",
