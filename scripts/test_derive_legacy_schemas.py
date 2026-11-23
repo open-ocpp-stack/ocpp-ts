@@ -40,7 +40,7 @@ def operation(action, content=None):
 def wsdl(
     request="", response="", *, actions=("Ping",), types="", target=TARGET,
     schema='elementFormDefault="qualified"', messages=None, operations=None, extra="",
-    doctype="",
+    doctype="", root="", types_attributes="", beside_schema="", port_attributes='name="Port"',
 ):
     """Return a WSDL whose first action carries the given complexType contents."""
     declarations = ""
@@ -62,9 +62,10 @@ def wsdl(
         f'<?xml version="1.0"?>{doctype}'
         '<w:definitions xmlns:w="http://schemas.xmlsoap.org/wsdl/"'
         f' xmlns:s="http://www.w3.org/2001/XMLSchema" xmlns:t="{target}"'
-        f' targetNamespace="{target}"><w:types>'
-        f'<s:schema targetNamespace="{target}" {schema}>{declarations}{types}</s:schema>'
-        f'</w:types>{messages}<w:portType name="Port">{operations}</w:portType>{extra}'
+        f' targetNamespace="{target}" {root}><w:types {types_attributes}>'
+        f'<s:schema targetNamespace="{target}" {schema}>{declarations}{types}'
+        f"</s:schema>{beside_schema}</w:types>{messages}"
+        f"<w:portType {port_attributes}>{operations}</w:portType>{extra}"
         "</w:definitions>"
     ).encode()
 
@@ -257,6 +258,29 @@ class SupportedConstructs(unittest.TestCase):
         )
         self.assertEqual(list(derive.derive_service(data, "test.wsdl")), ["Ping"])
 
+    def test_wsdl_content_of_the_pinned_files_that_is_not_followed(self):
+        addressing = 'xmlns:a="http://www.w3.org/2006/05/addressing/wsdl" a:Action="/Ping"'
+        data = wsdl(
+            operations=operation("Ping", f'<w:input {addressing} message="t:PingInput"/>'
+                                 f'<w:output {addressing} message="t:PingOutput"/>'),
+            extra='<p:Policy xmlns:p="http://schemas.xmlsoap.org/ws/2004/09/policy"><p:All/>'
+            '</p:Policy><w:service name="S"><w:port name="P" binding="t:B"/></w:service>',
+        )
+        self.assertEqual(request_of(data), {"$schema": DRAFT_04, **obj({})})
+
+    def test_wsdl_documentation_is_ignored(self):
+        note = "<w:documentation>Text</w:documentation>"
+        data = wsdl(beside_schema=note, extra=note, messages=message(
+            "PingInput", content=f'{note}<w:part name="a" element="t:PingRequestRoot">{note}</w:part>'
+        ) + OUT_MESSAGE, operations=note + operation(
+            "Ping", f'<w:input message="t:PingInput">{note}</w:input>{OUTPUT}'
+        ))
+        self.assertEqual(request_of(data), {"$schema": DRAFT_04, **obj({})})
+
+    def test_comments_and_processing_instructions_are_ignored(self):
+        data = wsdl(sequence("<!-- Text --><?p Text?>\n", element(), "<!-- Text -->"))
+        self.assertEqual(field_of(data), {"type": "string"})
+
     def test_decimal_is_an_explicit_opt_in(self):
         facets = restriction('<s:fractionDigits value="1"/>', "s:decimal")
         data = wsdl(sequence(element(kind="t:Kind")), types=simple_type(facets))
@@ -295,6 +319,26 @@ INPUT = '<w:input message="t:PingInput"/>'
 OUTPUT = '<w:output message="t:PingOutput"/>'
 OUT_MESSAGE = message("PingOutput", "PingResponseRoot")
 BASE_ENUM = '<s:enumeration value="A"/>'
+# Every construct whose name is read: its tag, and arguments of wsdl() giving it a name.
+NAMED = {
+    "global_element": ("element", lambda name: {"types": f'<s:element name="{name}" type="s:int"/>'}),
+    "local_element": ("element", lambda name: {"request": sequence(element(name))}),
+    "complex_type": ("complexType", lambda name: {"types": f'<s:complexType name="{name}"/>'}),
+    "simple_type": ("simpleType", lambda name: {"types": simple_type(restriction(""), name)}),
+    "attribute": (
+        "attribute",
+        lambda name: {"request": simple_content(f'<s:attribute name="{name}" type="s:string"/>')},
+    ),
+    "message": ("message", lambda name: {"extra": message(name, "PingRequestRoot")}),
+    "part": (
+        "part",
+        lambda name: {"messages": message(
+            "PingInput", content=f'<w:part name="{name}" element="t:PingRequestRoot"/>'
+        ) + OUT_MESSAGE},
+    ),
+    "port_type": ("portType", lambda name: {"port_attributes": f'name="{name}"'}),
+    "operation": ("operation", lambda name: {"operations": operation(name, INPUT + OUTPUT)}),
+}
 # Name of the refusal: arguments of wsdl(), text the error names.
 REFUSALS = {
     "choice": ({"request": "<s:choice/>"}, "choice in complexType PingRequest"),
@@ -486,7 +530,7 @@ REFUSALS = {
     "no_operation": ({"operations": ""}, "no operation"),
     "duplicate_operation": ({"operations": operation("Ping") * 2}, "duplicate operation Ping"),
     "fault": (port(INPUT + OUTPUT + '<w:fault name="f" message="t:X"/>'),
-              "input, output, fault in operation Ping"),
+              "fault f in operation Ping"),
     "one_way": (port(INPUT), "input in operation Ping"),
     "solicit_response": (port(OUTPUT + INPUT), "output, input in operation Ping"),
     "missing_message": (port('<w:input message="t:Nope"/>' + OUTPUT), "unresolved message Nope"),
@@ -513,6 +557,105 @@ REFUSALS = {
         {"types": '<s:element name="scalar" type="s:string"/>',
          "messages": message("PingInput", "scalar") + OUT_MESSAGE},
         "the element of part parameters is not a complex type",
+    ),
+    **{
+        f"{place}_text": (arguments, f"text 'loose' in {text}")
+        for place, (arguments, text) in {
+            "schema": ({"types": "loose"}, "schema"),
+            "type": ({"request": "loose"}, "complexType PingRequest"),
+            "sequence": ({"request": sequence("loose")}, "sequence"),
+            "tail": ({"request": sequence(element()) + "loose"}, "complexType PingRequest"),
+            # The annotation itself is skipped, what follows it is not.
+            "annotation_tail": (
+                {"request": sequence("<s:annotation/>loose")}, "sequence",
+            ),
+            "comment_tail": ({"request": sequence("<!-- c -->loose")}, "sequence"),
+            "facet": (
+                {"types": simple_type(restriction('<s:maxLength value="1">loose</s:maxLength>'))},
+                "maxLength",
+            ),
+            "types": ({"beside_schema": "loose"}, "types"),
+            "operation": (port(INPUT + "loose" + OUTPUT), "operation Ping"),
+            "definitions": ({"extra": "loose"}, "definitions"),
+        }.items()
+    },
+    # No-break space is not XML white space.
+    "no_break_space_text": ({"request": sequence("&#160;")}, "text '\\xa0' in sequence"),
+    **{
+        f"{kind}_name_{index}": (build(value), f"name={value!r} on {tag}")
+        for kind, (tag, build) in NAMED.items()
+        for index, value in enumerate(("", " ", " e ", "a b", "e\u00a0"))
+    },
+    "xsd_2000_schema": (
+        {"beside_schema": '<f:schema xmlns:f="http://www.w3.org/2000/10/XMLSchema"/>'},
+        "{http://www.w3.org/2000/10/XMLSchema}schema in types",
+    ),
+    "foreign_child_of_types": (
+        {"beside_schema": '<f:x xmlns:f="urn:f"/>'}, "{urn:f}x in types",
+    ),
+    "unknown_child_of_types": ({"beside_schema": "<w:message name='m'/>"}, "message m in types"),
+    "types_attribute": ({"types_attributes": 'a="1"'}, "a on types"),
+    "definitions_attribute": ({"root": 'a="1"'}, "a on definitions"),
+    "foreign_child_of_definitions": (
+        {"extra": '<f:Policy xmlns:f="urn:f"/>'}, "{urn:f}Policy in definitions",
+    ),
+    "foreign_child_of_definitions_with_allowed_name": (
+        {"extra": '<s:binding name="b"/>'}, "{http://www.w3.org/2001/XMLSchema}binding in defin",
+    ),
+    "unqualified_child_of_definitions": ({"extra": "<x/>"}, "unsupported x in definitions"),
+    "port_type_extends": ({"port_attributes": 'name="Port" extends="t:Base"'},
+                          "extends on portType Port"),
+    "child_of_port_type": ({"operations": operation("Ping") + '<f:operation xmlns:f="urn:f"/>'},
+                           "{urn:f}operation in portType Port"),
+    "unknown_child_of_port_type": ({"operations": operation("Ping") + '<w:extra/>'},
+                                   "extra in portType Port"),
+    "operation_attribute": (
+        {"operations": operation("Ping").replace(">", ' parameterOrder="a">', 1)},
+        "parameterOrder on operation Ping",
+    ),
+    "xsd_input": (
+        port('<s:input message="t:PingInput"/>' + OUTPUT),
+        "{http://www.w3.org/2001/XMLSchema}input in operation Ping",
+    ),
+    "xsd_output": (
+        port(INPUT + '<s:output message="t:PingOutput"/>'),
+        "{http://www.w3.org/2001/XMLSchema}output in operation Ping",
+    ),
+    "xsd_annotation_in_operation": (
+        port("<s:annotation/>" + INPUT + OUTPUT),
+        "{http://www.w3.org/2001/XMLSchema}annotation in operation Ping",
+    ),
+    "input_attribute": (port('<w:input name="i" message="t:PingInput"/>' + OUTPUT),
+                        "name on input"),
+    "input_foreign_attribute": (
+        port('<w:input xmlns:f="urn:f" f:Action="a" message="t:PingInput"/>' + OUTPUT),
+        "{urn:f}Action on input",
+    ),
+    "input_child": (port('<w:input message="t:PingInput"><w:x/></w:input>' + OUTPUT),
+                    "x in input"),
+    "input_without_message": (port("<w:input/>" + OUTPUT), "missing attribute message on input"),
+    "output_attribute": (port(INPUT + '<w:output a="1" message="t:PingOutput"/>'), "a on output"),
+    "output_child": (port(INPUT + '<w:output message="t:PingOutput"><w:x/></w:output>'),
+                     "x in output"),
+    "message_attribute": (
+        {"messages": message("PingInput", "PingRequestRoot").replace(">", ' a="1">', 1)
+         + OUT_MESSAGE},
+        "a on message PingInput",
+    ),
+    "message_child": (
+        {"messages": message("PingInput", content='<w:part name="a" element="t:PingRequestRoot"/>'
+                             '<f:part xmlns:f="urn:f"/>') + OUT_MESSAGE},
+        "{urn:f}part in message PingInput",
+    ),
+    "part_child": (
+        {"messages": message(
+            "PingInput", content='<w:part name="a" element="t:PingRequestRoot"><w:x/></w:part>'
+        ) + OUT_MESSAGE},
+        "x in part a",
+    ),
+    "wsdl_documentation_in_schema": (
+        {"types": "<w:documentation/>"},
+        "{http://schemas.xmlsoap.org/wsdl/}documentation in schema",
     ),
     "doctype": ({"doctype": '<!DOCTYPE d [<!ENTITY e "x">]>'}, "document type declaration"),
 }

@@ -1,6 +1,6 @@
 """Derive the OCPP 1.2 and 1.5 JSON schemas from the pinned WSDLs.
 
-Open Charge Alliance publishes no JSON schema for these versions. Each WSDL operation is
+The pinned archives of these versions hold no JSON schema. Each WSDL operation is
 followed to its message parts, elements and types; a construct outside the reviewed subset
 below fails instead of being approximated. No documentation text is read.
 """
@@ -62,36 +62,63 @@ SCALARS = {
 }
 DECIMAL = {"decimal": {"type": "number"}}
 
-# Required attributes, optional attributes and children (with their own rule) of each XSD
-# construct. Annotations are skipped wherever they occur; anything else is refused.
-COMPLEX_CONTENT = {"sequence": "sequence", "simpleContent": "simpleContent"}
-FACETS = {name: "facet" for name in ("enumeration", "maxLength", "fractionDigits")}
+POLICY = "{http://schemas.xmlsoap.org/ws/2004/09/policy}Policy"
+ADDRESSING_ACTION = "{http://www.w3.org/2006/05/addressing/wsdl}Action"
+
+
+def xsd(**rules):
+    return {f"{XSD}{name}": rule for name, rule in rules.items()}
+
+
+def wsdl(**rules):
+    """Return the rules of WSDL children, next to the documentation allowed in every node."""
+    return {f"{WSDL}{name}": rule for name, rule in {"documentation": None, **rules}.items()}
+
+
+# Required attributes, optional attributes and children of each construct, by full tag. A
+# child has its own rule, or None when its content is not read. XSD annotations are skipped
+# wherever they occur in a schema; anything else is refused.
+COMPLEX_CONTENT = xsd(sequence="sequence", simpleContent="simpleContent")
 GRAMMAR = {
+    # The binding and the service describe SOAP, and the policy WS-Addressing.
+    "definitions": (
+        {"targetNamespace"},
+        set(),
+        {**wsdl(types="types", message="message", portType="portType", binding=None,
+                service=None), POLICY: None},
+    ),
+    "types": (set(), set(), {**wsdl(), **xsd(schema="schema")}),
+    "message": ({"name"}, set(), wsdl(part="part")),
+    "part": ({"name", "element"}, set(), wsdl()),
+    "portType": ({"name"}, set(), wsdl(operation="operation")),
+    "operation": ({"name"}, set(), wsdl(input="input", output="output")),
+    "input": ({"message"}, {ADDRESSING_ACTION}, wsdl()),
+    "output": ({"message"}, {ADDRESSING_ACTION}, wsdl()),
     "schema": (
         {"targetNamespace", "elementFormDefault"},
         set(),
-        {"element": "global element", "complexType": "named complexType",
-         "simpleType": "simpleType"},
+        xsd(element="global element", complexType="named complexType", simpleType="simpleType"),
     ),
     "global element": ({"name", "type"}, set(), {}),
     "named complexType": ({"name"}, set(), COMPLEX_CONTENT),
     "anonymous complexType": (set(), set(), COMPLEX_CONTENT),
-    "sequence": (set(), set(), {"element": "local element"}),
+    "sequence": (set(), set(), xsd(element="local element")),
     "local element": (
-        {"name"}, {"type", "minOccurs", "maxOccurs"}, {"complexType": "anonymous complexType"},
+        {"name"}, {"type", "minOccurs", "maxOccurs"}, xsd(complexType="anonymous complexType"),
     ),
-    "simpleContent": (set(), set(), {"extension": "extension"}),
-    "extension": ({"base"}, set(), {"attribute": "attribute"}),
+    "simpleContent": (set(), set(), xsd(extension="extension")),
+    "extension": ({"base"}, set(), xsd(attribute="attribute")),
     "attribute": ({"name", "type"}, {"use"}, {}),
-    "simpleType": ({"name"}, set(), {"restriction": "restriction"}),
-    "restriction": ({"base"}, set(), FACETS),
+    "simpleType": ({"name"}, set(), xsd(restriction="restriction")),
+    "restriction": (
+        {"base"}, set(), xsd(enumeration="facet", maxLength="facet", fractionDigits="facet"),
+    ),
     "facet": ({"value"}, set(), {}),
 }
-WSDL_CHILDREN = {"documentation", "types", "message", "portType", "binding", "service"}
 
 
 def local_name(node):
-    """Return the tag, without its namespace when that is XSD or WSDL."""
+    """Return the tag, without its namespace when that is XSD or WSDL, for error messages."""
     return node.tag.removeprefix(XSD).removeprefix(WSDL)
 
 
@@ -183,12 +210,23 @@ def check_grammar(node, rule, label):
         )
     if missing := sorted(required - node.attrib.keys()):
         raise ValueError(f"{label}: missing attribute {', '.join(missing)} on {describe(node)}")
-    for child in xsd_children(node):
-        # A foreign tag keeps its namespace, so it never matches an allowed name.
-        name = child.tag.removeprefix(XSD) if child.tag.startswith(XSD) else child.tag
-        if name not in children:
-            raise ValueError(f"{label}: unsupported {describe(child)} in {describe(node)}")
-        check_grammar(child, children[name], label)
+    name = node.get("name")
+    if name is not None and not re.fullmatch(r"\S+", name):
+        raise ValueError(f"{label}: unsupported name={name!r} on {local_name(node)}")
+    # Comments and processing instructions are not parsed, and a tail is content of this node.
+    for text in (node.text, *(child.tail for child in node)):
+        # XML white space only: other blanks are character data.
+        if text := (text or "").strip(" \t\r\n"):
+            raise ValueError(f"{label}: unsupported text {text!r} in {describe(node)}")
+    for child in node:
+        if child.tag in children:
+            if children[child.tag]:
+                check_grammar(child, children[child.tag], label)
+        elif not (node.tag.startswith(XSD) and child.tag == f"{XSD}annotation"):
+            # Two namespaces share local names, so a tag of another one is shown in full.
+            same = child.tag.rpartition("}")[0] == node.tag.rpartition("}")[0]
+            shown = describe(child) if same else child.tag
+            raise ValueError(f"{label}: unsupported {shown} in {describe(node)}")
 
 
 def object_schema(properties, required):
@@ -201,10 +239,9 @@ def object_schema(properties, required):
 
 
 class SchemaReader:
-    """Convert the declarations of one XSD schema, referenced or not."""
+    """Convert the declarations of one XSD schema that follows GRAMMAR, referenced or not."""
 
     def __init__(self, schema, scopes, label, decimals):
-        check_grammar(schema, "schema", label)
         if schema.get("elementFormDefault") != "qualified":
             raise ValueError(
                 f"{label}: unsupported elementFormDefault={schema.get('elementFormDefault')!r}"
@@ -265,7 +302,7 @@ class SchemaReader:
             self.fail(f"no restriction in {describe(node)}")
         namespace, base = resolve(restriction, "base", self.scopes, self.label)
         facets = xsd_children(restriction)
-        names = {local_name(facet) for facet in facets}
+        names = {facet.tag.removeprefix(XSD) for facet in facets}
         if namespace == XSD_NAMESPACE and base == "decimal":
             schema = self.reference(restriction, "base")
             if unknown := sorted(names - {"fractionDigits"}):
@@ -276,12 +313,12 @@ class SchemaReader:
         if "fractionDigits" in names:
             self.fail(f"unsupported fractionDigits on string in {describe(node)}")
         schema = {"type": "string"}
-        values = [facet for facet in facets if local_name(facet) == "enumeration"]
+        values = [facet for facet in facets if facet.tag == f"{XSD}enumeration"]
         if values:
             schema["enum"] = list(unique(
                 ((facet.get("value"), None) for facet in values), "enumeration", self.label
             ))
-        lengths = [facet for facet in facets if local_name(facet) == "maxLength"]
+        lengths = [facet for facet in facets if facet.tag == f"{XSD}maxLength"]
         if len(lengths) > 1:
             self.fail(f"maxLength repeated in {describe(node)}")
         if lengths:
@@ -292,7 +329,7 @@ class SchemaReader:
         content = self.only_child(node)
         if content is None:
             return object_schema({}, [])
-        if local_name(content) == "simpleContent":
+        if content.tag == f"{XSD}simpleContent":
             return self.simple_content(content)
         return self.sequence(content)
 
@@ -363,8 +400,6 @@ def message_schema(reference, messages, reader, scopes, namespace, label):
     """Follow an operation input or output to the schema of its only message part."""
     message = resolve_in(reference, "message", scopes, namespace, messages, label)
     part = only(message, f"{WSDL}part", label)
-    if unknown := sorted(part.attrib.keys() - {"name", "element"}):
-        raise ValueError(f"{label}: unsupported attribute {', '.join(unknown)} on {describe(part)}")
     schema = resolve_in(part, "element", scopes, reader.namespace, reader.elements, label)
     if schema["type"] != "object":
         raise ValueError(f"{label}: the element of {describe(part)} is not a complex type")
@@ -380,9 +415,7 @@ def derive_service(data, label, *, decimals=False):
     root, scopes = parse_xml(data, label)
     if root.tag != f"{WSDL}definitions":
         raise ValueError(f"{label}: {root.tag} is not a WSDL definitions element")
-    for child in root:
-        if child.tag.startswith(WSDL) and local_name(child) not in WSDL_CHILDREN:
-            raise ValueError(f"{label}: unsupported {describe(child)} in {describe(root)}")
+    check_grammar(root, "definitions", label)
     namespace = root.get("targetNamespace")
     types = only(root, f"{WSDL}types", label)
     reader = SchemaReader(only(types, f"{XSD}schema", label), scopes, label, decimals)
@@ -396,8 +429,8 @@ def derive_service(data, label, *, decimals=False):
     actions = []
     for operation in operations:
         steps = [node for node in operation if node.tag != f"{WSDL}documentation"]
-        names = [local_name(node) for node in steps]
-        if names != ["input", "output"]:
+        if [node.tag for node in steps] != [f"{WSDL}input", f"{WSDL}output"]:
+            names = [local_name(node) for node in steps]
             raise ValueError(
                 f"{label}: unsupported {', '.join(names) or 'empty content'} in "
                 f"{describe(operation)}, expected input then output"
