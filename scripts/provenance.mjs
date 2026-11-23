@@ -398,14 +398,21 @@ export async function checkProvenance(directory = root) {
   return actual;
 }
 
-/** Checks a schema directory against its manifest.json: files, digests and sizes. */
+/** Checks a schema directory against its manifest.json: regular files, digests and sizes. */
 async function checkListedFiles(directory, schemaDirectory, label) {
   const base = join(directory, schemaDirectory);
   const manifest = await readJson(base, "manifest.json");
   assert.equal(manifest.formatVersion, 1);
-  const files = (await readdir(base, { recursive: true, withFileTypes: true }))
-    .filter((entry) => entry.isFile())
-    .map((entry) => relative(directory, join(entry.parentPath, entry.name)).split(sep).join("/"))
+  const pathOf = ({ parentPath, name }) =>
+    relative(directory, join(parentPath, name)).split(sep).join("/");
+  const entries = (await readdir(base, { recursive: true, withFileTypes: true })).filter(
+    (entry) => !entry.isDirectory(),
+  );
+  // The bytes behind a symbolic link are not the ones the directory holds.
+  const irregular = entries.filter((entry) => !entry.isFile()).map(pathOf);
+  assert.deepEqual(irregular, [], `${label} hold other than regular files: ${irregular}`);
+  const files = entries
+    .map(pathOf)
     .filter((path) => !unlistedSchemaFiles.has(path.slice(schemaDirectory.length + 1)))
     .sort();
   for (const name of unlistedSchemaFiles) await readFile(join(base, name));

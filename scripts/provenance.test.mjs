@@ -1,5 +1,15 @@
 import assert from "node:assert/strict";
-import { appendFile, cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  appendFile,
+  cp,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -990,6 +1000,58 @@ for (const [name, edit, message] of refusedDerivedFiles) {
       await assert.rejects(checkDerivedSchemas(directory), message);
     });
   });
+}
+
+// A link whose target holds the listed bytes would satisfy the digest, so the
+// replaced entries are moved beside the checked directory and linked back.
+async function replaceByLink(path, directory) {
+  const target = join(directory, "target");
+  await rename(path, target);
+  await symlink(target, path);
+}
+
+async function linkToNewFile(path, directory) {
+  const target = join(directory, "target");
+  await writeFile(target, "{}");
+  await symlink(target, path);
+}
+
+async function linkToNewDirectory(path, directory) {
+  const target = join(directory, "target");
+  await mkdir(target);
+  await symlink(target, path, "dir");
+}
+
+const symbolicLinks = [
+  ["an unlisted link to a file", (version) => `${version}/Evil.wsdl`, linkToNewFile],
+  ["an unlisted link to a directory", (version) => `${version}/linked`, linkToNewDirectory],
+  [
+    "an unlisted dangling link",
+    (version) => `${version}/Dangling.json`,
+    (path) => symlink("nowhere", path),
+  ],
+  ["a listed schema replaced by a link", (version) => `${version}/Authorize.json`, replaceByLink],
+  ["a version directory replaced by a link", (version) => version, replaceByLink],
+  ["a notice replaced by a link", () => "NOTICE.md", replaceByLink],
+  ["a manifest replaced by a link", () => "manifest.json", replaceByLink],
+];
+
+for (const [label, check, withCopyOfFiles, version] of [
+  ["vendored", checkSchemas, withCopy, "v16"],
+  ["derived", checkDerivedSchemas, withCopyOfDerived, "v12"],
+]) {
+  for (const [name, pathOf, link] of symbolicLinks) {
+    test(`rejects ${name} among the ${label} schemas`, async () => {
+      await withCopyOfFiles(async (base, directory) => {
+        const path = pathOf(version);
+        await link(join(base, path), directory);
+        await assert.rejects(
+          check(directory),
+          new RegExp(`schemas hold other than regular files: \\S*schemas/${path}$`, "m"),
+        );
+      });
+    });
+  }
 }
 
 // `entryOf` finds an entry by its path in the derived directory.
