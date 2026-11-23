@@ -392,7 +392,7 @@ describe("createWireInspector containment", () => {
   it("emits empty metadata and reports a TypeError for an unknown runtime version", () => {
     const { inspector, observations, errors } = collect({ capture: "raw" });
     const raw = '[2,"a","Heartbeat",{}]';
-    const bad = { direction: "station-to-csms", version: "1.5" } as unknown as WireContext;
+    const bad = { direction: "station-to-csms", version: "2.2" } as unknown as WireContext;
     expect(() => inspector.observe(raw, bad)).not.toThrow();
     expect(observations).toHaveLength(1);
     expect(observations[0]!.metadata).toStrictEqual({});

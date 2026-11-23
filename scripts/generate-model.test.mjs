@@ -3,7 +3,7 @@ import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { test } from "vite-plus/test";
+import { test, vi } from "vite-plus/test";
 import { checkModel, generateModel } from "./generate-model.mjs";
 import { fingerprint, readJson } from "./provenance.mjs";
 
@@ -14,10 +14,28 @@ const validation = "packages/sdk/src/validation/generated";
 const inputs = [
   "normative",
   "packages/sdk/schemas",
+  "packages/sdk/derived-schemas",
   "packages/sdk/provenance/sources.json",
   generated,
   validation,
 ];
+
+const vendoredManifest = "packages/sdk/schemas/manifest.json";
+const derivedManifest = "packages/sdk/derived-schemas/manifest.json";
+const legacyVersions = [
+  ["1.2", "v12"],
+  ["1.5", "v15"],
+];
+
+// A full generation of every generated file costs about 2 s locally, and
+// GitHub runners (about 2.4x slower) bring it to Vitest's 5 s default.
+vi.setConfig({ testTimeout: 30_000 });
+
+async function edit(directory, path, change) {
+  const value = await readJson(directory, path);
+  change(value);
+  await writeFile(join(directory, path), JSON.stringify(value, null, 2) + "\n");
+}
 
 async function withCopy(run) {
   const directory = await mkdtemp(join(tmpdir(), "ocpp-ts-generate-model-"));
@@ -31,18 +49,19 @@ async function withCopy(run) {
   }
 }
 
-// Two full generations of every generated file, a cost that grows as payload
-// types and validation modules join the model: about 2.3 s locally on the M1
-// head, and over Vitest's 5 s default on GitHub runners (about 2.4x slower).
-test("generates byte-identical output on repeated runs", { timeout: 30_000 }, async () => {
+test("generates byte-identical output on repeated runs", async () => {
   const first = await generateModel(root);
   const second = await generateModel(root);
   assert.deepEqual(first, second);
   assert.deepEqual(Object.keys(first).sort(), [
     output,
+    `${generated}/v12.ts`,
+    `${generated}/v15.ts`,
     `${generated}/v16.ts`,
     `${generated}/v201.ts`,
     `${generated}/v21.ts`,
+    `${validation}/v12.ts`,
+    `${validation}/v15.ts`,
     `${validation}/v16.ts`,
     `${validation}/v201.ts`,
     `${validation}/v21.ts`,
@@ -94,6 +113,51 @@ test("lists every archive the OCPP 1.6 schemas come from in its headers", async 
   }
 });
 
+test("states the origin and WSDL digests of the derived schemas in their headers", async () => {
+  const manifest = await readJson(root, derivedManifest);
+  const { releases } = await readJson(root, "packages/sdk/provenance/sources.json");
+  const model = await generateModel(root);
+  for (const [version, folder] of legacyVersions) {
+    const { archive, soapServices } = releases.find((release) => release.version === version);
+    for (const path of [`${generated}/${folder}.ts`, `${validation}/${folder}.ts`]) {
+      assert.equal(
+        model[path].split("\n\n")[0],
+        [
+          "// This file is generated, do not edit.",
+          "// Regenerate with: node scripts/generate-model.mjs --write",
+          "// formatVersion: 1",
+          `// ocppVersion: ${version}`,
+          `// Schemas derived by this project from the OCPP ${version} WSDLs, not published by the Open Charge Alliance.`,
+          `// archiveSha256: ${archive.sha256}`,
+          `// wsdlSha256 (${soapServices.csms.path}): ${soapServices.csms.sha256}`,
+          `// wsdlSha256 (${soapServices.station.path}): ${soapServices.station.sha256}`,
+          `// derivedSchemaManifestSha256: ${fingerprint(manifest)}`,
+        ].join("\n"),
+      );
+      assert.doesNotMatch(model[path], /undefined|vendored/);
+    }
+  }
+});
+
+test("names the request roots of OCPP 1.2 and 1.5 after their action", async () => {
+  const model = await generateModel(root);
+  for (const [, folder] of legacyVersions) {
+    const source = model[`${generated}/${folder}.ts`];
+    assert.match(source, /export interface BootNotificationRequest \{/);
+    assert.match(source, /export interface BootNotificationResponse \{/);
+    assert.doesNotMatch(source, /export interface BootNotification \{/);
+    assert.match(source, /export type SendPayloads = Record<never, never>;/);
+  }
+});
+
+test("lists the OCPP 1.2 and 1.5 actions first in the catalog, without SEND", async () => {
+  const source = (await generateModel(root))[output];
+  assert.deepEqual(
+    [...source.matchAll(/^ {2}"([\d.]+)": \{$/gm)].map(([, version]) => version),
+    ["1.2", "1.5", "1.6", "2.0.1", "2.1"],
+  );
+});
+
 test("names OCPP 1.6 request roots after their action", async () => {
   const source = (await generateModel(root))[`${generated}/v16.ts`];
   assert.match(source, /export interface BootNotificationRequest \{/);
@@ -126,13 +190,16 @@ test("maps every SEND action of the catalog to its payload type", async () => {
   }
 });
 
-test("imports every vendored schema of the version, and only those, as JSON", async () => {
-  const manifest = await readJson(root, "packages/sdk/schemas/manifest.json");
+test("imports every schema of the version, and only those, as JSON", async () => {
+  const vendored = await readJson(root, vendoredManifest);
+  const derived = await readJson(root, derivedManifest);
   const model = await generateModel(root);
-  for (const [version, folder] of [
-    ["1.6", "v16"],
-    ["2.0.1", "v201"],
-    ["2.1", "v21"],
+  for (const [version, folder, manifest] of [
+    ["1.2", "v12", derived],
+    ["1.5", "v15", derived],
+    ["1.6", "v16", vendored],
+    ["2.0.1", "v201", vendored],
+    ["2.1", "v21", vendored],
   ]) {
     const source = model[`${validation}/${folder}.ts`];
     const imported = [...source.matchAll(/^import \w+ from "([^"]+)" with \{ type: "json" \};$/gm)]
@@ -142,6 +209,7 @@ test("imports every vendored schema of the version, and only those, as JSON", as
       .filter((file) => file.version === version)
       .map(({ path }) => path.replace("packages/sdk/", "../../../"))
       .sort();
+    assert(expected.length > 0);
     assert.deepEqual(imported, expected);
     assert.match(source, new RegExp(`^// ocppVersion: ${version.replaceAll(".", "\\.")}$`, "m"));
     assert.match(source, new RegExp(`export const schemas: VersionSchemas<"${version}"> = \\{`));
@@ -224,6 +292,96 @@ test("rejects schemas from an archive the release does not declare", async () =>
       generateModel(directory),
       /Archive mismatch for 1\.6: ocpp-16-security\.zip is not declared by the release/,
     );
+  });
+});
+
+test("rejects schemas derived from another archive than the pinned release", async () => {
+  await withCopy(async (directory) => {
+    await edit(directory, derivedManifest, ({ files }) => {
+      files.find(({ version }) => version === "1.5").archive.sha256 = "0".repeat(64);
+    });
+    await assert.rejects(
+      generateModel(directory),
+      /Archive mismatch for 1\.5: ocpp-15\.zip is not declared by the release/,
+    );
+  });
+});
+
+for (const [fault, change] of [
+  ["with another digest", (file) => (file.members[0].sha256 = "0".repeat(64))],
+  ["the release does not declare", (file) => (file.members[0].path = "OCPP 1.2/Other.wsdl")],
+  ["left out of the manifest", (file) => (file.members = [])],
+]) {
+  test(`rejects schemas derived from a WSDL ${fault}`, async () => {
+    await withCopy(async (directory) => {
+      await edit(directory, derivedManifest, ({ files }) => {
+        change(files.find(({ version }) => version === "1.2"));
+      });
+      await assert.rejects(
+        generateModel(directory),
+        /WSDL mismatch for 1\.2: .*v12\/Authorize\.json does not come from the declared WSDLs/,
+      );
+    });
+  });
+}
+
+test("rejects a declared WSDL no schema is derived from", async () => {
+  await withCopy(async (directory) => {
+    const { releases } = await readJson(directory, "packages/sdk/provenance/sources.json");
+    const { csms, station } = releases.find(({ version }) => version === "1.2").soapServices;
+    await edit(directory, derivedManifest, ({ files }) => {
+      for (const file of files) {
+        if (file.version === "1.2") file.members = [csms];
+      }
+    });
+    await assert.rejects(generateModel(directory), {
+      message: `No derived schemas from ${station.path} for OCPP 1.2`,
+    });
+  });
+});
+
+test("rejects a derived schema missing from the manifest", async () => {
+  await withCopy(async (directory) => {
+    await edit(directory, derivedManifest, (manifest) => {
+      manifest.files = manifest.files.filter(
+        ({ path }) => !path.endsWith("v15/DataTransferResponse.json"),
+      );
+    });
+    await assert.rejects(generateModel(directory), /No DataTransferResponse root type/);
+  });
+});
+
+test("rejects a derived schema no action uses", async () => {
+  await withCopy(async (directory) => {
+    const added = "packages/sdk/derived-schemas/v12/DataTransfer.json";
+    await cp(join(directory, added.replace("v12", "v15")), join(directory, added));
+    await edit(directory, derivedManifest, ({ files }) => {
+      files.push({ ...files.find(({ version }) => version === "1.2"), path: added });
+    });
+    await assert.rejects(generateModel(directory), /Schemas of OCPP 1\.2 used by no action/);
+  });
+});
+
+test("never reads a legacy schema from the vendored manifest", async () => {
+  await withCopy(async (directory) => {
+    const moved = [];
+    await edit(directory, derivedManifest, (manifest) => {
+      moved.push(...manifest.files.filter(({ version }) => version === "1.2"));
+      manifest.files = manifest.files.filter(({ version }) => version !== "1.2");
+    });
+    await edit(directory, vendoredManifest, ({ files }) => files.push(...moved));
+    await assert.rejects(generateModel(directory), /No derived schemas for OCPP 1\.2/);
+  });
+});
+
+test("rejects payload types stale against an altered derived schema", async () => {
+  await withCopy(async (directory) => {
+    const path = "packages/sdk/derived-schemas/v12/Authorize.json";
+    const derived = await readFile(join(directory, path), "utf8");
+    const altered = derived.replace('"string"', '"number"');
+    assert.notEqual(altered, derived);
+    await writeFile(join(directory, path), altered);
+    await assert.rejects(checkModel(directory), /v12\.ts is stale/);
   });
 });
 

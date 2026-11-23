@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
 import { actionCatalog } from "../src/model/generated/actions.js";
 import { prototypeActions } from "../src/model/index.js";
-import type { Binding } from "../src/model/index.js";
+import type { Binding, Version } from "../src/model/index.js";
 
 const roles = ["station", "csms", "local-controller"] as const;
 
@@ -13,8 +13,7 @@ interface RoleCapabilities {
 }
 
 interface BindingCapabilities {
-  // The matrix covers more versions than the public Version type.
-  readonly version: string;
+  readonly version: Version;
   readonly binding: Binding;
   readonly actions: Readonly<Record<(typeof roles)[number], RoleCapabilities>>;
 }
@@ -50,9 +49,8 @@ function actionsWhere(
 describe("generated action catalog", () => {
   it("matches the role directions of every JSON binding in the capability matrix", () => {
     const json = matrix.bindings.filter(({ binding }) => binding === "json");
-    // The catalog does not list the derived 1.2 and 1.5 bindings yet.
-    expect(json.map(({ version }) => version)).toEqual(["1.2", "1.5", ...Object.keys(catalog)]);
-    for (const { version, actions } of json.slice(2)) {
+    expect(json.map(({ version }) => version)).toEqual(Object.keys(catalog));
+    for (const { version, actions } of json) {
       for (const role of roles) {
         expect(actionsWhere(version, "CALL", ({ sender }) => sender === role)).toEqual(
           actions[role].CALL,

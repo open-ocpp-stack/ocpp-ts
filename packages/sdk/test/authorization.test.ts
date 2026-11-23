@@ -73,8 +73,8 @@ describe("authorizeAction", () => {
             (route) => route.sender === "local-controller" || route.receiver === "local-controller",
           ).map((route) => ({ action, ...route })),
         );
-        if (version === "1.6") {
-          // OCPP 1.6 has no Local Controller role.
+        if (version === "1.2" || version === "1.5" || version === "1.6") {
+          // OCPP 1.x has no Local Controller role.
           expect(routes).toEqual([]);
           const result = call(version, "BootNotification", "local-controller", "csms");
           expect(result.ok || result.error.reason).toBe("direction-not-allowed");
@@ -255,7 +255,7 @@ describe("authorizeAction", () => {
 
     it("throws a TypeError for an unknown version, frame or role", () => {
       const cases: Record<string, unknown>[] = [
-        { version: "1.5" },
+        { version: "2.2" },
         { version: "toString" },
         { version: 2 },
         { frame: "CALL" },
@@ -275,7 +275,7 @@ describe("authorizeAction", () => {
     });
 
     it("throws a TypeError for a SEND frame before 2.1", () => {
-      for (const version of ["1.6", "2.0.1"]) {
+      for (const version of ["1.2", "1.5", "1.6", "2.0.1"]) {
         expect(() => authorizeUnchecked({ ...valid, version, frame: "send" }), version).toThrow(
           TypeError,
         );

@@ -1,12 +1,14 @@
 import { actionCatalog as generatedActionCatalog } from "./generated/actions.js";
+import type * as v12 from "./generated/v12.js";
+import type * as v15 from "./generated/v15.js";
 import type * as v16 from "./generated/v16.js";
 import type * as v201 from "./generated/v201.js";
 import type * as v21 from "./generated/v21.js";
 
-export type Version = "1.6" | "2.0.1" | "2.1";
+export type Version = "1.2" | "1.5" | "1.6" | "2.0.1" | "2.1";
 export type Binding = "json" | "soap";
 export type Role = "station" | "csms";
-export type BindingFor<V extends Version> = V extends "1.6" ? Binding : "json";
+export type BindingFor<V extends Version> = V extends "1.2" | "1.5" | "1.6" ? Binding : "json";
 
 export type ProtocolProfile =
   | { readonly version: "1.6"; readonly binding: "json" }
@@ -86,7 +88,7 @@ export type CallAction<V extends Version, Sender extends ActionRole> = ActionsWi
   Sender
 >;
 
-/** Actions that `Sender` may send as a SEND in version `V`; `never` for 1.6 and 2.0.1. */
+/** Actions that `Sender` may send as a SEND in version `V`; `never` before 2.1. */
 export type SendAction<V extends Version, Sender extends ActionRole = ActionRole> = ActionsWith<
   V,
   "SEND",
@@ -99,11 +101,15 @@ export type InitiatorOf<V extends Version, A extends ActionName<V>> = V extends 
   : never;
 
 type CallRequestMaps = {
+  readonly "1.2": v12.CallRequests;
+  readonly "1.5": v15.CallRequests;
   readonly "1.6": v16.CallRequests;
   readonly "2.0.1": v201.CallRequests;
   readonly "2.1": v21.CallRequests;
 };
 type CallResponseMaps = {
+  readonly "1.2": v12.CallResponses;
+  readonly "1.5": v15.CallResponses;
   readonly "1.6": v16.CallResponses;
   readonly "2.0.1": v201.CallResponses;
   readonly "2.1": v21.CallResponses;
@@ -129,12 +135,14 @@ export type ResponseOf<V extends Version, A extends CallAction<V, ActionRole>> =
 >;
 
 type SendPayloadMaps = {
+  readonly "1.2": v12.SendPayloads;
+  readonly "1.5": v15.SendPayloads;
   readonly "1.6": v16.SendPayloads;
   readonly "2.0.1": v201.SendPayloads;
   readonly "2.1": v21.SendPayloads;
 };
 
-/** Payload of SEND action `A` in version `V`; no action qualifies in 1.6 and 2.0.1. */
+/** Payload of SEND action `A` in version `V`; no action qualifies before 2.1. */
 export type SendPayloadOf<V extends Version, A extends SendAction<V, ActionRole>> = PayloadIn<
   SendPayloadMaps,
   V,

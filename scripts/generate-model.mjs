@@ -10,7 +10,8 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const generated = "packages/sdk/src/model/generated";
 const validationGenerated = "packages/sdk/src/validation/generated";
 const output = `${generated}/actions.ts`;
-const schemaManifest = "packages/sdk/schemas/manifest.json";
+const vendoredManifest = "packages/sdk/schemas/manifest.json";
+const derivedManifest = "packages/sdk/derived-schemas/manifest.json";
 const sources = "packages/sdk/provenance/sources.json";
 const header = [
   "// This file is generated, do not edit.",
@@ -18,11 +19,14 @@ const header = [
   "// formatVersion: 1",
 ];
 // The single table driving payload type generation: one output module per
-// OCPP version, built from that version's vendored schemas. A JSON schema
-// file stem names its root type, except OCPP 1.6 requests, whose files are
-// named after the action.
+// OCPP version, built from that version's vendored schemas, or from the schemas
+// derived from its WSDLs for the versions OCA published no JSON schema for. A
+// JSON schema file stem names its root type, except requests up to OCPP 1.6,
+// whose files are named after the action.
 // Each version also gets a schema set module importing those same schemas.
 const generatedVersions = [
+  { version: "1.2", folder: "v12", rootType: rootTypeFor16, derived: true },
+  { version: "1.5", folder: "v15", rootType: rootTypeFor16, derived: true },
   { version: "1.6", folder: "v16", rootType: rootTypeFor16 },
   { version: "2.0.1", folder: "v201", rootType: (stem) => stem },
   { version: "2.1", folder: "v21", rootType: (stem) => stem },
@@ -157,11 +161,54 @@ function declaredArchives({ archive: own, supplements = [] }) {
   ];
 }
 
-async function loadSchemas(directory, manifest, { version, rootType }, archives) {
+function declaredWsdls({ soapServices }) {
+  return [soapServices.csms, soapServices.station];
+}
+
+// The header lines naming the sources of a version's schemas.
+function sourceHeader({ version, derived }, release, manifest) {
+  const archives = declaredArchives(release).flatMap((declared) => declared.header);
+  if (!derived) {
+    return [
+      `// edition: ${release.edition}`,
+      ...archives,
+      `// schemaManifestSha256: ${fingerprint(manifest)}`,
+    ];
+  }
+  return [
+    `// Schemas derived by this project from the OCPP ${version} WSDLs, not published by the Open Charge Alliance.`,
+    ...archives,
+    ...declaredWsdls(release).map(({ path, sha256 }) => `// wsdlSha256 (${path}): ${sha256}`),
+    `// derivedSchemaManifestSha256: ${fingerprint(manifest)}`,
+  ];
+}
+
+// Each schema comes from declared WSDLs, and each declared WSDL gives schemas.
+function checkWsdls(files, version, wsdls) {
+  for (const { path, members } of files) {
+    assert(
+      members.length > 0 &&
+        members.every((member) =>
+          wsdls.some((wsdl) => wsdl.path === member.path && wsdl.sha256 === member.sha256),
+        ),
+      `WSDL mismatch for ${version}: ${path} does not come from the declared WSDLs`,
+    );
+  }
+  for (const wsdl of wsdls) {
+    assert(
+      files.some(({ members }) => members.some(({ path }) => path === wsdl.path)),
+      `No derived schemas from ${wsdl.path} for OCPP ${version}`,
+    );
+  }
+}
+
+async function loadSchemas(directory, manifest, { version, rootType, derived }, release) {
+  const origin = derived ? "derived" : "vendored";
+  const archives = declaredArchives(release);
   const files = manifest.files
     .filter((file) => file.version === version)
     .sort((left, right) => (left.path < right.path ? -1 : 1));
-  assert(files.length > 0, `No vendored schemas for OCPP ${version}`);
+  assert(files.length > 0, `No ${origin} schemas for OCPP ${version}`);
   for (const { archive } of files) {
     assert(
       archives.some((declared) => declared.archive.sha256 === archive.sha256),
@@ -171,9 +218,10 @@ async function loadSchemas(directory, manifest, { version, rootType }, archives)
   for (const { archive } of archives) {
     assert(
       files.some((file) => file.archive.sha256 === archive.sha256),
-      `No vendored schemas from ${archive.file} for OCPP ${version}`,
+      `No ${origin} schemas from ${archive.file} for OCPP ${version}`,
     );
   }
+  if (derived) checkWsdls(files, version, declaredWsdls(release));
   return Promise.all(
     files.map(async ({ path }) => ({
       typeName: rootType(basename(path, ".json")),
@@ -184,15 +232,18 @@ async function loadSchemas(directory, manifest, { version, rootType }, archives)
 }
 
 async function generateVersionModules(directory, catalog, releases) {
-  const manifest = await readJson(directory, schemaManifest);
-  assert.equal(manifest.formatVersion, 1);
-  const manifestSha256 = fingerprint(manifest);
+  const [vendored, derived] = await Promise.all([
+    readJson(directory, vendoredManifest),
+    readJson(directory, derivedManifest),
+  ]);
+  assert.equal(vendored.formatVersion, 1);
+  assert.equal(derived.formatVersion, 1);
   return Promise.all(
     generatedVersions.map(async (target) => {
       const release = releases.find(({ version }) => version === target.version);
       assert(release, `No release for OCPP ${target.version} in sources.json`);
-      const archives = declaredArchives(release);
-      const entries = await loadSchemas(directory, manifest, target, archives);
+      const manifest = target.derived ? derived : vendored;
+      const entries = await loadSchemas(directory, manifest, target, release);
       const actionsOf = (kind) =>
         Object.entries(catalog[target.version])
           .filter(([, routes]) => routes[kind].length > 0)
@@ -201,9 +252,7 @@ async function generateVersionModules(directory, catalog, releases) {
         [
           ...header,
           `// ocppVersion: ${target.version}`,
-          `// edition: ${release.edition}`,
-          ...archives.flatMap((declared) => declared.header),
-          `// schemaManifestSha256: ${manifestSha256}`,
+          ...sourceHeader(target, release, manifest),
           "",
           body,
         ].join("\n");

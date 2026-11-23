@@ -20,8 +20,8 @@ export type RoleUnion = Expect<Equal<ActionRole, "station" | "csms" | "local-con
 
 // @ts-expect-error OCPP 2.0 is not a supported version
 export type UnsupportedVersion20 = ActionName<"2.0">;
-// @ts-expect-error OCPP 1.5 is not a supported version
-export type UnsupportedVersion15 = CallAction<"1.5", "station">;
+// @ts-expect-error OCPP 2.2 is not a supported version
+export type UnsupportedVersion22 = CallAction<"2.2", "station">;
 
 export type CostUpdatedIn201 = Expect<Has<ActionName<"2.0.1">, "CostUpdated">>;
 export type CostUpdatedIn21 = Expect<Has<ActionName<"2.1">, "CostUpdated">>;
@@ -42,6 +42,8 @@ export type UnionOfVersions = Expect<
 type EachVersion<Check extends Record<Version, boolean>> = Check[Version];
 export type BootByStation = Expect<
   EachVersion<{
+    "1.2": Has<CallAction<"1.2", "station">, "BootNotification">;
+    "1.5": Has<CallAction<"1.5", "station">, "BootNotification">;
     "1.6": Has<CallAction<"1.6", "station">, "BootNotification">;
     "2.0.1": Has<CallAction<"2.0.1", "station">, "BootNotification">;
     "2.1": Has<CallAction<"2.1", "station">, "BootNotification">;
@@ -49,6 +51,8 @@ export type BootByStation = Expect<
 >;
 export type BootNotByCsms = Expect<
   Equal<
+    | Has<CallAction<"1.2", "csms">, "BootNotification">
+    | Has<CallAction<"1.5", "csms">, "BootNotification">
     | Has<CallAction<"1.6", "csms">, "BootNotification">
     | Has<CallAction<"2.0.1", "csms">, "BootNotification">
     | Has<CallAction<"2.1", "csms">, "BootNotification">,
@@ -57,6 +61,8 @@ export type BootNotByCsms = Expect<
 >;
 export type ResetByCsms = Expect<
   EachVersion<{
+    "1.2": Has<CallAction<"1.2", "csms">, "Reset">;
+    "1.5": Has<CallAction<"1.5", "csms">, "Reset">;
     "1.6": Has<CallAction<"1.6", "csms">, "Reset">;
     "2.0.1": Has<CallAction<"2.0.1", "csms">, "Reset">;
     "2.1": Has<CallAction<"2.1", "csms">, "Reset">;

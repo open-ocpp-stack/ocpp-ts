@@ -112,8 +112,8 @@ authorizeAction({
   receiver: "evse",
 });
 authorizeAction({
-  // @ts-expect-error OCPP 1.5 is not a supported version
-  version: "1.5",
+  // @ts-expect-error OCPP 2.2 is not a supported version
+  version: "2.2",
   action: "Reset",
   frame: "call",
   sender: "csms",

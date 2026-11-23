@@ -46,7 +46,7 @@ createWireInspector({ capture: "payload" });
 // @ts-expect-error unknown direction
 inspector.observe(raw, { direction: "cp-to-csms", version: "1.6" });
 // @ts-expect-error unknown version
-inspector.observe(raw, { direction: "station-to-csms", version: "1.5" });
+inspector.observe(raw, { direction: "station-to-csms", version: "2.2" });
 // @ts-expect-error direction is required
 inspector.observe(raw, { version: "1.6" });
 // @ts-expect-error unknown encoding

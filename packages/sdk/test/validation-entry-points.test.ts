@@ -3,6 +3,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { actionCatalog } from "../src/model/index.js";
 import type { Version } from "../src/model/index.js";
+import { schemas as v12 } from "../src/validation/v12.js";
+import { schemas as v15 } from "../src/validation/v15.js";
 import { schemas as v16 } from "../src/validation/v16.js";
 import { schemas as v201 } from "../src/validation/v201.js";
 import { schemas as v21 } from "../src/validation/v21.js";
@@ -12,9 +14,14 @@ interface ManifestFile {
   readonly version: Version;
 }
 
-const manifest = JSON.parse(
-  readFileSync(new URL("../schemas/manifest.json", import.meta.url), "utf8"),
-) as { readonly files: readonly ManifestFile[] };
+const readManifest = (directory: string) =>
+  JSON.parse(readFileSync(new URL(`../${directory}/manifest.json`, import.meta.url), "utf8")) as {
+    readonly files: readonly ManifestFile[];
+  };
+const manifests = {
+  schemas: readManifest("schemas"),
+  "derived-schemas": readManifest("derived-schemas"),
+};
 
 const readSchema = (path: string): unknown =>
   JSON.parse(
@@ -22,9 +29,11 @@ const readSchema = (path: string): unknown =>
   );
 
 const sets = [
-  { version: "1.6", folder: "v16", set: v16 },
-  { version: "2.0.1", folder: "v201", set: v201 },
-  { version: "2.1", folder: "v21", set: v21 },
+  { version: "1.2", directory: "derived-schemas", folder: "v12", set: v12 },
+  { version: "1.5", directory: "derived-schemas", folder: "v15", set: v15 },
+  { version: "1.6", directory: "schemas", folder: "v16", set: v16 },
+  { version: "2.0.1", directory: "schemas", folder: "v201", set: v201 },
+  { version: "2.1", directory: "schemas", folder: "v21", set: v21 },
 ] as const;
 
 const actionsOf = (version: Version, kind: "CALL" | "SEND"): string[] =>
@@ -41,10 +50,14 @@ function isDeepFrozen(value: unknown): boolean {
 }
 
 describe("per-version schema sets", () => {
-  for (const { version, folder, set } of sets) {
+  it("cover every catalog version", () => {
+    expect(sets.map(({ version }) => version)).toEqual(Object.keys(actionCatalog));
+  });
+
+  for (const { version, directory, folder, set } of sets) {
     describe(folder, () => {
       const requestStem = (action: string): string =>
-        version === "1.6" ? action : action + "Request";
+        version.startsWith("1.") ? action : action + "Request";
 
       it("carries its version", () => {
         expect(set.version).toBe(version);
@@ -56,7 +69,7 @@ describe("per-version schema sets", () => {
         expect(Object.keys(set.send).sort()).toEqual(actionsOf(version, "SEND"));
       });
 
-      it("uses every vendored schema of its version exactly once, unchanged", () => {
+      it("uses every schema of its version exactly once, unchanged", () => {
         const used = [
           ...Object.entries(set.request).map(([action, schema]) => [
             `${requestStem(action)}.json`,
@@ -68,9 +81,9 @@ describe("per-version schema sets", () => {
           ]),
           ...Object.entries(set.send).map(([action, schema]) => [`${action}.json`, schema]),
         ] as const;
-        const prefix = `packages/sdk/schemas/${folder}/`;
+        const prefix = `packages/sdk/${directory}/${folder}/`;
         expect(used.map(([file]) => prefix + file).sort()).toEqual(
-          manifest.files
+          manifests[directory].files
             .filter((file) => file.version === version)
             .map(({ path }) => path)
             .sort(),
@@ -90,6 +103,8 @@ describe("per-version schema sets", () => {
   }
 
   it("keeps the 2.1 SEND schema out of the earlier versions", () => {
+    expect(Object.keys(v12.send)).toEqual([]);
+    expect(Object.keys(v15.send)).toEqual([]);
     expect(Object.keys(v16.send)).toEqual([]);
     expect(Object.keys(v201.send)).toEqual([]);
     expect(Object.keys(v21.send)).toEqual(["NotifyPeriodicEventStream"]);

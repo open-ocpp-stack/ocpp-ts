@@ -5,6 +5,181 @@
 // directionRulesSha256: c75351fccf2d66dfc13c39fbf78e54726f61983321876b967cfcbf227d3ea73a
 
 export const actionCatalog = {
+  "1.2": {
+    Authorize: {
+      CALL: [{ sender: "station", receiver: "csms" }],
+      SEND: [],
+    },
+    BootNotification: {
+      CALL: [{ sender: "station", receiver: "csms" }],
+      SEND: [],
+    },
+    ChangeAvailability: {
+      CALL: [{ sender: "csms", receiver: "station" }],
+      SEND: [],
+    },
+    ChangeConfiguration: {
+      CALL: [{ sender: "csms", receiver: "station" }],
+      SEND: [],
+    },
+    ClearCache: {
+      CALL: [{ sender: "csms", receiver: "station" }],
+      SEND: [],
+    },
+    DiagnosticsStatusNotification: {
+      CALL: [{ sender: "station", receiver: "csms" }],
+      SEND: [],
+    },
+    FirmwareStatusNotification: {
+      CALL: [{ sender: "station", receiver: "csms" }],
+      SEND: [],
+    },
+    GetDiagnostics: {
+      CALL: [{ sender: "csms", receiver: "station" }],
+      SEND: [],
+    },
+    Heartbeat: {
+      CALL: [{ sender: "station", receiver: "csms" }],
+      SEND: [],
+    },
+    MeterValues: {
+      CALL: [{ sender: "station", receiver: "csms" }],
+      SEND: [],
+    },
+    RemoteStartTransaction: {
+      CALL: [{ sender: "csms", receiver: "station" }],
+      SEND: [],
+    },
+    RemoteStopTransaction: {
+      CALL: [{ sender: "csms", receiver: "station" }],
+      SEND: [],
+    },
+    Reset: {
+      CALL: [{ sender: "csms", receiver: "station" }],
+      SEND: [],
+    },
+    StartTransaction: {
+      CALL: [{ sender: "station", receiver: "csms" }],
+      SEND: [],
+    },
+    StatusNotification: {
+      CALL: [{ sender: "station", receiver: "csms" }],
+      SEND: [],
+    },
+    StopTransaction: {
+      CALL: [{ sender: "station", receiver: "csms" }],
+      SEND: [],
+    },
+    UnlockConnector: {
+      CALL: [{ sender: "csms", receiver: "station" }],
+      SEND: [],
+    },
+    UpdateFirmware: {
+      CALL: [{ sender: "csms", receiver: "station" }],
+      SEND: [],
+    },
+  },
+  "1.5": {
+    Authorize: {
+      CALL: [{ sender: "station", receiver: "csms" }],
+      SEND: [],
+    },
+    BootNotification: {
+      CALL: [{ sender: "station", receiver: "csms" }],
+      SEND: [],
+    },
+    CancelReservation: {
+      CALL: [{ sender: "csms", receiver: "station" }],
+      SEND: [],
+    },
+    ChangeAvailability: {
+      CALL: [{ sender: "csms", receiver: "station" }],
+      SEND: [],
+    },
+    ChangeConfiguration: {
+      CALL: [{ sender: "csms", receiver: "station" }],
+      SEND: [],
+    },
+    ClearCache: {
+      CALL: [{ sender: "csms", receiver: "station" }],
+      SEND: [],
+    },
+    DataTransfer: {
+      CALL: [
+        { sender: "station", receiver: "csms" },
+        { sender: "csms", receiver: "station" },
+      ],
+      SEND: [],
+    },
+    DiagnosticsStatusNotification: {
+      CALL: [{ sender: "station", receiver: "csms" }],
+      SEND: [],
+    },
+    FirmwareStatusNotification: {
+      CALL: [{ sender: "station", receiver: "csms" }],
+      SEND: [],
+    },
+    GetConfiguration: {
+      CALL: [{ sender: "csms", receiver: "station" }],
+      SEND: [],
+    },
+    GetDiagnostics: {
+      CALL: [{ sender: "csms", receiver: "station" }],
+      SEND: [],
+    },
+    GetLocalListVersion: {
+      CALL: [{ sender: "csms", receiver: "station" }],
+      SEND: [],
+    },
+    Heartbeat: {
+      CALL: [{ sender: "station", receiver: "csms" }],
+      SEND: [],
+    },
+    MeterValues: {
+      CALL: [{ sender: "station", receiver: "csms" }],
+      SEND: [],
+    },
+    RemoteStartTransaction: {
+      CALL: [{ sender: "csms", receiver: "station" }],
+      SEND: [],
+    },
+    RemoteStopTransaction: {
+      CALL: [{ sender: "csms", receiver: "station" }],
+      SEND: [],
+    },
+    ReserveNow: {
+      CALL: [{ sender: "csms", receiver: "station" }],
+      SEND: [],
+    },
+    Reset: {
+      CALL: [{ sender: "csms", receiver: "station" }],
+      SEND: [],
+    },
+    SendLocalList: {
+      CALL: [{ sender: "csms", receiver: "station" }],
+      SEND: [],
+    },
+    StartTransaction: {
+      CALL: [{ sender: "station", receiver: "csms" }],
+      SEND: [],
+    },
+    StatusNotification: {
+      CALL: [{ sender: "station", receiver: "csms" }],
+      SEND: [],
+    },
+    StopTransaction: {
+      CALL: [{ sender: "station", receiver: "csms" }],
+      SEND: [],
+    },
+    UnlockConnector: {
+      CALL: [{ sender: "csms", receiver: "station" }],
+      SEND: [],
+    },
+    UpdateFirmware: {
+      CALL: [{ sender: "csms", receiver: "station" }],
+      SEND: [],
+    },
+  },
   "1.6": {
     Authorize: {
       CALL: [{ sender: "station", receiver: "csms" }],

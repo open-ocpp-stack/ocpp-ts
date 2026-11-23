@@ -19,13 +19,15 @@ import type {
   VersionSchemas,
 } from "../src/validation/index.js";
 import type { JsonSchemaDocument } from "../src/validation/schemas.js";
+import { schemas as v12 } from "../src/validation/v12.js";
+import { schemas as v15 } from "../src/validation/v15.js";
 import { schemas as v16 } from "../src/validation/v16.js";
 import { schemas as v201 } from "../src/validation/v201.js";
 import { schemas as v21 } from "../src/validation/v21.js";
 
 const SECRET = "sentinel-secret-7f3a";
 const DRAFT_06 = "http://json-schema.org/draft-06/schema#";
-const sets = { "1.6": v16, "2.0.1": v201, "2.1": v21 } as const;
+const sets = { "1.2": v12, "1.5": v15, "1.6": v16, "2.0.1": v201, "2.1": v21 } as const;
 const versions = Object.keys(sets) as Version[];
 
 const objectSchema = (
