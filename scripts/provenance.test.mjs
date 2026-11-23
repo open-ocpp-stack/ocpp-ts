@@ -13,6 +13,7 @@ import {
   legacyVersions,
   optionalLegacyReleaseKeys,
   optionalReleaseKeys,
+  readJson,
   releaseHeading,
   requiredLegacyReleaseKeys,
   requiredReleaseKeys,
@@ -62,8 +63,8 @@ function whitepaper(manifest) {
   return release16(manifest).supplements.find(({ id }) => id === "security-whitepaper");
 }
 
-async function readSources() {
-  return JSON.parse(await readFile(join(root, provenance, "sources.json"), "utf8"));
+function readSources() {
+  return readJson(root, `${provenance}/sources.json`);
 }
 
 // The shape of a release OCA publishes without JSON schema, OCPP-J
@@ -329,6 +330,13 @@ const refusedSources = [
       release.supplements[0].specification.path = 4;
     },
     /OCPP 1\.6 supplements\[0\]\.specification\.path must be a non-empty string/,
+  ],
+  [
+    "a malformed supplement specification digest",
+    (release) => {
+      release.supplements[0].specification.sha256 = "nope";
+    },
+    /Invalid SHA-256 for OCPP 1\.6 supplements\[0\]\.specification/,
   ],
   [
     "a malformed supplement schema digest",

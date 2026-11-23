@@ -97,9 +97,8 @@ function validateSupplement(supplement, label) {
   requireString(title, `${label}.title`);
   assert(Number.isInteger(edition), `${label}.edition must be an integer`);
   requireStrings(archive, `${label}.archive`, archiveKeys);
-  requireStrings(specification, `${label}.specification`, documentKeys);
+  requireDocument(specification, `${label}.specification`);
   requireStrings(jsonSchema, `${label}.jsonSchema`, ["path", "sha256", "directory"]);
-  requireDigest(specification.sha256, `${label}.specification`);
   requireDigest(jsonSchema.sha256, `${label}.jsonSchema`);
   assert.match(id, /^[a-z0-9]+(?:-[a-z0-9]+)*$/, `${label}.id must be kebab-case: ${id}`);
   assert.deepEqual(
