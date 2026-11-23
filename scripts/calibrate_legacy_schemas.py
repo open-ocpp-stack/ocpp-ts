@@ -9,6 +9,8 @@ Without --archive-dir the 1.6 archive is fetched from OCA. The file name keeps i
 offline unit tests (test_*.py), which cover the comparison itself.
 """
 
+from __future__ import annotations
+
 import argparse
 import importlib.util
 import json
