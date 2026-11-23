@@ -111,6 +111,8 @@ Compared with Ajv 8.20.0 standalone code, ajv-draft-04 1.0.0 and ajv-formats
 - the 387 vendored schemas, each under the draft it declares (56 draft-04, 331
   draft-06), on 120,588 generated instances (39,531 valid, 81,057 invalid).
   Every assertion reachable from a schema's root is violated at least once;
+- the 84 schemas derived for OCPP 1.2 and 1.5 (ADR 0008), all draft-04, in the
+  same way, on 5,934 generated instances (1,415 valid, 4,519 invalid);
 - the groups of the vendored JSON-Schema-Test-Suite the engine supports, in
   both drafts;
 - targeted cases run under both drafts: `date-time`, `uri`, code-point
