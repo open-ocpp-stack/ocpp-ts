@@ -277,6 +277,11 @@ class SupportedConstructs(unittest.TestCase):
         ))
         self.assertEqual(request_of(data), {"$schema": DRAFT_04, **obj({})})
 
+    def test_documentation_between_the_steps_of_an_operation_is_ignored(self):
+        note = "<w:documentation>Text</w:documentation>"
+        data = wsdl(**port(note + INPUT + note + OUTPUT + note))
+        self.assertEqual(request_of(data), {"$schema": DRAFT_04, **obj({})})
+
     def test_comments_and_processing_instructions_are_ignored(self):
         data = wsdl(sequence("<!-- Text --><?p Text?>\n", element(), "<!-- Text -->"))
         self.assertEqual(field_of(data), {"type": "string"})
@@ -445,8 +450,29 @@ REFUSALS = {
         "{urn:f}extra on element field",
     ),
     "foreign_element": ({"request": '<f:x xmlns:f="urn:f"/>'}, "{urn:f}x in complexType"),
+    **{
+        f"foreign_{name}": (
+            {"request": f'<f:{name} xmlns:f="urn:f"/>'}, f"{{urn:f}}{name} in complexType",
+        )
+        for name in ("sequence", "annotation")
+    },
     "global_element_bounds": (
         {"types": '<s:element name="g" type="s:int" minOccurs="0"/>'}, "minOccurs on element g",
+    ),
+    **{
+        f"global_element_{name}": (
+            {"types": f'<s:element name="g" type="s:int" {name}="{value}"/>'},
+            f"{name} on element g",
+        )
+        for name, value in {
+            "abstract": "true", "substitutionGroup": "t:x", "nillable": "true", "default": "1",
+            "fixed": "1",
+        }.items()
+    },
+    "anonymous_type_mixed": (
+        {"request": sequence(
+            '<s:element name="field"><s:complexType mixed="true"/></s:element>')},
+        "mixed on complexType",
     ),
     "type_mixed": ({"types": '<s:complexType name="C" mixed="true"/>'}, "mixed on complexType C"),
     "type_abstract": ({"types": '<s:complexType name="C" abstract="true"/>'},
