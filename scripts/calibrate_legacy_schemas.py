@@ -195,6 +195,11 @@ def text(value):
     return json.dumps(value, sort_keys=True, ensure_ascii=False)
 
 
+def shown(schema, key):
+    """Return the text of schema[key], or None when the key is absent."""
+    return text(schema[key]) if key in schema else None
+
+
 def compare(file, derived, official, pointer=""):
     """Return the differences between two schemas, keyword by keyword."""
     differences = []
@@ -208,8 +213,8 @@ def compare(file, derived, official, pointer=""):
         if keyword not in derived or keyword not in official:
             differ(
                 pointer, keyword,
-                text(left) if keyword in derived else None,
-                text(right) if keyword in official else None,
+                shown(derived, keyword),
+                shown(official, keyword),
             )
         elif keyword == "properties":
             for name in sorted(left.keys() | right.keys()):
@@ -219,8 +224,8 @@ def compare(file, derived, official, pointer=""):
                 else:
                     differ(
                         at, keyword,
-                        text(left[name]) if name in left else None,
-                        text(right[name]) if name in right else None,
+                        shown(left, name),
+                        shown(right, name),
                     )
         elif keyword == "items" and isinstance(left, dict) and isinstance(right, dict):
             differences += compare(file, left, right, here)

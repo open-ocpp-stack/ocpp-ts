@@ -1,6 +1,5 @@
 """Tests of the legacy releases in audit-oca-sources.py, without OCA files or network."""
 
-import copy
 import hashlib
 import importlib.util
 import io
@@ -97,7 +96,7 @@ def drop(*path):
 
 
 def edited(edit, version="1.5"):
-    release = copy.deepcopy(legacy_release(version))
+    release = legacy_release(version)
     edit(release)
     return release
 

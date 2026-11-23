@@ -26,6 +26,18 @@ const documentsOf = <V extends Version>(
 
 const documents = [...documentsOf(v16), ...documentsOf(v201), ...documentsOf(v21)];
 
+const compileFailures = (entries: readonly (readonly [string, JsonSchemaDocument])[]): string[] => {
+  const compiler = createSchemaCompiler();
+  return entries.flatMap(([label, schema]) => {
+    try {
+      compiler.compile(schema);
+      return [];
+    } catch (error) {
+      return [`${label}: ${String(error)}`];
+    }
+  });
+};
+
 describe("vendored schema keyword guard", () => {
   it("covers every vendored schema", () => {
     expect(documents).toHaveLength(manifest.files.length);
@@ -33,16 +45,7 @@ describe("vendored schema keyword guard", () => {
   });
 
   it("compiles every vendored schema with the internal engine", () => {
-    const compiler = createSchemaCompiler();
-    const failures = documents.flatMap(([name, schema]) => {
-      try {
-        compiler.compile(schema);
-        return [];
-      } catch (error) {
-        return [`${name}: ${String(error)}`];
-      }
-    });
-    expect(failures).toEqual([]);
+    expect(compileFailures(documents)).toEqual([]);
   });
 
   it("refuses a vendored schema carrying an unsupported keyword", () => {
@@ -122,16 +125,7 @@ describe("derived schema keyword guard", () => {
   });
 
   it("compiles every derived schema with the internal engine", () => {
-    const compiler = createSchemaCompiler();
-    const failures = derived.flatMap(([path, schema]) => {
-      try {
-        compiler.compile(schema);
-        return [];
-      } catch (error) {
-        return [`${path}: ${String(error)}`];
-      }
-    });
-    expect(failures).toEqual([]);
+    expect(compileFailures(derived)).toEqual([]);
   });
 
   it("uses closed objects and no annotation, definition or reference", () => {
