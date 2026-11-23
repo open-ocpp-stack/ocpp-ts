@@ -171,6 +171,17 @@ describe("functional API prototype", () => {
     },
   );
 
+  for (const version of ["1.2", "1.5"]) {
+    for (const binding of ["json", "soap"]) {
+      it(`refuses an offer of OCPP ${version} over ${binding} forced past the types`, () => {
+        const offer = { version, binding } as never;
+        expect(() => connectMemory(offer, offer)).toThrow(
+          new TypeError("In-memory endpoints must agree on a supported JSON profile"),
+        );
+      });
+    }
+  }
+
   it("preserves original input while decoding frames without a session", () => {
     const raw = ' [2, "request-1", "Reset", { "type": "Soft" }] ';
     expect(decodeFrame(raw, legacy)).toEqual({

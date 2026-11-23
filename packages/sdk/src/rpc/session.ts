@@ -43,21 +43,37 @@ type SendAction = (typeof prototypeActions)["station"]["SEND"];
 
 type Peer<R extends Role> = R extends "station" ? "csms" : "station";
 
-type CallRequest<V extends Version, A extends CallAction<Role>> = A extends "BootNotification"
+// Every version is named: one without a session has no payload here. Exported
+// for the type tests only, the entry points do not re-export them.
+export type CallRequest<
+  V extends Version,
+  A extends CallAction<Role>,
+> = A extends "BootNotification"
   ? V extends "1.6"
     ? BootNotification16Request
-    : BootNotification2xRequest
+    : V extends "2.0.1" | "2.1"
+      ? BootNotification2xRequest
+      : never
   : V extends "1.6"
     ? Reset16Request
-    : Reset2xRequest<Extract<V, "2.0.1" | "2.1">>;
+    : V extends "2.0.1" | "2.1"
+      ? Reset2xRequest<V>
+      : never;
 
-type CallResponse<V extends Version, A extends CallAction<Role>> = A extends "BootNotification"
+export type CallResponse<
+  V extends Version,
+  A extends CallAction<Role>,
+> = A extends "BootNotification"
   ? V extends "1.6"
     ? BootNotification16Response
-    : BootNotification2xResponse
+    : V extends "2.0.1" | "2.1"
+      ? BootNotification2xResponse
+      : never
   : V extends "1.6"
     ? Reset16Response
-    : Reset2xResponse;
+    : V extends "2.0.1" | "2.1"
+      ? Reset2xResponse
+      : never;
 
 type HasUnion<T, Member = T> = T extends unknown ? ([Member] extends [T] ? false : true) : never;
 type Narrowed<S extends NegotiatedSession> = true extends HasUnion<S> ? never : S;

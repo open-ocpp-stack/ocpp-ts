@@ -11,12 +11,20 @@ import {
 import type {
   CallFailure,
   EndpointConfig,
+  JsonProfile,
   NegotiatedSession,
+  ProtocolProfile,
+  Role,
   Session,
   SessionEvent,
 } from "../src/index.js";
+import { bindSession } from "../src/rpc/session.js";
 import * as root from "../src/index.js";
 import * as wire from "../src/wire/index.js";
+
+type Equal<A, B> =
+  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
+type Expect<T extends true> = T;
 
 declare const json16: Session<"1.6", "json", "station">;
 declare const soap16: Session<"1.6", "soap", "station">;
@@ -149,6 +157,67 @@ async function callResults() {
   const unknown: CallFailure = { kind: "invalid-payload", message: "" };
   void unknown;
 }
+
+// OCPP 1.2 and 1.5 have payload types and schemas, but no session.
+export type Session12 = Expect<Equal<Session<"1.2", "json", "station">, never>>;
+export type Session15 = Expect<Equal<Session<"1.5", "json", "csms">, never>>;
+export type SessionSoap = Expect<Equal<Session<"1.2" | "1.5", "soap", Role>, never>>;
+export type Negotiated = Expect<Equal<NegotiatedSession["version"], "1.6" | "2.0.1" | "2.1">>;
+
+function legacyOffers() {
+  const nothing = () => {};
+  // @ts-expect-error There is no OCPP 1.2 JSON session.
+  const session12: Session<"1.2", "json", "station"> = json16;
+  // @ts-expect-error There is no OCPP 1.5 JSON session.
+  const session15: Session<"1.5", "json", "station"> = json16;
+  // @ts-expect-error OCPP 1.2 JSON is not an offered profile.
+  const profile12: ProtocolProfile = { version: "1.2", binding: "json" };
+  // @ts-expect-error OCPP 1.5 JSON is not an offered profile.
+  const profile15: ProtocolProfile = { version: "1.5", binding: "json" };
+  // @ts-expect-error OCPP 1.2 SOAP is not an offered profile.
+  const soap12: ProtocolProfile = { version: "1.2", binding: "soap" };
+  // @ts-expect-error OCPP 1.5 SOAP is not an offered profile.
+  const soap15: ProtocolProfile = { version: "1.5", binding: "soap" };
+  // @ts-expect-error OCPP 1.2 is not a JSON profile.
+  const json12: JsonProfile = { version: "1.2", binding: "json" };
+  // @ts-expect-error OCPP 1.5 is not a JSON profile.
+  const json15: JsonProfile = { version: "1.5", binding: "json" };
+  const station12: EndpointConfig = {
+    role: "station",
+    // @ts-expect-error An endpoint cannot offer OCPP 1.2 JSON.
+    offers: [{ version: "1.2", binding: "json" }],
+  };
+  const station15: EndpointConfig = {
+    role: "station",
+    // @ts-expect-error An endpoint cannot offer OCPP 1.5 SOAP, even after a supported profile.
+    offers: [
+      { version: "1.6", binding: "json" },
+      { version: "1.5", binding: "soap" },
+    ],
+  };
+  // @ts-expect-error The in-memory transport has no OCPP 1.2 session.
+  connectMemory({ version: "1.2", binding: "json" }, { version: "1.2", binding: "json" });
+  // @ts-expect-error The in-memory transport has no OCPP 1.5 session.
+  connectMemory({ version: "1.5", binding: "json" }, { version: "1.5", binding: "json" });
+  // @ts-expect-error No session can be bound on OCPP 1.2.
+  bindSession("1.2", "station", nothing, nothing);
+  // @ts-expect-error No session can be bound on OCPP 1.5.
+  bindSession("1.5", "csms", nothing, nothing);
+  return [
+    session12,
+    session15,
+    profile12,
+    profile15,
+    soap12,
+    soap15,
+    json12,
+    json15,
+    station12,
+    station15,
+  ];
+}
+
+void legacyOffers;
 
 void callResults;
 
