@@ -297,7 +297,8 @@ the JSON schemas this project derives from the pinned 1.2 and 1.5 WSDLs: 36
 under `v12/` and 48 under `v15/`. They are not OCA files and not vendored
 copies. [ADR 0008](decisions/0008-derived-json-binding-for-ocpp-12-and-15.md)
 gives the conversion rules, the one named exception and the redistribution
-review. The package ships them with their manifest and notice.
+review, and [OCPP 1.2 and 1.5 over JSON](legacy-ocpp-json.md) compares the
+schemas with the 1.6 ones. The package ships them with their manifest and notice.
 
 Never edit them by hand, format or lint them. `.gitattributes` and
 `vite.config.ts` treat them like the vendored ones. The directory's

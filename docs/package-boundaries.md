@@ -22,8 +22,8 @@ side-effect free and portable across Node.js 22.13+, 24.x, 26.x and Bun 1.4.5. I
 | `/validation/v201`   | OCPP 2.0.1 vendored JSON schemas, keyed by action, frozen    |
 | `/validation/v21`    | OCPP 2.1 vendored JSON schemas, keyed by action, frozen      |
 
-The [OCPP-J codec](ocpp-j-codec.md) owns frame decoding and encoding per
-negotiated version, and reports the response a refused frame is owed as data.
+The [OCPP-J codec](ocpp-j-codec.md) owns frame decoding and encoding per OCPP
+version, and reports the response a refused frame is owed as data.
 Payload validation against the message schemas belongs to
 [`/validation`](validation.md). Network
 transports own negotiation and I/O. Transport implementations depend on the
@@ -40,8 +40,10 @@ their manifest and notice. It ships the OCPP 1.2 and 1.5 schemas under
 `derived-schemas/`, with their own manifest and
 [notice](../packages/sdk/derived-schemas/NOTICE.md). This project derives them:
 they are not Open Charge Alliance (OCA) schemas
-([ADR 0008](decisions/0008-derived-json-binding-for-ocpp-12-and-15.md)). The
-payload types of `/model/v12` and `/model/v15` are generated from them.
+([ADR 0008](decisions/0008-derived-json-binding-for-ocpp-12-and-15.md)), and
+[OCPP 1.2 and 1.5 over JSON](legacy-ocpp-json.md) says what the project does not
+claim for them. The payload types of `/model/v12` and `/model/v15` are generated
+from these schemas.
 
 Each `/validation` version entry point imports its own version's directory
 only, as JSON modules, so importing one version never loads another. The

@@ -33,6 +33,23 @@ application. [capabilities.json](provenance/capabilities.json) lists what the
 protocol allows; an action in it does not mean that a given station implements
 it.
 
+## OCPP 1.2 and 1.5 over JSON
+
+OCPP 1.2 and 1.5 are specified over SOAP: the pinned Open Charge Alliance (OCA)
+archives of these versions hold no JSON schema. This project derives a JSON
+binding from their WSDLs, with the frames and error codes of OCPP-J 1.6:
+
+- `./model/v12` and `./model/v15` have the payload types;
+- `./validation` with `./validation/v12` or `./validation/v15` checks payloads
+  against the derived schemas. Its `specificationDivergences` option covers
+  points where the specifications and the WSDLs disagree;
+- `./wire` decodes and encodes their frames.
+
+No session negotiates these versions. The binding is not an OCA binding, and the
+project claims no conformance and no interoperability for it. The page
+`docs/legacy-ocpp-json.md` of the repository compares both versions with 1.6 and
+lists the choices made.
+
 ## License
 
 Original code is licensed under Apache-2.0. See the bundled
