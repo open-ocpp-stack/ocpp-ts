@@ -13,6 +13,8 @@ export interface DivergenceCase {
   readonly keyword: "maxLength" | "additionalProperties";
   readonly category: "value" | "structure";
   readonly code: "PropertyConstraintViolation" | "FormationViolation";
+  /** The value of `keyword` in the rule, for the rules on a length. */
+  readonly limit?: number;
   /** A value the rule refuses, recognizable wherever it would leak. */
   readonly marker: string;
   /** Breaks this rule only; the derived schema accepts it. */

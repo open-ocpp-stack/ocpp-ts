@@ -15,6 +15,7 @@ import { schemas as v16 } from "../src/validation/v16.js";
 import { schemas as v201 } from "../src/validation/v201.js";
 import { schemas as v21 } from "../src/validation/v21.js";
 import { divergenceCases, lengthCases } from "./divergence-cases.js";
+import type { DivergenceCase } from "./divergence-cases.js";
 import { payloadsOf } from "./legacy-payloads.js";
 
 const sets = { "1.2": v12, "1.5": v15, "1.6": v16, "2.0.1": v201, "2.1": v21 } as const;
@@ -614,6 +615,22 @@ describe("actions without rules", () => {
   });
 });
 
+/** The schema a rule must have, from its case alone. An array index of the path stands for `items`. */
+function ruleSchemaOf({ instancePath, keyword, limit }: DivergenceCase): object {
+  if (limit === undefined) {
+    // The connectorId rule, the only one that is not a length.
+    return { properties: { idTag: {} }, additionalProperties: false };
+  }
+  return instancePath
+    .split("/")
+    .slice(1)
+    .reduceRight<object>(
+      (schema, name) =>
+        /^\d+$/.test(name) ? { items: schema } : { properties: { [name]: schema } },
+      { [keyword]: limit },
+    );
+}
+
 describe("the rules of the published sets", () => {
   it("are the ones written out here", () => {
     const published = [...v12.divergences!, ...v15.divergences!].map(({ id }) => id);
@@ -625,8 +642,19 @@ describe("the rules of the published sets", () => {
 describe.each(divergenceCases)("$id", (entry) => {
   const { id, version, action, kind, section, instancePath, marker, broken: payload } = entry;
   const { keyword, category, code } = entry;
+  const document = version === "1.2" ? spec12 : spec15;
   const at = (specificationDivergences?: string) =>
     validatorOf(version, { specificationDivergences });
+
+  it(`${id} is published as written out here`, () => {
+    expect(sets[version].divergences!.find((rule) => rule.id === id)).toStrictEqual({
+      id,
+      action,
+      kind,
+      source: { document, section },
+      schema: ruleSchemaOf(entry),
+    });
+  });
 
   it(`${id} at ignore: accepted without a warning`, () => {
     const validator = at("ignore");
@@ -635,7 +663,6 @@ describe.each(divergenceCases)("$id", (entry) => {
   });
 
   it(`${id} at warn, the default: accepted with one warning`, () => {
-    const document = version === "1.2" ? spec12 : spec15;
     const warnings = [{ rule: id, instancePath, keyword, category, source: { document, section } }];
     for (const validator of [at("warn"), at()]) {
       const result = validator.validate(action, kind, payload);
