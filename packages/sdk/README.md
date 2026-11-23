@@ -36,4 +36,5 @@ it.
 ## License
 
 Original code is licensed under Apache-2.0. See the bundled
-[provenance notice](provenance/NOTICE.md) for the OCA references.
+[provenance notice](provenance/NOTICE.md) for the attribution of the OCPP
+sources.

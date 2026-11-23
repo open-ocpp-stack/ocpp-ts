@@ -20,9 +20,9 @@ while its version history stops at version 1.2, dated 21.02.2011. The Open
 Charge Alliance publishes this document as the OCPP 1.2 specification.
 
 Both WSDLs (`CentralSystemService.wsdl.wsdl` and
-`ChargePointService.wsdl.wsdl`) carry the notice "Copyright Logica 2010 All
-rights reserved." and the same kind of prohibition, "without the prior written
-consent of Logica".
+`ChargePointService.wsdl.wsdl`) carry the notice "Copyright Logica 2010",
+followed by "All rights reserved." and the same kind of prohibition, "without
+the prior written consent of Logica".
 
 None of the three files carries an Open Charge Alliance copyright notice or a
 CC BY-ND notice. They come from the
