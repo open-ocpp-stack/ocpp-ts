@@ -1451,21 +1451,17 @@ const connectorIdRule = "1.2-remote-start-transaction-connector-id";
 
 /** The committed divergence file with everything its validation compares it to. */
 async function readDivergences() {
-  const { files } = await readRootJson(`${derivedSchemas}/manifest.json`);
+  const { files } = await readJson(root, `${derivedSchemas}/manifest.json`);
   return {
-    file: await readRootJson(divergences),
+    file: await readJson(root, divergences),
     references: {
       sources: await readSources(),
-      inventory: await readRootJson("normative/inventory.json"),
+      inventory: await readJson(root, "normative/inventory.json"),
       derived: new Map(
-        await Promise.all(files.map(async ({ path }) => [path, await readRootJson(path)])),
+        await Promise.all(files.map(async ({ path }) => [path, await readJson(root, path)])),
       ),
     },
   };
-}
-
-async function readRootJson(path) {
-  return JSON.parse(await readFile(join(root, path), "utf8"));
 }
 
 test("accepts the committed divergence rules", async () => {
