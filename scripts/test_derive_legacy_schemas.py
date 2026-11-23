@@ -421,6 +421,14 @@ REFUSALS = {
                        "minOccurs='x'"),
     "bad_max_occurs": ({"request": sequence(element(attributes='maxOccurs="many"'))},
                        "maxOccurs='many'"),
+    "finite_max_occurs": (
+        {"request": sequence(element(attributes='minOccurs="0" maxOccurs="2"'))},
+        "maxOccurs='2' on element field",
+    ),
+    "finite_required_max_occurs": (
+        {"request": sequence(element(attributes='minOccurs="2" maxOccurs="3"'))},
+        "maxOccurs='3' on element field",
+    ),
     "max_occurs_below_min_occurs": (
         {"request": sequence(element(attributes='minOccurs="2" maxOccurs="1"'))}, "maxOccurs='1'",
     ),

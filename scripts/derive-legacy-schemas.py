@@ -300,14 +300,13 @@ class SchemaReader:
             schema = self.element(element)
             minimum = integer(element, "minOccurs", "1", self.label)
             # A lower bound only decides whether the property is required: no minItems.
+            # A finite upper bound would be lost for the same reason, so it is refused.
             if element.get("maxOccurs") == "unbounded":
-                maximum = None
+                schema = {"type": "array", "items": schema}
             else:
                 maximum = integer(element, "maxOccurs", "1", self.label)
-                if maximum < max(minimum, 1):
+                if maximum != 1 or minimum > 1:
                     self.fail(f"unsupported maxOccurs='{maximum}' on {describe(element)}")
-            if maximum != 1:
-                schema = {"type": "array", "items": schema}
             entries.append((name, schema))
             if minimum:
                 required.append(name)
