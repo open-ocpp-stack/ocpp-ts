@@ -347,6 +347,9 @@ official JSON schemas without their `description` text, with the per-version
 schema attribution in that notice. It also ships the schemas themselves,
 copied verbatim, with their manifest and attribution notice, for runtime
 validation. It ships the derived 1.2 and 1.5 schemas and the types generated
-from them too, with the manifest and notice of those schemas.
+from them too, with the manifest and notice of those schemas, and the rules of
+`legacy-divergences.json` in the generated validation modules of these versions.
+The redistribution review of the schemas and of the rules is in
+[ADR 0008](decisions/0008-derived-json-binding-for-ocpp-12-and-15.md#redistribution-review).
 Keep source archives, specification and errata documents, and WSDLs outside the
 repository and the package.

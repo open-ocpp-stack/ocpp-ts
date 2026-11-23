@@ -170,13 +170,26 @@ The upstream files carry these notices:
 - The derived schemas copy from the WSDLs the names of actions, properties and
   attributes, enumeration literals, types, cardinality and lengths. From the
   specifications they take the one property of the named exception.
-- They do not copy the files, their comments or their documentation text. No
-  archive, WSDL or PDF is in the repository or the package.
+- The divergence rules of
+  [ADR 0006](0006-strict-validation-and-extension-registries.md#specification-divergences)
+  carry more material read from the two specifications, which are under the
+  third notice of the table. Each of the 45 rules (24 for 1.2, 21 for 1.5)
+  holds an id, an action, a message kind, and the document and section it cites.
+  44 hold the path of one field and one numeric limit on it, a maximum length or
+  a lower bound, read from that section. The rule of the named exception names
+  its property in the id and lists the other property of the message, which the
+  WSDL has too. The rules copy no text of the specifications. They are in
+  `normative/legacy-divergences.json` in the repository, and the package ships
+  them in the generated modules of `./validation/v12` and `./validation/v15`.
+- The derived schemas do not copy the files, their comments or their
+  documentation text. No archive, WSDL or PDF is in the repository or the
+  package.
 - The Apache-2.0 license of the SDK does not relicense upstream material.
 
-The project has not cleared the redistribution of the derived schemas under
-these notices, and this record draws no legal conclusion. The maintainer
-accepted this residual risk on 2026-11-23.
+The project has not cleared the redistribution of the derived schemas or of the
+divergence rules under these notices, and this record draws no legal conclusion.
+The maintainer decided on 2026-11-23 to ship both and accepted the same residual
+risk for both.
 
 ### Consequences
 

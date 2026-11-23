@@ -39,6 +39,14 @@ The 48 schemas under `v15/` derive from
 Both files carry the notice "Copyright e-laad.nl. Free to use without
 modifications."
 
+## Specification limits
+
+The lengths and lower bounds that only the specifications state are not in these
+schemas. The generated validation modules of the package carry named rules for
+them, except for the lower bound of the 1.2 RemoteStartTransaction `connectorId`.
+The [attribution of the OCPP sources](../provenance/NOTICE.md) describes these
+rules and their status.
+
 ## Redistribution
 
 The Apache-2.0 license of the SDK covers the original SDK code and does not
