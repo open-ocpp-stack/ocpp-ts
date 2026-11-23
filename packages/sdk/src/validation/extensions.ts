@@ -1,7 +1,7 @@
 // Extension registries: vendor actions, DataTransfer data and CustomData schemas.
 import type { SchemaCompiler, SchemaValidator } from "../json-schema/index.js";
 import { actionCatalog } from "../model/index.js";
-import type { ActionName, ActionRole, Version } from "../model/index.js";
+import type { ActionRole, Version } from "../model/index.js";
 import { deepFreeze } from "./schemas.js";
 import type { JsonSchemaDocument } from "./schemas.js";
 
@@ -63,12 +63,8 @@ export interface ValidationExtensions<
   A extends ActionDescriptor = ActionDescriptor,
 > {
   readonly actions?: readonly A[];
-  // An indexed table, not a conditional on V: it stays resolvable for a generic V.
-  readonly dataTransfer?: {
-    readonly [K in Version]: "DataTransfer" extends ActionName<K>
-      ? readonly DataTransferDescriptor[]
-      : never;
-  }[V];
+  /** Not versioned: `createValidator` refuses it on OCPP 1.2, the type does not. */
+  readonly dataTransfer?: readonly DataTransferDescriptor[];
   readonly customData?: V extends CustomDataVersion ? readonly CustomDataDescriptor[] : never;
 }
 

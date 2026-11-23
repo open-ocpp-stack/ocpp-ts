@@ -20,6 +20,7 @@ import { schemas as v12 } from "../src/validation/v12.js";
 import { schemas as v15 } from "../src/validation/v15.js";
 import { schemas as v16 } from "../src/validation/v16.js";
 import { schemas as v201 } from "../src/validation/v201.js";
+import { schemas as v21 } from "../src/validation/v21.js";
 
 type Equal<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
@@ -118,12 +119,6 @@ export const customData15 = createValidator({
   // @ts-expect-error OCPP 1.5 has no CustomData
   extensions: { customData: [acme] },
 });
-export const transfer12 = createValidator({
-  version: "1.2",
-  schemas: v12,
-  // @ts-expect-error OCPP 1.2 has no DataTransfer
-  extensions: { dataTransfer: [transfer] },
-});
 export const transfer15 = createValidator({
   version: "1.5",
   schemas: v15,
@@ -155,7 +150,6 @@ type Registry<V extends Version, K extends "customData" | "dataTransfer"> = Excl
 >;
 type Transfers = readonly DataTransferDescriptor[];
 type Customs = readonly CustomDataDescriptor[];
-export type Transfer12 = Expect<Equal<Registry<"1.2", "dataTransfer">, never>>;
 export type Transfer15 = Expect<Equal<Registry<"1.5", "dataTransfer">, Transfers>>;
 export type Transfer16 = Expect<Equal<Registry<"1.6", "dataTransfer">, Transfers>>;
 export type Transfer2x = Expect<Equal<Registry<"2.0.1" | "2.1", "dataTransfer">, Transfers>>;
@@ -166,7 +160,7 @@ export type Custom21 = Expect<Equal<Registry<"2.1", "customData">, Customs>>;
 export type AnyTransfer = Expect<Equal<Registry<Version, "dataTransfer">, Transfers>>;
 export type AnyCustom = Expect<Equal<Registry<Version, "customData">, Customs>>;
 
-// A generic version that has DataTransfer takes the registry; one that may be 1.2 does not.
+// A generic version takes the registry: the refusal on 1.2 is a TypeError at creation.
 export const genericTransfer = <V extends "1.6" | "2.0.1" | "2.1">(
   version: V,
   schemas: VersionSchemas<V>,
@@ -178,15 +172,11 @@ export const anyTransfer = <V extends Version>(version: V, schemas: VersionSchem
   createValidator({
     version,
     schemas,
-    // @ts-expect-error V may be 1.2, which has no DataTransfer
     extensions: { dataTransfer: [transfer] },
   });
 export const anyExtensions = <V extends Version>(
   dataTransfer: Transfers,
-): ValidationExtensions<V> => ({
-  // @ts-expect-error V may be 1.2, which has no DataTransfer
-  dataTransfer,
-});
+): ValidationExtensions<V> => ({ dataTransfer });
 
 // The registries and options of a version are some version's.
 export const widened201 = (extensions: ValidationExtensions<"2.0.1">): ValidationExtensions =>
@@ -197,6 +187,14 @@ export const widened = <V extends Version>(
 export const widenedOptions16 = (options: AuthorizationOptions<"1.6">): AuthorizationOptions =>
   options;
 
+// Those of no known version, or of several, go to the validator of one of them.
+export const default16 = (extensions: ValidationExtensions) =>
+  createValidator({ version: "1.6", schemas: v16, extensions });
+export const default21 = (extensions: ValidationExtensions) =>
+  createValidator({ version: "2.1", schemas: v21, extensions });
+export const union21 = (extensions: ValidationExtensions<"2.0.1" | "2.1">) =>
+  createValidator({ version: "2.1", schemas: v21, extensions });
+
 // authorizeAction takes the registries its version's validator takes.
 const boot = {
   action: "BootNotification",
@@ -204,6 +202,18 @@ const boot = {
   sender: "station",
   receiver: "csms",
 } as const;
+export const defaultOptions16 = (options: AuthorizationOptions) =>
+  authorizeAction({ version: "1.6", ...boot }, options);
+export const defaultOptions21 = (options: AuthorizationOptions) =>
+  authorizeAction({ version: "2.1", ...boot }, options);
+export const unionOptions21 = (options: AuthorizationOptions<"2.0.1" | "2.1">) =>
+  authorizeAction({ version: "2.1", ...boot }, options);
+export const defaultExtensions16 = (extensions: ValidationExtensions) =>
+  authorizeAction({ version: "1.6", ...boot }, { extensions });
+export const defaultExtensions21 = (extensions: ValidationExtensions) =>
+  authorizeAction({ version: "2.1", ...boot }, { extensions });
+export const unionExtensions21 = (extensions: ValidationExtensions<"2.0.1" | "2.1">) =>
+  authorizeAction({ version: "2.1", ...boot }, { extensions });
 authorizeAction(
   { version: "1.5", ...boot },
   { extensions: { actions: [plus], dataTransfer: [transfer] } },
@@ -212,8 +222,6 @@ authorizeAction(
   { version: "2.1", ...boot },
   { extensions: { dataTransfer: [transfer], customData: [acme] } },
 );
-// @ts-expect-error OCPP 1.2 has no DataTransfer
-authorizeAction({ version: "1.2", ...boot }, { extensions: { dataTransfer: [transfer] } });
 // @ts-expect-error OCPP 1.2 has no CustomData
 authorizeAction({ version: "1.2", ...boot }, { extensions: { customData: [acme] } });
 // @ts-expect-error OCPP 1.5 has no CustomData
