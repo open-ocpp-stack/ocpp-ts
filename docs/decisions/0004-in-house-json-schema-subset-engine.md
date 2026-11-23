@@ -1,6 +1,6 @@
 ---
 status: "accepted"
-date: 2026-11-22
+date: 2026-11-23
 decision-makers: Julien Herr
 ---
 
@@ -54,8 +54,11 @@ by documented defaults.
 - Bad, because the maintenance is lasting: string formats, numeric edge
   cases (`multipleOf` with floats, code-point `maxLength`) and performance are
   ours.
-- Bad, because behaviour is not yet compared with a reference implementation
-  on the OCPP corpus.
+- Bad, because two `multipleOf` verdicts are known to be wrong: from a quotient
+  of 2^49 every value passes, and a quotient that overflows is refused. With
+  0.1, the only divisor of the vendored schemas, that starts at 5.6e13; an
+  extension schema (ADR 0006) with a small divisor meets it sooner, at about
+  5.6e7 for 1e-7.
 
 ### Confirmation
 
@@ -65,6 +68,10 @@ by documented defaults.
 - A keyword guard compiles every vendored schema and fails on any keyword the
   engine does not support.
 - A boundary rule keeps the module independent of the rest of the SDK.
+- A differential test (`packages/sdk/test/json-schema-differential.test.ts`)
+  compares the engine's verdicts with Ajv standalone code and fails on any
+  disagreement missing from `test/differential/explained.ts`. Ajv is a
+  development dependency of the workspace root only.
 
 ## Pros and Cons of the Options
 
@@ -91,9 +98,104 @@ by documented defaults.
 
 ## More Information
 
-Revisit trigger: a differential test against Ajv over the OCPP schemas and
-fixtures, asking whether both agree on every verdict. The external review
-asked for it. It is not done yet;
-[#74](https://github.com/open-ocpp-stack/ocpp-ts/issues/74) owns it. A
-disagreement, or a keyword outside the subset in a future schema edition,
-reopens this decision.
+### Differential test result (2026-11-23, [#74](https://github.com/open-ocpp-stack/ocpp-ts/issues/74))
+
+Outcome: keep the engine. No verdict disagreement is left unexplained. On OCPP
+payloads of a plausible magnitude under the vendored schemas, the engine is
+right wherever the two differ, except for its deliberate tolerance on computed
+`multipleOf` values.
+
+Compared with Ajv 8.20.0 standalone code, ajv-draft-04 1.0.0 and ajv-formats
+3.0.1 (`full` mode), one Ajv instance per document and per dialect:
+
+- the 387 vendored schemas, each under the draft it declares (56 draft-04, 331
+  draft-06), on 120,588 generated instances (39,531 valid, 81,057 invalid).
+  Every assertion reachable from a schema's root is violated at least once;
+- the groups of the vendored JSON-Schema-Test-Suite the engine supports, in
+  both drafts;
+- targeted cases run under both drafts: `date-time`, `uri`, code-point
+  `maxLength`, fractional `multipleOf`, local `$ref`, recursion and resource
+  bounds. Both drafts give the same verdicts;
+- the two exchanges recorded between reference implementations
+  (`docs/interop/evidence/`), the only payloads here that others produced.
+
+Only the verdict is compared, not the diagnostics. Both sides see values
+`JSON.parse` can return.
+
+| Disagreement                                                     | Accepted by | Settled by                                    |
+| ---------------------------------------------------------------- | ----------- | --------------------------------------------- |
+| `date-time` with whitespace instead of `T`                       | Ajv         | engine right, RFC 3339 §5.6                   |
+| `date-time` offset `+01` or `+0100`                              | Ajv         | engine right, RFC 3339 §5.6                   |
+| `date-time` hour 24 or minute 60 with a matching offset          | Ajv         | engine right, RFC 3339 §5.6                   |
+| `date-time` fraction of 15 nines or more                         | engine      | engine right, RFC 3339 §5.6                   |
+| `uri` with an empty path (`http:`)                               | engine      | engine right, RFC 3986 §3.3                   |
+| `uri` with two `@` or a non-numeric port                         | Ajv         | engine right, RFC 3986 §3.2                   |
+| `uri` with a bracketed host after one slash                      | Ajv         | engine right, RFC 3986 §3                     |
+| `uri` with a leading zero in an embedded IPv4 address            | Ajv         | engine right, RFC 3986 §3.2.2                 |
+| `multipleOf`: exact multiple refused (450000.1 and 0.1)          | engine      | engine right, exact decimal arithmetic        |
+| `multipleOf`: tiny quotient within 1e-10 of 0                    | Ajv         | engine right, exact decimal arithmetic        |
+| `multipleOf`: non-multiple whose quotient overflows              | Ajv         | engine right, exact decimal arithmetic        |
+| `multipleOf`: computed value within 4 ulp of a multiple          | engine      | deliberate engine tolerance                   |
+| `multipleOf`: any value from a quotient of 2^49 (5.6e13 for 0.1) | engine      | Ajv right, engine limit                       |
+| `multipleOf`: exact multiple whose quotient overflows (1.8e308)  | Ajv         | Ajv right, engine limit                       |
+| `properties` entry named `__proto__`                             | Ajv         | engine right, an ordinary JSON member name    |
+| Nesting deeper than `maxDepth`                                   | Ajv         | engine bound; no vendored schema is that deep |
+
+RFC 3339 §5.6 ends with a note letting an application choose a space separator
+for readability. The engine keeps to the grammar's `T`, as it does elsewhere.
+
+The two engine limits are kept. Exact decimal arithmetic would remove them, but
+measured about 430 ns instead of 8.5 ns per non-integer check and would refuse
+3,595 of the 10,001 values computed as `i * 0.1`.
+
+Ajv runs with options that align it with draft-04 and draft-06 semantics,
+commented one by one in `test/differential/ajv-reference.ts`. The one that
+matters most is `multipleOfPrecision: 10`: its default refuses 3,228 of the
+10,001 tenths between 0 and 1000.
+
+Limits: apart from those two exchanges, the corpus is generated. The generator
+mutates one location at a time, and does not support a recursive schema (none
+is vendored). Memory safety under hostile input is
+[#39](https://github.com/open-ocpp-stack/ocpp-ts/issues/39). The legacy schemas
+of [#85](https://github.com/open-ocpp-stack/ocpp-ts/issues/85) enter the corpus
+through the schema manifest.
+
+### Performance
+
+Measured with `node scripts/benchmark-json-schema.mjs` after a build.
+
+Node v26.13.1, darwin arm64, Ajv 8.20.0, median of 5 runs.
+387 minimal, 387 maximal and 7641 invalid payloads over 387 schemas.
+The engine also reads the schemas: 944 KiB (119 KiB gzip) as compact JSON.
+
+| Measure                                      |     In-house engine | Ajv standalone, `allErrors: true` | Ajv standalone, `allErrors: false` |
+| -------------------------------------------- | ------------------: | --------------------------------: | ---------------------------------: |
+| Code generation, build time                  |                none |                          835.6 ms |                           995.4 ms |
+| Compile or load, run time                    |              4.5 ms |                           38.1 ms |                            38.6 ms |
+| Retained heap after one use, inputs excluded |            5.75 MiB |                          8.95 MiB |                           8.71 MiB |
+| Minimal valid payloads                       |           3,028 k/s |                         8,392 k/s |                          8,407 k/s |
+| Maximal valid payloads                       |             434 k/s |                           838 k/s |                            854 k/s |
+| Invalid payloads                             |             501 k/s |                           967 k/s |                          1,321 k/s |
+| Validator code                               | 27 KiB (8 KiB gzip) |           6426 KiB (507 KiB gzip) |            6334 KiB (496 KiB gzip) |
+
+Ajv validates 1.9 to 2.8 times faster with `allErrors: true`. The engine still
+takes about 2 µs per maximal payload, for 27 KiB of code instead of 6.3 MiB. It
+reads the schemas, which the package ships anyway.
+
+### Maintenance assessment
+
+|                      | In-house engine                                                                               | Ajv standalone                                                                            |
+| -------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Keywords             | 13 assertions to own, guarded by tests; others refused at compile time                        | all, maintained upstream                                                                  |
+| Drafts               | draft-04 and draft-06 behave the same within the subset                                       | draft-06 needs its metaschema; draft-04 needs `ajv-draft-04`, last released in 2021       |
+| Draft-07             | not accepted; one `$schema` entry as long as no new keyword is used                           | default dialect                                                                           |
+| Extension registries | compiled at run time from application schemas (ADR 0006)                                      | impossible without Ajv's compiler at run time, hence `unsafe-eval`                        |
+| Shipped code         | 27 KiB                                                                                        | 6.3 MiB, plus the `ajv` and `ajv-formats` helpers it requires, as dependencies or bundled |
+| Upgrade path         | a new schema edition compiles or is refused with the keyword named                            | regenerate and review the generated code at each Ajv or schema change                     |
+| Correctness          | two `multipleOf` limits on large quotients, reachable by extension schemas; format rules ours | `date-time`, `uri` and `multipleOf` deviations above, some on plausible OCPP values       |
+
+### Revisit trigger
+
+An unexplained disagreement in the differential test on a realistic payload, a
+keyword or draft outside the subset in a future schema edition, or a
+measurement showing validation as a bottleneck reopens this decision.
