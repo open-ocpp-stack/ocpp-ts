@@ -9,7 +9,7 @@ jobs:
   sdk:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -21,7 +21,7 @@ jobs:
         run: |
           bash .github/check-dco.sh "$BASE" "$HEAD"
           bash .github/check-commits.sh "$BASE" "$HEAD"
-      - uses: jdx/mise-action@90f833d396d0cc3674b631d2d225e306476c303a # v5
+      - uses: jdx/mise-action@90f833d396d0cc3674b631d2d225e306476c303a # v5.2.10
       - run: |
           test "$(mise exec -- node --version)" = "v26.13.1"
           test "$(mise exec -- bun --version)" = "1.4.5"

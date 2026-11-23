@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-// TypeScript 7 ships no JavaScript API.
+// TypeScript 7 ships no JavaScript API (#86).
 import ts from "@typescript/typescript6";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
