@@ -24,7 +24,7 @@ jobs:
       - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4
       - run: |
           test "$(mise exec -- node --version)" = "v26.13.1"
-          test "$(mise exec -- bun --version)" = "1.4.4"
+          test "$(mise exec -- bun --version)" = "1.4.5"
       - run: mise exec -- bun install --frozen-lockfile --linker isolated
       - run: mise exec -- bun run check
       - run: mise exec -- bun run test

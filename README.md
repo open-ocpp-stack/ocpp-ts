@@ -2,7 +2,7 @@
 
 The monorepo contains the independently consumable TypeScript SDK in `packages/sdk`.
 The SDK supports Node.js 22.13+ within 22.x, Node.js 24.x and 26.x, and Bun
-1.4.4. The workspace and CI pin Node.js 26.13.1 for builds and tooling.
+1.4.5. The workspace and CI pin Node.js 26.13.1 for builds and tooling.
 
 ## Development
 
