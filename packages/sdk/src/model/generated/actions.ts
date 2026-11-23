@@ -1,8 +1,8 @@
 // This file is generated, do not edit.
 // Regenerate with: node scripts/generate-model.mjs --write
 // formatVersion: 1
-// inventorySha256: 8927a500255dc8ec484be4eb6b8585bd4313894216667ec8de3f46294fdd77f5
-// directionRulesSha256: 27d535bd4539a9e0206e272ed8b2990814a45c23c841b8555cbdeb9eb7c7ea56
+// inventorySha256: d352f027840ba03b768d00d4bf9b4d3f4e9d2bf293f899eb924de134d6089cf3
+// directionRulesSha256: 85054b7180371dc810bf969e5540d33f5b677d22a497907714401f86a1f171c5
 
 export const actionCatalog = {
   "1.6": {
@@ -15,6 +15,10 @@ export const actionCatalog = {
       SEND: [],
     },
     CancelReservation: {
+      CALL: [{ sender: "csms", receiver: "station" }],
+      SEND: [],
+    },
+    CertificateSigned: {
       CALL: [{ sender: "csms", receiver: "station" }],
       SEND: [],
     },
@@ -41,8 +45,16 @@ export const actionCatalog = {
       ],
       SEND: [],
     },
+    DeleteCertificate: {
+      CALL: [{ sender: "csms", receiver: "station" }],
+      SEND: [],
+    },
     DiagnosticsStatusNotification: {
       CALL: [{ sender: "station", receiver: "csms" }],
+      SEND: [],
+    },
+    ExtendedTriggerMessage: {
+      CALL: [{ sender: "csms", receiver: "station" }],
       SEND: [],
     },
     FirmwareStatusNotification: {
@@ -61,11 +73,27 @@ export const actionCatalog = {
       CALL: [{ sender: "csms", receiver: "station" }],
       SEND: [],
     },
+    GetInstalledCertificateIds: {
+      CALL: [{ sender: "csms", receiver: "station" }],
+      SEND: [],
+    },
     GetLocalListVersion: {
       CALL: [{ sender: "csms", receiver: "station" }],
       SEND: [],
     },
+    GetLog: {
+      CALL: [{ sender: "csms", receiver: "station" }],
+      SEND: [],
+    },
     Heartbeat: {
+      CALL: [{ sender: "station", receiver: "csms" }],
+      SEND: [],
+    },
+    InstallCertificate: {
+      CALL: [{ sender: "csms", receiver: "station" }],
+      SEND: [],
+    },
+    LogStatusNotification: {
       CALL: [{ sender: "station", receiver: "csms" }],
       SEND: [],
     },
@@ -89,11 +117,27 @@ export const actionCatalog = {
       CALL: [{ sender: "csms", receiver: "station" }],
       SEND: [],
     },
+    SecurityEventNotification: {
+      CALL: [{ sender: "station", receiver: "csms" }],
+      SEND: [],
+    },
     SendLocalList: {
       CALL: [{ sender: "csms", receiver: "station" }],
       SEND: [],
     },
     SetChargingProfile: {
+      CALL: [{ sender: "csms", receiver: "station" }],
+      SEND: [],
+    },
+    SignCertificate: {
+      CALL: [{ sender: "station", receiver: "csms" }],
+      SEND: [],
+    },
+    SignedFirmwareStatusNotification: {
+      CALL: [{ sender: "station", receiver: "csms" }],
+      SEND: [],
+    },
+    SignedUpdateFirmware: {
       CALL: [{ sender: "csms", receiver: "station" }],
       SEND: [],
     },

@@ -18,6 +18,7 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 - A versioned action catalog and action typing helpers for OCPP-J 1.6, 2.0.1 and 2.1, with SEND eligibility kept separate from CALL.
 - Payload types for OCPP 1.6, 2.0.1 and 2.1 generated from the vendored OCA JSON schemas, `RequestOf`/`ResponseOf` for CALL actions, `SendPayloadOf` for SEND actions, and type-only `./model/v16`, `./model/v201` and `./model/v21` entry points.
 - Strict payload validation for OCPP 1.6, 2.0.1 and 2.1 against the vendored OCA JSON schemas, shipped by the `./validation/v16`, `./validation/v201` and `./validation/v21` entry points: `createValidator` with an internal JSON Schema subset engine (no `eval`, no dependency) and per-version OCPP error codes, `authorizeAction` for action, frame and direction, and per-validator extension registries for vendor actions, DataTransfer data (optionally `required`) and CustomData.
+- The 11 OCPP 1.6 Security Whitepaper Edition 4 actions (certificates, signed firmware updates, security events and logs) in the OCPP 1.6 JSON catalog, typed and validated against the 22 vendored OCA schemas. A whitepaper action sent in the wrong direction is refused as `NotSupported`, and `defineAction` refuses their names on 1.6. `capabilities.json` lists the origin of every action, which tells them from the 28 core ones.
 
 ### Changed
 

@@ -4,7 +4,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { emitPayloadTypes } from "./emit-payload-types.mjs";
-import { fingerprint, readJson } from "./provenance.mjs";
+import { fingerprint, readJson, validateSources } from "./provenance.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const generated = "packages/sdk/src/model/generated";
@@ -142,46 +142,67 @@ function format(path, source) {
   return result.stdout;
 }
 
-async function loadSchemas(directory, manifest, { version, rootType }) {
+// The archives a release declares as schema sources: its own archive, then
+// each supplement nested under it, with the header lines that identify it.
+function declaredArchives({ archive: own, supplements = [] }) {
+  return [
+    { archive: own, header: [`// archiveSha256: ${own.sha256}`] },
+    ...supplements.map(({ id, edition, archive }) => ({
+      archive,
+      header: [
+        `// supplement: ${id} Edition ${edition}`,
+        `// supplementArchiveSha256: ${archive.sha256}`,
+      ],
+    })),
+  ];
+}
+
+async function loadSchemas(directory, manifest, { version, rootType }, archives) {
   const files = manifest.files
     .filter((file) => file.version === version)
     .sort((left, right) => (left.path < right.path ? -1 : 1));
   assert(files.length > 0, `No vendored schemas for OCPP ${version}`);
-  const archives = [...new Set(files.map(({ archive }) => archive.sha256))];
-  assert.equal(archives.length, 1, `Expected one source archive for OCPP ${version}`);
-  const entries = await Promise.all(
+  for (const { archive } of files) {
+    assert(
+      archives.some((declared) => declared.archive.sha256 === archive.sha256),
+      `Archive mismatch for ${version}: ${archive.file} is not declared by the release`,
+    );
+  }
+  for (const { archive } of archives) {
+    assert(
+      files.some((file) => file.archive.sha256 === archive.sha256),
+      `No vendored schemas from ${archive.file} for OCPP ${version}`,
+    );
+  }
+  return Promise.all(
     files.map(async ({ path }) => ({
       typeName: rootType(basename(path, ".json")),
       schema: await readJson(directory, path),
       source: path,
     })),
   );
-  return { entries, archiveSha256: archives[0] };
 }
 
-async function generateVersionModules(directory, catalog) {
-  const [manifest, { releases }] = await Promise.all([
-    readJson(directory, schemaManifest),
-    readJson(directory, sources),
-  ]);
+async function generateVersionModules(directory, catalog, releases) {
+  const manifest = await readJson(directory, schemaManifest);
   assert.equal(manifest.formatVersion, 1);
   const manifestSha256 = fingerprint(manifest);
   return Promise.all(
     generatedVersions.map(async (target) => {
       const release = releases.find(({ version }) => version === target.version);
       assert(release, `No release for OCPP ${target.version} in sources.json`);
-      const { entries, archiveSha256 } = await loadSchemas(directory, manifest, target);
+      const archives = declaredArchives(release);
+      const entries = await loadSchemas(directory, manifest, target, archives);
       const actionsOf = (kind) =>
         Object.entries(catalog[target.version])
           .filter(([, routes]) => routes[kind].length > 0)
           .map(([action]) => action);
-      assert.equal(archiveSha256, release.archive.sha256, `Archive mismatch for ${target.version}`);
       const headed = (body) =>
         [
           ...header,
           `// ocppVersion: ${target.version}`,
           `// edition: ${release.edition}`,
-          `// archiveSha256: ${archiveSha256}`,
+          ...archives.flatMap((declared) => declared.header),
           `// schemaManifestSha256: ${manifestSha256}`,
           "",
           body,
@@ -235,8 +256,14 @@ function generateActionCatalog({ catalog, inventory, directions }) {
 
 /** @returns {Promise<Record<string, string>>} Generated source by repository path. */
 export async function generateModel(directory = root) {
+  const sourceManifest = await readJson(directory, sources);
+  validateSources(sourceManifest);
   const actions = await loadActionCatalog(directory);
-  const versionModules = await generateVersionModules(directory, actions.catalog);
+  const versionModules = await generateVersionModules(
+    directory,
+    actions.catalog,
+    sourceManifest.releases,
+  );
   return Object.fromEntries([[output, generateActionCatalog(actions)], ...versionModules]);
 }
 

@@ -15,8 +15,33 @@ MANIFEST = ROOT / "packages/sdk/provenance/sources.json"
 INVENTORY = ROOT / "normative/inventory.json"
 SCHEMAS = ROOT / "packages/sdk/schemas"
 SCHEMA_DIRECTORIES = {"1.6": "v16", "2.0.1": "v201", "2.1": "v21"}
-SCHEMA_COUNTS = {"1.6": 56, "2.0.1": 128, "2.1": 181}
+SCHEMA_COUNTS = {"1.6": 78, "2.0.1": 128, "2.1": 181}
+# provenance.mjs holds the same keys, compared by provenance.test.mjs, and the
+# rest of the manifest validation.
+RELEASE_KEYS = {
+    "version", "edition", "archive", "specification", "jsonSpecification", "soapSpecification",
+    "errata", "jsonSchema", "soapServices", "supplements",
+}
+SUPPLEMENT_KEYS = {
+    "id", "title", "edition", "bindings", "archive", "specification", "jsonSchema",
+}
+# Origin of the actions a release publishes itself, next to the supplement ids.
+BASE_ORIGIN = "specification"
 WSDL = "{http://schemas.xmlsoap.org/wsdl/}"
+
+
+def check_release_keys(release):
+    """Refuse declarations this audit would not read."""
+    label = f"OCPP {release['version']}"
+    if unknown := sorted(release.keys() - RELEASE_KEYS):
+        raise ValueError(f"Unknown keys {unknown} in {label} release")
+    for supplement in release.get("supplements", []):
+        if unknown := sorted(supplement.keys() - SUPPLEMENT_KEYS):
+            raise ValueError(f"Unknown keys {unknown} in {label} supplement")
+        if supplement["bindings"] != ["json"]:
+            raise ValueError(f'{label} supplement {supplement["id"]} bindings must be ["json"]')
+        if supplement["id"] == BASE_ORIGIN:
+            raise ValueError(f"{label} supplement id {BASE_ORIGIN} is reserved for the base origin")
 
 
 def verify_digest(data, digest, label):
@@ -73,13 +98,44 @@ def schema_files(archive, directory, version, origin):
         if "/" in basename or ".." in PurePosixPath(name).parts:
             raise ValueError(f"Unexpected schema path {name}")
         files.append({**origin, "version": version, "member": name, "data": archive.read(name)})
+    return files
+
+
+def check_schema_count(files, version):
     if len(files) != SCHEMA_COUNTS[version]:
         raise ValueError(f"Expected {SCHEMA_COUNTS[version]} schemas for {version}, got {len(files)}")
-    return files
+
+
+def json_schema_source(archive, source, schema, version):
+    """Return the actions and schema files of one archive's JSON schemas."""
+    origin = {"archive": {"file": source["file"], "sha256": source["sha256"]}}
+    if "path" in schema:
+        origin["innerArchive"] = {"path": schema["path"], "sha256": schema["sha256"]}
+        archive = zipfile.ZipFile(io.BytesIO(archive_member(archive, schema)))
+    return (
+        json_actions(archive, schema["directory"], version),
+        schema_files(archive, schema["directory"], version, origin),
+    )
+
+
+def action_names(actions):
+    """Return the actions of every kind, each listed once."""
+    return sorted(set().union(*actions.values()))
+
+
+def merge_actions(actions, supplement, label):
+    """Add a supplement's actions, none of which may already be published as any kind."""
+    for kind, names in supplement.items():
+        for published, published_names in actions.items():
+            if overlap := sorted(set(published_names) & set(names)):
+                raise ValueError(f"{label} redefines {published} actions {overlap} as {kind}")
+    for kind, names in supplement.items():
+        actions[kind] = sorted([*actions[kind], *names])
 
 
 def schema_manifest(schemas, prefix):
     entries = []
+    paths = set()
     for schema in schemas:
         basename = PurePosixPath(schema["member"]).name
         entry = {
@@ -92,6 +148,9 @@ def schema_manifest(schemas, prefix):
         }
         if "innerArchive" in schema:
             entry["innerArchive"] = schema["innerArchive"]
+        if entry["path"].lower() in paths:
+            raise ValueError(f"Two archives publish {entry['path']}")
+        paths.add(entry["path"].lower())
         entries.append(entry)
     return {"formatVersion": 1, "files": sorted(entries, key=lambda entry: entry["path"])}
 
@@ -123,6 +182,16 @@ def soap_actions(archive, services):
     return operations
 
 
+def supplement_inventory(supplement, version, archive_directory, verified_archives):
+    """Verify a supplementary archive of a release and return its JSON actions and schemas."""
+    source = supplement["archive"]
+    data = archive_bytes(source, archive_directory)
+    verified_archives[source["file"]] = source["sha256"]
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        archive_member(archive, supplement["specification"])
+        return json_schema_source(archive, source, supplement["jsonSchema"], version)
+
+
 def inventory_for_release(release, archive_directory, verified_archives, schemas):
     source = release["archive"]
     version = release["version"]
@@ -142,17 +211,18 @@ def inventory_for_release(release, archive_directory, verified_archives, schemas
                     verify_digest(
                         separate.read(errata["archivePath"]), errata["sha256"], errata["archivePath"]
                     )
-        schema = release["jsonSchema"]
-        origin = {"archive": {"file": source["file"], "sha256": source["sha256"]}}
-        if "path" in schema:
-            origin["innerArchive"] = {"path": schema["path"], "sha256": schema["sha256"]}
-            with zipfile.ZipFile(io.BytesIO(archive_member(archive, schema))) as nested:
-                actions = json_actions(nested, schema["directory"], version)
-                schemas.extend(schema_files(nested, schema["directory"], version, origin))
-        else:
-            actions = json_actions(archive, schema["directory"], version)
-            schemas.extend(schema_files(archive, schema["directory"], version, origin))
-        bindings = [{"version": version, "binding": "json", "types": actions}]
+        actions, files = json_schema_source(archive, source, release["jsonSchema"], version)
+        origins = {BASE_ORIGIN: action_names(actions)}
+        for supplement in release.get("supplements", []):
+            supplement_actions, supplement_files = supplement_inventory(
+                supplement, version, archive_directory, verified_archives
+            )
+            origins[supplement["id"]] = action_names(supplement_actions)
+            merge_actions(actions, supplement_actions, f"OCPP {version} {supplement['id']}")
+            files.extend(supplement_files)
+        check_schema_count(files, version)
+        schemas.extend(files)
+        bindings = [{"version": version, "binding": "json", "types": actions, "origins": origins}]
         if "soapServices" in release:
             operations = soap_actions(archive, release["soapServices"])
             actions = {"CALL": sorted(set().union(*operations.values())), "SEND": []}
@@ -160,6 +230,7 @@ def inventory_for_release(release, archive_directory, verified_archives, schemas
                 "version": version,
                 "binding": "soap",
                 "types": actions,
+                "origins": {BASE_ORIGIN: action_names(actions)},
                 "receivingServices": operations,
             })
     return bindings
@@ -181,6 +252,8 @@ def main():
     verified_archives = {}
     bindings = []
     schemas = []
+    for release in manifest["releases"]:
+        check_release_keys(release)
     for release in manifest["releases"]:
         bindings.extend(
             inventory_for_release(release, args.archive_dir, verified_archives, schemas)

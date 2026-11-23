@@ -68,6 +68,36 @@
     },
     {
       "archive": {
+        "file": "ocpp-16-security.zip",
+        "sha256": "158b883e8ee712fd80fad3610b69fad355f7831d7a0ccdd996ce6b5452ce6859"
+      },
+      "innerArchive": {
+        "path": "JSON_schemas.zip",
+        "sha256": "5c69b84a5b4efe99d90a6c432034f726894c51a02203c274c00c361caf15a889"
+      },
+      "member": "schema/CertificateSigned.json",
+      "path": "packages/sdk/schemas/v16/CertificateSigned.json",
+      "sha256": "babc9e94c96a34f0be4e17e18907c80a1ad4cc416985323350245ad1f575335a",
+      "size": 352,
+      "version": "1.6"
+    },
+    {
+      "archive": {
+        "file": "ocpp-16-security.zip",
+        "sha256": "158b883e8ee712fd80fad3610b69fad355f7831d7a0ccdd996ce6b5452ce6859"
+      },
+      "innerArchive": {
+        "path": "JSON_schemas.zip",
+        "sha256": "5c69b84a5b4efe99d90a6c432034f726894c51a02203c274c00c361caf15a889"
+      },
+      "member": "schema/CertificateSignedResponse.json",
+      "path": "packages/sdk/schemas/v16/CertificateSignedResponse.json",
+      "sha256": "0f178d973d929d8464ece855b01b219f7bca55787585a77f19f914c4e34d2464",
+      "size": 505,
+      "version": "1.6"
+    },
+    {
+      "archive": {
         "file": "ocpp-16.zip",
         "sha256": "2a1d80284ca60449e85951fc55bc0538b5d45bd6f97c6d9228745acacb52c11b"
       },
@@ -178,6 +208,36 @@
     },
     {
       "archive": {
+        "file": "ocpp-16-security.zip",
+        "sha256": "158b883e8ee712fd80fad3610b69fad355f7831d7a0ccdd996ce6b5452ce6859"
+      },
+      "innerArchive": {
+        "path": "JSON_schemas.zip",
+        "sha256": "5c69b84a5b4efe99d90a6c432034f726894c51a02203c274c00c361caf15a889"
+      },
+      "member": "schema/DeleteCertificate.json",
+      "path": "packages/sdk/schemas/v16/DeleteCertificate.json",
+      "sha256": "9cd2a28f53128b5287384de6b8d0b991d57be608449b52920b837a842f75b50c",
+      "size": 1156,
+      "version": "1.6"
+    },
+    {
+      "archive": {
+        "file": "ocpp-16-security.zip",
+        "sha256": "158b883e8ee712fd80fad3610b69fad355f7831d7a0ccdd996ce6b5452ce6859"
+      },
+      "innerArchive": {
+        "path": "JSON_schemas.zip",
+        "sha256": "5c69b84a5b4efe99d90a6c432034f726894c51a02203c274c00c361caf15a889"
+      },
+      "member": "schema/DeleteCertificateResponse.json",
+      "path": "packages/sdk/schemas/v16/DeleteCertificateResponse.json",
+      "sha256": "bc8e36b392fd609ee8205d0ad8b1357337bf9bfb087617abea577761f8fd6e8a",
+      "size": 523,
+      "version": "1.6"
+    },
+    {
+      "archive": {
         "file": "ocpp-16.zip",
         "sha256": "2a1d80284ca60449e85951fc55bc0538b5d45bd6f97c6d9228745acacb52c11b"
       },
@@ -196,6 +256,36 @@
       "path": "packages/sdk/schemas/v16/DiagnosticsStatusNotificationResponse.json",
       "sha256": "a980307d6d63be283cba2a50c0224f2ba8d4fec1388f1c30bc7633ab98f7eff8",
       "size": 274,
+      "version": "1.6"
+    },
+    {
+      "archive": {
+        "file": "ocpp-16-security.zip",
+        "sha256": "158b883e8ee712fd80fad3610b69fad355f7831d7a0ccdd996ce6b5452ce6859"
+      },
+      "innerArchive": {
+        "path": "JSON_schemas.zip",
+        "sha256": "5c69b84a5b4efe99d90a6c432034f726894c51a02203c274c00c361caf15a889"
+      },
+      "member": "schema/ExtendedTriggerMessage.json",
+      "path": "packages/sdk/schemas/v16/ExtendedTriggerMessage.json",
+      "sha256": "393678c69de9ff8c581e8e5520278e5a8877f9c47e3e72d6fb15f7e23e0c7471",
+      "size": 760,
+      "version": "1.6"
+    },
+    {
+      "archive": {
+        "file": "ocpp-16-security.zip",
+        "sha256": "158b883e8ee712fd80fad3610b69fad355f7831d7a0ccdd996ce6b5452ce6859"
+      },
+      "innerArchive": {
+        "path": "JSON_schemas.zip",
+        "sha256": "5c69b84a5b4efe99d90a6c432034f726894c51a02203c274c00c361caf15a889"
+      },
+      "member": "schema/ExtendedTriggerMessageResponse.json",
+      "path": "packages/sdk/schemas/v16/ExtendedTriggerMessageResponse.json",
+      "sha256": "03b9cad040a27720f56ee9299fb063c28f6515352d5c0ea1554dce4e4b9d0855",
+      "size": 530,
       "version": "1.6"
     },
     {
@@ -288,6 +378,36 @@
     },
     {
       "archive": {
+        "file": "ocpp-16-security.zip",
+        "sha256": "158b883e8ee712fd80fad3610b69fad355f7831d7a0ccdd996ce6b5452ce6859"
+      },
+      "innerArchive": {
+        "path": "JSON_schemas.zip",
+        "sha256": "5c69b84a5b4efe99d90a6c432034f726894c51a02203c274c00c361caf15a889"
+      },
+      "member": "schema/GetInstalledCertificateIds.json",
+      "path": "packages/sdk/schemas/v16/GetInstalledCertificateIds.json",
+      "sha256": "0d10b125c265fb024b1f75ad09b7206b60ae2d7e075b4a6104fa34e1c21ebe5b",
+      "size": 552,
+      "version": "1.6"
+    },
+    {
+      "archive": {
+        "file": "ocpp-16-security.zip",
+        "sha256": "158b883e8ee712fd80fad3610b69fad355f7831d7a0ccdd996ce6b5452ce6859"
+      },
+      "innerArchive": {
+        "path": "JSON_schemas.zip",
+        "sha256": "5c69b84a5b4efe99d90a6c432034f726894c51a02203c274c00c361caf15a889"
+      },
+      "member": "schema/GetInstalledCertificateIdsResponse.json",
+      "path": "packages/sdk/schemas/v16/GetInstalledCertificateIdsResponse.json",
+      "sha256": "99bd32daa583e493b96cc32c1d3573d6668decdb66d2193c0fd92569edac0179",
+      "size": 1566,
+      "version": "1.6"
+    },
+    {
+      "archive": {
         "file": "ocpp-16.zip",
         "sha256": "2a1d80284ca60449e85951fc55bc0538b5d45bd6f97c6d9228745acacb52c11b"
       },
@@ -310,6 +430,36 @@
     },
     {
       "archive": {
+        "file": "ocpp-16-security.zip",
+        "sha256": "158b883e8ee712fd80fad3610b69fad355f7831d7a0ccdd996ce6b5452ce6859"
+      },
+      "innerArchive": {
+        "path": "JSON_schemas.zip",
+        "sha256": "5c69b84a5b4efe99d90a6c432034f726894c51a02203c274c00c361caf15a889"
+      },
+      "member": "schema/GetLog.json",
+      "path": "packages/sdk/schemas/v16/GetLog.json",
+      "sha256": "709054ca2df0d0feda05780b358d5f9322c4f676a63287dcec54484ca38e80d3",
+      "size": 1184,
+      "version": "1.6"
+    },
+    {
+      "archive": {
+        "file": "ocpp-16-security.zip",
+        "sha256": "158b883e8ee712fd80fad3610b69fad355f7831d7a0ccdd996ce6b5452ce6859"
+      },
+      "innerArchive": {
+        "path": "JSON_schemas.zip",
+        "sha256": "5c69b84a5b4efe99d90a6c432034f726894c51a02203c274c00c361caf15a889"
+      },
+      "member": "schema/GetLogResponse.json",
+      "path": "packages/sdk/schemas/v16/GetLogResponse.json",
+      "sha256": "ace407772bd4c3e51ca3237c430a9eca1b5652e9470c651dbbd4249e530025bc",
+      "size": 566,
+      "version": "1.6"
+    },
+    {
+      "archive": {
         "file": "ocpp-16.zip",
         "sha256": "2a1d80284ca60449e85951fc55bc0538b5d45bd6f97c6d9228745acacb52c11b"
       },
@@ -328,6 +478,66 @@
       "path": "packages/sdk/schemas/v16/HeartbeatResponse.json",
       "sha256": "e1dabaca3319feb082f0f75314b33c6c5da5250a0b9c3eb569a1c8a7ded868e9",
       "size": 393,
+      "version": "1.6"
+    },
+    {
+      "archive": {
+        "file": "ocpp-16-security.zip",
+        "sha256": "158b883e8ee712fd80fad3610b69fad355f7831d7a0ccdd996ce6b5452ce6859"
+      },
+      "innerArchive": {
+        "path": "JSON_schemas.zip",
+        "sha256": "5c69b84a5b4efe99d90a6c432034f726894c51a02203c274c00c361caf15a889"
+      },
+      "member": "schema/InstallCertificate.json",
+      "path": "packages/sdk/schemas/v16/InstallCertificate.json",
+      "sha256": "8ddf57d3fb25d12c4bcea905f87d932ec5e8f78d686c4ca9135cc8c57d1b2636",
+      "size": 639,
+      "version": "1.6"
+    },
+    {
+      "archive": {
+        "file": "ocpp-16-security.zip",
+        "sha256": "158b883e8ee712fd80fad3610b69fad355f7831d7a0ccdd996ce6b5452ce6859"
+      },
+      "innerArchive": {
+        "path": "JSON_schemas.zip",
+        "sha256": "5c69b84a5b4efe99d90a6c432034f726894c51a02203c274c00c361caf15a889"
+      },
+      "member": "schema/InstallCertificateResponse.json",
+      "path": "packages/sdk/schemas/v16/InstallCertificateResponse.json",
+      "sha256": "ba9ac6117e482f0d5d39d0d6aef8155e50748a00f862ce2064595eae2d71995b",
+      "size": 526,
+      "version": "1.6"
+    },
+    {
+      "archive": {
+        "file": "ocpp-16-security.zip",
+        "sha256": "158b883e8ee712fd80fad3610b69fad355f7831d7a0ccdd996ce6b5452ce6859"
+      },
+      "innerArchive": {
+        "path": "JSON_schemas.zip",
+        "sha256": "5c69b84a5b4efe99d90a6c432034f726894c51a02203c274c00c361caf15a889"
+      },
+      "member": "schema/LogStatusNotification.json",
+      "path": "packages/sdk/schemas/v16/LogStatusNotification.json",
+      "sha256": "6e03c6287792afe3d1c039f48b0a8b2de4ce44d5ceb32c2a38fbda589e27faaf",
+      "size": 667,
+      "version": "1.6"
+    },
+    {
+      "archive": {
+        "file": "ocpp-16-security.zip",
+        "sha256": "158b883e8ee712fd80fad3610b69fad355f7831d7a0ccdd996ce6b5452ce6859"
+      },
+      "innerArchive": {
+        "path": "JSON_schemas.zip",
+        "sha256": "5c69b84a5b4efe99d90a6c432034f726894c51a02203c274c00c361caf15a889"
+      },
+      "member": "schema/LogStatusNotificationResponse.json",
+      "path": "packages/sdk/schemas/v16/LogStatusNotificationResponse.json",
+      "sha256": "9be082a8decaceb75649fcb99d55cbfabf843ac72d8f7016d6b6828448d24df4",
+      "size": 173,
       "version": "1.6"
     },
     {
@@ -442,6 +652,36 @@
     },
     {
       "archive": {
+        "file": "ocpp-16-security.zip",
+        "sha256": "158b883e8ee712fd80fad3610b69fad355f7831d7a0ccdd996ce6b5452ce6859"
+      },
+      "innerArchive": {
+        "path": "JSON_schemas.zip",
+        "sha256": "5c69b84a5b4efe99d90a6c432034f726894c51a02203c274c00c361caf15a889"
+      },
+      "member": "schema/SecurityEventNotification.json",
+      "path": "packages/sdk/schemas/v16/SecurityEventNotification.json",
+      "sha256": "7143a20d4fcb7529f76f5a1001bbe97152fa573ef381e14fcdd32924ac697e2a",
+      "size": 464,
+      "version": "1.6"
+    },
+    {
+      "archive": {
+        "file": "ocpp-16-security.zip",
+        "sha256": "158b883e8ee712fd80fad3610b69fad355f7831d7a0ccdd996ce6b5452ce6859"
+      },
+      "innerArchive": {
+        "path": "JSON_schemas.zip",
+        "sha256": "5c69b84a5b4efe99d90a6c432034f726894c51a02203c274c00c361caf15a889"
+      },
+      "member": "schema/SecurityEventNotificationResponse.json",
+      "path": "packages/sdk/schemas/v16/SecurityEventNotificationResponse.json",
+      "sha256": "27f2320c03deaf541d19e78df8bac0f463da3033eca69d86b0b994ed5a1ff296",
+      "size": 177,
+      "version": "1.6"
+    },
+    {
+      "archive": {
         "file": "ocpp-16.zip",
         "sha256": "2a1d80284ca60449e85951fc55bc0538b5d45bd6f97c6d9228745acacb52c11b"
       },
@@ -482,6 +722,96 @@
       "path": "packages/sdk/schemas/v16/SetChargingProfileResponse.json",
       "sha256": "92c93950e87fa3a97684989656f9523c42805d3929c37dd033233dc0c0ba18c5",
       "size": 538,
+      "version": "1.6"
+    },
+    {
+      "archive": {
+        "file": "ocpp-16-security.zip",
+        "sha256": "158b883e8ee712fd80fad3610b69fad355f7831d7a0ccdd996ce6b5452ce6859"
+      },
+      "innerArchive": {
+        "path": "JSON_schemas.zip",
+        "sha256": "5c69b84a5b4efe99d90a6c432034f726894c51a02203c274c00c361caf15a889"
+      },
+      "member": "schema/SignCertificate.json",
+      "path": "packages/sdk/schemas/v16/SignCertificate.json",
+      "sha256": "92d028628d23246bff2b85cf91c07692bc15289083396d65912ce297fb74f616",
+      "size": 287,
+      "version": "1.6"
+    },
+    {
+      "archive": {
+        "file": "ocpp-16-security.zip",
+        "sha256": "158b883e8ee712fd80fad3610b69fad355f7831d7a0ccdd996ce6b5452ce6859"
+      },
+      "innerArchive": {
+        "path": "JSON_schemas.zip",
+        "sha256": "5c69b84a5b4efe99d90a6c432034f726894c51a02203c274c00c361caf15a889"
+      },
+      "member": "schema/SignCertificateResponse.json",
+      "path": "packages/sdk/schemas/v16/SignCertificateResponse.json",
+      "sha256": "f3f5aa2e4fdda31ed34dd9261bc4438f63fcb129b4a4a3f0e35df61b6bfb608f",
+      "size": 483,
+      "version": "1.6"
+    },
+    {
+      "archive": {
+        "file": "ocpp-16-security.zip",
+        "sha256": "158b883e8ee712fd80fad3610b69fad355f7831d7a0ccdd996ce6b5452ce6859"
+      },
+      "innerArchive": {
+        "path": "JSON_schemas.zip",
+        "sha256": "5c69b84a5b4efe99d90a6c432034f726894c51a02203c274c00c361caf15a889"
+      },
+      "member": "schema/SignedFirmwareStatusNotification.json",
+      "path": "packages/sdk/schemas/v16/SignedFirmwareStatusNotification.json",
+      "sha256": "0ec490f0deaf44134974f2b42726cea4b0238c5142da31d6fb3ed95389578a71",
+      "size": 876,
+      "version": "1.6"
+    },
+    {
+      "archive": {
+        "file": "ocpp-16-security.zip",
+        "sha256": "158b883e8ee712fd80fad3610b69fad355f7831d7a0ccdd996ce6b5452ce6859"
+      },
+      "innerArchive": {
+        "path": "JSON_schemas.zip",
+        "sha256": "5c69b84a5b4efe99d90a6c432034f726894c51a02203c274c00c361caf15a889"
+      },
+      "member": "schema/SignedFirmwareStatusNotificationResponse.json",
+      "path": "packages/sdk/schemas/v16/SignedFirmwareStatusNotificationResponse.json",
+      "sha256": "7da2f56bdd0a78d6733002e243f9602617e2e0bb145b1f25012c27fb7feacea7",
+      "size": 184,
+      "version": "1.6"
+    },
+    {
+      "archive": {
+        "file": "ocpp-16-security.zip",
+        "sha256": "158b883e8ee712fd80fad3610b69fad355f7831d7a0ccdd996ce6b5452ce6859"
+      },
+      "innerArchive": {
+        "path": "JSON_schemas.zip",
+        "sha256": "5c69b84a5b4efe99d90a6c432034f726894c51a02203c274c00c361caf15a889"
+      },
+      "member": "schema/SignedUpdateFirmware.json",
+      "path": "packages/sdk/schemas/v16/SignedUpdateFirmware.json",
+      "sha256": "20423fbdf27e02fa44c705d2355f40426bb409664652a67dccb0950531c9542b",
+      "size": 1212,
+      "version": "1.6"
+    },
+    {
+      "archive": {
+        "file": "ocpp-16-security.zip",
+        "sha256": "158b883e8ee712fd80fad3610b69fad355f7831d7a0ccdd996ce6b5452ce6859"
+      },
+      "innerArchive": {
+        "path": "JSON_schemas.zip",
+        "sha256": "5c69b84a5b4efe99d90a6c432034f726894c51a02203c274c00c361caf15a889"
+      },
+      "member": "schema/SignedUpdateFirmwareResponse.json",
+      "path": "packages/sdk/schemas/v16/SignedUpdateFirmwareResponse.json",
+      "sha256": "35d52c6d34a32a683cdd593afc91bd4defdc108e5c5dda0e3eaa80e525c6858b",
+      "size": 590,
       "version": "1.6"
     },
     {

@@ -138,6 +138,53 @@ describe("authorizeAction", () => {
     });
   }
 
+  describe("OCPP 1.6 Security Whitepaper actions", () => {
+    const fromStation = [
+      "LogStatusNotification",
+      "SecurityEventNotification",
+      "SignCertificate",
+      "SignedFirmwareStatusNotification",
+    ];
+    const fromCsms = [
+      "CertificateSigned",
+      "DeleteCertificate",
+      "ExtendedTriggerMessage",
+      "GetInstalledCertificateIds",
+      "GetLog",
+      "InstallCertificate",
+      "SignedUpdateFirmware",
+    ];
+
+    const routes = [
+      ...fromStation.map((action) => [action, "station", "csms"] as const),
+      ...fromCsms.map((action) => [action, "csms", "station"] as const),
+    ];
+
+    it("allows each action from its sender", () => {
+      for (const [action, sender, receiver] of routes) {
+        expect(call("1.6", action, sender, receiver), action).toEqual({
+          ok: true,
+          value: undefined,
+        });
+      }
+    });
+
+    it("answers NotSupported to each action from the wrong sender", () => {
+      for (const [action, sender, receiver] of routes) {
+        expect(call("1.6", action, receiver, sender), action).toEqual({
+          ok: false,
+          error: {
+            version: "1.6",
+            action,
+            frame: "call",
+            reason: "direction-not-allowed",
+            code: "NotSupported",
+          },
+        });
+      }
+    });
+  });
+
   describe("SEND frames (2.1)", () => {
     const stream = {
       version: "2.1",

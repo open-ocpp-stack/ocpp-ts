@@ -11,10 +11,61 @@ downloads retrieved on 2026-11-21.
 | 2.0.1 Edition 4 | 2020-03-31 Part 3 archive | 2026-09 bundle with separate ZIP pin      | —                                           |
 | 2.1 Edition 2   | 2025-01-23 Part 3 archive | 2026-09 bundle with separate ZIP pin      | —                                           |
 
+The 1.6 release also pins the OCPP 1.6 Security Whitepaper Edition 4
+(2026-02-05) as a [supplement](#manifest-shape), `security-whitepaper` in the
+manifest: its own archive, whitepaper PDF and inner `JSON_schemas.zip`. Its 22
+JSON schemas add 11 actions to the 1.6 JSON binding, for 39 in total. The
+whitepaper covers OCPP 1.6-J only and publishes no WSDL, so the 1.6 SOAP
+inventory keeps its 28 actions. The Edition 4 schemas are byte-identical to the Edition 3 ones.
+
 The two 2.x edition readmes retain the earlier Part 3 schema snapshots. The
 2026-09 2.x errata describe corrections to requirements and test cases without
 changes to the message schemas. The 1.6 JSON 2025-04 errata accompanied updated
 JSON schema files in the 1.6 archive.
+
+## Manifest shape
+
+`validateSources` in `scripts/provenance.mjs` validates the manifest. The
+capability matrix (`--check` and `--write`) and the model generator both run it
+before they read anything else from the manifest, so a release or supplement
+key that no tool reads is refused instead of ignored.
+
+- A release has exactly the keys `version`, `edition`, `archive`,
+  `specification`, `jsonSpecification`, `errata` and `jsonSchema`, and may add
+  `soapSpecification`, `soapServices` and `supplements`. The keys of its own
+  nested objects, such as `jsonSchema`, are not checked.
+- `supplements` is an array of supplementary OCA archives. An absent field
+  means none. Each entry and the objects nested in it have exactly these keys:
+
+  | Key             | Value                                                         |
+  | --------------- | ------------------------------------------------------------- |
+  | `id`            | kebab-case identifier, unique in the release                  |
+  | `title`         | non-empty string, used in the notice heading                  |
+  | `edition`       | integer                                                       |
+  | `bindings`      | `["json"]`, since a supplement only supplies JSON schemas     |
+  | `archive`       | `file`, `url` and `sha256` of the download                    |
+  | `specification` | `path` and `sha256` of the document in the archive            |
+  | `jsonSchema`    | `path` and `sha256` of the inner archive, and its `directory` |
+
+- The declared supplements are exactly those of `reviewedSupplements` in
+  `scripts/provenance.mjs`: version, id and edition. A supplement that is not
+  in that list, one that is missing from the manifest and another edition each
+  fail with their own message.
+- Every archive has an OCA download URL and a SHA-256, and no archive file name
+  is declared twice, whether by a release, an errata or a supplement.
+
+The notice check runs with the capability matrix: `NOTICE.md` needs a heading
+`## OCPP <version> <title> Edition <edition>` for every supplement, next to the
+one of its release.
+
+The archive audit also runs alone in CI, so it makes its own checks on every
+release before it fetches anything: no unknown release or supplement key,
+`["json"]` as the bindings of a supplement, and no supplement named
+`specification`. Its `RELEASE_KEYS` and `SUPPLEMENT_KEYS` must list the same
+keys as `requiredReleaseKeys` plus `optionalReleaseKeys` and as
+`supplementKeys` in `scripts/provenance.mjs`: change both together. A test of
+`scripts/provenance.test.mjs` compares the key names of the Python and
+JavaScript lists, without running the audit.
 
 ## Reading the matrix
 
@@ -28,7 +79,9 @@ functional use cases. The generator requires a reviewed direction for every
 inventoried action and a matching inventory entry for every rule.
 
 - 1.6 uses the initiators from Edition 2 sections 4 and 5 for JSON and exposes
-  requests and responses using the receiving service's WSDL for SOAP.
+  requests and responses using the receiving service's WSDL for SOAP. The
+  whitepaper actions take their senders from the message definitions in
+  chapter 5 of the whitepaper.
 - `CALLRESULT` rows reverse the corresponding `CALL` direction. For JSON,
   `CALLERROR` uses the same response direction, and 2.1 `CALLRESULTERROR` uses
   the original call direction. The wire error and response frames refer to
@@ -46,12 +99,45 @@ The matrix describes protocol operations. SDK implementation coverage, optional
 features, vendor extensions, routing topologies and conformance evidence are
 tracked separately.
 
+### Origins
+
+Every binding of the inventory and of the matrix carries an `origins` object:
+the actions of the binding, `CALL` and `SEND` alike, by the source that
+publishes them. `specification` holds the actions of the release's own schemas
+or WSDLs, and each supplement of the binding holds its actions under its `id`.
+
+| Binding    | `specification` | `security-whitepaper` |
+| ---------- | --------------- | --------------------- |
+| 1.6 JSON   | 28              | 11                    |
+| 1.6 SOAP   | 28              | —                     |
+| 2.0.1 JSON | 64              | —                     |
+| 2.1 JSON   | 91              | —                     |
+
+The audit writes `origins` from the archives. It refuses an action that two
+sources of a release publish, as the same message type or as another one. The
+generator of the matrix then checks that:
+
+- the origins are exactly `specification` and the ids of the release's
+  supplements whose `bindings` include the binding;
+- no origin is empty;
+- they partition the actions of the binding: every action is listed once, and
+  none is unknown to the inventory;
+- no direction rule mixes actions of two origins, so one document publishes
+  every action of the rule that cites it.
+
+The catalog describes what the protocol allows, not what a station implements.
+A 1.6 station need not support the security whitepaper, although the 1.6 JSON
+binding lists its actions: `origins` tells the 28 core actions from the 11
+whitepaper ones.
+
 ## Reproduce or update
 
 1. From a clean checkout, run `python3 scripts/audit-oca-sources.py`. The audit
    fetches the pinned ZIPs, verifies full and inner SHA-256 values and compares
    the extracted action inventories. It also verifies that the separate 2.x
-   errata PDFs exactly match the copies in the edition archives.
+   errata PDFs exactly match the copies in the edition archives, and verifies
+   the supplementary archives of a release, such as the 1.6 security
+   whitepaper, with the same outer and inner digest checks.
 2. For an offline archive audit, save the downloaded ZIPs outside the
    checkout using the manifest's `file` names. Pass that directory as
    `--archive-dir`.
@@ -66,13 +152,48 @@ tracked separately.
    and run `mise exec -- bun run check`. The build repeats the local manifest,
    notice and matrix checks.
 
+### Add a supplement
+
+1. Verify the publisher, archive members and notices as for a release, and
+   save the ZIP with the others for an offline audit.
+2. Add the entry to `supplements` of its release in `sources.json`, and its
+   version, id and edition to `reviewedSupplements` in
+   `scripts/provenance.mjs`.
+3. Add the `## OCPP <version> <title> Edition <edition>` heading and its
+   attribution to `NOTICE.md`, and raise the release's `SCHEMA_COUNTS` in
+   `scripts/audit-oca-sources.py` by the schemas the supplement adds.
+4. Extract the schemas and regenerate the inventory in the same run, since
+   the audit otherwise refuses a schema manifest without the new files:
+
+   ```sh
+   python3 scripts/audit-oca-sources.py --archive-dir <dir> \
+     --extract-schemas packages/sdk/schemas --write
+   ```
+
+5. Give the new actions direction rules of their own in `directions.json`,
+   citing the supplement. A rule shared with the specification is refused.
+6. Regenerate the matrix, then the model, and format the generated JSON. The
+   generated version modules name each supplement, its edition and its archive
+   digest in their headers.
+
+   ```sh
+   mise exec -- node scripts/provenance.mjs --write
+   mise exec -- node scripts/generate-model.mjs --write
+   mise exec -- bun run vp fmt packages/sdk/provenance normative
+   ```
+
+7. Run `mise exec -- bun run check`, review the generated diffs and add the
+   expected origins to the tests.
+
 ## Vendored JSON schemas
 
 [packages/sdk/schemas](../packages/sdk/schemas/NOTICE.md) holds the official
 JSON schemas of the three releases, byte for byte as published, under `v16/`,
 `v201/` and `v21/`. Its `manifest.json` records the repository path, SHA-256,
-size, version, source archive with its SHA-256, inner Part 3 archive with its
-SHA-256 for 2.x, and archive member of every file. `provenance.mjs --check`
+size, version, source archive with its SHA-256, inner archive with its SHA-256
+(the 2.x Part 3 archives and the whitepaper's `JSON_schemas.zip`), and archive
+member of every file. The 1.6 directory holds the 56 core schemas and the 22
+whitepaper schemas; the manifest's `archive` field tells them apart. `provenance.mjs --check`
 verifies the files against the manifest offline: no unlisted file, no missing
 file, no changed digest. The archive audit also compares the manifest with the
 files in the pinned archives. `.gitattributes` disables line-ending conversion
@@ -87,7 +208,8 @@ python3 scripts/audit-oca-sources.py --archive-dir <dir> --extract-schemas packa
 ```
 
 The extraction verifies every archive and inner archive digest before it
-writes a file, and checks the expected schema count per release. Remove
+writes a file, checks the expected schema count per release (supplements
+included), and refuses two archives that publish the same schema file. Remove
 schemas a release no longer publishes by hand; the offline check reports them.
 
 [NOTICE.md](../packages/sdk/provenance/NOTICE.md) describes the notices and

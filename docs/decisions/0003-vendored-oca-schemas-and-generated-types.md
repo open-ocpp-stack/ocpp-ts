@@ -43,7 +43,8 @@ it is the only option that is reproducible, offline and license-compatible.
 - The payload types are generated into `packages/sdk/src/model/generated/`
   by an in-house emitter (`scripts/generate-model.mjs`) without copying the
   schemas' `description` text. Output is deterministic and carries the version,
-  edition and digests in its header.
+  edition and digests in its header, one archive digest for each archive the
+  release declares (its own and any supplement nested under it).
 - Source archives, specification PDFs and WSDLs stay out of the repository and
   the package. The M0 rule is replaced by this M1 rule in
   [normative provenance](../normative-provenance.md) and `AGENTS.md`.
@@ -53,8 +54,10 @@ it is the only option that is reproducible, offline and license-compatible.
 
 - Good, because types and validation derive from the same verified bytes.
 - Good, because CI detects a stale generated file or a tampered schema.
-- Bad, because the package grows by the schemas (the tarball holds 365 schema
-  files across the three versions).
+- Bad, because the package grows by the schemas (the tarball holds 387 schema
+  files across the three versions, 22 of them from the OCPP 1.6 Security
+  Whitepaper supplement,
+  [ADR 0007](0007-ocpp-16-security-whitepaper-in-the-16-catalog.md)).
 - Bad, because the emitter is ours to maintain for the keyword subset the
   schemas use ([ADR 0004](0004-in-house-json-schema-subset-engine.md)).
 

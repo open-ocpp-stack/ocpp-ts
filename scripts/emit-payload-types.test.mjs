@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { test } from "vite-plus/test";
 import { emitPayloadTypes } from "./emit-payload-types.mjs";
+
+const schemas = fileURLToPath(new URL("../packages/sdk/schemas/v16/", import.meta.url));
 
 function root(properties, extra = {}) {
   return { type: "object", additionalProperties: false, properties, ...extra };
@@ -145,6 +150,37 @@ test("emits identical definitions once", () => {
     ],
   );
   assert.equal(output.match(/export interface CustomDataType/g)?.length, 1);
+});
+
+// The OCPP 1.6 Security Whitepaper declares CertificateHashDataType in two
+// schemas; only GetInstalledCertificateIds.conf names a javaType.
+async function whitepaperCertificateHashes() {
+  const read = async (stem) => ({
+    typeName: stem,
+    schema: JSON.parse(await readFile(join(schemas, `${stem}.json`), "utf8")),
+    source: `${stem}.json`,
+  });
+  return Promise.all([read("DeleteCertificate"), read("GetInstalledCertificateIdsResponse")]);
+}
+
+test("emits the whitepaper CertificateHashDataType once, ignoring its javaType", async () => {
+  const entries = await whitepaperCertificateHashes();
+  const [left, right] = entries.map(({ schema }) => schema.definitions.CertificateHashDataType);
+  assert.notDeepEqual(left, right);
+  const { javaType, ...withoutJavaType } = right;
+  assert.equal(javaType, "CertificateHashData");
+  assert.deepEqual(withoutJavaType, left);
+  const output = emitPayloadTypes(entries);
+  assert.equal(output.match(/export interface CertificateHashDataType \{/g)?.length, 1);
+});
+
+test("rejects whitepaper CertificateHashDataType definitions that differ in structure", async () => {
+  const entries = await whitepaperCertificateHashes();
+  entries[1].schema.definitions.CertificateHashDataType.properties.serialNumber.maxLength = 41;
+  assert.throws(
+    () => emitPayloadTypes(entries),
+    /CertificateHashDataType.*DeleteCertificate\.json.*GetInstalledCertificateIdsResponse\.json/,
+  );
 });
 
 test("rejects same-name definitions that differ", () => {

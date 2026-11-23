@@ -160,6 +160,209 @@ describe("validation matrix", () => {
   }
 });
 
+// The 11 OCPP 1.6 Security Whitepaper Edition 4 actions belong to the 1.6
+// JSON catalog: one valid request and response each, and one invalid
+// request per action naming the diagnostic its schema constraint raises. The
+// four certificate and firmware responses add invalid payloads of one fault.
+interface ExpectedDiagnostic {
+  readonly instancePath: string;
+  readonly keyword: string;
+}
+interface WhitepaperFixture {
+  readonly request: unknown;
+  readonly response: unknown;
+  readonly invalid: unknown;
+  readonly diagnostic: ExpectedDiagnostic;
+  readonly invalidResponses?: readonly {
+    readonly payload: unknown;
+    readonly diagnostic: ExpectedDiagnostic;
+  }[];
+}
+// The status fault uses a value that the response of another action allows.
+const invalidStatuses = (status: string) => [
+  { payload: { status }, diagnostic: { instancePath: "/status", keyword: "enum" } },
+  { payload: {}, diagnostic: { instancePath: "", keyword: "required" } },
+];
+const hashData = {
+  hashAlgorithm: "SHA256",
+  issuerNameHash: "a1b2",
+  issuerKeyHash: "c3d4",
+  serialNumber: "0123",
+};
+const whitepaper: Record<string, WhitepaperFixture> = {
+  CertificateSigned: {
+    request: { certificateChain: "-----BEGIN CERTIFICATE-----" },
+    response: { status: "Accepted" },
+    invalid: { certificateChain: "x".repeat(10_001) },
+    diagnostic: { instancePath: "/certificateChain", keyword: "maxLength" },
+    invalidResponses: invalidStatuses("Failed"),
+  },
+  DeleteCertificate: {
+    request: { certificateHashData: hashData },
+    response: { status: "NotFound" },
+    invalid: { certificateHashData: { ...hashData, hashAlgorithm: "MD5" } },
+    diagnostic: { instancePath: "/certificateHashData/hashAlgorithm", keyword: "enum" },
+  },
+  ExtendedTriggerMessage: {
+    request: { requestedMessage: "SignChargePointCertificate", connectorId: 1 },
+    response: { status: "Accepted" },
+    invalid: { requestedMessage: "DiagnosticsStatusNotification" },
+    diagnostic: { instancePath: "/requestedMessage", keyword: "enum" },
+  },
+  GetInstalledCertificateIds: {
+    request: { certificateType: "CentralSystemRootCertificate" },
+    response: { status: "Accepted", certificateHashData: [hashData] },
+    invalid: {},
+    diagnostic: { instancePath: "", keyword: "required" },
+    invalidResponses: [
+      ...invalidStatuses("Rejected"),
+      {
+        payload: {
+          status: "Accepted",
+          certificateHashData: [
+            { hashAlgorithm: "SHA256", issuerNameHash: "a1b2", issuerKeyHash: "c3d4" },
+          ],
+        },
+        diagnostic: { instancePath: "/certificateHashData/0", keyword: "required" },
+      },
+      {
+        payload: {
+          status: "Accepted",
+          certificateHashData: [{ ...hashData, hashAlgorithm: "SHA1" }],
+        },
+        diagnostic: { instancePath: "/certificateHashData/0/hashAlgorithm", keyword: "enum" },
+      },
+      {
+        payload: {
+          status: "Accepted",
+          certificateHashData: [{ ...hashData, certificateType: "CentralSystemRootCertificate" }],
+        },
+        diagnostic: { instancePath: "/certificateHashData/0", keyword: "additionalProperties" },
+      },
+      {
+        payload: {
+          status: "Accepted",
+          certificateHashData: [{ ...hashData, serialNumber: "0".repeat(41) }],
+        },
+        diagnostic: { instancePath: "/certificateHashData/0/serialNumber", keyword: "maxLength" },
+      },
+      {
+        payload: { status: "Accepted", certificateHashData: [] },
+        diagnostic: { instancePath: "/certificateHashData", keyword: "minItems" },
+      },
+    ],
+  },
+  GetLog: {
+    request: {
+      logType: "SecurityLog",
+      requestId: 7,
+      log: { remoteLocation: "ftp://logs.example.com/upload" },
+    },
+    response: { status: "Accepted", filename: "security.log" },
+    invalid: { logType: "SecurityLog", requestId: 7, log: {} },
+    diagnostic: { instancePath: "/log", keyword: "required" },
+  },
+  InstallCertificate: {
+    request: {
+      certificateType: "ManufacturerRootCertificate",
+      certificate: "-----BEGIN CERTIFICATE-----",
+    },
+    response: { status: "Rejected" },
+    invalid: { certificateType: "ManufacturerRootCertificate", certificate: "x".repeat(5501) },
+    diagnostic: { instancePath: "/certificate", keyword: "maxLength" },
+    invalidResponses: invalidStatuses("NotFound"),
+  },
+  LogStatusNotification: {
+    request: { status: "Uploaded", requestId: 7 },
+    response: {},
+    invalid: { status: "Done" },
+    diagnostic: { instancePath: "/status", keyword: "enum" },
+  },
+  SecurityEventNotification: {
+    request: { type: "FirmwareUpdated", timestamp: "2026-11-22T10:00:00Z" },
+    response: {},
+    invalid: { type: "FirmwareUpdated" },
+    diagnostic: { instancePath: "", keyword: "required" },
+  },
+  SignCertificate: {
+    request: { csr: "-----BEGIN CERTIFICATE REQUEST-----" },
+    response: { status: "Accepted" },
+    invalid: { csr: 42 },
+    diagnostic: { instancePath: "/csr", keyword: "type" },
+  },
+  SignedFirmwareStatusNotification: {
+    request: { status: "SignatureVerified", requestId: 3 },
+    response: {},
+    invalid: { status: "Verified" },
+    diagnostic: { instancePath: "/status", keyword: "enum" },
+  },
+  SignedUpdateFirmware: {
+    request: {
+      requestId: 3,
+      firmware: {
+        location: "https://firmware.example.com/v2.bin",
+        retrieveDateTime: "2026-11-22T10:00:00Z",
+        signingCertificate: "-----BEGIN CERTIFICATE-----",
+        signature: "c2lnbmF0dXJl",
+      },
+    },
+    response: { status: "InvalidCertificate" },
+    invalid: { requestId: 3, firmware: { location: "https://firmware.example.com/v2.bin" } },
+    diagnostic: { instancePath: "/firmware", keyword: "required" },
+    invalidResponses: invalidStatuses("Failed"),
+  },
+};
+
+describe("OCPP 1.6 Security Whitepaper actions", () => {
+  const validator = createValidator({ version: "1.6", schemas: v16 });
+
+  it("covers the 11 whitepaper actions", () => {
+    expect(Object.keys(whitepaper)).toHaveLength(11);
+  });
+
+  it("covers the invalid responses of the certificate and firmware actions", () => {
+    const counts = Object.entries(whitepaper).flatMap(([action, { invalidResponses }]) =>
+      invalidResponses === undefined ? [] : [[action, invalidResponses.length]],
+    );
+    expect(Object.fromEntries(counts)).toEqual({
+      CertificateSigned: 2,
+      GetInstalledCertificateIds: 7,
+      InstallCertificate: 2,
+      SignedUpdateFirmware: 2,
+    });
+  });
+
+  for (const [action, fixture] of Object.entries(whitepaper)) {
+    it("accepts a valid " + action + " request and response", () => {
+      expect(validator.validate(action, "request", fixture.request)).toEqual({
+        ok: true,
+        value: undefined,
+      });
+      expect(validator.validate(action, "response", fixture.response)).toEqual({
+        ok: true,
+        value: undefined,
+      });
+    });
+
+    it("rejects an invalid " + action + " request on " + fixture.diagnostic.keyword, () => {
+      const result = validator.validate(action, "request", fixture.invalid);
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      expect(result.error.diagnostics[0]).toMatchObject(fixture.diagnostic);
+    });
+
+    for (const { payload, diagnostic } of fixture.invalidResponses ?? []) {
+      const fault = diagnostic.keyword + " at " + (diagnostic.instancePath || "the root");
+      it("rejects an invalid " + action + " response on " + fault, () => {
+        const result = validator.validate(action, "response", payload);
+        expect(result.ok).toBe(false);
+        if (result.ok) return;
+        expect(result.error.diagnostics[0]).toMatchObject(diagnostic);
+      });
+    }
+  }
+});
+
 describe("validator isolation", () => {
   it("never validates another version's actions", () => {
     // NotifyAllowedEnergyTransfer is new in 2.1: no implicit conversion.
