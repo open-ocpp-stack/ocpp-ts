@@ -110,6 +110,25 @@ describe("session frame decoding", () => {
     expect(csms.invalid).toEqual([]);
   });
 
+  // ADR 0007: cataloguing the 1.6 Security Whitepaper actions does not change
+  // the answer of a session that does not implement them.
+  it.each([
+    ["csms", "SignCertificate", { csr: "-----BEGIN CERTIFICATE REQUEST-----" }],
+    [
+      "station",
+      "GetLog",
+      { logType: "SecurityLog", requestId: 1, log: { remoteLocation: "https://logs.example.com" } },
+    ],
+  ] as const)(
+    "answers a valid whitepaper CALL without handler with NotImplemented (%s, %s)",
+    async (receiver, action, payload) => {
+      const session = peer("1.6", receiver);
+      await session.receive([2, "sec-1", action, payload]);
+      expect(session.written).toEqual([[4, "sec-1", "NotImplemented", "", {}]]);
+      expect(session.invalid).toEqual([]);
+    },
+  );
+
   it.each([
     ["1.6", "an array", [], "FormationViolation"],
     ["1.6", "a scalar", 1, "FormationViolation"],
