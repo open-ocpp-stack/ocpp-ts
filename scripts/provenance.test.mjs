@@ -1470,8 +1470,8 @@ async function readRootJson(path) {
 
 test("accepts the committed divergence rules", async () => {
   const { rules } = await checkDivergences(root);
-  assert.equal(rules.filter(({ version }) => version === "1.2").length, 19);
-  assert.equal(rules.filter(({ version }) => version === "1.5").length, 14);
+  assert.equal(rules.filter(({ version }) => version === "1.2").length, 24);
+  assert.equal(rules.filter(({ version }) => version === "1.5").length, 21);
   assert.deepEqual(
     rules.filter(({ schema }) => Object.hasOwn(schema, "additionalProperties")),
     [rules.find(({ id }) => id === connectorIdRule)],

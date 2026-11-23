@@ -8,7 +8,7 @@
 // wsdlSha256 (OCPP 1.2/ChargePointService.wsdl.wsdl): 62a9ca425f6fd18aff25e2ba5b721c8e77fbae5880d71bebf7d7de8dca27bf40
 // derivedSchemaManifestSha256: eb25eed0553bf75a8565fe3918206d67c36ea1db38b797d0c992f6acebb9c844
 // derivedSchemaException: 1.2-remote-start-transaction-connector-id (packages/sdk/derived-schemas/v12/RemoteStartTransaction.json)
-// specificationDivergencesSha256: 28345b5b909cb8226dcaffc4261166114bf5e0008638e13dd67e399e525aeb31
+// specificationDivergencesSha256: 51206c5b3bb3992438606e0e8551fe17418043c55006c5f06d04b1afd382d20a
 
 import type { VersionSchemas } from "../schemas.js";
 import AuthorizeRequest from "../../../derived-schemas/v12/Authorize.json" with { type: "json" };
@@ -170,6 +170,13 @@ export const schemas: VersionSchemas<"1.2"> = {
       schema: { properties: { meterType: { maxLength: 25 } } },
     },
     {
+      id: "1.2-change-availability-request-connector-id",
+      action: "ChangeAvailability",
+      kind: "request",
+      source: { document: "OCPP 1.2/OCPP 1.2 specification.pdf.pdf", section: "6.6" },
+      schema: { properties: { connectorId: { minimum: 0 } } },
+    },
+    {
       id: "1.2-change-configuration-request-key",
       action: "ChangeConfiguration",
       kind: "request",
@@ -191,6 +198,13 @@ export const schemas: VersionSchemas<"1.2"> = {
       schema: { properties: { fileName: { maxLength: 255 } } },
     },
     {
+      id: "1.2-meter-values-request-connector-id",
+      action: "MeterValues",
+      kind: "request",
+      source: { document: "OCPP 1.2/OCPP 1.2 specification.pdf.pdf", section: "6.20" },
+      schema: { properties: { connectorId: { minimum: 0 } } },
+    },
+    {
       id: "1.2-remote-start-transaction-connector-id",
       action: "RemoteStartTransaction",
       kind: "request",
@@ -203,6 +217,13 @@ export const schemas: VersionSchemas<"1.2"> = {
       kind: "request",
       source: { document: "OCPP 1.2/OCPP 1.2 specification.pdf.pdf", section: "6.22" },
       schema: { properties: { idTag: { maxLength: 15 } } },
+    },
+    {
+      id: "1.2-start-transaction-request-connector-id",
+      action: "StartTransaction",
+      kind: "request",
+      source: { document: "OCPP 1.2/OCPP 1.2 specification.pdf.pdf", section: "6.28" },
+      schema: { properties: { connectorId: { minimum: 1 } } },
     },
     {
       id: "1.2-start-transaction-request-id-tag",
@@ -219,11 +240,25 @@ export const schemas: VersionSchemas<"1.2"> = {
       schema: { properties: { idTagInfo: { properties: { parentIdTag: { maxLength: 15 } } } } },
     },
     {
+      id: "1.2-status-notification-request-connector-id",
+      action: "StatusNotification",
+      kind: "request",
+      source: { document: "OCPP 1.2/OCPP 1.2 specification.pdf.pdf", section: "6.30" },
+      schema: { properties: { connectorId: { minimum: 0 } } },
+    },
+    {
       id: "1.2-stop-transaction-response-id-tag-info-parent-id-tag",
       action: "StopTransaction",
       kind: "response",
       source: { document: "OCPP 1.2/OCPP 1.2 specification.pdf.pdf", section: "7.10" },
       schema: { properties: { idTagInfo: { properties: { parentIdTag: { maxLength: 15 } } } } },
+    },
+    {
+      id: "1.2-unlock-connector-request-connector-id",
+      action: "UnlockConnector",
+      kind: "request",
+      source: { document: "OCPP 1.2/OCPP 1.2 specification.pdf.pdf", section: "6.34" },
+      schema: { properties: { connectorId: { minimum: 1 } } },
     },
   ],
 };

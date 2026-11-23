@@ -14,7 +14,7 @@ import { schemas as v15 } from "../src/validation/v15.js";
 import { schemas as v16 } from "../src/validation/v16.js";
 import { schemas as v201 } from "../src/validation/v201.js";
 import { schemas as v21 } from "../src/validation/v21.js";
-import { divergenceCases, lengthCases } from "./divergence-cases.js";
+import { divergenceCases, lengthCases, minimumCases } from "./divergence-cases.js";
 import type { DivergenceCase } from "./divergence-cases.js";
 import { payloadsOf } from "./legacy-payloads.js";
 
@@ -618,7 +618,7 @@ describe("actions without rules", () => {
 /** The schema a rule must have, from its case alone. An array index of the path stands for `items`. */
 function ruleSchemaOf({ instancePath, keyword, limit }: DivergenceCase): object {
   if (limit === undefined) {
-    // The connectorId rule, the only one that is not a length.
+    // The rule on the presence of connectorId, the only one that is not a bound.
     return { properties: { idTag: {} }, additionalProperties: false };
   }
   return instancePath
@@ -634,7 +634,7 @@ function ruleSchemaOf({ instancePath, keyword, limit }: DivergenceCase): object 
 describe("the rules of the published sets", () => {
   it("are the ones written out here", () => {
     const published = [...v12.divergences!, ...v15.divergences!].map(({ id }) => id);
-    expect(divergenceCases).toHaveLength(33);
+    expect(divergenceCases).toHaveLength(45);
     expect([...published].sort()).toEqual(divergenceCases.map(({ id }) => id).sort());
   });
 });
@@ -710,6 +710,19 @@ describe.each(lengthCases)("the boundary of $id", (entry) => {
   });
 });
 
+describe.each(minimumCases)("the boundary of $id", (entry) => {
+  const { version, action, kind, limit, payload } = entry;
+
+  it(`accepts ${limit} and refuses ${limit - 1}`, () => {
+    const validator = validatorOf(version, { specificationDivergences: "block" });
+    expect(validator.validate(action, kind, payload(limit))).toStrictEqual({
+      ok: true,
+      value: undefined,
+    });
+    expect(validator.validate(action, kind, payload(limit - 1))).toMatchObject({ ok: false });
+  });
+});
+
 describe("the RemoteStartTransaction connectorId of OCPP 1.2", () => {
   const payload = { idTag: "04A2B3C4", connectorId: 2 };
   const validate = (version: "1.2" | "1.5", value: object) =>
@@ -720,7 +733,7 @@ describe("the RemoteStartTransaction connectorId of OCPP 1.2", () => {
     );
   const accepted = { ok: true, value: undefined };
 
-  it("has no rule on OCPP 1.5, nor when absent", () => {
+  it("is refused neither on OCPP 1.5 nor when absent", () => {
     expect(validate("1.5", payload)).toStrictEqual(accepted);
     expect(validate("1.2", { idTag: "04A2B3C4" })).toStrictEqual(accepted);
   });

@@ -193,6 +193,23 @@
       }
     },
     {
+      "id": "1.2-change-availability-request-connector-id",
+      "version": "1.2",
+      "action": "ChangeAvailability",
+      "kind": "request",
+      "source": {
+        "document": "OCPP 1.2/OCPP 1.2 specification.pdf.pdf",
+        "section": "6.6"
+      },
+      "schema": {
+        "properties": {
+          "connectorId": {
+            "minimum": 0
+          }
+        }
+      }
+    },
+    {
       "id": "1.2-change-configuration-request-key",
       "version": "1.2",
       "action": "ChangeConfiguration",
@@ -244,6 +261,23 @@
       }
     },
     {
+      "id": "1.2-meter-values-request-connector-id",
+      "version": "1.2",
+      "action": "MeterValues",
+      "kind": "request",
+      "source": {
+        "document": "OCPP 1.2/OCPP 1.2 specification.pdf.pdf",
+        "section": "6.20"
+      },
+      "schema": {
+        "properties": {
+          "connectorId": {
+            "minimum": 0
+          }
+        }
+      }
+    },
+    {
       "id": "1.2-remote-start-transaction-connector-id",
       "version": "1.2",
       "action": "RemoteStartTransaction",
@@ -272,6 +306,23 @@
         "properties": {
           "idTag": {
             "maxLength": 15
+          }
+        }
+      }
+    },
+    {
+      "id": "1.2-start-transaction-request-connector-id",
+      "version": "1.2",
+      "action": "StartTransaction",
+      "kind": "request",
+      "source": {
+        "document": "OCPP 1.2/OCPP 1.2 specification.pdf.pdf",
+        "section": "6.28"
+      },
+      "schema": {
+        "properties": {
+          "connectorId": {
+            "minimum": 1
           }
         }
       }
@@ -315,6 +366,23 @@
       }
     },
     {
+      "id": "1.2-status-notification-request-connector-id",
+      "version": "1.2",
+      "action": "StatusNotification",
+      "kind": "request",
+      "source": {
+        "document": "OCPP 1.2/OCPP 1.2 specification.pdf.pdf",
+        "section": "6.30"
+      },
+      "schema": {
+        "properties": {
+          "connectorId": {
+            "minimum": 0
+          }
+        }
+      }
+    },
+    {
       "id": "1.2-stop-transaction-response-id-tag-info-parent-id-tag",
       "version": "1.2",
       "action": "StopTransaction",
@@ -331,6 +399,40 @@
                 "maxLength": 15
               }
             }
+          }
+        }
+      }
+    },
+    {
+      "id": "1.2-unlock-connector-request-connector-id",
+      "version": "1.2",
+      "action": "UnlockConnector",
+      "kind": "request",
+      "source": {
+        "document": "OCPP 1.2/OCPP 1.2 specification.pdf.pdf",
+        "section": "6.34"
+      },
+      "schema": {
+        "properties": {
+          "connectorId": {
+            "minimum": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "1.5-change-availability-request-connector-id",
+      "version": "1.5",
+      "action": "ChangeAvailability",
+      "kind": "request",
+      "source": {
+        "document": "OCPP 1.5/OCPP 1.5 Specification.pdf",
+        "section": "6.7"
+      },
+      "schema": {
+        "properties": {
+          "connectorId": {
+            "minimum": 0
           }
         }
       }
@@ -505,6 +607,57 @@
       }
     },
     {
+      "id": "1.5-meter-values-request-connector-id",
+      "version": "1.5",
+      "action": "MeterValues",
+      "kind": "request",
+      "source": {
+        "document": "OCPP 1.5/OCPP 1.5 Specification.pdf",
+        "section": "6.27"
+      },
+      "schema": {
+        "properties": {
+          "connectorId": {
+            "minimum": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "1.5-remote-start-transaction-request-connector-id",
+      "version": "1.5",
+      "action": "RemoteStartTransaction",
+      "kind": "request",
+      "source": {
+        "document": "OCPP 1.5/OCPP 1.5 Specification.pdf",
+        "section": "6.29"
+      },
+      "schema": {
+        "properties": {
+          "connectorId": {
+            "minimum": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "1.5-reserve-now-request-connector-id",
+      "version": "1.5",
+      "action": "ReserveNow",
+      "kind": "request",
+      "source": {
+        "document": "OCPP 1.5/OCPP 1.5 Specification.pdf",
+        "section": "6.33"
+      },
+      "schema": {
+        "properties": {
+          "connectorId": {
+            "minimum": 0
+          }
+        }
+      }
+    },
+    {
       "id": "1.5-send-local-list-request-hash",
       "version": "1.5",
       "action": "SendLocalList",
@@ -534,6 +687,40 @@
         "properties": {
           "hash": {
             "maxLength": 64
+          }
+        }
+      }
+    },
+    {
+      "id": "1.5-start-transaction-request-connector-id",
+      "version": "1.5",
+      "action": "StartTransaction",
+      "kind": "request",
+      "source": {
+        "document": "OCPP 1.5/OCPP 1.5 Specification.pdf",
+        "section": "6.39"
+      },
+      "schema": {
+        "properties": {
+          "connectorId": {
+            "minimum": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "1.5-status-notification-request-connector-id",
+      "version": "1.5",
+      "action": "StatusNotification",
+      "kind": "request",
+      "source": {
+        "document": "OCPP 1.5/OCPP 1.5 Specification.pdf",
+        "section": "6.41"
+      },
+      "schema": {
+        "properties": {
+          "connectorId": {
+            "minimum": 0
           }
         }
       }
@@ -585,6 +772,23 @@
         "properties": {
           "vendorId": {
             "maxLength": 255
+          }
+        }
+      }
+    },
+    {
+      "id": "1.5-unlock-connector-request-connector-id",
+      "version": "1.5",
+      "action": "UnlockConnector",
+      "kind": "request",
+      "source": {
+        "document": "OCPP 1.5/OCPP 1.5 Specification.pdf",
+        "section": "6.45"
+      },
+      "schema": {
+        "properties": {
+          "connectorId": {
+            "minimum": 1
           }
         }
       }

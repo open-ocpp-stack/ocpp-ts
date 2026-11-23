@@ -10,10 +10,10 @@ export interface DivergenceCase {
   readonly kind: "request" | "response";
   readonly section: string;
   readonly instancePath: string;
-  readonly keyword: "maxLength" | "additionalProperties";
+  readonly keyword: "maxLength" | "minimum" | "additionalProperties";
   readonly category: "value" | "structure";
   readonly code: "PropertyConstraintViolation" | "FormationViolation";
-  /** The value of `keyword` in the rule, for the rules on a length. */
+  /** The value of `keyword` in the rule, for the rules on a bound. */
   readonly limit?: number;
   /** A value the rule refuses, recognizable wherever it would leak. */
   readonly marker: string;
@@ -25,6 +25,12 @@ export interface LengthCase extends DivergenceCase {
   readonly limit: number;
   /** The payload with `value` in the place the rule bounds. */
   readonly payload: (value: string) => object;
+}
+
+export interface MinimumCase extends DivergenceCase {
+  readonly limit: number;
+  /** The payload with `value` in the place the rule bounds. */
+  readonly payload: (value: number) => object;
 }
 
 const T0 = "2026-11-22T10:00:00Z";
@@ -59,6 +65,33 @@ function length(
   };
 }
 
+/** A rule that bounds the `connectorId` of a request: `broken` holds a negative one. */
+function minimum(
+  id: string,
+  action: string,
+  section: string,
+  limit: number,
+  payload: (value: number) => object,
+): MinimumCase {
+  count += 1;
+  const marker = String(918273000 + count);
+  return {
+    id,
+    version: id.startsWith("1.2-") ? "1.2" : "1.5",
+    action,
+    kind: "request",
+    section,
+    instancePath: "/connectorId",
+    keyword: "minimum",
+    category: "value",
+    code: "PropertyConstraintViolation",
+    marker,
+    limit,
+    payload,
+    broken: payload(-Number(marker)),
+  };
+}
+
 const boot = (field: string) => (value: string) => ({
   chargePointVendor: "Vendor",
   chargePointModel: "Model",
@@ -74,6 +107,11 @@ const status = (field: string) => (value: string) => ({
 });
 const keyOf = (value: string) => ({ key: value, value: "1" });
 const valueOf = (value: string) => ({ key: "Key", value });
+const connectorIn = (rest: object) => (value: number) => ({ ...rest, connectorId: value });
+const inoperative = { type: "Inoperative" };
+const started = { idTag: "04A2B3C4", timestamp: T0, meterStart: 0 };
+const available = { status: "Available", errorCode: "NoError" };
+const reserved = { idTag: "04A2B3C4", expiryDate: T0, reservationId: 12 };
 
 // prettier-ignore
 export const lengthCases: readonly LengthCase[] = [
@@ -111,9 +149,28 @@ export const lengthCases: readonly LengthCase[] = [
   length("1.5-status-notification-request-vendor-id", "StatusNotification", "request", "6.41", "/vendorId", 255, status("vendorId")),
 ];
 
-/** Every rule: the lengths, and the only one that is not a length. */
+// The 1.2 RemoteStartTransaction connectorId has no case here: its only rule is
+// the one on its presence, below.
+// prettier-ignore
+export const minimumCases: readonly MinimumCase[] = [
+  minimum("1.2-change-availability-request-connector-id", "ChangeAvailability", "6.6", 0, connectorIn(inoperative)),
+  minimum("1.2-meter-values-request-connector-id", "MeterValues", "6.20", 0, connectorIn({})),
+  minimum("1.2-start-transaction-request-connector-id", "StartTransaction", "6.28", 1, connectorIn(started)),
+  minimum("1.2-status-notification-request-connector-id", "StatusNotification", "6.30", 0, connectorIn(available)),
+  minimum("1.2-unlock-connector-request-connector-id", "UnlockConnector", "6.34", 1, connectorIn({})),
+  minimum("1.5-change-availability-request-connector-id", "ChangeAvailability", "6.7", 0, connectorIn(inoperative)),
+  minimum("1.5-meter-values-request-connector-id", "MeterValues", "6.27", 0, connectorIn({})),
+  minimum("1.5-remote-start-transaction-request-connector-id", "RemoteStartTransaction", "6.29", 1, connectorIn({ idTag: "04A2B3C4" })),
+  minimum("1.5-reserve-now-request-connector-id", "ReserveNow", "6.33", 0, connectorIn(reserved)),
+  minimum("1.5-start-transaction-request-connector-id", "StartTransaction", "6.39", 1, connectorIn(started)),
+  minimum("1.5-status-notification-request-connector-id", "StatusNotification", "6.41", 0, connectorIn(available)),
+  minimum("1.5-unlock-connector-request-connector-id", "UnlockConnector", "6.45", 1, connectorIn({})),
+];
+
+/** Every rule: the bounds, and the only one that is not a bound. */
 export const divergenceCases: readonly DivergenceCase[] = [
   ...lengthCases,
+  ...minimumCases,
   {
     id: "1.2-remote-start-transaction-connector-id",
     version: "1.2",

@@ -7,7 +7,7 @@
 // wsdlSha256 (OCPP 1.5/OCPP_CentralSystemService_1.5_FINAL.wsdl.wsdl): fb7ad5464cb3aab7ebc903a7c90dd7462ff07b8de8181c72be9f876c791e2c1d
 // wsdlSha256 (OCPP 1.5/OCPP_ChargePointService_1.5_FINAL.wsdl.wsdl): aff848dad98d9216b348181db53c7fb8b1e76305473fa604726f897e92f9b6e5
 // derivedSchemaManifestSha256: eb25eed0553bf75a8565fe3918206d67c36ea1db38b797d0c992f6acebb9c844
-// specificationDivergencesSha256: 28345b5b909cb8226dcaffc4261166114bf5e0008638e13dd67e399e525aeb31
+// specificationDivergencesSha256: 51206c5b3bb3992438606e0e8551fe17418043c55006c5f06d04b1afd382d20a
 
 import type { VersionSchemas } from "../schemas.js";
 import AuthorizeRequest from "../../../derived-schemas/v15/Authorize.json" with { type: "json" };
@@ -116,6 +116,13 @@ export const schemas: VersionSchemas<"1.5"> = {
   send: {},
   divergences: [
     {
+      id: "1.5-change-availability-request-connector-id",
+      action: "ChangeAvailability",
+      kind: "request",
+      source: { document: "OCPP 1.5/OCPP 1.5 Specification.pdf", section: "6.7" },
+      schema: { properties: { connectorId: { minimum: 0 } } },
+    },
+    {
       id: "1.5-change-configuration-request-key",
       action: "ChangeConfiguration",
       kind: "request",
@@ -183,6 +190,27 @@ export const schemas: VersionSchemas<"1.5"> = {
       schema: { properties: { fileName: { maxLength: 255 } } },
     },
     {
+      id: "1.5-meter-values-request-connector-id",
+      action: "MeterValues",
+      kind: "request",
+      source: { document: "OCPP 1.5/OCPP 1.5 Specification.pdf", section: "6.27" },
+      schema: { properties: { connectorId: { minimum: 0 } } },
+    },
+    {
+      id: "1.5-remote-start-transaction-request-connector-id",
+      action: "RemoteStartTransaction",
+      kind: "request",
+      source: { document: "OCPP 1.5/OCPP 1.5 Specification.pdf", section: "6.29" },
+      schema: { properties: { connectorId: { minimum: 1 } } },
+    },
+    {
+      id: "1.5-reserve-now-request-connector-id",
+      action: "ReserveNow",
+      kind: "request",
+      source: { document: "OCPP 1.5/OCPP 1.5 Specification.pdf", section: "6.33" },
+      schema: { properties: { connectorId: { minimum: 0 } } },
+    },
+    {
       id: "1.5-send-local-list-request-hash",
       action: "SendLocalList",
       kind: "request",
@@ -195,6 +223,20 @@ export const schemas: VersionSchemas<"1.5"> = {
       kind: "response",
       source: { document: "OCPP 1.5/OCPP 1.5 Specification.pdf", section: "6.38" },
       schema: { properties: { hash: { maxLength: 64 } } },
+    },
+    {
+      id: "1.5-start-transaction-request-connector-id",
+      action: "StartTransaction",
+      kind: "request",
+      source: { document: "OCPP 1.5/OCPP 1.5 Specification.pdf", section: "6.39" },
+      schema: { properties: { connectorId: { minimum: 1 } } },
+    },
+    {
+      id: "1.5-status-notification-request-connector-id",
+      action: "StatusNotification",
+      kind: "request",
+      source: { document: "OCPP 1.5/OCPP 1.5 Specification.pdf", section: "6.41" },
+      schema: { properties: { connectorId: { minimum: 0 } } },
     },
     {
       id: "1.5-status-notification-request-info",
@@ -216,6 +258,13 @@ export const schemas: VersionSchemas<"1.5"> = {
       kind: "request",
       source: { document: "OCPP 1.5/OCPP 1.5 Specification.pdf", section: "6.41" },
       schema: { properties: { vendorId: { maxLength: 255 } } },
+    },
+    {
+      id: "1.5-unlock-connector-request-connector-id",
+      action: "UnlockConnector",
+      kind: "request",
+      source: { document: "OCPP 1.5/OCPP 1.5 Specification.pdf", section: "6.45" },
+      schema: { properties: { connectorId: { minimum: 1 } } },
     },
   ],
 };
