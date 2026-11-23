@@ -1,3 +1,4 @@
 // Type-only entry point: OCPP payload types generated from the schemas this
-// project derives from the OCPP 1.2 WSDLs.
+// project derives from the OCPP 1.2 WSDLs, except for the `connectorId` of
+// RemoteStartTransaction, which comes from the 1.2 specification (ADR 0008).
 export type * from "./generated/v12.js";

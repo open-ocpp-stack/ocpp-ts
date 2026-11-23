@@ -1,6 +1,6 @@
 // Valid payloads of every OCPP 1.2 and 1.5 CALL action, written from the
 // derived schemas (packages/sdk/derived-schemas). They belong to this project:
-// no standard publishes a JSON binding for these versions (ADR 0008).
+// the pinned archives contain no JSON schema for these versions (ADR 0008).
 import type { ActionRole, CallAction, RequestOf, ResponseOf } from "../src/model/index.js";
 
 export type LegacyVersion = "1.2" | "1.5";

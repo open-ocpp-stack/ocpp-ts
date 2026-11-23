@@ -2,7 +2,7 @@ import type { ActionRole, CallAction, SendAction, Version } from "../model/index
 
 /**
  * A JSON Schema document, as vendored from the Open Charge Alliance, or derived
- * by this project from the OCPP 1.2 and 1.5 WSDLs.
+ * by this project for OCPP 1.2 and 1.5 (ADR 0008).
  */
 export type JsonSchemaDocument = Readonly<Record<string, unknown>>;
 

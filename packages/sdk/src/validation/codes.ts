@@ -64,10 +64,10 @@ const legacyCategoryCodes = {
  * whose row 1.2 and 1.5 share, P4-201 §4.3 Table 8 for 2.0.1 and P4-21 §4.3
  * Table 9 for 2.1.
  *
- * - `structure`: 1.x FormationViolation ("syntactically incorrect or not
+ * - `structure`: 1.6 FormationViolation ("syntactically incorrect or not
  *   conform the PDU structure"), 2.x ProtocolError ("not conform the PDU
  *   structure"), following the tables' wording.
- * - 1.x keeps the misspellings `FormationViolation` and
+ * - 1.6 keeps the misspellings `FormationViolation` and
  *   `OccurenceConstraintViolation` on the wire (errata J16E §5.1, §5.2).
  * - `limit` (the engine stopped before checking everything) and
  *   `unknown-action` (no schema for the action and kind) are not specified

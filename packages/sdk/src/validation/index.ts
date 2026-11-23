@@ -1,12 +1,12 @@
 /**
  * Strict OCPP payload validation against a version's JSON schemas: the
- * vendored ones from OCPP 1.6 on, those derived by this project from the WSDLs
- * for OCPP 1.2 and 1.5.
+ * vendored ones from OCPP 1.6 on, those derived by this project for OCPP 1.2
+ * and 1.5.
  *
  * The entry point loads no schema: pass the set of one version, imported
  * from `./validation/v12`, `./validation/v15`, `./validation/v16`,
- * `./validation/v201` or `./validation/v21`. A validator checks payloads of that version only, with no version conversion
- * and no lenient admission.
+ * `./validation/v201` or `./validation/v21`. A validator checks payloads of
+ * that version only, with no version conversion and no lenient admission.
  *
  * @packageDocumentation
  */
