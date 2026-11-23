@@ -22,5 +22,18 @@ const result = await call(station, "BootNotification", {
 if (result.ok) console.log(result.value);
 ```
 
+## OCPP 1.6 security messages
+
+For OCPP 1.6 JSON, the package types the 11 Security Whitepaper actions, and
+`./validation` with `./validation/v16` checks their payloads and directions.
+Message support is not functional security support. The session API does not
+handle these actions yet and checks no payload against the schemas. PKI,
+certificate lifecycle, log upload and firmware signature checks stay with your
+application. [capabilities.json](provenance/capabilities.json) lists what the
+protocol allows; an action in it does not mean that a given station implements
+it.
+
+## License
+
 Original code is licensed under Apache-2.0. See the bundled
 [provenance notice](provenance/NOTICE.md) for the OCA references.
