@@ -4,9 +4,12 @@ This guide tells developers and coding agents which OCPP sources may be used
 for the SDK's models, validation, framing, RPC, interoperability and security,
 and for what. It is not a directory of e-mobility resources.
 
-[sources.json](../packages/sdk/provenance/sources.json) is the sole normative
-authority. [Normative provenance](normative-provenance.md) describes its
-contents and how to verify or update them. Nothing below changes either.
+The OCA publications define the normative rules.
+[sources.json](../packages/sdk/provenance/sources.json) only selects and pins
+the editions, errata and artifacts the SDK follows: it is not a specification,
+and no other file or source may select them.
+[Normative provenance](normative-provenance.md) describes its contents and how
+to verify or update them. This guide changes neither.
 
 ## Order of evidence
 
@@ -22,21 +25,44 @@ contents and how to verify or update them. Nothing below changes either.
   silently.
 - Cite level 1 with the abbreviations of the [OCPP-J codec](ocpp-j-codec.md),
   for example `E201 §4.2`.
-- The specification PDFs are not in the repository. Without the pinned document
-  at hand, reuse a citation the repository already holds, or label the claim as
-  unverified. Do not cite a section from memory or from a mirror.
+- The specification PDFs are not in the repository. To check a claim, download
+  the archive from its manifest URL outside the checkout, compare its SHA-256,
+  and read the pinned document. Otherwise label the claim as unverified. Do not
+  cite a section from memory or from a mirror.
+- A citation the repository already holds may be repeated only for the same
+  statement, version, edition and errata revision, with a link to where it
+  stands. It does not cover a broader, narrower or neighboring claim, and an
+  interpretation next to it is not evidence. The document, commit or pull
+  request that introduced it must say that it was checked against the pinned
+  document, and the pin must not have changed since. Failing that, the claim is
+  unverified until someone opens the document.
 
 ## Name the kind of claim
 
 Say which kind a statement is in the code comment, documentation, commit or
 review where it appears.
 
-| Kind                      | Evidence to give                                       | Consequence in the SDK                                                                                                                                              |
-| ------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Normative rule            | Pinned edition, section, and errata when one applies   | Strict default behavior                                                                                                                                             |
-| Vendor behavior           | Peer, its version and the observation                  | Never a strict default; a candidate for an opt-in compatibility profile (#24). Reference peers are recorded in the [interoperability experiment](interop/README.md) |
-| Implementation policy     | The gap in the pinned text, and the choice made        | Marked _not specified_ as in the [decoder decisions](ocpp-j-codec.md#decoder-decisions); a [decision record](decisions/README.md) when it shapes the public API     |
-| Unverified interpretation | The source consulted, and the check that is still owed | No type, validator or conformance test may rest on it                                                                                                               |
+| Kind                      | Evidence to give                                                                                                                        | Consequence in the SDK                                                                                                                                              |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Normative rule            | Pinned edition, section, and errata when one applies, with the requirement level of the text (SHALL, SHOULD, MAY) and its preconditions | Depends on that level, see below                                                                                                                                    |
+| Vendor behavior           | Peer, its version and the observation                                                                                                   | Never a strict default; a candidate for an opt-in compatibility profile (#24). Reference peers are recorded in the [interoperability experiment](interop/README.md) |
+| Implementation policy     | The gap in the pinned text, and the choice made                                                                                         | Marked _not specified_ as in the [decoder decisions](ocpp-j-codec.md#decoder-decisions); a [decision record](decisions/README.md) when it shapes the public API     |
+| Unverified interpretation | The source consulted, and the check that is still owed                                                                                  | No type, validator or conformance test may rest on it                                                                                                               |
+
+A normative rule is not always mandatory. The key words are those of RFC 2119
+(J16 and P4 §1.4; OCPP 1.6 Edition 2 §2.1; P2-201 and P2-21 §2.1.3):
+
+- **Mandatory** (SHALL, MUST, REQUIRED and their negations): strict mode applies
+  it, within the rule's preconditions, to the SDK's own behavior and to the peer
+  violations its frame, action, payload and session checks can observe.
+- **Recommended** (SHOULD, RECOMMENDED): strict mode does not refuse a peer that
+  departs from it. The SDK follows it when it is the party addressed. A
+  departure is an implementation policy and needs a technically valid reason:
+  OCPP 1.6 Edition 2 §2.1 and P2-201 and P2-21 §2.1.3 exclude commercial
+  grounds, cost of implementation and likelihood of use.
+- **Optional** (MAY, OPTIONAL, and optional features or messages): allowed, not
+  imposed. A peer may lack it, and the SDK need not enable it by default. Once a
+  party uses it, the mandatory rules on its use apply.
 
 ## Sources
 
@@ -168,6 +194,9 @@ General e-mobility handbooks, cross-protocol agent skills, experimental
 transports and charger business logic do not belong in this guide.
 
 ## Maintenance
+
+The section citations in this guide were checked on 2026-11-23 against the
+pinned documents, after their SHA-256 values.
 
 - When a pin changes, or before relying on a source, read it again and update
   its commit, versions and date. Add a source only with all six fields.
