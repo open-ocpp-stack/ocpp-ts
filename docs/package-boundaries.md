@@ -46,10 +46,11 @@ payload types of `/model/v12` and `/model/v15` are generated from them.
 Each `/validation` version entry point imports its own version's directory
 only, as JSON modules, so importing one version never loads another. The
 boundary check of the package verifier enforces it: every version has one
-schema directory, and a version without that rule fails. `/validation` loads no schema: its validator receives one
-version's set. The internal JSON Schema engine ships in `dist/json-schema/`
-without an export. [Validation](validation.md) describes the checks, their order
-and the error codes per version.
+schema directory, and a version without that rule fails. `/validation` loads no
+schema: its validator receives one version's set. The internal JSON Schema
+engine ships in `dist/json-schema/` without an export.
+[Validation](validation.md) describes the checks, their order and the error
+codes per version.
 
 Architecture decisions are recorded as MADR in
 [`docs/decisions/`](decisions/README.md).
@@ -90,9 +91,10 @@ manifest.
 
 The tarball must hold exactly the allowlisted files. The allowlist takes both
 schema directories from their manifests. Whatever the manifests list, no packed
-file may have the extension `.wsdl`, `.xsd`, `.xml`, `.pdf` or `.zip`. The npm installs enable engine checks. The verifier reports the tarball size,
-files and dependency trees. Set `OCPP_PACK_DIR` to an absolute directory to
-retain the tarball.
+file may have the extension `.wsdl`, `.xsd`, `.xml`, `.pdf` or `.zip`. The npm
+installs enable engine checks. The verifier reports the tarball size, files and
+dependency trees. Set `OCPP_PACK_DIR` to an absolute directory to retain the
+tarball.
 
 ```sh
 mise install node@22.13.0 node@24.0.0 node@24.22.3 node@26.0.0

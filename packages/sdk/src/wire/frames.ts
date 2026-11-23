@@ -2,10 +2,11 @@ import type { Version } from "../model/index.js";
 import type { Payload } from "./index.js";
 
 // The pinned OCA sources hold no OCPP-J specification document and no JSON
-// schema for OCPP 1.2 and 1.5: J16 §3.1.2 Table 1 only lists their subprotocol
-// names. Their JSON bindings are derived from OCPP-J 1.6 (ADR 0008): every J16
-// rule below applies to them by that derivation, and their table rows are the
-// 1.6 row.
+// schema for OCPP 1.2 and 1.5. J16 §3.1.2 lists their subprotocol names (Table
+// 1) and says that the JSON solution can be used for older versions, but gives
+// no frames or payload schema for them. Their JSON bindings are derived from
+// OCPP-J 1.6 (ADR 0008): every J16 rule below applies to them by that
+// derivation, and their table rows are the 1.6 row.
 // Frame shapes: J16 §4.2.1-4.2.3, P4-201 §4.2.1-4.2.3, P4-21 §4.2.1-4.2.4.
 // CALL, CALLRESULT and SEND payloads may be `null` (J16 Table 4, P4 §4.1.5);
 // error details are always objects ("MUST fill in an empty object").

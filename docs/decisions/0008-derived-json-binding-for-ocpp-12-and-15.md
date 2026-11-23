@@ -108,6 +108,25 @@ JSON keys are the XSD names. A 1.5 MeterValues request therefore nests
 `values[].value[].value`, where the GIR page nests `values[].values[].value`.
 Accepting the GIR spelling would be an opt-in compatibility profile (#24).
 
+### Frames
+
+The JSON frames of 1.2 and 1.5 follow OCPP-J 1.6 Edition 2: the frame envelope,
+the message types, the limit on the message id, the error codes with their 1.6
+spellings (`FormationViolation`, `OccurenceConstraintViolation`) and the
+response owed to a frame the decoder refuses.
+
+- This is the project's choice. It is anchored on J16 §3.1.2, quoted above, and
+  no pinned source specifies it for 1.2 or 1.5.
+- The 1.2 and 1.5 rows of the codec tables are the 1.6 row, so the decoder and
+  the encoder have no branch for these versions.
+- The message id keeps the 1.6 rule, a non-empty string of at most 36
+  characters (J16 §4.1.4). The informative
+  [GIR specification](https://www.gir.fr/ocppjs/ocpp_srpc_spec.shtml) (read
+  2026-11-23) limits it to 36 letters and digits (`[0-9A-Za-z]`). The codec
+  does not restrict the characters.
+- Sessions do not negotiate these versions in this change: `ProtocolProfile`
+  names neither.
+
 ### Evidence for the mapping
 
 `scripts/calibrate_legacy_schemas.py` applies the converter to the pinned 1.6
@@ -159,11 +178,13 @@ accepted this residual risk on 2026-11-23.
 - Good, because every 1.2 and 1.5 schema is regenerated and compared with
   digest-pinned sources.
 - Good, because a source construct nobody reviewed fails the conversion.
+- Good, because 1.2 and 1.5 frames use the codec of 1.6, with no second set of
+  rules to maintain.
 - Bad, because the redistribution risk stated above is accepted, not resolved.
 - Bad, because the binding is the project's own: a peer may follow the GIR
-  page, the lengths of the specification or another mapping. The project
-  claims neither OCA conformance nor interoperability. #90 tracks a replay
-  against SteVe.
+  page, the lengths of the specification, another mapping or other frame
+  rules. The project claims neither OCA conformance nor interoperability. #90
+  tracks a replay against SteVe.
 - Bad, because the converter, its exception and the calibration are ours to
   maintain.
 
@@ -173,7 +194,8 @@ accepted this residual risk on 2026-11-23.
 source WSDLs, the exception and unlisted files. The `derived-schemas` job of the
 deep workflow runs the converter tests, compares the files with the pinned WSDLs
 and runs the calibration. A schema test compiles every derived schema with the
-engine.
+engine. The wire tests run the 1.6 rows on 1.2, 1.5 and 1.6, and a test checks
+that the 1.2 and 1.5 tables are the 1.6 objects.
 
 ## Pros and Cons of the Options
 
