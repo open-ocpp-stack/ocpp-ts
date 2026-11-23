@@ -125,6 +125,13 @@ class ReadReleases(unittest.TestCase):
                         bindings, verified, schemas = self.read(release)
                         self.assertEqual(bindings, [{
                             "version": version,
+                            "binding": "json",
+                            "types": {"CALL": ["Authorize", "Heartbeat", "Reset"], "SEND": []},
+                            "origins": {
+                                "derived-ocpp-j-1.6": ["Authorize", "Heartbeat", "Reset"],
+                            },
+                        }, {
+                            "version": version,
                             "binding": "soap",
                             "types": {"CALL": ["Authorize", "Heartbeat", "Reset"], "SEND": []},
                             "origins": {"specification": ["Authorize", "Heartbeat", "Reset"]},

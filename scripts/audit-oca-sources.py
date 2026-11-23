@@ -16,8 +16,8 @@ INVENTORY = ROOT / "normative/inventory.json"
 SCHEMAS = ROOT / "packages/sdk/schemas"
 SCHEMA_DIRECTORIES = {"1.6": "v16", "2.0.1": "v201", "2.1": "v21"}
 SCHEMA_COUNTS = {"1.6": 78, "2.0.1": 128, "2.1": 181}
-# provenance.mjs holds the same legacy versions, keys and SOAP receivers, compared
-# by provenance.test.mjs, and the rest of the manifest validation.
+# provenance.mjs holds the same legacy versions, keys, SOAP receivers and derived
+# origin, compared by provenance.test.mjs, and the rest of the manifest validation.
 # Versions OCA publishes without JSON schema, OCPP-J specification or edition.
 LEGACY_VERSIONS = {"1.2", "1.5"}
 REQUIRED_LEGACY_RELEASE_KEYS = {
@@ -37,6 +37,9 @@ SUPPLEMENT_KEYS = {
 SOAP_RECEIVERS = {"csms", "station"}
 # Origin of the actions a release publishes itself, next to the supplement ids.
 BASE_ORIGIN = "specification"
+# Only origin of the JSON binding of a legacy version: no archive publishes that
+# binding, this project derives it from the WSDLs and OCPP-J 1.6 (ADR 0008).
+DERIVED_JSON_ORIGIN = "derived-ocpp-j-1.6"
 WSDL = "{http://schemas.xmlsoap.org/wsdl/}"
 
 
@@ -261,6 +264,13 @@ def inventory_for_release(release, archive_directory, verified_archives, schemas
         if "soapServices" in release:
             operations = soap_actions(archive, release["soapServices"])
             actions = {"CALL": sorted(set().union(*operations.values())), "SEND": []}
+            if version in LEGACY_VERSIONS:
+                bindings.append({
+                    "version": version,
+                    "binding": "json",
+                    "types": actions,
+                    "origins": {DERIVED_JSON_ORIGIN: action_names(actions)},
+                })
             bindings.append({
                 "version": version,
                 "binding": "soap",

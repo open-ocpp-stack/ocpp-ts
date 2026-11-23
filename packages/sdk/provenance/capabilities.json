@@ -1,9 +1,118 @@
 {
   "formatVersion": 1,
   "sourceManifestSha256": "af9e55d220634019fa269ebe8e56dddef262e705066e57a41c8b91c5146c06a1",
-  "inventorySha256": "67f487b52754fc7abcd6ab09a913e75554afd2fed53411e7cb3d3b6af02bb086",
-  "directionRulesSha256": "6c88d88130c3fba4a0f90eed7db610101466ef47c4f5ddebb515f6e2da6a690c",
+  "inventorySha256": "8fccfa422eac5c3fb78df16bbd111bc434895342b656833ada9db5155c655e40",
+  "directionRulesSha256": "c75351fccf2d66dfc13c39fbf78e54726f61983321876b967cfcbf227d3ea73a",
   "bindings": [
+    {
+      "version": "1.2",
+      "binding": "json",
+      "origins": {
+        "derived-ocpp-j-1.6": [
+          "Authorize",
+          "BootNotification",
+          "ChangeAvailability",
+          "ChangeConfiguration",
+          "ClearCache",
+          "DiagnosticsStatusNotification",
+          "FirmwareStatusNotification",
+          "GetDiagnostics",
+          "Heartbeat",
+          "MeterValues",
+          "RemoteStartTransaction",
+          "RemoteStopTransaction",
+          "Reset",
+          "StartTransaction",
+          "StatusNotification",
+          "StopTransaction",
+          "UnlockConnector",
+          "UpdateFirmware"
+        ]
+      },
+      "actions": {
+        "station": {
+          "CALL": [
+            "Authorize",
+            "BootNotification",
+            "DiagnosticsStatusNotification",
+            "FirmwareStatusNotification",
+            "Heartbeat",
+            "MeterValues",
+            "StartTransaction",
+            "StatusNotification",
+            "StopTransaction"
+          ],
+          "CALLRESULT": [
+            "ChangeAvailability",
+            "ChangeConfiguration",
+            "ClearCache",
+            "GetDiagnostics",
+            "RemoteStartTransaction",
+            "RemoteStopTransaction",
+            "Reset",
+            "UnlockConnector",
+            "UpdateFirmware"
+          ],
+          "CALLERROR": [
+            "ChangeAvailability",
+            "ChangeConfiguration",
+            "ClearCache",
+            "GetDiagnostics",
+            "RemoteStartTransaction",
+            "RemoteStopTransaction",
+            "Reset",
+            "UnlockConnector",
+            "UpdateFirmware"
+          ],
+          "CALLRESULTERROR": [],
+          "SEND": []
+        },
+        "csms": {
+          "CALL": [
+            "ChangeAvailability",
+            "ChangeConfiguration",
+            "ClearCache",
+            "GetDiagnostics",
+            "RemoteStartTransaction",
+            "RemoteStopTransaction",
+            "Reset",
+            "UnlockConnector",
+            "UpdateFirmware"
+          ],
+          "CALLRESULT": [
+            "Authorize",
+            "BootNotification",
+            "DiagnosticsStatusNotification",
+            "FirmwareStatusNotification",
+            "Heartbeat",
+            "MeterValues",
+            "StartTransaction",
+            "StatusNotification",
+            "StopTransaction"
+          ],
+          "CALLERROR": [
+            "Authorize",
+            "BootNotification",
+            "DiagnosticsStatusNotification",
+            "FirmwareStatusNotification",
+            "Heartbeat",
+            "MeterValues",
+            "StartTransaction",
+            "StatusNotification",
+            "StopTransaction"
+          ],
+          "CALLRESULTERROR": [],
+          "SEND": []
+        },
+        "local-controller": {
+          "CALL": [],
+          "CALLRESULT": [],
+          "CALLERROR": [],
+          "CALLRESULTERROR": [],
+          "SEND": []
+        }
+      }
+    },
     {
       "version": "1.2",
       "binding": "soap",
@@ -81,6 +190,142 @@
             "StopTransaction"
           ],
           "CALLERROR": [],
+          "CALLRESULTERROR": [],
+          "SEND": []
+        },
+        "local-controller": {
+          "CALL": [],
+          "CALLRESULT": [],
+          "CALLERROR": [],
+          "CALLRESULTERROR": [],
+          "SEND": []
+        }
+      }
+    },
+    {
+      "version": "1.5",
+      "binding": "json",
+      "origins": {
+        "derived-ocpp-j-1.6": [
+          "Authorize",
+          "BootNotification",
+          "CancelReservation",
+          "ChangeAvailability",
+          "ChangeConfiguration",
+          "ClearCache",
+          "DataTransfer",
+          "DiagnosticsStatusNotification",
+          "FirmwareStatusNotification",
+          "GetConfiguration",
+          "GetDiagnostics",
+          "GetLocalListVersion",
+          "Heartbeat",
+          "MeterValues",
+          "RemoteStartTransaction",
+          "RemoteStopTransaction",
+          "ReserveNow",
+          "Reset",
+          "SendLocalList",
+          "StartTransaction",
+          "StatusNotification",
+          "StopTransaction",
+          "UnlockConnector",
+          "UpdateFirmware"
+        ]
+      },
+      "actions": {
+        "station": {
+          "CALL": [
+            "Authorize",
+            "BootNotification",
+            "DataTransfer",
+            "DiagnosticsStatusNotification",
+            "FirmwareStatusNotification",
+            "Heartbeat",
+            "MeterValues",
+            "StartTransaction",
+            "StatusNotification",
+            "StopTransaction"
+          ],
+          "CALLRESULT": [
+            "CancelReservation",
+            "ChangeAvailability",
+            "ChangeConfiguration",
+            "ClearCache",
+            "DataTransfer",
+            "GetConfiguration",
+            "GetDiagnostics",
+            "GetLocalListVersion",
+            "RemoteStartTransaction",
+            "RemoteStopTransaction",
+            "ReserveNow",
+            "Reset",
+            "SendLocalList",
+            "UnlockConnector",
+            "UpdateFirmware"
+          ],
+          "CALLERROR": [
+            "CancelReservation",
+            "ChangeAvailability",
+            "ChangeConfiguration",
+            "ClearCache",
+            "DataTransfer",
+            "GetConfiguration",
+            "GetDiagnostics",
+            "GetLocalListVersion",
+            "RemoteStartTransaction",
+            "RemoteStopTransaction",
+            "ReserveNow",
+            "Reset",
+            "SendLocalList",
+            "UnlockConnector",
+            "UpdateFirmware"
+          ],
+          "CALLRESULTERROR": [],
+          "SEND": []
+        },
+        "csms": {
+          "CALL": [
+            "CancelReservation",
+            "ChangeAvailability",
+            "ChangeConfiguration",
+            "ClearCache",
+            "DataTransfer",
+            "GetConfiguration",
+            "GetDiagnostics",
+            "GetLocalListVersion",
+            "RemoteStartTransaction",
+            "RemoteStopTransaction",
+            "ReserveNow",
+            "Reset",
+            "SendLocalList",
+            "UnlockConnector",
+            "UpdateFirmware"
+          ],
+          "CALLRESULT": [
+            "Authorize",
+            "BootNotification",
+            "DataTransfer",
+            "DiagnosticsStatusNotification",
+            "FirmwareStatusNotification",
+            "Heartbeat",
+            "MeterValues",
+            "StartTransaction",
+            "StatusNotification",
+            "StopTransaction"
+          ],
+          "CALLERROR": [
+            "Authorize",
+            "BootNotification",
+            "DataTransfer",
+            "DiagnosticsStatusNotification",
+            "FirmwareStatusNotification",
+            "Heartbeat",
+            "MeterValues",
+            "StartTransaction",
+            "StatusNotification",
+            "StopTransaction"
+          ],
           "CALLRESULTERROR": [],
           "SEND": []
         },

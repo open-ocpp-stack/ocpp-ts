@@ -19,6 +19,7 @@ import {
   checkDerivedSchemas,
   checkProvenance,
   checkSchemas,
+  derivedJsonOrigin,
   documentKeys,
   legacyErrataKeys,
   legacyVersions,
@@ -102,13 +103,26 @@ function bindingOf({ bindings }, version, binding) {
   return bindings.find((entry) => entry.version === version && entry.binding === binding);
 }
 
+function requireOneAssignment(source, name) {
+  const assignments = source.match(new RegExp(`\\b${name}\\b[^\\n=]*=(?!=)`, "g")) ?? [];
+  assert.equal(assignments.length, 1, `Expected one assignment of ${name} in ${audit}`);
+}
+
+// The value of the only `name = "…"` of a Python source, read as text like the
+// sets below.
+function pythonString(source, name) {
+  requireOneAssignment(source, name);
+  const value = new RegExp(`^${name} = "([^"\\\\\\n]+)"$`, "m").exec(source)?.[1];
+  assert(value !== undefined, `${name} in ${audit} must be a plain string literal`);
+  return value;
+}
+
 // The keys or versions of the only `name = {…}` of a Python source, read as
 // text: the job that runs these tests provisions no Python. Anything but a set
 // of distinct string literals is refused, so no element can be lost unnoticed.
 function pythonKeys(source, name) {
   const label = `${name} in ${audit}`;
-  const assignments = source.match(new RegExp(`\\b${name}\\b[^\\n=]*=(?!=)`, "g")) ?? [];
-  assert.equal(assignments.length, 1, `Expected one assignment of ${label}`);
+  requireOneAssignment(source, name);
   const body = new RegExp(`^${name} = \\{([^{}]*)\\}$`, "m").exec(source)?.[1];
   assert(body !== undefined, `${label} must be a set literal`);
   const elements = body.replace(/#.*/g, "").trim().replace(/,$/, "").split(",");
@@ -176,6 +190,23 @@ test("lists the same manifest keys in the JavaScript check and the Python audit"
       `${name} in ${audit} and the key lists of scripts/provenance.mjs differ`,
     );
   }
+  assert.equal(pythonString(source, "DERIVED_JSON_ORIGIN"), derivedJsonOrigin);
+});
+
+test("refuses a Python string it cannot read whole", () => {
+  assert.equal(pythonString('OTHER = "x"\nORIGIN = "a-1.6"\n', "ORIGIN"), "a-1.6");
+  for (const [source, message] of [
+    ['OTHER_ORIGIN = "id"', /Expected one assignment of ORIGIN/],
+    ['ORIGIN = "id"\nORIGIN += "x"', /Expected one assignment of ORIGIN/],
+    ['ORIGIN = "id" "x"', /ORIGIN .* must be a plain string literal/],
+    ['ORIGIN = "id" + OTHER', /ORIGIN .* must be a plain string literal/],
+    ['ORIGIN = f"{OTHER}" "x"', /ORIGIN .* must be a plain string literal/],
+    ["ORIGIN = 'id'", /ORIGIN .* must be a plain string literal/],
+    ['ORIGIN = ""', /ORIGIN .* must be a plain string literal/],
+    ['ORIGIN = "a\\x62"', /ORIGIN .* must be a plain string literal/],
+  ]) {
+    assert.throws(() => pythonString(source, "ORIGIN"), message);
+  }
 });
 
 test("refuses a Python key list it cannot read whole", () => {
@@ -228,6 +259,16 @@ test("traces every action to the specification or the supplement that publishes 
     assert.deepEqual(bindingOf(matrix, version, binding).origins, {
       specification: [...CALL, ...SEND].sort(),
     });
+  }
+  for (const [version, size] of [
+    ["1.2", 18],
+    ["1.5", 24],
+  ]) {
+    const { CALL, SEND } = bindingOf(inventory, version, "json").types;
+    assert.equal(CALL.length, size);
+    assert.deepEqual(SEND, []);
+    const { origins: derived } = bindingOf(matrix, version, "json");
+    assert.deepEqual(derived, { [derivedJsonOrigin]: CALL });
   }
 });
 
@@ -833,6 +874,44 @@ const refusedOrigins = [
     },
     /Action NotifyPeriodicEventStream of OCPP 2\.1 json has no origin/,
   ],
+  ...legacyVersions.map((version) => [
+    `the specification as the origin of the OCPP ${version} JSON binding`,
+    (_json, inventory) => {
+      const binding = bindingOf(inventory, version, "json");
+      binding.origins = { specification: binding.types.CALL };
+    },
+    new RegExp(`Unknown key specification in OCPP ${version} json origins`),
+  ]),
+  ...legacyVersions.map((version) => [
+    `the specification as a second origin of the OCPP ${version} JSON binding`,
+    (_json, inventory) => {
+      const { origins } = bindingOf(inventory, version, "json");
+      origins.specification = origins[derivedJsonOrigin].splice(0, 1);
+    },
+    new RegExp(`Unknown key specification in OCPP ${version} json origins`),
+  ]),
+  [
+    "a derived JSON binding without its origin",
+    (_json, inventory) => {
+      bindingOf(inventory, "1.5", "json").origins = {};
+    },
+    /Missing key derived-ocpp-j-1\.6 in OCPP 1\.5 json origins/,
+  ],
+  ...[
+    ["1.2", "soap"],
+    ["1.5", "soap"],
+    ["1.6", "json"],
+    ["1.6", "soap"],
+    ["2.0.1", "json"],
+    ["2.1", "json"],
+  ].map(([version, binding]) => [
+    `the derived origin on the OCPP ${version} ${binding} binding`,
+    (_json, inventory) => {
+      const { origins } = bindingOf(inventory, version, binding);
+      origins[derivedJsonOrigin] = origins.specification.splice(0, 1);
+    },
+    new RegExp(`Unknown key derived-ocpp-j-1\\.6 in OCPP ${version} ${binding} origins`),
+  ]),
 ];
 
 for (const [name, edit, message] of refusedOrigins) {
@@ -866,6 +945,104 @@ test("rejects a direction rule mixing origins", async () => {
     /Direction rule CALL station → csms of OCPP 1\.6 json mixes origins/,
   );
 });
+
+function withoutAction(actions, removed) {
+  assert(actions.includes(removed));
+  return actions.filter((action) => action !== removed);
+}
+
+// Removes an action from every place that lists it for a binding, so that only
+// the comparison with the other binding of the version can notice.
+function removeAction(directory, version, binding, action) {
+  const edit = (file, change) =>
+    editJson(directory, `normative/${file}`, (value) => change(bindingOf(value, version, binding)));
+  return Promise.all([
+    edit("inventory.json", (entry) => {
+      entry.types.CALL = withoutAction(entry.types.CALL, action);
+      for (const [origin, actions] of Object.entries(entry.origins)) {
+        entry.origins[origin] = withoutAction(actions, action);
+      }
+      const services = Object.entries(entry.receivingServices ?? {});
+      for (const [receiver, actions] of services.filter(([, names]) => names.includes(action))) {
+        entry.receivingServices[receiver] = withoutAction(actions, action);
+      }
+    }),
+    edit("directions.json", ({ rules }) => {
+      for (const rule of rules.filter(({ actions }) => actions.includes(action))) {
+        rule.actions = withoutAction(rule.actions, action);
+      }
+    }),
+  ]);
+}
+
+for (const version of legacyVersions) {
+  for (const [binding, other] of [
+    ["json", "soap"],
+    ["soap", "json"],
+  ]) {
+    test(`rejects an action missing from the ${version} ${binding} binding`, async () => {
+      await assert.rejects(
+        checkEditedProvenance((directory) => removeAction(directory, version, binding, "Reset")),
+        new RegExp(
+          `OCPP ${version} json and soap bindings have different actions: only ${other} CALL Reset$`,
+        ),
+      );
+    });
+  }
+}
+
+test("names the differences in both directions between the bindings of a legacy version", async () => {
+  await assert.rejects(
+    checkEditedProvenance(async (directory) => {
+      await removeAction(directory, "1.5", "json", "Reset");
+      await removeAction(directory, "1.5", "soap", "ClearCache");
+    }),
+    /OCPP 1\.5 json and soap bindings have different actions: only json CALL ClearCache, only soap CALL Reset$/,
+  );
+});
+
+test("rejects a DataTransfer that the JSON binding routes one way only", async () => {
+  await assert.rejects(
+    checkEditedProvenance((directory) =>
+      editJson(directory, "normative/directions.json", (directions) => {
+        const rule = bindingOf(directions, "1.5", "json").rules.find(
+          ({ sender }) => sender === "csms",
+        );
+        rule.actions = withoutAction(rule.actions, "DataTransfer");
+      }),
+    ),
+    /OCPP 1\.5 json and soap bindings have different routes: only soap CALL csms → station DataTransfer$/,
+  );
+});
+
+const jsonIndexOf = ({ bindings }, version) =>
+  bindings.findIndex((entry) => entry.version === version && entry.binding === "json");
+
+for (const file of ["inventory.json", "directions.json"]) {
+  for (const version of legacyVersions) {
+    for (const [name, edit] of [
+      ["without", (bindings, index) => bindings.splice(index, 1)],
+      [
+        "after the SOAP one in",
+        (bindings, index) => bindings.splice(index, 2, bindings[index + 1], bindings[index]),
+      ],
+      ["twice in", (bindings, index) => bindings.splice(index, 0, bindings[index])],
+    ]) {
+      test(`rejects the ${version} JSON binding ${name} ${file}`, async () => {
+        await assert.rejects(
+          checkEditedProvenance((directory) =>
+            editJson(directory, `normative/${file}`, (value) => {
+              const index = jsonIndexOf(value, version);
+              assert(index >= 0);
+              edit(value.bindings, index);
+            }),
+          ),
+          new RegExp(`normative/${file} must list the supported bindings in order`),
+        );
+      });
+    }
+  }
+}
 
 test("rejects a security whitepaper archive missing from the verified archives", async () => {
   await assert.rejects(
