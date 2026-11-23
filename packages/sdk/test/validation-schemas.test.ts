@@ -94,10 +94,17 @@ const derivedProblems = (schema: SchemaNode, pointer = "#"): string[] => {
   const problems = Object.keys(schema)
     .filter((key) => !derivedKeywords.has(key) && !(pointer === "#" && key === "$schema"))
     .map((key) => `${pointer}: ${key}`);
-  if (schema["type"] === "object") {
+  const { type } = schema;
+  if (typeof type !== "string") problems.push(`${pointer}: no type`);
+  if (pointer === "#" && type !== "object") problems.push(`${pointer}: not an object`);
+  if (type === "object") {
+    if (!Object.hasOwn(schema, "properties")) problems.push(`${pointer}: no properties`);
     if (schema["additionalProperties"] !== false) problems.push(`${pointer}: open object`);
   } else if (Object.hasOwn(schema, "properties")) {
     problems.push(`${pointer}: properties outside an object`);
+  }
+  if ((type === "array") !== Object.hasOwn(schema, "items")) {
+    problems.push(`${pointer}: ${type === "array" ? "no items" : "items outside an array"}`);
   }
   const properties = (schema["properties"] ?? {}) as Readonly<Record<string, SchemaNode>>;
   for (const [name, property] of Object.entries(properties)) {
@@ -137,7 +144,7 @@ describe("derived schema keyword guard", () => {
   it.each(["description", "title", "id", "definitions", "$ref", "minItems", "$schema"])(
     "reports a nested %s keyword, but not a property of that name",
     (key) => {
-      const closed = { type: "object", additionalProperties: false };
+      const closed = { type: "object", properties: {}, additionalProperties: false };
       const named = { ...closed, properties: { [key]: { type: "string" } } };
       const nested = { type: "array", items: { ...closed, [key]: "x" } };
       expect(derivedProblems(named)).toEqual([]);
@@ -148,7 +155,49 @@ describe("derived schema keyword guard", () => {
   );
 
   it("reports an object that accepts additional properties", () => {
-    expect(derivedProblems({ type: "object" })).toEqual(["#: open object"]);
-    expect(derivedProblems({ properties: {} })).toEqual(["#: properties outside an object"]);
+    expect(derivedProblems({ type: "object", properties: {} })).toEqual(["#: open object"]);
+  });
+
+  it.each([
+    ["an empty schema", {}, ["no type", "not an object"]],
+    [
+      "properties without a type",
+      { properties: {} },
+      ["no type", "not an object", "properties outside an object"],
+    ],
+    ["a list of types", { type: ["object"] }, ["no type", "not an object"]],
+    ["a primitive", { type: "string" }, ["not an object"]],
+    [
+      "an object without properties",
+      { type: "object", additionalProperties: false },
+      ["no properties"],
+    ],
+  ])("reports %s at the root", (_name, schema, problems) => {
+    expect(derivedProblems(schema)).toEqual(problems.map((problem) => `#: ${problem}`));
+  });
+
+  it.each([
+    ["an empty schema", {}, ["no type"]],
+    ["properties without a type", { properties: {} }, ["no type", "properties outside an object"]],
+    [
+      "an object without properties",
+      { type: "object", additionalProperties: false },
+      ["no properties"],
+    ],
+    ["an open object", { type: "object", properties: {} }, ["open object"]],
+    ["an array without items", { type: "array" }, ["no items"]],
+    [
+      "a primitive with items",
+      { type: "string", items: { type: "string" } },
+      ["items outside an array"],
+    ],
+  ])("reports %s below the root", (_name, schema, problems) => {
+    const closed = { type: "object", additionalProperties: false };
+    expect(derivedProblems({ ...closed, properties: { a: schema } })).toEqual(
+      problems.map((problem) => `#/properties/a: ${problem}`),
+    );
+    expect(
+      derivedProblems({ ...closed, properties: { a: { type: "array", items: schema } } }),
+    ).toEqual(problems.map((problem) => `#/properties/a/items: ${problem}`));
   });
 });
