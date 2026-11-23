@@ -182,7 +182,7 @@ export const EXPLAINED: readonly Explained[] = [
     id: "multiple-of-engine-tolerance",
     keyword: "multipleOf",
     accepts: "engine",
-    rule: "Deliberate: the engine accepts a computed value within 4 ulp of a multiple whatever its magnitude, Ajv within an absolute 1e-10.",
+    rule: "Deliberate deviation from decimal multiples: the engine accepts a quotient within 4 * Number.EPSILON * abs(quotient) of an integer, Ajv within an absolute 1e-10.",
     matches: multiple(
       ({ exact, quotient, distance }) =>
         !exact &&
@@ -191,6 +191,9 @@ export const EXPLAINED: readonly Explained[] = [
     ),
     reproductions: [
       { schema: { type: "number", multipleOf: 0.0001 }, instance: 76.80000000000001 },
+      // 64.1 * 230 * 3, the watts of a three-phase 64.1 A limit, then another
+      // non-multiple that the tolerance cannot tell from such a value.
+      ...multipleReproductions([44228.99999999999, 1000000.0000000002]),
     ],
   },
   {

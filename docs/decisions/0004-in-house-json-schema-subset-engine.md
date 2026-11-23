@@ -102,8 +102,8 @@ by documented defaults.
 
 Outcome: keep the engine. No verdict disagreement is left unexplained. On OCPP
 payloads of a plausible magnitude under the vendored schemas, the engine is
-right wherever the two differ, except for its deliberate tolerance on computed
-`multipleOf` values.
+right wherever the two differ, except for its deliberate tolerance on
+`multipleOf`, described below.
 
 Compared with Ajv 8.20.0 standalone code, ajv-draft-04 1.0.0 and ajv-formats
 3.0.1 (`full` mode), one Ajv instance per document and per dialect:
@@ -122,38 +122,50 @@ Compared with Ajv 8.20.0 standalone code, ajv-draft-04 1.0.0 and ajv-formats
 Only the verdict is compared, not the diagnostics. Both sides see values
 `JSON.parse` can return.
 
-| Disagreement                                                     | Accepted by | Settled by                                    |
-| ---------------------------------------------------------------- | ----------- | --------------------------------------------- |
-| `date-time` with whitespace instead of `T`                       | Ajv         | engine right, RFC 3339 §5.6                   |
-| `date-time` offset `+01` or `+0100`                              | Ajv         | engine right, RFC 3339 §5.6                   |
-| `date-time` hour 24 or minute 60 with a matching offset          | Ajv         | engine right, RFC 3339 §5.6                   |
-| `date-time` fraction of 15 nines or more                         | engine      | engine right, RFC 3339 §5.6                   |
-| `uri` with an empty path (`http:`)                               | engine      | engine right, RFC 3986 §3.3                   |
-| `uri` with two `@` or a non-numeric port                         | Ajv         | engine right, RFC 3986 §3.2                   |
-| `uri` with a bracketed host after one slash                      | Ajv         | engine right, RFC 3986 §3                     |
-| `uri` with a leading zero in an embedded IPv4 address            | Ajv         | engine right, RFC 3986 §3.2.2                 |
-| `multipleOf`: exact multiple refused (450000.1 and 0.1)          | engine      | engine right, exact decimal arithmetic        |
-| `multipleOf`: tiny quotient within 1e-10 of 0                    | Ajv         | engine right, exact decimal arithmetic        |
-| `multipleOf`: non-multiple whose quotient overflows              | Ajv         | engine right, exact decimal arithmetic        |
-| `multipleOf`: computed value within 4 ulp of a multiple          | engine      | deliberate engine tolerance                   |
-| `multipleOf`: any value from a quotient of 2^49 (5.6e13 for 0.1) | engine      | Ajv right, engine limit                       |
-| `multipleOf`: exact multiple whose quotient overflows (1.8e308)  | Ajv         | Ajv right, engine limit                       |
-| `properties` entry named `__proto__`                             | Ajv         | engine right, an ordinary JSON member name    |
-| Nesting deeper than `maxDepth`                                   | Ajv         | engine bound; no vendored schema is that deep |
+| Disagreement                                                                         | Accepted by | Settled by                                    |
+| ------------------------------------------------------------------------------------ | ----------- | --------------------------------------------- |
+| `date-time` with whitespace instead of `T`                                           | Ajv         | engine right, RFC 3339 §5.6                   |
+| `date-time` offset `+01` or `+0100`                                                  | Ajv         | engine right, RFC 3339 §5.6                   |
+| `date-time` hour 24 or minute 60 with a matching offset                              | Ajv         | engine right, RFC 3339 §5.6                   |
+| `date-time` fraction of 15 nines or more                                             | engine      | engine right, RFC 3339 §5.6                   |
+| `uri` with an empty path (`http:`)                                                   | engine      | engine right, RFC 3986 §3.3                   |
+| `uri` with two `@` or a non-numeric port                                             | Ajv         | engine right, RFC 3986 §3.2                   |
+| `uri` with a bracketed host after one slash                                          | Ajv         | engine right, RFC 3986 §3                     |
+| `uri` with a leading zero in an embedded IPv4 address                                | Ajv         | engine right, RFC 3986 §3.2.2                 |
+| `multipleOf`: exact multiple refused (450000.1 and 0.1)                              | engine      | engine right, exact decimal arithmetic        |
+| `multipleOf`: tiny quotient within 1e-10 of 0                                        | Ajv         | engine right, exact decimal arithmetic        |
+| `multipleOf`: non-multiple whose quotient overflows                                  | Ajv         | engine right, exact decimal arithmetic        |
+| `multipleOf`: non-multiple within the engine's tolerance (44228.99999999999 and 0.1) | engine      | deliberate engine deviation                   |
+| `multipleOf`: any value from a quotient of 2^49 (5.6e13 for 0.1)                     | engine      | Ajv right, engine limit                       |
+| `multipleOf`: exact multiple whose quotient overflows (1.8e308)                      | Ajv         | Ajv right, engine limit                       |
+| `properties` entry named `__proto__`                                                 | Ajv         | engine right, an ordinary JSON member name    |
+| Nesting deeper than `maxDepth`                                                       | Ajv         | engine bound; no vendored schema is that deep |
 
 RFC 3339 §5.6 ends with a note letting an application choose a space separator
 for readability. The engine keeps to the grammar's `T`, as it does elsewhere.
 
-The two engine limits are kept. Exact decimal arithmetic would remove them, but
-measured about 430 ns instead of 8.5 ns per non-integer check and would refuse
-3,595 of the 10,001 values computed as `i * 0.1`.
+The `multipleOf` tolerance is a deliberate deviation, not strict decimal
+conformance: the engine accepts a quotient `q` such that
+`abs(q - round(q)) <= 4 * Number.EPSILON * abs(q)`. It spares values that are
+only inexact because they were computed, such as 44228.99999999999, which is
+`64.1 * 230 * 3` in binary floating point and which Ajv refuses under 0.1. It
+cannot tell them from other non-multiples as close, such as 1000000.0000000002
+under 0.1, which it accepts too, and it widens with the quotient until it
+accepts every finite one from 2^49. Ajv's absolute 1e-10, set by this test, is a
+tolerance too and not a norm. The instances generated from the vendored schemas
+do not meet this deviation; the targeted cases and the reproductions do.
+
+The tolerance and the two engine limits are kept. Exact decimal arithmetic would
+remove them, but measured about 430 ns instead of 8.5 ns per non-integer check
+and would refuse 3,595 of the 10,001 values computed as `i * 0.1`.
 
 Ajv runs with options that align it with draft-04 and draft-06 semantics,
 commented one by one in `test/differential/ajv-reference.ts`. The one that
 matters most is `multipleOfPrecision: 10`: its default refuses 3,228 of the
 10,001 tenths between 0 and 1000.
 
-Limits: apart from those two exchanges, the corpus is generated. The generator
+Limits: apart from those two exchanges, the corpus is generated, so agreement on
+it does not guarantee agreement on every real OCPP message. The generator
 mutates one location at a time, and does not support a recursive schema (none
 is vendored). Memory safety under hostile input is
 [#39](https://github.com/open-ocpp-stack/ocpp-ts/issues/39). The legacy schemas
@@ -184,18 +196,20 @@ reads the schemas, which the package ships anyway.
 
 ### Maintenance assessment
 
-|                      | In-house engine                                                                               | Ajv standalone                                                                            |
-| -------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Keywords             | 13 assertions to own, guarded by tests; others refused at compile time                        | all, maintained upstream                                                                  |
-| Drafts               | draft-04 and draft-06 behave the same within the subset                                       | draft-06 needs its metaschema; draft-04 needs `ajv-draft-04`, last released in 2021       |
-| Draft-07             | not accepted; one `$schema` entry as long as no new keyword is used                           | default dialect                                                                           |
-| Extension registries | compiled at run time from application schemas (ADR 0006)                                      | impossible without Ajv's compiler at run time, hence `unsafe-eval`                        |
-| Shipped code         | 27 KiB                                                                                        | 6.3 MiB, plus the `ajv` and `ajv-formats` helpers it requires, as dependencies or bundled |
-| Upgrade path         | a new schema edition compiles or is refused with the keyword named                            | regenerate and review the generated code at each Ajv or schema change                     |
-| Correctness          | two `multipleOf` limits on large quotients, reachable by extension schemas; format rules ours | `date-time`, `uri` and `multipleOf` deviations above, some on plausible OCPP values       |
+|                      | In-house engine                                                                                                          | Ajv standalone                                                                            |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| Keywords             | 13 assertions to own, guarded by tests; others refused at compile time                                                   | all, maintained upstream                                                                  |
+| Drafts               | draft-04 and draft-06 behave the same within the subset                                                                  | draft-06 needs its metaschema; draft-04 needs `ajv-draft-04`, last released in 2021       |
+| Draft-07             | not accepted; one `$schema` entry as long as no new keyword is used                                                      | default dialect                                                                           |
+| Extension registries | compiled at run time from application schemas (ADR 0006)                                                                 | impossible without Ajv's compiler at run time, hence `unsafe-eval`                        |
+| Shipped code         | 27 KiB                                                                                                                   | 6.3 MiB, plus the `ajv` and `ajv-formats` helpers it requires, as dependencies or bundled |
+| Upgrade path         | a new schema edition compiles or is refused with the keyword named                                                       | regenerate and review the generated code at each Ajv or schema change                     |
+| Correctness          | a deliberate `multipleOf` tolerance and two limits on large quotients, reachable by extension schemas; format rules ours | `date-time`, `uri` and `multipleOf` deviations above, some on plausible OCPP values       |
 
 ### Revisit trigger
 
 An unexplained disagreement in the differential test on a realistic payload, a
-keyword or draft outside the subset in a future schema edition, or a
-measurement showing validation as a bottleneck reopens this decision.
+keyword or draft outside the subset in a future schema edition, a schema (an
+extension with a small divisor, for instance) whose plausible values reach one
+of the two `multipleOf` limits, or a measurement showing validation as a
+bottleneck reopens this decision.
