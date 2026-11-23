@@ -36,6 +36,10 @@ const sets = [
   { version: "2.1", directory: "schemas", folder: "v21", set: v21 },
 ] as const;
 
+const divergences = JSON.parse(
+  readFileSync(new URL("../../../normative/legacy-divergences.json", import.meta.url), "utf8"),
+) as { readonly rules: readonly { readonly version: Version }[] };
+
 const actionsOf = (version: Version, kind: "CALL" | "SEND"): string[] =>
   Object.entries(actionCatalog[version])
     .filter(([, routes]) => routes[kind].length > 0)
@@ -91,6 +95,17 @@ describe("per-version schema sets", () => {
         for (const [file, schema] of used) {
           expect(schema).toEqual(readSchema(prefix + file));
         }
+      });
+
+      it("carries the divergence rules of its version, unchanged and deeply frozen", () => {
+        const rules = divergences.rules
+          .filter((rule) => rule.version === version)
+          .map(({ version: _version, ...rule }) => rule);
+        const legacy = version === "1.2" || version === "1.5";
+        expect(rules.length > 0).toBe(legacy);
+        expect(Object.hasOwn(set, "divergences")).toBe(legacy);
+        expect(set.divergences ?? []).toEqual(rules);
+        expect(isDeepFrozen(set.divergences)).toBe(true);
       });
 
       it("is deeply frozen", () => {

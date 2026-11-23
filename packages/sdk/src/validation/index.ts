@@ -42,9 +42,9 @@ import type {
   ValidationContext,
   ValidationExtensions,
 } from "./extensions.js";
-import type { VersionSchemas } from "./schemas.js";
+import type { SpecificationDivergence, VersionSchemas } from "./schemas.js";
 
-export type { DiagnosticCategory, ValidationErrorCode, VersionSchemas };
+export type { DiagnosticCategory, SpecificationDivergence, ValidationErrorCode, VersionSchemas };
 export { authorizeAction } from "./authorization.js";
 export type {
   AuthorizationFailure,
