@@ -1,5 +1,5 @@
 // Type checks on the extension registries of the ./validation entry point.
-import type { RequestOf } from "../src/model/index.js";
+import type { RequestOf, Version } from "../src/model/index.js";
 import {
   authorizeAction,
   createValidator,
@@ -7,7 +7,15 @@ import {
   defineCustomData,
   defineDataTransfer,
 } from "../src/validation/index.js";
-import type { ActionDescriptor, Validator } from "../src/validation/index.js";
+import type {
+  ActionDescriptor,
+  CustomDataDescriptor,
+  DataTransferDescriptor,
+  ValidationExtensions,
+  Validator,
+} from "../src/validation/index.js";
+import { schemas as v12 } from "../src/validation/v12.js";
+import { schemas as v15 } from "../src/validation/v15.js";
 import { schemas as v16 } from "../src/validation/v16.js";
 import { schemas as v201 } from "../src/validation/v201.js";
 
@@ -96,6 +104,89 @@ export const customData16 = createValidator({
   // @ts-expect-error OCPP 1.6 has no CustomData
   extensions: { customData: [acme] },
 });
+export const customData12 = createValidator({
+  version: "1.2",
+  schemas: v12,
+  // @ts-expect-error OCPP 1.2 has no CustomData
+  extensions: { customData: [acme] },
+});
+export const customData15 = createValidator({
+  version: "1.5",
+  schemas: v15,
+  // @ts-expect-error OCPP 1.5 has no CustomData
+  extensions: { customData: [acme] },
+});
+export const transfer12 = createValidator({
+  version: "1.2",
+  schemas: v12,
+  // @ts-expect-error OCPP 1.2 has no DataTransfer
+  extensions: { dataTransfer: [transfer] },
+});
+export const transfer15 = createValidator({
+  version: "1.5",
+  schemas: v15,
+  extensions: { actions: [plus], dataTransfer: [transfer] },
+});
+// DataTransfer is a free action name on 1.2, and the payload type follows it.
+const transferAction = defineAction<"DataTransfer", PlusRequest, PlusResponse>({
+  action: "DataTransfer",
+  request: schema,
+  response: schema,
+  routes,
+});
+const transferAction12 = createValidator({
+  version: "1.2",
+  schemas: v12,
+  extensions: { actions: [transferAction] },
+});
+export const transferRequest12: PlusRequest = transferAction12.parse("DataTransfer", "request", {});
+export const transferAction15 = createValidator({
+  version: "1.5",
+  schemas: v15,
+  // @ts-expect-error DataTransfer is an OCPP 1.5 action
+  extensions: { actions: [transferAction] },
+});
+
+type Registry<V extends Version, K extends "customData" | "dataTransfer"> = Exclude<
+  ValidationExtensions<V>[K],
+  undefined
+>;
+type Transfers = readonly DataTransferDescriptor[];
+type Customs = readonly CustomDataDescriptor[];
+export type Transfer12 = Expect<Equal<Registry<"1.2", "dataTransfer">, never>>;
+export type Transfer15 = Expect<Equal<Registry<"1.5", "dataTransfer">, Transfers>>;
+export type Transfer16 = Expect<Equal<Registry<"1.6", "dataTransfer">, Transfers>>;
+export type Transfer2x = Expect<Equal<Registry<"2.0.1" | "2.1", "dataTransfer">, Transfers>>;
+export type Custom1x = Expect<Equal<Registry<"1.2" | "1.5" | "1.6", "customData">, never>>;
+export type Custom201 = Expect<Equal<Registry<"2.0.1", "customData">, Customs>>;
+export type Custom21 = Expect<Equal<Registry<"2.1", "customData">, Customs>>;
+// Without a known version, every registry some version has is accepted.
+export type AnyTransfer = Expect<Equal<Registry<Version, "dataTransfer">, Transfers>>;
+export type AnyCustom = Expect<Equal<Registry<Version, "customData">, Customs>>;
+
+// authorizeAction takes the registries its version's validator takes.
+const boot = {
+  action: "BootNotification",
+  frame: "call",
+  sender: "station",
+  receiver: "csms",
+} as const;
+authorizeAction(
+  { version: "1.5", ...boot },
+  { extensions: { actions: [plus], dataTransfer: [transfer] } },
+);
+authorizeAction(
+  { version: "2.1", ...boot },
+  { extensions: { dataTransfer: [transfer], customData: [acme] } },
+);
+// @ts-expect-error OCPP 1.2 has no DataTransfer
+authorizeAction({ version: "1.2", ...boot }, { extensions: { dataTransfer: [transfer] } });
+// @ts-expect-error OCPP 1.2 has no CustomData
+authorizeAction({ version: "1.2", ...boot }, { extensions: { customData: [acme] } });
+// @ts-expect-error OCPP 1.5 has no CustomData
+authorizeAction({ version: "1.5", ...boot }, { extensions: { customData: [acme] } });
+// @ts-expect-error OCPP 1.6 has no CustomData
+authorizeAction({ version: "1.6", ...boot }, { extensions: { customData: [acme] } });
 // @ts-expect-error an action name is a string
 export const numericAction = defineAction({ action: 1, request: schema, response: schema, routes });
 export const badRole = defineAction({

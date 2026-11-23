@@ -1,10 +1,11 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { createSchemaCompiler } from "../src/json-schema/index.js";
 import type { SchemaValidator } from "../src/json-schema/index.js";
 import type { Version } from "../src/model/index.js";
 import { categoryCodes } from "../src/validation/codes.js";
-import { customDataIssues } from "../src/validation/extensions.js";
+import { compileExtensions, customDataIssues } from "../src/validation/extensions.js";
 import {
   ValidationError,
   authorizeAction,
@@ -293,6 +294,101 @@ describe("DataTransfer registry", () => {
     });
   });
 
+  describe("OCPP 1.5", () => {
+    const bounded = { $schema: DRAFT_06, maxLength: 3 };
+    const strict = defineDataTransfer({
+      vendorId: "acme",
+      messageId: "Level",
+      request: bounded,
+      response: bounded,
+      required: true,
+    });
+    const validator = () => validatorOf("1.5", { dataTransfer: [strict] });
+    const keys = { vendorId: "acme", messageId: "Level" };
+    const request = (payload: object) =>
+      validator().validate("DataTransfer", "request", { ...keys, ...payload });
+    const response = (payload: object) =>
+      validator().validate(
+        "DataTransfer",
+        "response",
+        { status: "Accepted", ...payload },
+        { dataTransfer: keys },
+      );
+
+    it("validates request data, then response data with the keys passed by the caller", () => {
+      expect(request({ data: "abc" }).ok).toBe(true);
+      expect(pointers(request({ data: "abcd" }))).toEqual(["maxLength /data"]);
+      expect(response({ data: "abc" }).ok).toBe(true);
+      expect(failureOf(response({ data: "abcd" })).code).toBe("PropertyConstraintViolation");
+      expect(
+        validator().validate("DataTransfer", "response", { status: "Accepted", data: "abcd" }).ok,
+      ).toBe(true);
+      // The normative data is a string: anything else never reaches the registry.
+      expect(pointers(request({ data: { level: 1 } }))).toEqual(["type /data"]);
+    });
+
+    it("refuses a request and a response without required data", () => {
+      for (const result of [request({}), response({})]) {
+        expect(failureOf(result).diagnostics).toEqual([
+          {
+            instancePath: "",
+            keyword: "required",
+            category: "occurrence",
+            code: "OccurenceConstraintViolation",
+          },
+        ]);
+      }
+    });
+  });
+
+  describe("OCPP 1.2, whose catalog has no DataTransfer", () => {
+    it.each([
+      ["a registration", [acme]],
+      ["an empty registry", []],
+      ["a null registry", null],
+    ])("refuses %s", (_, dataTransfer) => {
+      expect(() => validatorOf("1.2", { dataTransfer })).toThrow(
+        new TypeError("OCPP 1.2 has no DataTransfer"),
+      );
+    });
+
+    it("accepts an undefined registry, like an absent one", () => {
+      expect(validatorOf("1.2", { dataTransfer: undefined }).version).toBe("1.2");
+    });
+
+    it("checks an extension action named DataTransfer by its own schema only", () => {
+      const vendorTransfer = defineAction({
+        action: "DataTransfer",
+        request: { $schema: DRAFT_06 },
+        response: objectSchema({ ack: { type: "boolean" } }, ["ack"]),
+        routes: [{ sender: "station", receiver: "csms" }],
+      });
+      const validator = validatorOf("1.2", { actions: [vendorTransfer] });
+      for (const payload of [{ vendorId: 7, data: 1 }, {}, null]) {
+        expect(validator.validate("DataTransfer", "request", payload).ok).toBe(true);
+      }
+      const keys = { dataTransfer: { vendorId: "acme" } };
+      expect(validator.validate("DataTransfer", "response", { ack: true }, keys).ok).toBe(true);
+      expect(pointers(validator.validate("DataTransfer", "response", {}, keys))).toEqual([
+        "required ",
+      ]);
+    });
+
+    it("keeps DataTransfer an unknown action without one", () => {
+      const failure = failureOf(
+        validatorOf("1.2", {}).validate("DataTransfer", "request", { vendorId: "acme" }),
+      );
+      expect(failure.code).toBe("NotImplemented");
+    });
+  });
+
+  it.each(["1.5", "1.6", "2.0.1", "2.1"] as const)(
+    "is accepted for OCPP %s, whose catalog has DataTransfer",
+    (version) => {
+      expect(validatorOf(version, { dataTransfer: [acme] }).version).toBe(version);
+    },
+  );
+
   it("refuses the same vendorId and messageId registered twice", () => {
     expect(() => validatorOf("2.0.1", { dataTransfer: [acme, acmeAny] }).version).not.toThrow();
     expect(() => validatorOf("2.0.1", { dataTransfer: [acmeAny, { vendorId: "acme" }] })).toThrow(
@@ -361,6 +457,32 @@ describe("CustomData registry", () => {
     expect(() => validatorOf("1.6", { customData: [acme] })).toThrow(
       new TypeError("OCPP 1.6 has no CustomData"),
     );
+  });
+
+  describe.each(["1.2", "1.5", "1.6"] as const)("OCPP %s, which has no CustomData", (version) => {
+    it.each([
+      ["a registration", [acme]],
+      ["an empty registry", []],
+      ["a null registry", null],
+    ])("refuses %s", (_, customData) => {
+      expect(() => validatorOf(version, { customData })).toThrow(
+        new TypeError(`OCPP ${version} has no CustomData`),
+      );
+    });
+
+    it("accepts an undefined registry, like an absent one", () => {
+      expect(validatorOf(version, { customData: undefined }).version).toBe(version);
+    });
+  });
+
+  it.each(["2.0.1", "2.1"] as const)("is accepted for OCPP %s", (version) => {
+    expect(validatorOf(version, { customData: [acme] }).version).toBe(version);
+  });
+
+  it("is refused for a version that is not known to have CustomData", () => {
+    expect(() =>
+      compileExtensions("9.9" as Version, createSchemaCompiler(), { customData: [acme] }),
+    ).toThrow(new TypeError("OCPP 9.9 has no CustomData"));
   });
 
   it("refuses the same vendorId registered twice", () => {
@@ -575,6 +697,23 @@ describe("authorizeAction with extensions", () => {
     } finally {
       clone.mockRestore();
     }
+  });
+
+  it("keeps DataTransfer an unknown action of OCPP 1.2, unless registered", () => {
+    const input = {
+      version: "1.2",
+      action: "DataTransfer",
+      frame: "call",
+      sender: "station",
+      receiver: "csms",
+    } as const;
+    expect(authorizeAction(input)).toMatchObject({
+      ok: false,
+      error: { reason: "unknown-action", code: "NotImplemented" },
+    });
+    const actions = [{ ...heartbeatPlus, action: "DataTransfer" }];
+    expect(authorizeAction(input, { extensions: { actions } }).ok).toBe(true);
+    expect(authorizeAction({ ...input, version: "1.5" }).ok).toBe(true);
   });
 
   it("refuses a registered catalog action", () => {

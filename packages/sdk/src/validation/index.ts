@@ -249,8 +249,9 @@ export interface Validator<V extends Version, X extends ActionDescriptor = never
  *
  * @throws TypeError when the schema set belongs to another version, a limit
  * is not a positive integer, or an extension registration is malformed,
- * duplicated, names a catalog action, is CustomData for OCPP 1.6 or carries a
- * schema the engine refuses.
+ * duplicated, names a catalog action, belongs to a registry the version has no
+ * use for (DataTransfer in OCPP 1.2, CustomData before 2.0.1; even an empty
+ * list is refused) or carries a schema the engine refuses.
  */
 export function createValidator<V extends Version, X extends ActionDescriptor = never>(
   options: ValidatorOptions<V, X>,
@@ -304,7 +305,14 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
     let dropped = false;
     const message = payload as { vendorId?: string; messageId?: string; data?: unknown };
     const keys = kind === "request" ? message : context?.dataTransfer;
-    if (action === "DataTransfer" && keys !== undefined && kind !== "send") {
+    // No registry: no DataTransfer to check. OCPP 1.2 always takes this way, where
+    // the action may be an extension one, whose payload need not be an object.
+    if (
+      action === "DataTransfer" &&
+      extensions.dataTransfer.size > 0 &&
+      keys !== undefined &&
+      kind !== "send"
+    ) {
       const registered = extensions.dataTransfer.get(
         dataTransferKey(keys.vendorId!, keys.messageId),
       );
