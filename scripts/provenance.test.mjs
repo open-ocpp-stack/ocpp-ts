@@ -1491,19 +1491,143 @@ test("checks the divergence file of the directory against its schemas and invent
   });
 });
 
-test("accepts every keyword of the subset and a property named after another keyword", async () => {
+// A derived schema with a field of each type, $ref being a field name here.
+const derivedFields = {
+  type: "object",
+  properties: {
+    $ref: { type: "string", enum: ["a", "b"] },
+    text: { type: "string", maxLength: 20 },
+    count: { type: "integer", minimum: 1, maximum: 9 },
+    ratio: { type: "number" },
+    list: { type: "array", minItems: 1, maxItems: 9, items: { type: "string" } },
+    rows: {
+      type: "array",
+      items: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+    },
+  },
+  required: ["text"],
+};
+
+/** Validates `schema` as the one of a rule on derivedFields. */
+async function validateDivergenceSchema(schema) {
   const { file, references } = await readDivergences();
-  const { schema } = file.rules.find(({ id }) => id === "1.2-authorize-request-id-tag");
-  references.derived.set(`${derivedSchemas}/v12/Authorize.json`, {
-    properties: { $ref: { type: "string" }, list: { type: "array", items: {} } },
-  });
-  schema.required = ["$ref"];
-  schema.properties = {
-    $ref: { type: "string", enum: ["a"], minimum: 0, maximum: 1 },
-    list: { minItems: 0, maxItems: 1, items: { maxLength: 15 } },
-  };
+  references.derived.set(`${derivedSchemas}/v12/Authorize.json`, derivedFields);
+  const rule = file.rules.find(({ id }) => id === "1.2-authorize-request-id-tag");
+  // The other rule of the action, on the response, keeps its own schema.
+  rule.schema = schema;
   validateDivergences(file, references);
-});
+}
+
+for (const schema of [
+  { properties: { $ref: { maxLength: 15 } } },
+  { properties: { $ref: { enum: ["a"] } } },
+  { properties: { text: { enum: ["a"] } } },
+  { properties: { text: { maxLength: 19 } } },
+  { properties: { text: { maxLength: 0 } } },
+  { properties: { count: { minimum: 2 } } },
+  { properties: { count: { maximum: 8 } } },
+  { properties: { ratio: { minimum: -0.5 } } },
+  { properties: { ratio: { type: "integer" } } },
+  { properties: { list: { minItems: 2 } } },
+  { properties: { list: { maxItems: 8 } } },
+  { properties: { list: { items: { maxLength: 15 } } } },
+  { properties: { rows: { items: { properties: { id: { maxLength: 15 } } } } } },
+  { required: ["$ref"] },
+]) {
+  test(`accepts the divergence schema ${JSON.stringify(schema)}`, async () => {
+    await validateDivergenceSchema(schema);
+  });
+}
+
+const refusedDivergenceSchemas = [
+  // Not one constraint of one field.
+  [
+    { properties: { text: { maxLength: 15 }, $ref: { maxLength: 15 } } },
+    /must constrain one field at #\/properties, not text,\$ref$/,
+  ],
+  [{ properties: {} }, /must constrain one field at #\/properties, not none$/],
+  [
+    { properties: { rows: { items: { properties: {} } } } },
+    /must constrain one field at #\/properties\/rows\/items\/properties, not none$/,
+  ],
+  [
+    { properties: { text: { maxLength: 15, enum: ["a"] } } },
+    /must have one keyword at #\/properties\/text, not maxLength,enum$/,
+  ],
+  [
+    { properties: { text: { maxLength: 15 } }, required: ["$ref"] },
+    /must have one keyword at #, not properties,required$/,
+  ],
+  [
+    { properties: { list: { maxItems: 8, items: { maxLength: 15 } } } },
+    /must have one keyword at #\/properties\/list, not maxItems,items$/,
+  ],
+  [{ properties: { text: {} } }, /must not be empty at #\/properties\/text$/],
+  [{ required: ["$ref", "list"] }, /Invalid required .* at #$/],
+  [{ required: [] }, /Invalid required .* at #$/],
+  // A keyword of another type of field.
+  ...[
+    ["count", "maxLength", 15, "integer"],
+    ["list", "maxLength", 15, "array"],
+    ["text", "minimum", 1, "string"],
+    ["text", "maximum", 1, "string"],
+    ["text", "minItems", 1, "string"],
+    ["text", "maxItems", 1, "string"],
+    ["list", "properties", { id: { maxLength: 15 } }, "array"],
+    ["text", "items", { maxLength: 15 }, "string"],
+    ["text", "required", ["id"], "string"],
+  ].map(([field, keyword, value, type]) => [
+    { properties: { [field]: { [keyword]: value } } },
+    new RegExp(`Keyword ${keyword} of .* does not fit the type ${type} of #/properties/${field} `),
+  ]),
+  // A value its keyword cannot have.
+  ...[
+    ["text", "maxLength", "15"],
+    ["text", "maxLength", -1],
+    ["text", "maxLength", 1.5],
+    ["list", "minItems", null],
+    ["list", "maxItems", "8"],
+    ["count", "minimum", "2"],
+    ["count", "maximum", null],
+    ["text", "enum", "a"],
+    ["text", "enum", []],
+    ["ratio", "type", ["integer"]],
+  ].map(([field, keyword, value]) => [
+    { properties: { [field]: { [keyword]: value } } },
+    new RegExp(`Invalid ${keyword} .* at #/properties/${field}$`),
+  ]),
+  // A constraint the derived schema already states.
+  ...[
+    ["text", "maxLength", 20],
+    ["text", "maxLength", 21],
+    ["count", "minimum", 1],
+    ["count", "minimum", 0],
+    ["count", "maximum", 9],
+    ["count", "maximum", 10],
+    ["list", "minItems", 1],
+    ["rows", "minItems", 0],
+    ["list", "maxItems", 9],
+    ["list", "maxItems", 10],
+    ["$ref", "enum", ["b", "a"]],
+    ["$ref", "enum", ["a", "b", "c"]],
+    ["text", "type", "string"],
+    ["count", "type", "number"],
+    ["rows", "items", { required: ["id"] }],
+  ].map(([field, keyword, value]) => [
+    { properties: { [field]: { [keyword]: value } } },
+    /The derived schema already implies \w+ of divergence rule 1\.2-authorize-request-id-tag at #/,
+  ]),
+  [{ required: ["text"] }, /already implies required of .* at #$/],
+  // A required field the derived schema does not have.
+  [{ required: ["other"] }, /#\/properties\/other does not exist in \S*v12\/Authorize\.json/],
+  [{ required: ["toString"] }, /#\/properties\/toString does not exist in /],
+];
+
+for (const [schema, message] of refusedDivergenceSchemas) {
+  test(`rejects the divergence schema ${JSON.stringify(schema)}`, async () => {
+    await assert.rejects(validateDivergenceSchema(schema), message);
+  });
+}
 
 // Each edit gets the rule finder, the file and what it is compared to.
 const refusedDivergences = [
@@ -1760,15 +1884,24 @@ const refusedDivergences = [
     (ruleOf) => {
       ruleOf("1.2-authorize-request-id-tag").schema.properties.idTag = { items: { maxLength: 15 } };
     },
-    /#\/properties\/idTag\/items does not exist in \S*v12\/Authorize\.json/,
+    /Keyword items of .* does not fit the type string of #\/properties\/idTag in \S*v12\/Authorize\.json/,
   ],
-  [
-    "a field of the connectorId rule the derived schema does not have",
+  ...[
+    { properties: { tag: {} }, additionalProperties: false },
+    { properties: { idTag: {}, connectorId: {} }, additionalProperties: false },
+    { properties: { idTag: { maxLength: 15 } }, additionalProperties: false },
+    { properties: { idTag: {} }, additionalProperties: false, required: ["idTag"] },
+    { properties: { idTag: {} }, additionalProperties: true },
+    { properties: { idTag: {} } },
+    { properties: { connectorId: { maximum: 9 } } },
+    {},
+  ].map((schema) => [
+    `the schema ${JSON.stringify(schema)} of the connectorId rule`,
     (ruleOf) => {
-      ruleOf(connectorIdRule).schema.properties = { tag: {} };
+      ruleOf(connectorIdRule).schema = schema;
     },
-    /1\.2-remote-start-transaction-connector-id: #\/properties\/tag does not exist/,
-  ],
+    /Schema of divergence rule 1\.2-remote-start-transaction-connector-id must be \{"properties":\{"idTag":\{\}\},"additionalProperties":false\}\n/,
+  ]),
   [
     "divergence rules of which the derived schema is missing",
     (_ruleOf, _file, { derived }) => {
@@ -1842,13 +1975,6 @@ const refusedDivergences = [
       });
     },
     /Missing divergence rule 1\.2-remote-start-transaction-connector-id/,
-  ],
-  [
-    "an additionalProperties other than false",
-    (ruleOf) => {
-      ruleOf(connectorIdRule).schema.additionalProperties = true;
-    },
-    /additionalProperties of divergence rule 1\.2-remote-start-transaction-connector-id must be false at #$/,
   ],
   [
     "additionalProperties in a rule that is not a derived exception",

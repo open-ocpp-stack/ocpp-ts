@@ -72,21 +72,59 @@ const derivedExceptions = new Map([
 const derivedOriginKeys = ["version", "archive", "members", "generator"];
 const divergenceRules = "normative/legacy-divergences.json";
 const divergenceKinds = ["request", "response"];
+// The one rule on a property that the derived schema has: the literal below, so
+// that it carries no limit of its own.
+const exceptionSchema = { properties: { idTag: {} }, additionalProperties: false };
+const isCount = (value) => Number.isSafeInteger(value) && value >= 0;
 // Engine keywords a divergence rule may use: those a structural column of a
-// specification can state, without annotation, reference or draft.
-const divergenceKeywords = new Set([
-  "properties",
-  "items",
-  "required",
-  "type",
-  "enum",
-  "maxLength",
-  "minItems",
-  "maxItems",
-  "minimum",
-  "maximum",
-  "additionalProperties",
-]);
+// specification can state, without annotation, reference or draft. Each lists
+// the types it applies to, unless it applies to all of them, and a constraint
+// the values it can have and when the derived schema `at` its field implies it.
+const divergenceKeywords = new Map(
+  Object.entries({
+    properties: { types: ["object"] },
+    items: { types: ["array"] },
+    required: {
+      types: ["object"],
+      isValid: (value) =>
+        Array.isArray(value) && value.length === 1 && typeof value[0] === "string",
+      isImplied: ([name], at) => at.required?.includes(name),
+    },
+    type: {
+      isValid: (value) => typeof value === "string",
+      isImplied: (value, at) => value === at.type || (value === "number" && at.type === "integer"),
+    },
+    enum: {
+      isValid: (value) => Array.isArray(value) && value.length > 0,
+      isImplied: (value, at) => at.enum?.every((member) => value.includes(member)),
+    },
+    maxLength: {
+      types: ["string"],
+      isValid: isCount,
+      isImplied: (value, at) => at.maxLength <= value,
+    },
+    minItems: {
+      types: ["array"],
+      isValid: isCount,
+      isImplied: (value, at) => (at.minItems ?? 0) >= value,
+    },
+    maxItems: {
+      types: ["array"],
+      isValid: isCount,
+      isImplied: (value, at) => at.maxItems <= value,
+    },
+    minimum: {
+      types: ["number", "integer"],
+      isValid: Number.isFinite,
+      isImplied: (value, at) => at.minimum >= value,
+    },
+    maximum: {
+      types: ["number", "integer"],
+      isValid: Number.isFinite,
+      isImplied: (value, at) => at.maximum <= value,
+    },
+  }),
+);
 const roles = ["station", "csms", "local-controller"];
 export async function readJson(directory, file) {
   return JSON.parse(await readFile(join(directory, file), "utf8"));
@@ -586,46 +624,85 @@ export async function checkDerivedSchemas(directory = root) {
 }
 
 /**
- * Checks a divergence schema against the derived schema it completes, where each
- * of its fields must exist: the rule would otherwise never apply.
- * @returns {boolean} Whether it uses additionalProperties at any level.
+ * Walks a divergence schema down to its constraint, along the derived schema it
+ * completes: one keyword per level, and one field per `properties`.
+ * @returns The pointer, keyword and value of the constraint, with the derived
+ * schema `at` that pointer.
  */
-function checkDivergenceSchema(schema, derived, id, derivedPath, pointer = "#") {
-  function requireObject(value, at) {
-    assert(isObject(value), `Schema of divergence rule ${id} must be an object at ${at}`);
+function divergenceLeaf(schema, at, id, derivedPath, pointer = "#") {
+  function requireObject(value, where) {
+    assert(isObject(value), `Schema of divergence rule ${id} must be an object at ${where}`);
+  }
+  function requireDerived(parent, name, where) {
+    assert(
+      isObject(parent) && Object.hasOwn(parent, name),
+      `Divergence rule ${id}: ${where}/${name} does not exist in ${derivedPath}`,
+    );
   }
   requireObject(schema, pointer);
-  for (const keyword of Object.keys(schema)) {
+  const keywords = Object.keys(schema);
+  for (const keyword of keywords) {
+    assert(
+      keyword !== "additionalProperties",
+      `Divergence rule ${id} uses additionalProperties without a derived exception at ${pointer}`,
+    );
     assert(
       divergenceKeywords.has(keyword),
       `Unsupported keyword ${keyword} in divergence rule ${id} at ${pointer}`,
     );
   }
-  let closed = Object.hasOwn(schema, "additionalProperties");
+  assert(keywords.length > 0, `Schema of divergence rule ${id} must not be empty at ${pointer}`);
   assert(
-    !closed || schema.additionalProperties === false,
-    `additionalProperties of divergence rule ${id} must be false at ${pointer}`,
+    keywords.length === 1,
+    `Divergence rule ${id} must have one keyword at ${pointer}, not ${keywords}`,
   );
-  function checkChild(parent, parentDerived, name, parentPointer) {
-    const at = `${parentPointer}/${name}`;
+  const [keyword] = keywords;
+  const value = schema[keyword];
+  const { types } = divergenceKeywords.get(keyword);
+  assert(
+    types === undefined || types.includes(at.type),
+    `Keyword ${keyword} of divergence rule ${id} does not fit the type ${at.type} of ${pointer} in ${derivedPath}`,
+  );
+  const below = `${pointer}/${keyword}`;
+  switch (keyword) {
+    case "properties": {
+      requireObject(value, below);
+      const names = Object.keys(value);
+      assert(
+        names.length === 1,
+        `Divergence rule ${id} must constrain one field at ${below}, not ${names.length > 0 ? names : "none"}`,
+      );
+      const [name] = names;
+      requireDerived(at.properties, name, below);
+      return divergenceLeaf(value[name], at.properties[name], id, derivedPath, `${below}/${name}`);
+    }
+    case "items":
+      requireDerived(at, "items", pointer);
+      return divergenceLeaf(value, at.items, id, derivedPath, below);
+    default:
+      return { pointer, keyword, value, at };
+  }
+}
+
+/** Checks that a divergence schema is one constraint its derived schema lacks. */
+function checkDivergenceSchema(schema, derived, id, derivedPath) {
+  const { pointer, keyword, value, at } = divergenceLeaf(schema, derived, id, derivedPath);
+  const { isValid, isImplied } = divergenceKeywords.get(keyword);
+  assert(
+    isValid(value),
+    `Invalid ${keyword} ${JSON.stringify(value)} of divergence rule ${id} at ${pointer}`,
+  );
+  if (keyword === "required") {
+    const [name] = value;
     assert(
-      isObject(parentDerived) && Object.hasOwn(parentDerived, name),
-      `Divergence rule ${id}: ${at} does not exist in ${derivedPath}`,
+      isObject(at.properties) && Object.hasOwn(at.properties, name),
+      `Divergence rule ${id}: ${pointer}/properties/${name} does not exist in ${derivedPath}`,
     );
-    if (checkDivergenceSchema(parent[name], parentDerived[name], id, derivedPath, at)) {
-      closed = true;
-    }
   }
-  if (Object.hasOwn(schema, "properties")) {
-    const { properties } = schema;
-    const at = `${pointer}/properties`;
-    requireObject(properties, at);
-    for (const name of Object.keys(properties)) {
-      checkChild(properties, derived.properties, name, at);
-    }
-  }
-  if (Object.hasOwn(schema, "items")) checkChild(schema, derived, "items", pointer);
-  return closed;
+  assert(
+    !isImplied(value, at),
+    `The derived schema already implies ${keyword} of divergence rule ${id} at ${pointer}`,
+  );
 }
 
 function compareDivergences(left, right) {
@@ -657,11 +734,10 @@ export function validateDivergences(divergences, { sources, inventory, derived }
   );
   assert(Array.isArray(rules), "Divergence rules must be an array");
   const pathById = new Map();
-  const closedIds = [];
   for (const [index, rule] of rules.entries()) {
     const label = `divergence rules[${index}]`;
     requireKeys(rule, label, ["id", "version", "action", "kind", "source", "schema"]);
-    const { id, version, action, kind, source, schema } = rule;
+    const { id, version, action, kind, source } = rule;
     requireString(id, `${label}.id`);
     requireStrings(source, `${label}.source`, ["document", "section"]);
     assert(!pathById.has(id), `Duplicate divergence rule ${id}`);
@@ -695,19 +771,22 @@ export function validateDivergences(divergences, { sources, inventory, derived }
     );
     const path = derivedSchemaPath(rule);
     assert(derived.has(path), `No derived schema ${path} for divergence rule ${id}`);
-    if (checkDivergenceSchema(schema, derived.get(path), id, path)) closedIds.push(id);
-    assert(Object.keys(schema).length > 0, `Schema of divergence rule ${id} must not be empty`);
     pathById.set(id, path);
   }
   for (const [path, id] of derivedExceptions) {
     assert(pathById.get(id) === path, `Missing divergence rule ${id} for ${path}`);
   }
-  const exceptionIds = new Set(derivedExceptions.values());
-  for (const id of closedIds) {
-    assert(
-      exceptionIds.has(id),
-      `Divergence rule ${id} uses additionalProperties without a derived exception`,
-    );
+  for (const { id, schema } of rules) {
+    const path = pathById.get(id);
+    if (derivedExceptions.get(path) === id) {
+      assert.deepEqual(
+        schema,
+        exceptionSchema,
+        `Schema of divergence rule ${id} must be ${JSON.stringify(exceptionSchema)}`,
+      );
+    } else {
+      checkDivergenceSchema(schema, derived.get(path), id, path);
+    }
   }
   assert.deepEqual(
     rules,
