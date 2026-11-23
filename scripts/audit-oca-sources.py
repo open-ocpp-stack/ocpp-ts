@@ -74,8 +74,10 @@ def check_release_keys(release):
             raise ValueError(f"Unknown keys {unknown} in {label} supplement")
         if supplement["bindings"] != ["json"]:
             raise ValueError(f'{label} supplement {supplement["id"]} bindings must be ["json"]')
-        if supplement["id"] == BASE_ORIGIN:
-            raise ValueError(f"{label} supplement id {BASE_ORIGIN} is reserved for the base origin")
+        if supplement["id"] in (BASE_ORIGIN, DERIVED_JSON_ORIGIN):
+            raise ValueError(
+                f"{label} supplement id {supplement['id']} is reserved for an action origin"
+            )
 
 
 def verify_digest(data, digest, label):

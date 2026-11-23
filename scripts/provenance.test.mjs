@@ -406,6 +406,13 @@ const refusedSources = [
     /OCPP 1\.6 supplements\[0\]\.id must be kebab-case: securityWhitepaper/,
   ],
   [
+    "a supplement with the id of the derived origin",
+    (release) => {
+      release.supplements[0].id = derivedJsonOrigin;
+    },
+    /OCPP 1\.6 supplements\[0\]\.id must be kebab-case: derived-ocpp-j-1\.6/,
+  ],
+  [
     "a supplement for another binding than JSON",
     (release) => {
       release.supplements[0].bindings = ["json", "soap"];
@@ -432,6 +439,13 @@ const refusedSources = [
       release.supplements.push({ ...release.supplements[0], id: "smart-charging-whitepaper" });
     },
     /Unreviewed supplement smart-charging-whitepaper in OCPP 1\.6/,
+  ],
+  [
+    "a supplement with the id of the base origin",
+    (release) => {
+      release.supplements[0].id = "specification";
+    },
+    /Unreviewed supplement specification in OCPP 1\.6/,
   ],
   [
     "a reviewed supplement declared by another release",
