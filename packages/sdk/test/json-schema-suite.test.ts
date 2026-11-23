@@ -1,12 +1,10 @@
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
-import { join, relative, sep } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vite-plus/test";
 
 import { createSchemaCompiler } from "../src/json-schema/index.js";
 import type { SchemaCompiler } from "../src/json-schema/index.js";
+import { manifest, read, suiteFiles, vendored } from "./json-schema-suite-fixtures.js";
 
 /*
  * Runs the vendored subset of the official JSON-Schema-Test-Suite
@@ -14,27 +12,6 @@ import type { SchemaCompiler } from "../src/json-schema/index.js";
  * Every group compiles and every case matches its `valid` flag, except the
  * groups and cases listed in EXCLUSIONS.
  */
-
-const suiteRoot = fileURLToPath(new URL("./fixtures/json-schema-test-suite/", import.meta.url));
-
-interface Manifest {
-  readonly repository: string;
-  readonly commit: string;
-  readonly license: string;
-  readonly files: Readonly<Record<string, string>>;
-}
-
-interface SuiteCase {
-  readonly description: string;
-  readonly data: unknown;
-  readonly valid: boolean;
-}
-
-interface SuiteGroup {
-  readonly description: string;
-  readonly schema: unknown;
-  readonly tests: readonly SuiteCase[];
-}
 
 /**
  * - `unsupported:` (group level): the schema uses a keyword or form outside
@@ -277,19 +254,6 @@ const EXCLUSIONS: readonly Exclusion[] = [
   ),
 ];
 
-const DRAFTS = {
-  "tests/draft4/": "draft-04",
-  "tests/draft6/": "draft-06",
-} as const;
-
-const read = (path: string): Buffer => readFileSync(join(suiteRoot, path));
-const manifest = JSON.parse(read("manifest.json").toString("utf8")) as Manifest;
-const vendored = readdirSync(suiteRoot, { recursive: true, withFileTypes: true })
-  .filter((entry) => entry.isFile())
-  .map((entry) => relative(suiteRoot, join(entry.parentPath, entry.name)).split(sep).join("/"))
-  .filter((path) => path !== "manifest.json")
-  .sort();
-
 describe("vendored JSON-Schema-Test-Suite", () => {
   it("pins an MIT-licensed commit", () => {
     expect(manifest.repository).toBe("https://github.com/json-schema-org/JSON-Schema-Test-Suite");
@@ -309,18 +273,13 @@ describe("vendored JSON-Schema-Test-Suite", () => {
 const used = new Set<Exclusion>();
 const compilers = new Map<string, SchemaCompiler>();
 
-for (const file of vendored.filter((path) => path.endsWith(".json"))) {
-  const directory = Object.keys(DRAFTS).find((prefix) => file.startsWith(prefix));
-  if (directory === undefined) {
-    throw new Error(`No draft for vendored file ${file}`);
-  }
-  let compiler = compilers.get(directory);
+for (const { file, draft, groups } of suiteFiles) {
+  let compiler = compilers.get(draft);
   if (compiler === undefined) {
-    compiler = createSchemaCompiler({ defaultDraft: DRAFTS[directory as keyof typeof DRAFTS] });
-    compilers.set(directory, compiler);
+    compiler = createSchemaCompiler({ defaultDraft: draft });
+    compilers.set(draft, compiler);
   }
   const suiteCompiler = compiler;
-  const groups = JSON.parse(read(file).toString("utf8")) as readonly SuiteGroup[];
 
   describe(file, () => {
     for (const group of groups) {

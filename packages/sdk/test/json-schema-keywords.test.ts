@@ -79,6 +79,16 @@ describe("string and number keywords", () => {
   it("reports a multipleOf quotient that overflows to Infinity as invalid", () => {
     const schema = { type: "integer", multipleOf: 0.123456789 };
     expect(issues(schema, 1e308)).toEqual([rootIssue("multipleOf", { multipleOf: 0.123456789 })]);
+    // Known limit: an exact multiple is refused too when its quotient overflows.
+    expect(issues({ multipleOf: 0.1 }, Number.MAX_VALUE)).toEqual([
+      rootIssue("multipleOf", { multipleOf: 0.1 }),
+    ]);
+  });
+
+  it("accepts any finite multipleOf quotient from 2^49, where the tolerance reaches 0.5", () => {
+    const schema = { multipleOf: 0.5 };
+    expect(validate(schema, 2 ** 48 + 0.25).ok).toBe(true);
+    expect(issues(schema, 2 ** 47 + 0.25)).toEqual([rootIssue("multipleOf", { multipleOf: 0.5 })]);
   });
 
   it("refuses invalid string and number keyword values", () => {

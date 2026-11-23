@@ -119,11 +119,12 @@ function codePointLength(value: string): number {
 /**
  * `multipleOf` rule. Two integers are compared exactly with `%`. Otherwise the
  * quotient `q = value / divisor` must be finite and
- * `|q - round(q)| <= 4 * Number.EPSILON * |q|`, a tolerance of a few units in
- * the last place of `q` that absorbs binary rounding (`0.3 / 0.1`) without
- * accepting near misses (`100000000000.05 / 0.1`). A quotient that overflows
- * to `Infinity` is not a multiple. Limit: above 2^53 every finite quotient is
- * an integer, so such values always pass.
+ * `|q - round(q)| <= 4 * Number.EPSILON * |q|`, a deliberate tolerance that
+ * absorbs binary rounding (`0.3 / 0.1`). It refuses `100000000000.05 / 0.1`,
+ * but a non-multiple within the tolerance passes (`1000000.0000000002 / 0.1`).
+ * Two limits: from a quotient of 2^49 the tolerance reaches 0.5, so every
+ * finite quotient passes; and a quotient that overflows to `Infinity` is
+ * refused, exact multiple or not.
  */
 function isMultipleOf(value: number, divisor: number): boolean {
   if (Number.isInteger(value) && Number.isInteger(divisor)) {
