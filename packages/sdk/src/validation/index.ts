@@ -127,8 +127,8 @@ type DivergenceOption<V extends Version> = V extends DivergentVersion
   ? SpecificationDivergenceLevel
   : never;
 
-/** Members every version's diagnostics have. */
-interface DiagnosticOf<V extends Version> {
+/** One broken rule. It names where and which rule, never the offending value. */
+export interface ValidationDiagnostic<V extends Version> {
   /** RFC 6901 JSON Pointer to the failing payload node, `""` for the root. */
   readonly instancePath: string;
   /** Schema keyword that failed, or `action` when no schema exists for the action and kind. */
@@ -137,15 +137,16 @@ interface DiagnosticOf<V extends Version> {
   readonly code: ValidationErrorCode<V>;
 }
 
-/** Members of a diagnostic that only the versions with divergences have. */
+/** Members of a failure's diagnostic that only the versions with divergences have. */
 interface DivergenceDiagnostic {
   /** Id of the {@link SpecificationDivergence} broken; absent when another rule is. */
   readonly rule?: string;
 }
 
-/** One broken rule. It names where and which rule, never the offending value. */
-export type ValidationDiagnostic<V extends Version> = DiagnosticOf<V> &
-  (V extends DivergentVersion ? DivergenceDiagnostic : unknown);
+// Not distributive: a plain diagnostic stays assignable while `V` is a type parameter.
+type FailureDiagnostic<V extends Version> = [V] extends [DivergentVersion]
+  ? ValidationDiagnostic<V> & DivergenceDiagnostic
+  : ValidationDiagnostic<V>;
 
 export interface ValidationFailure<V extends Version> {
   readonly version: V;
@@ -153,7 +154,7 @@ export interface ValidationFailure<V extends Version> {
   readonly kind: PayloadKind<V>;
   /** Code of the first diagnostic. */
   readonly code: ValidationErrorCode<V>;
-  readonly diagnostics: readonly ValidationDiagnostic<V>[];
+  readonly diagnostics: readonly FailureDiagnostic<V>[];
 }
 
 /** Code units of an action name kept in a message; the name comes from the wire. */
@@ -345,7 +346,7 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
     instancePath,
     keyword,
     rule,
-  }: Issue): DiagnosticOf<V> & DivergenceDiagnostic => {
+  }: Issue): ValidationDiagnostic<V> & DivergenceDiagnostic => {
     const category = categorize(keyword);
     return {
       instancePath,

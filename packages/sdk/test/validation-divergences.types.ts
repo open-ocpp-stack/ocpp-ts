@@ -175,9 +175,10 @@ export type WarningKeys = Expect<
   >
 >;
 
-// `rule` on the 1.2 and 1.5 diagnostics only.
-export type Rule12 = Expect<Equal<ValidationDiagnostic<"1.2">["rule"], string | undefined>>;
-export type Rule15 = Expect<Equal<ValidationDiagnostic<"1.5">["rule"], string | undefined>>;
+// `rule` on the diagnostics of the 1.2 and 1.5 failures only.
+type FailureDiagnostic<V extends Version> = ValidationFailure<V>["diagnostics"][number];
+export type Rule12 = Expect<Equal<FailureDiagnostic<"1.2">["rule"], string | undefined>>;
+export type Rule15 = Expect<Equal<FailureDiagnostic<"1.5">["rule"], string | undefined>>;
 export type FailureRule15 = Expect<
   Equal<DiagnosticOf<Failure<typeof request15>>["rule"], string | undefined>
 >;
@@ -187,24 +188,61 @@ export const withoutRule: ValidationDiagnostic<"1.5"> = {
   category: "occurrence",
   code: "OccurenceConstraintViolation",
 };
-export const withRule: ValidationDiagnostic<"1.5"> = {
+export const withRule: FailureDiagnostic<"1.5"> = {
   ...withoutRule,
   rule: "1.5-data-transfer-request-vendor-id",
 };
 // @ts-expect-error a diagnostic is read-only
 withRule.rule = "1.5-data-transfer-request-message-id";
 type DiagnosticKeys = "instancePath" | "keyword" | "category" | "code";
-export type Keys12 = Expect<Equal<keyof ValidationDiagnostic<"1.2">, DiagnosticKeys | "rule">>;
-export type Keys15 = Expect<Equal<keyof ValidationDiagnostic<"1.5">, DiagnosticKeys | "rule">>;
-export type Keys16 = Expect<Equal<keyof ValidationDiagnostic<"1.6">, DiagnosticKeys>>;
-export type Keys201 = Expect<Equal<keyof ValidationDiagnostic<"2.0.1">, DiagnosticKeys>>;
-export type Keys21 = Expect<Equal<keyof ValidationDiagnostic<"2.1">, DiagnosticKeys>>;
+export type Keys12 = Expect<Equal<keyof FailureDiagnostic<"1.2">, DiagnosticKeys | "rule">>;
+export type Keys15 = Expect<Equal<keyof FailureDiagnostic<"1.5">, DiagnosticKeys | "rule">>;
+export type Keys16 = Expect<Equal<keyof FailureDiagnostic<"1.6">, DiagnosticKeys>>;
+export type Keys201 = Expect<Equal<keyof FailureDiagnostic<"2.0.1">, DiagnosticKeys>>;
+export type Keys21 = Expect<Equal<keyof FailureDiagnostic<"2.1">, DiagnosticKeys>>;
 // @ts-expect-error a 1.6 diagnostic has no rule
-export const rule16 = (diagnostic: ValidationDiagnostic<"1.6">) => diagnostic.rule;
+export const rule16 = (diagnostic: FailureDiagnostic<"1.6">) => diagnostic.rule;
 // @ts-expect-error a 2.0.1 diagnostic has no rule
-export const rule201 = (diagnostic: ValidationDiagnostic<"2.0.1">) => diagnostic.rule;
+export const rule201 = (diagnostic: FailureDiagnostic<"2.0.1">) => diagnostic.rule;
 // @ts-expect-error a 2.1 diagnostic has no rule
-export const rule21 = (diagnostic: ValidationDiagnostic<"2.1">) => diagnostic.rule;
+export const rule21 = (diagnostic: FailureDiagnostic<"2.1">) => diagnostic.rule;
+
+// The diagnostics of a 1.6, 2.0.1 or 2.1 failure are the plain ones.
+type PlainDiagnostics<V extends Version> = readonly ValidationDiagnostic<V>[];
+type DiagnosticsOf<V extends Version> = ValidationFailure<V>["diagnostics"];
+export type Diagnostics16 = Expect<Equal<DiagnosticsOf<"1.6">, PlainDiagnostics<"1.6">>>;
+export type Diagnostics201 = Expect<Equal<DiagnosticsOf<"2.0.1">, PlainDiagnostics<"2.0.1">>>;
+export type Diagnostics21 = Expect<Equal<DiagnosticsOf<"2.1">, PlainDiagnostics<"2.1">>>;
+export type PlainKeys15 = Expect<Equal<keyof ValidationDiagnostic<"1.5">, DiagnosticKeys>>;
+
+// Both are interfaces that code generic over the version can extend, and plain
+// diagnostics still make a failure, whatever the version.
+interface TimedDiagnostic<V extends Version> extends ValidationDiagnostic<V> {
+  readonly at: string;
+}
+interface TimedFailure<V extends Version> extends ValidationFailure<V> {
+  readonly at: string;
+}
+interface TimedDiagnosticsFailure<V extends Version> extends ValidationFailure<V> {
+  readonly diagnostics: readonly TimedDiagnostic<V>[];
+}
+export const timed12: TimedDiagnosticsFailure<"1.2">["diagnostics"] = [
+  { ...withoutRule, code: "GenericError", at: "now" },
+];
+export const plainDiagnostics15: DiagnosticsOf<"1.5"> = [
+  withoutRule,
+] as readonly ValidationDiagnostic<"1.5">[];
+export const codesOf = <V extends Version>(failure: TimedFailure<V>) =>
+  failure.diagnostics.map(({ code }): ValidationDiagnostic<V>["code"] => code);
+export const plainOf = <V extends Version>(failure: ValidationFailure<V>): PlainDiagnostics<V> =>
+  failure.diagnostics;
+export const failureWith = <V extends Version>(
+  failure: ValidationFailure<V>,
+  diagnostics: PlainDiagnostics<V>,
+): ValidationFailure<V> => ({ ...failure, diagnostics });
+export const widened = (
+  failure: ValidationFailure<"1.5"> | ValidationFailure<"1.6">,
+): ValidationFailure<Version> => failure;
 
 // The 1.6, 2.0.1 and 2.1 results are the plain Result.
 type Plain<V extends Version, T> = Result<T, ValidationFailure<V>>;
