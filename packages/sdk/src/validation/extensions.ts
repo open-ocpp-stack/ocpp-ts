@@ -318,9 +318,9 @@ export const MAX_ISSUES_ISSUE: ExtensionIssue = Object.freeze({
  * validator's own `maxIssues` issue is dropped too: the caller ends the list
  * with one {@link MAX_ISSUES_ISSUE} instead. Returns whether anything was dropped.
  */
-export function appendWithin(
-  issues: ExtensionIssue[],
-  found: readonly ExtensionIssue[],
+export function appendWithin<T extends ExtensionIssue>(
+  issues: T[],
+  found: readonly T[],
   budget: number,
 ): boolean {
   let dropped = false;

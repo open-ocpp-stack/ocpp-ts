@@ -8,6 +8,10 @@
  * `./validation/v201` or `./validation/v21`. A validator checks payloads of
  * that version only, with no version conversion and no lenient admission.
  *
+ * The OCPP 1.2 and 1.5 specifications and WSDLs disagree on some points. The
+ * schemas follow the WSDLs; the `specificationDivergences` option decides what
+ * a payload that breaks the specification there gets.
+ *
  * @packageDocumentation
  */
 import {
@@ -28,6 +32,14 @@ import type {
 } from "../model/index.js";
 import { categoryCodes, categoryOf } from "./codes.js";
 import type { DiagnosticCategory, ValidationErrorCode } from "./codes.js";
+import { NO_BROKEN_RULE, createRuleChecker, divergenceLevel } from "./divergences.js";
+import type {
+  BrokenRule,
+  BrokenRules,
+  DivergentVersion,
+  SpecificationDivergenceLevel,
+  SpecificationDivergenceWarning,
+} from "./divergences.js";
 import {
   MAX_ISSUES_ISSUE,
   appendWithin,
@@ -44,7 +56,14 @@ import type {
 } from "./extensions.js";
 import type { SpecificationDivergence, VersionSchemas } from "./schemas.js";
 
-export type { DiagnosticCategory, SpecificationDivergence, ValidationErrorCode, VersionSchemas };
+export type {
+  DiagnosticCategory,
+  SpecificationDivergence,
+  SpecificationDivergenceLevel,
+  SpecificationDivergenceWarning,
+  ValidationErrorCode,
+  VersionSchemas,
+};
 export { authorizeAction } from "./authorization.js";
 export type {
   AuthorizationFailure,
@@ -77,10 +96,13 @@ export interface ValidatorOptions<
   readonly schemas: VersionSchemas<NoInfer<V>>;
   /**
    * Resource bounds passed to the schema engine; positive integers.
-   * `maxIssues` also bounds the extension registries: the diagnostics of the
-   * DataTransfer `data` schema and of every CustomData schema share one
-   * budget, and the list ends with one `maxIssues` diagnostic when any was
-   * dropped.
+   * `maxIssues` also bounds the extension registries and, when
+   * `specificationDivergences` is `"block"`, the divergence rules: the
+   * diagnostics of the rules, of the DataTransfer `data` schema and of every
+   * CustomData schema share one budget, and the list ends with one `maxIssues`
+   * diagnostic when any was dropped. At `"warn"`, a result has at most
+   * `maxIssues` warnings: the list is cut there, with nothing that says so,
+   * since a warning always names a rule.
    */
   readonly limits?: { readonly maxDepth?: number; readonly maxIssues?: number };
   /**
@@ -92,10 +114,21 @@ export interface ValidatorOptions<
     NoInfer<V>,
     A & { readonly action: Unlisted<NoInfer<V>, A["action"]> }
   >;
+  /**
+   * OCPP 1.2 and 1.5 only: what breaking a {@link SpecificationDivergence} of
+   * the schema set does, the same for all of them. The rules apply to payloads
+   * the schema accepts, before the extension registries, and never to an
+   * extension action. Any other validation is unaffected. Default `"warn"`.
+   */
+  readonly specificationDivergences?: DivergenceOption<NoInfer<V>>;
 }
 
-/** One broken rule. It names where and which rule, never the offending value. */
-export interface ValidationDiagnostic<V extends Version> {
+type DivergenceOption<V extends Version> = V extends DivergentVersion
+  ? SpecificationDivergenceLevel
+  : never;
+
+/** Members every version's diagnostics have. */
+interface DiagnosticOf<V extends Version> {
   /** RFC 6901 JSON Pointer to the failing payload node, `""` for the root. */
   readonly instancePath: string;
   /** Schema keyword that failed, or `action` when no schema exists for the action and kind. */
@@ -103,6 +136,16 @@ export interface ValidationDiagnostic<V extends Version> {
   readonly category: DiagnosticCategory;
   readonly code: ValidationErrorCode<V>;
 }
+
+/** Members of a diagnostic that only the versions with divergences have. */
+interface DivergenceDiagnostic {
+  /** Id of the {@link SpecificationDivergence} broken; absent when another rule is. */
+  readonly rule?: string;
+}
+
+/** One broken rule. It names where and which rule, never the offending value. */
+export type ValidationDiagnostic<V extends Version> = DiagnosticOf<V> &
+  (V extends DivergentVersion ? DivergenceDiagnostic : unknown);
 
 export interface ValidationFailure<V extends Version> {
   readonly version: V;
@@ -142,7 +185,22 @@ export class ValidationError<V extends Version = Version> extends Error {
 
 /** A string that is not an action of version `V`, such as an extension action. */
 type Unlisted<V extends Version, A extends string> = A extends ActionName<V> ? never : A;
-type Failed<V extends Version, T> = Result<T, ValidationFailure<V>>;
+/** Members of a result that only the versions with divergences have. */
+type DivergenceResult =
+  | {
+      readonly ok: true;
+      /**
+       * Rules the valid payload breaks, in rule order and at most `maxIssues`;
+       * absent when there is none, or when the level is not `"warn"`.
+       */
+      readonly warnings?: readonly SpecificationDivergenceWarning[];
+    }
+  | { readonly ok: false };
+type Failed<V extends Version, T> = Result<T, ValidationFailure<V>> &
+  (V extends DivergentVersion ? DivergenceResult : unknown);
+/** {@link Failed} as the implementation builds it, for every version at once. */
+type Checked<V extends Version, T> = Result<T, ValidationFailure<V>> & DivergenceResult;
+type Issue = ExtensionIssue & { readonly rule?: BrokenRule["rule"] };
 /** Payload kinds of a CALL action, the only kinds a registered action has. */
 type CallKind = "request" | "response";
 /** Payload type a registered action declares for `kind`. */
@@ -166,7 +224,8 @@ export interface Validator<V extends Version, X extends ActionDescriptor = never
   readonly version: V;
   /**
    * Checks `payload`; never throws for any payload. `context` carries the keys
-   * of a DataTransfer response, which has none of its own.
+   * of a DataTransfer response, which has none of its own. A success lists the
+   * broken {@link SpecificationDivergence} rules in `warnings`.
    */
   validate(
     action: string,
@@ -174,7 +233,10 @@ export interface Validator<V extends Version, X extends ActionDescriptor = never
     payload: unknown,
     context?: ValidationContext,
   ): Failed<V, void>;
-  /** Checks `payload` and returns it, unchanged and typed; never throws for any payload. */
+  /**
+   * Checks `payload` and returns it, unchanged and typed, with the `warnings`
+   * of `validate`; never throws for any payload.
+   */
   safeParse<A extends CallAction<V, ActionRole>>(
     action: A,
     kind: "request",
@@ -206,7 +268,8 @@ export interface Validator<V extends Version, X extends ActionDescriptor = never
     context?: ValidationContext,
   ): Failed<V, unknown>;
   /**
-   * Checks `payload` and returns it, unchanged and typed.
+   * Checks `payload` and returns it, unchanged and typed. It returns no
+   * warnings: use `safeParse` or `validate` to read them.
    *
    * @throws ValidationError when the payload is invalid.
    */
@@ -248,7 +311,8 @@ export interface Validator<V extends Version, X extends ActionDescriptor = never
  * Extension registries are copied, frozen and compiled at creation.
  *
  * @throws TypeError when the schema set belongs to another version, a limit
- * is not a positive integer, or an extension registration is malformed,
+ * is not a positive integer, `specificationDivergences` is not a level of OCPP
+ * 1.2 or 1.5 or is given to another version, or an extension registration is malformed,
  * duplicated, names a catalog action, belongs to a registry the version has no
  * use for (DataTransfer in OCPP 1.2, CustomData before 2.0.1; even an empty
  * list is refused) or carries a schema the engine refuses.
@@ -262,18 +326,40 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
       `Schema set is for OCPP ${String(schemas.version)}, not for OCPP ${String(version)}`,
     );
   }
+  const level = divergenceLevel(version, options.specificationDivergences);
   const compiler = createSchemaCompiler({ ...options.limits });
   const maxDepth = options.limits?.maxDepth ?? DEFAULT_MAX_DEPTH;
   const maxIssues = options.limits?.maxIssues ?? DEFAULT_MAX_ISSUES;
   const extensions = compileExtensions(version, compiler, options.extensions);
+  const rules = level === "ignore" ? [] : (schemas.divergences ?? []);
+  const checkRules = createRuleChecker(rules, options.limits, maxIssues);
   const codes = categoryCodes[version] as Readonly<
     Record<DiagnosticCategory, ValidationErrorCode<V>>
   >;
 
+  const categorize = (keyword: string): DiagnosticCategory =>
+    keyword === "action" ? "unknown-action" : categoryOf(keyword);
+
   // Field by field: the engine's params may carry payload values.
-  const diagnostic = ({ instancePath, keyword }: ExtensionIssue): ValidationDiagnostic<V> => {
-    const category = keyword === "action" ? "unknown-action" : categoryOf(keyword);
-    return { instancePath, keyword, category, code: codes[category] };
+  const diagnostic = ({
+    instancePath,
+    keyword,
+    rule,
+  }: Issue): DiagnosticOf<V> & DivergenceDiagnostic => {
+    const category = categorize(keyword);
+    return {
+      instancePath,
+      keyword,
+      category,
+      code: codes[category],
+      ...(rule !== undefined && { rule: rule.id }),
+    };
+  };
+
+  const warning = ({ instancePath, keyword, rule }: BrokenRule): SpecificationDivergenceWarning => {
+    const { document, section } = rule.source;
+    const category = categorize(keyword);
+    return { rule: rule.id, instancePath, keyword, category, source: { document, section } };
   };
 
   /** Issues of the normative schema, else of a registered action, for `kind`. */
@@ -290,24 +376,31 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
       : issuesAt(validator, payload, "");
   }
 
+  /** Rules the payload breaks, once it is normative; an extension action has none. */
+  const brokenRules = (action: string, kind: PayloadKind<V>, payload: unknown): BrokenRules =>
+    Object.hasOwn(schemas[kind], action) ? checkRules(action, kind, payload) : NO_BROKEN_RULE;
+
   /**
-   * Issues of the DataTransfer and CustomData registries, once the payload is
-   * normative. They share one `maxIssues` budget, DataTransfer data first; the
-   * list ends with one `maxIssues` issue when any issue was dropped.
+   * Issues of the rules that block, then of the DataTransfer and CustomData
+   * registries, once the payload is normative. They share one `maxIssues`
+   * budget, in that order, DataTransfer data first; the list ends with one
+   * `maxIssues` issue when any issue was dropped.
    */
-  function registryIssues(
+  function strictIssues(
     action: string,
     kind: PayloadKind<V>,
     payload: unknown,
     context: ValidationContext | undefined,
-  ): ExtensionIssue[] {
-    const issues: ExtensionIssue[] = [];
-    let dropped = false;
+    blocking: BrokenRules,
+  ): readonly Issue[] {
+    const issues: Issue[] = [...blocking.issues];
+    let { dropped } = blocking;
     const message = payload as { vendorId?: string; messageId?: string; data?: unknown };
     const keys = kind === "request" ? message : context?.dataTransfer;
     // No registry: no DataTransfer to check. OCPP 1.2 always takes this way, where
     // the action may be an extension one, whose payload need not be an object.
     if (
+      !dropped &&
       action === "DataTransfer" &&
       extensions.dataTransfer.size > 0 &&
       keys !== undefined &&
@@ -321,7 +414,7 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
         dropped = appendWithin(issues, issuesAt(validator, message.data, "/data"), maxIssues);
       } else if (validator !== undefined && registered?.required === true) {
         // The engine's `required` diagnostic: at the object missing the property.
-        issues.push({ instancePath: "", keyword: "required" });
+        dropped = appendWithin(issues, [{ instancePath: "", keyword: "required" }], maxIssues);
       }
     }
     if (!dropped && extensions.customData.size > 0) {
@@ -343,7 +436,7 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
     kind: string,
     payload: unknown,
     context?: ValidationContext,
-  ): Failed<V, void> {
+  ): Checked<V, void> {
     if (typeof action !== "string") {
       throw new TypeError(`Action must be a string, got ${typeof action}`);
     }
@@ -351,13 +444,16 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
       throw new TypeError(`OCPP ${version} has no ${JSON.stringify(kind)} payload kind`);
     }
     checkContext(context);
-    const issues = normativeIssues(action, kind, payload);
-    const diagnostics = (
-      issues.length > 0 ? issues : registryIssues(action, kind, payload, context)
-    ).map(diagnostic);
+    const normative = normativeIssues(action, kind, payload);
+    const isNormative = normative.length === 0;
+    const broken = isNormative ? brokenRules(action, kind, payload) : NO_BROKEN_RULE;
+    const blocking = level === "block" ? broken : NO_BROKEN_RULE;
+    const issues = isNormative ? strictIssues(action, kind, payload, context, blocking) : normative;
+    const diagnostics = issues.map(diagnostic);
     const [first] = diagnostics;
     if (first === undefined) {
-      return { ok: true, value: undefined };
+      const warnings = broken.issues.map(warning);
+      return { ok: true, value: undefined, ...(warnings.length > 0 && { warnings }) };
     }
     return {
       ok: false,
@@ -370,9 +466,9 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
     kind: string,
     payload: unknown,
     context?: ValidationContext,
-  ): Failed<V, unknown> {
+  ): Checked<V, unknown> {
     const result = validate(action, kind, payload, context);
-    return result.ok ? { ok: true, value: payload } : result;
+    return result.ok ? { ...result, value: payload } : result;
   }
 
   function parse(action: string, kind: string, payload: unknown, context?: ValidationContext) {

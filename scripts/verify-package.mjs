@@ -359,6 +359,7 @@ try {
     "json-schema/formats",
     "validation/authorization",
     "validation/codes",
+    "validation/divergences",
     "validation/extensions",
     "validation/schemas",
     "validation/generated/v12",

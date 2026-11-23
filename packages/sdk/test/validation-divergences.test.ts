@@ -1,0 +1,530 @@
+// Specification divergence rules of OCPP 1.2 and 1.5 (ADR 0008): the
+// `specificationDivergences` option, its three levels and their bounds.
+import { describe, expect, it } from "vite-plus/test";
+
+import type { Version } from "../src/model/index.js";
+import { createValidator, defineAction, defineDataTransfer } from "../src/validation/index.js";
+import type {
+  SpecificationDivergence,
+  ValidationContext,
+  ValidationExtensions,
+} from "../src/validation/index.js";
+import { schemas as v12 } from "../src/validation/v12.js";
+import { schemas as v15 } from "../src/validation/v15.js";
+import { schemas as v16 } from "../src/validation/v16.js";
+import { schemas as v201 } from "../src/validation/v201.js";
+import { schemas as v21 } from "../src/validation/v21.js";
+import { payloadsOf } from "./legacy-payloads.js";
+
+const sets = { "1.2": v12, "1.5": v15, "1.6": v16, "2.0.1": v201, "2.1": v21 } as const;
+const levels = ["ignore", "warn", "block"] as const;
+const draft04 = "http://json-schema.org/draft-04/schema#";
+const spec12 = "OCPP 1.2/OCPP 1.2 specification.pdf.pdf";
+const spec15 = "OCPP 1.5/OCPP 1.5 Specification.pdf";
+
+/** The part of every validator these tests use; results are compared at runtime. */
+interface AnyValidator {
+  validate(action: string, kind: string, payload: unknown, context?: ValidationContext): unknown;
+  safeParse(action: string, kind: string, payload: unknown, context?: ValidationContext): unknown;
+  parse(action: string, kind: string, payload: unknown, context?: ValidationContext): unknown;
+}
+interface AnyOptions {
+  readonly specificationDivergences?: unknown;
+  readonly limits?: { readonly maxIssues?: number };
+  readonly extensions?: ValidationExtensions;
+  readonly schemas?: object;
+}
+/** Untyped on purpose: the runtime checks must hold without the compiler. */
+const validatorOf = (version: Version, options: AnyOptions = {}): AnyValidator =>
+  createValidator({ version, schemas: sets[version], ...options } as never) as never;
+
+const route = { sender: "station", receiver: "csms" } as const;
+const long = (length: number, marker = "MARK") => marker.padEnd(length, "x");
+const warning = (
+  rule: string,
+  instancePath: string,
+  section: string,
+  document: string = spec15,
+  keyword = "maxLength",
+  category = "value",
+) => ({ rule, instancePath, keyword, category, source: { document, section } });
+const broken = (instancePath: string, rule?: string) => ({
+  instancePath,
+  keyword: "maxLength",
+  category: "value",
+  code: "PropertyConstraintViolation",
+  ...(rule !== undefined && { rule }),
+});
+const cut = { instancePath: "", keyword: "maxIssues", category: "limit", code: "GenericError" };
+
+describe("the specificationDivergences option", () => {
+  describe.each(["1.2", "1.5"] as const)("on OCPP %s", (version) => {
+    it.each(levels)("accepts %s", (level) => {
+      expect(validatorOf(version, { specificationDivergences: level })).toBeDefined();
+    });
+
+    it.each([null, "strict", "WARN", "", "__proto__", true, false, 0, {}, ["warn"]])(
+      "refuses %j",
+      (level) => {
+        expect(() => validatorOf(version, { specificationDivergences: level })).toThrow(
+          new TypeError('specificationDivergences must be "ignore", "warn" or "block"'),
+        );
+      },
+    );
+  });
+
+  describe.each(["1.6", "2.0.1", "2.1"] as const)("on OCPP %s", (version) => {
+    // The other version's set has rules: the version decides, not the set.
+    const withRules = { ...sets[version], divergences: v15.divergences };
+
+    it.each([...levels, null, "strict", false])("refuses %j", (level) => {
+      for (const schemas of [sets[version], withRules]) {
+        expect(() => validatorOf(version, { schemas, specificationDivergences: level })).toThrow(
+          new TypeError(`OCPP ${version} has no specification divergences`),
+        );
+      }
+    });
+
+    it("accepts undefined, and changes no result", () => {
+      const before = validatorOf(version);
+      const after = validatorOf(version, { specificationDivergences: undefined });
+      const ignored = validatorOf(version, { schemas: withRules });
+      for (const payload of [{ vendorId: "acme" }, { vendorId: long(256) }, {}, null]) {
+        const result = before.validate("DataTransfer", "request", payload);
+        expect(after.validate("DataTransfer", "request", payload)).toStrictEqual(result);
+        expect(ignored.validate("DataTransfer", "request", payload)).toStrictEqual(result);
+      }
+      const accepted = { vendorId: "acme" };
+      expect(after.validate("DataTransfer", "request", accepted)).toStrictEqual({
+        ok: true,
+        value: undefined,
+      });
+      expect(after.safeParse("DataTransfer", "request", accepted)).toStrictEqual({
+        ok: true,
+        value: accepted,
+      });
+      const code =
+        version === "1.6" ? "OccurenceConstraintViolation" : "OccurrenceConstraintViolation";
+      expect(after.validate("DataTransfer", "request", {})).toStrictEqual({
+        ok: false,
+        error: {
+          version,
+          action: "DataTransfer",
+          kind: "request",
+          code,
+          diagnostics: [{ instancePath: "", keyword: "required", category: "occurrence", code }],
+        },
+      });
+    });
+  });
+});
+
+describe("rule compilation", () => {
+  /** A custom 1.5 set whose rules count the reads of their schema. */
+  const counted = (action = "Heartbeat") => {
+    let reads = 0;
+    const schema = new Proxy(
+      { properties: { key: { maxLength: 1 } } },
+      {
+        get: (target, key, receiver) => {
+          reads += 1;
+          return Reflect.get(target, key, receiver) as unknown;
+        },
+        ownKeys: (target) => {
+          reads += 1;
+          return Reflect.ownKeys(target);
+        },
+      },
+    );
+    const divergence: SpecificationDivergence = {
+      id: "counted",
+      action,
+      kind: "request",
+      source: { document: spec15, section: "0" },
+      schema,
+    };
+    return { divergence, reads: () => reads };
+  };
+
+  it("is lazy, and happens once per validator", () => {
+    const { divergence, reads } = counted();
+    const validator = validatorOf("1.5", { schemas: { ...v15, divergences: [divergence] } });
+    expect(reads()).toBe(0);
+    validator.validate("Authorize", "request", { idTag: "A" });
+    validator.validate("Heartbeat", "response", { currentTime: "2026-11-22T10:00:00Z" });
+    expect(reads()).toBe(0);
+    validator.validate("Heartbeat", "request", {});
+    const once = reads();
+    expect(once).toBeGreaterThan(0);
+    validator.validate("Heartbeat", "request", {});
+    expect(reads()).toBe(once);
+  });
+
+  it("never happens at ignore", () => {
+    const { divergence, reads } = counted();
+    const validator = validatorOf("1.5", {
+      schemas: { ...v15, divergences: [divergence] },
+      specificationDivergences: "ignore",
+    });
+    expect(validator.validate("Heartbeat", "request", {})).toEqual({ ok: true, value: undefined });
+    expect(reads()).toBe(0);
+  });
+
+  it.each(["warn", "block"] as const)("stops at %s once an issue was dropped", (level) => {
+    const { divergence, reads } = counted("GetConfiguration");
+    const flooded = { ...divergence, schema: { properties: { key: { items: { maxLength: 1 } } } } };
+    const validator = validatorOf("1.5", {
+      schemas: { ...v15, divergences: [{ ...flooded, id: "flooded" }, divergence] },
+      specificationDivergences: level,
+      limits: { maxIssues: 1 },
+    });
+    const result = validator.validate("GetConfiguration", "request", { key: ["aa", "bb"] });
+    expect(JSON.stringify(result)).toContain('"flooded"');
+    expect(reads()).toBe(0);
+  });
+
+  it("gives extension schemas no default draft", () => {
+    const schema = { type: "object" };
+    const action = {
+      action: "Vendor",
+      request: schema,
+      response: schema,
+      routes: [route] as const,
+    };
+    for (const level of levels) {
+      expect(() =>
+        validatorOf("1.5", {
+          specificationDivergences: level,
+          extensions: { actions: [action] },
+        }),
+      ).toThrow(/Schema has no \$schema/);
+      expect(() =>
+        validatorOf("1.5", {
+          specificationDivergences: level,
+          extensions: { dataTransfer: [{ vendorId: "acme", request: schema }] },
+        }),
+      ).toThrow(/Schema has no \$schema/);
+    }
+  });
+
+  it.each(levels)("finds no rule at %s in a set without divergences", (level) => {
+    const { divergences, ...schemas } = v15;
+    expect(divergences).toBeDefined();
+    const validator = validatorOf("1.5", { schemas, specificationDivergences: level });
+    const payload = { vendorId: long(256) };
+    expect(validator.safeParse("DataTransfer", "request", payload)).toStrictEqual({
+      ok: true,
+      value: payload,
+    });
+  });
+});
+
+describe("valid payloads at block", () => {
+  const entries = (["1.2", "1.5"] as const).flatMap((version) =>
+    payloadsOf(version).map((entry) =>
+      version === "1.2" && entry.action === "RemoteStartTransaction" && entry.kind === "request"
+        ? { ...entry, payload: { idTag: "04A2B3C4" } }
+        : entry,
+    ),
+  );
+  const validators = {
+    "1.2": validatorOf("1.2", { specificationDivergences: "block" }),
+    "1.5": validatorOf("1.5", { specificationDivergences: "block" }),
+  };
+
+  it.each(entries)("$version $action $kind $index passes without warnings", (entry) => {
+    const { version, action, kind, payload } = entry;
+    for (const validator of [validators[version], validatorOf(version)]) {
+      const validated = validator.validate(action, kind, payload);
+      const parsed = validator.safeParse(action, kind, payload);
+      expect(validated).toEqual({ ok: true, value: undefined });
+      expect(parsed).toEqual({ ok: true, value: payload });
+      expect(Object.hasOwn(validated as object, "warnings")).toBe(false);
+      expect(Object.hasOwn(parsed as object, "warnings")).toBe(false);
+    }
+  });
+});
+
+describe("warnings", () => {
+  const payload = { key: long(51), value: "ok" };
+  const expected = [warning("1.5-change-configuration-request-key", "/key", "6.9")];
+
+  it("come with validate and safeParse, and parse returns the payload alone", () => {
+    const validator = validatorOf("1.5");
+    expect(validator.validate("ChangeConfiguration", "request", payload)).toStrictEqual({
+      ok: true,
+      value: undefined,
+      warnings: expected,
+    });
+    const parsed = validator.safeParse("ChangeConfiguration", "request", payload);
+    expect(parsed).toStrictEqual({ ok: true, value: payload, warnings: expected });
+    expect((parsed as { value: unknown }).value).toBe(payload);
+    expect(validator.parse("ChangeConfiguration", "request", payload)).toBe(payload);
+  });
+
+  it("follow the order of the rules", () => {
+    const both = { vendorId: long(256), messageId: long(51) };
+    expect(validatorOf("1.5").validate("DataTransfer", "request", both)).toStrictEqual({
+      ok: true,
+      value: undefined,
+      warnings: [
+        warning("1.5-data-transfer-request-message-id", "/messageId", "6.13"),
+        warning("1.5-data-transfer-request-vendor-id", "/vendorId", "6.13"),
+      ],
+    });
+  });
+
+  it.each([1, 2, 3, 4, 5])("are cut at maxIssues %i, without a sentinel", (maxIssues) => {
+    const configurationKey = [1, 2].map((n) => ({
+      key: long(51, `KEY${n}`),
+      readonly: true,
+      value: long(501, `VALUE${n}`),
+    }));
+    const result = validatorOf("1.5", { limits: { maxIssues } }).validate(
+      "GetConfiguration",
+      "response",
+      { configurationKey },
+    );
+    const [keys, values] = ["key", "value"].map(
+      (field) => (index: number) =>
+        warning(
+          `1.5-get-configuration-response-configuration-key-${field}`,
+          `/configurationKey/${index}/${field}`,
+          "7.22",
+        ),
+    );
+    expect(result).toStrictEqual({
+      ok: true,
+      value: undefined,
+      warnings: [keys!(0), keys!(1), values!(0), values!(1)].slice(0, maxIssues),
+    });
+    expect(JSON.stringify(result)).not.toMatch(/KEY\d|VALUE\d/);
+  });
+
+  it("are bounded by the default maxIssues", () => {
+    const unknownKey = Array.from({ length: 1000 }, () => long(51));
+    const result = validatorOf("1.5").validate("GetConfiguration", "response", { unknownKey });
+    const { warnings } = result as { warnings: readonly { rule: string }[] };
+    expect(warnings).toHaveLength(100);
+    expect(new Set(warnings.map(({ rule }) => rule))).toEqual(
+      new Set(["1.5-get-configuration-response-unknown-key"]),
+    );
+  });
+});
+
+describe("failures of the other layers", () => {
+  it("are the same at the three levels when the schema refuses the payload", () => {
+    for (const level of [...levels, undefined]) {
+      const validator = validatorOf("1.5", { specificationDivergences: level });
+      expect(
+        validator.validate("ChangeConfiguration", "request", { key: long(51) }),
+        level,
+      ).toStrictEqual({
+        ok: false,
+        error: {
+          version: "1.5",
+          action: "ChangeConfiguration",
+          kind: "request",
+          code: "OccurenceConstraintViolation",
+          diagnostics: [
+            {
+              instancePath: "",
+              keyword: "required",
+              category: "occurrence",
+              code: "OccurenceConstraintViolation",
+            },
+          ],
+        },
+      });
+    }
+  });
+
+  const vendorId = long(256, "VENDOR");
+  const messageId = long(51, "MESSAGE");
+  const data = "SECRET-DATA";
+  const extensions: ValidationExtensions = {
+    dataTransfer: [
+      defineDataTransfer({
+        vendorId,
+        messageId,
+        request: { $schema: draft04, type: "string", maxLength: 3 },
+        required: true,
+      }),
+    ],
+  };
+  const failure = (diagnostics: readonly { readonly code: string }[]) => ({
+    ok: false,
+    error: {
+      version: "1.5",
+      action: "DataTransfer",
+      kind: "request",
+      code: diagnostics[0]?.code,
+      diagnostics,
+    },
+  });
+  const ruleIssues = [
+    broken("/messageId", "1.5-data-transfer-request-message-id"),
+    broken("/vendorId", "1.5-data-transfer-request-vendor-id"),
+  ];
+  const missing = {
+    instancePath: "",
+    keyword: "required",
+    category: "occurrence",
+    code: "OccurenceConstraintViolation",
+  };
+
+  it.each(["ignore", "warn"] as const)("from a registry carry no warning at %s", (level) => {
+    const validator = validatorOf("1.5", { specificationDivergences: level, extensions });
+    const refused = { vendorId, messageId, data };
+    expect(validator.validate("DataTransfer", "request", refused)).toStrictEqual(
+      failure([broken("/data")]),
+    );
+    expect(validator.safeParse("DataTransfer", "request", { vendorId, messageId })).toStrictEqual(
+      failure([missing]),
+    );
+  });
+
+  it("from a registry keep their own budget at warn", () => {
+    const validator = validatorOf("1.5", { extensions, limits: { maxIssues: 1 } });
+    expect(
+      validator.validate("DataTransfer", "request", { vendorId, messageId, data }),
+    ).toStrictEqual(failure([broken("/data")]));
+  });
+
+  it.each([
+    [1, { data }, [ruleIssues[0], cut]],
+    [2, { data }, [...ruleIssues, cut]],
+    [3, { data }, [...ruleIssues, broken("/data")]],
+    [1, {}, [ruleIssues[0], cut]],
+    [2, {}, [...ruleIssues, cut]],
+    [3, {}, [...ruleIssues, missing]],
+    [2, { data: "ok" }, ruleIssues],
+    [1, { data: "ok" }, [ruleIssues[0], cut]],
+  ])("share maxIssues %i with the rules at block: %j", (maxIssues, extra, diagnostics) => {
+    const validator = validatorOf("1.5", {
+      specificationDivergences: "block",
+      extensions,
+      limits: { maxIssues },
+    });
+    const result = validator.validate("DataTransfer", "request", { vendorId, messageId, ...extra });
+    expect(result).toStrictEqual(failure(diagnostics as typeof ruleIssues));
+    expect(JSON.stringify(result)).not.toMatch(/VENDOR|MESSAGE|SECRET/);
+  });
+
+  it("from one rule over the budget at block end with a single maxIssues diagnostic", () => {
+    const configurationKey = [1, 2].map(() => ({
+      key: long(51),
+      readonly: true,
+      value: long(501),
+    }));
+    const validator = validatorOf("1.5", {
+      specificationDivergences: "block",
+      limits: { maxIssues: 1 },
+    });
+    const result = validator.validate("GetConfiguration", "response", { configurationKey });
+    expect((result as { error: { diagnostics: unknown } }).error.diagnostics).toStrictEqual([
+      broken("/configurationKey/0/key", "1.5-get-configuration-response-configuration-key-key"),
+      cut,
+    ]);
+  });
+
+  it("make parse throw the same failure at block", () => {
+    const validator = validatorOf("1.5", { specificationDivergences: "block", extensions });
+    expect(() => validator.parse("DataTransfer", "request", { vendorId, messageId, data })).toThrow(
+      expect.objectContaining({
+        failure: failure([...ruleIssues, broken("/data")]).error,
+      }) as Error,
+    );
+  });
+});
+
+describe("actions without rules", () => {
+  it.each(levels)("stay unknown at %s", (level) => {
+    for (const version of ["1.2", "1.5"] as const) {
+      const set = sets[version];
+      // Rules on names that are no action of the set are never looked at.
+      const divergences = ["__proto__", "toString", "NoSuchAction"].map((action) => ({
+        ...set.divergences![0]!,
+        action,
+      }));
+      for (const schemas of [set, { ...set, divergences }]) {
+        const validator = validatorOf(version, { schemas, specificationDivergences: level });
+        for (const action of ["__proto__", "toString", "constructor", "NoSuchAction"]) {
+          const diagnostic = {
+            instancePath: "",
+            keyword: "action",
+            category: "unknown-action",
+            code: "NotImplemented",
+          };
+          expect(validator.validate(action, "request", { idTag: long(99) })).toStrictEqual({
+            ok: false,
+            error: {
+              version,
+              action,
+              kind: "request",
+              code: "NotImplemented",
+              diagnostics: [diagnostic],
+            },
+          });
+        }
+      }
+    }
+  });
+
+  it.each(levels)("include the extension ones at %s", (level) => {
+    const schema = { $schema: draft04 };
+    const define = (action: string) =>
+      defineAction({ action, request: schema, response: schema, routes: [route] });
+    const payload = { vendorId: long(256), messageId: long(51), key: long(51), value: long(501) };
+    // DataTransfer is an action of 1.5, with rules, and a free name on 1.2; a
+    // custom set may even hold a rule on the extension action.
+    const rule = { ...v15.divergences![0]!, action: "VendorAction", schema: { maxProperties: 0 } };
+    const cases = [
+      ["1.2", "DataTransfer", v12],
+      ["1.5", "TriggerMessage", v15],
+      ["1.5", "VendorAction", { ...v15, divergences: [rule] }],
+      ["1.5", "toString", v15],
+    ] as const;
+    for (const [version, action, schemas] of cases) {
+      const extensions = { actions: [define(action)] };
+      const validator = validatorOf(version, {
+        schemas,
+        specificationDivergences: level,
+        extensions,
+      });
+      expect(validator.safeParse(action, "request", payload), action).toStrictEqual({
+        ok: true,
+        value: payload,
+      });
+    }
+  });
+});
+
+describe("the RemoteStartTransaction connectorId of OCPP 1.2", () => {
+  const payload = { idTag: "04A2B3C4", connectorId: 2 };
+  const rule = "1.2-remote-start-transaction-connector-id";
+  const validate = (version: "1.2" | "1.5", level: string, value: unknown = payload) =>
+    validatorOf(version, { specificationDivergences: level }).validate(
+      "RemoteStartTransaction",
+      "request",
+      value,
+    );
+  const accepted = { ok: true, value: undefined };
+
+  it("is accepted silently, accepted with a warning or refused, by level", () => {
+    expect(validate("1.2", "ignore")).toStrictEqual(accepted);
+    expect(validate("1.2", "warn")).toStrictEqual({
+      ...accepted,
+      warnings: [warning(rule, "", "6.22", spec12, "additionalProperties", "structure")],
+    });
+    expect(validate("1.2", "block")).toMatchObject({
+      ok: false,
+      error: { code: "FormationViolation", diagnostics: [{ rule }] },
+    });
+  });
+
+  it("has no rule on OCPP 1.5, nor when absent", () => {
+    expect(validate("1.5", "block")).toStrictEqual(accepted);
+    expect(validate("1.2", "block", { idTag: "04A2B3C4" })).toStrictEqual(accepted);
+  });
+});
