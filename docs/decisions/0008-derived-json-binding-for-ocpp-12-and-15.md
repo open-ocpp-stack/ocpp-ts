@@ -10,8 +10,10 @@ decision-makers: Julien Herr
 
 Issue #85 adds OCPP 1.2 and 1.5 models and JSON payload validation. The pinned
 Open Charge Alliance (OCA) archives of these versions hold a specification and
-two SOAP WSDLs each, and no JSON schema. Where do the JSON payload schemas of
-1.2 and 1.5 come from, and what may the project say about them?
+two SOAP WSDLs each. The 1.5 archive also holds a technical description and a
+service stub archive. Their member lists, nested archives included, show no JSON
+schema. Where do the JSON payload schemas of 1.2 and 1.5 come from, and what may
+the project say about them?
 
 The sources establish the following:
 
@@ -122,9 +124,14 @@ of which an unused entry also fails:
   enumerations, where it has no effect ([JSON Schema draft-04 validation
   §4.1](https://www.ietf.org/archive/id/draft-fge-json-schema-validation-00.txt)).
 
-This shows that, apart from these differences, the rules reproduce the published
-OCA mapping for 1.6. It shows neither that the mapping is correct for 1.2 or 1.5
-nor that any implementation of them uses it.
+This shows that, apart from these differences, the rules that the 1.6 WSDLs
+exercise reproduce the published OCA mapping for 1.6. It shows neither that the
+mapping is correct for 1.2 or 1.5 nor that any implementation of them uses it.
+
+The 1.6 WSDLs contain no `simpleContent`, `extension`, `attribute` or anonymous
+`complexType`, so the calibration covers neither the rule that maps a 1.5
+MeterValue `value` to an object of `value` and its attributes, which rests on
+the XSD names and on the maintainer's decision only, nor the refusals.
 
 ### Redistribution review
 
@@ -136,10 +143,9 @@ The upstream files carry these notices:
 | 1.5 WSDLs                  | "Copyright e-laad.nl. Free to use without modifications."                                                                                                                                                                                                                                            |
 | 1.2 and 1.5 specifications | "Current copyright e-laad.nl 2010, 2011, 2012", "All rights reserved." and the prohibition quoted in the [attribution notice](../../packages/sdk/provenance/NOTICE.md)                                                                                                                               |
 
-- The derived schemas copy from the WSDLs the functional interface: names of
-  actions, properties and attributes, enumeration literals, types, cardinality
-  and lengths. From the specifications they take the one property of the named
-  exception.
+- The derived schemas copy from the WSDLs the names of actions, properties and
+  attributes, enumeration literals, types, cardinality and lengths. From the
+  specifications they take the one property of the named exception.
 - They do not copy the files, their comments or their documentation text. No
   archive, WSDL or PDF is in the repository or the package.
 - The Apache-2.0 license of the SDK does not relicense upstream material.
@@ -174,7 +180,9 @@ engine.
 ### Ship schemas derived from the pinned WSDLs
 
 - Good, because it is reproducible, and checked against the pinned sources.
-- Good, because the rules are calibrated on a version that has both forms.
+- Good, because the rules that the 1.6 WSDLs exercise are calibrated on a version
+  that has both forms. The 1.5 MeterValue `value` mapping and the refusals are
+  not.
 - Bad, because redistribution is not cleared with the notice holders.
 - Bad, because constraints only the specifications state are missing.
 
@@ -190,14 +198,13 @@ engine.
 - Good, because no converter is needed.
 - Good, because fields and lengths of the specifications could be included.
 - Bad, because 84 files would have no verifiable link to their source.
-- Bad, because the same names and literals would be copied under the same
-  notices.
+- Bad, because the same names and literals would be copied from the same
+  sources.
 
 ### Copy the GIR 2013 schemas
 
 - Good, because the IANA entry of `ocpp1.2` refers to the GIR specification.
-- Bad, because no copyright or license notice was found on its pages, which
-  grants nothing.
+- Bad, because no copyright or license notice was found on its pages.
 - Bad, because they are a third source to pin, and `values[].values[].value`
   differs from the WSDL names.
 

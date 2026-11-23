@@ -107,7 +107,8 @@ Each file carries the
 ## Redistribution
 
 The OCPP 1.2 and 1.5 sections above state the notices of those files. Their
-terms differ from the ones below, and no CC BY-ND notice applies to them.
+wording differs from the notices below, and none of those files carries a CC
+BY-ND notice.
 
 The OCPP 1.2 and 1.5 JSON schemas are derived by this project and are not Open
 Charge Alliance schemas. They copy from the WSDLs the names, enumeration

@@ -13,8 +13,8 @@ downloads retrieved on 2026-11-23.
 | 2.0.1 Edition 4 | 2020-03-31 Part 3 archive | 2026-09 bundle with separate ZIP pin      | —                                           |
 | 2.1 Edition 2   | 2025-01-23 Part 3 archive | 2026-09 bundle with separate ZIP pin      | —                                           |
 
-The 1.2 and 1.5 releases pin a specification and two WSDLs. The OCA archives of
-these versions publish no JSON schema, OCPP-J specification or errata. Their
+The 1.2 and 1.5 releases pin a specification and two WSDLs. The pinned archives
+of these versions hold no JSON schema, OCPP-J specification or errata. Their
 SOAP binding is chapter 8 of each specification, "Binding to Transport
 Protocol", so neither release declares a `soapSpecification`. Two members of the
 1.5 archive are not pinned: `OCPP 1.5 Technical Description.pdf`, a seven-page
@@ -58,8 +58,9 @@ key that no tool reads is refused instead of ignored.
   nested objects, such as `jsonSchema`, are not checked. `errata` has at least
   one entry.
 - A release whose version is in `legacyVersions`, that is 1.2 or 1.5, has the
-  legacy shape instead: OCA publishes no JSON schema, OCPP-J specification or
-  edition for these versions. It has exactly the keys `version`, `archive`,
+  legacy shape instead: the pinned archives of these versions hold no JSON
+  schema or OCPP-J specification, and the manifest names no edition for them. It
+  has exactly the keys `version`, `archive`,
   `specification`, `errata` and `soapServices`, and may add
   `soapSpecification`. `archive` has exactly `file`, `url` and `sha256`.
   `errata` may be empty, and each entry has exactly `path`, `sha256` and
@@ -254,7 +255,7 @@ whitepaper ones.
 
 [packages/sdk/schemas](../packages/sdk/schemas/NOTICE.md) holds the official
 JSON schemas of the 1.6, 2.0.1 and 2.1 releases, byte for byte as published,
-under `v16/`, `v201/` and `v21/`. The 1.2 and 1.5 releases publish none: their
+under `v16/`, `v201/` and `v21/`. The pinned 1.2 and 1.5 archives hold none: their
 schemas are [derived](#derived-json-schemas), not vendored. The
 directory's `manifest.json` records the repository path, SHA-256,
 size, version, source archive with its SHA-256, inner archive with its SHA-256

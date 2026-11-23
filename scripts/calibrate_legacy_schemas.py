@@ -1,7 +1,9 @@
 """Calibrate derive-legacy-schemas.py against OCPP 1.6, published as WSDLs and JSON schemas.
 
 The converter is applied to the pinned 1.6 WSDLs and compared with the vendored 1.6 JSON
-schemas. Every difference must be listed below, and every listed difference must occur.
+schemas. Every difference must be listed below, and every listed difference must occur. The
+1.6 WSDLs contain no simpleContent, extension, attribute or anonymous complexType, so neither
+the mapping of a 1.5 MeterValue `value` nor the refusals are calibrated.
 
     python3 -B scripts/calibrate_legacy_schemas.py [--archive-dir DIR] [unittest arguments]
 
