@@ -324,6 +324,21 @@ a change, run `mise exec -- bun run check` and review the diff of the schemas.
 The `derived-schemas` job of the deep workflow runs the last three commands,
 without `--archive-dir`.
 
+[legacy-divergences.json](../normative/legacy-divergences.json) lists the points
+where the 1.2 and 1.5 specifications and WSDLs disagree, as rules that the
+validator checks apart from the schemas
+([validation](validation.md#specification-divergences)). The list is reviewed by
+hand against the structural columns of the pinned specifications.
+`provenance.mjs --check` verifies its form and order, that each rule cites the
+specification that `sources.json` pins, names a CALL action of the version and
+fields of the derived schema, and that the exception of the derived schemas has
+its rule. It does not read the specifications: whether a limit or a section
+number is right, and whether the list is complete, rests on the review. After a
+change, run `mise exec -- node scripts/generate-model.mjs --write`, which writes
+the rules into the 1.2 and 1.5 schema sets, then `mise exec -- bun run check`, and
+update the cases in `packages/sdk/test/divergence-cases.ts`, which are written
+independently of the list.
+
 [NOTICE.md](../packages/sdk/provenance/NOTICE.md) describes the notices and
 artifact review policy. From M1, the package ships types generated from the
 official JSON schemas without their `description` text, with the per-version

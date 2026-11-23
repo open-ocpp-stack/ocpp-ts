@@ -15,17 +15,20 @@ A receiver applies them in this order and stops at the first failure.
 | 3     | Schema validity | `createValidator(options).validate(...)` | payload against the version's vendored JSON schema              |
 
 Authorization reads the action catalog only: no payload, no schema. Schema
-validity reads the payload only: it does not know who sent it.
+validity reads the payload only: it does not know who sent it. It checks the
+payload against its schema and stops there if the schema refuses it. Then come
+the [specification divergences](#specification-divergences) of OCPP 1.2 and 1.5,
+then the DataTransfer `data` and the CustomData [extensions](#extensions).
 
 ## Contracts
 
-| Call                                    | Returns                              | Throws                                                                                                         |
-| --------------------------------------- | ------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
-| `authorizeAction(input, options?)`      | `Result<void, AuthorizationFailure>` | `TypeError`: non-string action, unknown version, frame or role, `send` before 2.1, a refused registered action |
-| `validator.validate(a, k, p, context?)` | `Result<void, ValidationFailure>`    | `TypeError`: non-string action, unknown kind, `send` before 2.1, malformed `context`                           |
-| `validator.safeParse(a, k, p)`          | `Result<payload, ValidationFailure>` | same as `validate`                                                                                             |
-| `validator.parse(a, k, p)`              | the payload, unchanged and typed     | same, plus `ValidationError` (carries `.failure`) when invalid                                                 |
-| `createValidator(options)`              | a frozen `Validator`                 | `TypeError`: schema set of another version, limit not a positive integer, a refused extension (see Extensions) |
+| Call                                    | Returns                              | Throws                                                                                                                                                     |
+| --------------------------------------- | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `authorizeAction(input, options?)`      | `Result<void, AuthorizationFailure>` | `TypeError`: non-string action, unknown version, frame or role, `send` before 2.1, a refused registered action                                             |
+| `validator.validate(a, k, p, context?)` | `Result<void, ValidationFailure>`    | `TypeError`: non-string action, unknown kind, `send` before 2.1, malformed `context`                                                                       |
+| `validator.safeParse(a, k, p)`          | `Result<payload, ValidationFailure>` | same as `validate`                                                                                                                                         |
+| `validator.parse(a, k, p)`              | the payload, unchanged and typed     | same, plus `ValidationError` (carries `.failure`) when invalid                                                                                             |
+| `createValidator(options)`              | a frozen `Validator`                 | `TypeError`: schema set of another version, limit not a positive integer, a refused extension (see Extensions), a refused `specificationDivergences` level |
 
 - An unknown action is a failure, never a throw: any string is accepted as an
   action, `toString` and `__proto__` included.
@@ -33,6 +36,8 @@ validity reads the payload only: it does not know who sent it.
   `JSON.parse` can return. A payload built in code with a throwing getter or a
   `Proxy` can still throw while it is read.
 - `failure.code` is the code of the first diagnostic.
+- On OCPP 1.2 and 1.5, a success of `validate` or `safeParse` may also carry
+  `warnings` (see [Specification divergences](#specification-divergences)).
 
 ## Error codes
 
@@ -95,18 +100,129 @@ ignore is decided by the RPC layer (#19, #21).
 ## Bounds and diagnostics
 
 - Engine defaults: `maxDepth` 64, `maxIssues` 100, set per validator through
-  `limits`. The thresholds are revisited by #39. The registry diagnostics
-  (DataTransfer `data` first, then every CustomData object) share one
-  `maxIssues` budget; when any is dropped, the list ends with one `maxIssues`
-  diagnostic at the root, as for a normative overflow.
+  `limits`. The thresholds are revisited by #39. The diagnostics that follow the
+  normative schema (divergence rules that block first, then DataTransfer `data`,
+  then every CustomData object) share one `maxIssues` budget; when any is
+  dropped, the list ends with one `maxIssues` diagnostic at the root, as for a
+  normative overflow. Warnings have a bound of their own
+  (see [Specification divergences](#specification-divergences)).
 - A diagnostic carries the JSON Pointer, the keyword, the category and the
-  code, never a value of the payload. `ValidationError`'s message names the
+  code, and on OCPP 1.2 and 1.5 the `rule` of a divergence that blocks, never a
+  value of the payload. `ValidationError`'s message names the
   version, action, kind, diagnostic count and the first code and pointer only.
 - A pointer is not free of payload content. The engine's pointers name only
   schema property names and array indices, but the CustomData walk, and any
   free-form area a registry schema checks, reports at payload-chosen keys:
   those keys reach `instancePath`, hence the `ValidationError` message. The
   redaction policy is #39.
+
+## Specification divergences
+
+The OCPP 1.2 and 1.5 specifications and WSDLs disagree on some points. The
+schemas of these versions are derived from the WSDLs
+([ADR 0008](decisions/0008-derived-json-binding-for-ocpp-12-and-15.md)) and
+always apply. The validator also has named rules for points where a payload that
+the schema accepts follows only one of the two sources, and
+`specificationDivergences` sets what breaking one does. One level governs all of
+them, and no other check. It is not a lax mode: no level makes valid a payload
+that its schema refuses
+([ADR 0006](decisions/0006-strict-validation-and-extension-registries.md#specification-divergences)).
+
+| Level              | Payload that its schema accepts and a rule refuses      |
+| ------------------ | ------------------------------------------------------- |
+| `"ignore"`         | valid; the rules are not evaluated                      |
+| `"warn"` (default) | valid; the success lists the broken rules in `warnings` |
+| `"block"`          | invalid; each diagnostic of a rule has its id in `rule` |
+
+The versions 1.6, 2.0.1 and 2.1 have no divergence rules. Their validators refuse the
+option, in the types and with a `TypeError`, and their results and diagnostics
+have neither `warnings` nor `rule`. An unknown level is a `TypeError` too.
+
+```ts
+import { createValidator } from "@open-ocpp-stack/ocpp-ts/validation";
+import { schemas } from "@open-ocpp-stack/ocpp-ts/validation/v15";
+
+// One character more than the specification allows; the WSDL states no length.
+const payload = { vendorId: "v".repeat(256) };
+
+const warning = createValidator({ version: "1.5", schemas });
+const accepted = warning.safeParse("DataTransfer", "request", payload);
+if (accepted.ok) {
+  for (const { rule, instancePath, source } of accepted.warnings ?? []) {
+    // 1.5-data-transfer-request-vendor-id /vendorId 6.13
+    console.log(rule, instancePath, source.section);
+  }
+}
+
+const blocking = createValidator({
+  version: "1.5",
+  schemas,
+  specificationDivergences: "block",
+});
+const refused = blocking.safeParse("DataTransfer", "request", payload);
+if (!refused.ok) {
+  for (const { code, instancePath, rule } of refused.error.diagnostics) {
+    // PropertyConstraintViolation /vendorId 1.5-data-transfer-request-vendor-id
+    console.log(code, instancePath, rule ?? "not a divergence");
+  }
+}
+```
+
+- A warning is `{ rule, instancePath, keyword, category, source }`. `source` is
+  the `document` and `section` of the specification. Like a diagnostic, it has
+  no value of the payload.
+- A diagnostic of a rule is an ordinary one, with the category and code of the
+  [error codes](#error-codes) (1.2 and 1.5 have those of 1.6), plus `rule`. Any
+  other diagnostic has no `rule`.
+- `warnings` is absent from a success that breaks no rule, from every result at
+  `"ignore"`, and from every failure, whether the schema or an extension refuses
+  the payload.
+- `parse` returns the payload only: use `safeParse` or `validate` to read the
+  warnings. At `"block"` it throws like for any invalid payload.
+- A validator typed over a union of versions, such as
+  `Validator<"1.5" | "1.6">`, does not show `warnings`. Narrow a
+  `Validator<"1.5"> | Validator<"1.6">` by `version` to read them.
+
+### Order and budget
+
+The rules run once the schema accepts the payload, in the order of the schema
+set, and before the DataTransfer `data` schema. An extension action has no rule.
+
+- At `"block"`, the rules and the extensions share the `maxIssues` budget, rules
+  first. When a rule issue is dropped, the extensions are not evaluated. The
+  list ends with one `maxIssues` diagnostic when anything was dropped.
+- At `"warn"`, the list of warnings has a bound of `maxIssues` of its own and
+  takes nothing from the budget of the extensions. It is cut there with nothing
+  that says so, since a warning always names a rule.
+
+### What is a rule
+
+Rules come from the structural columns of the specification: types, lengths,
+cardinality, enumeration members and data type definitions. Today there are two
+kinds:
+
+- string lengths, with the keyword `maxLength`, hence the category `value`;
+- `1.2-remote-start-transaction-connector-id`. The specification lists
+  `connectorId` in the 1.2 RemoteStartTransaction request and the WSDL omits it.
+  The schema and the type have it, as the one exception of ADR 0008, so the rule
+  works the other way: `"block"` refuses its presence, at the root pointer, with
+  the keyword `additionalProperties` and the category `structure`; `"warn"`
+  accepts it with a warning; `"ignore"` accepts it.
+
+These are not rules:
+
+- a numeric bound of `connectorId`, or any bound stated in prose or in a
+  description;
+- a point where the WSDL is stricter than the specification: the schema applies.
+
+### Where the rules live
+
+[normative/legacy-divergences.json](../normative/legacy-divergences.json) holds
+the rules: their id, action and kind, the document and section they cite, and a
+schema. It holds names, limits and section numbers of the specifications, none
+of their text. `VersionSchemas.divergences` carries the rules of a version,
+frozen with its schemas. To add or change one, see
+[normative provenance](normative-provenance.md#derived-json-schemas).
 
 ## Extensions
 
@@ -133,7 +249,7 @@ nothing.
   `authorizeAction(input, { extensions })` authorizes it along its `routes`,
   as CALL only.
 - DataTransfer and CustomData schemas run only once the normative schema
-  passes. Their diagnostics carry the same categories and codes, at pointers
+  passes, after the divergence rules. Their diagnostics carry the same categories and codes, at pointers
   prefixed with `/data` or with the `customData` object's pointer.
 - A DataTransfer request carries its keys. A response does not: pass them as
   the fourth argument, `safeParse("DataTransfer", "response", payload, { dataTransfer: { vendorId, messageId } })`;
@@ -147,7 +263,7 @@ nothing.
   affected.
 - In 1.6 `data` is a string and is validated as received: it is never
   `JSON.parse`d, which would be a conversion.
-- An unregistered `vendorId` gets the normative schema only.
+- No registry schema applies to an unregistered `vendorId`.
 - The CustomData walk visits the whole payload, free-form areas included (2.x
   `data`, the inside of a `customData` object), and stops at `maxDepth` like
   the engine: a deeper object yields a `maxDepth` diagnostic (GenericError).

@@ -26,6 +26,10 @@ Verify the npm tarball from external Node and Bun projects with
 `mise exec -- bun run package:verify`. See the
 [package boundaries and M0 exit criteria](docs/package-boundaries.md).
 
+[Validation](docs/validation.md) describes the payload checks, including the
+`specificationDivergences` option for the points where the OCPP 1.2 and 1.5
+specifications and WSDLs disagree.
+
 Architecture decisions are recorded in [docs/decisions](docs/decisions/README.md).
 
 See the [changelog](CHANGELOG.md) for user-facing changes.
