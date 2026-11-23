@@ -9,10 +9,12 @@ import {
 } from "../src/validation/index.js";
 import type {
   ActionDescriptor,
+  AuthorizationOptions,
   CustomDataDescriptor,
   DataTransferDescriptor,
   ValidationExtensions,
   Validator,
+  VersionSchemas,
 } from "../src/validation/index.js";
 import { schemas as v12 } from "../src/validation/v12.js";
 import { schemas as v15 } from "../src/validation/v15.js";
@@ -163,6 +165,37 @@ export type Custom21 = Expect<Equal<Registry<"2.1", "customData">, Customs>>;
 // Without a known version, every registry some version has is accepted.
 export type AnyTransfer = Expect<Equal<Registry<Version, "dataTransfer">, Transfers>>;
 export type AnyCustom = Expect<Equal<Registry<Version, "customData">, Customs>>;
+
+// A generic version that has DataTransfer takes the registry; one that may be 1.2 does not.
+export const genericTransfer = <V extends "1.6" | "2.0.1" | "2.1">(
+  version: V,
+  schemas: VersionSchemas<V>,
+) => createValidator({ version, schemas, extensions: { dataTransfer: [transfer] } });
+export const genericExtensions = <V extends "2.0.1" | "2.1">(
+  dataTransfer: Transfers,
+): ValidationExtensions<V> => ({ dataTransfer });
+export const anyTransfer = <V extends Version>(version: V, schemas: VersionSchemas<V>) =>
+  createValidator({
+    version,
+    schemas,
+    // @ts-expect-error V may be 1.2, which has no DataTransfer
+    extensions: { dataTransfer: [transfer] },
+  });
+export const anyExtensions = <V extends Version>(
+  dataTransfer: Transfers,
+): ValidationExtensions<V> => ({
+  // @ts-expect-error V may be 1.2, which has no DataTransfer
+  dataTransfer,
+});
+
+// The registries and options of a version are some version's.
+export const widened201 = (extensions: ValidationExtensions<"2.0.1">): ValidationExtensions =>
+  extensions;
+export const widened = <V extends Version>(
+  extensions: ValidationExtensions<V>,
+): ValidationExtensions => extensions;
+export const widenedOptions16 = (options: AuthorizationOptions<"1.6">): AuthorizationOptions =>
+  options;
 
 // authorizeAction takes the registries its version's validator takes.
 const boot = {

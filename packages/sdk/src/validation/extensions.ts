@@ -63,11 +63,12 @@ export interface ValidationExtensions<
   A extends ActionDescriptor = ActionDescriptor,
 > {
   readonly actions?: readonly A[];
-  readonly dataTransfer?: V extends Version
-    ? "DataTransfer" extends ActionName<V>
+  // An indexed table, not a conditional on V: it stays resolvable for a generic V.
+  readonly dataTransfer?: {
+    readonly [K in Version]: "DataTransfer" extends ActionName<K>
       ? readonly DataTransferDescriptor[]
-      : never
-    : never;
+      : never;
+  }[V];
   readonly customData?: V extends CustomDataVersion ? readonly CustomDataDescriptor[] : never;
 }
 
