@@ -180,6 +180,9 @@ function sourceHeader({ version, derived }, release, manifest) {
     ...archives,
     ...declaredWsdls(release).map(({ path, sha256 }) => `// wsdlSha256 (${path}): ${sha256}`),
     `// derivedSchemaManifestSha256: ${fingerprint(manifest)}`,
+    ...manifest.files
+      .filter((file) => file.version === version && file.exception !== undefined)
+      .map(({ path, exception }) => `// derivedSchemaException: ${exception} (${path})`),
   ];
 }
 

@@ -113,12 +113,18 @@ test("lists every archive the OCPP 1.6 schemas come from in its headers", async 
   }
 });
 
-test("states the origin and WSDL digests of the derived schemas in their headers", async () => {
+test("states the origin, WSDL digests and exceptions of the derived schemas in their headers", async () => {
   const manifest = await readJson(root, derivedManifest);
   const { releases } = await readJson(root, "packages/sdk/provenance/sources.json");
   const model = await generateModel(root);
   for (const [version, folder] of legacyVersions) {
     const { archive, soapServices } = releases.find((release) => release.version === version);
+    const exceptions = {
+      1.2: [
+        "// derivedSchemaException: 1.2-remote-start-transaction-connector-id (packages/sdk/derived-schemas/v12/RemoteStartTransaction.json)",
+      ],
+      1.5: [],
+    }[version];
     for (const path of [`${generated}/${folder}.ts`, `${validation}/${folder}.ts`]) {
       assert.equal(
         model[path].split("\n\n")[0],
@@ -132,6 +138,7 @@ test("states the origin and WSDL digests of the derived schemas in their headers
           `// wsdlSha256 (${soapServices.csms.path}): ${soapServices.csms.sha256}`,
           `// wsdlSha256 (${soapServices.station.path}): ${soapServices.station.sha256}`,
           `// derivedSchemaManifestSha256: ${fingerprint(manifest)}`,
+          ...exceptions,
         ].join("\n"),
       );
       assert.doesNotMatch(model[path], /undefined|vendored/);

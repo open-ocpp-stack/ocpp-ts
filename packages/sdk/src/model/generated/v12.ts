@@ -7,6 +7,7 @@
 // wsdlSha256 (OCPP 1.2/CentralSystemService.wsdl.wsdl): dbfc3c95e11ebd347f721e2072d885a71201bde6f92d0cf17b507beeea464241
 // wsdlSha256 (OCPP 1.2/ChargePointService.wsdl.wsdl): 62a9ca425f6fd18aff25e2ba5b721c8e77fbae5880d71bebf7d7de8dca27bf40
 // derivedSchemaManifestSha256: eb25eed0553bf75a8565fe3918206d67c36ea1db38b797d0c992f6acebb9c844
+// derivedSchemaException: 1.2-remote-start-transaction-connector-id (packages/sdk/derived-schemas/v12/RemoteStartTransaction.json)
 
 export interface AuthorizeRequest {
   readonly idTag: string;
