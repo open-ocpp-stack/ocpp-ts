@@ -9,8 +9,10 @@
  * that version only, with no version conversion and no lenient admission.
  *
  * The OCPP 1.2 and 1.5 specifications and WSDLs disagree on some points. The
- * schemas follow the WSDLs; the `specificationDivergences` option decides what
- * a payload that breaks the specification there gets.
+ * schemas derive from the WSDLs, with one addition from the specification: the
+ * `connectorId` of the 1.2 RemoteStartTransaction request. The
+ * `specificationDivergences` option decides what a payload that only one of the
+ * two sources allows gets.
  *
  * @packageDocumentation
  */
@@ -309,11 +311,14 @@ export interface Validator<V extends Version, X extends ActionDescriptor = never
 /**
  * Creates a validator for one version's schema set. Schemas compile lazily on
  * first use and are cached by this validator only: validators share no state.
- * Extension registries are copied, frozen and compiled at creation.
+ * Extension registries are copied, frozen and compiled at creation. The
+ * divergence rules are copied then, except their schemas, unless the level is
+ * `"ignore"`, which does not read them.
  *
  * @throws TypeError when the schema set belongs to another version, a limit
  * is not a positive integer, `specificationDivergences` is not a level of OCPP
- * 1.2 or 1.5 or is given to another version, or an extension registration is malformed,
+ * 1.2 or 1.5 or is given to another version, the `divergences` of the set are
+ * malformed (not checked at `"ignore"`), or an extension registration is malformed,
  * duplicated, names a catalog action, belongs to a registry the version has no
  * use for (DataTransfer in OCPP 1.2, CustomData before 2.0.1; even an empty
  * list is refused) or carries a schema the engine refuses.
@@ -332,7 +337,7 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
   const maxDepth = options.limits?.maxDepth ?? DEFAULT_MAX_DEPTH;
   const maxIssues = options.limits?.maxIssues ?? DEFAULT_MAX_ISSUES;
   const extensions = compileExtensions(version, compiler, options.extensions);
-  const rules = level === "ignore" ? [] : (schemas.divergences ?? []);
+  const rules = level === "ignore" ? undefined : schemas.divergences;
   const checkRules = createRuleChecker(rules, options.limits, maxIssues);
   const codes = categoryCodes[version] as Readonly<
     Record<DiagnosticCategory, ValidationErrorCode<V>>

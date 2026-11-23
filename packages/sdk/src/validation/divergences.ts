@@ -3,7 +3,7 @@ import { createSchemaCompiler } from "../json-schema/index.js";
 import type { SchemaCompilerOptions } from "../json-schema/index.js";
 import type { Version } from "../model/index.js";
 import type { DiagnosticCategory } from "./codes.js";
-import { appendWithin, issuesAt } from "./extensions.js";
+import { appendWithin, checkFields, expect, issuesAt } from "./extensions.js";
 import type { ExtensionIssue } from "./extensions.js";
 import type { SpecificationDivergence } from "./schemas.js";
 
@@ -77,12 +77,43 @@ export const NO_BROKEN_RULE: BrokenRules = Object.freeze({
 });
 
 /**
+ * A copy of the rule at `index` of a schema set, which may be hand-written. Its
+ * schema is not copied: it stays the caller's and compiles on first use, like
+ * the normative schemas. Messages name the index, never a value.
+ */
+function copyRule(rule: unknown, index: number): SpecificationDivergence {
+  const label = `Specification divergence ${index}`;
+  checkFields(label, rule, { id: "string", action: "string", schema: "schema" });
+  const { id, action, kind, source, schema } = rule as SpecificationDivergence;
+  expect(
+    kind === "request" || kind === "response",
+    `${label} kind must be "request" or "response"`,
+  );
+  checkFields(`${label} source`, source, { document: "string", section: "string" });
+  const { document, section } = source;
+  return { id, action, kind, source: { document, section }, schema };
+}
+
+/** Copies of the rules; a set without `divergences` has none. */
+function copyRules(divergences: unknown): readonly SpecificationDivergence[] {
+  if (divergences === undefined) {
+    return [];
+  }
+  expect(Array.isArray(divergences), "Specification divergences must be an array");
+  // Not `map`, which skips the holes of a sparse array.
+  return Array.from(divergences as readonly unknown[], copyRule);
+}
+
+/**
  * Returns the check of a payload against the rules of its action and kind,
- * which keeps at most `maxIssues` issues. Schemas compile on first use, once
- * per call of this function: the compiler caches them.
+ * which keeps at most `maxIssues` issues. The rules are checked and copied
+ * here. Schemas compile on first use, once per call of this function: the
+ * compiler caches them.
+ *
+ * @throws TypeError when `divergences` is neither `undefined` nor a list of rules.
  */
 export function createRuleChecker(
-  divergences: readonly SpecificationDivergence[],
+  divergences: unknown,
   limits: SchemaCompilerOptions | undefined,
   maxIssues: number,
 ): (action: string, kind: string, payload: unknown) => BrokenRules {
@@ -92,7 +123,7 @@ export function createRuleChecker(
   // A kind holds no colon, so that keys cannot collide.
   const keyOf = (kind: string, action: string) => `${kind}:${action}`;
   const index = new Map<string, SpecificationDivergence[]>();
-  for (const rule of divergences) {
+  for (const rule of copyRules(divergences)) {
     const key = keyOf(rule.kind, rule.action);
     const rules = index.get(key);
     if (rules === undefined) {

@@ -219,6 +219,120 @@ describe("rule compilation", () => {
   });
 });
 
+describe("the divergences of a hand-written schema set", () => {
+  const rule = {
+    id: "custom",
+    action: "DataTransfer",
+    kind: "request",
+    source: { document: spec15, section: "6.17" },
+    schema: { properties: { vendorId: { maxLength: 1 } } },
+  };
+  const { source } = rule;
+  const payload = { vendorId: "ab" };
+  const accepted = { ok: true, value: undefined };
+  const validatorWith = (divergences: unknown, specificationDivergences?: string) =>
+    validatorOf("1.5", { schemas: { ...v15, divergences }, specificationDivergences });
+  const refused: [label: string, divergences: unknown, message: string][] = [
+    ["null", null, "divergences must be an array"],
+    ["a string", "MARK", "divergences must be an array"],
+    ["an object", { 0: rule, length: 1 }, "divergences must be an array"],
+    ["a null entry", [rule, null], "divergence 1 must be an object"],
+    ["a string entry", ["MARK"], "divergence 0 must be an object"],
+    ["an array entry", [[rule]], "divergence 0 must be an object"],
+    ["a hole", Object.assign([], { 1: rule }), "divergence 0 must be an object"],
+    ["no id", [{ ...rule, id: undefined }], "divergence 0 id must be a string"],
+    ["an id that is not a string", [{ ...rule, id: 1 }], "divergence 0 id must be a string"],
+    ["no action", [rule, { ...rule, action: undefined }], "divergence 1 action must be a string"],
+    ["an action list", [{ ...rule, action: ["MARK"] }], "divergence 0 action must be a string"],
+    [
+      "no kind",
+      [{ ...rule, kind: undefined }],
+      'divergence 0 kind must be "request" or "response"',
+    ],
+    [
+      "an unknown kind",
+      [{ ...rule, kind: "MARK" }],
+      'divergence 0 kind must be "request" or "response"',
+    ],
+    [
+      "the send kind",
+      [{ ...rule, kind: "send" }],
+      'divergence 0 kind must be "request" or "response"',
+    ],
+    ["no source", [{ ...rule, source: undefined }], "divergence 0 source must be an object"],
+    ["a null source", [{ ...rule, source: null }], "divergence 0 source must be an object"],
+    ["a string source", [{ ...rule, source: "MARK" }], "divergence 0 source must be an object"],
+    [
+      "no source document",
+      [{ ...rule, source: { section: "6.17" } }],
+      "divergence 0 source document must be a string",
+    ],
+    [
+      "a source section that is not a string",
+      [{ ...rule, source: { ...source, section: 6.17 } }],
+      "divergence 0 source section must be a string",
+    ],
+    ["no schema", [{ ...rule, schema: undefined }], "divergence 0 schema must be a schema"],
+    ["a null schema", [{ ...rule, schema: null }], "divergence 0 schema must be a schema"],
+    ["a string schema", [{ ...rule, schema: "MARK" }], "divergence 0 schema must be a schema"],
+    ["an array schema", [{ ...rule, schema: [] }], "divergence 0 schema must be a schema"],
+  ];
+
+  describe.each(refused)("with %s", (_label, divergences, message) => {
+    it.each(["warn", "block", undefined])("is refused at creation at %s", (level) => {
+      expect(() => validatorWith(divergences, level)).toThrow(
+        new TypeError(`Specification ${message}`),
+      );
+    });
+
+    it("is not read at ignore", () => {
+      const validator = validatorWith(divergences, "ignore");
+      expect(validator.validate("DataTransfer", "request", payload)).toStrictEqual(accepted);
+    });
+
+    it("is not read on OCPP 1.6", () => {
+      expect(validatorOf("1.6", { schemas: { ...v16, divergences } })).toBeDefined();
+    });
+  });
+
+  it("is not touched at ignore", () => {
+    const schemas = Object.defineProperty({ ...v15 }, "divergences", {
+      get: () => {
+        throw new Error("read");
+      },
+    });
+    const options = { schemas, specificationDivergences: "ignore" };
+    expect(() => validatorOf("1.5", options)).not.toThrow();
+  });
+
+  it.each([undefined, []])("can be %j", (divergences) => {
+    for (const level of levels) {
+      const validator = validatorWith(divergences, level);
+      expect(validator.validate("DataTransfer", "request", payload)).toStrictEqual(accepted);
+    }
+  });
+
+  it("is copied at creation: later changes have no effect", () => {
+    const mutable = structuredClone(rule);
+    const list: object[] = [mutable];
+    const warn = validatorWith(list, "warn");
+    const block = validatorWith(list, "block");
+    Object.assign(mutable.source, { document: "changed", section: "changed" });
+    const changes = { id: "changed", action: "Authorize", kind: "response", source: undefined };
+    Object.assign(mutable, { ...changes, schema: {} });
+    list.unshift({ ...rule, id: "added" });
+    const expected = warning("custom", "/vendorId", "6.17");
+    expect(warn.validate("DataTransfer", "request", payload)).toStrictEqual({
+      ...accepted,
+      warnings: [expected],
+    });
+    expect(block.validate("DataTransfer", "request", payload)).toMatchObject({
+      ok: false,
+      error: { diagnostics: [broken("/vendorId", "custom")] },
+    });
+  });
+});
+
 describe("valid payloads at block", () => {
   const entries = (["1.2", "1.5"] as const).flatMap((version) =>
     payloadsOf(version).map((entry) =>
