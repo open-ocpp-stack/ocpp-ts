@@ -15,7 +15,13 @@ const editions = new Map([
 ]);
 const roles = ["station", "csms", "local-controller"];
 // Supplementary OCA archives nested under a release, keyed as in sources.json.
-export const supplements = new Map([["securityWhitepaper", "Security Whitepaper"]]);
+const supplementTitles = new Map([["securityWhitepaper", "Security Whitepaper"]]);
+
+export function supplementsOf(release) {
+  return [...supplementTitles]
+    .filter(([key]) => Object.hasOwn(release, key))
+    .map(([key, title]) => ({ ...release[key], key, title }));
+}
 
 export async function readJson(directory, file) {
   return JSON.parse(await readFile(join(directory, file), "utf8"));
@@ -60,9 +66,7 @@ function verifySources(manifest, inventory, notice) {
       assert(entry.revision, `Missing errata revision for ${version}`);
       if (entry.archive) recordArchive(entry.archive);
     }
-    for (const [key, title] of supplements) {
-      if (!Object.hasOwn(release, key)) continue;
-      const supplement = release[key];
+    for (const { title, ...supplement } of supplementsOf(release)) {
       assert(Number.isInteger(supplement.edition), `Missing ${title} edition for ${version}`);
       requireHeading(`## OCPP ${version} ${title} Edition ${supplement.edition}`);
       recordArchive(supplement.archive);

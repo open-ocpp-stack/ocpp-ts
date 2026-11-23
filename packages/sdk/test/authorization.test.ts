@@ -155,15 +155,14 @@ describe("authorizeAction", () => {
       "SignedUpdateFirmware",
     ];
 
+    const routes = [
+      ...fromStation.map((action) => [action, "station", "csms"] as const),
+      ...fromCsms.map((action) => [action, "csms", "station"] as const),
+    ];
+
     it("allows each action from its sender", () => {
-      for (const action of fromStation) {
-        expect(call("1.6", action, "station", "csms"), action).toEqual({
-          ok: true,
-          value: undefined,
-        });
-      }
-      for (const action of fromCsms) {
-        expect(call("1.6", action, "csms", "station"), action).toEqual({
+      for (const [action, sender, receiver] of routes) {
+        expect(call("1.6", action, sender, receiver), action).toEqual({
           ok: true,
           value: undefined,
         });
@@ -171,11 +170,8 @@ describe("authorizeAction", () => {
     });
 
     it("answers NotSupported to each action from the wrong sender", () => {
-      for (const [action, sender, receiver] of [
-        ...fromStation.map((action) => [action, "csms", "station"] as const),
-        ...fromCsms.map((action) => [action, "station", "csms"] as const),
-      ]) {
-        expect(call("1.6", action, sender, receiver), action).toEqual({
+      for (const [action, sender, receiver] of routes) {
+        expect(call("1.6", action, receiver, sender), action).toEqual({
           ok: false,
           error: {
             version: "1.6",

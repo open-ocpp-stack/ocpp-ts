@@ -11,17 +11,23 @@ const schemas = "packages/sdk/schemas";
 const provenance = "packages/sdk/provenance";
 const securityArchive = "ocpp-16-security.zip";
 
-async function withSources(edit) {
+async function withCopyOf(paths, run) {
   const directory = await mkdtemp(join(tmpdir(), "ocpp-ts-provenance-"));
   try {
-    for (const path of [provenance, "normative"]) {
+    for (const path of paths) {
       await cp(join(root, path), join(directory, path), { recursive: true });
     }
-    await edit(directory);
-    return await checkProvenance(directory);
+    return await run(directory);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+}
+
+function checkEditedProvenance(edit) {
+  return withCopyOf([provenance, "normative"], async (directory) => {
+    await edit(directory);
+    return checkProvenance(directory);
+  });
 }
 
 async function editJson(directory, file, edit) {
@@ -35,14 +41,8 @@ function whitepaper(manifest) {
   return manifest.releases.find(({ version }) => version === "1.6").securityWhitepaper;
 }
 
-async function withCopy(run) {
-  const directory = await mkdtemp(join(tmpdir(), "ocpp-ts-schemas-"));
-  try {
-    await cp(join(root, schemas), join(directory, schemas), { recursive: true });
-    await run(join(directory, schemas), directory);
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
+function withCopy(run) {
+  return withCopyOf([schemas], (directory) => run(join(directory, schemas), directory));
 }
 
 test("accepts the vendored schemas listed in the manifest", async () => {
@@ -75,7 +75,7 @@ test("accepts the pinned sources and capability matrix", async () => {
 
 test("rejects a security whitepaper archive outside the OCA download URLs", async () => {
   await assert.rejects(
-    withSources((directory) =>
+    checkEditedProvenance((directory) =>
       editJson(directory, `${provenance}/sources.json`, (manifest) => {
         whitepaper(manifest).archive.url = "https://example.com/ocpp-16-security.zip";
       }),
@@ -86,7 +86,7 @@ test("rejects a security whitepaper archive outside the OCA download URLs", asyn
 
 test("rejects a security whitepaper archive missing from the verified archives", async () => {
   await assert.rejects(
-    withSources((directory) =>
+    checkEditedProvenance((directory) =>
       editJson(directory, "normative/inventory.json", (inventory) => {
         delete inventory.verifiedArchives[securityArchive];
       }),
@@ -97,7 +97,7 @@ test("rejects a security whitepaper archive missing from the verified archives",
 
 test("requires the security whitepaper attribution", async () => {
   await assert.rejects(
-    withSources(async (directory) => {
+    checkEditedProvenance(async (directory) => {
       const path = join(directory, provenance, "NOTICE.md");
       const notice = await readFile(path, "utf8");
       await writeFile(path, notice.replace("## OCPP 1.6 Security Whitepaper Edition 4\n", ""));

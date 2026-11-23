@@ -85,17 +85,13 @@ def check_schema_count(files, version):
 def json_schema_source(archive, source, schema, version):
     """Return the actions and schema files of one archive's JSON schemas."""
     origin = {"archive": {"file": source["file"], "sha256": source["sha256"]}}
-    if "path" not in schema:
-        return (
-            json_actions(archive, schema["directory"], version),
-            schema_files(archive, schema["directory"], version, origin),
-        )
-    origin["innerArchive"] = {"path": schema["path"], "sha256": schema["sha256"]}
-    with zipfile.ZipFile(io.BytesIO(archive_member(archive, schema))) as nested:
-        return (
-            json_actions(nested, schema["directory"], version),
-            schema_files(nested, schema["directory"], version, origin),
-        )
+    if "path" in schema:
+        origin["innerArchive"] = {"path": schema["path"], "sha256": schema["sha256"]}
+        archive = zipfile.ZipFile(io.BytesIO(archive_member(archive, schema)))
+    return (
+        json_actions(archive, schema["directory"], version),
+        schema_files(archive, schema["directory"], version, origin),
+    )
 
 
 def merge_actions(actions, supplement, label):
@@ -103,7 +99,7 @@ def merge_actions(actions, supplement, label):
         overlap = set(actions[kind]) & set(names)
         if overlap:
             raise ValueError(f"{label} redefines {kind} actions {sorted(overlap)}")
-        actions[kind] = sorted(set(actions[kind]) | set(names))
+        actions[kind] = sorted([*actions[kind], *names])
 
 
 def schema_manifest(schemas, prefix):

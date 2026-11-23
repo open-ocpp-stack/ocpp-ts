@@ -4,7 +4,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { emitPayloadTypes } from "./emit-payload-types.mjs";
-import { fingerprint, readJson, supplements } from "./provenance.mjs";
+import { fingerprint, readJson, supplementsOf } from "./provenance.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const generated = "packages/sdk/src/model/generated";
@@ -143,26 +143,22 @@ function format(path, source) {
 }
 
 // The archives a release declares as schema sources: its own archive, then
-// each supplement nested under it (sources.json), each with its header keys.
+// each supplement nested under it, with the header lines that identify it.
 function declaredArchives(release) {
   return [
-    { key: "archiveSha256", archive: release.archive },
-    ...[...supplements.keys()]
-      .filter((key) => Object.hasOwn(release, key))
-      .map((key) => ({
-        key: `${key}ArchiveSha256`,
-        edition: { key: `${key}Edition`, value: release[key].edition },
-        archive: release[key].archive,
-      })),
+    { archive: release.archive, header: [`// archiveSha256: ${release.archive.sha256}`] },
+    ...supplementsOf(release).map(({ key, edition, archive }) => ({
+      archive,
+      header: [`// ${key}Edition: ${edition}`, `// ${key}ArchiveSha256: ${archive.sha256}`],
+    })),
   ];
 }
 
-async function loadSchemas(directory, manifest, { version, rootType }, release) {
+async function loadSchemas(directory, manifest, { version, rootType }, archives) {
   const files = manifest.files
     .filter((file) => file.version === version)
     .sort((left, right) => (left.path < right.path ? -1 : 1));
   assert(files.length > 0, `No vendored schemas for OCPP ${version}`);
-  const archives = declaredArchives(release);
   for (const { archive } of files) {
     assert(
       archives.some((declared) => declared.archive.sha256 === archive.sha256),
@@ -175,18 +171,13 @@ async function loadSchemas(directory, manifest, { version, rootType }, release) 
       `No vendored schemas from ${archive.file} for OCPP ${version}`,
     );
   }
-  const entries = await Promise.all(
+  return Promise.all(
     files.map(async ({ path }) => ({
       typeName: rootType(basename(path, ".json")),
       schema: await readJson(directory, path),
       source: path,
     })),
   );
-  const archiveHeader = archives.flatMap(({ key, edition, archive }) => [
-    ...(edition ? [`// ${edition.key}: ${edition.value}`] : []),
-    `// ${key}: ${archive.sha256}`,
-  ]);
-  return { entries, archiveHeader };
 }
 
 async function generateVersionModules(directory, catalog) {
@@ -200,7 +191,8 @@ async function generateVersionModules(directory, catalog) {
     generatedVersions.map(async (target) => {
       const release = releases.find(({ version }) => version === target.version);
       assert(release, `No release for OCPP ${target.version} in sources.json`);
-      const { entries, archiveHeader } = await loadSchemas(directory, manifest, target, release);
+      const archives = declaredArchives(release);
+      const entries = await loadSchemas(directory, manifest, target, archives);
       const actionsOf = (kind) =>
         Object.entries(catalog[target.version])
           .filter(([, routes]) => routes[kind].length > 0)
@@ -210,7 +202,7 @@ async function generateVersionModules(directory, catalog) {
           ...header,
           `// ocppVersion: ${target.version}`,
           `// edition: ${release.edition}`,
-          ...archiveHeader,
+          ...archives.flatMap((declared) => declared.header),
           `// schemaManifestSha256: ${manifestSha256}`,
           "",
           body,
