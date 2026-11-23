@@ -24,6 +24,8 @@ RELEASE_KEYS = {
 SUPPLEMENT_KEYS = {
     "id", "title", "edition", "bindings", "archive", "specification", "jsonSchema",
 }
+# Origin of the actions a release publishes itself, next to the supplement ids.
+BASE_ORIGIN = "specification"
 WSDL = "{http://schemas.xmlsoap.org/wsdl/}"
 
 
@@ -37,6 +39,8 @@ def check_release_keys(release):
             raise ValueError(f"Unknown keys {unknown} in {label} supplement")
         if supplement["bindings"] != ["json"]:
             raise ValueError(f'{label} supplement {supplement["id"]} bindings must be ["json"]')
+        if supplement["id"] == BASE_ORIGIN:
+            raise ValueError(f"{label} supplement id {BASE_ORIGIN} is reserved for the base origin")
 
 
 def verify_digest(data, digest, label):
@@ -113,11 +117,18 @@ def json_schema_source(archive, source, schema, version):
     )
 
 
+def action_names(actions):
+    """Return the actions of every kind, each listed once."""
+    return sorted(set().union(*actions.values()))
+
+
 def merge_actions(actions, supplement, label):
+    """Add a supplement's actions, none of which may already be published as any kind."""
     for kind, names in supplement.items():
-        overlap = set(actions[kind]) & set(names)
-        if overlap:
-            raise ValueError(f"{label} redefines {kind} actions {sorted(overlap)}")
+        for published, published_names in actions.items():
+            if overlap := sorted(set(published_names) & set(names)):
+                raise ValueError(f"{label} redefines {published} actions {overlap} as {kind}")
+    for kind, names in supplement.items():
         actions[kind] = sorted([*actions[kind], *names])
 
 
@@ -200,15 +211,17 @@ def inventory_for_release(release, archive_directory, verified_archives, schemas
                         separate.read(errata["archivePath"]), errata["sha256"], errata["archivePath"]
                     )
         actions, files = json_schema_source(archive, source, release["jsonSchema"], version)
+        origins = {BASE_ORIGIN: action_names(actions)}
         for supplement in release.get("supplements", []):
             supplement_actions, supplement_files = supplement_inventory(
                 supplement, version, archive_directory, verified_archives
             )
+            origins[supplement["id"]] = action_names(supplement_actions)
             merge_actions(actions, supplement_actions, f"OCPP {version} {supplement['id']}")
             files.extend(supplement_files)
         check_schema_count(files, version)
         schemas.extend(files)
-        bindings = [{"version": version, "binding": "json", "types": actions}]
+        bindings = [{"version": version, "binding": "json", "types": actions, "origins": origins}]
         if "soapServices" in release:
             operations = soap_actions(archive, release["soapServices"])
             actions = {"CALL": sorted(set().union(*operations.values())), "SEND": []}
@@ -216,6 +229,7 @@ def inventory_for_release(release, archive_directory, verified_archives, schemas
                 "version": version,
                 "binding": "soap",
                 "types": actions,
+                "origins": {BASE_ORIGIN: action_names(actions)},
                 "receivingServices": operations,
             })
     return bindings

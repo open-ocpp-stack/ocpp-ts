@@ -177,7 +177,36 @@ function verifySources(manifest, inventory, notice) {
   assert.deepEqual(archiveDigests, inventory.verifiedArchives, "Unverified OCA source digest");
 }
 
-function generateBinding({ version, binding, types, receivingServices }, rules) {
+/**
+ * Checks that the origins of a binding list each of its actions exactly once.
+ * @returns {Map<string, string>} Origin by action.
+ */
+function partitionOrigins({ types, origins }, label, originIds) {
+  requireKeys(origins, `${label} origins`, originIds);
+  const published = new Set(Object.values(types).flat());
+  const originOf = new Map();
+  for (const [origin, actions] of Object.entries(origins)) {
+    assert(Array.isArray(actions), `Origin ${origin} of ${label} must be an array`);
+    assert(actions.length > 0, `Origin ${origin} of ${label} lists no action`);
+    for (const action of actions) {
+      assert(published.has(action), `Unknown action ${action} in origin ${origin} of ${label}`);
+      assert(
+        !originOf.has(action),
+        `Action ${action} of ${label} is listed by origins ${originOf.get(action)} and ${origin}`,
+      );
+      originOf.set(action, origin);
+    }
+  }
+  for (const action of published) {
+    assert(originOf.has(action), `Action ${action} of ${label} has no origin`);
+  }
+  return originOf;
+}
+
+function generateBinding(inventoried, rules, originIds) {
+  const { version, binding, types, origins, receivingServices } = inventoried;
+  const label = `OCPP ${version} ${binding}`;
+  const originOf = partitionOrigins(inventoried, label, originIds);
   const exchanges = Object.fromEntries(
     roles.map((role) => [
       role,
@@ -197,10 +226,7 @@ function generateBinding({ version, binding, types, receivingServices }, rules) 
     assert(roles.includes(sender) && roles.includes(receiver) && sender !== receiver);
     assert(source.trim(), `Missing direction evidence for ${type} ${sender} → ${receiver}`);
     for (const action of actions) {
-      assert(
-        types[type].includes(action),
-        `${action} has no ${type} inventory entry in OCPP ${version} ${binding}`,
-      );
+      assert(types[type].includes(action), `${action} has no ${type} inventory entry in ${label}`);
       const route = `${type}:${sender}:${receiver}:${action}`;
       assert(!routes.has(route), `Duplicate direction rule ${route}`);
       routes.add(route);
@@ -216,6 +242,11 @@ function generateBinding({ version, binding, types, receivingServices }, rules) 
         if (version === "2.1") exchanges[sender].CALLRESULTERROR.add(action);
       }
     }
+    const ruleOrigins = new Set(actions.map((action) => originOf.get(action)));
+    assert(
+      ruleOrigins.size <= 1,
+      `Direction rule ${type} ${sender} → ${receiver} of ${label} mixes origins ${[...ruleOrigins].join(", ")}`,
+    );
   }
 
   if (binding === "soap") {
@@ -231,12 +262,13 @@ function generateBinding({ version, binding, types, receivingServices }, rules) 
     assert.deepEqual(
       [...covered[type]].sort(),
       actions,
-      `No direction rule for an inventoried ${type} in OCPP ${version} ${binding}`,
+      `No direction rule for an inventoried ${type} in ${label}`,
     );
   }
   return {
     version,
     binding,
+    origins,
     actions: Object.fromEntries(
       roles.map((role) => [
         role,
@@ -246,6 +278,14 @@ function generateBinding({ version, binding, types, receivingServices }, rules) 
       ]),
     ),
   };
+}
+
+function originIdsOf({ releases }, { version, binding }) {
+  const { supplements = [] } = releases.find((release) => release.version === version);
+  return [
+    "specification",
+    ...supplements.filter(({ bindings }) => bindings.includes(binding)).map(({ id }) => id),
+  ];
 }
 
 async function generateCapabilities(directory) {
@@ -268,7 +308,7 @@ async function generateCapabilities(directory) {
     inventorySha256: fingerprint(inventory),
     directionRulesSha256: fingerprint(directions),
     bindings: inventory.bindings.map((binding, index) =>
-      generateBinding(binding, directions.bindings[index].rules),
+      generateBinding(binding, directions.bindings[index].rules, originIdsOf(manifest, binding)),
     ),
   };
 }

@@ -45,6 +45,10 @@ function whitepaper(manifest) {
   return release16(manifest).supplements.find(({ id }) => id === "security-whitepaper");
 }
 
+function bindingOf({ bindings }, version, binding) {
+  return bindings.find((entry) => entry.version === version && entry.binding === binding);
+}
+
 function withCopy(run) {
   return withCopyOf([schemas], (directory) => run(join(directory, schemas), directory));
 }
@@ -75,6 +79,31 @@ test("accepts the pinned sources and capability matrix", async () => {
   );
   assert(json16.actions.station.CALL.includes("SignCertificate"));
   assert(json16.actions.csms.CALL.includes("InstallCertificate"));
+});
+
+test("traces every action to the specification or the supplement that publishes it", async () => {
+  const [matrix, inventory] = await Promise.all(
+    [`${provenance}/capabilities.json`, "normative/inventory.json"].map(async (file) =>
+      JSON.parse(await readFile(join(root, file), "utf8")),
+    ),
+  );
+  const { origins } = bindingOf(matrix, "1.6", "json");
+  assert.deepEqual(Object.keys(origins), ["specification", "security-whitepaper"]);
+  assert.equal(origins.specification.length, 28);
+  assert.equal(origins["security-whitepaper"].length, 11);
+  assert(origins.specification.includes("BootNotification"));
+  assert(origins["security-whitepaper"].includes("SignCertificate"));
+  for (const [version, binding, size] of [
+    ["1.6", "soap", 28],
+    ["2.0.1", "json", 64],
+    ["2.1", "json", 91],
+  ]) {
+    const { CALL, SEND } = bindingOf(inventory, version, binding).types;
+    assert.equal(CALL.length + SEND.length, size);
+    assert.deepEqual(bindingOf(matrix, version, binding).origins, {
+      specification: [...CALL, ...SEND].sort(),
+    });
+  }
 });
 
 test("rejects a security whitepaper archive outside the OCA download URLs", async () => {
@@ -273,6 +302,157 @@ for (const [name, edit, message] of refusedSources) {
     );
   });
 }
+
+function moveWhitepaperActions({ origins }) {
+  origins.specification.push(...origins["security-whitepaper"].splice(0));
+  origins.specification.sort();
+}
+
+// Any edit of inventory.json also makes the capability matrix stale, so each
+// case pins the message of the check that owns it.
+const refusedOrigins = [
+  [
+    "a binding without origins",
+    (binding) => {
+      delete binding.origins;
+    },
+    /OCPP 1\.6 json origins must be an object/,
+  ],
+  [
+    "null origins",
+    (binding) => {
+      binding.origins = null;
+    },
+    /OCPP 1\.6 json origins must be an object/,
+  ],
+  [
+    "origins that are an array",
+    (binding) => {
+      binding.origins = Object.values(binding.origins);
+    },
+    /OCPP 1\.6 json origins must be an object/,
+  ],
+  [
+    "an origin that is null",
+    ({ origins }) => {
+      origins["security-whitepaper"] = null;
+    },
+    /Origin security-whitepaper of OCPP 1\.6 json must be an array/,
+  ],
+  [
+    "an origin that is a string",
+    ({ origins }) => {
+      origins["security-whitepaper"] = "SignCertificate";
+    },
+    /Origin security-whitepaper of OCPP 1\.6 json must be an array/,
+  ],
+  [
+    "an origin no supplement of the release declares",
+    ({ origins }) => {
+      origins["smart-charging-whitepaper"] = origins["security-whitepaper"].splice(0, 1);
+    },
+    /Unknown key smart-charging-whitepaper in OCPP 1\.6 json origins/,
+  ],
+  [
+    "a supplement origin on a binding the supplement does not cover",
+    (_json, inventory) => {
+      const { origins } = bindingOf(inventory, "1.6", "soap");
+      origins["security-whitepaper"] = origins.specification.splice(0, 1);
+    },
+    /Unknown key security-whitepaper in OCPP 1\.6 soap origins/,
+  ],
+  [
+    "origins without a supplement of the release",
+    (binding) => {
+      moveWhitepaperActions(binding);
+      delete binding.origins["security-whitepaper"];
+    },
+    /Missing key security-whitepaper in OCPP 1\.6 json origins/,
+  ],
+  [
+    "origins without the specification",
+    (_json, inventory) => {
+      delete bindingOf(inventory, "2.1", "json").origins.specification;
+    },
+    /Missing key specification in OCPP 2\.1 json origins/,
+  ],
+  [
+    "a supplement origin without any action",
+    moveWhitepaperActions,
+    /Origin security-whitepaper of OCPP 1\.6 json lists no action/,
+  ],
+  [
+    "an origin listing an unknown action",
+    ({ origins }) => {
+      origins["security-whitepaper"].push("Unpublished");
+    },
+    /Unknown action Unpublished in origin security-whitepaper of OCPP 1\.6 json/,
+  ],
+  [
+    "an action listed twice by one origin",
+    ({ origins }) => {
+      origins["security-whitepaper"].push("SignCertificate");
+    },
+    /Action SignCertificate of OCPP 1\.6 json is listed by origins security-whitepaper and security-whitepaper/,
+  ],
+  [
+    "an action listed by two origins",
+    ({ origins }) => {
+      origins["security-whitepaper"].push("BootNotification");
+    },
+    /Action BootNotification of OCPP 1\.6 json is listed by origins specification and security-whitepaper/,
+  ],
+  [
+    "a CALL action missing from the origins",
+    ({ origins }) => {
+      origins["security-whitepaper"].splice(
+        origins["security-whitepaper"].indexOf("SignCertificate"),
+        1,
+      );
+    },
+    /Action SignCertificate of OCPP 1\.6 json has no origin/,
+  ],
+  [
+    "a SEND action missing from the origins",
+    (_json, inventory) => {
+      const { specification } = bindingOf(inventory, "2.1", "json").origins;
+      specification.splice(specification.indexOf("NotifyPeriodicEventStream"), 1);
+    },
+    /Action NotifyPeriodicEventStream of OCPP 2\.1 json has no origin/,
+  ],
+];
+
+for (const [name, edit, message] of refusedOrigins) {
+  test(`rejects ${name}`, async () => {
+    await assert.rejects(
+      checkEditedProvenance((directory) =>
+        editJson(directory, "normative/inventory.json", (inventory) => {
+          edit(bindingOf(inventory, "1.6", "json"), inventory);
+        }),
+      ),
+      message,
+    );
+  });
+}
+
+test("rejects a direction rule mixing origins", async () => {
+  await assert.rejects(
+    checkEditedProvenance((directory) =>
+      editJson(directory, "normative/directions.json", (directions) => {
+        const rules = bindingOf(directions, "1.6", "json").rules.filter(
+          ({ type, sender, receiver }) =>
+            type === "CALL" && sender === "station" && receiver === "csms",
+        );
+        const ruleOf = (action) => rules.find(({ actions }) => actions.includes(action));
+        const supplement = ruleOf("SignCertificate");
+        const specification = ruleOf("BootNotification");
+        supplement.actions = supplement.actions.filter((action) => action !== "SignCertificate");
+        specification.actions = [...specification.actions, "SignCertificate"].sort();
+      }),
+    ),
+    /Direction rule CALL station → csms of OCPP 1\.6 json mixes origins/,
+  );
+});
 
 test("rejects a security whitepaper archive missing from the verified archives", async () => {
   await assert.rejects(
