@@ -17,7 +17,7 @@
   "devDependencies": {
     "@arethetypeswrong/cli": "0.18.5",
     "@changesets/cli": "3.0.3",
-    "@types/node": "26.0.0",
+    "@types/node": "26.6.6",
     "knip": "6.47.0",
     "publint": "0.3.25",
     "typescript": "6.0.3",
