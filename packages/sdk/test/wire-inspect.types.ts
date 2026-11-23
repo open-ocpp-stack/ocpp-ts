@@ -31,6 +31,8 @@ const defaults: WireInspector = createWireInspector();
 const syncObserver = createWireInspector({ onObservation: () => undefined });
 
 const minimal: WireContext = { direction: "station-to-csms", version: "1.6" };
+const legacy12: WireContext = { direction: "csms-to-station", version: "1.2" };
+const legacy15: WireContext = { direction: "station-to-csms", version: "1.5" };
 const full: WireContext = {
   direction: "csms-to-station",
   version: "2.1",
@@ -38,6 +40,8 @@ const full: WireContext = {
   connection: { chargePointId: "CP-1", sessionId: 42 },
 };
 inspector.observe(raw, minimal);
+inspector.observe(raw, legacy12);
+inspector.observe(raw, legacy15);
 inspector.observe(raw, full);
 const nothing: void = defaults.observe(raw, { direction: "station-to-csms", version: "2.0.1" });
 

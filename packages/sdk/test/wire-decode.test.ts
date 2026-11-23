@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { decodeFrame, rpcErrorCodes } from "../src/index.js";
 import type { Version } from "../src/index.js";
-import { versions } from "./wire-versions.js";
+import { legacy, versions } from "./wire-versions.js";
 
 // Frame shapes: J16 §4.2.1-4.2.3, P4-201 §4.2.1-4.2.3, P4-21 §4.2.1-4.2.4.
 const common = [
@@ -58,15 +58,21 @@ describe("decodeFrame accepts every permitted frame kind", () => {
     });
   });
 
-  it("accepts a description longer than 255 characters on 1.6 (no limit in J16 Table 6)", () => {
-    const raw = JSON.stringify([4, "1", "GenericError", "x".repeat(300), {}]);
-    expect(decodeFrame(raw, { version: "1.6" }).ok).toBe(true);
-  });
+  it.each(legacy)(
+    "accepts a description longer than 255 characters on %s (no limit in J16 Table 6)",
+    (version) => {
+      const raw = JSON.stringify([4, "1", "GenericError", "x".repeat(300), {}]);
+      expect(decodeFrame(raw, { version }).ok).toBe(true);
+    },
+  );
 
-  it("accepts a message id of exactly 36 characters (J16 §4.1.4, P4 §4.1.4)", () => {
-    const raw = JSON.stringify([3, "x".repeat(36), {}]);
-    expect(decodeFrame(raw, { version: "2.1" }).ok).toBe(true);
-  });
+  it.each(versions)(
+    "accepts a message id of exactly 36 characters on %s (J16 §4.1.4, P4 §4.1.4)",
+    (version) => {
+      const raw = JSON.stringify([3, "x".repeat(36), {}]);
+      expect(decodeFrame(raw, { version }).ok).toBe(true);
+    },
+  );
 });
 
 // Signed CALL (P4-201/P4-21 §7.1): decoded as a frame, the JWS is not inspected (#54).

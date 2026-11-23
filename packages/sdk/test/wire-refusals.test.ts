@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 import { decodeFrame } from "../src/index.js";
-import type { DiagnosticReason, DueResponse } from "../src/index.js";
+import type { DiagnosticReason, DueResponse, Version } from "../src/index.js";
+import { legacy as legacyVersions } from "./wire-versions.js";
 
-type Row<V extends "1.6" | "2.0.1" | "2.1"> = readonly [
+type Row<V extends Version> = readonly [
   label: string,
   raw: string,
   reason: DiagnosticReason,
@@ -13,9 +14,11 @@ type Row<V extends "1.6" | "2.0.1" | "2.1"> = readonly [
 const ignore = { kind: "ignore" } as const;
 const tooLongId = "x".repeat(37);
 
-// One row per decision-table row for OCPP 1.6, split by message type where the
+type LegacyVersion = (typeof legacyVersions)[number];
+
+// One row per decision-table row for OCPP-J 1.6, split by message type where the
 // due response depends on it. "not specified" marks rows J16 does not cover.
-const legacy: readonly Row<"1.6">[] = [
+const legacy: readonly Row<LegacyVersion>[] = [
   [
     "1 invalid JSON (J16 §4.1.2, not specified)",
     '[2,"1","Heartbeat",{}',
@@ -55,14 +58,14 @@ const legacy: readonly Row<"1.6">[] = [
     ignore,
   ],
   [
-    "4 CALLRESULTERROR on 1.6 (J16 §4.1.3)",
+    "4 CALLRESULTERROR on 1.x (J16 §4.1.3)",
     '[5,"1","ProtocolError","",{}]',
     "unsupported-message-type",
     { messageType: 5, messageId: "1" },
     ignore,
   ],
   [
-    "4 SEND on 1.6 (J16 §4.1.3)",
+    "4 SEND on 1.x (J16 §4.1.3)",
     '[6,"1","NotifyEvent",{}]',
     "unsupported-message-type",
     { messageType: 6, messageId: "1" },
@@ -112,7 +115,7 @@ const legacy: readonly Row<"1.6">[] = [
     { kind: "call-error", messageId: "1", code: "FormationViolation" },
   ],
   [
-    "6 CALL with 5 elements, no signed frames in 1.6 (J16 §4.2.1)",
+    "6 CALL with 5 elements, no signed frames in 1.x (J16 §4.2.1)",
     '[2,"1",{},"Heartbeat-Signed",{}]',
     "invalid-arity",
     { messageType: 2, messageId: "1" },
@@ -197,9 +200,13 @@ const legacy: readonly Row<"1.6">[] = [
   ],
 ];
 
-describe("decodeFrame refusals on OCPP 1.6", () => {
-  it.each(legacy)("%s", (_label, raw, reason, evidence, response) => {
-    const result = decodeFrame(raw, { version: "1.6" });
+const legacyRows = legacyVersions.flatMap((version) =>
+  legacy.map((row) => [version, ...row] as const),
+);
+
+describe("decodeFrame refusals on OCPP 1.2, 1.5 and 1.6", () => {
+  it.each(legacyRows)("%s %s", (version, _label, raw, reason, evidence, response) => {
+    const result = decodeFrame(raw, { version });
     expect(result.raw).toBe(raw);
     if (result.ok) throw new Error("expected a refusal");
     const { message, ...diagnostic } = result.diagnostic;
@@ -615,12 +622,16 @@ describe("decodeFrame refusals on OCPP 2.0.1 and 2.1", () => {
 
 // Frames one version refuses and another accepts: the code table is enforced on
 // encode only (facts "spelling trap"), the 255 limit exists on 2.x only.
-const acceptedEdges = [
+const legacyEdges = [
   [
-    "1.6",
     "CALLERROR description over 255 characters (no limit in J16 Table 6)",
     `[4,"1","GenericError","${longDescription}",{}]`,
   ],
+  ["CALLERROR with the 2.x spelling FormatViolation", '[4,"1","FormatViolation","",{}]'],
+] as const;
+
+const acceptedEdges = [
+  ...legacyVersions.flatMap((version) => legacyEdges.map((row) => [version, ...row] as const)),
   [
     "2.0.1",
     "CALLERROR description of exactly 255 characters (P4 Table 7)",
@@ -647,7 +658,6 @@ const acceptedEdges = [
     '[5,"1","OccurenceConstraintViolation","",{}]',
   ],
   ["2.0.1", "CALLERROR with a code outside the table", '[4,"1","VendorSpecificError","",{}]'],
-  ["1.6", "CALLERROR with the 2.x spelling FormatViolation", '[4,"1","FormatViolation","",{}]'],
 ] as const;
 
 describe("decodeFrame accepts error frames other versions would refuse", () => {

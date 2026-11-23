@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { createWireInspector } from "../src/index.js";
 import type { Version, WireContext, WireInspectorOptions, WireObservation } from "../src/index.js";
-import { versions } from "./wire-versions.js";
+import { legacy, versions } from "./wire-versions.js";
 
 const fixedDate = new Date("2026-01-02T03:04:05.678Z");
 const now = () => fixedDate;
@@ -97,23 +97,28 @@ describe("createWireInspector metadata", () => {
   });
 
   it.each([
-    [
-      "1.6",
-      '[5,"a","ProtocolError","",{}]',
-      { messageType: 5, messageId: "a" },
-      "unsupported-message-type",
-    ],
+    ...legacy.flatMap(
+      (version) =>
+        [
+          [
+            version,
+            '[5,"a","ProtocolError","",{}]',
+            { messageType: 5, messageId: "a" },
+            "unsupported-message-type",
+          ],
+          [
+            version,
+            '[2,"a",{},"BootNotification-Signed",{"payload":"eyJ9"}]',
+            { messageType: 2, messageId: "a" },
+            "invalid-arity",
+          ],
+        ] as const,
+    ),
     [
       "2.0.1",
       '[6,"a","Notify",{}]',
       { messageType: 6, messageId: "a" },
       "unsupported-message-type",
-    ],
-    [
-      "1.6",
-      '[2,"a",{},"BootNotification-Signed",{"payload":"eyJ9"}]',
-      { messageType: 2, messageId: "a" },
-      "invalid-arity",
     ],
     ["2.1", '[2,123,"Heartbeat",{}]', { messageType: 2 }, "invalid-message-id"],
     ["2.1", '[2,"a","Heartbeat"]', { messageType: 2, messageId: "a" }, "invalid-arity"],
