@@ -50,10 +50,10 @@ and a one-line meaning each; it never maps a schema keyword or an
 authorization failure to a code. « Not specified » marks a mapping that is
 this SDK's choice, read from the code's meaning.
 
-OCPP 1.2 and 1.5 use the 1.6 column of the table below and of
-[Malformed messages](#malformed-messages), by the choice of
-[ADR 0008](decisions/0008-derived-json-binding-for-ocpp-12-and-15.md#frames):
-no pinned source defines JSON error codes for them.
+OCPP 1.2 and 1.5 have the error codes of 1.6, by the choice of
+[ADR 0008](decisions/0008-derived-json-binding-for-ocpp-12-and-15.md#frames): no
+pinned source defines JSON error codes for them. The 1.6 column of the table
+below applies to them.
 
 | Category                | Engine keywords                                         | 1.6                            | 2.0.1 and 2.1                   | Mapping                                                |
 | ----------------------- | ------------------------------------------------------- | ------------------------------ | ------------------------------- | ------------------------------------------------------ |

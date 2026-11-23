@@ -113,18 +113,19 @@ and 1.5, valid means that the derived schema accepts the payload and that no
 [divergence rule](validation.md#specification-divergences) refuses it, that is,
 the level `"block"`. For 1.6, it means that the vendored OCA schema accepts it.
 
-The test decides it from the two schemas alone, recursively. A is in B when:
+The test decides it from the two schemas, with the rules added to those of 1.2
+and 1.5, recursively. A is in B when:
 
 - every property of A exists in B with the same JSON type (an `integer` is also
   a `number`) and, when B has a `format`, with the same one;
 - everything that B requires is required in A;
 - when B has an enumeration, A has one whose members are all in B;
-- each `maxLength`, `minimum`, `maximum`, `multipleOf`, `minItems` and
-  `maxItems` of B is at least as strict in A. An enumeration has the length of
-  its longest member.
+- each `maxLength`, `minimum`, `maximum`, `minItems` and `maxItems` of B is at
+  least as strict in A, and a `multipleOf` of B is the same in A. An enumeration
+  has the length of its longest member.
 
 Every object of these schemas has `additionalProperties: false`, so an unknown
-property is refused. A keyword outside this list fails the test.
+property is refused. A compared schema with another keyword fails the test.
 
 | Verdict  | Meaning                                           |
 | -------- | ------------------------------------------------- |
@@ -396,10 +397,12 @@ The exact rules are in
 No pinned source specifies a JSON binding for these versions, so each point below
 is a choice of this project.
 
-- **The WSDL governs.** The divergences between the specification and the WSDL
-  that concern a length, a lower bound or the presence of a property are 45
-  named rules, one level for all: `"ignore"`, `"warn"` (the default) or
-  `"block"` ([validation](validation.md#specification-divergences)).
+- **The WSDL governs.** 45 named rules cover points where a specification and
+  its WSDLs disagree, with one level for all: `"ignore"`, `"warn"` (the default)
+  or `"block"` ([validation](validation.md#specification-divergences)). They are
+  lengths, lower bounds of `connectorId` and the presence of one property. No
+  other constraint of the specifications has a rule: see
+  [Left out, and why](#left-out-and-why).
 - **1.5 MeterValue key.** The samples of a 1.5 meter value are under `value`, the
   XSD name (1.5 §7.27): `values[].value[].value`. The informative
   [GIR page](https://www.gir.fr/ocppjs/ocpp_1.5.shtml) writes `values`. Accepting

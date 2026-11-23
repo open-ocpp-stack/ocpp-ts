@@ -242,7 +242,7 @@ describe("an action the version does not define", () => {
   );
 });
 
-// ADR 0008: the derived 1.2 schema admits connectorId, against the WSDL and §6.22.
+// ADR 0008: the derived 1.2 schema has the connectorId of §6.22, which the WSDL omits.
 describe("the connectorId of a 1.2 RemoteStartTransaction text", () => {
   const wire = '[2,"rs-1","RemoteStartTransaction",{"idTag":"APP-00017","connectorId":2}]';
   const payload = { idTag: "APP-00017", connectorId: 2 };

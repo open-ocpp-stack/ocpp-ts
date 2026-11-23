@@ -110,7 +110,7 @@ const exchanges: Readonly<Record<LegacyVersion, readonly Exchange[]>> = {
       result: ['[3,"c12-status",{}]', [3, "c12-status", {}]],
     },
     {
-      // The 1.2 specification has no connectorId here: wire-legacy-refusals covers it.
+      // connectorId, which the 1.2 WSDL omits, breaks a rule at "block": see wire-legacy-refusals.
       sender: "csms",
       call: ['[2,"c12-remote","RemoteStartTransaction",{"idTag":"APP-00017"}]', [2, "c12-remote", "RemoteStartTransaction", { idTag: "APP-00017" }]],
       result: ['[3,"c12-remote",{"status":"Rejected"}]', [3, "c12-remote", { status: "Rejected" }]],
@@ -374,7 +374,7 @@ describe("OCPP 1.2 and 1.5 golden exchanges", () => {
   it.each(texts)("$version $action $kind carries every declared property", (text) => {
     const { version, action, kind, payload } = text;
     const absent = missing(schemaSets[version][kind][action], payload);
-    // The derived schema admits the 1.2 connectorId, the specification does not.
+    // The 1.2 connectorId, which the schema declares, breaks a rule at "block".
     const excepted = version === "1.2" && action === "RemoteStartTransaction" && kind === "request";
     expect(absent).toEqual(excepted ? ["/connectorId"] : []);
   });
