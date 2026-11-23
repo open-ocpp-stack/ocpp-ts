@@ -15,12 +15,19 @@ How strict is it, how do failures map to OCPP error codes, and how do
 vendor extensions (DataTransfer, `customData`, unknown actions) plug in
 without global state?
 
+OCPP 1.2 and 1.5 have two official sources each, a specification and WSDLs,
+which disagree on some points. Their schemas are derived from the WSDLs
+([ADR 0008](0008-derived-json-binding-for-ocpp-12-and-15.md)). What does a
+payload get when one of these sources allows it and the other does not?
+
 ## Decision Drivers
 
 - Interoperability: a peer must get the code its version defines.
 - Profiles and relaxed modes are a separate, later decision (#24).
 - No global mutable state; registries must be safe to share.
 - The standard defines the codes but never maps a schema keyword to a code.
+- Where two official sources of a version disagree, neither is silently
+  dropped, and the versions without such a disagreement do not change.
 
 ## Considered Options
 
@@ -28,14 +35,22 @@ without global state?
 - Lax mode or version conversion built into the validator
 - Global registries mutated at start-up
 
+For the disagreements between the specification and the WSDLs of 1.2 and 1.5:
+
+- Named rules with one level, whose warnings are on the success result
+- Warnings through a callback
+- A third verdict between valid and invalid
+
 ## Decision Outcome
 
-Chosen option: "Strict, per-version validation with immutable registries
-passed by value".
+Chosen options: "Strict, per-version validation with immutable registries
+passed by value", and "Named rules with one level, whose warnings are on the
+success result" for the [specification divergences](#specification-divergences).
 
 - `createValidator({ version, schemas, extensions })` validates against one
-  version's schemas. There is no version conversion and no lax mode; profiles
-  are left to #24. An action of another version is `unknown-action`.
+  version's schemas. There is no version conversion and no lax mode: no option
+  admits a payload that the schema of its action refuses. Profiles are left to #24. An action of
+  another version is `unknown-action`.
 - A failure is a diagnostic `{ pointer, keyword, category }` mapped to the
   version's RPC error code by a category table (`structure`, `occurrence`,
   `type`, `value`, `limit`, `unknown-action`, `wrong-frame`,
@@ -52,17 +67,67 @@ passed by value".
 - In OCPP 1.6, DataTransfer `data` is validated as the string it is on the
   wire (#56).
 
+### Specification divergences
+
+On OCPP 1.2 and 1.5, `createValidator` also takes `specificationDivergences`:
+`"ignore"`, `"warn"` (the default) or `"block"`, one level for all the named
+rules of the version's schema set.
+
+- A rule is a point where the specification and the WSDL disagree. It adds to
+  the derived schema, which always applies: the rules run on a payload the
+  schema accepts, and cannot make a refused one valid. The level governs these
+  rules only. No other validation is configurable, so this is not a lax mode.
+- `ignore` does not evaluate the rules. `warn` keeps the verdict, and the
+  success lists the broken rules in `warnings`. `block` refuses the payload with
+  ordinary diagnostics, whose category and code come from the category table and
+  whose `rule` names the rule.
+- 1.6, 2.0.1 and 2.1 refuse the option, in the types and with a `TypeError`.
+  Their results and diagnostics are unchanged.
+- Rules come from the structural columns of the specification: types, lengths,
+  cardinality, enumeration members and data type definitions. Today they are
+  string lengths, plus the `connectorId` of the 1.2 RemoteStartTransaction
+  request, the exception of ADR 0008. That property is in the schema, so `block`
+  refuses its presence, `warn` accepts it with a warning and `ignore` accepts it.
+- A numeric bound of `connectorId` and a bound stated in prose or in a
+  description are not rules. A point where the WSDL is the stricter source is not
+  one either: the schema applies.
+- `warn` is the default because both sources are official and a peer may follow
+  either one. `block` would refuse payloads one of them allows, and `ignore`
+  would hide that the other does not allow them. `warn` keeps the verdict of the
+  schema and shows the disagreement.
+- Warnings are on the success result, which stays a `Result`: `ok` keeps its two
+  values and its meaning, and the warnings travel with the payload they
+  concern. `warnings` is absent when there is none.
+- The rules are data (`normative/legacy-divergences.json`), reviewed by hand.
+  They hold field names, limits and section numbers of the specifications, and
+  none of their text.
+
 ### Consequences
 
-- Good, because a peer receives the code its version defines, and diagnostics
-  never echo payload values.
+- Good, because a peer receives the code its version defines, and neither
+  diagnostics nor warnings echo payload values.
 - Good, because validators are independent and can be built per connection or
   profile.
 - Bad, because the category to code rows are our reading of the code meanings,
   not the standard's.
-- Good, because the DataTransfer `data` and `customData` diagnostics share
-  the validator's `maxIssues` budget: many invalid `customData` objects
-  cannot multiply it.
+- Good, because the diagnostics of the blocking divergence rules, of the
+  DataTransfer `data` and of `customData` share the validator's `maxIssues`
+  budget: many broken rules or invalid `customData` objects cannot multiply it.
+- Good, because an application sees, by rule and by section, where a payload
+  follows one official source of 1.2 or 1.5 and not the other, and can choose to
+  refuse it.
+- Good, because a 1.2 or 1.5 payload that breaks no rule gets the same result
+  at every level.
+- Bad, because `parse` drops the warnings: it returns the payload only, so
+  reading them needs `safeParse` or `validate`.
+- Bad, because the list of warnings is cut at `maxIssues` and nothing says that
+  it was: a warning always names a rule, so there is no `maxIssues` entry.
+- Bad, because the result of a validator typed over a union of versions, such as
+  `Validator<"1.5" | "1.6">`, does not show `warnings`, though it may hold some.
+  A union of validators shows them once narrowed by `version`.
+- Bad, because the list of rules is reviewed by hand: the checks verify its form
+  and its references, not that it is complete nor that a limit is the one the
+  specification states.
 - Bad, because a 1.6 `data` that carries JSON is not decoded; an opt-in
   decoding is a possible follow-up.
 
@@ -72,12 +137,40 @@ A version × category fixture matrix derived from the tables, a guard that
 compiles every vendored schema, a test that an action of another version is
 refused, and boundary rules keeping validation away from SOAP modules.
 
+For the divergences, `validation-divergences.test.ts` breaks each rule at the
+three levels from cases written by hand, and runs valid payloads at `block`.
+`validation-divergences.types.ts` checks that the option, `warnings` and `rule`
+exist on 1.2 and 1.5 only. `scripts/provenance.mjs --check` verifies each rule
+against the sources, the inventory and the derived schema it completes, and
+`scripts/generate-model.mjs --check` that the schema sets carry the rules.
+
 ## Pros and Cons of the Options
 
 ### Strict, per-version validation with immutable registries passed by value
 
 - Good, because it is predictable and has no hidden state.
 - Bad, because tolerant peers need profiles (#24) that do not exist yet.
+
+### Named rules with one level, whose warnings are on the success result
+
+- Good, because the verdict of the schema is unchanged unless the application
+  asks for `block`.
+- Good, because code that reads `ok` and `value` needs no change.
+- Bad, because a caller that never reads `warnings` learns nothing at `warn`.
+
+### Warnings through a callback
+
+- Good, because `parse` could report warnings too.
+- Bad, because a warning is separated from the result and the payload it
+  concerns.
+- Bad, because a callback that throws would break the promise that `validate`
+  and `safeParse` never throw for a payload.
+
+### A third verdict between valid and invalid
+
+- Good, because a caller could not overlook a broken rule.
+- Bad, because the result would no longer be a `Result`, and every caller
+  would handle a third case that only 1.2 and 1.5 can produce.
 
 ### Lax mode or version conversion built into the validator
 
@@ -92,5 +185,6 @@ refused, and boundary rules keeping validation away from SOAP modules.
 
 ## More Information
 
-See [validation](../validation.md) for the check order and the code tables,
-and [package boundaries](../package-boundaries.md) for the entry points.
+See [validation](../validation.md) for the check order, the divergence rules and
+the code tables, and [package boundaries](../package-boundaries.md) for the
+entry points.

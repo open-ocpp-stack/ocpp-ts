@@ -73,7 +73,9 @@ pinned sources of the version it describes.
 
 The WSDL of a version governs its schemas. A field or a length that only the
 specification PDF states is not added. The 1.2 WSDLs declare no length, so no
-1.2 schema has a `maxLength`.
+1.2 schema has a `maxLength`. The validator checks such lengths as named rules,
+apart from the schemas
+([ADR 0006](0006-strict-validation-and-extension-registries.md#specification-divergences)).
 
 There is one named exception, `1.2-remote-start-transaction-connector-id`:
 the 1.2 RemoteStartTransaction request gains an optional `connectorId` of type
@@ -81,6 +83,8 @@ the 1.2 RemoteStartTransaction request gains an optional `connectorId` of type
 and the WSDL omits it. The "connectorId > 0" of the same table is not encoded.
 The exception is in the `EXCEPTIONS` table of the converter and in the
 manifest entry of that file. It fails if a later WSDL pin declares the property.
+A rule of the same id reports or refuses its presence, depending on the level of
+ADR 0006.
 
 ### Conversion rules
 
@@ -206,7 +210,8 @@ that the 1.2 and 1.5 tables are the 1.6 objects.
   that has both forms. The 1.5 MeterValue `value` mapping and the refusals are
   not.
 - Bad, because redistribution is not cleared with the notice holders.
-- Bad, because constraints only the specifications state are missing.
+- Bad, because constraints only the specifications state are missing from the
+  schemas. ADR 0006 has rules for some of them, the string lengths.
 
 ### Ask the OCA and the notice holders first
 
