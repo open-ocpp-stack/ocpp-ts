@@ -66,8 +66,8 @@ pinned sources of the version it describes.
   `packages/sdk/derived-schemas/{v12,v15}/`, next to a manifest and a
   [notice](../../packages/sdk/derived-schemas/NOTICE.md).
   `packages/sdk/schemas/` is unchanged.
-- The repository carries these files. The npm package does not ship them yet:
-  a later change of #85 does.
+- The repository carries these files. The npm package ships them with their
+  manifest and notice.
 
 ### Sources and exception
 
