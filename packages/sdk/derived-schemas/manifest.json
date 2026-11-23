@@ -1,0 +1,1442 @@
+{
+  "files": [
+    {
+      "archive": {
+        "file": "ocpp-12.zip",
+        "sha256": "74ce66710971de0393602ba4ac56cdcfd5e9c0d3c990d45ccb57e93f501d0461"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.2/CentralSystemService.wsdl.wsdl",
+          "sha256": "dbfc3c95e11ebd347f721e2072d885a71201bde6f92d0cf17b507beeea464241"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v12/Authorize.json",
+      "sha256": "f4e6d62e27f483c939f627ab10970090f173116d333980126d357434b11288e5",
+      "size": 212,
+      "version": "1.2"
+    },
+    {
+      "archive": {
+        "file": "ocpp-12.zip",
+        "sha256": "74ce66710971de0393602ba4ac56cdcfd5e9c0d3c990d45ccb57e93f501d0461"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.2/CentralSystemService.wsdl.wsdl",
+          "sha256": "dbfc3c95e11ebd347f721e2072d885a71201bde6f92d0cf17b507beeea464241"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v12/AuthorizeResponse.json",
+      "sha256": "7c1795f7e56613ea1904c110032edc5596abab08e6a6326390ac69d352f942d4",
+      "size": 702,
+      "version": "1.2"
+    },
+    {
+      "archive": {
+        "file": "ocpp-12.zip",
+        "sha256": "74ce66710971de0393602ba4ac56cdcfd5e9c0d3c990d45ccb57e93f501d0461"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.2/CentralSystemService.wsdl.wsdl",
+          "sha256": "dbfc3c95e11ebd347f721e2072d885a71201bde6f92d0cf17b507beeea464241"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v12/BootNotification.json",
+      "sha256": "78a1b7764d7d3cf002d60684330e73fd5c048d9109d2d3db8d610ee284fa20d2",
+      "size": 690,
+      "version": "1.2"
+    },
+    {
+      "archive": {
+        "file": "ocpp-12.zip",
+        "sha256": "74ce66710971de0393602ba4ac56cdcfd5e9c0d3c990d45ccb57e93f501d0461"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.2/CentralSystemService.wsdl.wsdl",
+          "sha256": "dbfc3c95e11ebd347f721e2072d885a71201bde6f92d0cf17b507beeea464241"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v12/BootNotificationResponse.json",
+      "sha256": "f5d1a4211a007781d73e23a7a09ee40cf20ebc3938baaea1c4578c2535e893d5",
+      "size": 416,
+      "version": "1.2"
+    },
+    {
+      "archive": {
+        "file": "ocpp-12.zip",
+        "sha256": "74ce66710971de0393602ba4ac56cdcfd5e9c0d3c990d45ccb57e93f501d0461"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.2/ChargePointService.wsdl.wsdl",
+          "sha256": "62a9ca425f6fd18aff25e2ba5b721c8e77fbae5880d71bebf7d7de8dca27bf40"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v12/ChangeAvailability.json",
+      "sha256": "983bb03615272ba55421ffbd7a75e10986491fed6c6b9e2cc1048ed8de262641",
+      "size": 349,
+      "version": "1.2"
+    },
+    {
+      "archive": {
+        "file": "ocpp-12.zip",
+        "sha256": "74ce66710971de0393602ba4ac56cdcfd5e9c0d3c990d45ccb57e93f501d0461"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.2/ChargePointService.wsdl.wsdl",
+          "sha256": "62a9ca425f6fd18aff25e2ba5b721c8e77fbae5880d71bebf7d7de8dca27bf40"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v12/ChangeAvailabilityResponse.json",
+      "sha256": "353b3b249f4919fc417390c983859e227ae860450b5f3e896fba79acb49c3e38",
+      "size": 299,
+      "version": "1.2"
+    },
+    {
+      "archive": {
+        "file": "ocpp-12.zip",
+        "sha256": "74ce66710971de0393602ba4ac56cdcfd5e9c0d3c990d45ccb57e93f501d0461"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.2/ChargePointService.wsdl.wsdl",
+          "sha256": "62a9ca425f6fd18aff25e2ba5b721c8e77fbae5880d71bebf7d7de8dca27bf40"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v12/ChangeConfiguration.json",
+      "sha256": "892b4805215c17be886280204a5149d8605f06f6cc03c38a9c7c1f1262c0eae4",
+      "size": 266,
+      "version": "1.2"
+    },
+    {
+      "archive": {
+        "file": "ocpp-12.zip",
+        "sha256": "74ce66710971de0393602ba4ac56cdcfd5e9c0d3c990d45ccb57e93f501d0461"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.2/ChargePointService.wsdl.wsdl",
+          "sha256": "62a9ca425f6fd18aff25e2ba5b721c8e77fbae5880d71bebf7d7de8dca27bf40"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v12/ChangeConfigurationResponse.json",
+      "sha256": "ccdd97c59a22bcdd6fb179c24a99ab3bc0c375bef1ad6e167eecdf777ec9d446",
+      "size": 302,
+      "version": "1.2"
+    },
+    {
+      "archive": {
+        "file": "ocpp-12.zip",
+        "sha256": "74ce66710971de0393602ba4ac56cdcfd5e9c0d3c990d45ccb57e93f501d0461"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.2/ChargePointService.wsdl.wsdl",
+          "sha256": "62a9ca425f6fd18aff25e2ba5b721c8e77fbae5880d71bebf7d7de8dca27bf40"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v12/ClearCache.json",
+      "sha256": "9de8cb30127c987b3f22a21e378525a7d77ec88941c40d8a4603cdc49f69d407",
+      "size": 132,
+      "version": "1.2"
+    },
+    {
+      "archive": {
+        "file": "ocpp-12.zip",
+        "sha256": "74ce66710971de0393602ba4ac56cdcfd5e9c0d3c990d45ccb57e93f501d0461"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.2/ChargePointService.wsdl.wsdl",
+          "sha256": "62a9ca425f6fd18aff25e2ba5b721c8e77fbae5880d71bebf7d7de8dca27bf40"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v12/ClearCacheResponse.json",
+      "sha256": "a13ef06437217e1ce574d26c4e62d89c2874c63ea8c9cf89e859bfc3a1294ef7",
+      "size": 278,
+      "version": "1.2"
+    },
+    {
+      "archive": {
+        "file": "ocpp-12.zip",
+        "sha256": "74ce66710971de0393602ba4ac56cdcfd5e9c0d3c990d45ccb57e93f501d0461"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.2/CentralSystemService.wsdl.wsdl",
+          "sha256": "dbfc3c95e11ebd347f721e2072d885a71201bde6f92d0cf17b507beeea464241"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v12/DiagnosticsStatusNotification.json",
+      "sha256": "5ac34d5b46faf89d5dc33dfd107f46778d112816ef2fda9c5493ab33bd5fac37",
+      "size": 282,
+      "version": "1.2"
+    },
+    {
+      "archive": {
+        "file": "ocpp-12.zip",
+        "sha256": "74ce66710971de0393602ba4ac56cdcfd5e9c0d3c990d45ccb57e93f501d0461"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.2/CentralSystemService.wsdl.wsdl",
+          "sha256": "dbfc3c95e11ebd347f721e2072d885a71201bde6f92d0cf17b507beeea464241"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v12/DiagnosticsStatusNotificationResponse.json",
+      "sha256": "9de8cb30127c987b3f22a21e378525a7d77ec88941c40d8a4603cdc49f69d407",
+      "size": 132,
+      "version": "1.2"
+    },
+    {
+      "archive": {
+        "file": "ocpp-12.zip",
+        "sha256": "74ce66710971de0393602ba4ac56cdcfd5e9c0d3c990d45ccb57e93f501d0461"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.2/CentralSystemService.wsdl.wsdl",
+          "sha256": "dbfc3c95e11ebd347f721e2072d885a71201bde6f92d0cf17b507beeea464241"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v12/FirmwareStatusNotification.json",
+      "sha256": "6197a361db61595736f1c187bff7306cebc30ca028c2754658c23cbce4327dc5",
+      "size": 337,
+      "version": "1.2"
+    },
+    {
+      "archive": {
+        "file": "ocpp-12.zip",
+        "sha256": "74ce66710971de0393602ba4ac56cdcfd5e9c0d3c990d45ccb57e93f501d0461"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.2/CentralSystemService.wsdl.wsdl",
+          "sha256": "dbfc3c95e11ebd347f721e2072d885a71201bde6f92d0cf17b507beeea464241"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v12/FirmwareStatusNotificationResponse.json",
+      "sha256": "9de8cb30127c987b3f22a21e378525a7d77ec88941c40d8a4603cdc49f69d407",
+      "size": 132,
+      "version": "1.2"
+    },
+    {
+      "archive": {
+        "file": "ocpp-12.zip",
+        "sha256": "74ce66710971de0393602ba4ac56cdcfd5e9c0d3c990d45ccb57e93f501d0461"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.2/ChargePointService.wsdl.wsdl",
+          "sha256": "62a9ca425f6fd18aff25e2ba5b721c8e77fbae5880d71bebf7d7de8dca27bf40"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v12/GetDiagnostics.json",
+      "sha256": "60661699d99a1c0ff55c98e2fb33202a9a4c6cf55f75eea14542f7663d6fc0be",
+      "size": 498,
+      "version": "1.2"
+    },
+    {
+      "archive": {
+        "file": "ocpp-12.zip",
+        "sha256": "74ce66710971de0393602ba4ac56cdcfd5e9c0d3c990d45ccb57e93f501d0461"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.2/ChargePointService.wsdl.wsdl",
+          "sha256": "62a9ca425f6fd18aff25e2ba5b721c8e77fbae5880d71bebf7d7de8dca27bf40"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v12/GetDiagnosticsResponse.json",
+      "sha256": "86615a0f1127197bd47a2fb7258c10e22dff375c207a41b1510c6d1ccf033648",
+      "size": 182,
+      "version": "1.2"
+    },
+    {
+      "archive": {
+        "file": "ocpp-12.zip",
+        "sha256": "74ce66710971de0393602ba4ac56cdcfd5e9c0d3c990d45ccb57e93f501d0461"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.2/CentralSystemService.wsdl.wsdl",
+          "sha256": "dbfc3c95e11ebd347f721e2072d885a71201bde6f92d0cf17b507beeea464241"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v12/Heartbeat.json",
+      "sha256": "9de8cb30127c987b3f22a21e378525a7d77ec88941c40d8a4603cdc49f69d407",
+      "size": 132,
+      "version": "1.2"
+    },
+    {
+      "archive": {
+        "file": "ocpp-12.zip",
+        "sha256": "74ce66710971de0393602ba4ac56cdcfd5e9c0d3c990d45ccb57e93f501d0461"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.2/CentralSystemService.wsdl.wsdl",
+          "sha256": "dbfc3c95e11ebd347f721e2072d885a71201bde6f92d0cf17b507beeea464241"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v12/HeartbeatResponse.json",
+      "sha256": "be70b8377771138f25fa6a3bb172b55c7e757dc1b12066f8a40bbaee07b6b715",
+      "size": 253,
+      "version": "1.2"
+    },
+    {
+      "archive": {
+        "file": "ocpp-12.zip",
+        "sha256": "74ce66710971de0393602ba4ac56cdcfd5e9c0d3c990d45ccb57e93f501d0461"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.2/CentralSystemService.wsdl.wsdl",
+          "sha256": "dbfc3c95e11ebd347f721e2072d885a71201bde6f92d0cf17b507beeea464241"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v12/MeterValues.json",
+      "sha256": "5d90ad2bf53a088dcd8f89e0215bb78b0e10528a950b04cafc444046d3c239a9",
+      "size": 634,
+      "version": "1.2"
+    },
+    {
+      "archive": {
+        "file": "ocpp-12.zip",
+        "sha256": "74ce66710971de0393602ba4ac56cdcfd5e9c0d3c990d45ccb57e93f501d0461"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.2/CentralSystemService.wsdl.wsdl",
+          "sha256": "dbfc3c95e11ebd347f721e2072d885a71201bde6f92d0cf17b507beeea464241"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v12/MeterValuesResponse.json",
+      "sha256": "9de8cb30127c987b3f22a21e378525a7d77ec88941c40d8a4603cdc49f69d407",
+      "size": 132,
+      "version": "1.2"
+    },
+    {
+      "archive": {
+        "file": "ocpp-12.zip",
+        "sha256": "74ce66710971de0393602ba4ac56cdcfd5e9c0d3c990d45ccb57e93f501d0461"
+      },
+      "exception": "1.2-remote-start-transaction-connector-id",
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.2/ChargePointService.wsdl.wsdl",
+          "sha256": "62a9ca425f6fd18aff25e2ba5b721c8e77fbae5880d71bebf7d7de8dca27bf40"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v12/RemoteStartTransaction.json",
+      "sha256": "386f43552b2d5f5c0671ffc5aeab8d4b87c89eef140d882157de6824385baec9",
+      "size": 264,
+      "version": "1.2"
+    },
+    {
+      "archive": {
+        "file": "ocpp-12.zip",
+        "sha256": "74ce66710971de0393602ba4ac56cdcfd5e9c0d3c990d45ccb57e93f501d0461"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.2/ChargePointService.wsdl.wsdl",
+          "sha256": "62a9ca425f6fd18aff25e2ba5b721c8e77fbae5880d71bebf7d7de8dca27bf40"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v12/RemoteStartTransactionResponse.json",
+      "sha256": "a13ef06437217e1ce574d26c4e62d89c2874c63ea8c9cf89e859bfc3a1294ef7",
+      "size": 278,
+      "version": "1.2"
+    },
+    {
+      "archive": {
+        "file": "ocpp-12.zip",
+        "sha256": "74ce66710971de0393602ba4ac56cdcfd5e9c0d3c990d45ccb57e93f501d0461"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.2/ChargePointService.wsdl.wsdl",
+          "sha256": "62a9ca425f6fd18aff25e2ba5b721c8e77fbae5880d71bebf7d7de8dca27bf40"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v12/RemoteStopTransaction.json",
+      "sha256": "493f23bccf1a7a709c97cd4f01a0def6fe689127368141379ba1b01c3408210b",
+      "size": 229,
+      "version": "1.2"
+    },
+    {
+      "archive": {
+        "file": "ocpp-12.zip",
+        "sha256": "74ce66710971de0393602ba4ac56cdcfd5e9c0d3c990d45ccb57e93f501d0461"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.2/ChargePointService.wsdl.wsdl",
+          "sha256": "62a9ca425f6fd18aff25e2ba5b721c8e77fbae5880d71bebf7d7de8dca27bf40"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v12/RemoteStopTransactionResponse.json",
+      "sha256": "a13ef06437217e1ce574d26c4e62d89c2874c63ea8c9cf89e859bfc3a1294ef7",
+      "size": 278,
+      "version": "1.2"
+    },
+    {
+      "archive": {
+        "file": "ocpp-12.zip",
+        "sha256": "74ce66710971de0393602ba4ac56cdcfd5e9c0d3c990d45ccb57e93f501d0461"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.2/ChargePointService.wsdl.wsdl",
+          "sha256": "62a9ca425f6fd18aff25e2ba5b721c8e77fbae5880d71bebf7d7de8dca27bf40"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v12/Reset.json",
+      "sha256": "90513b3eba7a55f82fd354fdd72229e6f4ff05735683d379eae24788304286bc",
+      "size": 266,
+      "version": "1.2"
+    },
+    {
+      "archive": {
+        "file": "ocpp-12.zip",
+        "sha256": "74ce66710971de0393602ba4ac56cdcfd5e9c0d3c990d45ccb57e93f501d0461"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.2/ChargePointService.wsdl.wsdl",
+          "sha256": "62a9ca425f6fd18aff25e2ba5b721c8e77fbae5880d71bebf7d7de8dca27bf40"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v12/ResetResponse.json",
+      "sha256": "a13ef06437217e1ce574d26c4e62d89c2874c63ea8c9cf89e859bfc3a1294ef7",
+      "size": 278,
+      "version": "1.2"
+    },
+    {
+      "archive": {
+        "file": "ocpp-12.zip",
+        "sha256": "74ce66710971de0393602ba4ac56cdcfd5e9c0d3c990d45ccb57e93f501d0461"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.2/CentralSystemService.wsdl.wsdl",
+          "sha256": "dbfc3c95e11ebd347f721e2072d885a71201bde6f92d0cf17b507beeea464241"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v12/StartTransaction.json",
+      "sha256": "3d47fd2f268bfe9d3855391679760540d0f2063a50ca0428cd9f29fb4cb5992c",
+      "size": 447,
+      "version": "1.2"
+    },
+    {
+      "archive": {
+        "file": "ocpp-12.zip",
+        "sha256": "74ce66710971de0393602ba4ac56cdcfd5e9c0d3c990d45ccb57e93f501d0461"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.2/CentralSystemService.wsdl.wsdl",
+          "sha256": "dbfc3c95e11ebd347f721e2072d885a71201bde6f92d0cf17b507beeea464241"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v12/StartTransactionResponse.json",
+      "sha256": "47dc68e4211566ee979eca5125ef3c4600413ba3712892d75231bc9ad639f043",
+      "size": 777,
+      "version": "1.2"
+    },
+    {
+      "archive": {
+        "file": "ocpp-12.zip",
+        "sha256": "74ce66710971de0393602ba4ac56cdcfd5e9c0d3c990d45ccb57e93f501d0461"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.2/CentralSystemService.wsdl.wsdl",
+          "sha256": "dbfc3c95e11ebd347f721e2072d885a71201bde6f92d0cf17b507beeea464241"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v12/StatusNotification.json",
+      "sha256": "ede855b6436ecc4577a4d548a54f28b8bb876949aea76a88c2bca5bc7c70e969",
+      "size": 690,
+      "version": "1.2"
+    },
+    {
+      "archive": {
+        "file": "ocpp-12.zip",
+        "sha256": "74ce66710971de0393602ba4ac56cdcfd5e9c0d3c990d45ccb57e93f501d0461"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.2/CentralSystemService.wsdl.wsdl",
+          "sha256": "dbfc3c95e11ebd347f721e2072d885a71201bde6f92d0cf17b507beeea464241"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v12/StatusNotificationResponse.json",
+      "sha256": "9de8cb30127c987b3f22a21e378525a7d77ec88941c40d8a4603cdc49f69d407",
+      "size": 132,
+      "version": "1.2"
+    },
+    {
+      "archive": {
+        "file": "ocpp-12.zip",
+        "sha256": "74ce66710971de0393602ba4ac56cdcfd5e9c0d3c990d45ccb57e93f501d0461"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.2/CentralSystemService.wsdl.wsdl",
+          "sha256": "dbfc3c95e11ebd347f721e2072d885a71201bde6f92d0cf17b507beeea464241"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v12/StopTransaction.json",
+      "sha256": "c827a64be853769f87b50f89a8ce552290e9cb451a2406398702dabe4d606f16",
+      "size": 436,
+      "version": "1.2"
+    },
+    {
+      "archive": {
+        "file": "ocpp-12.zip",
+        "sha256": "74ce66710971de0393602ba4ac56cdcfd5e9c0d3c990d45ccb57e93f501d0461"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.2/CentralSystemService.wsdl.wsdl",
+          "sha256": "dbfc3c95e11ebd347f721e2072d885a71201bde6f92d0cf17b507beeea464241"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v12/StopTransactionResponse.json",
+      "sha256": "687b21c2293ca4c46ed85c0c5e00800b221ad3c3b5667d0e3bbced40e97b678d",
+      "size": 665,
+      "version": "1.2"
+    },
+    {
+      "archive": {
+        "file": "ocpp-12.zip",
+        "sha256": "74ce66710971de0393602ba4ac56cdcfd5e9c0d3c990d45ccb57e93f501d0461"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.2/ChargePointService.wsdl.wsdl",
+          "sha256": "62a9ca425f6fd18aff25e2ba5b721c8e77fbae5880d71bebf7d7de8dca27bf40"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v12/UnlockConnector.json",
+      "sha256": "718bad958816148e9a9eb1e0668033c7cc31b50d9141aad0ca3ec49bf9b485b0",
+      "size": 225,
+      "version": "1.2"
+    },
+    {
+      "archive": {
+        "file": "ocpp-12.zip",
+        "sha256": "74ce66710971de0393602ba4ac56cdcfd5e9c0d3c990d45ccb57e93f501d0461"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.2/ChargePointService.wsdl.wsdl",
+          "sha256": "62a9ca425f6fd18aff25e2ba5b721c8e77fbae5880d71bebf7d7de8dca27bf40"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v12/UnlockConnectorResponse.json",
+      "sha256": "a13ef06437217e1ce574d26c4e62d89c2874c63ea8c9cf89e859bfc3a1294ef7",
+      "size": 278,
+      "version": "1.2"
+    },
+    {
+      "archive": {
+        "file": "ocpp-12.zip",
+        "sha256": "74ce66710971de0393602ba4ac56cdcfd5e9c0d3c990d45ccb57e93f501d0461"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.2/ChargePointService.wsdl.wsdl",
+          "sha256": "62a9ca425f6fd18aff25e2ba5b721c8e77fbae5880d71bebf7d7de8dca27bf40"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v12/UpdateFirmware.json",
+      "sha256": "3299b6bfcf48f3962958156032c72ac3eaa4160f80487438d00787b682faef71",
+      "size": 444,
+      "version": "1.2"
+    },
+    {
+      "archive": {
+        "file": "ocpp-12.zip",
+        "sha256": "74ce66710971de0393602ba4ac56cdcfd5e9c0d3c990d45ccb57e93f501d0461"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.2/ChargePointService.wsdl.wsdl",
+          "sha256": "62a9ca425f6fd18aff25e2ba5b721c8e77fbae5880d71bebf7d7de8dca27bf40"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v12/UpdateFirmwareResponse.json",
+      "sha256": "9de8cb30127c987b3f22a21e378525a7d77ec88941c40d8a4603cdc49f69d407",
+      "size": 132,
+      "version": "1.2"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_CentralSystemService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "fb7ad5464cb3aab7ebc903a7c90dd7462ff07b8de8181c72be9f876c791e2c1d"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/Authorize.json",
+      "sha256": "d07b72a2ee21b3c00bead7412ae44ddd1078ba325380580c5e863c2789d66f5e",
+      "size": 235,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_CentralSystemService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "fb7ad5464cb3aab7ebc903a7c90dd7462ff07b8de8181c72be9f876c791e2c1d"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/AuthorizeResponse.json",
+      "sha256": "c6adcaafd670e0015d3fa23586d5eb4859f1322a277c5154e08354adc258abae",
+      "size": 729,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_CentralSystemService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "fb7ad5464cb3aab7ebc903a7c90dd7462ff07b8de8181c72be9f876c791e2c1d"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/BootNotification.json",
+      "sha256": "4ec3e0bd043bf3dc80773c5392970215e37dfc6724007c858c0b95f9b0d951a7",
+      "size": 897,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_CentralSystemService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "fb7ad5464cb3aab7ebc903a7c90dd7462ff07b8de8181c72be9f876c791e2c1d"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/BootNotificationResponse.json",
+      "sha256": "793e677d2e7bd6a1bdc09a201f0045ac2c0b79451f3d1f08ed043cbec9856891",
+      "size": 460,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_ChargePointService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "aff848dad98d9216b348181db53c7fb8b1e76305473fa604726f897e92f9b6e5"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/CancelReservation.json",
+      "sha256": "744c8519ee57cc3fa9dda7f1a60c722a5d5fc763db7429e5b88d4c894663843f",
+      "size": 229,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_ChargePointService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "aff848dad98d9216b348181db53c7fb8b1e76305473fa604726f897e92f9b6e5"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/CancelReservationResponse.json",
+      "sha256": "a13ef06437217e1ce574d26c4e62d89c2874c63ea8c9cf89e859bfc3a1294ef7",
+      "size": 278,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_ChargePointService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "aff848dad98d9216b348181db53c7fb8b1e76305473fa604726f897e92f9b6e5"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/ChangeAvailability.json",
+      "sha256": "983bb03615272ba55421ffbd7a75e10986491fed6c6b9e2cc1048ed8de262641",
+      "size": 349,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_ChargePointService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "aff848dad98d9216b348181db53c7fb8b1e76305473fa604726f897e92f9b6e5"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/ChangeAvailabilityResponse.json",
+      "sha256": "353b3b249f4919fc417390c983859e227ae860450b5f3e896fba79acb49c3e38",
+      "size": 299,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_ChargePointService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "aff848dad98d9216b348181db53c7fb8b1e76305473fa604726f897e92f9b6e5"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/ChangeConfiguration.json",
+      "sha256": "892b4805215c17be886280204a5149d8605f06f6cc03c38a9c7c1f1262c0eae4",
+      "size": 266,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_ChargePointService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "aff848dad98d9216b348181db53c7fb8b1e76305473fa604726f897e92f9b6e5"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/ChangeConfigurationResponse.json",
+      "sha256": "ccdd97c59a22bcdd6fb179c24a99ab3bc0c375bef1ad6e167eecdf777ec9d446",
+      "size": 302,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_ChargePointService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "aff848dad98d9216b348181db53c7fb8b1e76305473fa604726f897e92f9b6e5"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/ClearCache.json",
+      "sha256": "9de8cb30127c987b3f22a21e378525a7d77ec88941c40d8a4603cdc49f69d407",
+      "size": 132,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_ChargePointService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "aff848dad98d9216b348181db53c7fb8b1e76305473fa604726f897e92f9b6e5"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/ClearCacheResponse.json",
+      "sha256": "a13ef06437217e1ce574d26c4e62d89c2874c63ea8c9cf89e859bfc3a1294ef7",
+      "size": 278,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_CentralSystemService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "fb7ad5464cb3aab7ebc903a7c90dd7462ff07b8de8181c72be9f876c791e2c1d"
+        },
+        {
+          "path": "OCPP 1.5/OCPP_ChargePointService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "aff848dad98d9216b348181db53c7fb8b1e76305473fa604726f897e92f9b6e5"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/DataTransfer.json",
+      "sha256": "fce86d60940e9b57526294ce57ffab7e85d236e77d84cf7666b4b251f844aa64",
+      "size": 311,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_CentralSystemService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "fb7ad5464cb3aab7ebc903a7c90dd7462ff07b8de8181c72be9f876c791e2c1d"
+        },
+        {
+          "path": "OCPP 1.5/OCPP_ChargePointService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "aff848dad98d9216b348181db53c7fb8b1e76305473fa604726f897e92f9b6e5"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/DataTransferResponse.json",
+      "sha256": "ccc2b2f5357a24e58b90033635f6df1bf47d5a6f7b69b459e9fae2f28f4a1968",
+      "size": 377,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_CentralSystemService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "fb7ad5464cb3aab7ebc903a7c90dd7462ff07b8de8181c72be9f876c791e2c1d"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/DiagnosticsStatusNotification.json",
+      "sha256": "5ac34d5b46faf89d5dc33dfd107f46778d112816ef2fda9c5493ab33bd5fac37",
+      "size": 282,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_CentralSystemService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "fb7ad5464cb3aab7ebc903a7c90dd7462ff07b8de8181c72be9f876c791e2c1d"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/DiagnosticsStatusNotificationResponse.json",
+      "sha256": "9de8cb30127c987b3f22a21e378525a7d77ec88941c40d8a4603cdc49f69d407",
+      "size": 132,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_CentralSystemService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "fb7ad5464cb3aab7ebc903a7c90dd7462ff07b8de8181c72be9f876c791e2c1d"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/FirmwareStatusNotification.json",
+      "sha256": "6197a361db61595736f1c187bff7306cebc30ca028c2754658c23cbce4327dc5",
+      "size": 337,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_CentralSystemService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "fb7ad5464cb3aab7ebc903a7c90dd7462ff07b8de8181c72be9f876c791e2c1d"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/FirmwareStatusNotificationResponse.json",
+      "sha256": "9de8cb30127c987b3f22a21e378525a7d77ec88941c40d8a4603cdc49f69d407",
+      "size": 132,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_ChargePointService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "aff848dad98d9216b348181db53c7fb8b1e76305473fa604726f897e92f9b6e5"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/GetConfiguration.json",
+      "sha256": "340ec22bd55e86bfb0891cac4425b520773d747010813080c619ce16c56bbf65",
+      "size": 227,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_ChargePointService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "aff848dad98d9216b348181db53c7fb8b1e76305473fa604726f897e92f9b6e5"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/GetConfigurationResponse.json",
+      "sha256": "8f7a5827d0aafd5871b750dca4e4f8c4cc0aff26e1c46e7a73de6949be29a476",
+      "size": 675,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_ChargePointService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "aff848dad98d9216b348181db53c7fb8b1e76305473fa604726f897e92f9b6e5"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/GetDiagnostics.json",
+      "sha256": "60661699d99a1c0ff55c98e2fb33202a9a4c6cf55f75eea14542f7663d6fc0be",
+      "size": 498,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_ChargePointService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "aff848dad98d9216b348181db53c7fb8b1e76305473fa604726f897e92f9b6e5"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/GetDiagnosticsResponse.json",
+      "sha256": "86615a0f1127197bd47a2fb7258c10e22dff375c207a41b1510c6d1ccf033648",
+      "size": 182,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_ChargePointService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "aff848dad98d9216b348181db53c7fb8b1e76305473fa604726f897e92f9b6e5"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/GetLocalListVersion.json",
+      "sha256": "9de8cb30127c987b3f22a21e378525a7d77ec88941c40d8a4603cdc49f69d407",
+      "size": 132,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_ChargePointService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "aff848dad98d9216b348181db53c7fb8b1e76305473fa604726f897e92f9b6e5"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/GetLocalListVersionResponse.json",
+      "sha256": "6b2c6b3bb95b2f1011f8b3d39cd0a629ad2c4bbfb2b21308388b2a8bc1d5735e",
+      "size": 225,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_CentralSystemService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "fb7ad5464cb3aab7ebc903a7c90dd7462ff07b8de8181c72be9f876c791e2c1d"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/Heartbeat.json",
+      "sha256": "9de8cb30127c987b3f22a21e378525a7d77ec88941c40d8a4603cdc49f69d407",
+      "size": 132,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_CentralSystemService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "fb7ad5464cb3aab7ebc903a7c90dd7462ff07b8de8181c72be9f876c791e2c1d"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/HeartbeatResponse.json",
+      "sha256": "be70b8377771138f25fa6a3bb172b55c7e757dc1b12066f8a40bbaee07b6b715",
+      "size": 253,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_CentralSystemService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "fb7ad5464cb3aab7ebc903a7c90dd7462ff07b8de8181c72be9f876c791e2c1d"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/MeterValues.json",
+      "sha256": "8d7b491211f1331addc8065aa644f57f0d4984a393db3aef6ac4bd765651e066",
+      "size": 3087,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_CentralSystemService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "fb7ad5464cb3aab7ebc903a7c90dd7462ff07b8de8181c72be9f876c791e2c1d"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/MeterValuesResponse.json",
+      "sha256": "9de8cb30127c987b3f22a21e378525a7d77ec88941c40d8a4603cdc49f69d407",
+      "size": 132,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_ChargePointService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "aff848dad98d9216b348181db53c7fb8b1e76305473fa604726f897e92f9b6e5"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/RemoteStartTransaction.json",
+      "sha256": "b3f5bc3b2f3dff1a6d2ec007ed9ccd4a081a52bb024fcbcd81185934080bb8d1",
+      "size": 287,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_ChargePointService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "aff848dad98d9216b348181db53c7fb8b1e76305473fa604726f897e92f9b6e5"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/RemoteStartTransactionResponse.json",
+      "sha256": "a13ef06437217e1ce574d26c4e62d89c2874c63ea8c9cf89e859bfc3a1294ef7",
+      "size": 278,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_ChargePointService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "aff848dad98d9216b348181db53c7fb8b1e76305473fa604726f897e92f9b6e5"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/RemoteStopTransaction.json",
+      "sha256": "493f23bccf1a7a709c97cd4f01a0def6fe689127368141379ba1b01c3408210b",
+      "size": 229,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_ChargePointService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "aff848dad98d9216b348181db53c7fb8b1e76305473fa604726f897e92f9b6e5"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/RemoteStopTransactionResponse.json",
+      "sha256": "a13ef06437217e1ce574d26c4e62d89c2874c63ea8c9cf89e859bfc3a1294ef7",
+      "size": 278,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_ChargePointService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "aff848dad98d9216b348181db53c7fb8b1e76305473fa604726f897e92f9b6e5"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/ReserveNow.json",
+      "sha256": "5c0d1710b6ba7f7b260ca2a67dc81b47d89bd2632e7a9f62f9842c0fd586ec6f",
+      "size": 552,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_ChargePointService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "aff848dad98d9216b348181db53c7fb8b1e76305473fa604726f897e92f9b6e5"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/ReserveNowResponse.json",
+      "sha256": "1f312341b9fa4236b4b7c983205cf4952e09cd353fbcedcca75ece1948155b74",
+      "size": 340,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_ChargePointService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "aff848dad98d9216b348181db53c7fb8b1e76305473fa604726f897e92f9b6e5"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/Reset.json",
+      "sha256": "90513b3eba7a55f82fd354fdd72229e6f4ff05735683d379eae24788304286bc",
+      "size": 266,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_ChargePointService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "aff848dad98d9216b348181db53c7fb8b1e76305473fa604726f897e92f9b6e5"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/ResetResponse.json",
+      "sha256": "a13ef06437217e1ce574d26c4e62d89c2874c63ea8c9cf89e859bfc3a1294ef7",
+      "size": 278,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_ChargePointService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "aff848dad98d9216b348181db53c7fb8b1e76305473fa604726f897e92f9b6e5"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/SendLocalList.json",
+      "sha256": "d638717e57c104d1616807d2e8ab59e80b1c7c14f08d056d90527976db6b6a53",
+      "size": 1449,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_ChargePointService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "aff848dad98d9216b348181db53c7fb8b1e76305473fa604726f897e92f9b6e5"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/SendLocalListResponse.json",
+      "sha256": "e9af32d92eae574a954558a4960e48b6ec08bf6e1634e3653b9e7455ecbd4606",
+      "size": 392,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_CentralSystemService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "fb7ad5464cb3aab7ebc903a7c90dd7462ff07b8de8181c72be9f876c791e2c1d"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/StartTransaction.json",
+      "sha256": "ad7dcc3782998c64ff15ab83deea72f0e372e36746d4d82dc1ae0198dea4df28",
+      "size": 524,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_CentralSystemService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "fb7ad5464cb3aab7ebc903a7c90dd7462ff07b8de8181c72be9f876c791e2c1d"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/StartTransactionResponse.json",
+      "sha256": "5c795095115c0367f697a1ab2d8489c8681a5e882c27187063f3e91a5b42d1ce",
+      "size": 804,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_CentralSystemService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "fb7ad5464cb3aab7ebc903a7c90dd7462ff07b8de8181c72be9f876c791e2c1d"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/StatusNotification.json",
+      "sha256": "a7970b53d94e1a90d0e3101f6fd643e04297c5a6a50e8c6edc98727b0c62ee34",
+      "size": 1058,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_CentralSystemService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "fb7ad5464cb3aab7ebc903a7c90dd7462ff07b8de8181c72be9f876c791e2c1d"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/StatusNotificationResponse.json",
+      "sha256": "9de8cb30127c987b3f22a21e378525a7d77ec88941c40d8a4603cdc49f69d407",
+      "size": 132,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_CentralSystemService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "fb7ad5464cb3aab7ebc903a7c90dd7462ff07b8de8181c72be9f876c791e2c1d"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/StopTransaction.json",
+      "sha256": "595b10dd8c3b15236cd98fdbed3e4e73df5a6e86e0cf54672ffd6dffd10e4b78",
+      "size": 4015,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_CentralSystemService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "fb7ad5464cb3aab7ebc903a7c90dd7462ff07b8de8181c72be9f876c791e2c1d"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/StopTransactionResponse.json",
+      "sha256": "1984c4d7de7714d2a823c5626e23e07318602bc889a1a636f1a76e214d5d6148",
+      "size": 692,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_ChargePointService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "aff848dad98d9216b348181db53c7fb8b1e76305473fa604726f897e92f9b6e5"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/UnlockConnector.json",
+      "sha256": "718bad958816148e9a9eb1e0668033c7cc31b50d9141aad0ca3ec49bf9b485b0",
+      "size": 225,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_ChargePointService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "aff848dad98d9216b348181db53c7fb8b1e76305473fa604726f897e92f9b6e5"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/UnlockConnectorResponse.json",
+      "sha256": "a13ef06437217e1ce574d26c4e62d89c2874c63ea8c9cf89e859bfc3a1294ef7",
+      "size": 278,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_ChargePointService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "aff848dad98d9216b348181db53c7fb8b1e76305473fa604726f897e92f9b6e5"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/UpdateFirmware.json",
+      "sha256": "3299b6bfcf48f3962958156032c72ac3eaa4160f80487438d00787b682faef71",
+      "size": 444,
+      "version": "1.5"
+    },
+    {
+      "archive": {
+        "file": "ocpp-15.zip",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "generator": "scripts/derive-legacy-schemas.py",
+      "members": [
+        {
+          "path": "OCPP 1.5/OCPP_ChargePointService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "aff848dad98d9216b348181db53c7fb8b1e76305473fa604726f897e92f9b6e5"
+        }
+      ],
+      "path": "packages/sdk/derived-schemas/v15/UpdateFirmwareResponse.json",
+      "sha256": "9de8cb30127c987b3f22a21e378525a7d77ec88941c40d8a4603cdc49f69d407",
+      "size": 132,
+      "version": "1.5"
+    }
+  ],
+  "formatVersion": 1
+}

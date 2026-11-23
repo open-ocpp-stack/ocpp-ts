@@ -1,0 +1,38 @@
+{
+  "$schema": "http://json-schema.org/draft-04/schema#",
+  "type": "object",
+  "properties": {
+    "chargePointVendor": {
+      "type": "string"
+    },
+    "chargePointModel": {
+      "type": "string"
+    },
+    "chargePointSerialNumber": {
+      "type": "string"
+    },
+    "chargeBoxSerialNumber": {
+      "type": "string"
+    },
+    "firmwareVersion": {
+      "type": "string"
+    },
+    "iccid": {
+      "type": "string"
+    },
+    "imsi": {
+      "type": "string"
+    },
+    "meterType": {
+      "type": "string"
+    },
+    "meterSerialNumber": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "chargePointVendor",
+    "chargePointModel"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,25 @@
+{
+  "$schema": "http://json-schema.org/draft-04/schema#",
+  "type": "object",
+  "properties": {
+    "transactionId": {
+      "type": "integer"
+    },
+    "idTag": {
+      "type": "string"
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "meterStop": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "transactionId",
+    "timestamp",
+    "meterStop"
+  ],
+  "additionalProperties": false
+}

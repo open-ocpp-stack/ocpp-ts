@@ -1,0 +1,37 @@
+{
+  "$schema": "http://json-schema.org/draft-04/schema#",
+  "type": "object",
+  "properties": {
+    "connectorId": {
+      "type": "integer"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "Available",
+        "Occupied",
+        "Faulted",
+        "Unavailable"
+      ]
+    },
+    "errorCode": {
+      "type": "string",
+      "enum": [
+        "ConnectorLockFailure",
+        "HighTemperature",
+        "Mode3Error",
+        "NoError",
+        "PowerMeterFailure",
+        "PowerSwitchFailure",
+        "ReaderFailure",
+        "ResetFailure"
+      ]
+    }
+  },
+  "required": [
+    "connectorId",
+    "status",
+    "errorCode"
+  ],
+  "additionalProperties": false
+}

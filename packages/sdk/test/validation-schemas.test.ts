@@ -1,5 +1,6 @@
 // Keyword guard: every vendored schema stays inside the subset the internal
 // JSON Schema engine supports, which refuses anything else at compile time.
+// The derived OCPP 1.2 and 1.5 schemas stay inside a narrower one.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -58,5 +59,96 @@ describe("vendored schema keyword guard", () => {
     };
     schema.properties.idTag["id"] = "urn:nested";
     expect(() => createSchemaCompiler().compile(schema)).toThrow(/"id".*#\/properties\/idTag/);
+  });
+});
+
+type SchemaNode = Readonly<Record<string, unknown>>;
+
+const derivedManifest = JSON.parse(
+  readFileSync(new URL("../derived-schemas/manifest.json", import.meta.url), "utf8"),
+) as { readonly files: readonly { readonly path: string }[] };
+
+const derived = derivedManifest.files.map(
+  ({ path }) =>
+    [
+      path,
+      JSON.parse(
+        readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8"),
+      ) as JsonSchemaDocument,
+    ] as const,
+);
+
+const derivedKeywords = new Set([
+  "type",
+  "properties",
+  "required",
+  "additionalProperties",
+  "items",
+  "enum",
+  "maxLength",
+  "format",
+]);
+
+/** Deviations of a schema from the derived subset, by JSON pointer. */
+const derivedProblems = (schema: SchemaNode, pointer = "#"): string[] => {
+  const problems = Object.keys(schema)
+    .filter((key) => !derivedKeywords.has(key) && !(pointer === "#" && key === "$schema"))
+    .map((key) => `${pointer}: ${key}`);
+  if (schema["type"] === "object") {
+    if (schema["additionalProperties"] !== false) problems.push(`${pointer}: open object`);
+  } else if (Object.hasOwn(schema, "properties")) {
+    problems.push(`${pointer}: properties outside an object`);
+  }
+  const properties = (schema["properties"] ?? {}) as Readonly<Record<string, SchemaNode>>;
+  for (const [name, property] of Object.entries(properties)) {
+    problems.push(...derivedProblems(property, `${pointer}/properties/${name}`));
+  }
+  if (Object.hasOwn(schema, "items")) {
+    problems.push(...derivedProblems(schema["items"] as SchemaNode, `${pointer}/items`));
+  }
+  return problems;
+};
+
+describe("derived schema keyword guard", () => {
+  it("covers every derived schema", () => {
+    expect(derived).toHaveLength(36 + 48);
+  });
+
+  it("compiles every derived schema with the internal engine", () => {
+    const compiler = createSchemaCompiler();
+    const failures = derived.flatMap(([path, schema]) => {
+      try {
+        compiler.compile(schema);
+        return [];
+      } catch (error) {
+        return [`${path}: ${String(error)}`];
+      }
+    });
+    expect(failures).toEqual([]);
+  });
+
+  it("uses closed objects and no annotation, definition or reference", () => {
+    const problems = derived.flatMap(([path, schema]) =>
+      derivedProblems(schema as SchemaNode).map((problem) => `${path} ${problem}`),
+    );
+    expect(problems).toEqual([]);
+  });
+
+  it.each(["description", "title", "id", "definitions", "$ref", "minItems", "$schema"])(
+    "reports a nested %s keyword, but not a property of that name",
+    (key) => {
+      const closed = { type: "object", additionalProperties: false };
+      const named = { ...closed, properties: { [key]: { type: "string" } } };
+      const nested = { type: "array", items: { ...closed, [key]: "x" } };
+      expect(derivedProblems(named)).toEqual([]);
+      expect(derivedProblems({ ...closed, properties: { list: nested } })).toEqual([
+        `#/properties/list/items: ${key}`,
+      ]);
+    },
+  );
+
+  it("reports an object that accepts additional properties", () => {
+    expect(derivedProblems({ type: "object" })).toEqual(["#: open object"]);
+    expect(derivedProblems({ properties: {} })).toEqual(["#: properties outside an object"]);
   });
 });
