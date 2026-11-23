@@ -17,3 +17,4 @@ recommends. A decision that is replaced is not edited away: its status becomes
 | [0005](0005-versioned-ocpp-j-codec.md)                        | accepted                | Versioned OCPP-J codec that never throws; `inspectWire` removed     |
 | [0006](0006-strict-validation-and-extension-registries.md)    | accepted                | Strict per-version validation and immutable extension registries    |
 | [0007](0007-ocpp-16-security-whitepaper-in-the-16-catalog.md) | accepted                | Fold the OCPP 1.6 Security Whitepaper actions into the 1.6 catalog  |
+| [0008](0008-derived-json-binding-for-ocpp-12-and-15.md)       | accepted                | Derive the JSON binding of OCPP 1.2 and 1.5 from the pinned WSDLs   |
