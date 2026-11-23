@@ -6,6 +6,7 @@ below fails instead of being approximated. No documentation text is read.
 """
 
 import argparse
+import hashlib
 import importlib.util
 import io
 import json
@@ -23,11 +24,14 @@ _spec = importlib.util.spec_from_file_location(
 AUDIT = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(AUDIT)
 
-OUTPUT = AUDIT.ROOT / "packages/sdk/derived-schemas"
+# Both names are recorded in the manifest, from the repository root.
+GENERATOR = "scripts/derive-legacy-schemas.py"
+DIRECTORY = "packages/sdk/derived-schemas"
+OUTPUT = AUDIT.ROOT / DIRECTORY
 # Directory and number of schemas of each derived version.
 RELEASES = {"1.2": ("v12", 36), "1.5": ("v15", 48)}
-# Files at the root of OUTPUT that are not derived schemas.
-ROOT_FILES = {"manifest.json", "NOTICE.md"}
+# Files at the root of OUTPUT that are not generated.
+ROOT_FILES = {"NOTICE.md"}
 DRAFT_04 = "http://json-schema.org/draft-04/schema#"
 WSDL = AUDIT.WSDL
 XSD_NAMESPACE = "http://www.w3.org/2001/XMLSchema"
@@ -299,9 +303,12 @@ class SchemaReader:
             name = element.get("name")
             schema = self.element(element)
             minimum = integer(element, "minOccurs", "1", self.label)
-            # A lower bound only decides whether the property is required: no minItems.
-            # A finite upper bound would be lost for the same reason, so it is refused.
+            # The bounds only decide whether the property is required and whether it is an
+            # array: neither minItems nor maxItems is emitted, so any bound they would
+            # carry is refused.
             if element.get("maxOccurs") == "unbounded":
+                if minimum > 1:
+                    self.fail(f"unsupported minOccurs='{minimum}' on {describe(element)}")
                 schema = {"type": "array", "items": schema}
             else:
                 maximum = integer(element, "maxOccurs", "1", self.label)
@@ -517,6 +524,31 @@ def derive_all(manifest, archive_directory):
     return [file for release in releases for file in derive_release(release, archive_directory)]
 
 
+def derived_manifest(files):
+    """Return the manifest of the derived files, sorted by path from the repository root."""
+    entries = []
+    for file in sorted(files, key=lambda file: file["path"]):
+        entry = {
+            "path": f"{DIRECTORY}/{file['path']}",
+            "sha256": hashlib.sha256(file["data"]).hexdigest(),
+            "size": len(file["data"]),
+            "version": file["version"],
+            "archive": file["archive"],
+            "members": file["members"],
+            "generator": GENERATOR,
+        }
+        if "exception" in file:
+            entry["exception"] = file["exception"]
+        entries.append(entry)
+    return {"formatVersion": 1, "files": entries}
+
+
+def manifest_file(files):
+    """Return the manifest as a generated file, in the style of the vendored one."""
+    text = json.dumps(derived_manifest(files), indent=2, sort_keys=True) + "\n"
+    return {"path": "manifest.json", "data": text.encode()}
+
+
 def write_files(files, directory):
     for file in files:
         target = directory / file["path"]
@@ -552,12 +584,13 @@ def main(arguments=None):
     mode.add_argument("--check", action="store_true", help="Compare the files (default).")
     mode.add_argument("--write", action="store_true", help="Regenerate the files.")
     args = parser.parse_args(arguments)
-    files = derive_all(json.loads(AUDIT.MANIFEST.read_text()), args.archive_dir)
+    schemas = derive_all(json.loads(AUDIT.MANIFEST.read_text()), args.archive_dir)
+    files = [*schemas, manifest_file(schemas)]
     if args.write:
         write_files(files, OUTPUT)
     # Also after writing: a stale file is reported, never deleted.
     check_files(files, OUTPUT)
-    print(f"{'Wrote' if args.write else 'Verified'} {len(files)} derived schemas")
+    print(f"{'Wrote' if args.write else 'Verified'} {len(schemas)} derived schemas")
 
 
 if __name__ == "__main__":

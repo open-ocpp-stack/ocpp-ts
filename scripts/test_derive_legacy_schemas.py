@@ -432,6 +432,10 @@ REFUSALS = {
     "max_occurs_below_min_occurs": (
         {"request": sequence(element(attributes='minOccurs="2" maxOccurs="1"'))}, "maxOccurs='1'",
     ),
+    "several_min_occurs": (
+        {"request": sequence(element(attributes='minOccurs="2" maxOccurs="unbounded"'))},
+        "minOccurs='2' on element field",
+    ),
     "zero_max_occurs": (
         {"request": sequence(element(attributes='minOccurs="0" maxOccurs="0"'))}, "maxOccurs='0'",
     ),
@@ -733,8 +737,56 @@ class Release(unittest.TestCase):
             derive.derive_all({"releases": [self.release()]}, self.directory)
 
 
+def derived_file(path, data=b"{}\n", **fields):
+    return {
+        "path": path, "data": data, "version": "1.2",
+        "archive": {"file": "test.zip", "sha256": "0" * 64},
+        "members": [{"path": "cs.wsdl", "sha256": "1" * 64}], **fields,
+    }
+
+
+class Manifest(unittest.TestCase):
+    def test_lists_the_published_path_and_provenance_of_each_file(self):
+        manifest = derive.derived_manifest([derived_file("v12/A.json", b"a\n")])
+        self.assertEqual(manifest, {"formatVersion": 1, "files": [{
+            "path": "packages/sdk/derived-schemas/v12/A.json",
+            "sha256": sha256(b"a\n"),
+            "size": 2,
+            "version": "1.2",
+            "archive": {"file": "test.zip", "sha256": "0" * 64},
+            "members": [{"path": "cs.wsdl", "sha256": "1" * 64}],
+            "generator": "scripts/derive-legacy-schemas.py",
+        }]})
+
+    def test_keeps_both_members_of_a_shared_operation_in_order(self):
+        members = [{"path": "z.wsdl", "sha256": "1" * 64}, {"path": "a.wsdl", "sha256": "2" * 64}]
+        [entry] = derive.derived_manifest([derived_file("v15/A.json", members=members)])["files"]
+        self.assertEqual(entry["members"], members)
+
+    def test_names_the_exception_of_a_file_only_where_it_applies(self):
+        plain, exceptional = derive.derived_manifest([
+            derived_file("v12/A.json"), derived_file("v12/B.json", exception="test-exception"),
+        ])["files"]
+        self.assertNotIn("exception", plain)
+        self.assertEqual(exceptional["exception"], "test-exception")
+
+    def test_sorts_the_files_by_path(self):
+        manifest = derive.derived_manifest(
+            [derived_file("v15/A.json"), derived_file("v12/B.json"), derived_file("v12/A.json")]
+        )
+        prefix = "packages/sdk/derived-schemas/"
+        self.assertEqual(
+            [entry["path"] for entry in manifest["files"]],
+            [f"{prefix}v12/A.json", f"{prefix}v12/B.json", f"{prefix}v15/A.json"],
+        )
+
+    def test_published_paths_are_those_of_the_output_directory(self):
+        self.assertEqual(derive.OUTPUT, derive.AUDIT.ROOT / "packages/sdk/derived-schemas")
+        self.assertEqual(SCRIPT, derive.AUDIT.ROOT / "scripts/derive-legacy-schemas.py")
+
+
 class Modes(unittest.TestCase):
-    FILES = [{"path": "v12/A.json", "data": b"a\n"}, {"path": "v12/B.json", "data": b"b\n"}]
+    FILES = [derived_file("v12/A.json", b"a\n"), derived_file("v12/B.json", b"b\n")]
 
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -764,6 +816,12 @@ class Modes(unittest.TestCase):
         self.assertEqual((self.directory / "v12/A.json").read_bytes(), b"a\n")
         self.run_main()
 
+    def test_write_serialises_the_manifest_with_sorted_keys_and_a_final_newline(self):
+        self.run_main("--write")
+        text = (self.directory / "manifest.json").read_bytes().decode()
+        manifest = derive.derived_manifest(self.FILES)
+        self.assertEqual(text, json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+
     def test_check_names_every_missing_extra_and_differing_file(self):
         self.run_main("--write")
         (self.directory / "v12/A.json").write_bytes(b"a\r\n")
@@ -779,9 +837,18 @@ class Modes(unittest.TestCase):
              "missing v12/B.json"],
         )
 
-    def test_check_leaves_the_manifest_and_notice_to_their_own_checks(self):
+    def test_check_names_a_stale_or_missing_manifest(self):
         self.run_main("--write")
-        (self.directory / "manifest.json").write_bytes(b"")
+        manifest = self.directory / "manifest.json"
+        manifest.write_bytes(manifest.read_bytes().replace(b'"size": 2', b'"size": 3', 1))
+        with self.assertRaisesRegex(ValueError, "differing manifest.json$"):
+            self.run_main()
+        manifest.unlink()
+        with self.assertRaisesRegex(ValueError, "missing manifest.json$"):
+            self.run_main()
+
+    def test_check_leaves_the_notice_to_its_own_check(self):
+        self.run_main("--write")
         (self.directory / "NOTICE.md").write_bytes(b"")
         self.run_main()
 

@@ -55,7 +55,10 @@ class Difference(NamedTuple):
 
 
 # Files and pointers of the string enumerations to which the official schemas add
-# `additionalProperties: false`. The keyword only constrains objects, so it refuses nothing.
+# `additionalProperties: false`. The keyword only constrains objects, so it refuses nothing:
+# a keyword that cannot validate the primitive type of an instance succeeds for it (JSON
+# Schema draft-04 validation, draft-fge-json-schema-validation-00, section 4.1).
+# https://www.ietf.org/archive/id/draft-fge-json-schema-validation-00.txt
 IDLE_ADDITIONAL_PROPERTIES = {
     "AuthorizeResponse.json": ["/properties/idTagInfo/properties/status"],
     "BootNotificationResponse.json": ["/properties/status"],
