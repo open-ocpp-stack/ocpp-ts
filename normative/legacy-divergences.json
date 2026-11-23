@@ -1,0 +1,593 @@
+{
+  "formatVersion": 1,
+  "rules": [
+    {
+      "id": "1.2-authorize-request-id-tag",
+      "version": "1.2",
+      "action": "Authorize",
+      "kind": "request",
+      "source": {
+        "document": "OCPP 1.2/OCPP 1.2 specification.pdf.pdf",
+        "section": "6.2"
+      },
+      "schema": {
+        "properties": {
+          "idTag": {
+            "maxLength": 15
+          }
+        }
+      }
+    },
+    {
+      "id": "1.2-authorize-response-id-tag-info-parent-id-tag",
+      "version": "1.2",
+      "action": "Authorize",
+      "kind": "response",
+      "source": {
+        "document": "OCPP 1.2/OCPP 1.2 specification.pdf.pdf",
+        "section": "7.10"
+      },
+      "schema": {
+        "properties": {
+          "idTagInfo": {
+            "properties": {
+              "parentIdTag": {
+                "maxLength": 15
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "1.2-boot-notification-request-charge-box-serial-number",
+      "version": "1.2",
+      "action": "BootNotification",
+      "kind": "request",
+      "source": {
+        "document": "OCPP 1.2/OCPP 1.2 specification.pdf.pdf",
+        "section": "6.4"
+      },
+      "schema": {
+        "properties": {
+          "chargeBoxSerialNumber": {
+            "maxLength": 25
+          }
+        }
+      }
+    },
+    {
+      "id": "1.2-boot-notification-request-charge-point-model",
+      "version": "1.2",
+      "action": "BootNotification",
+      "kind": "request",
+      "source": {
+        "document": "OCPP 1.2/OCPP 1.2 specification.pdf.pdf",
+        "section": "6.4"
+      },
+      "schema": {
+        "properties": {
+          "chargePointModel": {
+            "maxLength": 20
+          }
+        }
+      }
+    },
+    {
+      "id": "1.2-boot-notification-request-charge-point-serial-number",
+      "version": "1.2",
+      "action": "BootNotification",
+      "kind": "request",
+      "source": {
+        "document": "OCPP 1.2/OCPP 1.2 specification.pdf.pdf",
+        "section": "6.4"
+      },
+      "schema": {
+        "properties": {
+          "chargePointSerialNumber": {
+            "maxLength": 25
+          }
+        }
+      }
+    },
+    {
+      "id": "1.2-boot-notification-request-charge-point-vendor",
+      "version": "1.2",
+      "action": "BootNotification",
+      "kind": "request",
+      "source": {
+        "document": "OCPP 1.2/OCPP 1.2 specification.pdf.pdf",
+        "section": "6.4"
+      },
+      "schema": {
+        "properties": {
+          "chargePointVendor": {
+            "maxLength": 20
+          }
+        }
+      }
+    },
+    {
+      "id": "1.2-boot-notification-request-firmware-version",
+      "version": "1.2",
+      "action": "BootNotification",
+      "kind": "request",
+      "source": {
+        "document": "OCPP 1.2/OCPP 1.2 specification.pdf.pdf",
+        "section": "6.4"
+      },
+      "schema": {
+        "properties": {
+          "firmwareVersion": {
+            "maxLength": 20
+          }
+        }
+      }
+    },
+    {
+      "id": "1.2-boot-notification-request-iccid",
+      "version": "1.2",
+      "action": "BootNotification",
+      "kind": "request",
+      "source": {
+        "document": "OCPP 1.2/OCPP 1.2 specification.pdf.pdf",
+        "section": "6.4"
+      },
+      "schema": {
+        "properties": {
+          "iccid": {
+            "maxLength": 20
+          }
+        }
+      }
+    },
+    {
+      "id": "1.2-boot-notification-request-imsi",
+      "version": "1.2",
+      "action": "BootNotification",
+      "kind": "request",
+      "source": {
+        "document": "OCPP 1.2/OCPP 1.2 specification.pdf.pdf",
+        "section": "6.4"
+      },
+      "schema": {
+        "properties": {
+          "imsi": {
+            "maxLength": 20
+          }
+        }
+      }
+    },
+    {
+      "id": "1.2-boot-notification-request-meter-serial-number",
+      "version": "1.2",
+      "action": "BootNotification",
+      "kind": "request",
+      "source": {
+        "document": "OCPP 1.2/OCPP 1.2 specification.pdf.pdf",
+        "section": "6.4"
+      },
+      "schema": {
+        "properties": {
+          "meterSerialNumber": {
+            "maxLength": 25
+          }
+        }
+      }
+    },
+    {
+      "id": "1.2-boot-notification-request-meter-type",
+      "version": "1.2",
+      "action": "BootNotification",
+      "kind": "request",
+      "source": {
+        "document": "OCPP 1.2/OCPP 1.2 specification.pdf.pdf",
+        "section": "6.4"
+      },
+      "schema": {
+        "properties": {
+          "meterType": {
+            "maxLength": 25
+          }
+        }
+      }
+    },
+    {
+      "id": "1.2-change-configuration-request-key",
+      "version": "1.2",
+      "action": "ChangeConfiguration",
+      "kind": "request",
+      "source": {
+        "document": "OCPP 1.2/OCPP 1.2 specification.pdf.pdf",
+        "section": "6.8"
+      },
+      "schema": {
+        "properties": {
+          "key": {
+            "maxLength": 50
+          }
+        }
+      }
+    },
+    {
+      "id": "1.2-change-configuration-request-value",
+      "version": "1.2",
+      "action": "ChangeConfiguration",
+      "kind": "request",
+      "source": {
+        "document": "OCPP 1.2/OCPP 1.2 specification.pdf.pdf",
+        "section": "6.8"
+      },
+      "schema": {
+        "properties": {
+          "value": {
+            "maxLength": 500
+          }
+        }
+      }
+    },
+    {
+      "id": "1.2-get-diagnostics-response-file-name",
+      "version": "1.2",
+      "action": "GetDiagnostics",
+      "kind": "response",
+      "source": {
+        "document": "OCPP 1.2/OCPP 1.2 specification.pdf.pdf",
+        "section": "6.15"
+      },
+      "schema": {
+        "properties": {
+          "fileName": {
+            "maxLength": 255
+          }
+        }
+      }
+    },
+    {
+      "id": "1.2-remote-start-transaction-request-connector-id",
+      "version": "1.2",
+      "action": "RemoteStartTransaction",
+      "kind": "request",
+      "source": {
+        "document": "OCPP 1.2/OCPP 1.2 specification.pdf.pdf",
+        "section": "6.22"
+      },
+      "schema": {
+        "properties": {
+          "idTag": {}
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "1.2-remote-start-transaction-request-id-tag",
+      "version": "1.2",
+      "action": "RemoteStartTransaction",
+      "kind": "request",
+      "source": {
+        "document": "OCPP 1.2/OCPP 1.2 specification.pdf.pdf",
+        "section": "6.22"
+      },
+      "schema": {
+        "properties": {
+          "idTag": {
+            "maxLength": 15
+          }
+        }
+      }
+    },
+    {
+      "id": "1.2-start-transaction-request-id-tag",
+      "version": "1.2",
+      "action": "StartTransaction",
+      "kind": "request",
+      "source": {
+        "document": "OCPP 1.2/OCPP 1.2 specification.pdf.pdf",
+        "section": "6.28"
+      },
+      "schema": {
+        "properties": {
+          "idTag": {
+            "maxLength": 15
+          }
+        }
+      }
+    },
+    {
+      "id": "1.2-start-transaction-response-id-tag-info-parent-id-tag",
+      "version": "1.2",
+      "action": "StartTransaction",
+      "kind": "response",
+      "source": {
+        "document": "OCPP 1.2/OCPP 1.2 specification.pdf.pdf",
+        "section": "7.10"
+      },
+      "schema": {
+        "properties": {
+          "idTagInfo": {
+            "properties": {
+              "parentIdTag": {
+                "maxLength": 15
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "1.2-stop-transaction-response-id-tag-info-parent-id-tag",
+      "version": "1.2",
+      "action": "StopTransaction",
+      "kind": "response",
+      "source": {
+        "document": "OCPP 1.2/OCPP 1.2 specification.pdf.pdf",
+        "section": "7.10"
+      },
+      "schema": {
+        "properties": {
+          "idTagInfo": {
+            "properties": {
+              "parentIdTag": {
+                "maxLength": 15
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "1.5-change-configuration-request-key",
+      "version": "1.5",
+      "action": "ChangeConfiguration",
+      "kind": "request",
+      "source": {
+        "document": "OCPP 1.5/OCPP 1.5 Specification.pdf",
+        "section": "6.9"
+      },
+      "schema": {
+        "properties": {
+          "key": {
+            "maxLength": 50
+          }
+        }
+      }
+    },
+    {
+      "id": "1.5-change-configuration-request-value",
+      "version": "1.5",
+      "action": "ChangeConfiguration",
+      "kind": "request",
+      "source": {
+        "document": "OCPP 1.5/OCPP 1.5 Specification.pdf",
+        "section": "6.9"
+      },
+      "schema": {
+        "properties": {
+          "value": {
+            "maxLength": 500
+          }
+        }
+      }
+    },
+    {
+      "id": "1.5-data-transfer-request-message-id",
+      "version": "1.5",
+      "action": "DataTransfer",
+      "kind": "request",
+      "source": {
+        "document": "OCPP 1.5/OCPP 1.5 Specification.pdf",
+        "section": "6.13"
+      },
+      "schema": {
+        "properties": {
+          "messageId": {
+            "maxLength": 50
+          }
+        }
+      }
+    },
+    {
+      "id": "1.5-data-transfer-request-vendor-id",
+      "version": "1.5",
+      "action": "DataTransfer",
+      "kind": "request",
+      "source": {
+        "document": "OCPP 1.5/OCPP 1.5 Specification.pdf",
+        "section": "6.13"
+      },
+      "schema": {
+        "properties": {
+          "vendorId": {
+            "maxLength": 255
+          }
+        }
+      }
+    },
+    {
+      "id": "1.5-get-configuration-request-key",
+      "version": "1.5",
+      "action": "GetConfiguration",
+      "kind": "request",
+      "source": {
+        "document": "OCPP 1.5/OCPP 1.5 Specification.pdf",
+        "section": "6.19"
+      },
+      "schema": {
+        "properties": {
+          "key": {
+            "items": {
+              "maxLength": 50
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "1.5-get-configuration-response-configuration-key-key",
+      "version": "1.5",
+      "action": "GetConfiguration",
+      "kind": "response",
+      "source": {
+        "document": "OCPP 1.5/OCPP 1.5 Specification.pdf",
+        "section": "7.22"
+      },
+      "schema": {
+        "properties": {
+          "configurationKey": {
+            "items": {
+              "properties": {
+                "key": {
+                  "maxLength": 50
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "1.5-get-configuration-response-configuration-key-value",
+      "version": "1.5",
+      "action": "GetConfiguration",
+      "kind": "response",
+      "source": {
+        "document": "OCPP 1.5/OCPP 1.5 Specification.pdf",
+        "section": "7.22"
+      },
+      "schema": {
+        "properties": {
+          "configurationKey": {
+            "items": {
+              "properties": {
+                "value": {
+                  "maxLength": 500
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "1.5-get-configuration-response-unknown-key",
+      "version": "1.5",
+      "action": "GetConfiguration",
+      "kind": "response",
+      "source": {
+        "document": "OCPP 1.5/OCPP 1.5 Specification.pdf",
+        "section": "6.20"
+      },
+      "schema": {
+        "properties": {
+          "unknownKey": {
+            "items": {
+              "maxLength": 50
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "1.5-get-diagnostics-response-file-name",
+      "version": "1.5",
+      "action": "GetDiagnostics",
+      "kind": "response",
+      "source": {
+        "document": "OCPP 1.5/OCPP 1.5 Specification.pdf",
+        "section": "6.22"
+      },
+      "schema": {
+        "properties": {
+          "fileName": {
+            "maxLength": 255
+          }
+        }
+      }
+    },
+    {
+      "id": "1.5-send-local-list-request-hash",
+      "version": "1.5",
+      "action": "SendLocalList",
+      "kind": "request",
+      "source": {
+        "document": "OCPP 1.5/OCPP 1.5 Specification.pdf",
+        "section": "6.37"
+      },
+      "schema": {
+        "properties": {
+          "hash": {
+            "maxLength": 64
+          }
+        }
+      }
+    },
+    {
+      "id": "1.5-send-local-list-response-hash",
+      "version": "1.5",
+      "action": "SendLocalList",
+      "kind": "response",
+      "source": {
+        "document": "OCPP 1.5/OCPP 1.5 Specification.pdf",
+        "section": "6.38"
+      },
+      "schema": {
+        "properties": {
+          "hash": {
+            "maxLength": 64
+          }
+        }
+      }
+    },
+    {
+      "id": "1.5-status-notification-request-info",
+      "version": "1.5",
+      "action": "StatusNotification",
+      "kind": "request",
+      "source": {
+        "document": "OCPP 1.5/OCPP 1.5 Specification.pdf",
+        "section": "6.41"
+      },
+      "schema": {
+        "properties": {
+          "info": {
+            "maxLength": 50
+          }
+        }
+      }
+    },
+    {
+      "id": "1.5-status-notification-request-vendor-error-code",
+      "version": "1.5",
+      "action": "StatusNotification",
+      "kind": "request",
+      "source": {
+        "document": "OCPP 1.5/OCPP 1.5 Specification.pdf",
+        "section": "6.41"
+      },
+      "schema": {
+        "properties": {
+          "vendorErrorCode": {
+            "maxLength": 50
+          }
+        }
+      }
+    },
+    {
+      "id": "1.5-status-notification-request-vendor-id",
+      "version": "1.5",
+      "action": "StatusNotification",
+      "kind": "request",
+      "source": {
+        "document": "OCPP 1.5/OCPP 1.5 Specification.pdf",
+        "section": "6.41"
+      },
+      "schema": {
+        "properties": {
+          "vendorId": {
+            "maxLength": 255
+          }
+        }
+      }
+    }
+  ]
+}
