@@ -1,7 +1,7 @@
 # M0 package boundaries
 
 The prerelease is one ESM package, `@open-ocpp-stack/ocpp-ts`. Runtime imports are
-side-effect free and portable across Node.js 22.13+, 24.x, 26.x and Bun 1.4.4. Its public exports are:
+side-effect free and portable across Node.js 22.13+, 24.x, 26.x and Bun 1.4.5. Its public exports are:
 
 | Import suffix        | Responsibility                                               |
 | -------------------- | ------------------------------------------------------------ |
@@ -53,7 +53,7 @@ installation boundary.
 Bun uses the isolated linker with hoisting disabled to expose undeclared
 workspace dependencies. CI verifies the frozen installation. Knip checks
 unused dependencies and code with the twelve public SDK entry points declared.
-The build uses TypeScript to emit unbundled ESM and declarations, preserving
+The build uses TypeScript 7 to emit unbundled ESM and declarations, preserving
 the module boundaries and explicit export map. Vite+ runs checks and tests.
 The packed artifacts and external resolver tests verify this build. Revisit
 a bundler if future deliverables require bundling.
@@ -61,7 +61,8 @@ a bundler if future deliverables require bundling.
 The package verifier builds and packs one artifact. publint validates its
 metadata and Are the Types Wrong? checks the ESM resolution profile. Each
 external project compiles the public imports with NodeNext and Bundler
-resolution and runs [the BootNotification example](../examples/boot-notification.ts).
+resolution, under TypeScript 7 and TypeScript 6, and runs
+[the BootNotification example](../examples/boot-notification.ts).
 It also compiles payload types imported from the type-only version entry
 points, whose JavaScript modules are empty, and loads a `/validation` schema
 set, whose JSON imports must print no runtime warning, into a `/validation`
@@ -71,8 +72,8 @@ files and dependency trees. Set `OCPP_PACK_DIR` to an absolute directory to
 retain the tarball.
 
 ```sh
-mise install node@22.13.0 node@24.0.0 node@24.22.1 node@26.0.0
-mise exec -- bun run package:verify 22.13.0 24.0.0 24.22.1 26.0.0
+mise install node@22.13.0 node@24.0.0 node@24.22.3 node@26.0.0
+mise exec -- bun run package:verify 22.13.0 24.0.0 24.22.3 26.0.0
 ```
 
 The default command checks the pinned build Node.js and Bun. The extra
