@@ -70,6 +70,8 @@ export type ResetByCsms = Expect<
 >;
 export type ResetNotByStation = Expect<
   Equal<
+    | Has<CallAction<"1.2", "station">, "Reset">
+    | Has<CallAction<"1.5", "station">, "Reset">
     | Has<CallAction<"1.6", "station">, "Reset">
     | Has<CallAction<"2.0.1", "station">, "Reset">
     | Has<CallAction<"2.1", "station">, "Reset">,
@@ -162,3 +164,54 @@ type CsmsCall16<A extends CallAction<"1.6", "csms">> = A;
 export type GetLogFromStation16 = StationCall16<"GetLog">;
 // @ts-expect-error SignCertificate is sent by the Charge Point, not the Central System
 export type SignCertificateFromCsms16 = CsmsCall16<"SignCertificate">;
+
+// OCPP 1.2 and 1.5: the operations of the official WSDLs, by initiator.
+type Station12 =
+  | "Authorize"
+  | "BootNotification"
+  | "DiagnosticsStatusNotification"
+  | "FirmwareStatusNotification"
+  | "Heartbeat"
+  | "MeterValues"
+  | "StartTransaction"
+  | "StatusNotification"
+  | "StopTransaction";
+type Csms12 =
+  | "ChangeAvailability"
+  | "ChangeConfiguration"
+  | "ClearCache"
+  | "GetDiagnostics"
+  | "RemoteStartTransaction"
+  | "RemoteStopTransaction"
+  | "Reset"
+  | "UnlockConnector"
+  | "UpdateFirmware";
+type Station15 = Station12 | "DataTransfer";
+type Csms15 =
+  | Csms12
+  | "CancelReservation"
+  | "DataTransfer"
+  | "GetConfiguration"
+  | "GetLocalListVersion"
+  | "ReserveNow"
+  | "SendLocalList";
+export type LegacyActionMaps = [
+  Expect<Equal<CallAction<"1.2", "station">, Station12>>,
+  Expect<Equal<CallAction<"1.2", "csms">, Csms12>>,
+  Expect<Equal<ActionName<"1.2">, Station12 | Csms12>>,
+  Expect<Equal<CallAction<"1.5", "station">, Station15>>,
+  Expect<Equal<CallAction<"1.5", "csms">, Csms15>>,
+  Expect<Equal<ActionName<"1.5">, Station15 | Csms15>>,
+  Expect<Equal<CallAction<"1.2", "local-controller">, never>>,
+  Expect<Equal<CallAction<"1.5", "local-controller">, never>>,
+  Expect<Equal<SendAction<"1.2">, never>>,
+  Expect<Equal<SendAction<"1.5">, never>>,
+  Expect<Equal<InitiatorOf<"1.2", "Reset">, "csms">>,
+  Expect<Equal<InitiatorOf<"1.2", "BootNotification">, "station">>,
+  Expect<Equal<InitiatorOf<"1.5", "ReserveNow">, "csms">>,
+  Expect<Equal<InitiatorOf<"1.5", "DataTransfer">, "station" | "csms">>,
+];
+// @ts-expect-error OCPP 1.2 has no DataTransfer
+export type DataTransferInitiator12 = InitiatorOf<"1.2", "DataTransfer">;
+// @ts-expect-error TriggerMessage arrives with OCPP 1.6
+export type TriggerMessageInitiator15 = InitiatorOf<"1.5", "TriggerMessage">;

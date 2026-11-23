@@ -28,8 +28,16 @@ categoryCodes satisfies CategoryCodeTable;
 authorizationCodes satisfies AuthorizationCodeTable;
 
 ({
-  "1.2": categoryCodes["1.2"],
-  "1.5": categoryCodes["1.5"],
+  "1.2": {
+    ...categoryCodes["1.2"],
+    // @ts-expect-error the 2.x spelling is not a 1.2 RPC error code (J16E §5.2)
+    occurrence: "OccurrenceConstraintViolation",
+  },
+  "1.5": {
+    ...categoryCodes["1.5"],
+    // @ts-expect-error the 2.x spelling is not a 1.5 RPC error code (J16E §5.2)
+    structure: "FormatViolation",
+  },
   "1.6": {
     ...categoryCodes["1.6"],
     // @ts-expect-error the 2.x spelling is not a 1.6 RPC error code (J16E §5.2)

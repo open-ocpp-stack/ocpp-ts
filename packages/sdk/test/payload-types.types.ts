@@ -1,8 +1,17 @@
 // Smoke checks on the generated payload types, through the type-only
-// ./model/v16, ./model/v201 and ./model/v21 entry points.
+// ./model/v12, ./model/v15, ./model/v16, ./model/v201 and ./model/v21 entry points.
+import type { BootNotificationResponse as BootResponse12 } from "../src/model/v12.js";
+import type { DataTransferRequest as DataTransfer15 } from "../src/model/v15.js";
 import type { HeartbeatRequest, BootNotificationRequest as Boot16 } from "../src/model/v16.js";
 import type { CustomDataType, ResetRequest as Reset201 } from "../src/model/v201.js";
 import type { ResetRequest as Reset21 } from "../src/model/v21.js";
+
+export const bootResponse12: BootResponse12 = { status: "Accepted", heartbeatInterval: 60 };
+// @ts-expect-error interval is the OCPP 1.6 name of heartbeatInterval
+export const bootInterval12: BootResponse12 = { status: "Accepted", interval: 60 };
+export const transfer15: DataTransfer15 = { vendorId: "acme", data: "x" };
+// @ts-expect-error vendorId is required
+export const transferWithoutVendor15: DataTransfer15 = { data: "x" };
 
 export const boot16: Boot16 = { chargePointVendor: "Vendor", chargePointModel: "Model" };
 // @ts-expect-error chargePointModel is required

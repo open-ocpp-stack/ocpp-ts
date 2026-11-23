@@ -52,6 +52,12 @@ export type Reasons = Expect<
 export type Codes16 = Expect<
   Equal<AuthorizationErrorCode<"1.6">, "NotImplemented" | "NotSupported">
 >;
+export type Codes12 = Expect<
+  Equal<AuthorizationErrorCode<"1.2">, "NotImplemented" | "NotSupported">
+>;
+export type Codes15 = Expect<
+  Equal<AuthorizationErrorCode<"1.5">, "NotImplemented" | "NotSupported">
+>;
 // Authorization codes do not widen the validation codes or categories.
 export type Validation16 = Expect<
   Equal<
@@ -71,6 +77,40 @@ export type Categories = Expect<
   >
 >;
 
+export const boot12 = authorizeAction({
+  version: "1.2",
+  action: "BootNotification",
+  frame: "call",
+  sender: "station",
+  receiver: "csms",
+});
+export type Boot12 = Expect<Equal<typeof boot12, Result<void, AuthorizationFailure<"1.2">>>>;
+export const transfer15 = authorizeAction({
+  version: "1.5",
+  action: "DataTransfer",
+  frame: "call",
+  sender: "csms",
+  receiver: "station",
+});
+export type Transfer15 = Expect<
+  Equal<typeof transfer15, Result<void, AuthorizationFailure<"1.5">>>
+>;
+authorizeAction({
+  version: "1.2",
+  action: "Reset",
+  // @ts-expect-error OCPP 1.2 has no SEND frame
+  frame: "send",
+  sender: "csms",
+  receiver: "station",
+});
+authorizeAction({
+  version: "1.5",
+  action: "Reset",
+  // @ts-expect-error OCPP 1.5 has no SEND frame
+  frame: "send",
+  sender: "csms",
+  receiver: "station",
+});
 authorizeAction({
   version: "1.6",
   action: "Reset",

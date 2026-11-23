@@ -138,6 +138,147 @@ describe("authorizeAction", () => {
     });
   }
 
+  // Pinned by hand from the portTypes of the official WSDLs (CentralSystemService:
+  // station to CSMS, ChargePointService: CSMS to station), not from the catalog.
+  const legacyActions = {
+    "1.2": {
+      station: [
+        "Authorize",
+        "BootNotification",
+        "DiagnosticsStatusNotification",
+        "FirmwareStatusNotification",
+        "Heartbeat",
+        "MeterValues",
+        "StartTransaction",
+        "StatusNotification",
+        "StopTransaction",
+      ],
+      csms: [
+        "ChangeAvailability",
+        "ChangeConfiguration",
+        "ClearCache",
+        "GetDiagnostics",
+        "RemoteStartTransaction",
+        "RemoteStopTransaction",
+        "Reset",
+        "UnlockConnector",
+        "UpdateFirmware",
+      ],
+    },
+    "1.5": {
+      station: [
+        "Authorize",
+        "BootNotification",
+        "DataTransfer",
+        "DiagnosticsStatusNotification",
+        "FirmwareStatusNotification",
+        "Heartbeat",
+        "MeterValues",
+        "StartTransaction",
+        "StatusNotification",
+        "StopTransaction",
+      ],
+      csms: [
+        "CancelReservation",
+        "ChangeAvailability",
+        "ChangeConfiguration",
+        "ClearCache",
+        "DataTransfer",
+        "GetConfiguration",
+        "GetDiagnostics",
+        "GetLocalListVersion",
+        "RemoteStartTransaction",
+        "RemoteStopTransaction",
+        "ReserveNow",
+        "Reset",
+        "SendLocalList",
+        "UnlockConnector",
+        "UpdateFirmware",
+      ],
+    },
+  } as const;
+
+  describe.each(["1.2", "1.5"] as const)("the OCPP %s actions", (version) => {
+    const pinned: Readonly<Record<"station" | "csms", readonly string[]>> = legacyActions[version];
+    const expected = [
+      ...pinned.station.map((action) => ({ action, sender: "station", receiver: "csms" }) as const),
+      ...pinned.csms.map((action) => ({ action, sender: "csms", receiver: "station" }) as const),
+    ];
+    const refused = (action: string, reason: string, code: string) => ({
+      ok: false,
+      error: { version, action, frame: "call", reason, code },
+    });
+
+    it("are the pinned CALL routes and nothing else", () => {
+      const key = (route: Route & { readonly action: string }) =>
+        `${route.action} ${route.sender} ${route.receiver}`;
+      const listed = entries(version).flatMap(([action, entry]) =>
+        entry.CALL.map((route) => ({ action, ...route })),
+      );
+      expect(listed.map(key).sort()).toEqual(expected.map(key).sort());
+      expect(entries(version).flatMap(([, entry]) => entry.SEND)).toEqual([]);
+    });
+
+    it.each(expected)("allows $action from $sender", ({ action, sender, receiver }) => {
+      expect(call(version, action, sender, receiver)).toEqual({ ok: true, value: undefined });
+    });
+
+    it.each(expected.filter(({ action }) => action !== "DataTransfer"))(
+      "answers NotSupported to $action from $receiver",
+      ({ action, sender, receiver }) => {
+        expect(call(version, action, receiver, sender)).toEqual(
+          refused(action, "direction-not-allowed", "NotSupported"),
+        );
+      },
+    );
+
+    it.each(expected)(
+      "gives $action from $sender no local-controller route",
+      ({ action, sender, receiver }) => {
+        for (const [from, to] of [
+          ["local-controller", receiver],
+          [sender, "local-controller"],
+        ] as const) {
+          expect(call(version, action, from, to)).toEqual(
+            refused(action, "direction-not-allowed", "NotSupported"),
+          );
+        }
+      },
+    );
+
+    // TriggerMessage and SetChargingProfile arrive with 1.6, SecurityEventNotification
+    // with its Security Whitepaper, the last two with 2.0.1 and 2.1.
+    it.each([
+      "TriggerMessage",
+      "SetChargingProfile",
+      "SecurityEventNotification",
+      "RequestStartTransaction",
+      "NotifyPeriodicEventStream",
+      ...(version === "1.2" ? ["DataTransfer", "GetConfiguration"] : []),
+    ])("answers NotImplemented to %s", (action) => {
+      for (const [sender, receiver] of [
+        ["station", "csms"],
+        ["csms", "station"],
+      ] as const) {
+        expect(call(version, action, sender, receiver)).toEqual(
+          refused(action, "unknown-action", "NotImplemented"),
+        );
+      }
+    });
+  });
+
+  it("allows the OCPP 1.5 DataTransfer both ways", () => {
+    for (const [sender, receiver] of [
+      ["station", "csms"],
+      ["csms", "station"],
+    ] as const) {
+      expect(call("1.5", "DataTransfer", sender, receiver)).toEqual({
+        ok: true,
+        value: undefined,
+      });
+    }
+  });
+
   describe("OCPP 1.6 Security Whitepaper actions", () => {
     const fromStation = [
       "LogStatusNotification",
