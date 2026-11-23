@@ -14,6 +14,7 @@ import { schemas as v15 } from "../src/validation/v15.js";
 import { schemas as v16 } from "../src/validation/v16.js";
 import { schemas as v201 } from "../src/validation/v201.js";
 import { schemas as v21 } from "../src/validation/v21.js";
+import { divergenceCases, lengthCases } from "./divergence-cases.js";
 import { payloadsOf } from "./legacy-payloads.js";
 
 const sets = { "1.2": v12, "1.5": v15, "1.6": v16, "2.0.1": v201, "2.1": v21 } as const;
@@ -40,14 +41,13 @@ const validatorOf = (version: Version, options: AnyOptions = {}): AnyValidator =
 
 const route = { sender: "station", receiver: "csms" } as const;
 const long = (length: number, marker = "MARK") => marker.padEnd(length, "x");
-const warning = (
-  rule: string,
-  instancePath: string,
-  section: string,
-  document: string = spec15,
-  keyword = "maxLength",
-  category = "value",
-) => ({ rule, instancePath, keyword, category, source: { document, section } });
+const warning = (rule: string, instancePath: string, section: string) => ({
+  rule,
+  instancePath,
+  keyword: "maxLength",
+  category: "value",
+  source: { document: spec15, section },
+});
 const broken = (instancePath: string, rule?: string) => ({
   instancePath,
   keyword: "maxLength",
@@ -500,31 +500,87 @@ describe("actions without rules", () => {
   });
 });
 
+describe("the rules of the published sets", () => {
+  it("are the ones written out here", () => {
+    const published = [...v12.divergences!, ...v15.divergences!].map(({ id }) => id);
+    expect(divergenceCases).toHaveLength(33);
+    expect([...published].sort()).toEqual(divergenceCases.map(({ id }) => id).sort());
+  });
+});
+
+describe.each(divergenceCases)("$id", (entry) => {
+  const { id, version, action, kind, section, instancePath, marker, broken: payload } = entry;
+  const { keyword, category, code } = entry;
+  const at = (specificationDivergences?: string) =>
+    validatorOf(version, { specificationDivergences });
+
+  it(`${id} at ignore: accepted without a warning`, () => {
+    const validator = at("ignore");
+    expect(validator.validate(action, kind, payload)).toStrictEqual({ ok: true, value: undefined });
+    expect(validator.safeParse(action, kind, payload)).toStrictEqual({ ok: true, value: payload });
+  });
+
+  it(`${id} at warn, the default: accepted with one warning`, () => {
+    const document = version === "1.2" ? spec12 : spec15;
+    const warnings = [{ rule: id, instancePath, keyword, category, source: { document, section } }];
+    for (const validator of [at("warn"), at()]) {
+      const result = validator.validate(action, kind, payload);
+      expect(result).toStrictEqual({ ok: true, value: undefined, warnings });
+      expect(JSON.stringify(result)).not.toContain(marker);
+      expect(validator.safeParse(action, kind, payload)).toStrictEqual({
+        ok: true,
+        value: payload,
+        warnings,
+      });
+    }
+  });
+
+  it(`${id} at block: refused with one diagnostic`, () => {
+    const diagnostics = [{ instancePath, keyword, category, code, rule: id }];
+    const result = at("block").validate(action, kind, payload);
+    expect(result).toStrictEqual({
+      ok: false,
+      error: { version, action, kind, code, diagnostics },
+    });
+    expect(JSON.stringify(result)).not.toContain(marker);
+    expect(at("block").safeParse(action, kind, payload)).toStrictEqual(result);
+  });
+});
+
+describe.each(lengthCases)("the boundary of $id", (entry) => {
+  const { version, action, kind, limit, payload } = entry;
+  const validator = validatorOf(version, { specificationDivergences: "block" });
+
+  it(`accepts ${limit} characters and refuses ${limit + 1}`, () => {
+    const accepted = { ok: true, value: undefined };
+    const [inside, outside] = [limit, limit + 1].map((size) => "x".repeat(size));
+    expect(validator.validate(action, kind, payload(inside!))).toStrictEqual(accepted);
+    expect(validator.validate(action, kind, payload(outside!))).toMatchObject({ ok: false });
+  });
+
+  it(`counts ${limit} code points, not code units`, () => {
+    const astral = "\u{1F50C}".repeat(limit);
+    expect(astral).toHaveLength(2 * limit);
+    expect(validator.validate(action, kind, payload(astral))).toStrictEqual({
+      ok: true,
+      value: undefined,
+    });
+    expect(validator.validate(action, kind, payload(astral + "x"))).toMatchObject({ ok: false });
+  });
+});
+
 describe("the RemoteStartTransaction connectorId of OCPP 1.2", () => {
   const payload = { idTag: "04A2B3C4", connectorId: 2 };
-  const rule = "1.2-remote-start-transaction-connector-id";
-  const validate = (version: "1.2" | "1.5", level: string, value: unknown = payload) =>
-    validatorOf(version, { specificationDivergences: level }).validate(
+  const validate = (version: "1.2" | "1.5", value: object) =>
+    validatorOf(version, { specificationDivergences: "block" }).validate(
       "RemoteStartTransaction",
       "request",
       value,
     );
   const accepted = { ok: true, value: undefined };
 
-  it("is accepted silently, accepted with a warning or refused, by level", () => {
-    expect(validate("1.2", "ignore")).toStrictEqual(accepted);
-    expect(validate("1.2", "warn")).toStrictEqual({
-      ...accepted,
-      warnings: [warning(rule, "", "6.22", spec12, "additionalProperties", "structure")],
-    });
-    expect(validate("1.2", "block")).toMatchObject({
-      ok: false,
-      error: { code: "FormationViolation", diagnostics: [{ rule }] },
-    });
-  });
-
   it("has no rule on OCPP 1.5, nor when absent", () => {
-    expect(validate("1.5", "block")).toStrictEqual(accepted);
-    expect(validate("1.2", "block", { idTag: "04A2B3C4" })).toStrictEqual(accepted);
+    expect(validate("1.5", payload)).toStrictEqual(accepted);
+    expect(validate("1.2", { idTag: "04A2B3C4" })).toStrictEqual(accepted);
   });
 });
