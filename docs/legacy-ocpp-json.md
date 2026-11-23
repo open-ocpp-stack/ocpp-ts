@@ -42,10 +42,12 @@ if (received.ok && received.frame[0] === 2) {
 }
 ```
 
-The test `packages/sdk/test/legacy-matrix.test.ts` runs this sample and checks
-its output against its comments. It also computes every table of the next
-section from the schemas, the direction rules, the error codes and the
-divergence rules, and compares each one with this page.
+The test `packages/sdk/test/doc-samples.test.ts` runs this sample and checks its
+output against its comments. The test `packages/sdk/test/legacy-matrix.test.ts`
+computes every table of the next section that a `legacy-matrix` comment of this
+page's source marks, except its "Why" column, and compares it with this page. It
+computes them from the schemas, the direction rules, the capability matrix, the
+error codes and the divergence rules.
 
 Section references use the abbreviations of the [OCPP-J codec](ocpp-j-codec.md).
 "1.2 §n" and "1.5 §n" are sections of the OCPP 1.2 and 1.5 specifications.
@@ -189,6 +191,8 @@ neither version is a subset of 1.6 as a whole, and 1.2 is not a subset of 1.5.
 These messages are not included in 1.6. All the others are, as `same` or
 `subset`:
 
+<!-- legacy-matrix:not-in-1.6 -->
+
 | Message                      | Versions | Why                                                                                          |
 | ---------------------------- | -------- | -------------------------------------------------------------------------------------------- |
 | `BootNotification` response  | 1.2, 1.5 | `heartbeatInterval` is `interval` in 1.6, and required there                                 |
@@ -200,14 +204,25 @@ These messages are not included in 1.6. All the others are, as `same` or
 | `SendLocalList` request      | 1.5      | `localAuthorisationList` is `localAuthorizationList` in 1.6, and `hash` does not exist there |
 | `SendLocalList` response     | 1.5      | `hash` and the status `HashError` do not exist in 1.6                                        |
 
-1.2 is not included in 1.5 for three messages: the `BootNotification` response
-(`currentTime` and `heartbeatInterval` became required), the `MeterValues`
-request (a sample became an array) and the `StopTransaction` request (`idTag`).
+<!-- /legacy-matrix:not-in-1.6 -->
+
+These 1.2 messages are not included in 1.5:
+
+<!-- legacy-matrix:not-in-1.5 -->
+
+| Message                     | Why                                                   |
+| --------------------------- | ----------------------------------------------------- |
+| `BootNotification` response | `currentTime` and `heartbeatInterval` became required |
+| `MeterValues` request       | a sample became an array                              |
+| `StopTransaction` request   | `idTag` has no length                                 |
+
+<!-- /legacy-matrix:not-in-1.5 -->
 
 A verdict is about JSON payloads, not about behaviour: two messages with the
 same schema may still mean different things in two versions. It holds at
 `"block"`. At `"warn"`, the default, and at `"ignore"`, a 1.2 or 1.5 validator
-also accepts the payloads that only a rule refuses, and the bounds marked `(rule)` below do not apply. Validate each version with its own schemas.
+also accepts the payloads that only a rule refuses, and the bounds marked
+`(rule)` below do not apply. Validate each version with its own schemas.
 
 ### Fields that differ
 
@@ -360,8 +375,7 @@ the callbacks of the SOAP binding are not here: see #55, #30 and #31.
   is its direction.
 - 1.5 declares `DataTransfer` in both services, hence the direction `both`. Both
   must derive to the same schemas. 1.2 has no `DataTransfer`.
-- Each operation is followed to its message
-  part, element and type.
+- Each operation is followed to its message part, element and type.
 - A sequence becomes an object that refuses other properties. An element is
   required unless it has `minOccurs="0"`.
 - An element with `maxOccurs="unbounded"` becomes an array.
@@ -389,9 +403,9 @@ is a choice of this project.
 - **1.5 MeterValue key.** The samples of a 1.5 meter value are under `value`, the
   XSD name (1.5 §7.27): `values[].value[].value`. The informative
   [GIR page](https://www.gir.fr/ocppjs/ocpp_1.5.shtml) writes `values`. Accepting
-  that spelling is #24.
+  that spelling is tracked in #24.
 - **`heartbeatInterval`.** The 1.2 and 1.5 `BootNotification` response keeps this
-  name (1.2 §6.3). It is not renamed to the 1.6 `interval`.
+  name (1.2 §6.3, 1.5 §6.4). It is not renamed to the 1.6 `interval`.
 - **1.2 RemoteStartTransaction `connectorId`.** The specification lists it (1.2
   §6.22) and the WSDL omits it. The schema and the type have it, as the one
   exception of ADR 0008, and the rule
@@ -442,7 +456,7 @@ is a choice of this project.
 - The project claims no OCA conformance and no interoperability for 1.2 and 1.5
   over JSON. A peer may follow the GIR page, the limits of the specification,
   another mapping or other frame rules.
-- The replay against SteVe is #90.
+- The replay against SteVe is tracked in #90.
 - The matrix compares schemas. It does not show that the derivation is right for
   1.2 or 1.5.
 - The redistribution of the derived schemas and of the divergence rules is not

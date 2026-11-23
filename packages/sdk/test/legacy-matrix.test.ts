@@ -1,7 +1,8 @@
-// The tables and the sample of docs/legacy-ocpp-json.md, compared with what the
-// schemas, the direction rules, the error codes and the divergence rules say.
+// The marked tables of docs/legacy-ocpp-json.md, compared with what the schemas,
+// the direction rules, the capability matrix, the error codes and the divergence
+// rules say. doc-samples.test.ts runs its sample.
 import { readFileSync } from "node:fs";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { actionCatalog } from "../src/model/index.js";
 import type { Result } from "../src/model/index.js";
 import { createValidator } from "../src/validation/index.js";
@@ -243,6 +244,19 @@ const verdictRows = () =>
     ),
   ]);
 
+/** The messages of earlier versions not included in `wide`, with their version. */
+const notIncluded = (wide: Version): string[][] =>
+  pairs
+    .filter(([, other]) => other === wide)
+    .flatMap(([narrow]) =>
+      legacyActions.flatMap((action) =>
+        kinds
+          .filter((kind) => verdictOf(narrow, wide, action, kind) === "no")
+          .map((kind) => [`${action} ${kind}`, narrow]),
+      ),
+    )
+    .sort();
+
 const sampledValue = (version: "1.5" | "1.6", ...path: readonly string[]): Field => {
   const start = sets[version].request["MeterValues"];
   const schema = path.reduce<Schema | undefined>(
@@ -286,6 +300,8 @@ const tables: Readonly<Record<string, () => readonly (readonly string[])[]>> = {
       ),
     ]),
   ],
+  "not-in-1.6": () => [["Message", "Versions"], ...notIncluded("1.6")],
+  "not-in-1.5": () => [["Message"], ...notIncluded("1.5").map(([message = ""]) => [message])],
   fields: () => [
     ["Action", "Message", "Field", ...versions],
     ...legacyActions.flatMap((action) =>
@@ -320,13 +336,27 @@ const tables: Readonly<Record<string, () => readonly (readonly string[])[]>> = {
   ],
 };
 
+/** The computed columns of the tables that group their rows and explain them. */
+const computedColumns: Readonly<Record<string, (table: readonly string[][]) => string[][]>> = {
+  "not-in-1.6": ([header = [], ...rows]) => [
+    header.slice(0, 2),
+    ...rows
+      .flatMap(([message = "", list = ""]) => list.split(", ").map((version) => [message, version]))
+      .sort(),
+  ],
+  "not-in-1.5": ([header = [], ...rows]) => [
+    header.slice(0, 1),
+    ...rows.map((cells) => cells.slice(0, 1)).sort(),
+  ],
+};
+
 describe("docs/legacy-ocpp-json.md", () => {
   it.each(Object.keys(tables))("has the computed table %s", (name) => {
     const documented = documentedTable(name);
     expect(documented.length).toBeGreaterThan(1);
     const computed = tables[name]?.();
     expect(computed?.length).toBeGreaterThan(1);
-    expect(documented).toEqual(computed);
+    expect(computedColumns[name]?.(documented) ?? documented).toEqual(computed);
   });
 
   it("has no marked table that nothing computes", () => {
@@ -385,32 +415,5 @@ describe("verdicts against the validators", () => {
         ? "same"
         : "subset";
     expect(verdictOf(narrow, wide, action, kind)).toBe(observed);
-  });
-});
-
-describe("sample of docs/legacy-ocpp-json.md", () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-  const { exports } = readJson("packages/sdk/package.json") as {
-    readonly exports: Readonly<Record<string, { readonly import: string }>>;
-  };
-  /** Package entry points to the sources that the fixture imports. */
-  const toSources = (code: string): string =>
-    code.replace(/"@open-ocpp-stack\/ocpp-ts(\/[^"]*)?"/g, (specifier, path = "") => {
-      const entry = exports[`.${path}`];
-      if (entry === undefined) throw new Error(`no entry point ${specifier}`);
-      return `"${entry.import.replace("./dist/", "../../src/")}"`;
-    });
-
-  it("is compiled, and prints what its comments say", async () => {
-    const [, sample = ""] = /```ts\n([^]*?)```/.exec(doc) ?? [];
-    expect(readText("packages/sdk/test/samples/legacy-ocpp-json.ts")).toBe(toSources(sample));
-
-    const log = vi.spyOn(console, "log").mockReturnValue();
-    await import("./samples/legacy-ocpp-json.js");
-    const comments = [...sample.matchAll(/\/\/ (.*)\n\s*console\.log/g)].map(([, line]) => line);
-    expect(comments.length).toBeGreaterThan(0);
-    expect(log.mock.calls.map((fields) => fields.join(" "))).toEqual(comments);
   });
 });
