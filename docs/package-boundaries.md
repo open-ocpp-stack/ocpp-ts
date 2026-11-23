@@ -53,7 +53,7 @@ installation boundary.
 Bun uses the isolated linker with hoisting disabled to expose undeclared
 workspace dependencies. CI verifies the frozen installation. Knip checks
 unused dependencies and code with the twelve public SDK entry points declared.
-The build uses TypeScript to emit unbundled ESM and declarations, preserving
+The build uses TypeScript 7 to emit unbundled ESM and declarations, preserving
 the module boundaries and explicit export map. Vite+ runs checks and tests.
 The packed artifacts and external resolver tests verify this build. Revisit
 a bundler if future deliverables require bundling.
@@ -61,7 +61,8 @@ a bundler if future deliverables require bundling.
 The package verifier builds and packs one artifact. publint validates its
 metadata and Are the Types Wrong? checks the ESM resolution profile. Each
 external project compiles the public imports with NodeNext and Bundler
-resolution and runs [the BootNotification example](../examples/boot-notification.ts).
+resolution, under TypeScript 7 and TypeScript 6, and runs
+[the BootNotification example](../examples/boot-notification.ts).
 It also compiles payload types imported from the type-only version entry
 points, whose JavaScript modules are empty, and loads a `/validation` schema
 set, whose JSON imports must print no runtime warning, into a `/validation`

@@ -22,7 +22,10 @@ import { checkBoundaries, checkRuntimeDependencies } from "./check-boundaries.mj
 const root = fileURLToPath(new URL("../", import.meta.url));
 const sdk = join(root, "packages", "sdk");
 const require = createRequire(import.meta.url);
-const tsc = require.resolve("typescript/bin/tsc");
+// TypeScript 7 exports its manifest but not its executable.
+const typescript = require.resolve("typescript/package.json");
+const tsc = join(dirname(typescript), require(typescript).bin.tsc);
+const tsc6 = require.resolve("@typescript/typescript6/bin/tsc6");
 const name = "@open-ocpp-stack/ocpp-ts";
 const { version } = JSON.parse(readFileSync(join(sdk, "package.json"), "utf8"));
 const provenance = ["capabilities.json", "NOTICE.md", "sources.json"];
@@ -161,12 +164,15 @@ function verifyConsumer(directory, archive, runtime, node = process.execPath) {
     }),
   );
   run(node, [tsc, "-p", "."], directory, env);
-  run(
-    node,
-    [tsc, "-p", ".", "--module", "ESNext", "--moduleResolution", "Bundler", "--noEmit"],
-    directory,
-    env,
-  );
+  run(node, [tsc6, "-p", ".", "--noEmit"], directory, env);
+  for (const compiler of [tsc, tsc6]) {
+    run(
+      node,
+      [compiler, "-p", ".", "--module", "ESNext", "--moduleResolution", "Bundler", "--noEmit"],
+      directory,
+      env,
+    );
+  }
   const executable = runtime === "node" ? node : "bun";
   const runtimeVersion = run(executable, ["--version"], directory, env);
   const response = JSON.parse(run(executable, ["compiled/boot-notification.js"], directory, env));
