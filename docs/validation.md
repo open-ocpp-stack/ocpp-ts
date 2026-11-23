@@ -22,13 +22,13 @@ then the DataTransfer `data` and the CustomData [extensions](#extensions).
 
 ## Contracts
 
-| Call                                    | Returns                              | Throws                                                                                                                                                     |
-| --------------------------------------- | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `authorizeAction(input, options?)`      | `Result<void, AuthorizationFailure>` | `TypeError`: non-string action, unknown version, frame or role, `send` before 2.1, a refused registered action                                             |
-| `validator.validate(a, k, p, context?)` | `Result<void, ValidationFailure>`    | `TypeError`: non-string action, unknown kind, `send` before 2.1, malformed `context`                                                                       |
-| `validator.safeParse(a, k, p)`          | `Result<payload, ValidationFailure>` | same as `validate`                                                                                                                                         |
-| `validator.parse(a, k, p)`              | the payload, unchanged and typed     | same, plus `ValidationError` (carries `.failure`) when invalid                                                                                             |
-| `createValidator(options)`              | a frozen `Validator`                 | `TypeError`: schema set of another version, limit not a positive integer, a refused extension (see Extensions), a refused `specificationDivergences` level |
+| Call                                    | Returns                              | Throws                                                                                                                                                                                                |
+| --------------------------------------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `authorizeAction(input, options?)`      | `Result<void, AuthorizationFailure>` | `TypeError`: non-string action, unknown version, frame or role, `send` before 2.1, a refused registered action                                                                                        |
+| `validator.validate(a, k, p, context?)` | `Result<void, ValidationFailure>`    | `TypeError`: non-string action, unknown kind, `send` before 2.1, malformed `context`                                                                                                                  |
+| `validator.safeParse(a, k, p)`          | `Result<payload, ValidationFailure>` | same as `validate`                                                                                                                                                                                    |
+| `validator.parse(a, k, p)`              | the payload, unchanged and typed     | same, plus `ValidationError` (carries `.failure`) when invalid                                                                                                                                        |
+| `createValidator(options)`              | a frozen `Validator`                 | `TypeError`: schema set of another version, limit not a positive integer, a refused extension (see Extensions), a refused `specificationDivergences` level, malformed `divergences` in the schema set |
 
 - An unknown action is a failure, never a throw: any string is accepted as an
   action, `toString` and `__proto__` included.
@@ -213,7 +213,8 @@ These are not rules:
 
 - a numeric bound of `connectorId`, or any bound stated in prose or in a
   description;
-- a point where the WSDL is stricter than the specification: the schema applies.
+- any other point where the WSDL is stricter than the specification: the schema
+  applies.
 
 ### Where the rules live
 
@@ -221,7 +222,8 @@ These are not rules:
 the rules: their id, action and kind, the document and section they cite, and a
 schema. It holds names, limits and section numbers of the specifications, none
 of their text. `VersionSchemas.divergences` carries the rules of a version,
-frozen with its schemas. To add or change one, see
+frozen with its schemas. `createValidator` throws a `TypeError` for a malformed
+`divergences` list in a schema set, at `"warn"` and `"block"`. To add or change one, see
 [normative provenance](normative-provenance.md#derived-json-schemas).
 
 ## Extensions

@@ -331,8 +331,10 @@ validator checks apart from the schemas
 hand against the structural columns of the pinned specifications.
 `provenance.mjs --check` verifies its form and order, that each rule cites the
 specification that `sources.json` pins, names a CALL action of the version and
-fields of the derived schema, and that the exception of the derived schemas has
-its rule. It does not read the specifications: whether a limit or a section
+puts one constraint on one field of the derived schema, that this constraint
+fits the type of the field and is not one the derived schema already implies,
+and that the exception of the derived schemas has its rule, in a fixed form. It
+does not read the specifications: whether a limit or a section
 number is right, and whether the list is complete, rests on the review. After a
 change, run `mise exec -- node scripts/generate-model.mjs --write`, which writes
 the rules into the 1.2 and 1.5 schema sets, then `mise exec -- bun run check`, and

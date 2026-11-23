@@ -49,8 +49,8 @@ success result" for the [specification divergences](#specification-divergences).
 
 - `createValidator({ version, schemas, extensions })` validates against one
   version's schemas. There is no version conversion and no lax mode: no option
-  admits a payload that the schema of its action refuses. Profiles are left to #24. An action of
-  another version is `unknown-action`.
+  admits a payload that the schema of its action refuses. Profiles are left to
+  #24. An action of another version is `unknown-action`.
 - A failure is a diagnostic `{ pointer, keyword, category }` mapped to the
   version's RPC error code by a category table (`structure`, `occurrence`,
   `type`, `value`, `limit`, `unknown-action`, `wrong-frame`,
@@ -76,7 +76,8 @@ rules of the version's schema set.
 - A rule is a point where the specification and the WSDL disagree. It adds to
   the derived schema, which always applies: the rules run on a payload the
   schema accepts, and cannot make a refused one valid. The level governs these
-  rules only. No other validation is configurable, so this is not a lax mode.
+  rules only: this option makes no other check configurable, so it is not a lax
+  mode.
 - `ignore` does not evaluate the rules. `warn` keeps the verdict, and the
   success lists the broken rules in `warnings`. `block` refuses the payload with
   ordinary diagnostics, whose category and code come from the category table and
@@ -87,10 +88,11 @@ rules of the version's schema set.
   cardinality, enumeration members and data type definitions. Today they are
   string lengths, plus the `connectorId` of the 1.2 RemoteStartTransaction
   request, the exception of ADR 0008. That property is in the schema, so `block`
-  refuses its presence, `warn` accepts it with a warning and `ignore` accepts it.
+  refuses its presence, `warn` accepts it with a warning and `ignore` accepts
+  it.
 - A numeric bound of `connectorId` and a bound stated in prose or in a
-  description are not rules. A point where the WSDL is the stricter source is not
-  one either: the schema applies.
+  description are not rules. Any other point where the WSDL is the stricter
+  source is not one either: the schema applies.
 - `warn` is the default because both sources are official and a peer may follow
   either one. `block` would refuse payloads one of them allows, and `ignore`
   would hide that the other does not allow them. `warn` keeps the verdict of the
