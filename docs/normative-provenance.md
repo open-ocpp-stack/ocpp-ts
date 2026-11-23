@@ -3,13 +3,34 @@
 [sources.json](../packages/sdk/provenance/sources.json) pins the official OCA
 archives, selected inner files and their SHA-256 values. The OCA download index
 lists the releases. These digests are the project's fingerprints of the OCA
-downloads retrieved on 2026-11-21.
+downloads retrieved on 2026-11-23.
 
 | OCPP edition    | JSON schema snapshot      | Errata in the manifest                    | SOAP inventory                              |
 | --------------- | ------------------------- | ----------------------------------------- | ------------------------------------------- |
+| 1.2             | —                         | —                                         | CentralSystem and ChargePoint service WSDLs |
+| 1.5             | —                         | —                                         | CentralSystem and ChargePoint service WSDLs |
 | 1.6 Edition 2   | 2025-04 archive snapshot  | General and JSON 2025-04, SOAP 2019-12-04 | CentralSystem and ChargePoint service WSDLs |
 | 2.0.1 Edition 4 | 2020-03-31 Part 3 archive | 2026-09 bundle with separate ZIP pin      | —                                           |
 | 2.1 Edition 2   | 2025-01-23 Part 3 archive | 2026-09 bundle with separate ZIP pin      | —                                           |
+
+The 1.2 and 1.5 releases pin a specification and two WSDLs. The OCA archives of
+these versions publish no JSON schema, OCPP-J specification or errata. Their
+SOAP binding is chapter 8 of each specification, "Binding to Transport
+Protocol", so neither release declares a `soapSpecification`. Two members of the
+1.5 archive are not pinned: `OCPP 1.5 Technical Description.pdf`, a seven-page
+functional overview that is not a SOAP specification, and
+`OCPP 1.5 stub 0.2.4.zip`, which is not normative.
+
+The documents describe their own status unevenly:
+
+- The 1.2 specification reads "Draft for working group", "DRAFT" and "6-1-2012"
+  on its title page, while its version history stops at 1.2 of 21.02.2011. OCA
+  publishes it as the OCPP 1.2 specification.
+- The 1.5 specification is marked "FINAL" and "8-6-2012". The headers of the two
+  1.5 WSDLs read "Version 1.5 draft for approval (1.5 RC4)", in files named
+  FINAL.
+
+The manifest pins what OCA publishes and does not settle these differences.
 
 The 1.6 release also pins the OCPP 1.6 Security Whitepaper Edition 4
 (2026-02-05) as a [supplement](#manifest-shape), `security-whitepaper` in the
@@ -35,7 +56,8 @@ key that no tool reads is refused instead of ignored.
   `soapSpecification`, `soapServices` and `supplements`. The keys of its own
   nested objects, such as `jsonSchema`, are not checked. `errata` has at least
   one entry.
-- A release whose version is in `legacyVersions` has the legacy shape instead:
+- A release whose version is in `legacyVersions`, that is 1.2 or 1.5, has the
+  legacy shape instead:
   OCA publishes no JSON schema, OCPP-J specification or edition for these
   versions. It has exactly the keys `version`, `archive`, `specification`,
   `errata` and `soapServices`, and may add `soapSpecification`. Its `errata`
@@ -95,12 +117,18 @@ lists, without running the audit.
 [capabilities.json](../packages/sdk/provenance/capabilities.json) groups outgoing
 standard actions by version, binding, sender role and message type.
 [inventory.json](../normative/inventory.json) records the action identifiers
-observed in the pinned JSON schema filenames and 1.6 WSDL port operations.
+observed in the pinned JSON schema filenames and 1.2, 1.5 and 1.6 WSDL port
+operations.
 [directions.json](../normative/directions.json) assigns sender and receiver roles
 using the relevant initiator sections, WSDL services, message descriptions and
 functional use cases. The generator requires a reviewed direction for every
 inventoried action and a matching inventory entry for every rule.
 
+- 1.2 and 1.5 take their directions from the WSDL portTypes only: the operations
+  of `CentralSystemService` go from the station to the CSMS, and those of
+  `ChargePointService` from the CSMS to the station. 1.5 lists `DataTransfer` in
+  both services, 1.2 in neither. These versions have no JSON binding in the
+  matrix.
 - 1.6 uses the initiators from Edition 2 sections 4 and 5 for JSON and exposes
   requests and responses using the receiving service's WSDL for SOAP. The
   whitepaper actions take their senders from the message definitions in
@@ -120,7 +148,8 @@ inventoried action and a matching inventory entry for every rule.
 
 The matrix describes protocol operations. SDK implementation coverage, optional
 features, vendor extensions, routing topologies and conformance evidence are
-tracked separately.
+tracked separately. In particular, the SDK does not support OCPP 1.2 or 1.5 yet:
+their SOAP bindings in the matrix are protocol facts only.
 
 ### Origins
 
@@ -131,6 +160,8 @@ or WSDLs, and each supplement of the binding holds its actions under its `id`.
 
 | Binding    | `specification` | `security-whitepaper` |
 | ---------- | --------------- | --------------------- |
+| 1.2 SOAP   | 18              | —                     |
+| 1.5 SOAP   | 24              | —                     |
 | 1.6 JSON   | 28              | 11                    |
 | 1.6 SOAP   | 28              | —                     |
 | 2.0.1 JSON | 64              | —                     |
@@ -169,7 +200,10 @@ whitepaper ones.
    then regenerate the inventory with the audit's `--write` option and the
    vendored schemas with `--extract-schemas packages/sdk/schemas`. Review
    action changes against the new specification and errata, and update the
-   direction rules and notice.
+   direction rules and notice. A 1.2 or 1.5 release has no readme and no schema
+   to extract: compare its WSDL operations with the specification, take the
+   direction rules from the WSDL portTypes, and state the copyright notices of
+   its files in their own section of the notice, since they are not those of OCA.
 4. Run `mise exec -- node scripts/provenance.mjs --write`, format the generated
    JSON with `mise exec -- bun run vp fmt packages/sdk/provenance normative`,
    and run `mise exec -- bun run check`. The build repeats the local manifest,
@@ -211,8 +245,9 @@ whitepaper ones.
 ## Vendored JSON schemas
 
 [packages/sdk/schemas](../packages/sdk/schemas/NOTICE.md) holds the official
-JSON schemas of the three releases, byte for byte as published, under `v16/`,
-`v201/` and `v21/`. Its `manifest.json` records the repository path, SHA-256,
+JSON schemas of the 1.6, 2.0.1 and 2.1 releases, byte for byte as published,
+under `v16/`, `v201/` and `v21/`. The 1.2 and 1.5 releases publish none. The
+directory's `manifest.json` records the repository path, SHA-256,
 size, version, source archive with its SHA-256, inner archive with its SHA-256
 (the 2.x Part 3 archives and the whitepaper's `JSON_schemas.zip`), and archive
 member of every file. The 1.6 directory holds the 56 core schemas and the 22

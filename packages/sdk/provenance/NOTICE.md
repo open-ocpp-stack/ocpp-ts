@@ -1,7 +1,7 @@
 # Attribution of the OCPP sources
 
 The project publishes the source manifest and capability matrix to identify the
-protocol facts used in the SDK. See the
+protocol facts they index and their sources. See the
 [Open Charge Alliance download index](https://openchargealliance.org/my-oca/ocpp/)
 and the exact files and SHA-256 values in [sources.json](sources.json).
 The Open Charge Alliance publishes every archive cited here. It is also named
@@ -115,8 +115,8 @@ The distributed matrix is an independently structured index of protocol facts,
 including versions, bindings, action identifiers, message types and directions.
 The package ships the source manifest, that matrix and this notice. From this
 release, it also ships TypeScript types generated from the official OCPP 1.6,
-2.0.1 and 2.1 JSON schemas attributed above. Generated types do not copy the schema
-`description` text. The package also ships these schemas themselves, copied
+2.0.1 and 2.1 JSON schemas attributed above. Generated types do not copy the
+schema `description` text. The package also ships these schemas themselves, copied
 verbatim with their manifest and their own attribution notice, for runtime
 validation. ZIPs, specification and errata documents and
 WSDLs stay out of the repository and the package. Any other artifact requires
