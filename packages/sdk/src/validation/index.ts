@@ -337,8 +337,10 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
   const maxDepth = options.limits?.maxDepth ?? DEFAULT_MAX_DEPTH;
   const maxIssues = options.limits?.maxIssues ?? DEFAULT_MAX_ISSUES;
   const extensions = compileExtensions(version, compiler, options.extensions);
-  const rules = level === "ignore" ? undefined : schemas.divergences;
-  const checkRules = createRuleChecker(rules, options.limits, maxIssues);
+  const checkRules =
+    level === "ignore"
+      ? () => NO_BROKEN_RULE
+      : createRuleChecker(schemas.divergences, options.limits, maxIssues);
   const codes = categoryCodes[version] as Readonly<
     Record<DiagnosticCategory, ValidationErrorCode<V>>
   >;
