@@ -37,11 +37,11 @@ Chosen option: "Fold the whitepaper actions into the 1.6 JSON catalog",
 because it gives typed and validated actions with no wiring and leaves the
 protocol answer of an implementation that does not use them unchanged.
 
-- Edition 4 of the whitepaper is pinned as the `securityWhitepaper`
-  supplement of the 1.6 release in `packages/sdk/provenance/sources.json`,
-  and its 22 schemas are vendored verbatim next to the core ones in
-  `packages/sdk/schemas/v16/`, with their outer and inner archive digests in
-  the manifest ([normative provenance](../normative-provenance.md)).
+- Edition 4 of the whitepaper is pinned as the `security-whitepaper` entry
+  in the `supplements` list of the 1.6 release in
+  `packages/sdk/provenance/sources.json`, and its 22 schemas are vendored
+  verbatim next to the core ones in `packages/sdk/schemas/v16/`, with their
+  outer and inner archive digests in the manifest ([normative provenance](../normative-provenance.md)).
 - `ActionName<"1.6">` and `CallAction<"1.6", …>` gain the 11 actions with the
   direction the whitepaper gives them: `LogStatusNotification`,
   `SecurityEventNotification`, `SignCertificate` and
@@ -50,6 +50,24 @@ protocol answer of an implementation that does not use them unchanged.
   `GetInstalledCertificateIds`, `GetLog`, `InstallCertificate` and
   `SignedUpdateFirmware` from the Central System. `/validation/v16` loads 78
   schemas.
+- A supplement is an entry of a list, with an id, a title, an edition and the
+  bindings it supplies, and not a key of its own on the release: the tools
+  read every entry the same way, from the data. The manifest is validated
+  strictly. An unknown or missing key on a release or in a supplement, a
+  mistyped supplement value, a duplicate supplement, any difference from the
+  exact reviewed list and a reused archive file all fail. Without that, a key
+  no tool reads was ignored by the audit and the generator, and the provenance
+  check only reported a stale matrix, which `--write` clears.
+- `normative/inventory.json` and `capabilities.json` list the `origins` of
+  every action of a binding: `specification` or the id of the supplement that
+  publishes it. The origins partition the binding's actions, none is empty,
+  and a direction rule never mixes them. An action published by two sources is
+  refused. Folding the actions into one catalog would otherwise lose which
+  document each of them comes from.
+- The catalog describes what the protocol allows, not what a station
+  implements. A 1.6 station need not support the whitepaper, and `origins`
+  tells the 28 core actions from the 11 whitepaper ones. The origins change
+  neither the TypeScript types nor the catalog.
 - The generator accepts schemas from the archives a release declares, its own
   and each nested supplement, and lists each of them in the generated headers.
 - Edition 4 is pinned rather than Edition 3 because it is the edition the OCA
@@ -71,12 +89,18 @@ protocol answer of an implementation that does not use them unchanged.
 - Bad, because `ActionName<"1.6">` grows by 11 names, and a `defineAction`
   registration under one of them on a 1.6 validator now throws a `TypeError`.
 - Bad, because `/validation/v16` loads 78 schemas instead of 56.
+- Bad, because a new supplement needs a reviewed line in `provenance.mjs`, and
+  a new manifest key needs the same change in the JavaScript and Python key
+  lists, which no test compares.
 
 ### Confirmation
 
 `scripts/provenance.mjs --check` and the deep audit verify the supplement's
 digests, and a provenance test keeps the core and whitepaper manifest entries
-apart. `scripts/generate-model.mjs --check` fails on stale output and refuses a
+apart. Both JavaScript scripts validate the manifest, the audit refuses unknown
+keys before it fetches anything, and negative tests pin the message of each
+JavaScript refusal. A provenance test counts the origins of every binding.
+`scripts/generate-model.mjs --check` fails on stale output and refuses a
 schema from an undeclared archive. A fixture per whitepaper action in the
 validation matrix, authorization tests in both directions and type tests on
 `CallAction`, `RequestOf` and `ResponseOf` cover the catalog.
