@@ -71,8 +71,8 @@ files and dependency trees. Set `OCPP_PACK_DIR` to an absolute directory to
 retain the tarball.
 
 ```sh
-mise install node@22.13.0 node@24.0.0 node@24.22.1 node@26.0.0
-mise exec -- bun run package:verify 22.13.0 24.0.0 24.22.1 26.0.0
+mise install node@22.13.0 node@24.0.0 node@24.22.3 node@26.0.0
+mise exec -- bun run package:verify 22.13.0 24.0.0 24.22.3 26.0.0
 ```
 
 The default command checks the pinned build Node.js and Bun. The extra
