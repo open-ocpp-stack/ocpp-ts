@@ -4,7 +4,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { emitPayloadTypes } from "./emit-payload-types.mjs";
-import { fingerprint, readJson, supplementsOf } from "./provenance.mjs";
+import { fingerprint, readJson, validateSources } from "./provenance.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const generated = "packages/sdk/src/model/generated";
@@ -144,12 +144,15 @@ function format(path, source) {
 
 // The archives a release declares as schema sources: its own archive, then
 // each supplement nested under it, with the header lines that identify it.
-function declaredArchives(release) {
+function declaredArchives({ archive: own, supplements = [] }) {
   return [
-    { archive: release.archive, header: [`// archiveSha256: ${release.archive.sha256}`] },
-    ...supplementsOf(release).map(({ key, edition, archive }) => ({
+    { archive: own, header: [`// archiveSha256: ${own.sha256}`] },
+    ...supplements.map(({ id, edition, archive }) => ({
       archive,
-      header: [`// ${key}Edition: ${edition}`, `// ${key}ArchiveSha256: ${archive.sha256}`],
+      header: [
+        `// supplement: ${id} Edition ${edition}`,
+        `// supplementArchiveSha256: ${archive.sha256}`,
+      ],
     })),
   ];
 }
@@ -180,11 +183,8 @@ async function loadSchemas(directory, manifest, { version, rootType }, archives)
   );
 }
 
-async function generateVersionModules(directory, catalog) {
-  const [manifest, { releases }] = await Promise.all([
-    readJson(directory, schemaManifest),
-    readJson(directory, sources),
-  ]);
+async function generateVersionModules(directory, catalog, releases) {
+  const manifest = await readJson(directory, schemaManifest);
   assert.equal(manifest.formatVersion, 1);
   const manifestSha256 = fingerprint(manifest);
   return Promise.all(
@@ -256,8 +256,14 @@ function generateActionCatalog({ catalog, inventory, directions }) {
 
 /** @returns {Promise<Record<string, string>>} Generated source by repository path. */
 export async function generateModel(directory = root) {
+  const sourceManifest = await readJson(directory, sources);
+  validateSources(sourceManifest);
   const actions = await loadActionCatalog(directory);
-  const versionModules = await generateVersionModules(directory, actions.catalog);
+  const versionModules = await generateVersionModules(
+    directory,
+    actions.catalog,
+    sourceManifest.releases,
+  );
   return Object.fromEntries([[output, generateActionCatalog(actions)], ...versionModules]);
 }
 

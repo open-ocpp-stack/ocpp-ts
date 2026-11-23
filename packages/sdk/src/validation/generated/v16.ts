@@ -4,8 +4,8 @@
 // ocppVersion: 1.6
 // edition: 2
 // archiveSha256: 2a1d80284ca60449e85951fc55bc0538b5d45bd6f97c6d9228745acacb52c11b
-// securityWhitepaperEdition: 4
-// securityWhitepaperArchiveSha256: 158b883e8ee712fd80fad3610b69fad355f7831d7a0ccdd996ce6b5452ce6859
+// supplement: security-whitepaper Edition 4
+// supplementArchiveSha256: 158b883e8ee712fd80fad3610b69fad355f7831d7a0ccdd996ce6b5452ce6859
 // schemaManifestSha256: 22e6baaa48fa3e5974a899bca61e40cb5370ce04eb4ac76abdb7d178ec236093
 
 import type { VersionSchemas } from "../schemas.js";

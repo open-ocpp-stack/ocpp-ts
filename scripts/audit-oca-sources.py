@@ -16,8 +16,27 @@ INVENTORY = ROOT / "normative/inventory.json"
 SCHEMAS = ROOT / "packages/sdk/schemas"
 SCHEMA_DIRECTORIES = {"1.6": "v16", "2.0.1": "v201", "2.1": "v21"}
 SCHEMA_COUNTS = {"1.6": 78, "2.0.1": 128, "2.1": 181}
-SUPPLEMENTS = ("securityWhitepaper",)
+# provenance.mjs holds the same keys and the rest of the manifest validation.
+RELEASE_KEYS = {
+    "version", "edition", "archive", "specification", "jsonSpecification", "soapSpecification",
+    "errata", "jsonSchema", "soapServices", "supplements",
+}
+SUPPLEMENT_KEYS = {
+    "id", "title", "edition", "bindings", "archive", "specification", "jsonSchema",
+}
 WSDL = "{http://schemas.xmlsoap.org/wsdl/}"
+
+
+def check_release_keys(release):
+    """Refuse declarations this audit would not read."""
+    label = f"OCPP {release['version']}"
+    if unknown := sorted(release.keys() - RELEASE_KEYS):
+        raise ValueError(f"Unknown keys {unknown} in {label} release")
+    for supplement in release.get("supplements", []):
+        if unknown := sorted(supplement.keys() - SUPPLEMENT_KEYS):
+            raise ValueError(f"Unknown keys {unknown} in {label} supplement")
+        if supplement["bindings"] != ["json"]:
+            raise ValueError(f'{label} supplement {supplement["id"]} bindings must be ["json"]')
 
 
 def verify_digest(data, digest, label):
@@ -181,13 +200,12 @@ def inventory_for_release(release, archive_directory, verified_archives, schemas
                         separate.read(errata["archivePath"]), errata["sha256"], errata["archivePath"]
                     )
         actions, files = json_schema_source(archive, source, release["jsonSchema"], version)
-        for key in SUPPLEMENTS:
-            if key in release:
-                supplement_actions, supplement_files = supplement_inventory(
-                    release[key], version, archive_directory, verified_archives
-                )
-                merge_actions(actions, supplement_actions, f"OCPP {version} {key}")
-                files.extend(supplement_files)
+        for supplement in release.get("supplements", []):
+            supplement_actions, supplement_files = supplement_inventory(
+                supplement, version, archive_directory, verified_archives
+            )
+            merge_actions(actions, supplement_actions, f"OCPP {version} {supplement['id']}")
+            files.extend(supplement_files)
         check_schema_count(files, version)
         schemas.extend(files)
         bindings = [{"version": version, "binding": "json", "types": actions}]
@@ -219,6 +237,8 @@ def main():
     verified_archives = {}
     bindings = []
     schemas = []
+    for release in manifest["releases"]:
+        check_release_keys(release)
     for release in manifest["releases"]:
         bindings.extend(
             inventory_for_release(release, args.archive_dir, verified_archives, schemas)

@@ -13,16 +13,29 @@ const editions = new Map([
   ["2.0.1", 4],
   ["2.1", 2],
 ]);
+// Supplementary OCA archives a release must declare: version, id, edition.
+const reviewedSupplements = [["1.6", "security-whitepaper", 4]];
+// RELEASE_KEYS and SUPPLEMENT_KEYS of audit-oca-sources.py list the same keys.
+const requiredReleaseKeys = [
+  "version",
+  "edition",
+  "archive",
+  "specification",
+  "jsonSpecification",
+  "errata",
+  "jsonSchema",
+];
+const optionalReleaseKeys = ["soapSpecification", "soapServices", "supplements"];
+const supplementKeys = [
+  "id",
+  "title",
+  "edition",
+  "bindings",
+  "archive",
+  "specification",
+  "jsonSchema",
+];
 const roles = ["station", "csms", "local-controller"];
-// Supplementary OCA archives nested under a release, keyed as in sources.json.
-const supplementTitles = new Map([["securityWhitepaper", "Security Whitepaper"]]);
-
-export function supplementsOf(release) {
-  return [...supplementTitles]
-    .filter(([key]) => Object.hasOwn(release, key))
-    .map(([key, title]) => ({ ...release[key], key, title }));
-}
-
 export async function readJson(directory, file) {
   return JSON.parse(await readFile(join(directory, file), "utf8"));
 }
@@ -31,50 +44,134 @@ export function fingerprint(value) {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
 
-function verifySources(manifest, inventory, notice) {
+function requireKeys(value, label, required, optional = []) {
+  assert(
+    value !== null && typeof value === "object" && !Array.isArray(value),
+    `${label} must be an object`,
+  );
+  for (const key of Object.keys(value)) {
+    assert(required.includes(key) || optional.includes(key), `Unknown key ${key} in ${label}`);
+  }
+  for (const key of required) {
+    assert(Object.hasOwn(value, key), `Missing key ${key} in ${label}`);
+  }
+}
+
+// A nested object whose keys are exactly `keys`, all non-empty strings.
+function requireStrings(value, label, keys) {
+  requireKeys(value, label, keys);
+  for (const key of keys) requireString(value[key], `${label}.${key}`);
+}
+
+function requireString(value, label) {
+  assert(typeof value === "string" && value.trim() !== "", `${label} must be a non-empty string`);
+}
+
+function requireDigest(digest, label) {
+  assert.match(digest, /^[a-f0-9]{64}$/, `Invalid SHA-256 for ${label}`);
+}
+
+function validateSupplement(supplement, label) {
+  requireKeys(supplement, label, supplementKeys);
+  const { id, title, edition, bindings, archive, specification, jsonSchema } = supplement;
+  requireString(id, `${label}.id`);
+  requireString(title, `${label}.title`);
+  assert(Number.isInteger(edition), `${label}.edition must be an integer`);
+  requireStrings(archive, `${label}.archive`, ["file", "url", "sha256"]);
+  requireStrings(specification, `${label}.specification`, ["path", "sha256"]);
+  requireStrings(jsonSchema, `${label}.jsonSchema`, ["path", "sha256", "directory"]);
+  requireDigest(specification.sha256, `${label}.specification`);
+  requireDigest(jsonSchema.sha256, `${label}.jsonSchema`);
+  assert.match(id, /^[a-z0-9]+(?:-[a-z0-9]+)*$/, `${label}.id must be kebab-case: ${id}`);
+  assert.deepEqual(
+    bindings,
+    ["json"],
+    `${label}.bindings must be ["json"]: a supplement only supplies JSON schemas`,
+  );
+}
+
+function validateSupplements({ version, supplements = [] }) {
+  assert(Array.isArray(supplements), `OCPP ${version} supplements must be an array`);
+  const reviewed = new Map(
+    reviewedSupplements
+      .filter(([release]) => release === version)
+      .map(([, id, edition]) => [id, edition]),
+  );
+  const declared = new Set();
+  for (const [index, supplement] of supplements.entries()) {
+    validateSupplement(supplement, `OCPP ${version} supplements[${index}]`);
+    const { id, edition } = supplement;
+    assert(!declared.has(id), `Duplicate supplement ${id} in OCPP ${version}`);
+    declared.add(id);
+    assert(reviewed.has(id), `Unreviewed supplement ${id} in OCPP ${version}`);
+    assert.equal(
+      edition,
+      reviewed.get(id),
+      `Unreviewed edition ${edition} of supplement ${id} in OCPP ${version}`,
+    );
+  }
+  for (const id of reviewed.keys()) {
+    assert(declared.has(id), `Missing reviewed supplement ${id} in OCPP ${version}`);
+  }
+}
+
+/**
+ * Checks everything sources.json declares that needs no other file.
+ * @returns {Record<string, string>} SHA-256 by declared archive file.
+ */
+export function validateSources(manifest) {
   assert.equal(manifest.formatVersion, 1);
   assert.equal(manifest.publisher, "Open Charge Alliance");
   assert.equal(manifest.notice, "NOTICE.md");
-  assert.match(notice, /https:\/\/creativecommons\.org\/licenses\/by-nd\/4\.0\//);
+  for (const release of manifest.releases) {
+    requireKeys(
+      release,
+      `OCPP ${release?.version} release`,
+      requiredReleaseKeys,
+      optionalReleaseKeys,
+    );
+  }
   assert.deepEqual(
     manifest.releases.map(({ version, edition }) => [version, edition]),
     [...editions],
   );
+  for (const release of manifest.releases) validateSupplements(release);
+
   const archiveDigests = {};
-  const headings = notice.split("\n");
-  function requireHeading(heading) {
-    assert(headings.includes(heading), `NOTICE.md is missing ${heading}`);
-  }
   function recordArchive(archive) {
     assert.match(
       archive.url,
       /^https:\/\/openchargealliance\.org\/download\/[a-f0-9]+$/,
       `Invalid OCA download URL for ${archive.file}`,
     );
-    assert.match(archive.sha256, /^[a-f0-9]{64}$/);
+    requireDigest(archive.sha256, archive.file);
     assert(!Object.hasOwn(archiveDigests, archive.file), `Duplicate archive ${archive.file}`);
     archiveDigests[archive.file] = archive.sha256;
   }
-
-  for (const release of manifest.releases) {
-    const { version, edition, archive, errata } = release;
-    requireHeading(`## OCPP ${version} Edition ${edition}`);
-    assert(errata.length > 0, `Missing errata for ${version}`);
+  for (const { version, archive, errata, supplements = [] } of manifest.releases) {
+    assert(Array.isArray(errata) && errata.length > 0, `Missing errata for ${version}`);
     recordArchive(archive);
     for (const entry of errata) {
-      assert.match(entry.sha256, /^[a-f0-9]{64}$/);
+      requireDigest(entry.sha256, entry.path);
       assert(entry.revision, `Missing errata revision for ${version}`);
       if (entry.archive) recordArchive(entry.archive);
     }
-    for (const { title, ...supplement } of supplementsOf(release)) {
-      assert(Number.isInteger(supplement.edition), `Missing ${title} edition for ${version}`);
-      requireHeading(`## OCPP ${version} ${title} Edition ${supplement.edition}`);
-      recordArchive(supplement.archive);
-      for (const artifact of [supplement.specification, supplement.jsonSchema]) {
-        assert(artifact.path, `Missing ${title} artifact path for ${version}`);
-        assert.match(artifact.sha256, /^[a-f0-9]{64}$/);
-      }
-      assert(supplement.jsonSchema.directory, `Missing ${title} schema directory for ${version}`);
+    for (const supplement of supplements) recordArchive(supplement.archive);
+  }
+  return archiveDigests;
+}
+
+function verifySources(manifest, inventory, notice) {
+  const archiveDigests = validateSources(manifest);
+  assert.match(notice, /https:\/\/creativecommons\.org\/licenses\/by-nd\/4\.0\//);
+  const headings = notice.split("\n");
+  function requireHeading(heading) {
+    assert(headings.includes(heading), `NOTICE.md is missing ${heading}`);
+  }
+  for (const { version, edition, supplements = [] } of manifest.releases) {
+    requireHeading(`## OCPP ${version} Edition ${edition}`);
+    for (const supplement of supplements) {
+      requireHeading(`## OCPP ${version} ${supplement.title} Edition ${supplement.edition}`);
     }
   }
   assert.deepEqual(archiveDigests, inventory.verifiedArchives, "Unverified OCA source digest");

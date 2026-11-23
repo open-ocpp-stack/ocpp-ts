@@ -37,8 +37,12 @@ async function editJson(directory, file, edit) {
   await writeFile(path, JSON.stringify(value, null, 2) + "\n");
 }
 
+function release16(manifest) {
+  return manifest.releases.find(({ version }) => version === "1.6");
+}
+
 function whitepaper(manifest) {
-  return manifest.releases.find(({ version }) => version === "1.6").securityWhitepaper;
+  return release16(manifest).supplements.find(({ id }) => id === "security-whitepaper");
 }
 
 function withCopy(run) {
@@ -83,6 +87,192 @@ test("rejects a security whitepaper archive outside the OCA download URLs", asyn
     /Invalid OCA download URL for ocpp-16-security\.zip/,
   );
 });
+
+// Any edit of sources.json also makes the capability matrix stale, so each
+// case pins the message of the check that owns it.
+const refusedSources = [
+  [
+    "an unknown release key",
+    (release) => {
+      release.smartChargingWhitepaper = { edition: 1, archive: { file: "x.zip" } };
+    },
+    /Unknown key smartChargingWhitepaper in OCPP 1\.6 release/,
+  ],
+  [
+    "a leftover securityWhitepaper key",
+    (release) => {
+      release.securityWhitepaper = release.supplements[0];
+    },
+    /Unknown key securityWhitepaper in OCPP 1\.6 release/,
+  ],
+  [
+    "a release without a required key",
+    (release) => {
+      delete release.jsonSpecification;
+    },
+    /Missing key jsonSpecification in OCPP 1\.6 release/,
+  ],
+  [
+    "supplements that are not an array",
+    (release) => {
+      release.supplements = { "security-whitepaper": release.supplements[0] };
+    },
+    /OCPP 1\.6 supplements must be an array/,
+  ],
+  [
+    "null supplements",
+    (release) => {
+      release.supplements = null;
+    },
+    /OCPP 1\.6 supplements must be an array/,
+  ],
+  [
+    "a supplement that is not an object",
+    (release) => {
+      release.supplements[0] = "security-whitepaper";
+    },
+    /OCPP 1\.6 supplements\[0\] must be an object/,
+  ],
+  [
+    "an unknown supplement key",
+    (release) => {
+      release.supplements[0].revision = "2025-04";
+    },
+    /Unknown key revision in OCPP 1\.6 supplements\[0\]/,
+  ],
+  ...["archive", "specification", "jsonSchema"].map((key) => [
+    `an unknown key in the supplement ${key}`,
+    (release) => {
+      release.supplements[0][key].revision = "2025-04";
+    },
+    new RegExp(`Unknown key revision in OCPP 1\\.6 supplements\\[0\\]\\.${key}`),
+  ]),
+  ...["id", "title", "edition", "bindings", "archive", "specification", "jsonSchema"].map((key) => [
+    `a supplement without ${key}`,
+    (release) => {
+      delete release.supplements[0][key];
+    },
+    new RegExp(`Missing key ${key} in OCPP 1\\.6 supplements\\[0\\]`),
+  ]),
+  [
+    "a supplement schema source without its directory",
+    (release) => {
+      delete release.supplements[0].jsonSchema.directory;
+    },
+    /Missing key directory in OCPP 1\.6 supplements\[0\]\.jsonSchema/,
+  ],
+  [
+    "an empty supplement title",
+    (release) => {
+      release.supplements[0].title = " ";
+    },
+    /OCPP 1\.6 supplements\[0\]\.title must be a non-empty string/,
+  ],
+  [
+    "a supplement edition that is not an integer",
+    (release) => {
+      release.supplements[0].edition = "4";
+    },
+    /OCPP 1\.6 supplements\[0\]\.edition must be an integer/,
+  ],
+  [
+    "an empty supplement archive file",
+    (release) => {
+      release.supplements[0].archive.file = "";
+    },
+    /OCPP 1\.6 supplements\[0\]\.archive\.file must be a non-empty string/,
+  ],
+  [
+    "a supplement specification path that is not a string",
+    (release) => {
+      release.supplements[0].specification.path = 4;
+    },
+    /OCPP 1\.6 supplements\[0\]\.specification\.path must be a non-empty string/,
+  ],
+  [
+    "a malformed supplement schema digest",
+    (release) => {
+      release.supplements[0].jsonSchema.sha256 = "nope";
+    },
+    /Invalid SHA-256 for OCPP 1\.6 supplements\[0\]\.jsonSchema/,
+  ],
+  [
+    "a supplement id that is not kebab-case",
+    (release) => {
+      release.supplements[0].id = "securityWhitepaper";
+    },
+    /OCPP 1\.6 supplements\[0\]\.id must be kebab-case: securityWhitepaper/,
+  ],
+  [
+    "a supplement for another binding than JSON",
+    (release) => {
+      release.supplements[0].bindings = ["json", "soap"];
+    },
+    /OCPP 1\.6 supplements\[0\]\.bindings must be \["json"\]/,
+  ],
+  [
+    "a supplement without any binding",
+    (release) => {
+      release.supplements[0].bindings = [];
+    },
+    /OCPP 1\.6 supplements\[0\]\.bindings must be \["json"\]/,
+  ],
+  [
+    "a duplicate supplement id",
+    (release) => {
+      release.supplements.push(structuredClone(release.supplements[0]));
+    },
+    /Duplicate supplement security-whitepaper in OCPP 1\.6/,
+  ],
+  [
+    "an unknown supplement id",
+    (release) => {
+      release.supplements.push({ ...release.supplements[0], id: "smart-charging-whitepaper" });
+    },
+    /Unreviewed supplement smart-charging-whitepaper in OCPP 1\.6/,
+  ],
+  [
+    "a reviewed supplement declared by another release",
+    (release, manifest) => {
+      manifest.releases.at(-1).supplements = [structuredClone(release.supplements[0])];
+    },
+    /Unreviewed supplement security-whitepaper in OCPP 2\.1/,
+  ],
+  [
+    "a supplement edition that was not reviewed",
+    (release) => {
+      release.supplements[0].edition = 5;
+    },
+    /Unreviewed edition 5 of supplement security-whitepaper in OCPP 1\.6/,
+  ],
+  [
+    "a release without its reviewed supplement",
+    (release) => {
+      delete release.supplements;
+    },
+    /Missing reviewed supplement security-whitepaper in OCPP 1\.6/,
+  ],
+  [
+    "a supplement reusing a declared archive file",
+    (release) => {
+      release.supplements[0].archive.file = release.archive.file;
+    },
+    /Duplicate archive ocpp-16\.zip/,
+  ],
+];
+
+for (const [name, edit, message] of refusedSources) {
+  test(`rejects ${name}`, async () => {
+    await assert.rejects(
+      checkEditedProvenance((directory) =>
+        editJson(directory, `${provenance}/sources.json`, (manifest) => {
+          edit(release16(manifest), manifest);
+        }),
+      ),
+      message,
+    );
+  });
+}
 
 test("rejects a security whitepaper archive missing from the verified archives", async () => {
   await assert.rejects(

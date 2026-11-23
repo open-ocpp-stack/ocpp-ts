@@ -46,23 +46,28 @@
         "directory": "OCPP_1.6_documentation/schemas/json/",
         "revision": "2025-04"
       },
-      "securityWhitepaper": {
-        "edition": 4,
-        "archive": {
-          "file": "ocpp-16-security.zip",
-          "url": "https://openchargealliance.org/download/cd0eabc67e9b6ef5b6df2367f94bb3dd88b4898c5a2b90de5a1f794e077eaac9",
-          "sha256": "158b883e8ee712fd80fad3610b69fad355f7831d7a0ccdd996ce6b5452ce6859"
-        },
-        "specification": {
-          "path": "OCPP 1.6 security whitepaper edition 4.pdf",
-          "sha256": "18d6854e6018dd5b09d6e3ad87b839055c76c9b3537ccfacb7f57d46d37d5b7c"
-        },
-        "jsonSchema": {
-          "path": "JSON_schemas.zip",
-          "sha256": "5c69b84a5b4efe99d90a6c432034f726894c51a02203c274c00c361caf15a889",
-          "directory": "schema/"
+      "supplements": [
+        {
+          "id": "security-whitepaper",
+          "title": "Security Whitepaper",
+          "edition": 4,
+          "bindings": ["json"],
+          "archive": {
+            "file": "ocpp-16-security.zip",
+            "url": "https://openchargealliance.org/download/cd0eabc67e9b6ef5b6df2367f94bb3dd88b4898c5a2b90de5a1f794e077eaac9",
+            "sha256": "158b883e8ee712fd80fad3610b69fad355f7831d7a0ccdd996ce6b5452ce6859"
+          },
+          "specification": {
+            "path": "OCPP 1.6 security whitepaper edition 4.pdf",
+            "sha256": "18d6854e6018dd5b09d6e3ad87b839055c76c9b3537ccfacb7f57d46d37d5b7c"
+          },
+          "jsonSchema": {
+            "path": "JSON_schemas.zip",
+            "sha256": "5c69b84a5b4efe99d90a6c432034f726894c51a02203c274c00c361caf15a889",
+            "directory": "schema/"
+          }
         }
-      },
+      ],
       "soapServices": {
         "csms": {
           "path": "OCPP_1.6_documentation/schemas/soap/OCPP_CentralSystemService_1.6.wsdl",

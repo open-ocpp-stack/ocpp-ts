@@ -86,8 +86,8 @@ test("lists every archive the OCPP 1.6 schemas come from in its headers", async 
         "// ocppVersion: 1.6",
         "// edition: 2",
         "// archiveSha256: 2a1d80284ca60449e85951fc55bc0538b5d45bd6f97c6d9228745acacb52c11b",
-        "// securityWhitepaperEdition: 4",
-        "// securityWhitepaperArchiveSha256: 158b883e8ee712fd80fad3610b69fad355f7831d7a0ccdd996ce6b5452ce6859",
+        "// supplement: security-whitepaper Edition 4",
+        "// supplementArchiveSha256: 158b883e8ee712fd80fad3610b69fad355f7831d7a0ccdd996ce6b5452ce6859",
         `// schemaManifestSha256: ${fingerprint(manifest)}`,
       ].join("\n"),
     );
@@ -215,14 +215,28 @@ test("rejects schemas vendored from another archive than the pinned release", as
 
 test("rejects schemas from an archive the release does not declare", async () => {
   await withCopy(async (directory) => {
-    const path = join(directory, "packages/sdk/provenance/sources.json");
-    const sources = JSON.parse(await readFile(path, "utf8"));
-    const release = sources.releases.find(({ version }) => version === "1.6");
-    delete release.securityWhitepaper;
-    await writeFile(path, JSON.stringify(sources, null, 2) + "\n");
+    const path = join(directory, "packages/sdk/schemas/manifest.json");
+    const manifest = JSON.parse(await readFile(path, "utf8"));
+    const entry = manifest.files.find(({ archive }) => archive.file === "ocpp-16-security.zip");
+    entry.archive.sha256 = "0".repeat(64);
+    await writeFile(path, JSON.stringify(manifest, null, 2) + "\n");
     await assert.rejects(
       generateModel(directory),
       /Archive mismatch for 1\.6: ocpp-16-security\.zip is not declared by the release/,
+    );
+  });
+});
+
+test("rejects an unknown release key", async () => {
+  await withCopy(async (directory) => {
+    const path = join(directory, "packages/sdk/provenance/sources.json");
+    const sources = JSON.parse(await readFile(path, "utf8"));
+    const release = sources.releases.find(({ version }) => version === "1.6");
+    release.smartChargingWhitepaper = { edition: 1, archive: { file: "x.zip" } };
+    await writeFile(path, JSON.stringify(sources, null, 2) + "\n");
+    await assert.rejects(
+      generateModel(directory),
+      /Unknown key smartChargingWhitepaper in OCPP 1\.6 release/,
     );
   });
 });
