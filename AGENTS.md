@@ -49,6 +49,11 @@ Take OCPP-J frame rules and error codes from the pinned sources, cited by
 section as in `docs/ocpp-j-codec.md`, never from memory; OCPP 1.6 keeps the
 spellings `FormationViolation` and `OccurenceConstraintViolation`.
 
+Before claiming normative behavior, cite the pinned OCA edition, section and
+errata. See [reference sources](docs/reference-sources.md) for what mirrors,
+guides and proposals may be used for, and how to label vendor behavior,
+implementation policy and unverified interpretation.
+
 ## Tests
 
 Add a focused regression test for behavior changes, and positive and negative
