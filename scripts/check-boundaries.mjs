@@ -27,8 +27,25 @@ const soap = (path) =>
       "expat",
     ].includes(name),
   );
+// The only directory outside src/ a version's schema set may reach: 1.2 and 1.5
+// read the schemas this project derives, later versions the vendored ones.
+const schemaDirectories = new Map([
+  ["v12", "../derived-schemas/v12/"],
+  ["v15", "../derived-schemas/v15/"],
+  ["v16", "../schemas/v16/"],
+  ["v201", "../schemas/v201/"],
+  ["v21", "../schemas/v21/"],
+]);
+const schemaSetModule = /^validation\/(?:generated\/)?(v\d+)\.ts$/;
 
 export function checkGraph(graph, entries) {
+  // Without its rule, a new version could reach any other version's schemas.
+  for (const path of graph.keys()) {
+    if (!/^validation\/(?:generated\/|v\d)/.test(path)) continue;
+    if (!schemaDirectories.has(schemaSetModule.exec(path)?.[1])) {
+      throw new Error("No schema directory rule for " + path);
+    }
+  }
   const rules = [
     ["JSON entry point", (path) => entries.includes(path), soap],
     ["Model/RPC", (path) => ["model", "rpc"].includes(layer(path)), soap],
@@ -42,17 +59,12 @@ export function checkGraph(graph, entries) {
     ],
     ["Validation", (path) => layer(path) === "validation", soap],
     // The validator receives a schema set; importing it loads no schema.
-    [
-      "Validation API",
-      (path) => path === "validation/index.ts",
-      (path) => path.startsWith("../schemas/"),
-    ],
+    ["Validation API", (path) => path === "validation/index.ts", (path) => path.startsWith("../")],
     // Importing one version's schema set never loads another version's schemas.
-    ...["v16", "v201", "v21"].map((version) => [
+    ...[...schemaDirectories].map(([version, directory]) => [
       "Validation " + version + " schema",
-      (path) => new RegExp("^validation/(?:generated/)?" + version + "\\.ts$").test(path),
-      (path) =>
-        /^\.\.\/schemas\/[^/]+\//.test(path) && !path.startsWith("../schemas/" + version + "/"),
+      (path) => schemaSetModule.exec(path)?.[1] === version,
+      (path) => path.startsWith("../") && !path.startsWith(directory),
     ]),
   ];
   for (const [name, applies, forbidden] of rules) {
