@@ -31,7 +31,9 @@ to apply then is versioned: see [Apply the ruleset](#apply-the-ruleset).
 These are rules that people follow. **They are not technical enforcement.**
 
 - The other maintainer reviews. The author does not merge an unreviewed pull
-  request.
+  request. This applies to the pull requests opened after the one that adds this
+  page is merged; this stack, #115 to #118, is merged by its author with the
+  owner's go-ahead.
 - A push after the review is reviewed too.
 - Nobody pushes to `main`, rewrites it or deletes it.
 - Merge by squash, with the title as the subject: see [Squash](#squash).
@@ -245,6 +247,8 @@ request: `reopened`
 [runs its workflows again](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request),
 with the new base. Not tested on a pull request of this repository: check that
 `sdk` ran after the change.
+[#120](https://github.com/open-ocpp-stack/ocpp-ts/issues/120) tracks the commit
+checks on a change of base.
 
 ## Apply the ruleset
 

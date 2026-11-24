@@ -245,6 +245,8 @@ Not scanned:
   `.github/check-sast.sh` in the change that creates it;
 - Python files, and the shell scripts of `.github`. The shell of the `run:`
   steps of the workflows is checked by shellcheck through actionlint.
+  [#121](https://github.com/open-ocpp-stack/ocpp-ts/issues/121) tracks shellcheck
+  on `.github/*.sh`.
 
 Six files of the SDK use `export type * from`, which Semgrep 1.186.0 cannot
 parse. Only that error, on that token, is accepted: Semgrep skips the word `type`
