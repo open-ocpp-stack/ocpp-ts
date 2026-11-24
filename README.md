@@ -40,6 +40,8 @@ Verify the npm tarball from external Node and Bun projects with
 specifications and WSDLs disagree.
 [OCPP 1.2 and 1.5 over JSON](docs/legacy-ocpp-json.md) describes the JSON binding
 this project derives for these versions, and compares it with OCPP 1.6.
+[Property tests](docs/property-tests.md) describes the random tests of the
+validation engine and the codec, and how to replay a failure.
 
 Architecture decisions are recorded in [docs/decisions](docs/decisions/README.md).
 

@@ -1,0 +1,128 @@
+# Property tests
+
+Two test files check properties on random values with
+[fast-check](https://fast-check.dev). They complement the deterministic tests
+and do not replace them. fast-check is a root development dependency only.
+
+A generator is never an oracle. The payloads are judged by comparing two
+validators, and the frames by the rules of the [codec page](ocpp-j-codec.md),
+transcribed into the tests and not imported from the codec.
+
+## What they compare
+
+`packages/sdk/test/json-schema-properties.test.ts` gives the same random JSON to
+the in-house engine and to Ajv standalone code, for every vendored and derived
+schema. The values lean towards valid, or are mutated in up to four places, or
+are arbitrary JSON. One run in five picks a keyword of the version first, then
+mutates one node that carries it: each keyword must be, at least once per
+version, the only issue of an instance. Both validators must give the same valid
+or invalid verdict. The only accepted disagreements are the `EXPLAINED` entries of
+`packages/sdk/test/differential/explained.ts`, shared with the
+[differential test](decisions/0004-in-house-json-schema-subset-engine.md).
+
+`packages/sdk/test/wire-properties.test.ts` checks the codec, for each OCPP-J
+version:
+
+- a valid frame of any kind survives encode then decode. `-0` becoming `0` is
+  the only canonicalisation, and the text itself is not compared;
+- a valid frame decodes from JSON texts written without the encoder;
+- a frame with one known fault is refused on decode and on encode, with the
+  reason the codec page documents;
+- no generated text makes the decoder throw;
+- the encoder refuses a value that JSON would alter.
+
+## Reproducibility
+
+The seed is fixed (97), and the run count is the only bound of a property:
+
+| Property                                                        | Default runs             |
+| --------------------------------------------------------------- | ------------------------ |
+| Verdicts, one property per version                              | 40 per schema on average |
+| Each malformed frame refusal, per version                       | 750                      |
+| Round trip, decode, never throw and altered values, per version | 3,000                    |
+
+| Variable                | Value                                                        |
+| ----------------------- | ------------------------------------------------------------ |
+| `OCPP_TS_PROPERTY_SEED` | a 32-bit signed integer                                      |
+| `OCPP_TS_PROPERTY_PATH` | integers separated by `:`, as reported; needs the seed       |
+| `OCPP_TS_PROPERTY_RUNS` | 1 to 10,000,000, the run count of every property that is run |
+
+A malformed value, or a path without its seed, fails the tests. With a path or a
+run count, the tests no longer require every schema, keyword and frame kind to
+be met.
+
+## Reading and replaying a failure
+
+This is the report of a codec changed on purpose to accept message ids of 37
+characters, without the hint, the stacks and the cause:
+
+```text
+Error: refuse a malformed message id on OCPP 1.6
+Property failed after 33 tests
+{ seed: 97, path: "32:0:0:0:0:0", endOnFailure: true }
+Counterexample: [[3,"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",{}],{"space":"","escaped":false}]
+Shrunk 5 time(s)
+
+Got AssertionError: expected { ok: true, …(2) } to strictly equal { ok: false, …(2) }
+
+Replay:
+OCPP_TS_PROPERTY_SEED=97 OCPP_TS_PROPERTY_PATH=32:0:0:0:0:0 mise exec -- bun run test packages/sdk/test/wire-properties.test.ts -t "refuse a malformed message id on OCPP 1.6"
+```
+
+`Got` is the error of the property on the shrunk counterexample. It is also the
+cause, which Vitest prints below (« Caused by ») with its stack and its diff.
+
+The counterexample is already shrunk. The last line can be pasted at the root of
+the repository. It starts at this value, and a path that still fails reports it
+again. When the value passes, fast-check goes on: with the next values of that
+shrinking step for a path with a `:`, or with the next random values, up to the
+run count, for a single number. `OCPP_TS_PROPERTY_RUNS=1` bounds the latter to
+one value and has no effect on a path with a `:`.
+
+- Keep `-t`. A path belongs to one property. Others run an unrelated value for
+  it, or fail with « Unable to replay, got wrong path ».
+- Check that one test ran. A `-t` that matches nothing skips every test and
+  exits 0: the summary says `73 skipped (73)`, without `passed` or `failed`.
+- Compare the counterexample of a red replay with the reported one. Another value
+  means that the reported one now passes, and a later one fails.
+- A replay that passes means that neither the reported value nor the ones that
+  follow fail: the defect is gone, or the values are no longer the same. The seed
+  and path hold for the generators and the fast-check version that reported them.
+
+## Keeping a counterexample
+
+A seed is not a regression test. Write the shrunk value as a minimal
+deterministic test, then fix:
+
+- engine wrong: a targeted case in `json-schema-differential.test.ts` or a test
+  in the engine's own `json-schema*.test.ts` files;
+- Ajv wrong: a reproduction in the narrowest `EXPLAINED` entry, with the RFC rule
+  that settles it, and negative values under « explained formats » in
+  `json-schema-differential.test.ts`. The entry is reviewed like an engine
+  change. Never widen one just to make a run pass;
+- codec wrong: a case in `wire-decode.test.ts` or `wire-encode.test.ts`.
+
+The first one kept is `http://@:0.0.0.0`, in `uri-invalid-authority`.
+
+## More seeds and runs
+
+```sh
+OCPP_TS_PROPERTY_SEED=12345 OCPP_TS_PROPERTY_RUNS=20000 mise exec -- bun run test packages/sdk/test/json-schema-properties.test.ts packages/sdk/test/wire-properties.test.ts
+```
+
+This took 52 s on a loaded development machine. A test above 60 s fails on
+Vitest's timeout even without a counterexample; its run is not cut short. Prefer
+several seeds to one very long run, or raise `PROPERTY_TEST_TIMEOUT` in
+`property-settings.ts` locally.
+
+## CI
+
+The `bun run test` step of the `sdk` job in `.github/workflows/ci.yml` runs both
+files with the defaults and without a random seed. Bun only starts Vitest, which
+runs on Node.js, so these tests do not run on Bun. Bun runs the packed SDK in
+`package:verify` ([package boundaries](package-boundaries.md)).
+
+The budget is 20 s for both files together. On 2026-11-24, with 10,000 and 2,500
+runs per version for the codec, they took 24.2 s in CI on #115 and 23.0 s on #117
+(under coverage), as the sum of their two times. The current defaults took 5.0 s
+on a development machine, where those took 10 s; they are not yet measured in CI.

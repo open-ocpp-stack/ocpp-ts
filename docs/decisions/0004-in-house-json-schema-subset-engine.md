@@ -72,6 +72,9 @@ by documented defaults.
   compares the engine's verdicts with Ajv standalone code and fails on any
   disagreement missing from `test/differential/explained.ts`. Ajv is a
   development dependency of the workspace root only.
+- A property test (`packages/sdk/test/json-schema-properties.test.ts`) compares
+  the same verdicts, with the same accepted disagreements, on seeded random
+  payloads and combined mutations: see [property tests](../property-tests.md).
 
 ## Pros and Cons of the Options
 
