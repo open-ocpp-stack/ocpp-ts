@@ -1,0 +1,26 @@
+# Run on packages/sdk/src only: the scripts build patterns from fixed names.
+rules:
+  - id: sdk-regexp-from-value
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: A pattern built from a value can be injected or backtrack without end. Use a literal.
+    patterns:
+      - pattern-either:
+          - pattern: new RegExp(...)
+          - pattern: RegExp(...)
+          - pattern: new $GLOBAL.RegExp(...)
+          - pattern: $GLOBAL.RegExp(...)
+      - pattern-not: new RegExp("...", ...)
+      - pattern-not: new RegExp(/.../, ...)
+      - pattern-not: RegExp("...", ...)
+      - pattern-not: RegExp(/.../, ...)
+
+  - id: sdk-math-random
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Math.random is predictable. Use globalThis.crypto, or take the value from the caller.
+    pattern-either:
+      - pattern: Math.random
+      - pattern: Math["random"]
+      - pattern: $GLOBAL.Math.random
+      - pattern: 'const { random: $ALIAS } = Math;'
