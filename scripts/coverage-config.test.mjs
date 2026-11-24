@@ -8,7 +8,7 @@ import { version } from "vite-plus/test/node";
 import config from "../vite.config.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-const { include, exclude, thresholds } = config.test.coverage;
+const { provider, include, exclude, thresholds } = config.test.coverage;
 const tracked = execFileSync("git", ["ls-files", "-z", "--", "packages/sdk/src"], {
   cwd: root,
   encoding: "utf8",
@@ -41,11 +41,26 @@ test("each threshold applies to source files", () => {
   expect(idle).toEqual([]);
 });
 
-test("each threshold covers the four metrics", () => {
+// Vitest accepts NaN, and reads a negative number as a maximum of uncovered items.
+test("each threshold is a percentage for the four metrics", () => {
   for (const limits of [thresholds, ...globs.map(([, limits]) => limits)])
-    expect(limits).toMatchObject(
-      Object.fromEntries(metrics.map((metric) => [metric, expect.any(Number)])),
-    );
+    for (const metric of metrics) {
+      expect(limits[metric]).toBeGreaterThan(0);
+      expect(limits[metric]).toBeLessThanOrEqual(100);
+    }
+});
+
+// Another option, such as ignoreClassMethods, can drop code in silence.
+test("the coverage has no other option", () => {
+  expect(provider).toBe("v8");
+  expect(Object.keys(config.test.coverage).sort()).toEqual([
+    "exclude",
+    "include",
+    "provider",
+    "reporter",
+    "reportsDirectory",
+    "thresholds",
+  ]);
 });
 
 // Both gates ignore these folders: a file added here escapes them, so list only
@@ -73,13 +88,15 @@ test("the measured files are the ones patch-coverage.mjs expects", () => {
 
 // Vitest only warns about another version.
 test("the coverage provider has the version of Vitest", () => {
-  const provider = createRequire(import.meta.url)("@vitest/coverage-v8/package.json");
-  expect(provider.version).toBe(version);
+  const installed = createRequire(import.meta.url)("@vitest/coverage-v8/package.json");
+  expect(installed.version).toBe(version);
 });
 
 // The hints that ast-v8-to-istanbul honours, with the words of Node.js's own.
+// An inline source map and a block under import.meta.vitest hide code too.
 test("no source file hides code from the coverage", () => {
-  const hint = /(?:istanbul|[cv]8|node:coverage)\s+(?:ignore|disable|enable)/i;
+  const hint =
+    /(?:istanbul|[cv]8|node:coverage)\s+(?:ignore|disable|enable)|sourceMappingURL|vitest/i;
   expect(hint.test("/* v8 ignore next */")).toBe(true);
   const hiding = sources.filter((path) => hint.test(readFileSync(root + path, "utf8")));
   expect(hiding).toEqual([]);

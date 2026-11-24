@@ -66,7 +66,8 @@ artificial test, and one untested function is refused.
 - Bad, because the script counts the lines on which a statement starts. A
   branch left untested on a covered line is seen by the thresholds only.
 - Bad, because a pull request can change the gate. Only the review of
-  `vite.config.ts`, `.github/` and `scripts/` prevents it.
+  `vite.config.ts`, `package.json` (the flags of `test:coverage`), `.github/` and
+  `scripts/` prevents it.
 - Bad, because nothing requires the job for a merge on this plan
   ([#109](https://github.com/open-ocpp-stack/ocpp-ts/issues/109)).
 

@@ -67,9 +67,10 @@ functions on, a threshold of 99.5 lets one untested function pass.
   `vite.config.ts` that states its reason. Do not write a test that checks nothing
   only to keep a figure.
 
-The comments that hide code (`v8 ignore`, `c8 ignore`, `istanbul ignore`,
-`node:coverage`) are refused in `packages/sdk/src`: they would hide it from both
-gates.
+What hides code is refused in `packages/sdk/src`, where it would hide it from both
+gates: the comments (`v8 ignore`, `c8 ignore`, `istanbul ignore`,
+`node:coverage`, an inline `sourceMappingURL`) and the word `vitest`, because the
+report drops a block under `import.meta.vitest`.
 
 ## Run it locally
 
