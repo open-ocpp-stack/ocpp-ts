@@ -27,8 +27,8 @@ CI checks commit headers and the separator before the body or footers.
   again when it is edited.
 - The other maintainer reviews. The author does not merge an unreviewed pull
   request.
-- The checks `sdk`, `title`, `workflow-lint` and `sast` are green, and the branch is
-  up to date with `main`. Update it with a rebase: CI refuses the merge
+- The [required checks](docs/merge-policy.md#interim-policy) are green, and the
+  branch is up to date with `main`. Update it with a rebase: CI refuses the merge
   commit of "Update branch", whose header is not conventional.
 - Merge by squash. Keep the `Signed-off-by` lines in the message, as its last
   paragraph.

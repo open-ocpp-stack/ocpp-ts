@@ -274,7 +274,7 @@ organization on the Free plan.
 | Code scanning                   | 403, "Advanced Security must be enabled for this repository to use code scanning."             | no CodeQL and no place for a SARIF report: the results are in the log of the job                                                                                         |
 | Secret scanning                 | 404, "Secret scanning is disabled on this repository."                                         | nothing finds a committed secret; review is the only check                                                                                                               |
 | Private vulnerability reporting | 404                                                                                            | it exists for public repositories only; there is no private form for a reporter                                                                                          |
-| Rulesets and branch protection  | 403, "Upgrade to GitHub Pro or make this repository public to enable this feature."            | no check and no review is enforced                                                                                                                                       |
+| Rulesets and branch protection  | 403                                                                                            | see the [merge policy](merge-policy.md#what-is-enforced-today)                                                                                                           |
 
 [#109](https://github.com/open-ocpp-stack/ocpp-ts/issues/109) tracks these
 features for the day the plan or the visibility changes.
