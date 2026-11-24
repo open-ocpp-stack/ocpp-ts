@@ -261,3 +261,121 @@ export const stringRequired = defineDataTransfer({ vendorId: "acme", required: "
 export const noSchema = defineCustomData({ vendorId: "acme" });
 // @ts-expect-error the DataTransfer keys need a vendorId
 export const noVendor = validator.validate("DataTransfer", "response", {}, { dataTransfer: {} });
+
+// OCPP 1.2 has no DataTransfer: its type refuses the registry, even an empty one.
+export type Transfer12 = Expect<Equal<Registry<"1.2", "dataTransfer">, never>>;
+export const transfer12 = createValidator({
+  version: "1.2",
+  schemas: v12,
+  // @ts-expect-error OCPP 1.2 has no DataTransfer
+  extensions: { dataTransfer: [transfer] },
+});
+export const emptyTransfer12 = createValidator({
+  version: "1.2",
+  schemas: v12,
+  // @ts-expect-error OCPP 1.2 has no DataTransfer
+  extensions: { dataTransfer: [] },
+});
+const both = { actions: [plus], dataTransfer: [transfer] };
+export const mixedTransfer12 = createValidator({
+  version: "1.2",
+  schemas: v12,
+  // @ts-expect-error OCPP 1.2 has no DataTransfer
+  extensions: both,
+});
+// @ts-expect-error OCPP 1.2 has no DataTransfer
+authorizeAction({ version: "1.2", ...boot }, { extensions: { dataTransfer: [transfer] } });
+
+// Registries of no known version, or of several, still go to a 1.2 validator,
+// which throws when they hold DataTransfer.
+export const typed12 = (extensions: ValidationExtensions<"1.2">) =>
+  createValidator({ version: "1.2", schemas: v12, extensions });
+export const default12 = (extensions: ValidationExtensions) =>
+  createValidator({ version: "1.2", schemas: v12, extensions });
+export const union12 = (extensions: ValidationExtensions<"1.2" | "1.6">) =>
+  createValidator({ version: "1.2", schemas: v12, extensions });
+export const defaultOptions12 = (options: AuthorizationOptions) =>
+  authorizeAction({ version: "1.2", ...boot }, options);
+
+// A version that may be 1.2 takes the registry, and so does an untyped one.
+export type UnionTransfer = Expect<Equal<Registry<"1.2" | "1.6", "dataTransfer">, Transfers>>;
+export type UntypedTransfer = Expect<Equal<Registry<any, "dataTransfer">, Transfers>>;
+export const unionTransfer = (
+  version: "1.2" | "1.6",
+  schemas: VersionSchemas<"1.2" | "1.6">,
+): PlusResponse =>
+  createValidator({
+    version,
+    schemas,
+    extensions: { actions: [plus], dataTransfer: [transfer] },
+  }).parse("HeartbeatPlus", "response", {});
+export const generic12 = <V extends "1.2">(version: V, schemas: VersionSchemas<V>) =>
+  createValidator({ version, schemas, extensions: { dataTransfer: [transfer] } });
+export const anyInline = <V extends Version>(version: V, schemas: VersionSchemas<V>) =>
+  createValidator({ version, schemas, extensions: { dataTransfer: [{ vendorId: "acme" }] } });
+export const readTransfer = <V extends Version>(
+  extensions: ValidationExtensions<V>,
+): Transfers | undefined => extensions.dataTransfer;
+
+// The payload types of registered actions follow them next to a DataTransfer registry.
+export const plus16: PlusResponse = createValidator({
+  version: "1.6",
+  schemas: v16,
+  extensions: { actions: [plus], dataTransfer: [{ vendorId: "acme" }] },
+}).parse("HeartbeatPlus", "response", {});
+export const plus201: PlusResponse = createValidator({
+  version: "2.0.1",
+  schemas: v201,
+  extensions: both,
+}).parse("HeartbeatPlus", "response", {});
+export const plus21: PlusResponse = createValidator({
+  version: "2.1",
+  schemas: v21,
+  extensions: { actions: [plus], dataTransfer: [{ vendorId: "acme" }] },
+}).parse("HeartbeatPlus", "response", {});
+// @ts-expect-error the response of HeartbeatPlus has no text
+export const text16: { readonly text: string } = createValidator({
+  version: "1.6",
+  schemas: v16,
+  extensions: both,
+}).parse("HeartbeatPlus", "response", {});
+
+// Unknown properties are refused in a registry literal, with a generic version too.
+export const excess12 = createValidator({
+  version: "1.2",
+  schemas: v12,
+  // @ts-expect-error not a registry
+  extensions: { actions: [plus], transfers: [] },
+});
+export const excess16 = createValidator({
+  version: "1.6",
+  schemas: v16,
+  // @ts-expect-error not a registry
+  extensions: { dataTransfer: [transfer], transfers: [] },
+});
+export const excess201 = createValidator({
+  version: "2.0.1",
+  schemas: v201,
+  // @ts-expect-error not a field of a DataTransfer registration
+  extensions: { dataTransfer: [{ vendorId: "acme", vendor: "acme" }] },
+});
+export const excess21 = createValidator({
+  version: "2.1",
+  schemas: v21,
+  // @ts-expect-error not a registry
+  extensions: { dataTransfer: [transfer], transfers: [] },
+});
+export const genericExcess = <V extends Version>(version: V, schemas: VersionSchemas<V>) =>
+  createValidator({
+    version,
+    schemas,
+    // @ts-expect-error not a registry
+    extensions: { dataTransfer: [transfer], transfers: [] },
+  });
+export const genericNestedExcess = <V extends Version>(version: V, schemas: VersionSchemas<V>) =>
+  createValidator({
+    version,
+    schemas,
+    // @ts-expect-error not a field of a DataTransfer registration
+    extensions: { dataTransfer: [{ vendorId: "acme", vendor: "acme" }] },
+  });

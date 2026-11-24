@@ -262,8 +262,12 @@ nothing.
 - Extensions never override the standard: an action name of the version's
   catalog or a key registered twice is a `TypeError`. So is a registry that the
   version has no use for, even an empty list: `customData` on a 1.2, 1.5 or 1.6
-  validator, `dataTransfer` on a 1.2 validator. The types refuse a catalog name
-  and `customData` before 2.0.1 too, but not `dataTransfer` on 1.2.
+  validator, `dataTransfer` on a 1.2 validator. For one known version, the types
+  refuse a catalog name in `createValidator`, and both registries in
+  `createValidator` and `authorizeAction`. They let `dataTransfer` through with a
+  generic version (`V extends "1.2"` included), a union of versions or `any`, and
+  in registries typed `ValidationExtensions` without a version or for several: on
+  1.2, only the `TypeError` refuses it then.
 - A registered action answers `safeParse` and `parse` with the payload types
   given to `defineAction<Name, Req, Res>`; it has no SEND schema.
   `authorizeAction(input, { extensions })` authorizes it along its `routes`,

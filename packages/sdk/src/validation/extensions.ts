@@ -52,6 +52,13 @@ export interface CustomDataDescriptor<T = unknown> {
 const customDataVersions = Object.freeze(["2.0.1", "2.1"] as const satisfies readonly Version[]);
 type CustomDataVersion = (typeof customDataVersions)[number];
 
+// Refuses exactly 1.2. The inner conditional, with its tuples, is load-bearing: without
+// it, a generic V does not take the list and an `any` V is refused; without its tuples,
+// the registries of no known version, or of several, do not go to one version's validator.
+type DataTransferRegistry<V extends Version> = ([unknown] extends [V] ? Version : V) extends "1.2"
+  ? never
+  : readonly DataTransferDescriptor[];
+
 /**
  * Extension registries of one validator. Every schema must declare `$schema`
  * and stay inside the subset the vendored schemas use. `createValidator`
@@ -63,8 +70,11 @@ export interface ValidationExtensions<
   A extends ActionDescriptor = ActionDescriptor,
 > {
   readonly actions?: readonly A[];
-  /** Not versioned: `createValidator` refuses it on OCPP 1.2, the type does not. */
-  readonly dataTransfer?: readonly DataTransferDescriptor[];
+  /**
+   * Refused when the version is exactly 1.2. The type takes it when the version
+   * is not known, generic or one of several: `createValidator` then throws on 1.2.
+   */
+  readonly dataTransfer?: DataTransferRegistry<V>;
   readonly customData?: V extends CustomDataVersion ? readonly CustomDataDescriptor[] : never;
 }
 
