@@ -31,9 +31,14 @@ interface SchemaFile {
 const repository = new URL("../../../", import.meta.url);
 const readJson = (path: string): unknown =>
   JSON.parse(readFileSync(new URL(path, repository), "utf8"));
-const { files } = readJson("packages/sdk/schemas/manifest.json") as {
-  readonly files: readonly SchemaFile[];
-};
+const files = ["schemas", "derived-schemas"].flatMap(
+  (directory) =>
+    (
+      readJson(`packages/sdk/${directory}/manifest.json`) as {
+        readonly files: readonly SchemaFile[];
+      }
+    ).files,
+);
 
 const drafts: readonly Draft[] = ["draft-04", "draft-06"];
 const sizes = ["minimal", "maximal"] as const;
@@ -79,8 +84,8 @@ function run(engine: Validator, ajv: Validator, instances: Iterable<unknown>) {
 const compare = (schema: object, draft: Draft, instances: Iterable<unknown>) =>
   run(compileEngine(schema, draft), compileReference(schema, draft), instances);
 
-describe("vendored OCPP schemas", () => {
-  const totals = new Map<string, { valid: number; invalid: number }>();
+describe("vendored and derived OCPP schemas", () => {
+  const totals = new Map<string, { schemas: number; valid: number; invalid: number }>();
   const explainedIds = new Set<string>();
 
   for (const { path, version } of files) {
@@ -109,7 +114,8 @@ describe("vendored OCPP schemas", () => {
       // The engine's depth bound cannot refuse a message these schemas describe.
       expect(depth).toBeLessThan(DEFAULT_MAX_DEPTH);
 
-      const total = totals.get(version) ?? { valid: 0, invalid: 0 };
+      const total = totals.get(version) ?? { schemas: 0, valid: 0, invalid: 0 };
+      total.schemas += 1;
       total.valid += result.counts.valid + sizes.length;
       total.invalid += result.counts.invalid;
       totals.set(version, total);
@@ -120,6 +126,9 @@ describe("vendored OCPP schemas", () => {
   it("covers every version with valid and invalid instances", () => {
     expect(files.length).toBeGreaterThan(0);
     expect([...totals.keys()].sort()).toEqual([...new Set(files.map((f) => f.version))].sort());
+    // The derived schemas (ADR 0008): a request and a response per action.
+    expect(totals.get("1.2")?.schemas).toBe(2 * 18);
+    expect(totals.get("1.5")?.schemas).toBe(2 * 24);
     for (const { valid, invalid } of totals.values()) {
       expect(valid).toBeGreaterThan(0);
       expect(invalid).toBeGreaterThan(valid);

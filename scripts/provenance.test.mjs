@@ -1,11 +1,22 @@
 import assert from "node:assert/strict";
-import { appendFile, cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  appendFile,
+  cp,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "vite-plus/test";
 import {
   archiveKeys,
+  checkDerivedSchemas,
   checkProvenance,
   checkSchemas,
   documentKeys,
@@ -25,6 +36,7 @@ import {
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const schemas = "packages/sdk/schemas";
+const derivedSchemas = "packages/sdk/derived-schemas";
 const provenance = "packages/sdk/provenance";
 const securityArchive = "ocpp-16-security.zip";
 const audit = "scripts/audit-oca-sources.py";
@@ -913,5 +925,330 @@ test("rejects a manifest entry whose size differs", async () => {
     entry.size += 1;
     await writeFile(path, JSON.stringify(manifest, null, 2) + "\n");
     await assert.rejects(checkSchemas(copy), /Size mismatch.*HeartbeatRequest\.json/);
+  });
+});
+
+function withCopyOfDerived(run) {
+  return withCopyOf([derivedSchemas, provenance, "normative"], (directory) =>
+    run(join(directory, derivedSchemas), directory),
+  );
+}
+
+test("accepts the derived schemas of the pinned WSDLs", async () => {
+  await withCopyOfDerived(async (_derived, directory) => {
+    const { files } = await checkDerivedSchemas(directory);
+    assert.equal(files.filter(({ version }) => version === "1.2").length, 36);
+    assert.equal(files.filter(({ version }) => version === "1.5").length, 48);
+    assert.deepEqual(
+      files.filter(({ members }) => members.length > 1).map(({ path }) => path),
+      ["DataTransfer.json", "DataTransferResponse.json"].map(
+        (name) => `${derivedSchemas}/v15/${name}`,
+      ),
+    );
+    assert.deepEqual(
+      files
+        .filter((entry) => Object.hasOwn(entry, "exception"))
+        .map(({ path, exception }) => [path, exception]),
+      [
+        [
+          `${derivedSchemas}/v12/RemoteStartTransaction.json`,
+          "1.2-remote-start-transaction-connector-id",
+        ],
+      ],
+    );
+  });
+});
+
+// Each file edit leaves the manifest as it is.
+const refusedDerivedFiles = [
+  [
+    "a flipped byte in a derived schema",
+    async (derived) => {
+      const path = join(derived, "v15/BootNotification.json");
+      const bytes = await readFile(path);
+      bytes[bytes.length - 2] ^= 1;
+      await writeFile(path, bytes);
+    },
+    /SHA-256 mismatch.*v15\/BootNotification\.json/,
+  ],
+  [
+    "a derived schema missing from the manifest",
+    (derived) => writeFile(join(derived, "v12/Unlisted.json"), "{}"),
+    /Derived schemas differ.*unlisted \S*v12\/Unlisted\.json/,
+  ],
+  [
+    "a derived manifest entry without its schema",
+    (derived) => rm(join(derived, "v15/Authorize.json")),
+    /Derived schemas differ.*missing \S*v15\/Authorize\.json/,
+  ],
+  ["derived schemas without a notice", (derived) => rm(join(derived, "NOTICE.md")), /NOTICE\.md/],
+  [
+    "a derived schema whose WSDL digest differs from sources.json",
+    (_derived, directory) =>
+      editJson(directory, `${provenance}/sources.json`, ({ releases }) => {
+        const { soapServices } = releases.find(({ version }) => version === "1.5");
+        soapServices.csms.sha256 = "0".repeat(64);
+      }),
+    /Unexpected members of \S*v15\/Authorize\.json/,
+  ],
+];
+
+for (const [name, edit, message] of refusedDerivedFiles) {
+  test(`rejects ${name}`, async () => {
+    await withCopyOfDerived(async (derived, directory) => {
+      await edit(derived, directory);
+      await assert.rejects(checkDerivedSchemas(directory), message);
+    });
+  });
+}
+
+// A link whose target holds the listed bytes would satisfy the digest, so the
+// replaced entries are moved beside the checked directory and linked back.
+async function replaceByLink(path, directory) {
+  const target = join(directory, "target");
+  await rename(path, target);
+  await symlink(target, path);
+}
+
+async function linkToNewFile(path, directory) {
+  const target = join(directory, "target");
+  await writeFile(target, "{}");
+  await symlink(target, path);
+}
+
+async function linkToNewDirectory(path, directory) {
+  const target = join(directory, "target");
+  await mkdir(target);
+  await symlink(target, path, "dir");
+}
+
+const symbolicLinks = [
+  ["an unlisted link to a file", (version) => `${version}/Evil.wsdl`, linkToNewFile],
+  ["an unlisted link to a directory", (version) => `${version}/linked`, linkToNewDirectory],
+  [
+    "an unlisted dangling link",
+    (version) => `${version}/Dangling.json`,
+    (path) => symlink("nowhere", path),
+  ],
+  ["a listed schema replaced by a link", (version) => `${version}/Authorize.json`, replaceByLink],
+  ["a version directory replaced by a link", (version) => version, replaceByLink],
+  ["a notice replaced by a link", () => "NOTICE.md", replaceByLink],
+  ["a manifest replaced by a link", () => "manifest.json", replaceByLink],
+];
+
+for (const [label, check, withCopyOfFiles, version] of [
+  ["vendored", checkSchemas, withCopy, "v16"],
+  ["derived", checkDerivedSchemas, withCopyOfDerived, "v12"],
+]) {
+  for (const [name, pathOf, link] of symbolicLinks) {
+    test(`rejects ${name} among the ${label} schemas`, async () => {
+      await withCopyOfFiles(async (base, directory) => {
+        const path = pathOf(version);
+        await link(join(base, path), directory);
+        await assert.rejects(
+          check(directory),
+          new RegExp(`schemas hold other than regular files: \\S*schemas/${path}$`, "m"),
+        );
+      });
+    });
+  }
+}
+
+// `entryOf` finds an entry by its path in the derived directory.
+const refusedDerivedManifests = [
+  [
+    "a derived manifest of another format",
+    (_entryOf, manifest) => {
+      manifest.formatVersion = 2;
+    },
+    /2 !== 1/,
+  ],
+  [
+    "a derived entry whose size differs",
+    (entryOf) => {
+      entryOf("v12/Heartbeat.json").size += 1;
+    },
+    /Size mismatch.*v12\/Heartbeat\.json/,
+  ],
+  [
+    "an unknown key in a derived entry",
+    (entryOf) => {
+      entryOf("v12/Heartbeat.json").member = "";
+    },
+    /Unknown key member in \S*v12\/Heartbeat\.json/,
+  ],
+  [
+    "a derived entry without a generator",
+    (entryOf) => {
+      delete entryOf("v12/Heartbeat.json").generator;
+    },
+    /Missing key generator in \S*v12\/Heartbeat\.json/,
+  ],
+  [
+    "a derived entry of another generator",
+    (entryOf) => {
+      entryOf("v12/Heartbeat.json").generator = "scripts/generate-model.mjs";
+    },
+    /Unexpected generator of \S*v12\/Heartbeat\.json/,
+  ],
+  [
+    "a derived version outside its directory",
+    (entryOf) => {
+      entryOf("v12/Heartbeat.json").version = "1.5";
+    },
+    /Unexpected version of \S*v12\/Heartbeat\.json/,
+  ],
+  [
+    "the archive of another derived version",
+    (entryOf) => {
+      entryOf("v12/Heartbeat.json").archive = entryOf("v15/Heartbeat.json").archive;
+    },
+    /Unexpected archive of \S*v12\/Heartbeat\.json/,
+  ],
+  [
+    "an archive digest of a derived entry that differs from sources.json",
+    (entryOf) => {
+      entryOf("v15/Heartbeat.json").archive.sha256 = "0".repeat(64);
+    },
+    /Unexpected archive of \S*v15\/Heartbeat\.json/,
+  ],
+  [
+    "a WSDL digest of a derived entry that differs from sources.json",
+    (entryOf) => {
+      entryOf("v15/Heartbeat.json").members[0].sha256 = "0".repeat(64);
+    },
+    /Unexpected members of \S*v15\/Heartbeat\.json/,
+  ],
+  [
+    "a WSDL path of a derived entry that differs from sources.json",
+    (entryOf) => {
+      entryOf("v15/Heartbeat.json").members[0].path = "Other.wsdl";
+    },
+    /Unexpected members of \S*v15\/Heartbeat\.json/,
+  ],
+  [
+    "a derived entry citing the WSDL of the other service",
+    (entryOf) => {
+      entryOf("v15/Heartbeat.json").members = entryOf("v15/Reset.json").members;
+    },
+    /Unexpected members of \S*v15\/Heartbeat\.json/,
+  ],
+  [
+    "a derived entry citing its WSDL twice",
+    (entryOf) => {
+      const { members } = entryOf("v15/Heartbeat.json");
+      members.push(members[0]);
+    },
+    /Unexpected members of \S*v15\/Heartbeat\.json/,
+  ],
+  [
+    "a derived entry without a WSDL",
+    (entryOf) => {
+      entryOf("v15/Heartbeat.json").members = [];
+    },
+    /Unexpected members of \S*v15\/Heartbeat\.json/,
+  ],
+  [
+    "a shared action citing one of its two WSDLs",
+    (entryOf) => {
+      entryOf("v15/DataTransfer.json").members.pop();
+    },
+    /Unexpected members of \S*v15\/DataTransfer\.json/,
+  ],
+  [
+    "an unknown exception on the file that has one",
+    (entryOf) => {
+      entryOf("v12/RemoteStartTransaction.json").exception = "other";
+    },
+    /Unexpected exception of \S*v12\/RemoteStartTransaction\.json: "other"/,
+  ],
+  [
+    "the known exception missing from its file",
+    (entryOf) => {
+      delete entryOf("v12/RemoteStartTransaction.json").exception;
+    },
+    /Unexpected exception of \S*v12\/RemoteStartTransaction\.json: undefined/,
+  ],
+  [
+    "the known exception on another file",
+    (entryOf) => {
+      const { exception } = entryOf("v12/RemoteStartTransaction.json");
+      entryOf("v15/RemoteStartTransaction.json").exception = exception;
+    },
+    /Unexpected exception of \S*v15\/RemoteStartTransaction\.json/,
+  ],
+  [
+    "a derived file listed twice",
+    (entryOf, { files }) => {
+      files.push(entryOf("v15/UpdateFirmwareResponse.json"));
+    },
+    /Derived manifest must list each file once, sorted by path/,
+  ],
+  [
+    "a derived manifest not sorted by path",
+    (_entryOf, { files }) => {
+      files.reverse();
+    },
+    /Derived manifest must list each file once, sorted by path/,
+  ],
+];
+
+for (const [name, edit, message] of refusedDerivedManifests) {
+  test(`rejects ${name}`, async () => {
+    await withCopyOfDerived(async (_derived, directory) => {
+      await editJson(directory, `${derivedSchemas}/manifest.json`, (manifest) => {
+        const entryOf = (path) =>
+          manifest.files.find((entry) => entry.path === `${derivedSchemas}/${path}`);
+        edit(entryOf, manifest);
+      });
+      await assert.rejects(checkDerivedSchemas(directory), message);
+    });
+  });
+}
+
+/** Removes files of the derived directory along with their manifest entries. */
+async function removeDerived(directory, paths) {
+  const removed = paths.map((path) => `${derivedSchemas}/${path}`);
+  for (const path of removed) await rm(join(directory, path));
+  await editJson(directory, `${derivedSchemas}/manifest.json`, (manifest) => {
+    manifest.files = manifest.files.filter(({ path }) => !removed.includes(path));
+  });
+}
+
+test("rejects an inventoried action without its derived response", async () => {
+  await withCopyOfDerived(async (_derived, directory) => {
+    await removeDerived(directory, ["v12/ClearCacheResponse.json"]);
+    await assert.rejects(
+      checkDerivedSchemas(directory),
+      /Derived schemas differ from the inventory: unexpected , missing \S*v12\/ClearCacheResponse\.json/,
+    );
+  });
+});
+
+test("rejects a derived schema of an action the version does not have", async () => {
+  await withCopyOfDerived(async (derived, directory) => {
+    await cp(join(derived, "v15/DataTransfer.json"), join(derived, "v12/DataTransfer.json"));
+    await editJson(directory, `${derivedSchemas}/manifest.json`, ({ files }) => {
+      const entry = files.find(({ path }) => path === `${derivedSchemas}/v15/DataTransfer.json`);
+      files.push({ ...entry, path: `${derivedSchemas}/v12/DataTransfer.json` });
+    });
+    await assert.rejects(
+      checkDerivedSchemas(directory),
+      /Derived schemas differ from the inventory: unexpected \S*v12\/DataTransfer\.json/,
+    );
+  });
+});
+
+test("rejects another number of derived schemas, even when the inventory agrees", async () => {
+  await withCopyOfDerived(async (_derived, directory) => {
+    await removeDerived(directory, ["v15/ClearCache.json", "v15/ClearCacheResponse.json"]);
+    await editJson(directory, "normative/inventory.json", (inventory) => {
+      const { station } = bindingOf(inventory, "1.5", "soap").receivingServices;
+      station.splice(station.indexOf("ClearCache"), 1);
+    });
+    await assert.rejects(
+      checkDerivedSchemas(directory),
+      /Expected 48 derived schemas for OCPP 1\.5, got 46/,
+    );
   });
 });

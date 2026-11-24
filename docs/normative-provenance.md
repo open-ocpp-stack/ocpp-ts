@@ -13,8 +13,8 @@ downloads retrieved on 2026-11-23.
 | 2.0.1 Edition 4 | 2020-03-31 Part 3 archive | 2026-09 bundle with separate ZIP pin      | —                                           |
 | 2.1 Edition 2   | 2025-01-23 Part 3 archive | 2026-09 bundle with separate ZIP pin      | —                                           |
 
-The 1.2 and 1.5 releases pin a specification and two WSDLs. The OCA archives of
-these versions publish no JSON schema, OCPP-J specification or errata. Their
+The 1.2 and 1.5 releases pin a specification and two WSDLs. The pinned archives
+of these versions hold no JSON schema, OCPP-J specification or errata. Their
 SOAP binding is chapter 8 of each specification, "Binding to Transport
 Protocol", so neither release declares a `soapSpecification`. Two members of the
 1.5 archive are not pinned: `OCPP 1.5 Technical Description.pdf`, a seven-page
@@ -30,7 +30,8 @@ The documents describe their own status unevenly:
   1.5 WSDLs read "Version 1.5 draft for approval (1.5 RC4)", in files named
   FINAL.
 
-The manifest pins what OCA publishes and does not settle these differences.
+The manifest pins what OCA publishes and does not settle these differences. The
+JSON schemas of these versions are [derived from the WSDLs](#derived-json-schemas).
 
 The 1.6 release also pins the OCPP 1.6 Security Whitepaper Edition 4
 (2026-02-05) as a [supplement](#manifest-shape), `security-whitepaper` in the
@@ -57,8 +58,9 @@ key that no tool reads is refused instead of ignored.
   nested objects, such as `jsonSchema`, are not checked. `errata` has at least
   one entry.
 - A release whose version is in `legacyVersions`, that is 1.2 or 1.5, has the
-  legacy shape instead: OCA publishes no JSON schema, OCPP-J specification or
-  edition for these versions. It has exactly the keys `version`, `archive`,
+  legacy shape instead: the pinned archives of these versions hold no JSON
+  schema or OCPP-J specification, and the manifest names no edition for them. It
+  has exactly the keys `version`, `archive`,
   `specification`, `errata` and `soapServices`, and may add
   `soapSpecification`. `archive` has exactly `file`, `url` and `sha256`.
   `errata` may be empty, and each entry has exactly `path`, `sha256` and
@@ -253,7 +255,8 @@ whitepaper ones.
 
 [packages/sdk/schemas](../packages/sdk/schemas/NOTICE.md) holds the official
 JSON schemas of the 1.6, 2.0.1 and 2.1 releases, byte for byte as published,
-under `v16/`, `v201/` and `v21/`. The 1.2 and 1.5 releases publish none. The
+under `v16/`, `v201/` and `v21/`. The pinned 1.2 and 1.5 archives hold none: their
+schemas are [derived](#derived-json-schemas), not vendored. The
 directory's `manifest.json` records the repository path, SHA-256,
 size, version, source archive with its SHA-256, inner archive with its SHA-256
 (the 2.x Part 3 archives and the whitepaper's `JSON_schemas.zip`), and archive
@@ -276,6 +279,40 @@ The extraction verifies every archive and inner archive digest before it
 writes a file, checks the expected schema count per release (supplements
 included), and refuses two archives that publish the same schema file. Remove
 schemas a release no longer publishes by hand; the offline check reports them.
+
+## Derived JSON schemas
+
+[packages/sdk/derived-schemas](../packages/sdk/derived-schemas/NOTICE.md) holds
+the JSON schemas this project derives from the pinned 1.2 and 1.5 WSDLs: 36
+under `v12/` and 48 under `v15/`. They are not OCA files and not vendored
+copies. [ADR 0008](decisions/0008-derived-json-binding-for-ocpp-12-and-15.md)
+gives the conversion rules, the one named exception and the redistribution
+review. The repository carries them; the package does not ship them yet.
+
+Never edit them by hand, format or lint them. `.gitattributes` and
+`vite.config.ts` treat them like the vendored ones. The directory's
+`manifest.json` records the repository path, SHA-256, size, version, source
+archive with its SHA-256, WSDL members with their SHA-256 and generator of every
+file, and the id of the exception applied to it. `provenance.mjs --check` verifies
+the directory offline against that manifest, `sources.json` and the inventory.
+
+Save the pinned ZIPs outside the checkout and pass their directory as
+`--archive-dir`. Without the option, the scripts fetch the archives from OCA.
+Every digest is verified before a WSDL is read.
+
+| Command                                                                | Effect                                               |
+| ---------------------------------------------------------------------- | ---------------------------------------------------- |
+| `python3 scripts/derive-legacy-schemas.py --archive-dir <dir> --write` | Regenerate the schemas and the manifest              |
+| `python3 scripts/derive-legacy-schemas.py --archive-dir <dir> --check` | Compare them with the WSDLs, without writing         |
+| `python3 scripts/calibrate_legacy_schemas.py --archive-dir <dir>`      | Compare the converter with the official 1.6 schemas  |
+| `python3 -B -m unittest discover -s scripts -p 'test_*.py'`            | Test the audit and the converter without any archive |
+
+`--write` never deletes: it reports an unlisted file and fails, so remove it by
+hand. The calibration fails on a difference outside its closed list and on an
+entry of the list that no longer occurs; give a reason with any new entry. After
+a change, run `mise exec -- bun run check` and review the diff of the schemas.
+The `derived-schemas` job of the deep workflow runs the last three commands,
+without `--archive-dir`.
 
 [NOTICE.md](../packages/sdk/provenance/NOTICE.md) describes the notices and
 artifact review policy. From M1, the package ships types generated from the

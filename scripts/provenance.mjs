@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const published = "packages/sdk/provenance";
 const schemas = "packages/sdk/schemas";
+const derivedSchemas = "packages/sdk/derived-schemas";
 const unlistedSchemaFiles = new Set(["NOTICE.md", "manifest.json"]);
 // Reviewed releases in manifest order: version and edition, or the version
 // alone for a release that has no edition.
@@ -49,6 +50,22 @@ export const soapReceivers = ["csms", "station"];
 export const archiveKeys = ["file", "url", "sha256"];
 export const documentKeys = ["path", "sha256"];
 export const legacyErrataKeys = [...documentKeys, "revision"];
+// Directory and number of the schemas derived for each legacy version, from the
+// WSDLs alone apart from one reviewed exception. derive-legacy-schemas.py holds
+// the same values.
+const derivedReleases = new Map([
+  ["1.2", { directory: "v12", count: 36 }],
+  ["1.5", { directory: "v15", count: 48 }],
+]);
+const derivedGenerator = "scripts/derive-legacy-schemas.py";
+const derivedExceptions = new Map([
+  [
+    `${derivedSchemas}/v12/RemoteStartTransaction.json`,
+    "1.2-remote-start-transaction-connector-id",
+  ],
+]);
+// Keys of a derived entry that follow from the sources and the inventory.
+const derivedOriginKeys = ["version", "archive", "members", "generator"];
 const roles = ["station", "csms", "local-controller"];
 export async function readJson(directory, file) {
   return JSON.parse(await readFile(join(directory, file), "utf8"));
@@ -381,14 +398,22 @@ export async function checkProvenance(directory = root) {
   return actual;
 }
 
-export async function checkSchemas(directory = root) {
-  const base = join(directory, schemas);
+/** Checks a schema directory against its manifest.json: regular files, digests and sizes. */
+async function checkListedFiles(directory, schemaDirectory, label) {
+  const base = join(directory, schemaDirectory);
   const manifest = await readJson(base, "manifest.json");
   assert.equal(manifest.formatVersion, 1);
-  const files = (await readdir(base, { recursive: true, withFileTypes: true }))
-    .filter((entry) => entry.isFile())
-    .map((entry) => relative(directory, join(entry.parentPath, entry.name)).split(sep).join("/"))
-    .filter((path) => !unlistedSchemaFiles.has(path.slice(schemas.length + 1)))
+  const pathOf = ({ parentPath, name }) =>
+    relative(directory, join(parentPath, name)).split(sep).join("/");
+  const entries = (await readdir(base, { recursive: true, withFileTypes: true })).filter(
+    (entry) => !entry.isDirectory(),
+  );
+  // The bytes behind a symbolic link are not the ones the directory holds.
+  const irregular = entries.filter((entry) => !entry.isFile()).map(pathOf);
+  assert.deepEqual(irregular, [], `${label} hold other than regular files: ${irregular}`);
+  const files = entries
+    .map(pathOf)
+    .filter((path) => !unlistedSchemaFiles.has(path.slice(schemaDirectory.length + 1)))
     .sort();
   for (const name of unlistedSchemaFiles) await readFile(join(base, name));
   const listed = manifest.files.map(({ path }) => path);
@@ -399,13 +424,85 @@ export async function checkSchemas(directory = root) {
   assert.deepEqual(
     [extra, missing],
     [[], []],
-    `Vendored schemas differ from manifest.json: unlisted ${extra}, missing ${missing}`,
+    `${label} differ from manifest.json: unlisted ${extra}, missing ${missing}`,
   );
   for (const { path, sha256, size } of manifest.files) {
     const bytes = await readFile(join(directory, path));
     const actual = createHash("sha256").update(bytes).digest("hex");
     assert.equal(actual, sha256, `SHA-256 mismatch for ${path}`);
     assert.equal(bytes.length, size, `Size mismatch for ${path}`);
+  }
+  return manifest;
+}
+
+export function checkSchemas(directory = root) {
+  return checkListedFiles(directory, schemas, "Vendored schemas");
+}
+
+/** Entries the derived manifest must have, by path, without digest and size. */
+function expectedDerivedEntries({ releases }, inventory) {
+  const entries = new Map();
+  for (const [version, release] of derivedReleases) {
+    const { archive, soapServices } = releases.find((source) => source.version === version);
+    const { receivingServices } = inventory.bindings.find(
+      (inventoried) => inventoried.version === version && inventoried.binding === "soap",
+    );
+    const actions = new Set(soapReceivers.flatMap((receiver) => receivingServices[receiver]));
+    assert.equal(
+      actions.size * 2,
+      release.count,
+      `Expected ${release.count} derived schemas for OCPP ${version}, got ${actions.size * 2}`,
+    );
+    for (const action of actions) {
+      const members = soapReceivers
+        .filter((receiver) => receivingServices[receiver].includes(action))
+        .map((receiver) => soapServices[receiver]);
+      for (const name of [action, `${action}Response`]) {
+        const path = `${derivedSchemas}/${release.directory}/${name}.json`;
+        entries.set(path, {
+          version,
+          archive: { file: archive.file, sha256: archive.sha256 },
+          members,
+          generator: derivedGenerator,
+          exception: derivedExceptions.get(path),
+        });
+      }
+    }
+  }
+  return entries;
+}
+
+export async function checkDerivedSchemas(directory = root) {
+  const manifest = await checkListedFiles(directory, derivedSchemas, "Derived schemas");
+  const { files } = manifest;
+  const [sources, inventory] = await Promise.all([
+    readJson(directory, `${published}/sources.json`),
+    readJson(directory, "normative/inventory.json"),
+  ]);
+  const expected = expectedDerivedEntries(sources, inventory);
+  const listed = files.map(({ path }) => path);
+  const unexpected = listed.filter((path) => !expected.has(path));
+  const missing = [...expected.keys()].filter((path) => !listed.includes(path));
+  assert.deepEqual(
+    [unexpected, missing],
+    [[], []],
+    `Derived schemas differ from the inventory: unexpected ${unexpected}, missing ${missing}`,
+  );
+  assert.deepEqual(
+    listed,
+    [...expected.keys()].sort(),
+    "Derived manifest must list each file once, sorted by path",
+  );
+  for (const entry of files) {
+    const { path } = entry;
+    requireKeys(entry, path, ["path", "sha256", "size", ...derivedOriginKeys], ["exception"]);
+    for (const key of [...derivedOriginKeys, "exception"]) {
+      assert.deepEqual(
+        entry[key],
+        expected.get(path)[key],
+        `Unexpected ${key} of ${path}: ${JSON.stringify(entry[key])}`,
+      );
+    }
   }
   return manifest;
 }
@@ -423,6 +520,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     case "--check":
       await checkProvenance();
       await checkSchemas();
+      await checkDerivedSchemas();
       break;
     default:
       throw new Error("Expected --check or --write");

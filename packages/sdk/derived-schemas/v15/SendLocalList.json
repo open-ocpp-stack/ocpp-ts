@@ -1,0 +1,67 @@
+{
+  "$schema": "http://json-schema.org/draft-04/schema#",
+  "type": "object",
+  "properties": {
+    "updateType": {
+      "type": "string",
+      "enum": [
+        "Differential",
+        "Full"
+      ]
+    },
+    "listVersion": {
+      "type": "integer"
+    },
+    "localAuthorisationList": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "idTag": {
+            "type": "string",
+            "maxLength": 20
+          },
+          "idTagInfo": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "Accepted",
+                  "Blocked",
+                  "Expired",
+                  "Invalid",
+                  "ConcurrentTx"
+                ]
+              },
+              "expiryDate": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "parentIdTag": {
+                "type": "string",
+                "maxLength": 20
+              }
+            },
+            "required": [
+              "status"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "idTag"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "hash": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "updateType",
+    "listVersion"
+  ],
+  "additionalProperties": false
+}

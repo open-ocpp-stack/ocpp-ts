@@ -1,0 +1,41 @@
+{
+  "$schema": "http://json-schema.org/draft-04/schema#",
+  "type": "object",
+  "properties": {
+    "transactionId": {
+      "type": "integer"
+    },
+    "idTagInfo": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "Accepted",
+            "Blocked",
+            "Expired",
+            "Invalid",
+            "ConcurrentTx"
+          ]
+        },
+        "expiryDate": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "parentIdTag": {
+          "type": "string",
+          "maxLength": 20
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "transactionId",
+    "idTagInfo"
+  ],
+  "additionalProperties": false
+}

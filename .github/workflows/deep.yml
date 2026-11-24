@@ -7,10 +7,14 @@ on:
       - "docs/interop/**"
       - "docs/normative-provenance.md"
       - "normative/**"
+      - "packages/sdk/derived-schemas/**"
       - "packages/sdk/provenance/**"
       - "packages/sdk/schemas/**"
       - "scripts/audit-oca-sources.py"
+      - "scripts/calibrate_legacy_schemas.py"
+      - "scripts/derive-legacy-schemas.py"
       - "scripts/provenance.mjs"
+      - "scripts/test_*.py"
 permissions:
   contents: read
 jobs:
@@ -23,6 +27,21 @@ jobs:
       - name: Verify pinned OCA archives and inventories
         timeout-minutes: 4
         run: python3 scripts/audit-oca-sources.py
+  derived-schemas:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the OCA audit and the WSDL converter offline
+        timeout-minutes: 2
+        run: python3 -B -m unittest discover -s scripts -p 'test_*.py'
+      - name: Compare the derived schemas with the pinned WSDLs
+        timeout-minutes: 4
+        run: python3 scripts/derive-legacy-schemas.py --check
+      - name: Calibrate the WSDL converter against OCPP 1.6
+        timeout-minutes: 4
+        run: python3 scripts/calibrate_legacy_schemas.py
   reference-interop:
     runs-on: ubuntu-latest
     steps:
