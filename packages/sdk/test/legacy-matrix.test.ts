@@ -1,6 +1,6 @@
 // The marked tables of docs/legacy-ocpp-json.md, compared with what the schemas,
-// the direction rules, the capability matrix, the error codes and the divergence
-// rules say. doc-samples.test.ts runs its sample.
+// the direction rules, the capability matrix, the feature profiles, the error
+// codes and the divergence rules say. doc-samples.test.ts runs its sample.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
 import { actionCatalog } from "../src/model/index.js";
@@ -66,7 +66,24 @@ const catalog: Readonly<
     >
   >
 > = actionCatalog;
-const legacyActions = Object.keys({ ...catalog["1.2"], ...catalog["1.5"] }).sort();
+const { profiles } = readJson("normative/feature-profiles.json") as {
+  readonly profiles: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly actions: readonly string[];
+  }[];
+};
+/** The index of the feature profile of a 1.6 action, after the last one for none. */
+const profileIndex = (action: string): number => {
+  const index = profiles.findIndex(({ actions }) => actions.includes(action));
+  return index === -1 ? profiles.length : index;
+};
+const profileOf = (action: string): string => profiles[profileIndex(action)]?.id ?? "—";
+/** The distinct actions, grouped by feature profile and sorted within each. */
+const byProfile = (actions: readonly string[]): string[] =>
+  [...new Set(actions)].sort().sort((a, b) => profileIndex(a) - profileIndex(b));
+const legacyActions = byProfile([...Object.keys(catalog["1.2"]), ...Object.keys(catalog["1.5"])]);
+const allActions = byProfile(versions.flatMap((version) => Object.keys(catalog[version])));
 
 /** The payload of a message, with the rules of its version at "block". */
 function field(version: Version, action: string, kind: Kind): Field | undefined {
@@ -277,19 +294,34 @@ const ruleKinds = [
 const count = (matches: (rule: (typeof rules)[number]) => boolean, version: Version): string =>
   String(rules.filter((rule) => rule.version === version && matches(rule)).length);
 
+/** A table whose rows start with an action, after its feature profile. */
+const perAction = (header: readonly string[], rows: readonly (readonly string[])[]): string[][] => [
+  ["Profile", "Action", ...header],
+  ...rows.map((row) => [profileOf(row[0] ?? ""), ...row]),
+];
+
 /** Computes every checked table of the document. */
 const tables: Readonly<Record<string, () => readonly (readonly string[])[]>> = {
-  actions: () => [
-    ["Action", ...versions, "Source of the 1.6 action"],
-    ...[...new Set(versions.flatMap((version) => Object.keys(catalog[version])))]
-      .sort()
-      .map((action) => [
+  "feature-profiles": () => [
+    ["Identifier", "Name", ...versions],
+    ...profiles.map(({ id, name, actions }) => [
+      id,
+      name,
+      ...versions.map((version) =>
+        String(actions.filter((action) => action in catalog[version]).length),
+      ),
+    ]),
+  ],
+  actions: () =>
+    perAction(
+      [...versions, "Source of the 1.6 action"],
+      allActions.map((action) => [
         action,
         ...versions.map((version) => directions(version, action)),
         originOf(action),
       ]),
-  ],
-  verdicts: () => [["Action", ...verdictColumns], ...verdictRows()],
+    ),
+  verdicts: () => perAction(verdictColumns, verdictRows()),
   "verdict-counts": () => {
     const rows = verdictRows();
     return [
@@ -304,18 +336,19 @@ const tables: Readonly<Record<string, () => readonly (readonly string[])[]>> = {
   },
   "not-in-1.6": () => [["Message", "Versions"], ...notIncluded("1.6")],
   "not-in-1.5": () => [["Message"], ...notIncluded("1.5").map(([message = ""]) => [message])],
-  fields: () => [
-    ["Action", "Message", "Field", ...versions],
-    ...legacyActions.flatMap((action) =>
-      kinds.flatMap((kind) =>
-        differences(versions.map((version) => field(version, action, kind))).map((row) => [
-          action,
-          kind,
-          ...row,
-        ]),
+  fields: () =>
+    perAction(
+      ["Message", "Field", ...versions],
+      legacyActions.flatMap((action) =>
+        kinds.flatMap((kind) =>
+          differences(versions.map((version) => field(version, action, kind))).map((row) => [
+            action,
+            kind,
+            ...row,
+          ]),
+        ),
       ),
     ),
-  ],
   "sampled-value": () => [
     ["Field", "1.5", "1.6"],
     ...differences([
@@ -364,6 +397,21 @@ describe("docs/legacy-ocpp-json.md", () => {
   it("has no marked table that nothing computes", () => {
     const marked = [...doc.matchAll(/<!-- legacy-matrix:(\S+) -->/g)].map(([, name]) => name);
     expect(marked.sort()).toEqual(Object.keys(tables).sort());
+  });
+
+  it("groups the 1.5 actions in the four profiles that cover them", () => {
+    expect([...new Set(Object.keys(catalog["1.5"]).map(profileOf))].sort()).toEqual([
+      "Core",
+      "FirmwareManagement",
+      "LocalAuthListManagement",
+      "Reservation",
+    ]);
+  });
+
+  it("has no profile for the whitepaper actions only", () => {
+    expect(allActions.filter((action) => profileOf(action) === "—")).toEqual(
+      origins?.["security-whitepaper"],
+    );
   });
 
   it("gives the directions of the reviewed direction rules", () => {
