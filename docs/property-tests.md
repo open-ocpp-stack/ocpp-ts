@@ -13,8 +13,10 @@ transcribed into the tests and not imported from the codec.
 `packages/sdk/test/json-schema-properties.test.ts` gives the same random JSON to
 the in-house engine and to Ajv standalone code, for every vendored and derived
 schema. The values lean towards valid, or are mutated in up to four places, or
-are arbitrary JSON. Both must give the same valid or invalid verdict. The only
-accepted disagreements are the `EXPLAINED` entries of
+are arbitrary JSON. One run in five picks a keyword of the version first, then
+mutates one node that carries it: each keyword must be, at least once per
+version, the only issue of an instance. Both validators must give the same valid
+or invalid verdict. The only accepted disagreements are the `EXPLAINED` entries of
 `packages/sdk/test/differential/explained.ts`, shared with the
 [differential test](decisions/0004-in-house-json-schema-subset-engine.md).
 
@@ -46,7 +48,8 @@ The seed is fixed (97), and the run count is the only bound of a property:
 | `OCPP_TS_PROPERTY_RUNS` | 1 to 10,000,000, the run count of every property that is run |
 
 A malformed value, or a path without its seed, fails the tests. With a path or a
-run count, the tests no longer require every schema and frame kind to be met.
+run count, the tests no longer require every schema, keyword and frame kind to
+be met.
 
 ## Reading and replaying a failure
 
@@ -70,15 +73,21 @@ OCPP_TS_PROPERTY_SEED=97 OCPP_TS_PROPERTY_PATH=32:0:0:0:0:0 mise exec -- bun run
 cause, which Vitest prints below (« Caused by ») with its stack and its diff.
 
 The counterexample is already shrunk. The last line can be pasted at the root of
-the repository: it runs this one value again.
+the repository. It starts at this value, and a path that still fails reports it
+again. When the value passes, fast-check goes on: with the next values of that
+shrinking step for a path with a `:`, or with the next random values, up to the
+run count, for a single number. `OCPP_TS_PROPERTY_RUNS=1` bounds the latter to
+one value and has no effect on a path with a `:`.
 
 - Keep `-t`. A path belongs to one property. Others run an unrelated value for
   it, or fail with « Unable to replay, got wrong path ».
 - Check that one test ran. A `-t` that matches nothing skips every test and
   exits 0: the summary says `73 skipped (73)`, without `passed` or `failed`.
-- A replay that passes means either that the defect is gone, or that the value
-  is no longer the same: the seed and path hold for the generators and the
-  fast-check version that reported them.
+- Compare the counterexample of a red replay with the reported one. Another value
+  means that the reported one now passes, and a later one fails.
+- A replay that passes means that neither the reported value nor the ones that
+  follow fail: the defect is gone, or the values are no longer the same. The seed
+  and path hold for the generators and the fast-check version that reported them.
 
 ## Keeping a counterexample
 
