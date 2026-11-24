@@ -79,17 +79,27 @@ external project compiles the public imports with NodeNext and Bundler
 resolution, under TypeScript 7 and TypeScript 6, and runs
 [the BootNotification example](../examples/boot-notification.ts).
 It also compiles payload types imported from the type-only version entry
-points, whose JavaScript modules are empty. For OCPP 1.2 and 1.5 it expects
-compile errors too: `interval` in a 1.5 BootNotification response, and
-DataTransfer in 1.2.
+points, whose JavaScript modules are empty, and the types of `/wire`. It expects
+compile errors too: `interval` in a 1.5 BootNotification response, DataTransfer
+in 1.2, a SEND payload, a SEND frame and a CALLRESULTERROR frame in 2.0.1, and
+the assignment of a property of a wire observation.
 
-Each project loads the `/validation/v12`, `/validation/v15` and
-`/validation/v16` schema sets into a `/validation` validator, one set per
-process. Their JSON imports must print no runtime warning. The 1.2 and 1.5 runs
-check their action count, accept `heartbeatInterval` and refuse `interval` in a
-BootNotification response, and decode then encode an Authorize CALL. The
-verifier also compares the SHA-256 of every installed derived schema with its
-manifest.
+Each project loads the five schema sets of `/validation` into a validator, one
+set per process. Their JSON imports must print no runtime warning. Every run
+checks the action count of its version, a payload it accepts and one it refuses,
+with its error code. The 1.2 and 1.5 runs accept `heartbeatInterval` and refuse
+`interval` in a BootNotification response, and decode then encode an Authorize
+CALL. The 2.1 run validates a SEND payload. The verifier also compares the
+SHA-256 of every installed derived schema with its manifest.
+
+Two more processes run `/wire` in each project:
+
+- The codec decodes and encodes one frame of each kind, 2 to 6, on each version.
+  It must give the same text back, and refuse CALLRESULTERROR (5) and SEND (6)
+  before 2.1 as `unsupported-message-type`.
+- The inspector observes a text that decoding then encoding would rewrite, and a
+  text that is not JSON. Raw capture must keep both unchanged, observations must
+  be frozen, and the default capture must hold no raw text.
 
 The tarball must hold exactly the allowlisted files. The allowlist takes both
 schema directories from their manifests. Whatever the manifests list, no packed
