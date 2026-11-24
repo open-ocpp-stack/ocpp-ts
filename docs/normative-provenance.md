@@ -103,7 +103,7 @@ release before it fetches anything: no unknown release or supplement key, no
 required key missing from a legacy release, `csms` and `station` as its only
 SOAP services, the exact keys of its archive, errata entries and documents,
 `["json"]` as the bindings of a supplement, and no supplement named
-`specification`. Its lists must match those of `scripts/provenance.mjs`, so
+`specification`. Its constants must match those of `scripts/provenance.mjs`, so
 change both together:
 
 | `audit-oca-sources.py`         | `provenance.mjs`                                 |
@@ -117,14 +117,15 @@ change both together:
 | `LEGACY_ERRATA_KEYS`           | `legacyErrataKeys`                               |
 | `SUPPLEMENT_KEYS`              | `supplementKeys`                                 |
 | `SOAP_RECEIVERS`               | `soapReceivers`                                  |
+| `DERIVED_JSON_ORIGIN`          | `derivedJsonOrigin`                              |
 
 A test of `scripts/provenance.test.mjs` compares the Python and JavaScript
-lists, without running the audit.
+values, without running the audit.
 
 ## Reading the matrix
 
 [capabilities.json](../packages/sdk/provenance/capabilities.json) groups outgoing
-standard actions by version, binding, sender role and message type.
+actions by version, binding, sender role and message type.
 [inventory.json](../normative/inventory.json) records the action identifiers
 observed in the pinned JSON schema filenames and 1.2, 1.5 and 1.6 WSDL port
 operations.
@@ -136,8 +137,10 @@ inventoried action and a matching inventory entry for every rule.
 - 1.2 and 1.5 take their directions from the WSDL portTypes only: the operations
   of `CentralSystemService` go from the station to the CSMS, and those of
   `ChargePointService` from the CSMS to the station. 1.5 lists `DataTransfer` in
-  both services, 1.2 in neither. These versions have no JSON binding in the
-  matrix.
+  both services, 1.2 in neither. The JSON binding of these versions is derived
+  by this project ([ADR 0008](decisions/0008-derived-json-binding-for-ocpp-12-and-15.md)),
+  not taken from an OCA file. It has the actions and the routes of their SOAP binding,
+  and the generator refuses any difference between the two.
 - 1.6 uses the initiators from Edition 2 sections 4 and 5 for JSON and exposes
   requests and responses using the receiving service's WSDL for SOAP. The
   whitepaper actions take their senders from the message definitions in
@@ -157,8 +160,10 @@ inventoried action and a matching inventory entry for every rule.
 
 The matrix describes protocol operations. SDK implementation coverage, optional
 features, vendor extensions, routing topologies and conformance evidence are
-tracked separately. In particular, the SDK does not support OCPP 1.2 or 1.5 yet:
-their SOAP bindings in the matrix are protocol facts only.
+tracked separately. In particular, the 1.2 and 1.5 SOAP bindings in the matrix
+are protocol facts only, and the JSON bindings of these versions are derived
+from them. For these JSON bindings, the SDK offers model types, the codec and
+payload validation. No session negotiates them.
 
 ### Origins
 
@@ -166,22 +171,27 @@ Every binding of the inventory and of the matrix carries an `origins` object:
 the actions of the binding, `CALL` and `SEND` alike, by the source that
 publishes them. `specification` holds the actions of the release's own schemas
 or WSDLs, and each supplement of the binding holds its actions under its `id`.
+The pinned OCA archives hold no JSON schema for 1.2 and 1.5:
+`derived-ocpp-j-1.6` holds the actions of the JSON binding this project derives.
 
-| Binding    | `specification` | `security-whitepaper` |
-| ---------- | --------------- | --------------------- |
-| 1.2 SOAP   | 18              | —                     |
-| 1.5 SOAP   | 24              | —                     |
-| 1.6 JSON   | 28              | 11                    |
-| 1.6 SOAP   | 28              | —                     |
-| 2.0.1 JSON | 64              | —                     |
-| 2.1 JSON   | 91              | —                     |
+| Binding    | `specification` | `security-whitepaper` | `derived-ocpp-j-1.6` |
+| ---------- | --------------- | --------------------- | -------------------- |
+| 1.2 JSON   | —               | —                     | 18                   |
+| 1.2 SOAP   | 18              | —                     | —                    |
+| 1.5 JSON   | —               | —                     | 24                   |
+| 1.5 SOAP   | 24              | —                     | —                    |
+| 1.6 JSON   | 28              | 11                    | —                    |
+| 1.6 SOAP   | 28              | —                     | —                    |
+| 2.0.1 JSON | 64              | —                     | —                    |
+| 2.1 JSON   | 91              | —                     | —                    |
 
 The audit writes `origins` from the archives. It refuses an action that two
 sources of a release publish, as the same message type or as another one. The
 generator of the matrix then checks that:
 
-- the origins are exactly `specification` and the ids of the release's
-  supplements whose `bindings` include the binding;
+- the origins are exactly `derived-ocpp-j-1.6` for the JSON binding of 1.2 or
+  1.5, and for any other binding exactly `specification` and the ids of the
+  release's supplements whose `bindings` include the binding;
 - no origin is empty;
 - they partition the actions of the binding: every action is listed once, and
   none is unknown to the inventory;
@@ -287,7 +297,7 @@ the JSON schemas this project derives from the pinned 1.2 and 1.5 WSDLs: 36
 under `v12/` and 48 under `v15/`. They are not OCA files and not vendored
 copies. [ADR 0008](decisions/0008-derived-json-binding-for-ocpp-12-and-15.md)
 gives the conversion rules, the one named exception and the redistribution
-review. The repository carries them; the package does not ship them yet.
+review. The package ships them with their manifest and notice.
 
 Never edit them by hand, format or lint them. `.gitattributes` and
 `vite.config.ts` treat them like the vendored ones. The directory's
@@ -319,6 +329,7 @@ artifact review policy. From M1, the package ships types generated from the
 official JSON schemas without their `description` text, with the per-version
 schema attribution in that notice. It also ships the schemas themselves,
 copied verbatim, with their manifest and attribution notice, for runtime
-validation.
+validation. It ships the derived 1.2 and 1.5 schemas and the types generated
+from them too, with the manifest and notice of those schemas.
 Keep source archives, specification and errata documents, and WSDLs outside the
 repository and the package.

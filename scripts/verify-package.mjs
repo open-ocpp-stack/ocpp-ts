@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { publint } from "publint";
 import { formatMessage } from "publint/utils";
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   copyFileSync,
   existsSync,
@@ -29,13 +30,30 @@ const tsc6 = require.resolve("@typescript/typescript6/bin/tsc6");
 const name = "@open-ocpp-stack/ocpp-ts";
 const { version } = JSON.parse(readFileSync(join(sdk, "package.json"), "utf8"));
 const provenance = ["capabilities.json", "NOTICE.md", "sources.json"];
+// The vendored schemas and the derived ones ship verbatim, with their manifest
+// and notice.
+const packedPath = (path) => path.replace(/^packages\/sdk\//, "");
+const manifestFiles = (directory) =>
+  JSON.parse(readFileSync(join(sdk, directory, "manifest.json"), "utf8")).files;
 // Compiled by each consumer: the type-only payload entry points resolve
 // through the package name and agree with RequestOf.
 const payloadTypes = [
-  'import type { RequestOf } from "@open-ocpp-stack/ocpp-ts/model";',
+  'import type { RequestOf, ResponseOf } from "@open-ocpp-stack/ocpp-ts/model";',
+  'import type * as v12 from "@open-ocpp-stack/ocpp-ts/model/v12";',
+  'import type * as v15 from "@open-ocpp-stack/ocpp-ts/model/v15";',
   'import type * as v16 from "@open-ocpp-stack/ocpp-ts/model/v16";',
   'import type * as v201 from "@open-ocpp-stack/ocpp-ts/model/v201";',
   'import type * as v21 from "@open-ocpp-stack/ocpp-ts/model/v21";',
+  'const boot12: v12.BootNotificationRequest = { chargePointVendor: "V", chargePointModel: "M" };',
+  'const boot15: v15.CallRequests["BootNotification"] = { chargePointVendor: "V", chargePointModel: "M" };',
+  'const booted12: v12.BootNotificationResponse = { status: "Accepted", heartbeatInterval: 300 };',
+  'const booted15: v15.BootNotificationResponse = { status: "Accepted", currentTime: "2013-02-01T20:53:32Z", heartbeatInterval: 300 };',
+  "// @ts-expect-error interval replaces heartbeatInterval in OCPP 1.6",
+  'export const interval15: v15.BootNotificationResponse = { status: "Accepted", currentTime: "2013-02-01T20:53:32Z", heartbeatInterval: 300, interval: 300 };',
+  'export const responses: [ResponseOf<"1.2", "BootNotification">, ResponseOf<"1.5", "BootNotification">] = [booted12, booted15];',
+  "// @ts-expect-error OCPP 1.2 has no DataTransfer",
+  'export type DataTransfer12 = RequestOf<"1.2", "DataTransfer">;',
+  'export type DataTransfer15 = RequestOf<"1.5", "DataTransfer">;',
   'const boot16: v16.BootNotificationRequest = { chargePointVendor: "V", chargePointModel: "M" };',
   'const boot201: v201.CallRequests["BootNotification"] = {',
   '  chargingStation: { model: "M", vendorName: "V" },',
@@ -44,9 +62,12 @@ const payloadTypes = [
   'const reset21: v21.ResetRequest = { type: "ImmediateAndResume" };',
   "// @ts-expect-error ImmediateAndResume is new in OCPP 2.1",
   'export const reset201: v201.ResetRequest = { type: "ImmediateAndResume" };',
-  'export const requests: [RequestOf<"1.6", "BootNotification">, RequestOf<"2.0.1", "BootNotification">, RequestOf<"2.1", "Reset">] = [boot16, boot201, reset21];',
+  'export const requests: [RequestOf<"1.2", "BootNotification">, RequestOf<"1.5", "BootNotification">, RequestOf<"1.6", "BootNotification">, RequestOf<"2.0.1", "BootNotification">, RequestOf<"2.1", "Reset">] = [boot12, boot15, boot16, boot201, reset21];',
   'import { schemas } from "@open-ocpp-stack/ocpp-ts/validation/v16";',
   'export const schemaVersion: "1.6" = schemas.version;',
+  'import { schemas as schemas12 } from "@open-ocpp-stack/ocpp-ts/validation/v12";',
+  'import { schemas as schemas15 } from "@open-ocpp-stack/ocpp-ts/validation/v15";',
+  'export const legacyVersions: ["1.2", "1.5"] = [schemas12.version, schemas15.version];',
   "",
 ].join("\n");
 // Run by each consumer: the JSON imports of a schema set load without any
@@ -64,9 +85,75 @@ const schemaSet = [
   "}));",
   "",
 ].join("\n");
+// Run by each consumer for the versions whose schemas this project derives:
+// heartbeatInterval is the property OCPP 1.6 renamed to interval.
+const legacySchemaSet = (entry, version) =>
+  [
+    'import { createValidator } from "@open-ocpp-stack/ocpp-ts/validation";',
+    'import { schemas } from "@open-ocpp-stack/ocpp-ts/validation/' + entry + '";',
+    'import { decodeFrame, encodeFrame } from "@open-ocpp-stack/ocpp-ts/wire";',
+    "const version = " + JSON.stringify(version) + ";",
+    "const validator = createValidator({ version, schemas });",
+    'const boot = { status: "Accepted", currentTime: "2013-02-01T20:53:32.486Z" };',
+    'const parse = (payload) => validator.safeParse("BootNotification", "response", payload);',
+    'const call = JSON.stringify([2, "1", "Authorize", { idTag: "A" }]);',
+    "const decoded = decodeFrame(call, { version });",
+    "console.log(JSON.stringify({",
+    "  version: schemas.version,",
+    "  requests: Object.keys(schemas.request).length,",
+    "  frozen: Object.isFrozen(schemas.request.Authorize),",
+    "  valid: parse({ ...boot, heartbeatInterval: 300 }).ok,",
+    "  intervalAdded: parse({ ...boot, heartbeatInterval: 300, interval: 300 }).error?.code,",
+    "  intervalInstead: parse({ ...boot, interval: 300 }).error?.code,",
+    "  roundTrip: decoded.ok && encodeFrame(decoded.frame, { version }).raw === call,",
+    "}));",
+    "",
+  ].join("\n");
+const legacyResult = (version, requests, intervalInstead) => ({
+  version,
+  requests,
+  frozen: true,
+  valid: true,
+  intervalAdded: "FormationViolation",
+  intervalInstead,
+  roundTrip: true,
+});
+// Each schema set is loaded alone, in its own process.
+const schemaSets = new Map([
+  // heartbeatInterval is optional in OCPP 1.2 and required in OCPP 1.5.
+  [
+    "v12",
+    {
+      source: legacySchemaSet("v12", "1.2"),
+      expected: legacyResult("1.2", 18, "FormationViolation"),
+    },
+  ],
+  [
+    "v15",
+    {
+      source: legacySchemaSet("v15", "1.5"),
+      expected: legacyResult("1.5", 24, "OccurenceConstraintViolation"),
+    },
+  ],
+  [
+    "v16",
+    {
+      source: schemaSet,
+      expected: {
+        version: "1.6",
+        requests: 39,
+        frozen: true,
+        valid: true,
+        code: "OccurenceConstraintViolation",
+      },
+    },
+  ],
+]);
 const entryPoints = new Map([
   [".", "index"],
   ["./model", "model/index"],
+  ["./model/v12", "model/v12"],
+  ["./model/v15", "model/v15"],
   ["./model/v16", "model/v16"],
   ["./model/v201", "model/v201"],
   ["./model/v21", "model/v21"],
@@ -74,6 +161,8 @@ const entryPoints = new Map([
   ["./wire", "wire/index"],
   ["./transports/memory", "transports/memory"],
   ["./validation", "validation/index"],
+  ["./validation/v12", "validation/v12"],
+  ["./validation/v15", "validation/v15"],
   ["./validation/v16", "validation/v16"],
   ["./validation/v201", "validation/v201"],
   ["./validation/v21", "validation/v21"],
@@ -115,7 +204,9 @@ function verifyConsumer(directory, archive, runtime, node = process.execPath) {
     join(directory, "boot-notification.ts"),
   );
   writeFileSync(join(directory, "payload-types.ts"), payloadTypes);
-  writeFileSync(join(directory, "schema-set.mjs"), schemaSet);
+  for (const [entry, { source }] of schemaSets) {
+    writeFileSync(join(directory, "schema-set-" + entry + ".mjs"), source);
+  }
 
   if (runtime === "node") {
     run(
@@ -149,6 +240,10 @@ function verifyConsumer(directory, archive, runtime, node = process.execPath) {
     ),
   );
   checkRuntimeDependencies(manifest);
+  for (const { path, sha256 } of manifestFiles("derived-schemas")) {
+    const bytes = readFileSync(join(installed, packedPath(path)));
+    assert.equal(createHash("sha256").update(bytes).digest("hex"), sha256, path);
+  }
 
   writeFileSync(
     join(directory, "tsconfig.json"),
@@ -178,20 +273,14 @@ function verifyConsumer(directory, archive, runtime, node = process.execPath) {
   const response = JSON.parse(run(executable, ["compiled/boot-notification.js"], directory, env));
   assert.equal(response.status, "Accepted");
   assert.equal(response.interval, 60);
-  const loaded = spawnSync(executable, ["schema-set.mjs"], {
-    cwd: directory,
-    env,
-    encoding: "utf8",
-  });
-  assert.equal(loaded.status, 0, "schema-set.mjs failed\n" + loaded.stderr);
-  assert.equal(loaded.stderr, "", "Loading a schema set must print no warning");
-  const loadedSchemaSet = JSON.parse(loaded.stdout);
-  assert.deepEqual(loadedSchemaSet, {
-    version: "1.6",
-    requests: 39,
-    frozen: true,
-    valid: true,
-    code: "OccurenceConstraintViolation",
+  const loadedSchemaSets = [...schemaSets].map(([entry, { expected }]) => {
+    const script = "schema-set-" + entry + ".mjs";
+    const loaded = spawnSync(executable, [script], { cwd: directory, env, encoding: "utf8" });
+    assert.equal(loaded.status, 0, script + " failed\n" + loaded.stderr);
+    assert.equal(loaded.stderr, "", "Loading a schema set must print no warning");
+    const result = JSON.parse(loaded.stdout);
+    assert.deepEqual(result, expected, script);
+    return result;
   });
 
   if (runtime === "node") {
@@ -217,7 +306,7 @@ function verifyConsumer(directory, archive, runtime, node = process.execPath) {
         runtime,
         runtimeVersion,
         response,
-        schemaSet: loadedSchemaSet,
+        schemaSets: loadedSchemaSets,
         dependencies: { [name]: manifest.version },
       },
       null,
@@ -240,6 +329,12 @@ try {
   assert.equal(artifact.version, version);
 
   const packed = artifact.files.map(({ path }) => path);
+  // Normative sources stay out of the package, whatever the manifests list.
+  assert.deepEqual(
+    packed.filter((path) => /\.(?:wsdl|xsd|pdf|zip|xml)$/i.test(path)),
+    [],
+    "Packed file is a normative source",
+  );
   const fixed = [
     "LICENSE",
     "README.md",
@@ -254,6 +349,8 @@ try {
     "wire/encode",
     "wire/inspect",
     "model/generated/actions",
+    "model/generated/v12",
+    "model/generated/v15",
     "model/generated/v16",
     "model/generated/v201",
     "model/generated/v21",
@@ -264,17 +361,17 @@ try {
     "validation/codes",
     "validation/extensions",
     "validation/schemas",
+    "validation/generated/v12",
+    "validation/generated/v15",
     "validation/generated/v16",
     "validation/generated/v201",
     "validation/generated/v21",
   ];
-  // The vendored schemas ship verbatim, with their manifest and notice.
-  const schemaManifest = JSON.parse(readFileSync(join(sdk, "schemas", "manifest.json"), "utf8"));
-  const schemaFiles = [
-    "schemas/manifest.json",
-    "schemas/NOTICE.md",
-    ...schemaManifest.files.map(({ path }) => path.replace(/^packages\/sdk\//, "")),
-  ];
+  const schemaFiles = ["schemas", "derived-schemas"].flatMap((directory) => [
+    directory + "/manifest.json",
+    directory + "/NOTICE.md",
+    ...manifestFiles(directory).map(({ path }) => packedPath(path)),
+  ]);
   const expectedFiles = [
     ...fixed,
     ...schemaFiles,

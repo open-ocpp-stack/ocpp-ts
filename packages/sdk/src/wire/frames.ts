@@ -1,6 +1,12 @@
 import type { Version } from "../model/index.js";
 import type { Payload } from "./index.js";
 
+// The pinned OCA sources hold no OCPP-J specification document and no JSON
+// schema for OCPP 1.2 and 1.5. J16 §3.1.2 lists their subprotocol names (Table
+// 1) and says that the JSON solution can be used for older versions, but gives
+// no frames or payload schema for them. Their JSON bindings are derived from
+// OCPP-J 1.6 (ADR 0008): every J16 rule below applies to them by that
+// derivation, and their table rows are the 1.6 row.
 // Frame shapes: J16 §4.2.1-4.2.3, P4-201 §4.2.1-4.2.3, P4-21 §4.2.1-4.2.4.
 // CALL, CALLRESULT and SEND payloads may be `null` (J16 Table 4, P4 §4.1.5);
 // error details are always objects ("MUST fill in an empty object").
@@ -51,6 +57,8 @@ export type SendFrame = readonly [
  * new version is one entry here.
  */
 interface FramesByVersion<Code extends string> {
+  "1.2": FramesByVersion<Code>["1.6"];
+  "1.5": FramesByVersion<Code>["1.6"];
   "1.6": CallFrame | CallResultFrame | CallErrorFrame<Code>;
   "2.0.1": FramesByVersion<Code>["1.6"] | SignedCallFrame;
   "2.1": FramesByVersion<Code>["2.0.1"] | CallResultErrorFrame<Code> | SendFrame;
@@ -101,6 +109,8 @@ const modernCodes = Object.freeze([
  * `MessageTypeNotSupported` is deprecated by E201 §4.2 and E21 §4.3.
  */
 export const rpcErrorCodes = Object.freeze({
+  "1.2": legacyCodes,
+  "1.5": legacyCodes,
   "1.6": legacyCodes,
   "2.0.1": modernCodes,
   "2.1": modernCodes,
@@ -157,15 +167,19 @@ const modernUnreadable = Object.freeze({
   messageTypes: Object.freeze([2, 3]),
 } as const);
 
+const legacyRules = Object.freeze({
+  messageTypes: Object.freeze([2, 3, 4]),
+  signedCall: false,
+  wrapperCode: "FormationViolation",
+  payloadCode: "FormationViolation",
+  callResultError: false,
+  errorCodes: legacyCodes,
+} as const);
+
 export const versionRules: { readonly [V in Version]: VersionRules<V> } = Object.freeze({
-  "1.6": Object.freeze({
-    messageTypes: Object.freeze([2, 3, 4]),
-    signedCall: false,
-    wrapperCode: "FormationViolation",
-    payloadCode: "FormationViolation",
-    callResultError: false,
-    errorCodes: rpcErrorCodes["1.6"],
-  }),
+  "1.2": legacyRules,
+  "1.5": legacyRules,
+  "1.6": legacyRules,
   "2.0.1": Object.freeze({
     messageTypes: Object.freeze([2, 3, 4]),
     signedCall: true,

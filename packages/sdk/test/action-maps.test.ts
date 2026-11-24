@@ -6,7 +6,7 @@ import { actionCatalog } from "../src/model/index.js";
 describe("action catalog", () => {
   it("re-exports the generated catalog", () => {
     expect(actionCatalog).toEqual(generatedCatalog);
-    expect(Object.keys(actionCatalog)).toEqual(["1.6", "2.0.1", "2.1"]);
+    expect(Object.keys(actionCatalog)).toEqual(["1.2", "1.5", "1.6", "2.0.1", "2.1"]);
   });
 
   it("is deeply frozen", () => {

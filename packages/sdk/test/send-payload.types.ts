@@ -13,6 +13,8 @@ export type EverySend21 = Expect<
   Equal<[SendPayloadOf<"2.1", SendAction<"2.1">>] extends [never] ? true : false, false>
 >;
 // Versions without SEND have no SEND payload at all.
+export type NoSend12 = Expect<Equal<SendPayloadOf<"1.2", SendAction<"1.2">>, never>>;
+export type NoSend15 = Expect<Equal<SendPayloadOf<"1.5", SendAction<"1.5">>, never>>;
 export type NoSend16 = Expect<Equal<SendPayloadOf<"1.6", SendAction<"1.6">>, never>>;
 export type NoSend201 = Expect<Equal<SendPayloadOf<"2.0.1", SendAction<"2.0.1">>, never>>;
 
@@ -32,6 +34,10 @@ export const streamWrongBasetime: SendPayloadOf<"2.1", "NotifyPeriodicEventStrea
 
 // @ts-expect-error BootNotification is a CALL, not a SEND
 export type CallAsSend = SendPayloadOf<"2.1", "BootNotification">;
+// @ts-expect-error OCPP 1.2 has no SEND message
+export type Send12 = SendPayloadOf<"1.2", "NotifyPeriodicEventStream">;
+// @ts-expect-error OCPP 1.5 has no SEND message
+export type Send15 = SendPayloadOf<"1.5", "NotifyPeriodicEventStream">;
 // @ts-expect-error OCPP 1.6 has no SEND message
 export type Send16 = SendPayloadOf<"1.6", "NotifyPeriodicEventStream">;
 // @ts-expect-error OCPP 2.0.1 has no SEND message

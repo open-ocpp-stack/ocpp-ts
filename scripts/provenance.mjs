@@ -15,9 +15,12 @@ const reviewedReleases = new Map([["1.2"], ["1.5"], ["1.6", 2], ["2.0.1", 4], ["
 // Supplementary OCA archives a release must declare: version, id, edition.
 const reviewedSupplements = [["1.6", "security-whitepaper", 4]];
 // Versions OCA publishes without JSON schema, OCPP-J specification or edition.
-// This list and the lists exported below have counterparts in
+// This list and the constants exported below have counterparts in
 // audit-oca-sources.py: provenance.test.mjs compares them.
 export const legacyVersions = ["1.2", "1.5"];
+// Only origin of the JSON binding of a legacy version, which no archive
+// publishes: this project derives it from the WSDLs and OCPP-J 1.6 (ADR 0008).
+export const derivedJsonOrigin = "derived-ocpp-j-1.6";
 export const requiredLegacyReleaseKeys = [
   "version",
   "archive",
@@ -358,7 +361,43 @@ function generateBinding(inventoried, rules, originIds) {
   };
 }
 
+/**
+ * Checks that the JSON binding of each legacy version has the actions and the
+ * routes of its SOAP binding: the WSDLs it is derived from describe no other.
+ */
+function checkDerivedBindings(inventory, directions) {
+  for (const version of legacyVersions) {
+    const listed = ["json", "soap"].map((binding) => {
+      const ofBinding = (entry) => entry.version === version && entry.binding === binding;
+      const { types } = inventory.bindings.find(ofBinding);
+      const { rules } = directions.bindings.find(ofBinding);
+      return {
+        actions: Object.entries(types).flatMap(([type, actions]) =>
+          actions.map((action) => `${type} ${action}`),
+        ),
+        routes: rules.flatMap(({ type, sender, receiver, actions }) =>
+          actions.map((action) => `${type} ${sender} → ${receiver} ${action}`),
+        ),
+      };
+    });
+    for (const key of ["actions", "routes"]) {
+      const [json, soap] = listed.map((binding) => new Set(binding[key]));
+      const onlyJson = [...json].filter((entry) => !soap.has(entry));
+      const onlySoap = [...soap].filter((entry) => !json.has(entry));
+      const differences = [
+        ...(onlyJson.length > 0 ? [`only json ${onlyJson.join(", ")}`] : []),
+        ...(onlySoap.length > 0 ? [`only soap ${onlySoap.join(", ")}`] : []),
+      ];
+      assert(
+        differences.length === 0,
+        `OCPP ${version} json and soap bindings have different ${key}: ${differences.join(", ")}`,
+      );
+    }
+  }
+}
+
 function originIdsOf({ releases }, { version, binding }) {
+  if (binding === "json" && legacyVersions.includes(version)) return [derivedJsonOrigin];
   const { supplements = [] } = releases.find((release) => release.version === version);
   return [
     "specification",
@@ -377,17 +416,37 @@ async function generateCapabilities(directory) {
   assert.equal(directions.formatVersion, 1);
   verifySources(manifest, inventory, notice);
   const key = ({ version, binding }) => `${version}/${binding}`;
-  const supported = ["1.2/soap", "1.5/soap", "1.6/json", "1.6/soap", "2.0.1/json", "2.1/json"];
-  assert.deepEqual(inventory.bindings.map(key), supported);
-  assert.deepEqual(directions.bindings.map(key), supported);
+  const supported = [
+    "1.2/json",
+    "1.2/soap",
+    "1.5/json",
+    "1.5/soap",
+    "1.6/json",
+    "1.6/soap",
+    "2.0.1/json",
+    "2.1/json",
+  ];
+  for (const [file, { bindings }] of [
+    ["inventory.json", inventory],
+    ["directions.json", directions],
+  ]) {
+    const listed = bindings.map(key);
+    assert.deepEqual(
+      listed,
+      supported,
+      `normative/${file} must list the supported bindings in order: ${supported.join(", ")}; got ${listed.join(", ")}`,
+    );
+  }
+  const bindings = inventory.bindings.map((binding, index) =>
+    generateBinding(binding, directions.bindings[index].rules, originIdsOf(manifest, binding)),
+  );
+  checkDerivedBindings(inventory, directions);
   return {
     formatVersion: 1,
     sourceManifestSha256: fingerprint(manifest),
     inventorySha256: fingerprint(inventory),
     directionRulesSha256: fingerprint(directions),
-    bindings: inventory.bindings.map((binding, index) =>
-      generateBinding(binding, directions.bindings[index].rules, originIdsOf(manifest, binding)),
-    ),
+    bindings,
   };
 }
 

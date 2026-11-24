@@ -3,6 +3,46 @@
   "bindings": [
     {
       "version": "1.2",
+      "binding": "json",
+      "rules": [
+        {
+          "type": "CALL",
+          "sender": "station",
+          "receiver": "csms",
+          "source": "CentralSystemService WSDL portType; JSON binding derived by this project (ADR 0008)",
+          "actions": [
+            "Authorize",
+            "BootNotification",
+            "DiagnosticsStatusNotification",
+            "FirmwareStatusNotification",
+            "Heartbeat",
+            "MeterValues",
+            "StartTransaction",
+            "StatusNotification",
+            "StopTransaction"
+          ]
+        },
+        {
+          "type": "CALL",
+          "sender": "csms",
+          "receiver": "station",
+          "source": "ChargePointService WSDL portType; JSON binding derived by this project (ADR 0008)",
+          "actions": [
+            "ChangeAvailability",
+            "ChangeConfiguration",
+            "ClearCache",
+            "GetDiagnostics",
+            "RemoteStartTransaction",
+            "RemoteStopTransaction",
+            "Reset",
+            "UnlockConnector",
+            "UpdateFirmware"
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.2",
       "binding": "soap",
       "rules": [
         {
@@ -35,6 +75,53 @@
             "RemoteStartTransaction",
             "RemoteStopTransaction",
             "Reset",
+            "UnlockConnector",
+            "UpdateFirmware"
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.5",
+      "binding": "json",
+      "rules": [
+        {
+          "type": "CALL",
+          "sender": "station",
+          "receiver": "csms",
+          "source": "CentralSystemService WSDL portType; JSON binding derived by this project (ADR 0008)",
+          "actions": [
+            "Authorize",
+            "BootNotification",
+            "DataTransfer",
+            "DiagnosticsStatusNotification",
+            "FirmwareStatusNotification",
+            "Heartbeat",
+            "MeterValues",
+            "StartTransaction",
+            "StatusNotification",
+            "StopTransaction"
+          ]
+        },
+        {
+          "type": "CALL",
+          "sender": "csms",
+          "receiver": "station",
+          "source": "ChargePointService WSDL portType; JSON binding derived by this project (ADR 0008)",
+          "actions": [
+            "CancelReservation",
+            "ChangeAvailability",
+            "ChangeConfiguration",
+            "ClearCache",
+            "DataTransfer",
+            "GetConfiguration",
+            "GetDiagnostics",
+            "GetLocalListVersion",
+            "RemoteStartTransaction",
+            "RemoteStopTransaction",
+            "ReserveNow",
+            "Reset",
+            "SendLocalList",
             "UnlockConnector",
             "UpdateFirmware"
           ]

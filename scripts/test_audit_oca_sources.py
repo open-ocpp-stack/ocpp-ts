@@ -1,5 +1,6 @@
 """Tests of the legacy releases in audit-oca-sources.py, without OCA files or network."""
 
+import copy
 import hashlib
 import importlib.util
 import io
@@ -124,6 +125,13 @@ class ReadReleases(unittest.TestCase):
                     with self.subTest(version, soap=soap_specification, errata=len(errata)):
                         bindings, verified, schemas = self.read(release)
                         self.assertEqual(bindings, [{
+                            "version": version,
+                            "binding": "json",
+                            "types": {"CALL": ["Authorize", "Heartbeat", "Reset"], "SEND": []},
+                            "origins": {
+                                "derived-ocpp-j-1.6": ["Authorize", "Heartbeat", "Reset"],
+                            },
+                        }, {
                             "version": version,
                             "binding": "soap",
                             "types": {"CALL": ["Authorize", "Heartbeat", "Reset"], "SEND": []},
@@ -290,6 +298,20 @@ class RefusedBeforeAnyFetch(unittest.TestCase):
         for release in self.manifest["releases"]:
             with self.subTest(release["version"]):
                 audit.check_release_keys(release)
+
+    def test_reserved_supplement_ids(self):
+        for reserved in ("specification", "derived-ocpp-j-1.6"):
+            with self.subTest(reserved):
+                release = copy.deepcopy(
+                    next(entry for entry in self.manifest["releases"] if entry["version"] == "1.6")
+                )
+                release["supplements"][0]["id"] = reserved
+                with self.assertRaises(ValueError) as raised:
+                    audit.check_release_keys(release)
+                self.assertEqual(
+                    str(raised.exception),
+                    f"OCPP 1.6 supplement id {reserved} is reserved for an action origin",
+                )
 
     def test_other_releases_keep_their_own_nested_keys(self):
         [release] = [entry for entry in self.manifest["releases"] if entry["version"] == "1.6"]

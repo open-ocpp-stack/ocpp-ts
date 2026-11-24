@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
 import { actionCatalog } from "../src/model/generated/actions.js";
 import { prototypeActions } from "../src/model/index.js";
-import type { Binding } from "../src/model/index.js";
+import type { Binding, Version } from "../src/model/index.js";
 
 const roles = ["station", "csms", "local-controller"] as const;
 
@@ -13,8 +13,7 @@ interface RoleCapabilities {
 }
 
 interface BindingCapabilities {
-  // The matrix covers more versions than the public Version type.
-  readonly version: string;
+  readonly version: Version;
   readonly binding: Binding;
   readonly actions: Readonly<Record<(typeof roles)[number], RoleCapabilities>>;
 }
@@ -51,8 +50,6 @@ describe("generated action catalog", () => {
   it("matches the role directions of every JSON binding in the capability matrix", () => {
     const json = matrix.bindings.filter(({ binding }) => binding === "json");
     expect(json.map(({ version }) => version)).toEqual(Object.keys(catalog));
-    expect(json.map(({ version }) => version)).not.toContain("1.2");
-    expect(json.map(({ version }) => version)).not.toContain("1.5");
     for (const { version, actions } of json) {
       for (const role of roles) {
         expect(actionsWhere(version, "CALL", ({ sender }) => sender === role)).toEqual(
@@ -79,9 +76,11 @@ describe("generated action catalog", () => {
 });
 
 describe("prototype action directions in the normative matrix", () => {
-  it("recognizes all six bindings and verifies every modeled action", () => {
+  it("recognizes all eight bindings and verifies every modeled action", () => {
     expect(matrix.bindings.map(({ version, binding }) => [version, binding])).toEqual([
+      ["1.2", "json"],
       ["1.2", "soap"],
+      ["1.5", "json"],
       ["1.5", "soap"],
       ["1.6", "json"],
       ["1.6", "soap"],

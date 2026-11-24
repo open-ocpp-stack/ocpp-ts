@@ -8,6 +8,8 @@ import type { Result, Version } from "../src/model/index.js";
 import { categoryCodes } from "../src/validation/codes.js";
 import { createValidator } from "../src/validation/index.js";
 import type { DiagnosticCategory, ValidationFailure } from "../src/validation/index.js";
+import { schemas as v12 } from "../src/validation/v12.js";
+import { schemas as v15 } from "../src/validation/v15.js";
 import { schemas as v16 } from "../src/validation/v16.js";
 import { schemas as v201 } from "../src/validation/v201.js";
 import { schemas as v21 } from "../src/validation/v21.js";
@@ -25,6 +27,18 @@ type Run = (fixture: Omit<Fixture, "pointer">) => Result<void, ValidationFailure
 const limitsOf = ({ limits }: Omit<Fixture, "pointer">) => (limits === undefined ? {} : { limits });
 // The fixture kinds are checked at runtime: a kind the version lacks throws.
 const validators: Readonly<Record<Version, Run>> = {
+  "1.2": (fixture) =>
+    createValidator({ version: "1.2", schemas: v12, ...limitsOf(fixture) }).validate(
+      fixture.action,
+      fixture.kind as "request",
+      fixture.payload,
+    ),
+  "1.5": (fixture) =>
+    createValidator({ version: "1.5", schemas: v15, ...limitsOf(fixture) }).validate(
+      fixture.action,
+      fixture.kind as "request",
+      fixture.payload,
+    ),
   "1.6": (fixture) =>
     createValidator({ version: "1.6", schemas: v16, ...limitsOf(fixture) }).validate(
       fixture.action,
@@ -47,6 +61,18 @@ const validators: Readonly<Record<Version, Run>> = {
 
 const token2x = { idToken: { idToken: "04A2B3C4", type: "Central" } };
 const valid: Record<Version, readonly Omit<Fixture, "pointer">[]> = {
+  "1.2": [
+    { action: "Authorize", kind: "request", payload: { idTag: "04A2B3C4" } },
+    { action: "BootNotification", kind: "response", payload: { status: "Rejected" } },
+  ],
+  "1.5": [
+    { action: "Authorize", kind: "request", payload: { idTag: "04A2B3C4" } },
+    {
+      action: "BootNotification",
+      kind: "response",
+      payload: { status: "Accepted", currentTime: "2026-11-22T10:00:00Z", heartbeatInterval: 300 },
+    },
+  ],
   "1.6": [
     { action: "Authorize", kind: "request", payload: { idTag: "04A2B3C4" } },
     { action: "Authorize", kind: "response", payload: { idTagInfo: { status: "Accepted" } } },
@@ -90,6 +116,34 @@ const negative16: Record<DiagnosticCategory, Fixture> = {
   },
   "unknown-action": { action: "NoSuchAction", kind: "request", payload: {}, pointer: "" },
 };
+// Differences between the derived schemas and the 1.6 ones: 1.2 has no length
+// limit and no DataTransfer, and both name the 1.6 `interval` heartbeatInterval.
+const negative12: Record<DiagnosticCategory, Fixture> = {
+  ...negative16,
+  type: {
+    action: "BootNotification",
+    kind: "response",
+    payload: { status: "Accepted", heartbeatInterval: "300" },
+    pointer: "/heartbeatInterval",
+  },
+  "unknown-action": { action: "DataTransfer", kind: "request", payload: {}, pointer: "" },
+};
+const negative15: Record<DiagnosticCategory, Fixture> = {
+  ...negative16,
+  occurrence: {
+    action: "BootNotification",
+    kind: "response",
+    payload: { status: "Accepted", currentTime: "2026-11-22T10:00:00Z", interval: 300 },
+    pointer: "",
+  },
+  value: {
+    action: "Authorize",
+    kind: "request",
+    payload: { idTag: "0".repeat(21) },
+    pointer: "/idTag",
+  },
+  "unknown-action": { action: "TriggerMessage", kind: "request", payload: {}, pointer: "" },
+};
 const negative2x: Record<DiagnosticCategory, Fixture> = {
   structure: {
     action: "Authorize",
@@ -120,6 +174,8 @@ const negative2x: Record<DiagnosticCategory, Fixture> = {
   "unknown-action": { action: "NoSuchAction", kind: "response", payload: {}, pointer: "" },
 };
 const negative: Record<Version, Record<DiagnosticCategory, Fixture>> = {
+  "1.2": negative12,
+  "1.5": negative15,
   "1.6": negative16,
   "2.0.1": negative2x,
   "2.1": negative2x,

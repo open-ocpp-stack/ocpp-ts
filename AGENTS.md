@@ -48,8 +48,8 @@ the repository and the package may carry the official JSON schemas verbatim
 (`packages/sdk/schemas/`, checked against its manifest) and types generated
 from them without their `description` text. Keep source archives,
 specification PDFs and WSDLs out of the repository and the package, and never
-edit, format or lint the vendored schemas. The repository also carries the 1.2
-and 1.5 JSON schemas this project derives from the pinned WSDLs
+edit, format or lint the vendored schemas. The repository and the package also
+carry the 1.2 and 1.5 JSON schemas this project derives from the pinned WSDLs
 (`packages/sdk/derived-schemas/`, not OCA files): never hand-edit them,
 regenerate them with
 `python3 scripts/derive-legacy-schemas.py --archive-dir <dir> --write`. Inspect

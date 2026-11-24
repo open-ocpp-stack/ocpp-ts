@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { decodeFrame, encodeFrame } from "../src/index.js";
 import type { EncodeReason, Version } from "../src/index.js";
-import { modern, versions } from "./wire-versions.js";
+import { legacy as legacyVersions, modern, versions } from "./wire-versions.js";
 
 /** Bypasses the type gating, as a JavaScript caller or a cast would. */
 function encodeUnchecked(frame: unknown, version: Version) {
@@ -50,9 +50,9 @@ const everywhere: readonly Case[] = [
 
 // J16 §4.1.3 (types 2-4 only), J16 §4.2.3 Table 7; signed messages are 2.x only (P4 §7.1).
 const legacy: readonly Case[] = [
-  ["CALLRESULTERROR (5) not in 1.6", [5, "1", "GenericError", "", {}], "unsupported-message-type"],
-  ["SEND (6) not in 1.6", [6, "1", "NotifyEvent", {}], "unsupported-message-type"],
-  ["signed CALL not in 1.6", [2, "1", {}, "Heartbeat-Signed", {}], "unsupported-message-type"],
+  ["CALLRESULTERROR (5) not in 1.x", [5, "1", "GenericError", "", {}], "unsupported-message-type"],
+  ["SEND (6) not in 1.x", [6, "1", "NotifyEvent", {}], "unsupported-message-type"],
+  ["signed CALL not in 1.x", [2, "1", {}, "Heartbeat-Signed", {}], "unsupported-message-type"],
   ["2.x code RpcFrameworkError", [4, "1", "RpcFrameworkError", "", {}], "invalid-error"],
   ["2.x spelling FormatViolation", [4, "1", "FormatViolation", "", {}], "invalid-error"],
 ];
@@ -113,7 +113,7 @@ const v21: readonly Case[] = [
 
 const refusals = [
   ...versions.flatMap((version) => everywhere.map((row) => [version, ...row] as const)),
-  ...legacy.map((row) => ["1.6", ...row] as const),
+  ...legacyVersions.flatMap((version) => legacy.map((row) => [version, ...row] as const)),
   ...modern.flatMap((version) => modernCases.map((row) => [version, ...row] as const)),
   ...v201.map((row) => ["2.0.1", ...row] as const),
   ...v21.map((row) => ["2.1", ...row] as const),
@@ -142,6 +142,19 @@ const common: readonly (readonly [label: string, frame: unknown])[] = [
 
 type Accepted = readonly [version: Version, label: string, frame: unknown];
 
+// J16 §4.2.3: Table 7 keeps the misspelled codes (J16E §5.1/§5.2).
+const legacyOnly: readonly (readonly [label: string, frame: unknown])[] = [
+  ["CALLERROR FormationViolation (J16 Table 7)", [4, "1", "FormationViolation", "", {}]],
+  [
+    "CALLERROR OccurenceConstraintViolation (J16 Table 7)",
+    [4, "1", "OccurenceConstraintViolation", "", {}],
+  ],
+  [
+    "CALLERROR description over 255 (no limit in J16 Table 6)",
+    [4, "1", "GenericError", longDescription, {}],
+  ],
+];
+
 const modernOnly: readonly (readonly [label: string, frame: unknown])[] = [
   ["CALLERROR RpcFrameworkError (Table 8-9)", [4, "1", "RpcFrameworkError", "", {}]],
   ["CALLERROR description of 255 (Table 7)", [4, "1", "GenericError", "x".repeat(255), {}]],
@@ -150,12 +163,7 @@ const modernOnly: readonly (readonly [label: string, frame: unknown])[] = [
 
 const accepted: readonly Accepted[] = [
   ...versions.flatMap((version) => common.map((row): Accepted => [version, ...row])),
-  ["1.6", "CALLERROR FormationViolation (J16 Table 7)", [4, "1", "FormationViolation", "", {}]],
-  [
-    "1.6",
-    "CALLERROR description over 255 (no limit in J16 Table 6)",
-    [4, "1", "GenericError", longDescription, {}],
-  ],
+  ...legacyVersions.flatMap((version) => legacyOnly.map((row): Accepted => [version, ...row])),
   ...modern.flatMap((version) => modernOnly.map((row): Accepted => [version, ...row])),
   [
     "2.1",
@@ -171,8 +179,8 @@ describe("encodeFrame accepts every permitted frame kind", () => {
     expect(encodeUnchecked(frame, version)).toStrictEqual({ ok: true, raw: JSON.stringify(frame) });
   });
 
-  it("writes the OCPP-J array literally (J16 §4.2.1)", () => {
-    const result = encodeFrame([2, "1", "Heartbeat", {}], { version: "1.6" });
+  it.each(legacyVersions)("writes the OCPP-J array literally on %s (J16 §4.2.1)", (version) => {
+    const result = encodeFrame([2, "1", "Heartbeat", {}], { version });
     expect(result).toStrictEqual({ ok: true, raw: '[2,"1","Heartbeat",{}]' });
   });
 });

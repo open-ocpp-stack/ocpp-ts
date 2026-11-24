@@ -7,6 +7,8 @@ side-effect free and portable across Node.js 22.13+, 24.x, 26.x and Bun 1.4.5. I
 | -------------------- | ------------------------------------------------------------ |
 | none                 | Functional SDK facade                                        |
 | `/model`             | Version, binding, role, message contracts and action catalog |
+| `/model/v12`         | OCPP 1.2 payload types and CALL maps, types only             |
+| `/model/v15`         | OCPP 1.5 payload types and CALL maps, types only             |
 | `/model/v16`         | OCPP 1.6 payload types and CALL maps, types only             |
 | `/model/v201`        | OCPP 2.0.1 payload types and CALL maps, types only           |
 | `/model/v21`         | OCPP 2.1 payload types and CALL maps, types only             |
@@ -14,6 +16,8 @@ side-effect free and portable across Node.js 22.13+, 24.x, 26.x and Bun 1.4.5. I
 | `/rpc`               | Session operations, handlers, results and events             |
 | `/transports/memory` | In-process negotiation and exchange for M0                   |
 | `/validation`        | Payload validator, action authorization, per-version codes   |
+| `/validation/v12`    | OCPP 1.2 derived JSON schemas, keyed by action, frozen       |
+| `/validation/v15`    | OCPP 1.5 derived JSON schemas, keyed by action, frozen       |
 | `/validation/v16`    | OCPP 1.6 vendored JSON schemas, keyed by action, frozen      |
 | `/validation/v201`   | OCPP 2.0.1 vendored JSON schemas, keyed by action, frozen    |
 | `/validation/v21`    | OCPP 2.1 vendored JSON schemas, keyed by action, frozen      |
@@ -32,12 +36,21 @@ artifact has zero runtime dependencies, including optional, peer and bundled
 dependencies.
 
 The package ships the vendored JSON schemas verbatim under `schemas/`, with
-their manifest and notice. Each `/validation` version entry point imports its
-own version's schemas only, as JSON modules, so importing one version never
-loads another. `/validation` loads no schema: its validator receives one
-version's set. The internal JSON Schema engine ships in `dist/json-schema/`
-without an export. [Validation](validation.md) describes the checks, their order
-and the error codes per version.
+their manifest and notice. It ships the OCPP 1.2 and 1.5 schemas under
+`derived-schemas/`, with their own manifest and
+[notice](../packages/sdk/derived-schemas/NOTICE.md). This project derives them:
+they are not Open Charge Alliance (OCA) schemas
+([ADR 0008](decisions/0008-derived-json-binding-for-ocpp-12-and-15.md)). The
+payload types of `/model/v12` and `/model/v15` are generated from them.
+
+Each `/validation` version entry point imports its own version's directory
+only, as JSON modules, so importing one version never loads another. The
+boundary check of the package verifier enforces it: every version has one
+schema directory, and a version without that rule fails. `/validation` loads no
+schema: its validator receives one version's set. The internal JSON Schema
+engine ships in `dist/json-schema/` without an export.
+[Validation](validation.md) describes the checks, their order and the error
+codes per version.
 
 Architecture decisions are recorded as MADR in
 [`docs/decisions/`](decisions/README.md).
@@ -52,7 +65,7 @@ installation boundary.
 
 Bun uses the isolated linker with hoisting disabled to expose undeclared
 workspace dependencies. CI verifies the frozen installation. Knip checks
-unused dependencies and code with the twelve public SDK entry points declared.
+unused dependencies and code with the sixteen public SDK entry points declared.
 The build uses TypeScript 7 to emit unbundled ESM and declarations, preserving
 the module boundaries and explicit export map. Vite+ runs checks and tests.
 The packed artifacts and external resolver tests verify this build. Revisit
@@ -64,12 +77,24 @@ external project compiles the public imports with NodeNext and Bundler
 resolution, under TypeScript 7 and TypeScript 6, and runs
 [the BootNotification example](../examples/boot-notification.ts).
 It also compiles payload types imported from the type-only version entry
-points, whose JavaScript modules are empty, and loads a `/validation` schema
-set, whose JSON imports must print no runtime warning, into a `/validation`
-validator.
-The npm installs enable engine checks. The verifier reports the tarball size,
-files and dependency trees. Set `OCPP_PACK_DIR` to an absolute directory to
-retain the tarball.
+points, whose JavaScript modules are empty. For OCPP 1.2 and 1.5 it expects
+compile errors too: `interval` in a 1.5 BootNotification response, and
+DataTransfer in 1.2.
+
+Each project loads the `/validation/v12`, `/validation/v15` and
+`/validation/v16` schema sets into a `/validation` validator, one set per
+process. Their JSON imports must print no runtime warning. The 1.2 and 1.5 runs
+check their action count, accept `heartbeatInterval` and refuse `interval` in a
+BootNotification response, and decode then encode an Authorize CALL. The
+verifier also compares the SHA-256 of every installed derived schema with its
+manifest.
+
+The tarball must hold exactly the allowlisted files. The allowlist takes both
+schema directories from their manifests. Whatever the manifests list, no packed
+file may have the extension `.wsdl`, `.xsd`, `.xml`, `.pdf` or `.zip`. The npm
+installs enable engine checks. The verifier reports the tarball size, files and
+dependency trees. Set `OCPP_PACK_DIR` to an absolute directory to retain the
+tarball.
 
 ```sh
 mise install node@22.13.0 node@24.0.0 node@24.22.3 node@26.0.0

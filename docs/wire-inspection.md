@@ -185,8 +185,8 @@ contains every failure. It does not replace `decodeFrame` in the session.
 
 A relay that shows each text message to the inspector and then forwards it
 delivers the same string it received. `packages/sdk/test/wire-relay.test.ts` runs such a
-relay on 1.6, 2.0.1 and 2.1, in both directions, with a valid frame of each
-type the version defines and the fidelity vectors (refused frames, truncated
+relay on 1.2, 1.5, 1.6, 2.0.1 and 2.1, in both directions, with a valid frame of
+each type the version defines and the fidelity vectors (refused frames, truncated
 JSON, whitespace, unicode, lone surrogates, an unknown vendor action, an
 unknown message type). It asserts that the far side receives the same string,
 hence the same UTF-8 bytes, that the observation's `raw` is that same string

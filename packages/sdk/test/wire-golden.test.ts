@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { decodeFrame, encodeFrame } from "../src/index.js";
 import type { Version } from "../src/index.js";
-import { modern, versions } from "./wire-versions.js";
+import { legacy, modern, versions } from "./wire-versions.js";
 
 type Golden = readonly [label: string, wire: string, frame: readonly unknown[]];
 
@@ -117,13 +117,13 @@ type Evidence = readonly [
 // Decoding keeps the received text as evidence and yields a frame equal by
 // value; encoding that frame writes compact JSON in the frame's key order.
 const evidence: readonly Evidence[] = [
-  [
-    "1.6",
+  ...legacy.map((version): Evidence => [
+    version,
     "whitespace between elements",
     '[ 2 , "1" , "Heartbeat" , { } ]',
     [2, "1", "Heartbeat", {}],
     '[2,"1","Heartbeat",{}]',
-  ],
+  ]),
   [
     "2.0.1",
     "newlines and indentation",
@@ -138,13 +138,13 @@ const evidence: readonly Evidence[] = [
     [3, "1", { status: "Accepted", currentTime: "2013-02-01T20:53:32.486Z", interval: 300 }],
     '[3,"1",{"status":"Accepted","currentTime":"2013-02-01T20:53:32.486Z","interval":300}]',
   ],
-  [
-    "1.6",
+  ...legacy.map((version): Evidence => [
+    version,
     "vendor fields kept in the payload",
     '[2,"1","DataTransfer",{"x-acme": {"debug": true}, "vendorId": "acme"}]',
     [2, "1", "DataTransfer", { vendorId: "acme", "x-acme": { debug: true } }],
     '[2,"1","DataTransfer",{"vendorId":"acme","x-acme":{"debug":true}}]',
-  ],
+  ]),
   [
     "2.1",
     "null payload with spaces",

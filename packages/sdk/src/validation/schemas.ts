@@ -1,9 +1,12 @@
 import type { ActionRole, CallAction, SendAction, Version } from "../model/index.js";
 
-/** A JSON Schema document, as vendored from the Open Charge Alliance. */
+/**
+ * A JSON Schema document, as vendored from the Open Charge Alliance, or derived
+ * by this project for OCPP 1.2 and 1.5 (ADR 0008).
+ */
 export type JsonSchemaDocument = Readonly<Record<string, unknown>>;
 
-/** The vendored JSON schemas of one OCPP version, keyed by catalog action. */
+/** The JSON schemas of one OCPP version, keyed by catalog action. */
 export interface VersionSchemas<V extends Version> {
   readonly version: V;
   /** Request schema of every CALL action, whoever initiates it. */

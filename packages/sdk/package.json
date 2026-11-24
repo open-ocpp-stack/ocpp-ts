@@ -4,6 +4,7 @@
   "private": true,
   "license": "Apache-2.0",
   "files": [
+    "derived-schemas",
     "dist",
     "provenance/capabilities.json",
     "provenance/NOTICE.md",
@@ -20,6 +21,14 @@
     "./model": {
       "types": "./dist/model/index.d.ts",
       "import": "./dist/model/index.js"
+    },
+    "./model/v12": {
+      "types": "./dist/model/v12.d.ts",
+      "import": "./dist/model/v12.js"
+    },
+    "./model/v15": {
+      "types": "./dist/model/v15.d.ts",
+      "import": "./dist/model/v15.js"
     },
     "./model/v16": {
       "types": "./dist/model/v16.d.ts",
@@ -48,6 +57,14 @@
     "./validation": {
       "types": "./dist/validation/index.d.ts",
       "import": "./dist/validation/index.js"
+    },
+    "./validation/v12": {
+      "types": "./dist/validation/v12.d.ts",
+      "import": "./dist/validation/v12.js"
+    },
+    "./validation/v15": {
+      "types": "./dist/validation/v15.d.ts",
+      "import": "./dist/validation/v15.js"
     },
     "./validation/v16": {
       "types": "./dist/validation/v16.d.ts",

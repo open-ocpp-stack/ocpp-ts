@@ -2,6 +2,14 @@ import assert from "node:assert/strict";
 import { test } from "vite-plus/test";
 import { checkGraph, checkRuntimeDependencies, moduleReferences } from "./check-boundaries.mjs";
 
+const versionDirectories = [
+  ["v12", "../derived-schemas/v12"],
+  ["v15", "../derived-schemas/v15"],
+  ["v16", "../schemas/v16"],
+  ["v201", "../schemas/v201"],
+  ["v21", "../schemas/v21"],
+];
+
 test("collects static, re-export and literal dynamic import edges", () => {
   assert.deepEqual(
     moduleReferences(`import type { X } from "./a.js"; export * from "./b.js"; import("./c.js");`),
@@ -73,6 +81,48 @@ test("allows a validation version module to reach its own version's schemas", ()
   );
 });
 
+for (const [version, directory] of versionDirectories) {
+  test("allows validation " + version + " to reach " + directory, () => {
+    const graph = [["validation/generated/" + version + ".ts", [directory + "/Authorize.json"]]];
+    checkGraph(new Map(graph), []);
+  });
+
+  for (const foreign of [
+    ...versionDirectories.map(([, other]) => other).filter((other) => other !== directory),
+    // The same version under the other root.
+    directory.startsWith("../schemas/") ? "../derived-schemas/" + version : "../schemas/" + version,
+    // Another version of a name this one starts with, and a root of any name.
+    directory + "0",
+    "../other-schemas/" + version,
+  ]) {
+    test("rejects validation " + version + " reaching " + foreign, () => {
+      for (const start of ["validation/", "validation/generated/"]) {
+        const graph = new Map([
+          [start + version + ".ts", ["validation/schemas.ts"]],
+          ["validation/schemas.ts", [foreign + "/Authorize.json"]],
+        ]);
+        assert.throws(
+          () => checkGraph(graph, []),
+          new RegExp("Validation " + version + " schema dependency forbidden"),
+        );
+      }
+    });
+  }
+}
+
+for (const path of [
+  "validation/generated/v99.ts",
+  "validation/generated/legacy.ts",
+  "validation/v99.ts",
+]) {
+  test("rejects " + path + " while its version has no schema directory rule", () => {
+    assert.throws(
+      () => checkGraph(new Map([[path, []]]), []),
+      new RegExp("No schema directory rule for " + path),
+    );
+  });
+}
+
 for (const [name, graph] of [
   ["directly", [["validation/generated/v16.ts", ["../schemas/v21/AuthorizeRequest.json"]]]],
   [
@@ -110,6 +160,7 @@ test("allows the validation API to reach the engine, the codes and the model", (
 
 for (const [name, graph] of [
   ["directly", [["validation/index.ts", ["../schemas/v16/Authorize.json"]]]],
+  ["of the derived root", [["validation/index.ts", ["../derived-schemas/v12/Authorize.json"]]]],
   [
     "through a version module",
     [

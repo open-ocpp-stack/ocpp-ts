@@ -73,7 +73,7 @@ describe("normative provenance", () => {
 
   it("checks the generated matrix and verifies representative directions", async () => {
     const matrix = await checkProvenance(fixture);
-    expect(matrix.bindings).toHaveLength(6);
+    expect(matrix.bindings).toHaveLength(8);
     for (const { actions, binding, version } of matrix.bindings) {
       expect(actions.station.CALL).toContain("BootNotification");
       expect(actions.csms.CALL).toContain("Reset");
@@ -103,17 +103,59 @@ describe("normative provenance", () => {
     },
   );
 
+  it.each(legacyCalls)(
+    "lists the same actions by role for the derived JSON binding of OCPP %s",
+    async (version, stationCalls, csmsCalls) => {
+      const { bindings } = await checkProvenance(fixture);
+      const unused = { CALLRESULTERROR: [], SEND: [] };
+      const json = find(bindings, version, "json");
+      expect(json.actions).toEqual({
+        station: { CALL: stationCalls, CALLRESULT: csmsCalls, CALLERROR: csmsCalls, ...unused },
+        csms: { CALL: csmsCalls, CALLRESULT: stationCalls, CALLERROR: stationCalls, ...unused },
+        "local-controller": { CALL: [], CALLRESULT: [], CALLERROR: [], ...unused },
+      });
+      expect(json.origins).toEqual({
+        "derived-ocpp-j-1.6": [...new Set([...stationCalls, ...csmsCalls])].sort(),
+      });
+    },
+  );
+
   it("lists DataTransfer in both directions from OCPP 1.5", async () => {
     const { bindings } = await checkProvenance(fixture);
-    for (const [version, listed] of [
-      ["1.2", false],
-      ["1.5", true],
+    for (const [version, binding, listed] of [
+      ["1.2", "json", false],
+      ["1.2", "soap", false],
+      ["1.5", "json", true],
+      ["1.5", "soap", true],
     ]) {
-      const { actions } = find(bindings, version, "soap");
+      const { actions } = find(bindings, version, binding);
       expect(actions.station.CALL.includes("DataTransfer")).toBe(listed);
       expect(actions.csms.CALL.includes("DataTransfer")).toBe(listed);
     }
   });
+
+  it.each([
+    ["1.2", "station", "csms"],
+    ["1.2", "csms", "station"],
+    ["1.5", "station", "csms"],
+    ["1.5", "csms", "station"],
+  ])(
+    "rejects an OCPP %s JSON route from %s to %s that the WSDLs do not have",
+    async (version, sender, receiver) => {
+      const path = join(fixture, "normative/directions.json");
+      const directions = JSON.parse(await readFile(path, "utf8"));
+      ruleOf(find(directions.bindings, version, "json"), sender, receiver).receiver =
+        "local-controller";
+      await writeFile(path, JSON.stringify(directions));
+      await expect(checkProvenance(fixture)).rejects.toThrow(
+        new RegExp(
+          `OCPP ${version} json and soap bindings have different routes: ` +
+            `only json CALL ${sender} → local-controller \\w.*, ` +
+            `only soap CALL ${sender} → ${receiver} \\w`,
+        ),
+      );
+    },
+  );
 
   it("requires a redistribution notice", async () => {
     await rm(join(fixture, "packages/sdk/provenance/NOTICE.md"));

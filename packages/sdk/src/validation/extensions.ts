@@ -48,18 +48,24 @@ export interface CustomDataDescriptor<T = unknown> {
   readonly "~types"?: { readonly customData: T };
 }
 
+// A list, never "not 1.x": a version absent from it has no CustomData.
+const customDataVersions = Object.freeze(["2.0.1", "2.1"] as const satisfies readonly Version[]);
+type CustomDataVersion = (typeof customDataVersions)[number];
+
 /**
  * Extension registries of one validator. Every schema must declare `$schema`
- * and stay inside the subset the vendored schemas use; OCPP 1.6 has no
- * CustomData.
+ * and stay inside the subset the vendored schemas use. `createValidator`
+ * refuses a registry the version has no use for, even an empty one: OCPP 1.2
+ * has no DataTransfer, and no version before 2.0.1 has CustomData.
  */
 export interface ValidationExtensions<
   V extends Version = Version,
   A extends ActionDescriptor = ActionDescriptor,
 > {
   readonly actions?: readonly A[];
+  /** Not versioned: `createValidator` refuses it on OCPP 1.2, the type does not. */
   readonly dataTransfer?: readonly DataTransferDescriptor[];
-  readonly customData?: V extends "1.6" ? never : readonly CustomDataDescriptor[];
+  readonly customData?: V extends CustomDataVersion ? readonly CustomDataDescriptor[] : never;
 }
 
 /** Keys of the DataTransfer response being validated, which carries none itself. */
@@ -173,6 +179,10 @@ function listOf<T>(registries: object | undefined, key: string, define: (x: neve
   return list.map((descriptor) => define(descriptor as never));
 }
 
+const hasDataTransfer = (version: Version) => Object.hasOwn(actionCatalog[version], "DataTransfer");
+const hasCustomData = (version: Version) =>
+  (customDataVersions as readonly Version[]).includes(version);
+
 /**
  * Registered actions of `version` by name: catalog names and duplicates are
  * refused. `define` checks each descriptor: {@link defineAction} snapshots it,
@@ -215,7 +225,8 @@ export interface CompiledExtensions {
  * Snapshots, checks and compiles the registries of a `version` validator.
  *
  * @throws TypeError on a malformed or duplicate registration, a catalog
- * action name, CustomData for OCPP 1.6, or a schema the engine refuses.
+ * action name, a registry the version has no use for (DataTransfer in OCPP
+ * 1.2, CustomData before 2.0.1), or a schema the engine refuses.
  */
 export function compileExtensions(
   version: Version,
@@ -238,12 +249,17 @@ export function compileExtensions(
     return { ...(request && { request }), ...(response && { response }) };
   };
 
+  // Even an empty registry is refused where the version has no use for it.
+  const given = (key: keyof ValidationExtensions) =>
+    (extensions as Descriptor | undefined)?.[key] !== undefined;
+
   const actions = new Map<string, Validators>();
   for (const [action, descriptor] of registeredActions(version, extensions, defineAction)) {
     actions.set(action, both(`Extension action ${name(action)}`, descriptor));
   }
 
   const dataTransfer = new Map<string, DataTransferValidators>();
+  expect(!given("dataTransfer") || hasDataTransfer(version), `OCPP ${version} has no DataTransfer`);
   for (const descriptor of listOf(extensions, "dataTransfer", defineDataTransfer)) {
     const { vendorId, messageId } = descriptor;
     const label =
@@ -258,10 +274,7 @@ export function compileExtensions(
   }
 
   const customData = new Map<string, SchemaValidator>();
-  expect(
-    version !== "1.6" || (extensions as Descriptor | undefined)?.["customData"] === undefined,
-    "OCPP 1.6 has no CustomData",
-  );
+  expect(!given("customData") || hasCustomData(version), `OCPP ${version} has no CustomData`);
   for (const { vendorId, schema } of listOf(extensions, "customData", defineCustomData)) {
     const label = `CustomData vendorId ${name(vendorId)}`;
     expect(!customData.has(vendorId), `${label} is registered twice`);

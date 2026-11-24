@@ -50,9 +50,19 @@ export type CategoryCodeTable = {
   readonly [V in Version]: Record<DiagnosticCategory, RpcErrorCode<V>>;
 };
 
+const legacyCategoryCodes = {
+  structure: "FormationViolation",
+  occurrence: "OccurenceConstraintViolation",
+  type: "TypeConstraintViolation",
+  value: "PropertyConstraintViolation",
+  limit: "GenericError",
+  "unknown-action": "NotImplemented",
+} as const;
+
 /**
  * OCPP error code of each category, per version: J16 §4.2.3 Table 7 for 1.6,
- * P4-201 §4.3 Table 8 for 2.0.1 and P4-21 §4.3 Table 9 for 2.1.
+ * whose row 1.2 and 1.5 share, P4-201 §4.3 Table 8 for 2.0.1 and P4-21 §4.3
+ * Table 9 for 2.1.
  *
  * - `structure`: 1.6 FormationViolation ("syntactically incorrect or not
  *   conform the PDU structure"), 2.x ProtocolError ("not conform the PDU
@@ -66,14 +76,9 @@ export type CategoryCodeTable = {
  *   occurrence, type and value rows' keyword assignment.
  */
 export const categoryCodes = deepFreeze({
-  "1.6": {
-    structure: "FormationViolation",
-    occurrence: "OccurenceConstraintViolation",
-    type: "TypeConstraintViolation",
-    value: "PropertyConstraintViolation",
-    limit: "GenericError",
-    "unknown-action": "NotImplemented",
-  },
+  "1.2": legacyCategoryCodes,
+  "1.5": legacyCategoryCodes,
+  "1.6": legacyCategoryCodes,
   "2.0.1": {
     structure: "ProtocolError",
     occurrence: "OccurrenceConstraintViolation",
@@ -105,6 +110,12 @@ export type AuthorizationCodeTable = {
   readonly [V in Version]: Record<AuthorizationReason, RpcErrorCode<V>>;
 };
 
+const legacyAuthorizationCodes = {
+  "unknown-action": "NotImplemented",
+  "wrong-frame": "NotSupported",
+  "direction-not-allowed": "NotSupported",
+} as const;
+
 /**
  * OCPP error code of each authorization reason, per version, from the same
  * tables as {@link categoryCodes}. `unknown-action` is NotImplemented ("action
@@ -114,11 +125,9 @@ export type AuthorizationCodeTable = {
  * SDK's choice.
  */
 export const authorizationCodes = deepFreeze({
-  "1.6": {
-    "unknown-action": "NotImplemented",
-    "wrong-frame": "NotSupported",
-    "direction-not-allowed": "NotSupported",
-  },
+  "1.2": legacyAuthorizationCodes,
+  "1.5": legacyAuthorizationCodes,
+  "1.6": legacyAuthorizationCodes,
   "2.0.1": {
     "unknown-action": "NotImplemented",
     "wrong-frame": "NotSupported",
