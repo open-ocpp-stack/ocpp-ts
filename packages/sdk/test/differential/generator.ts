@@ -263,6 +263,21 @@ function sites(root: SchemaNode): readonly Site[] {
   return found;
 }
 
+/** The keywords that a random value seldom violates alone. */
+const BOUNDS = ["minimum", "maximum", "multipleOf", "minItems", "maxItems"] as const;
+
+/** Values around the bounds of `node`, and arrays of `item` just out of them. */
+function boundaries(node: SchemaNode, item: unknown): readonly unknown[] {
+  const numbers = [node.minimum, node.maximum]
+    .filter((bound) => bound !== undefined)
+    .flatMap((bound) => [bound - 1, bound + 1, bound - 0.1, bound + 0.1]);
+  const lengths = [(node.minItems ?? 0) - 1, (node.maxItems ?? -2) + 1];
+  const arrays = lengths
+    .filter((length) => length >= 0)
+    .map((length) => Array.from({ length }, () => item));
+  return [...numbers, ...arrays];
+}
+
 /** What a mutation does to the value of `node`; some results are valid too. */
 function changes(node: SchemaNode, root: SchemaNode): fc.Arbitrary<Mutation["change"]> {
   // One minimal item: `replacements` repeats it up to past `maxItems`, which is 1025 items.
@@ -270,6 +285,8 @@ function changes(node: SchemaNode, root: SchemaNode): fc.Arbitrary<Mutation["cha
     node.type === "array" ? [validInstance(node.items ?? {}, "minimal", root)] : undefined;
   const base = sample ?? validInstance(node, "minimal", root);
   const values: fc.Arbitrary<unknown>[] = [fc.constantFrom(...replacements(node, base)), json];
+  const around = boundaries(node, sample?.[0]);
+  if (around.length > 0) values.push(fc.constantFrom(...around), fc.constantFrom(...around));
   if (node.type === "string") {
     const { maxLength } = node;
     if (maxLength === undefined) values.push(shortText(20));
@@ -334,14 +351,15 @@ export function instances(root: SchemaNode): {
   readonly valid: fc.Arbitrary<unknown>;
   readonly mutated: fc.Arbitrary<unknown>;
   readonly arbitrary: fc.Arbitrary<unknown>;
+  /** A single mutation, of a node that carries `keyword`; the schema must have one. */
+  readonly aimed: (keyword: string) => fc.Arbitrary<unknown>;
 } {
   inventory(root);
   const of = validArbitraries(root);
   const valid = of(root);
   const changesOf = new Map<SchemaNode, fc.Arbitrary<Mutation["change"]>>();
-  const mutation = fc
-    .tuple(fc.constantFrom(...sites(root)), fc.nat(MAX_ITEMS))
-    .chain(([site, pick]) => {
+  const mutationAt = (candidates: readonly Site[]) =>
+    fc.tuple(fc.constantFrom(...candidates), fc.nat(MAX_ITEMS)).chain(([site, pick]) => {
       let change = changesOf.get(site.node);
       if (change === undefined) {
         change = changes(site.node, root);
@@ -349,7 +367,14 @@ export function instances(root: SchemaNode): {
       }
       return change.map((apply): Mutation => ({ ...site, pick, change: apply }));
     });
-  const mutatedBy = (minLength: number, maxLength: number) =>
+  const all = sites(root);
+  const bounded = all.filter(({ node }) => BOUNDS.some((keyword) => node[keyword] !== undefined));
+  // A bounded node is one among dozens: without a bias, its bound is seldom tried.
+  const anyMutation = fc.oneof(
+    { arbitrary: mutationAt(all), weight: 3 },
+    ...(bounded.length === 0 ? [] : [{ arbitrary: mutationAt(bounded), weight: 1 }]),
+  );
+  const mutatedBy = (minLength: number, maxLength: number, mutation = anyMutation) =>
     fc.tuple(valid, fc.array(mutation, { minLength, maxLength })).map(([instance, list]) =>
       // Ancestors first, so that a mutation does not erase a deeper one.
       list
@@ -366,5 +391,7 @@ export function instances(root: SchemaNode): {
       { arbitrary: mutatedBy(2, MAX_MUTATIONS), weight: 1 },
     ),
     arbitrary: fc.oneof(json, fc.record(names, { requiredKeys: [], noNullPrototype: true })),
+    aimed: (keyword) =>
+      mutatedBy(1, 1, mutationAt(all.filter(({ node }) => Object.hasOwn(node, keyword)))),
   };
 }
