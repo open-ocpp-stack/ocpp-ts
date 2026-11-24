@@ -1,0 +1,48 @@
+rules:
+  - id: dynamic-code-eval
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: eval runs a string as code. Parse the data instead, with JSON.parse for instance.
+    pattern-either:
+      - pattern: eval
+      - patterns:
+          - pattern-either:
+              - pattern: $GLOBAL.eval
+              - pattern: $GLOBAL["eval"]
+          - metavariable-regex: &global
+              metavariable: $GLOBAL
+              regex: ^(globalThis|window|self|global)$
+
+  - id: dynamic-code-function
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Function compiles a string as code. Write a function, or look one up in a map.
+    pattern-either:
+      - pattern: new Function(...)
+      - pattern: Function(...)
+      - patterns:
+          - pattern-either:
+              - pattern: new $GLOBAL.Function(...)
+              - pattern: $GLOBAL.Function(...)
+          - metavariable-regex: *global
+
+  - id: dynamic-code-timer
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: A timer runs a string as code. Pass a function.
+    patterns:
+      # Whatever is not known to be a string counts as a function, or as the delay
+      # of a timer of node:timers/promises.
+      - pattern-either:
+          - pattern: $TIMER("...", ...)
+          - pattern: $TIMER(`...`, ...)
+          - pattern: $TIMER(String(...), ...)
+          - pattern: $TIMER("..." + ..., ...)
+          - pattern: $TIMER($LEFT + "...", ...)
+          - pattern: $TIMER($LEFT + "..." + ..., ...)
+          - pattern: $TIMER(`...` + ..., ...)
+          - pattern: $TIMER($LEFT + `...`, ...)
+          - pattern: $TIMER($LEFT + `...` + ..., ...)
+      - metavariable-regex:
+          metavariable: $TIMER
+          regex: ^((globalThis|window|self|global)\.)?(setTimeout|setInterval)$

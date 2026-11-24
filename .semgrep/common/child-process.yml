@@ -1,0 +1,85 @@
+rules:
+  - id: child-process-exec
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: exec runs its command in a shell. Use execFile or spawn with an array of arguments.
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern-inside: &named |
+                  import { $F } from "$MODULE"
+                  ...
+              - pattern-either: &call
+                  - pattern: $F($COMMAND, ...)
+                  # A promisified exec is checked by nothing after that.
+                  - pattern: $UTIL.promisify($F)
+              - metavariable-regex:
+                  metavariable: $F
+                  regex: ^(exec|execSync)$
+          - patterns:
+              - pattern-either: &aliased
+                  - pattern-inside: |
+                      import { $NAME as $F } from "$MODULE"
+                      ...
+                  # As var, these also match let and const.
+                  - pattern-inside: |
+                      var { $NAME: $F } = require("$MODULE")
+                      ...
+                  - pattern-inside: |
+                      var { $NAME: $F } = await import("$MODULE")
+                      ...
+              - pattern-either: *call
+              - metavariable-regex: &exec
+                  metavariable: $NAME
+                  regex: ^(exec|execSync)$
+          - patterns:
+              - pattern-either: &namespace
+                  - pattern-inside: |
+                      import * as $NS from "$MODULE"
+                      ...
+                  - pattern-inside: |
+                      import $NS from "$MODULE"
+                      ...
+                  - pattern-inside: |
+                      $NS = require("$MODULE")
+                      ...
+                  - pattern-inside: |
+                      $NS = await import("$MODULE")
+                      ...
+              - pattern-either:
+                  - pattern: $NS.$NAME($COMMAND, ...)
+                  - pattern: $UTIL.promisify($NS.$NAME)
+              - metavariable-regex: *exec
+          - patterns:
+              - pattern-either:
+                  - pattern: require("$MODULE").$NAME($COMMAND, ...)
+                  - pattern: (await import("$MODULE")).$NAME($COMMAND, ...)
+              - metavariable-regex: *exec
+      - metavariable-regex: &module
+          metavariable: $MODULE
+          regex: ^(node:)?child_process$
+      - pattern-not: $CALLEE("...", ...)
+
+  - id: child-process-shell
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: With a shell, the command and its arguments are shell code. Remove the shell option.
+    options:
+      symbolic_propagation: true
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: *named
+                  - pattern-either: *aliased
+              - pattern: '$F(..., {..., shell: $SHELL, ...}, ...)'
+          - patterns:
+              - pattern-either: *namespace
+              - pattern: '$NS.$NAME(..., {..., shell: $SHELL, ...}, ...)'
+          - pattern: 'require("$MODULE").$NAME(..., {..., shell: $SHELL, ...}, ...)'
+          - pattern: '(await import("$MODULE")).$NAME(..., {..., shell: $SHELL, ...}, ...)'
+      - metavariable-regex: *module
+      - pattern-not: '$CALLEE(..., {..., shell: false, ...}, ...)'
+      # The shell receives the arguments too, so only a lone literal is fixed.
+      - pattern-not: $CALLEE("...", {...}, ...)
+      - pattern-not: $CALLEE("...", [], {...}, ...)

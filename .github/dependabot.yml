@@ -1,5 +1,6 @@
 # Dependabot does not track Bun and Node.js in mise.toml, packageManager and
-# the CI version checks: update them by hand.
+# the CI version checks, the tools in mise.security.toml, and the Semgrep image
+# in .github/check-sast.sh: update them by hand.
 version: 2
 updates:
   - package-ecosystem: bun
