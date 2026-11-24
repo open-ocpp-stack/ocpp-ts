@@ -27,8 +27,9 @@ part of a message.
 - Write the title of a pull request as a Conventional Commit header, without its
   number and without an instruction to skip the workflows: it becomes the subject
   of the squash commit. CI checks it, and checks it again when it is edited.
-- The other maintainer reviews. The author does not merge an unreviewed pull
-  request.
+- Until the first distributable version, the owner (`juherr`) reviews every pull
+  request and gives the go-ahead for its merge. After it, the other maintainer
+  reviews: see the [interim policy](docs/merge-policy.md#interim-policy).
 - The [required checks](docs/merge-policy.md#interim-policy) are green, and the
   branch is up to date with `main`. Update it with a rebase: CI refuses the merge
   commit of "Update branch", whose header is not conventional.

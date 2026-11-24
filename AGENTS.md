@@ -103,8 +103,8 @@ loads both under Node.
 ## Merging
 
 Follow the [merge policy](docs/merge-policy.md): nothing is enforced by GitHub, so
-the other maintainer reviews and the merger looks at the
-[required checks](docs/merge-policy.md#interim-policy). Merge by squash. The job
+the owner (`juherr`) reviews, until the first distributable version, and the merger
+looks at the [required checks](docs/merge-policy.md#interim-policy). Merge by squash. The job
 `title` requires a pull request title that is a Conventional Commit header, without
 its number. Update a branch by rebase. Never push to `main` or rewrite it.
 A new or renamed CI job: `.github/rulesets/main.json` (not applied) and

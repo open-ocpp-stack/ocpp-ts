@@ -30,10 +30,13 @@ to apply then is versioned: see [Apply the ruleset](#apply-the-ruleset).
 
 These are rules that people follow. **They are not technical enforcement.**
 
-- The other maintainer reviews. The author does not merge an unreviewed pull
-  request. This applies to the pull requests opened after the one that adds this
-  page is merged; this stack, #115 to #118, is merged by its author with the
-  owner's go-ahead.
+- Until the first distributable version, the first one published to npm
+  ([#41](https://github.com/open-ocpp-stack/ocpp-ts/issues/41)), the owner
+  (`juherr`) reviews every pull request, their own included, and gives the
+  go-ahead for each merge. This is not an independent review. The owner decided it
+  on 2026-11-24, after #115 to #118 were merged with the same go-ahead.
+- From that version on, the other maintainer reviews, and the author does not merge
+  an unreviewed pull request. Confirm this rule with `shiv3` before it applies.
 - A push after the review is reviewed too.
 - Nobody pushes to `main`, rewrites it or deletes it.
 - Merge by squash, with the title as the subject: see [Squash](#squash).
@@ -154,15 +157,15 @@ Do not rewrite `main` to repair a red push check:
 
 ## Bypass, force push, deletion and review
 
-| Subject                     | Interim rule         | With the ruleset                                                                                                                                                                                                                 |
-| --------------------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| bypass                      | none                 | no bypass actor: an administrator who can bypass is not stopped by the mistake that the rules are for                                                                                                                            |
-| force push, deletion        | never on `main`      | refused, for administrators too                                                                                                                                                                                                  |
-| direct push                 | never on `main`      | refused: a pull request is required                                                                                                                                                                                              |
-| approval                    | the other maintainer | one, from someone else than the last pusher; a push that changes the diff dismisses it                                                                                                                                           |
-| merge method                | squash               | squash only, and a linear history                                                                                                                                                                                                |
-| code owners, review threads | none                 | not required: there is no `CODEOWNERS` file, and with two maintainers the reviewer can withhold the approval                                                                                                                     |
-| renaming `main`             | agree on it first    | [refused without a bypass](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets#block-force-pushes): disable the ruleset, rename, enable it |
+| Subject                     | Interim rule                                     | With the ruleset                                                                                                                                                                                                                 |
+| --------------------------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| bypass                      | none                                             | no bypass actor: an administrator who can bypass is not stopped by the mistake that the rules are for                                                                                                                            |
+| force push, deletion        | never on `main`                                  | refused, for administrators too                                                                                                                                                                                                  |
+| direct push                 | never on `main`                                  | refused: a pull request is required                                                                                                                                                                                              |
+| approval                    | the owner, until the first distributable version | one, from someone else than the last pusher; a push that changes the diff dismisses it                                                                                                                                           |
+| merge method                | squash                                           | squash only, and a linear history                                                                                                                                                                                                |
+| code owners, review threads | none                                             | not required: there is no `CODEOWNERS` file, and with two maintainers the reviewer can withhold the approval                                                                                                                     |
+| renaming `main`             | agree on it first                                | [refused without a bypass](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets#block-force-pushes): disable the ruleset, rename, enable it |
 
 What the ruleset will not do:
 
@@ -170,6 +173,9 @@ What the ruleset will not do:
   a [history](https://docs.github.com/en/enterprise-cloud@latest/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/managing-rulesets-for-a-repository#using-ruleset-history)
   of the changes for Enterprise Cloud only: do not count on a trace, read the
   ruleset back.
+- It requires an approval from someone else than the last pusher, so it blocks the
+  pull requests that the owner pushes and reviews alone. Settle the review rule with
+  `shiv3` before you apply it.
 - With two maintainers, an absent one blocks every merge. That is the price of an
   independent review. A merge without it starts with a visible decision to disable
   the ruleset, recorded on the pull request.
