@@ -1,9 +1,53 @@
-# Open Charge Alliance attribution
+# Attribution of the OCPP sources
 
 The project publishes the source manifest and capability matrix to identify the
-protocol facts used in the SDK. See the
+protocol facts they index and their sources. See the
 [Open Charge Alliance download index](https://openchargealliance.org/my-oca/ocpp/)
 and the exact files and SHA-256 values in [sources.json](sources.json).
+The Open Charge Alliance publishes every archive cited here. It is also named
+as the copyright holder of the OCPP 1.6, 2.0.1 and 2.1 material. The OCPP 1.2
+and 1.5 material carries copyright notices of e-laad.nl and Logica instead.
+
+## OCPP 1.2
+
+The specification (`OCPP 1.2 specification.pdf.pdf`) carries the notice
+"Current copyright e-laad.nl 2010, 2011, 2012", followed by "All rights
+reserved." and the statement that it "may not be reprinted, reproduced, copied
+or utilized in whole or in part by any means […] without the prior written
+consent of e-laad.nl". Its title page reads "Document Version Draft for
+working group", "Document Status DRAFT" and "Document Release Date 6-1-2012",
+while its version history stops at version 1.2, dated 21.02.2011. The Open
+Charge Alliance publishes this document as the OCPP 1.2 specification.
+
+Both WSDLs (`CentralSystemService.wsdl.wsdl` and
+`ChargePointService.wsdl.wsdl`) carry the notice "Copyright Logica 2010",
+followed by "All rights reserved." and the same kind of prohibition, "without
+the prior written consent of Logica".
+
+None of the three files carries an Open Charge Alliance copyright notice or a
+CC BY-ND notice. They come from the
+[OCPP 1.2 archive](https://openchargealliance.org/download/8f974cb33e065b2ac8f7b3a5cab9d09ee2e5977be2f0cef9ebeb3a44e13311fb).
+The package redistributes no OCPP 1.2 material, only the manifest entry of its
+archive and the independently structured index of its version, binding, action
+identifiers and directions.
+
+## OCPP 1.5
+
+The specification (`OCPP 1.5 Specification.pdf`) carries the same e-laad.nl
+notice and prohibition as the OCPP 1.2 one. Its title page reads "Document
+Version 1.5", "Document Status FINAL" and "Document Release Date 8-6-2012".
+
+Both WSDLs (`OCPP_CentralSystemService_1.5_FINAL.wsdl.wsdl` and
+`OCPP_ChargePointService_1.5_FINAL.wsdl.wsdl`) carry the notice "Copyright
+e-laad.nl. Free to use without modifications." Their headers read "Version 1.5
+draft for approval (1.5 RC4)", although the file names say FINAL.
+
+None of the three files carries an Open Charge Alliance copyright notice or a
+CC BY-ND notice. They come from the
+[OCPP 1.5 archive](https://openchargealliance.org/download/5082cb08bfcb786d7e2e14d38d94ca96b56469db10b87667cd3cbfcfbc5d14f4).
+The package redistributes no OCPP 1.5 material, only the manifest entry of its
+archive and the independently structured index of its version, binding, action
+identifiers and directions.
 
 ## OCPP 1.6 Edition 2
 
@@ -58,7 +102,10 @@ Each file carries the
 
 ## Redistribution
 
-The cited OCA specifications and errata carry
+The OCPP 1.2 and 1.5 sections above state the notices of those files. Their
+terms differ from the ones below, and no CC BY-ND notice applies to them.
+
+The cited OCPP 1.6, 2.0.1 and 2.1 specifications and errata carry
 [CC BY-ND 4.0](https://creativecommons.org/licenses/by-nd/4.0/) notices.
 The 1.6 WSDLs and 2.1 schemas also carry that notice in their files. The 2.0.1
 schema headers identify their release without an equivalent per-file license
@@ -67,9 +114,9 @@ statement. The Apache-2.0 license covers the original SDK code.
 The distributed matrix is an independently structured index of protocol facts,
 including versions, bindings, action identifiers, message types and directions.
 The package ships the source manifest, that matrix and this notice. From this
-release, it also ships TypeScript types generated from the official JSON
-schemas attributed above. Generated types do not copy the schema
-`description` text. The package also ships the schemas themselves, copied
+release, it also ships TypeScript types generated from the official OCPP 1.6,
+2.0.1 and 2.1 JSON schemas attributed above. Generated types do not copy the
+schema `description` text. The package also ships these schemas themselves, copied
 verbatim with their manifest and their own attribution notice, for runtime
 validation. ZIPs, specification and errata documents and
 WSDLs stay out of the repository and the package. Any other artifact requires

@@ -8,15 +8,23 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const published = "packages/sdk/provenance";
 const schemas = "packages/sdk/schemas";
 const unlistedSchemaFiles = new Set(["NOTICE.md", "manifest.json"]);
-const editions = new Map([
-  ["1.6", 2],
-  ["2.0.1", 4],
-  ["2.1", 2],
-]);
+// Reviewed releases in manifest order: version and edition, or the version
+// alone for a release that has no edition.
+const reviewedReleases = new Map([["1.2"], ["1.5"], ["1.6", 2], ["2.0.1", 4], ["2.1", 2]]);
 // Supplementary OCA archives a release must declare: version, id, edition.
 const reviewedSupplements = [["1.6", "security-whitepaper", 4]];
-// RELEASE_KEYS and SUPPLEMENT_KEYS of audit-oca-sources.py list the same keys:
-// provenance.test.mjs compares them.
+// Versions OCA publishes without JSON schema, OCPP-J specification or edition.
+// This list and the lists exported below have counterparts in
+// audit-oca-sources.py: provenance.test.mjs compares them.
+export const legacyVersions = ["1.2", "1.5"];
+export const requiredLegacyReleaseKeys = [
+  "version",
+  "archive",
+  "specification",
+  "errata",
+  "soapServices",
+];
+export const optionalLegacyReleaseKeys = ["soapSpecification"];
 export const requiredReleaseKeys = [
   "version",
   "edition",
@@ -36,6 +44,11 @@ export const supplementKeys = [
   "specification",
   "jsonSchema",
 ];
+// Roles whose WSDL a legacy release pins.
+export const soapReceivers = ["csms", "station"];
+export const archiveKeys = ["file", "url", "sha256"];
+export const documentKeys = ["path", "sha256"];
+export const legacyErrataKeys = [...documentKeys, "revision"];
 const roles = ["station", "csms", "local-controller"];
 export async function readJson(directory, file) {
   return JSON.parse(await readFile(join(directory, file), "utf8"));
@@ -72,16 +85,20 @@ function requireDigest(digest, label) {
   assert.match(digest, /^[a-f0-9]{64}$/, `Invalid SHA-256 for ${label}`);
 }
 
+function requireDocument(document, label) {
+  requireStrings(document, label, documentKeys);
+  requireDigest(document.sha256, label);
+}
+
 function validateSupplement(supplement, label) {
   requireKeys(supplement, label, supplementKeys);
   const { id, title, edition, bindings, archive, specification, jsonSchema } = supplement;
   requireString(id, `${label}.id`);
   requireString(title, `${label}.title`);
   assert(Number.isInteger(edition), `${label}.edition must be an integer`);
-  requireStrings(archive, `${label}.archive`, ["file", "url", "sha256"]);
-  requireStrings(specification, `${label}.specification`, ["path", "sha256"]);
+  requireStrings(archive, `${label}.archive`, archiveKeys);
+  requireDocument(specification, `${label}.specification`);
   requireStrings(jsonSchema, `${label}.jsonSchema`, ["path", "sha256", "directory"]);
-  requireDigest(specification.sha256, `${label}.specification`);
   requireDigest(jsonSchema.sha256, `${label}.jsonSchema`);
   assert.match(id, /^[a-z0-9]+(?:-[a-z0-9]+)*$/, `${label}.id must be kebab-case: ${id}`);
   assert.deepEqual(
@@ -116,6 +133,56 @@ function validateSupplements({ version, supplements = [] }) {
   }
 }
 
+/** Checks one release on its own, whether or not it was reviewed. */
+export function validateRelease(release) {
+  const label = `OCPP ${release?.version} release`;
+  const legacy = legacyVersions.includes(release?.version);
+  if (legacy) {
+    requireKeys(release, label, requiredLegacyReleaseKeys, optionalLegacyReleaseKeys);
+    const { archive, soapServices } = release;
+    requireStrings(archive, `${label}.archive`, archiveKeys);
+    requireDocument(release.specification, `${label}.specification`);
+    if (Object.hasOwn(release, "soapSpecification")) {
+      requireDocument(release.soapSpecification, `${label}.soapSpecification`);
+    }
+    requireKeys(soapServices, `${label}.soapServices`, soapReceivers);
+    for (const receiver of soapReceivers) {
+      requireDocument(soapServices[receiver], `${label}.soapServices.${receiver}`);
+    }
+  } else {
+    requireKeys(release, label, requiredReleaseKeys, optionalReleaseKeys);
+  }
+  const { version, errata } = release;
+  assert(Array.isArray(errata) && (legacy || errata.length > 0), `Missing errata for ${version}`);
+  for (const [index, entry] of errata.entries()) {
+    if (legacy) requireStrings(entry, `${label}.errata[${index}]`, legacyErrataKeys);
+    requireDigest(entry.sha256, entry.path);
+    assert(entry.revision, `Missing errata revision for ${version}`);
+  }
+}
+
+function checkReviewedReleases(releases) {
+  const declared = new Set();
+  for (const { version, edition } of releases) {
+    assert(reviewedReleases.has(version), `Unreviewed OCPP release ${version}`);
+    assert(!declared.has(version), `Duplicate OCPP release ${version}`);
+    declared.add(version);
+    assert.equal(
+      edition,
+      reviewedReleases.get(version),
+      `Unreviewed edition ${edition} of OCPP ${version}`,
+    );
+  }
+  for (const version of reviewedReleases.keys()) {
+    assert(declared.has(version), `Missing reviewed OCPP release ${version}`);
+  }
+  assert.deepEqual(
+    [...declared],
+    [...reviewedReleases.keys()],
+    "OCPP releases must be listed in reviewed order",
+  );
+}
+
 /**
  * Checks everything sources.json declares that needs no other file.
  * @returns {Record<string, string>} SHA-256 by declared archive file.
@@ -124,18 +191,8 @@ export function validateSources(manifest) {
   assert.equal(manifest.formatVersion, 1);
   assert.equal(manifest.publisher, "Open Charge Alliance");
   assert.equal(manifest.notice, "NOTICE.md");
-  for (const release of manifest.releases) {
-    requireKeys(
-      release,
-      `OCPP ${release?.version} release`,
-      requiredReleaseKeys,
-      optionalReleaseKeys,
-    );
-  }
-  assert.deepEqual(
-    manifest.releases.map(({ version, edition }) => [version, edition]),
-    [...editions],
-  );
+  for (const release of manifest.releases) validateRelease(release);
+  checkReviewedReleases(manifest.releases);
   for (const release of manifest.releases) validateSupplements(release);
 
   const archiveDigests = {};
@@ -149,17 +206,19 @@ export function validateSources(manifest) {
     assert(!Object.hasOwn(archiveDigests, archive.file), `Duplicate archive ${archive.file}`);
     archiveDigests[archive.file] = archive.sha256;
   }
-  for (const { version, archive, errata, supplements = [] } of manifest.releases) {
-    assert(Array.isArray(errata) && errata.length > 0, `Missing errata for ${version}`);
+  for (const { archive, errata, supplements = [] } of manifest.releases) {
     recordArchive(archive);
     for (const entry of errata) {
-      requireDigest(entry.sha256, entry.path);
-      assert(entry.revision, `Missing errata revision for ${version}`);
       if (entry.archive) recordArchive(entry.archive);
     }
     for (const supplement of supplements) recordArchive(supplement.archive);
   }
   return archiveDigests;
+}
+
+/** Heading NOTICE.md needs for a release. */
+export function releaseHeading({ version, edition }) {
+  return edition === undefined ? `## OCPP ${version}` : `## OCPP ${version} Edition ${edition}`;
 }
 
 function verifySources(manifest, inventory, notice) {
@@ -169,8 +228,9 @@ function verifySources(manifest, inventory, notice) {
   function requireHeading(heading) {
     assert(headings.includes(heading), `NOTICE.md is missing ${heading}`);
   }
-  for (const { version, edition, supplements = [] } of manifest.releases) {
-    requireHeading(`## OCPP ${version} Edition ${edition}`);
+  for (const release of manifest.releases) {
+    requireHeading(releaseHeading(release));
+    const { version, supplements = [] } = release;
     for (const supplement of supplements) {
       requireHeading(`## OCPP ${version} ${supplement.title} Edition ${supplement.edition}`);
     }
@@ -300,7 +360,7 @@ async function generateCapabilities(directory) {
   assert.equal(directions.formatVersion, 1);
   verifySources(manifest, inventory, notice);
   const key = ({ version, binding }) => `${version}/${binding}`;
-  const supported = ["1.6/json", "1.6/soap", "2.0.1/json", "2.1/json"];
+  const supported = ["1.2/soap", "1.5/soap", "1.6/json", "1.6/soap", "2.0.1/json", "2.1/json"];
   assert.deepEqual(inventory.bindings.map(key), supported);
   assert.deepEqual(directions.bindings.map(key), supported);
   return {

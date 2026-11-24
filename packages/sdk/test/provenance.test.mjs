@@ -6,6 +6,57 @@ import { checkProvenance } from "../../../scripts/provenance.mjs";
 
 const root = new URL("../../../", import.meta.url);
 
+function find(entries, version, binding) {
+  const entry = entries.find((item) => item.version === version && item.binding === binding);
+  expect(entry, `OCPP ${version} ${binding ?? "release"}`).toBeDefined();
+  return entry;
+}
+
+function ruleOf({ rules }, sender, receiver) {
+  const rule = rules.find((item) => item.sender === sender && item.receiver === receiver);
+  expect(rule, `rule ${sender} to ${receiver}`).toBeDefined();
+  return rule;
+}
+
+const stationCalls12 = [
+  "Authorize",
+  "BootNotification",
+  "DiagnosticsStatusNotification",
+  "FirmwareStatusNotification",
+  "Heartbeat",
+  "MeterValues",
+  "StartTransaction",
+  "StatusNotification",
+  "StopTransaction",
+];
+const csmsCalls12 = [
+  "ChangeAvailability",
+  "ChangeConfiguration",
+  "ClearCache",
+  "GetDiagnostics",
+  "RemoteStartTransaction",
+  "RemoteStopTransaction",
+  "Reset",
+  "UnlockConnector",
+  "UpdateFirmware",
+];
+const legacyCalls = [
+  ["1.2", stationCalls12, csmsCalls12],
+  [
+    "1.5",
+    [...stationCalls12, "DataTransfer"].sort(),
+    [
+      ...csmsCalls12,
+      "CancelReservation",
+      "DataTransfer",
+      "GetConfiguration",
+      "GetLocalListVersion",
+      "ReserveNow",
+      "SendLocalList",
+    ].sort(),
+  ],
+];
+
 describe("normative provenance", () => {
   let fixture;
 
@@ -22,6 +73,7 @@ describe("normative provenance", () => {
 
   it("checks the generated matrix and verifies representative directions", async () => {
     const matrix = await checkProvenance(fixture);
+    expect(matrix.bindings).toHaveLength(6);
     for (const { actions, binding, version } of matrix.bindings) {
       expect(actions.station.CALL).toContain("BootNotification");
       expect(actions.csms.CALL).toContain("Reset");
@@ -38,6 +90,31 @@ describe("normative provenance", () => {
     }
   });
 
+  it.each(legacyCalls)(
+    "lists exactly the WSDL operations of OCPP %s by role",
+    async (version, stationCalls, csmsCalls) => {
+      const { bindings } = await checkProvenance(fixture);
+      const unused = { CALLERROR: [], CALLRESULTERROR: [], SEND: [] };
+      expect(find(bindings, version, "soap").actions).toEqual({
+        station: { CALL: stationCalls, CALLRESULT: csmsCalls, ...unused },
+        csms: { CALL: csmsCalls, CALLRESULT: stationCalls, ...unused },
+        "local-controller": { CALL: [], CALLRESULT: [], ...unused },
+      });
+    },
+  );
+
+  it("lists DataTransfer in both directions from OCPP 1.5", async () => {
+    const { bindings } = await checkProvenance(fixture);
+    for (const [version, listed] of [
+      ["1.2", false],
+      ["1.5", true],
+    ]) {
+      const { actions } = find(bindings, version, "soap");
+      expect(actions.station.CALL.includes("DataTransfer")).toBe(listed);
+      expect(actions.csms.CALL.includes("DataTransfer")).toBe(listed);
+    }
+  });
+
   it("requires a redistribution notice", async () => {
     await rm(join(fixture, "packages/sdk/provenance/NOTICE.md"));
     await expect(checkProvenance(fixture)).rejects.toThrow(/NOTICE\.md/);
@@ -46,7 +123,7 @@ describe("normative provenance", () => {
   it("rejects a changed archive digest", async () => {
     const path = join(fixture, "packages/sdk/provenance/sources.json");
     const sources = JSON.parse(await readFile(path, "utf8"));
-    sources.releases[0].archive.sha256 = "0".repeat(64);
+    find(sources.releases, "1.6").archive.sha256 = "0".repeat(64);
     await writeFile(path, JSON.stringify(sources));
     await expect(checkProvenance(fixture)).rejects.toThrow(/source digest/);
   });
@@ -54,7 +131,7 @@ describe("normative provenance", () => {
   it("rejects a stale matrix", async () => {
     const path = join(fixture, "packages/sdk/provenance/capabilities.json");
     const matrix = JSON.parse(await readFile(path, "utf8"));
-    matrix.bindings[0].actions.station.CALL.pop();
+    find(matrix.bindings, "1.6", "json").actions.station.CALL.pop();
     await writeFile(path, JSON.stringify(matrix));
     await expect(checkProvenance(fixture)).rejects.toThrow(/matrix is stale/);
   });
@@ -62,8 +139,21 @@ describe("normative provenance", () => {
   it("requires a reviewed direction for every inventoried action", async () => {
     const path = join(fixture, "normative/directions.json");
     const rules = JSON.parse(await readFile(path, "utf8"));
-    rules.bindings[0].rules[0].actions = [];
+    ruleOf(find(rules.bindings, "1.6", "json"), "station", "csms").actions = [];
     await writeFile(path, JSON.stringify(rules));
     await expect(checkProvenance(fixture)).rejects.toThrow(/No direction rule/);
+  });
+
+  it.each([
+    ["station", "csms"],
+    ["csms", "station"],
+  ])("requires a direction for the WSDL operations from %s to %s", async (sender, receiver) => {
+    const path = join(fixture, "normative/directions.json");
+    const rules = JSON.parse(await readFile(path, "utf8"));
+    ruleOf(find(rules.bindings, "1.5", "soap"), sender, receiver).actions.pop();
+    await writeFile(path, JSON.stringify(rules));
+    await expect(checkProvenance(fixture)).rejects.toThrow(
+      `Missing direction rule for a WSDL operation on ${receiver}`,
+    );
   });
 });

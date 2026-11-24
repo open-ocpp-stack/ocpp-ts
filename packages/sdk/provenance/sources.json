@@ -2,9 +2,55 @@
   "formatVersion": 1,
   "publisher": "Open Charge Alliance",
   "sourceIndex": "https://openchargealliance.org/my-oca/ocpp/",
-  "retrievedOn": "2026-11-21",
+  "retrievedOn": "2026-11-23",
   "notice": "NOTICE.md",
   "releases": [
+    {
+      "version": "1.2",
+      "archive": {
+        "file": "ocpp-12.zip",
+        "url": "https://openchargealliance.org/download/8f974cb33e065b2ac8f7b3a5cab9d09ee2e5977be2f0cef9ebeb3a44e13311fb",
+        "sha256": "74ce66710971de0393602ba4ac56cdcfd5e9c0d3c990d45ccb57e93f501d0461"
+      },
+      "specification": {
+        "path": "OCPP 1.2/OCPP 1.2 specification.pdf.pdf",
+        "sha256": "fc014c47854df65624e8e21f72c23ebbe173af1b490c2c88bb02def571e49565"
+      },
+      "errata": [],
+      "soapServices": {
+        "csms": {
+          "path": "OCPP 1.2/CentralSystemService.wsdl.wsdl",
+          "sha256": "dbfc3c95e11ebd347f721e2072d885a71201bde6f92d0cf17b507beeea464241"
+        },
+        "station": {
+          "path": "OCPP 1.2/ChargePointService.wsdl.wsdl",
+          "sha256": "62a9ca425f6fd18aff25e2ba5b721c8e77fbae5880d71bebf7d7de8dca27bf40"
+        }
+      }
+    },
+    {
+      "version": "1.5",
+      "archive": {
+        "file": "ocpp-15.zip",
+        "url": "https://openchargealliance.org/download/5082cb08bfcb786d7e2e14d38d94ca96b56469db10b87667cd3cbfcfbc5d14f4",
+        "sha256": "36a50d16109077cfbff47f7e27a080f7e9a4807e4a7e1553a7af28365688a160"
+      },
+      "specification": {
+        "path": "OCPP 1.5/OCPP 1.5 Specification.pdf",
+        "sha256": "bd238c85343590c805e009eb65dd120c8e20b1ea8560719a0532143a5c9d95aa"
+      },
+      "errata": [],
+      "soapServices": {
+        "csms": {
+          "path": "OCPP 1.5/OCPP_CentralSystemService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "fb7ad5464cb3aab7ebc903a7c90dd7462ff07b8de8181c72be9f876c791e2c1d"
+        },
+        "station": {
+          "path": "OCPP 1.5/OCPP_ChargePointService_1.5_FINAL.wsdl.wsdl",
+          "sha256": "aff848dad98d9216b348181db53c7fb8b1e76305473fa604726f897e92f9b6e5"
+        }
+      }
+    },
     {
       "version": "1.6",
       "edition": 2,

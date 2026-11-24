@@ -1,8 +1,8 @@
 // This file is generated, do not edit.
 // Regenerate with: node scripts/generate-model.mjs --write
 // formatVersion: 1
-// inventorySha256: d352f027840ba03b768d00d4bf9b4d3f4e9d2bf293f899eb924de134d6089cf3
-// directionRulesSha256: 85054b7180371dc810bf969e5540d33f5b677d22a497907714401f86a1f171c5
+// inventorySha256: 67f487b52754fc7abcd6ab09a913e75554afd2fed53411e7cb3d3b6af02bb086
+// directionRulesSha256: 6c88d88130c3fba4a0f90eed7db610101466ef47c4f5ddebb515f6e2da6a690c
 
 export const actionCatalog = {
   "1.6": {
