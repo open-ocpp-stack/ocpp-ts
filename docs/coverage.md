@@ -1,0 +1,128 @@
+# Coverage
+
+`mise exec -- bun run test:coverage` runs all the tests and measures the sources
+of the SDK. CI runs it instead of `bun run test`, then checks the changed lines.
+[ADR 0010](decisions/0010-self-contained-coverage-gate.md) explains the choice.
+
+## What is measured
+
+Every `.ts` file of `packages/sdk/src`, imported by a test or not, except
+`generated/`. Not measured:
+
+- `scripts/`: most of them run in child processes, which Vitest does not measure
+  by default (`coverage.autoAttachSubprocess` is `false`). Their tests stay the
+  only check;
+- the generated types and catalogs, and the vendored and derived schemas;
+- `examples/` and the tests.
+
+A file that holds only types is measured, and counts zero lines.
+
+The two gates do not count the same things:
+
+| Gate          | Where                        | Counts                                                         |
+| ------------- | ---------------------------- | -------------------------------------------------------------- |
+| thresholds    | `vite.config.ts`             | lines, branches, functions, statements of a folder or of all   |
+| changed lines | `scripts/patch-coverage.mjs` | at least 90 % of the changed lines on which a statement starts |
+
+For the second one, the other lines of a statement written on several lines do
+not count, and a line with an untested branch counts as covered. The thresholds
+see that branch.
+
+## Thresholds
+
+A threshold is the percentage that Vitest reports, with its two decimals, minus
+0.5 point, measured on 2026-11-24. "Margin" is how many more can be uncovered
+before the gate is red, in code of today's size.
+
+| Scope         | Metric     | Measured  | %     | Threshold | Margin |
+| ------------- | ---------- | --------- | ----- | --------- | ------ |
+| `wire`        | lines      | 216/216   | 100   | 99.5      | 1      |
+|               | branches   | 222/222   | 100   | 99.5      | 1      |
+|               | functions  | 29/29     | 100   | 99.5      | 0      |
+|               | statements | 247/247   | 100   | 99.5      | 1      |
+| `json-schema` | lines      | 360/360   | 100   | 99.5      | 1      |
+|               | branches   | 397/405   | 98.02 | 97.52     | 2      |
+|               | functions  | 62/62     | 100   | 99.5      | 0      |
+|               | statements | 401/406   | 98.76 | 98.26     | 2      |
+| `validation`  | lines      | 251/252   | 99.6  | 99.1      | 1      |
+|               | branches   | 206/208   | 99.03 | 98.53     | 1      |
+|               | functions  | 55/55     | 100   | 99.5      | 0      |
+|               | statements | 258/259   | 99.61 | 99.11     | 1      |
+| all           | lines      | 963/970   | 99.27 | 98.77     | 4      |
+|               | branches   | 927/950   | 97.57 | 97.07     | 4      |
+|               | functions  | 182/182   | 100   | 99.5      | 0      |
+|               | statements | 1058/1076 | 98.32 | 97.82     | 5      |
+
+"All" includes the three folders. The margin grows with the code: from 200
+functions on, a threshold of 99.5 lets one untested function pass.
+
+- **Raise** a threshold when the measured value has risen: take the new value
+  minus 0.5 point, and update this table.
+- **Lower** one only in the pull request that needs it, as a reviewed change of
+  `vite.config.ts` that states its reason. Do not write a test that checks nothing
+  only to keep a figure.
+
+The comments that hide code (`v8 ignore`, `c8 ignore`, `istanbul ignore`,
+`node:coverage`) are refused in `packages/sdk/src`: they would hide it from both
+gates.
+
+## Run it locally
+
+```sh
+mise exec -- bun run test:coverage
+git fetch origin main
+mise exec -- node scripts/patch-coverage.mjs origin/main
+```
+
+The second check compares commits: commit the changes of `packages/sdk/src` first,
+then run the tests again if they changed. The report is in `coverage/`, which Git
+ignores; open `coverage/lcov-report/index.html` to see the lines.
+
+## Read a red gate
+
+| Output                                                      | Meaning and what to do                                                                                                             |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `Coverage for … does not meet … threshold`                  | code lost its tests or came without: test it, or see [Thresholds](#thresholds)                                                     |
+| `n/m changed lines covered`, then `path:line`               | test the listed lines                                                                                                              |
+| `cannot read the lcov report`, after a failed test          | a failed test leaves no report; fix the test. The upload step is red too                                                           |
+| `does not contain`, `what is not a source file at HEAD`     | the scope of the report changed: see `coverage` in `vite.config.ts`                                                                |
+| `stale lcov report`, `uncommitted changes`                  | commit, then run `test:coverage` again                                                                                             |
+| `is not a commit`, `nothing to compare`, or a usage message | the base is missing or useless: see [In CI](#in-ci)                                                                                |
+| `scripts/coverage-config.test.mjs`                          | the configuration no longer measures what it should, or `@vitest/coverage-v8` and Vitest differ: update it together with vite-plus |
+
+A Dependabot pull request that updates only one of the two is red on that last
+test.
+
+## In CI
+
+The `sdk` job runs both gates on pull requests and on pushes to `main`. A red
+threshold does not skip the changed-lines check, nor the upload.
+
+- **Pull request**: the job checks out the merge of the pull request with its
+  base. The script compares that merge with the base commit of the event.
+  Commits that reached the base in between count as changed lines too.
+- **Re-run**: it uses
+  [the same commit](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
+  and the same base, even if the base branch moved. Push or rebase to measure
+  against the new one.
+- **Forks and Dependabot**: the gates and the upload use no secret. GitHub runs no
+  workflow for a fork of this repository today: the repository setting is off, and
+  forking is not allowed.
+- **Push to `main`**: the base is the commit before the push. After a forced push
+  that commit can be gone, and for a new branch it is all zeros. The script refuses
+  both: the job is red. Run `patch-coverage.mjs` by hand with the right base.
+
+The job is not required for a merge: branch protection is not available on this
+plan ([#109](https://github.com/open-ocpp-stack/ocpp-ts/issues/109)).
+
+### The report
+
+The artifact `coverage` of the run holds `lcov.info` and `coverage-summary.json`:
+`gh run download <run id> --name coverage`. It is kept 14 days, long enough for a
+review, because storage counts against the plan of the organization. A re-run
+replaces it. Any older one can be made again from its commit.
+
+There is no Codecov upload. The free plan covers one user and gives the patch
+status only for a private repository, the project status needs a paid plan, its
+GitHub App is installed by hand, and the reports go to a third party.
+[#110](https://github.com/open-ocpp-stack/ocpp-ts/issues/110) tracks it.
