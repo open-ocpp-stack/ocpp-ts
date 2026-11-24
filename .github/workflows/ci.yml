@@ -67,3 +67,11 @@ jobs:
         run: |
           mise install node@22.13.0 node@24.0.0 node@24.22.3 node@26.0.0
           mise exec -- bun run package:verify 22.13.0 24.0.0 24.22.3 26.0.0
+      # Last, whatever the steps above said: main already holds the commits. This
+      # detects, it cannot block, and a bad message must not hide the tests.
+      - name: Check the commits of the push
+        if: ${{ !cancelled() && github.event_name == 'push' }}
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: bash .github/check-push.sh "$BEFORE" "$AFTER"
