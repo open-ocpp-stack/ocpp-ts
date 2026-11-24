@@ -16,8 +16,10 @@ const tracked = execFileSync("git", ["ls-files", "-z", "--", "packages/sdk/src"]
   .split("\0")
   .slice(0, -1);
 // The scope of scripts/patch-coverage.mjs.
+const generated = ["packages/sdk/src/model/generated/", "packages/sdk/src/validation/generated/"];
+const isGenerated = (path) => generated.some((folder) => path.startsWith(folder));
 const sources = tracked.filter(
-  (path) => !path.includes("/generated/") && /\.(?:[cm]?[jt]s|[jt]sx)$/.test(path),
+  (path) => !isGenerated(path) && /\.(?:[cm]?[jt]s|[jt]sx)$/.test(path),
 );
 // Vitest matches with picomatch, whose syntax and dotfiles differ from
 // matchesGlob. Both read `*` and `**` alike on paths without a leading dot, and
@@ -44,6 +46,23 @@ test("each threshold covers the four metrics", () => {
     expect(limits).toMatchObject(
       Object.fromEntries(metrics.map((metric) => [metric, expect.any(Number)])),
     );
+});
+
+// Both gates ignore these folders: a file added here escapes them, so list only
+// what scripts/generate-model.mjs writes.
+test("the folders left out of the coverage hold only generated files", () => {
+  expect(tracked.filter(isGenerated)).toEqual([
+    ...["actions", "v12", "v15", "v16", "v201", "v21"].map(
+      (name) => "packages/sdk/src/model/generated/" + name + ".ts",
+    ),
+    ...["v12", "v15", "v16", "v201", "v21"].map(
+      (name) => "packages/sdk/src/validation/generated/" + name + ".ts",
+    ),
+  ]);
+});
+
+test("a folder is not left out of the coverage for its name", () => {
+  expect(exclude).toEqual(generated.map((folder) => folder + "**"));
 });
 
 test("the measured files are the ones patch-coverage.mjs expects", () => {

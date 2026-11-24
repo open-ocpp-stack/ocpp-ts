@@ -74,8 +74,9 @@ artificial test, and one untested function is refused.
 
 - `scripts/patch-coverage.test.mjs` runs the script on fixture repositories.
 - `scripts/coverage-config.test.mjs` fails when a threshold matches no source
-  file, when the measured files differ from those that the script expects, when
-  the provider and Vitest have different versions, and on an ignore hint.
+  file, when the measured files differ from those that the script expects, on an
+  unlisted file in a generated folder, when the provider and Vitest have different
+  versions, and on an ignore hint.
 - Two full runs of one tree gave identical `coverage-summary.json` and
   `lcov.info` files (2026-11-24). The property tests use a fixed seed.
 - An untested function of ten lines added to the codec made

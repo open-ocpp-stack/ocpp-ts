@@ -12,6 +12,8 @@ const script = fileURLToPath(new URL("./patch-coverage.mjs", import.meta.url));
 const a = "packages/sdk/src/wire/a.ts";
 const b = "packages/sdk/src/wire/b.ts";
 const generated = "packages/sdk/src/model/generated/v16.ts";
+const generatedCatalog = "packages/sdk/src/validation/generated/v16.ts";
+const notGenerated = "packages/sdk/src/rpc/generated/hide.ts";
 const nothing = "No changed instrumentable line";
 
 const range = (count, hits = 1) =>
@@ -122,7 +124,12 @@ test("counts and lists only the changed lines that the report instruments", () =
 });
 
 test.each([
-  ["generated files", { [generated]: "x" }, { [generated]: "y" }, {}],
+  [
+    "generated files",
+    { [generated]: "x", [generatedCatalog]: "x" },
+    { [generated]: "y", [generatedCatalog]: "y" },
+    {},
+  ],
   ["files outside the scope", { "scripts/x.mjs": "x" }, { "scripts/x.mjs": "y" }, {}],
   ["a file without instrumentable lines", {}, { [a]: "export type A = 1;" }, { [a]: {} }],
   ["a deleted file", { [b]: source(3) }, { [b]: null }, {}],
@@ -142,6 +149,7 @@ test.each([
 
 test.each([
   ["a rename", b, [a + ":4"]],
+  ["another generated folder", notGenerated, [a + ":4"]],
   ["a generated file", generated, [1, 2, 3, 4, 5, 6, 7, 8, 9].map((line) => a + ":" + line)],
   [
     "a file of no source type",
@@ -281,6 +289,28 @@ test.each(["ts", "mts", "cts", "tsx", "js", "mjs", "cjs", "jsx"])(
     expectRefused(run(repository, lcov({ [a]: range(4) })), path);
   },
 );
+
+test.each([
+  notGenerated,
+  "packages/sdk/src/generated/hide.ts",
+  "packages/sdk/src/model/generated.ts",
+  "packages/sdk/src/model/v16/generated/hide.ts",
+])("refuses a report without %s, which no generator writes", (path) => {
+  const repository = change({ [a]: source(5) }, { [a]: source(4), [path]: source(9) });
+  expectRefused(run(repository, lcov({ [a]: range(4) })), "does not contain " + path);
+  expectMeasure(run(repository, lcov({ [a]: range(4), [path]: range(9) })), 9, 9);
+});
+
+test("measures a file renamed into a generated folder that no generator writes", () => {
+  const repository = change(
+    { [a]: source(9), [b]: "x" },
+    { [a]: null, [notGenerated]: source(9, { 4: "new" }) },
+  );
+  const other = { [b]: { 1: 1 } };
+  expectRefused(run(repository, lcov(other)), "does not contain " + notGenerated);
+  const report = lcov({ ...other, [notGenerated]: range(9, 0) });
+  expectMeasure(run(repository, report), 0, 1, [notGenerated + ":4"]);
+});
 
 test("names every missing source file", () => {
   const repository = change({ "packages/sdk/src/c.ts": "x" }, { [a]: "x", [b]: "x" });

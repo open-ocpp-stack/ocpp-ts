@@ -17,7 +17,7 @@ export default defineConfig({
       // update both together.
       provider: "v8",
       include: ["packages/sdk/src/**/*.ts"],
-      exclude: ["**/generated/**"],
+      exclude: ["packages/sdk/src/model/generated/**", "packages/sdk/src/validation/generated/**"],
       reporter: ["text-summary", "lcov", "json-summary"],
       reportsDirectory: "coverage",
       // docs/coverage.md says where these come from and when to change them.

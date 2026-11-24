@@ -7,12 +7,15 @@ of the SDK. CI runs it instead of `bun run test`, then checks the changed lines.
 ## What is measured
 
 Every `.ts` file of `packages/sdk/src`, imported by a test or not, except
-`generated/`. Not measured:
+`model/generated/` and `validation/generated/`. Another folder named `generated` is
+measured. Not measured:
 
 - `scripts/`: most of them run in child processes, which Vitest does not measure
   by default (`coverage.autoAttachSubprocess` is `false`). Their tests stay the
   only check;
-- the generated types and catalogs, and the vendored and derived schemas;
+- the generated types and catalogs, which `scripts/coverage-config.test.mjs` lists:
+  another file in these two folders is refused;
+- the vendored and derived schemas;
 - `examples/` and the tests.
 
 A file that holds only types is measured, and counts zero lines.
