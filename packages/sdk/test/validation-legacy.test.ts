@@ -289,6 +289,7 @@ describe("OCPP 1.2 and 1.5 refusals", () => {
           "2026-11-22",
           "2026-11-22T10:00:00",
           "2026-13-01T00:00:00Z",
+          "2026-11-22T24:00:00Z",
         ])
           expect(diagnostics(pointer, bad), pointer).toEqual([fault("format", pointer)]);
       } else if (kind === "uri") {
@@ -304,6 +305,24 @@ describe("OCPP 1.2 and 1.5 refusals", () => {
         expect(diagnostics(pointer, "x".repeat(max + 1)), pointer).toEqual([
           fault("maxLength", pointer),
         ]);
+      }
+    }
+  });
+
+  // ADR 0008: `integer` does not keep the range of the XSD `int`.
+  it.each(versions)("%s does not refuse an integer outside the range of the XSD int", (version) => {
+    const integers = complete
+      .filter((entry) => entry.version === version)
+      .flatMap((entry) =>
+        nodesOf(entry.payload).flatMap(({ pointer, value }) =>
+          typeof value === "number" ? [{ entry, pointer }] : [],
+        ),
+      );
+    expect(integers.length).toBeGreaterThan(0);
+    for (const { entry, pointer } of integers) {
+      for (const value of [-2147483649, 2147483648]) {
+        const payload = changed(entry.payload, pointer, () => value);
+        expect(diagnosticsOf(version, entry, payload), pointer).toBeUndefined();
       }
     }
   });

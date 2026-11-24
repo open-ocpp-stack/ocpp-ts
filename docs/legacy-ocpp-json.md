@@ -467,6 +467,11 @@ is a choice of this project.
   [closed list](decisions/0008-derived-json-binding-for-ocpp-12-and-15.md#evidence-for-the-mapping).
   The 1.6 WSDLs have no simple content, so the 1.5 MeterValue mapping is not
   calibrated.
+- **No XSD value spaces.** An `integer` has no 32-bit range, unlike an XSD `int`.
+  A `dateTime` with no time zone or at hour 24 and a relative `anyURI` are valid
+  XSD values that the formats refuse. The official 1.6 schemas have the same
+  types and formats
+  ([ADR 0008](decisions/0008-derived-json-binding-for-ocpp-12-and-15.md#conversion-rules)).
 - **No array bounds.** `minItems` and `maxItems` are never emitted. The 1.5
   MeterValue `value` is 1..\* (1.5 §7.27), and an empty array is accepted.
 - **1.2 StopTransaction `idTag`.** The specification gives it no length (1.2
