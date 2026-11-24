@@ -199,6 +199,12 @@ function measure(args) {
 
   for (const [path, hits] of coverage) {
     const content = git(root, "git cat-file failed", ["cat-file", "blob", sources.get(path)]);
+    // Lines for JavaScript but not for git: the report would name other lines
+    // than the diff.
+    if (/\r(?!\n)|[\u2028\u2029]/.test(content))
+      throw new Error(
+        path + " holds a lone CR, U+2028 or U+2029, which git does not count as a line end",
+      );
     const count = content.match(/\n|[^\n]$/g)?.length ?? 0;
     for (const line of hits.keys())
       if (line > count) throw new Error("stale lcov report: " + path + " has no line " + line);

@@ -166,12 +166,28 @@ test.each([
   ["gains a trailing newline", "one\ntwo", "one\ntwo\n", [2]],
   ["holds a NUL", "one\ntwo\0\n", "one\ntwo\0!\n", [2]],
   ["looks like a file header", "one\n-- a/x\n", "one\n++ b/" + b + "\n++ /dev/null\n", [2, 3]],
-  ["looks like a hunk", "one\n", "one\n@@ -1 +1,9 @@\nx @@ -1 +1,9 @@\r@@ -1 +1,9 @@\n", [2, 3]],
+  ["looks like a hunk", "one\n", "one\n@@ -1 +1,9 @@\nx @@ -1 +1,9 @@\n", [2, 3]],
   ["holds CRLF line ends", "one\r\ntwo\r\n", "one\r\ntwo!\r\n", [2]],
 ])("counts the lines of a source that %s", (_name, before, after, lines) => {
   const repository = change({ [a]: before }, { [a]: after });
   const uncovered = lines.map((line) => a + ":" + line);
   expectMeasure(run(repository, lcov({ [a]: range(lines.at(-1), 0) })), 0, lines.length, uncovered);
+});
+
+// JavaScript, and so the report, counts a line there. Git does not.
+test.each([
+  ["a lone CR", "\r"],
+  ["a CR before a CRLF", "\r\r\n"],
+  ["a CR at the end", "x\r", ""],
+  ["U+2028", "\u2028"],
+  ["U+2029", "\u2029"],
+])("refuses %s in a source, changed or not", (_name, terminator, rest = "'\n") => {
+  const content = "const text = '" + terminator + rest;
+  const message = "holds a lone CR, U+2028 or U+2029";
+  const added = change({ [b]: "x" }, { [a]: content });
+  expectRefused(run(added, lcov({ [a]: { 1: 1 }, [b]: { 1: 1 } })), a + " " + message);
+  const untouched = change({ [a]: content, [b]: "x" }, { [b]: "y" });
+  expectRefused(run(untouched, lcov({ [a]: { 1: 1 }, [b]: { 1: 1 } })), a + " " + message);
 });
 
 test("counts the lines of a source that .gitattributes excludes from diffs", () => {

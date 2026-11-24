@@ -83,15 +83,16 @@ ignores; open `coverage/lcov-report/index.html` to see the lines.
 
 ## Read a red gate
 
-| Output                                                      | Meaning and what to do                                                                                                             |
-| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `Coverage for … does not meet … threshold`                  | code lost its tests or came without: test it, or see [Thresholds](#thresholds)                                                     |
-| `n/m changed lines covered`, then `path:line`               | test the listed lines                                                                                                              |
-| `cannot read the lcov report`, after a failed test          | a failed test leaves no report; fix the test. The upload step is red too                                                           |
-| `does not contain`, `what is not a source file at HEAD`     | the scope of the report changed: see `coverage` in `vite.config.ts`                                                                |
-| `stale lcov report`, `uncommitted changes`                  | commit, then run `test:coverage` again                                                                                             |
-| `is not a commit`, `nothing to compare`, or a usage message | the base is missing or useless: see [In CI](#in-ci)                                                                                |
-| `scripts/coverage-config.test.mjs`                          | the configuration no longer measures what it should, or `@vitest/coverage-v8` and Vitest differ: update it together with vite-plus |
+| Output                                                      | Meaning and what to do                                                                                                                                         |
+| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Coverage for … does not meet … threshold`                  | code lost its tests or came without: test it, or see [Thresholds](#thresholds)                                                                                 |
+| `n/m changed lines covered`, then `path:line`               | test the listed lines                                                                                                                                          |
+| `cannot read the lcov report`, after a failed test          | a failed test leaves no report; fix the test. The upload step is red too                                                                                       |
+| `does not contain`, `what is not a source file at HEAD`     | the scope of the report changed: see `coverage` in `vite.config.ts`                                                                                            |
+| `stale lcov report`, `uncommitted changes`                  | commit, then run `test:coverage` again                                                                                                                         |
+| `holds a lone CR, U+2028 or U+2029`                         | JavaScript ends a line there and Git does not, so the line numbers differ: write the escape (`\r`, `\u2028`, `\u2029`) in the string, and LF or CRLF line ends |
+| `is not a commit`, `nothing to compare`, or a usage message | the base is missing or useless: see [In CI](#in-ci)                                                                                                            |
+| `scripts/coverage-config.test.mjs`                          | the configuration no longer measures what it should, or `@vitest/coverage-v8` and Vitest differ: update it together with vite-plus                             |
 
 A Dependabot pull request that updates only one of the two is red on that last
 test.
