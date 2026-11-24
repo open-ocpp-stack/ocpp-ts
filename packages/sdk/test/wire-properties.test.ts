@@ -27,9 +27,9 @@ import type { Frame, Kind, Layout } from "./wire-arbitraries.js";
 import { legacy, versions } from "./wire-versions.js";
 
 /** Runs per version of each property. */
-const RUNS = 1000;
+const RUNS = 10_000;
 /** Runs per version of each refusal. */
-const REFUSAL_RUNS = 300;
+const REFUSAL_RUNS = 2500;
 
 type Elements = readonly unknown[];
 

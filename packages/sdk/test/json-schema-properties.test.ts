@@ -12,7 +12,7 @@ import type { SchemaNode } from "./differential/instances.js";
 import { assertProperty, propertySettings } from "./property-settings.js";
 
 /** Runs per schema, on average: each run picks a schema of the version. */
-const RUNS_PER_SCHEMA = 20;
+const RUNS_PER_SCHEMA = 40;
 
 const families = ["valid", "mutated", "arbitrary"] as const;
 
