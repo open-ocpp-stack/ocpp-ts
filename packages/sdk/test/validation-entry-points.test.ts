@@ -8,6 +8,7 @@ import { schemas as v15 } from "../src/validation/v15.js";
 import { schemas as v16 } from "../src/validation/v16.js";
 import { schemas as v201 } from "../src/validation/v201.js";
 import { schemas as v21 } from "../src/validation/v21.js";
+import { isDeepFrozen } from "./deep-frozen.js";
 
 interface ManifestFile {
   readonly path: string;
@@ -45,13 +46,6 @@ const actionsOf = (version: Version, kind: "CALL" | "SEND"): string[] =>
     .filter(([, routes]) => routes[kind].length > 0)
     .map(([action]) => action)
     .sort();
-
-function isDeepFrozen(value: unknown): boolean {
-  if (typeof value !== "object" || value === null) {
-    return true;
-  }
-  return Object.isFrozen(value) && Object.values(value).every(isDeepFrozen);
-}
 
 describe("per-version schema sets", () => {
   it("cover every catalog version", () => {

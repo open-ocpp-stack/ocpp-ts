@@ -1,7 +1,7 @@
 // Diagnostic categories and their OCPP error codes, as data per version.
+import { deepFreeze } from "../model/deep-freeze.js";
 import type { Version } from "../model/index.js";
 import type { RpcErrorCode } from "../wire/frames.js";
-import { deepFreeze } from "./schemas.js";
 
 /** Kind of rule a payload breaks, independent of the OCPP version. */
 export type DiagnosticCategory =

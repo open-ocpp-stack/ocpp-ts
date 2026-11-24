@@ -1,3 +1,4 @@
+import { deepFreeze } from "./deep-freeze.js";
 import { actionCatalog as generatedActionCatalog } from "./generated/actions.js";
 import type * as v12 from "./generated/v12.js";
 import type * as v15 from "./generated/v15.js";
@@ -152,14 +153,6 @@ export type SendPayloadOf<V extends Version, A extends SendAction<V, ActionRole>
   V,
   A
 >;
-
-function deepFreeze<T>(value: T): T {
-  if (typeof value === "object" && value !== null) {
-    for (const child of Object.values(value)) deepFreeze(child);
-    Object.freeze(value);
-  }
-  return value;
-}
 
 /** Deeply frozen catalog of JSON actions per version, with CALL and SEND directions. */
 export const actionCatalog: ActionCatalog = deepFreeze(generatedActionCatalog);
