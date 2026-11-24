@@ -43,6 +43,7 @@ this project derives for these versions, and compares it with OCPP 1.6.
 [Property tests](docs/property-tests.md) describes the random tests of the
 validation engine and the codec, and how to replay a failure.
 [Security checks](docs/security-checks.md) describes the CI checks and the triage policy.
+[Coverage](docs/coverage.md) describes what the tests must cover and how CI checks it.
 
 Architecture decisions are recorded in [docs/decisions](docs/decisions/README.md).
 
