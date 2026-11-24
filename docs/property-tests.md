@@ -35,11 +35,11 @@ version:
 
 The seed is fixed (97), and the run count is the only bound of a property:
 
-| Property                                                        | Default runs                                                                                |
-| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| Verdicts, one property per version                              | 40 per schema on average: 1,440 (1.2), 1,920 (1.5), 3,120 (1.6), 5,120 (2.0.1), 7,240 (2.1) |
-| Each malformed frame refusal, per version                       | 2,500                                                                                       |
-| Round trip, decode, never throw and altered values, per version | 10,000                                                                                      |
+| Property                                                        | Default runs             |
+| --------------------------------------------------------------- | ------------------------ |
+| Verdicts, one property per version                              | 40 per schema on average |
+| Each malformed frame refusal, per version                       | 2,500                    |
+| Round trip, decode, never throw and altered values, per version | 10,000                   |
 
 | Variable                | Value                                                        |
 | ----------------------- | ------------------------------------------------------------ |
