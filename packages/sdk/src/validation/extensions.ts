@@ -85,14 +85,19 @@ const isObject = (value: unknown): value is Descriptor =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const name = (value: unknown) => JSON.stringify(value);
 
-function expect(condition: boolean, message: string): asserts condition {
+/** Throws a `TypeError` when `condition` does not hold. */
+export function expect(condition: boolean, message: string): asserts condition {
   if (!condition) {
     throw new TypeError(message);
   }
 }
 
 /** Checks the shape of `fields` in `descriptor`, which it neither copies nor freezes. */
-function checkFields(label: string, descriptor: unknown, fields: Record<string, string>): void {
+export function checkFields(
+  label: string,
+  descriptor: unknown,
+  fields: Record<string, string>,
+): void {
   expect(isObject(descriptor), `${label} must be an object`);
   for (const [field, kind] of Object.entries(fields)) {
     const value = descriptor[field];
@@ -318,9 +323,9 @@ export const MAX_ISSUES_ISSUE: ExtensionIssue = Object.freeze({
  * validator's own `maxIssues` issue is dropped too: the caller ends the list
  * with one {@link MAX_ISSUES_ISSUE} instead. Returns whether anything was dropped.
  */
-export function appendWithin(
-  issues: ExtensionIssue[],
-  found: readonly ExtensionIssue[],
+export function appendWithin<T extends ExtensionIssue>(
+  issues: T[],
+  found: readonly T[],
   budget: number,
 ): boolean {
   let dropped = false;

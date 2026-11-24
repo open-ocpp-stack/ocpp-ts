@@ -13,6 +13,7 @@ const output = `${generated}/actions.ts`;
 const vendoredManifest = "packages/sdk/schemas/manifest.json";
 const derivedManifest = "packages/sdk/derived-schemas/manifest.json";
 const sources = "packages/sdk/provenance/sources.json";
+const divergenceRules = "normative/legacy-divergences.json";
 const header = [
   "// This file is generated, do not edit.",
   "// Regenerate with: node scripts/generate-model.mjs --write",
@@ -23,7 +24,8 @@ const header = [
 // derived from its WSDLs for the versions OCA published no JSON schema for. A
 // JSON schema file stem names its root type, except requests up to OCPP 1.6,
 // whose files are named after the action.
-// Each version also gets a schema set module importing those same schemas.
+// Each version also gets a schema set module importing those same schemas, with
+// the divergence rules of its version when the schemas are derived.
 const generatedVersions = [
   { version: "1.2", folder: "v12", rootType: rootTypeFor16, derived: true },
   { version: "1.5", folder: "v15", rootType: rootTypeFor16, derived: true },
@@ -98,8 +100,9 @@ function buildCatalog(version, { types }, { rules }) {
 }
 
 // One static JSON import per schema, keyed by catalog action: a CALL action
-// names its request and response roots, a SEND action its own root.
-function emitSchemaSet(version, entries, callActions, sendActions) {
+// names its request and response roots, a SEND action its own root. A version
+// without divergence rules has no such key.
+function emitSchemaSet(version, entries, callActions, sendActions, rules) {
   const byType = new Map(entries.map((entry) => [entry.typeName, entry]));
   const imports = [];
   const map = (actions, typeName, suffix) =>
@@ -131,6 +134,7 @@ function emitSchemaSet(version, entries, callActions, sendActions) {
     "  send: {",
     ...send,
     "  },",
+    ...(rules.length > 0 ? [`  divergences: ${JSON.stringify(rules)},`] : []),
     "};",
     "",
   ].join("\n");
@@ -234,10 +238,36 @@ async function loadSchemas(directory, manifest, { version, rootType, derived }, 
   );
 }
 
+// provenance.mjs checks the rules themselves, this only that each has a module.
+async function loadDivergences(directory, catalog) {
+  const divergences = await readJson(directory, divergenceRules);
+  const { formatVersion, rules } = divergences;
+  assert.equal(
+    formatVersion,
+    1,
+    `Unsupported formatVersion ${formatVersion} of ${divergenceRules}`,
+  );
+  const derivedVersions = generatedVersions
+    .filter(({ derived }) => derived)
+    .map(({ version }) => version);
+  for (const { id, version, action } of rules) {
+    assert(
+      derivedVersions.includes(version),
+      `Divergence rule ${id} of OCPP ${version}, which has no derived schemas`,
+    );
+    assert(
+      Object.hasOwn(catalog[version], action) && catalog[version][action].CALL.length > 0,
+      `Divergence rule ${id} names ${action}, not a CALL action of OCPP ${version}`,
+    );
+  }
+  return divergences;
+}
+
 async function generateVersionModules(directory, catalog, releases) {
-  const [vendored, derived] = await Promise.all([
+  const [vendored, derived, divergences] = await Promise.all([
     readJson(directory, vendoredManifest),
     readJson(directory, derivedManifest),
+    loadDivergences(directory, catalog),
   ]);
   assert.equal(vendored.formatVersion, 1);
   assert.equal(derived.formatVersion, 1);
@@ -251,18 +281,25 @@ async function generateVersionModules(directory, catalog, releases) {
         Object.entries(catalog[target.version])
           .filter(([, routes]) => routes[kind].length > 0)
           .map(([action]) => action);
-      const headed = (body) =>
+      const headed = (body, ownSources = []) =>
         [
           ...header,
           `// ocppVersion: ${target.version}`,
           ...sourceHeader(target, release, manifest),
+          ...ownSources,
           "",
           body,
         ].join("\n");
       const callActions = actionsOf("CALL");
       const sendActions = actionsOf("SEND");
       const types = headed(emitPayloadTypes(entries, callActions, sendActions));
-      const schemaSet = headed(emitSchemaSet(target.version, entries, callActions, sendActions));
+      const rules = divergences.rules
+        .filter(({ version }) => version === target.version)
+        .map(({ version: _version, ...rule }) => rule);
+      const schemaSet = headed(
+        emitSchemaSet(target.version, entries, callActions, sendActions, rules),
+        rules.length > 0 ? [`// specificationDivergencesSha256: ${fingerprint(divergences)}`] : [],
+      );
       return [
         [target.output, format(target.output, types)],
         [target.schemaSet, format(target.schemaSet, schemaSet)],

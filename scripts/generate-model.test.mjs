@@ -22,6 +22,7 @@ const inputs = [
 
 const vendoredManifest = "packages/sdk/schemas/manifest.json";
 const derivedManifest = "packages/sdk/derived-schemas/manifest.json";
+const divergences = "normative/legacy-divergences.json";
 const legacyVersions = [
   ["1.2", "v12"],
   ["1.5", "v15"],
@@ -115,6 +116,7 @@ test("lists every archive the OCPP 1.6 schemas come from in its headers", async 
 
 test("states the origin, WSDL digests and exceptions of the derived schemas in their headers", async () => {
   const manifest = await readJson(root, derivedManifest);
+  const divergenceRules = await readJson(root, divergences);
   const { releases } = await readJson(root, "packages/sdk/provenance/sources.json");
   const model = await generateModel(root);
   for (const [version, folder] of legacyVersions) {
@@ -125,7 +127,13 @@ test("states the origin, WSDL digests and exceptions of the derived schemas in t
       ],
       1.5: [],
     }[version];
-    for (const path of [`${generated}/${folder}.ts`, `${validation}/${folder}.ts`]) {
+    for (const [path, rules] of [
+      [`${generated}/${folder}.ts`, []],
+      [
+        `${validation}/${folder}.ts`,
+        [`// specificationDivergencesSha256: ${fingerprint(divergenceRules)}`],
+      ],
+    ]) {
       assert.equal(
         model[path].split("\n\n")[0],
         [
@@ -139,6 +147,7 @@ test("states the origin, WSDL digests and exceptions of the derived schemas in t
           `// wsdlSha256 (${soapServices.station.path}): ${soapServices.station.sha256}`,
           `// derivedSchemaManifestSha256: ${fingerprint(manifest)}`,
           ...exceptions,
+          ...rules,
         ].join("\n"),
       );
       assert.doesNotMatch(model[path], /undefined|vendored/);
@@ -234,6 +243,66 @@ test("keys request, response and send schemas by catalog action", async () => {
     /send: \{ NotifyPeriodicEventStream: NotifyPeriodicEventStreamSend,? \}/,
   );
   assert.doesNotMatch(flat("v21"), /request: \{[^}]*NotifyPeriodicEventStream:/);
+});
+
+test("emits the divergence rules of OCPP 1.2 and 1.5 into their own schema set only", async () => {
+  const { rules } = await readJson(root, divergences);
+  const model = await generateModel(root);
+  for (const [path, source] of Object.entries(model)) {
+    const version = { [`${validation}/v12.ts`]: "1.2", [`${validation}/v15.ts`]: "1.5" }[path];
+    const expected = rules.filter((rule) => rule.version === version).map(({ id }) => id);
+    assert.deepEqual(
+      [...source.matchAll(/^ +id: "(.*)",$/gm)].map(([, id]) => id),
+      expected,
+      path,
+    );
+    assert.equal(expected.length > 0, version !== undefined);
+    assert.equal(/divergences/i.test(source), version !== undefined, path);
+  }
+});
+
+test("rejects schema sets stale against an altered divergence rule", async () => {
+  await withCopy(async (directory) => {
+    await edit(directory, divergences, ({ rules }) => {
+      rules.find(({ version }) => version === "1.5").source.section = "6.99";
+    });
+    await assert.rejects(checkModel(directory), /validation\/generated\/v12\.ts is stale/);
+  });
+});
+
+for (const version of ["1.6", "3.0"]) {
+  test(`rejects a divergence rule of OCPP ${version}`, async () => {
+    await withCopy(async (directory) => {
+      await edit(directory, divergences, ({ rules }) => {
+        rules[0].version = version;
+      });
+      await assert.rejects(generateModel(directory), {
+        message: `Divergence rule 1.2-authorize-request-id-tag of OCPP ${version}, which has no derived schemas`,
+      });
+    });
+  });
+}
+
+for (const action of ["DataTransfer", "constructor"]) {
+  test(`rejects a divergence rule of the action ${action}, unknown to its version`, async () => {
+    await withCopy(async (directory) => {
+      await edit(directory, divergences, ({ rules }) => {
+        rules[0].action = action;
+      });
+      await assert.rejects(generateModel(directory), {
+        message: `Divergence rule 1.2-authorize-request-id-tag names ${action}, not a CALL action of OCPP 1.2`,
+      });
+    });
+  });
+}
+
+test("rejects another format of the divergence rules", async () => {
+  await withCopy(async (directory) => {
+    await edit(directory, divergences, (file) => {
+      file.formatVersion = 2;
+    });
+    await assert.rejects(generateModel(directory), /formatVersion 2 of normative\/legacy-diverg/);
+  });
 });
 
 test("accepts the committed generated files", async () => {

@@ -124,6 +124,18 @@ above; the maintainer accepted this residual risk on 2026-11-23. The package
 ships these schemas in `derived-schemas/`, with their manifest and their own
 notice, and the TypeScript types generated from them.
 
+The generated validation modules of OCPP 1.2 and 1.5 also carry 45 rules for the
+points where a specification and its WSDLs disagree. Each rule holds an id, an
+action, a message kind, and the document and section it cites. 44 of them hold
+the path of one field and one numeric limit on it, a maximum length or a lower
+bound. The last one names the property that only the 1.2 specification has.
+These limits, the names of their fields and the section numbers are read from
+the OCPP 1.2 and 1.5 specifications, whose e-laad.nl notice, "All rights
+reserved.", is quoted above. The rules copy no text of these specifications. The
+review above covers them: the project has not cleared their redistribution
+either, and the maintainer decided on 2026-11-23 to ship them with the same
+residual risk.
+
 The cited OCPP 1.6, 2.0.1 and 2.1 specifications and errata carry
 [CC BY-ND 4.0](https://creativecommons.org/licenses/by-nd/4.0/) notices.
 The 1.6 WSDLs and 2.1 schemas also carry that notice in their files. The 2.0.1

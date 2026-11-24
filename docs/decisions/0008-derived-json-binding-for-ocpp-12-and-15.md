@@ -71,16 +71,21 @@ pinned sources of the version it describes.
 
 ### Sources and exception
 
-The WSDL of a version governs its schemas. A field or a length that only the
-specification PDF states is not added. The 1.2 WSDLs declare no length, so no
-1.2 schema has a `maxLength`.
+The WSDL of a version governs its schemas. A field, a length or a numeric bound
+that only the specification PDF states is not added. The 1.2 WSDLs declare no
+length, so no 1.2 schema has a `maxLength`. The validator checks such lengths
+and the lower bounds of `connectorId` as named rules, apart from the schemas
+([ADR 0006](0006-strict-validation-and-extension-registries.md#specification-divergences)).
 
 There is one named exception, `1.2-remote-start-transaction-connector-id`:
 the 1.2 RemoteStartTransaction request gains an optional `connectorId` of type
 `integer`. The 1.2 specification lists it in §6.22 (`int`, cardinality 0..1)
-and the WSDL omits it. The "connectorId > 0" of the same table is not encoded.
-The exception is in the `EXCEPTIONS` table of the converter and in the
-manifest entry of that file. It fails if a later WSDL pin declares the property.
+and the WSDL omits it. The "connectorId > 0" of the same table is not encoded,
+in the schema or as a rule of its own: a rule of the same id as the exception
+already reports or refuses the property, whatever its value, depending on the
+level of ADR 0006. The exception is in the `EXCEPTIONS` table of the converter
+and in the manifest entry of that file. It fails if a later WSDL pin declares
+the property.
 
 ### Conversion rules
 
@@ -165,13 +170,26 @@ The upstream files carry these notices:
 - The derived schemas copy from the WSDLs the names of actions, properties and
   attributes, enumeration literals, types, cardinality and lengths. From the
   specifications they take the one property of the named exception.
-- They do not copy the files, their comments or their documentation text. No
-  archive, WSDL or PDF is in the repository or the package.
+- The divergence rules of
+  [ADR 0006](0006-strict-validation-and-extension-registries.md#specification-divergences)
+  carry more material read from the two specifications, which are under the
+  third notice of the table. Each of the 45 rules (24 for 1.2, 21 for 1.5)
+  holds an id, an action, a message kind, and the document and section it cites.
+  44 hold the path of one field and one numeric limit on it, a maximum length or
+  a lower bound, read from that section. The rule of the named exception names
+  its property in the id and lists the other property of the message, which the
+  WSDL has too. The rules copy no text of the specifications. They are in
+  `normative/legacy-divergences.json` in the repository, and the package ships
+  them in the generated modules of `./validation/v12` and `./validation/v15`.
+- The derived schemas do not copy the files, their comments or their
+  documentation text. No archive, WSDL or PDF is in the repository or the
+  package.
 - The Apache-2.0 license of the SDK does not relicense upstream material.
 
-The project has not cleared the redistribution of the derived schemas under
-these notices, and this record draws no legal conclusion. The maintainer
-accepted this residual risk on 2026-11-23.
+The project has not cleared the redistribution of the derived schemas or of the
+divergence rules under these notices, and this record draws no legal conclusion.
+The maintainer decided on 2026-11-23 to ship both and accepted the same residual
+risk for both.
 
 ### Consequences
 
@@ -182,9 +200,9 @@ accepted this residual risk on 2026-11-23.
   rules to maintain.
 - Bad, because the redistribution risk stated above is accepted, not resolved.
 - Bad, because the binding is the project's own: a peer may follow the GIR
-  page, the lengths of the specification, another mapping or other frame
-  rules. The project claims neither OCA conformance nor interoperability. #90
-  tracks a replay against SteVe.
+  page, the lengths and bounds of the specification, another mapping or other
+  frame rules. The project claims neither OCA conformance nor interoperability.
+  #90 tracks a replay against SteVe.
 - Bad, because the converter, its exception and the calibration are ours to
   maintain.
 
@@ -206,7 +224,9 @@ that the 1.2 and 1.5 tables are the 1.6 objects.
   that has both forms. The 1.5 MeterValue `value` mapping and the refusals are
   not.
 - Bad, because redistribution is not cleared with the notice holders.
-- Bad, because constraints only the specifications state are missing.
+- Bad, because constraints only the specifications state are missing from the
+  schemas. ADR 0006 has rules for some of them, the string lengths and the lower
+  bounds of `connectorId`.
 
 ### Ask the OCA and the notice holders first
 

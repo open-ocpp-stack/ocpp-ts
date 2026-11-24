@@ -17,6 +17,7 @@ import { test } from "vite-plus/test";
 import {
   archiveKeys,
   checkDerivedSchemas,
+  checkDivergences,
   checkProvenance,
   checkSchemas,
   derivedJsonOrigin,
@@ -31,6 +32,7 @@ import {
   requiredReleaseKeys,
   soapReceivers,
   supplementKeys,
+  validateDivergences,
   validateRelease,
   validateSources,
 } from "./provenance.mjs";
@@ -1443,3 +1445,556 @@ test("rejects another number of derived schemas, even when the inventory agrees"
     );
   });
 });
+
+const divergences = "normative/legacy-divergences.json";
+const connectorIdRule = "1.2-remote-start-transaction-connector-id";
+
+/** The committed divergence file with everything its validation compares it to. */
+async function readDivergences() {
+  const { files } = await readJson(root, `${derivedSchemas}/manifest.json`);
+  return {
+    file: await readJson(root, divergences),
+    references: {
+      sources: await readSources(),
+      inventory: await readJson(root, "normative/inventory.json"),
+      derived: new Map(
+        await Promise.all(files.map(async ({ path }) => [path, await readJson(root, path)])),
+      ),
+    },
+  };
+}
+
+test("accepts the committed divergence rules", async () => {
+  const { rules } = await checkDivergences(root);
+  assert.equal(rules.filter(({ version }) => version === "1.2").length, 24);
+  assert.equal(rules.filter(({ version }) => version === "1.5").length, 21);
+  assert.deepEqual(
+    rules.filter(({ schema }) => Object.hasOwn(schema, "additionalProperties")),
+    [rules.find(({ id }) => id === connectorIdRule)],
+  );
+});
+
+test("checks the divergence file of the directory against its schemas and inventory", async () => {
+  await withCopyOfDerived(async (_derived, directory) => {
+    await checkDivergences(directory);
+    await editJson(directory, divergences, ({ rules }) => {
+      rules[0].schema.properties = { other: {} };
+    });
+    await assert.rejects(
+      checkDivergences(directory),
+      /1\.2-authorize-request-id-tag: #\/properties\/other does not exist in \S*v12\/Authorize\.json/,
+    );
+  });
+});
+
+// A derived schema with a field of each type, $ref being a field name here.
+const derivedFields = {
+  type: "object",
+  properties: {
+    $ref: { type: "string", enum: ["a", "b"] },
+    text: { type: "string", maxLength: 20 },
+    count: { type: "integer", minimum: 1, maximum: 9 },
+    ratio: { type: "number" },
+    list: { type: "array", minItems: 1, maxItems: 9, items: { type: "string" } },
+    rows: {
+      type: "array",
+      items: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+    },
+  },
+  required: ["text"],
+};
+
+/** Validates `schema` as the one of a rule on derivedFields. */
+async function validateDivergenceSchema(schema) {
+  const { file, references } = await readDivergences();
+  references.derived.set(`${derivedSchemas}/v12/Authorize.json`, derivedFields);
+  const rule = file.rules.find(({ id }) => id === "1.2-authorize-request-id-tag");
+  // The other rule of the action, on the response, keeps its own schema.
+  rule.schema = schema;
+  validateDivergences(file, references);
+}
+
+for (const schema of [
+  { properties: { $ref: { maxLength: 15 } } },
+  { properties: { $ref: { enum: ["a"] } } },
+  { properties: { text: { enum: ["a"] } } },
+  { properties: { text: { maxLength: 19 } } },
+  { properties: { text: { maxLength: 0 } } },
+  { properties: { count: { minimum: 2 } } },
+  { properties: { count: { maximum: 8 } } },
+  { properties: { ratio: { minimum: -0.5 } } },
+  { properties: { ratio: { type: "integer" } } },
+  { properties: { list: { minItems: 2 } } },
+  { properties: { list: { maxItems: 8 } } },
+  { properties: { list: { items: { maxLength: 15 } } } },
+  { properties: { rows: { items: { properties: { id: { maxLength: 15 } } } } } },
+  { required: ["$ref"] },
+]) {
+  test(`accepts the divergence schema ${JSON.stringify(schema)}`, async () => {
+    await validateDivergenceSchema(schema);
+  });
+}
+
+const refusedDivergenceSchemas = [
+  // Not one constraint of one field.
+  [
+    { properties: { text: { maxLength: 15 }, $ref: { maxLength: 15 } } },
+    /must constrain one field at #\/properties, not text,\$ref$/,
+  ],
+  [{ properties: {} }, /must constrain one field at #\/properties, not none$/],
+  [
+    { properties: { rows: { items: { properties: {} } } } },
+    /must constrain one field at #\/properties\/rows\/items\/properties, not none$/,
+  ],
+  [
+    { properties: { text: { maxLength: 15, enum: ["a"] } } },
+    /must have one keyword at #\/properties\/text, not maxLength,enum$/,
+  ],
+  [
+    { properties: { text: { maxLength: 15 } }, required: ["$ref"] },
+    /must have one keyword at #, not properties,required$/,
+  ],
+  [
+    { properties: { list: { maxItems: 8, items: { maxLength: 15 } } } },
+    /must have one keyword at #\/properties\/list, not maxItems,items$/,
+  ],
+  [{ properties: { text: {} } }, /must not be empty at #\/properties\/text$/],
+  [{ required: ["$ref", "list"] }, /Invalid required .* at #$/],
+  [{ required: [] }, /Invalid required .* at #$/],
+  // A keyword of another type of field.
+  ...[
+    ["count", "maxLength", 15, "integer"],
+    ["list", "maxLength", 15, "array"],
+    ["text", "minimum", 1, "string"],
+    ["text", "maximum", 1, "string"],
+    ["text", "minItems", 1, "string"],
+    ["text", "maxItems", 1, "string"],
+    ["list", "properties", { id: { maxLength: 15 } }, "array"],
+    ["text", "items", { maxLength: 15 }, "string"],
+    ["text", "required", ["id"], "string"],
+  ].map(([field, keyword, value, type]) => [
+    { properties: { [field]: { [keyword]: value } } },
+    new RegExp(`Keyword ${keyword} of .* does not fit the type ${type} of #/properties/${field} `),
+  ]),
+  // A value its keyword cannot have.
+  ...[
+    ["text", "maxLength", "15"],
+    ["text", "maxLength", -1],
+    ["text", "maxLength", 1.5],
+    ["list", "minItems", null],
+    ["list", "maxItems", "8"],
+    ["count", "minimum", "2"],
+    ["count", "maximum", null],
+    ["text", "enum", "a"],
+    ["text", "enum", []],
+    ["ratio", "type", ["integer"]],
+  ].map(([field, keyword, value]) => [
+    { properties: { [field]: { [keyword]: value } } },
+    new RegExp(`Invalid ${keyword} .* at #/properties/${field}$`),
+  ]),
+  // A constraint the derived schema already states.
+  ...[
+    ["text", "maxLength", 20],
+    ["text", "maxLength", 21],
+    ["count", "minimum", 1],
+    ["count", "minimum", 0],
+    ["count", "maximum", 9],
+    ["count", "maximum", 10],
+    ["list", "minItems", 1],
+    ["rows", "minItems", 0],
+    ["list", "maxItems", 9],
+    ["list", "maxItems", 10],
+    ["$ref", "enum", ["b", "a"]],
+    ["$ref", "enum", ["a", "b", "c"]],
+    ["text", "type", "string"],
+    ["count", "type", "number"],
+    ["rows", "items", { required: ["id"] }],
+  ].map(([field, keyword, value]) => [
+    { properties: { [field]: { [keyword]: value } } },
+    /The derived schema already implies \w+ of divergence rule 1\.2-authorize-request-id-tag at #/,
+  ]),
+  [{ required: ["text"] }, /already implies required of .* at #$/],
+  // A required field the derived schema does not have.
+  [{ required: ["other"] }, /#\/properties\/other does not exist in \S*v12\/Authorize\.json/],
+  [{ required: ["toString"] }, /#\/properties\/toString does not exist in /],
+];
+
+for (const [schema, message] of refusedDivergenceSchemas) {
+  test(`rejects the divergence schema ${JSON.stringify(schema)}`, async () => {
+    await assert.rejects(validateDivergenceSchema(schema), message);
+  });
+}
+
+// Each edit gets the rule finder, the file and what it is compared to.
+const refusedDivergences = [
+  [
+    "another format version of the divergence file",
+    (_ruleOf, file) => {
+      file.formatVersion = 2;
+    },
+    /Unsupported formatVersion 2 of the divergence rules/,
+  ],
+  [
+    "an unknown key of the divergence file",
+    (_ruleOf, file) => {
+      file.notes = [];
+    },
+    /Unknown key notes in divergence rules/,
+  ],
+  [
+    "a divergence file without rules",
+    (_ruleOf, file) => {
+      delete file.rules;
+    },
+    /Missing key rules in divergence rules/,
+  ],
+  [
+    "divergence rules that are not a list",
+    (_ruleOf, file) => {
+      file.rules = {};
+    },
+    /Divergence rules must be an array/,
+  ],
+  [
+    "a divergence rule that is not an object",
+    (_ruleOf, file) => {
+      file.rules[0] = null;
+    },
+    /divergence rules\[0\] must be an object/,
+  ],
+  [
+    "an unknown key of a divergence rule",
+    (ruleOf) => {
+      ruleOf("1.5-send-local-list-request-hash").comment = "none";
+    },
+    /Unknown key comment in divergence rules\[\d+\]/,
+  ],
+  [
+    "a divergence rule without a source",
+    (ruleOf) => {
+      delete ruleOf("1.5-send-local-list-request-hash").source;
+    },
+    /Missing key source in divergence rules\[\d+\]/,
+  ],
+  [
+    "an unknown key of a divergence source",
+    (ruleOf) => {
+      ruleOf("1.5-send-local-list-request-hash").source.page = "12";
+    },
+    /Unknown key page in divergence rules\[\d+\]\.source/,
+  ],
+  [
+    "a divergence id that is not a string",
+    (ruleOf) => {
+      ruleOf("1.5-send-local-list-request-hash").id = 15;
+    },
+    /divergence rules\[\d+\]\.id must be a non-empty string/,
+  ],
+  [
+    "two divergence rules of one id",
+    (_ruleOf, { rules }) => {
+      rules.splice(1, 0, rules[0]);
+    },
+    /Duplicate divergence rule 1\.2-authorize-request-id-tag/,
+  ],
+  [
+    "a divergence id of another version",
+    (ruleOf) => {
+      ruleOf("1.2-authorize-request-id-tag").id = "1.5-authorize-request-id-tag";
+    },
+    /Divergence rule 1\.5-authorize-request-id-tag must be 1\.2- followed by a kebab-case name/,
+  ],
+  [
+    "a divergence id that matches the version by any character",
+    (ruleOf) => {
+      ruleOf("1.2-authorize-request-id-tag").id = "1x2-authorize-request-id-tag";
+    },
+    /Divergence rule 1x2-authorize-request-id-tag must be 1\.2- followed/,
+  ],
+  [
+    "a divergence id that is not kebab-case",
+    (ruleOf) => {
+      ruleOf("1.2-authorize-request-id-tag").id = "1.2-authorize-request-idTag";
+    },
+    /Divergence rule 1\.2-authorize-request-idTag must be 1\.2- followed/,
+  ],
+  [
+    "a divergence rule of a version that has official schemas",
+    (ruleOf) => {
+      ruleOf("1.5-send-local-list-request-hash").version = "1.6";
+    },
+    /Unexpected version 1\.6 of divergence rule 1\.5-send-local-list-request-hash/,
+  ],
+  [
+    "a divergence rule of an action the version does not have",
+    (ruleOf) => {
+      ruleOf("1.2-authorize-request-id-tag").action = "DataTransfer";
+    },
+    /DataTransfer of divergence rule 1\.2-authorize-request-id-tag is not a CALL action of OCPP 1\.2/,
+  ],
+  [
+    "a divergence rule of an action the JSON binding does not list",
+    (ruleOf, _file, { inventory }) => {
+      const { types } = bindingOf(inventory, "1.2", "json");
+      types.CALL = types.CALL.filter((action) => action !== "Authorize");
+    },
+    /Authorize of divergence rule 1\.2-authorize-request-id-tag is not a CALL action of OCPP 1\.2/,
+  ],
+  [
+    "a divergence rule of another kind",
+    (ruleOf) => {
+      ruleOf("1.2-authorize-request-id-tag").kind = "send";
+    },
+    /Unexpected kind send of divergence rule 1\.2-authorize-request-id-tag/,
+  ],
+  [
+    "a divergence source other than the pinned specification",
+    (ruleOf) => {
+      const { source } = ruleOf("1.5-send-local-list-request-hash");
+      source.document = "OCPP 1.5/OCPP 1.5 Technical Description.pdf";
+    },
+    /Divergence rule 1\.5-send-local-list-request-hash must cite OCPP 1\.5\/OCPP 1\.5 Specification\.pdf/,
+  ],
+  [
+    "a divergence source of the other version",
+    (ruleOf) => {
+      ruleOf("1.2-authorize-request-id-tag").source.document = ruleOf(
+        "1.5-send-local-list-request-hash",
+      ).source.document;
+    },
+    /Divergence rule 1\.2-authorize-request-id-tag must cite OCPP 1\.2\//,
+  ],
+  ...["6.", ".2", "6..2", "section 6.2", "6.2 "].map((section) => [
+    `the divergence section ${JSON.stringify(section)}`,
+    (ruleOf) => {
+      ruleOf("1.2-authorize-request-id-tag").source.section = section;
+    },
+    /Section of divergence rule 1\.2-authorize-request-id-tag must be a dotted number/,
+  ]),
+  ...["", 6.2].map((section) => [
+    `the divergence section ${JSON.stringify(section)}`,
+    (ruleOf) => {
+      ruleOf("1.2-authorize-request-id-tag").source.section = section;
+    },
+    /divergence rules\[\d+\]\.source\.section must be a non-empty string/,
+  ]),
+  ...[null, [], "string", false].map((schema) => [
+    `the divergence schema ${JSON.stringify(schema)}`,
+    (ruleOf) => {
+      ruleOf("1.2-authorize-request-id-tag").schema = schema;
+    },
+    /Schema of divergence rule 1\.2-authorize-request-id-tag must be an object at #$/,
+  ]),
+  [
+    "an empty divergence schema",
+    (ruleOf) => {
+      ruleOf("1.2-authorize-request-id-tag").schema = {};
+    },
+    /Schema of divergence rule 1\.2-authorize-request-id-tag must not be empty/,
+  ],
+  ...[
+    "$schema",
+    "$ref",
+    "description",
+    "title",
+    "definitions",
+    "minLength",
+    "pattern",
+    "format",
+    "constructor",
+  ].flatMap((keyword) => [
+    [
+      `the divergence keyword ${keyword}`,
+      (ruleOf) => {
+        ruleOf("1.2-authorize-request-id-tag").schema[keyword] = "x";
+      },
+      new RegExp(
+        `Unsupported keyword ${keyword.replace("$", "\\$")} in divergence rule 1\\.2-authorize-request-id-tag at #$`,
+      ),
+    ],
+    [
+      `the nested divergence keyword ${keyword}`,
+      (ruleOf) => {
+        const { schema } = ruleOf("1.5-get-configuration-response-configuration-key-key");
+        schema.properties.configurationKey.items.properties.key[keyword] = "x";
+      },
+      new RegExp(
+        `Unsupported keyword ${keyword.replace("$", "\\$")} .* at #/properties/configurationKey/items/properties/key$`,
+      ),
+    ],
+  ]),
+  [
+    "divergence properties that are not an object",
+    (ruleOf) => {
+      ruleOf("1.2-authorize-request-id-tag").schema.properties = [];
+    },
+    /Schema of divergence rule 1\.2-authorize-request-id-tag must be an object at #\/properties$/,
+  ],
+  [
+    "a divergence property schema that is not an object",
+    (ruleOf) => {
+      ruleOf("1.2-authorize-request-id-tag").schema.properties.idTag = true;
+    },
+    /must be an object at #\/properties\/idTag$/,
+  ],
+  [
+    "divergence items that are not an object",
+    (ruleOf) => {
+      ruleOf("1.5-get-configuration-request-key").schema.properties.key.items = [];
+    },
+    /must be an object at #\/properties\/key\/items$/,
+  ],
+  [
+    "a divergence property the derived schema does not have",
+    (ruleOf) => {
+      ruleOf("1.2-authorize-request-id-tag").schema.properties = { tag: { maxLength: 15 } };
+    },
+    /1\.2-authorize-request-id-tag: #\/properties\/tag does not exist in \S*v12\/Authorize\.json/,
+  ],
+  [
+    "a divergence property named after an Object member",
+    (ruleOf) => {
+      ruleOf("1.2-authorize-request-id-tag").schema.properties = { toString: { maxLength: 15 } };
+    },
+    /#\/properties\/toString does not exist in \S*v12\/Authorize\.json/,
+  ],
+  [
+    "a divergence property of the request in a response rule",
+    (ruleOf) => {
+      ruleOf("1.2-authorize-response-id-tag-info-parent-id-tag").schema.properties = {
+        idTag: { maxLength: 15 },
+      };
+    },
+    /#\/properties\/idTag does not exist in \S*v12\/AuthorizeResponse\.json/,
+  ],
+  [
+    "a nested divergence property the derived schema does not have",
+    (ruleOf) => {
+      const { schema } = ruleOf("1.2-authorize-response-id-tag-info-parent-id-tag");
+      schema.properties.idTagInfo.properties = { parent: { maxLength: 15 } };
+    },
+    /#\/properties\/idTagInfo\/properties\/parent does not exist in \S*v12\/AuthorizeResponse\.json/,
+  ],
+  [
+    "divergence items of a field that is not an array",
+    (ruleOf) => {
+      ruleOf("1.2-authorize-request-id-tag").schema.properties.idTag = { items: { maxLength: 15 } };
+    },
+    /Keyword items of .* does not fit the type string of #\/properties\/idTag in \S*v12\/Authorize\.json/,
+  ],
+  ...[
+    { properties: { tag: {} }, additionalProperties: false },
+    { properties: { idTag: {}, connectorId: {} }, additionalProperties: false },
+    { properties: { idTag: { maxLength: 15 } }, additionalProperties: false },
+    { properties: { idTag: {} }, additionalProperties: false, required: ["idTag"] },
+    { properties: { idTag: {} }, additionalProperties: true },
+    { properties: { idTag: {} } },
+    { properties: { connectorId: { maximum: 9 } } },
+    {},
+  ].map((schema) => [
+    `the schema ${JSON.stringify(schema)} of the connectorId rule`,
+    (ruleOf) => {
+      ruleOf(connectorIdRule).schema = schema;
+    },
+    /Schema of divergence rule 1\.2-remote-start-transaction-connector-id must be \{"properties":\{"idTag":\{\}\},"additionalProperties":false\}\n/,
+  ]),
+  [
+    "divergence rules of which the derived schema is missing",
+    (_ruleOf, _file, { derived }) => {
+      derived.delete(`${derivedSchemas}/v12/Authorize.json`);
+    },
+    /No derived schema \S*v12\/Authorize\.json for divergence rule 1\.2-authorize-request-id-tag/,
+  ],
+  [
+    "divergence rules not sorted by version",
+    (_ruleOf, { rules }) => {
+      rules.push(rules.shift());
+    },
+    /Divergence rules must be sorted by version, action, kind and id/,
+  ],
+  [
+    "divergence rules not sorted by action",
+    (_ruleOf, { rules }) => {
+      const index = rules.findIndex(({ action }) => action === "BootNotification");
+      rules.splice(0, 0, ...rules.splice(index, 1));
+    },
+    /Divergence rules must be sorted/,
+  ],
+  [
+    "a divergence response rule ahead of the request rule of its action",
+    (_ruleOf, { rules }) => {
+      rules.splice(0, 2, rules[1], rules[0]);
+    },
+    /Divergence rules must be sorted/,
+  ],
+  [
+    "divergence rules not sorted by id",
+    (_ruleOf, { rules }) => {
+      const index = rules.findIndex(({ action }) => action === "BootNotification");
+      rules.splice(index, 2, rules[index + 1], rules[index]);
+    },
+    /Divergence rules must be sorted/,
+  ],
+  [
+    "a derived exception without its divergence rule",
+    (ruleOf, file) => {
+      file.rules = file.rules.filter(({ id }) => id !== connectorIdRule);
+    },
+    /Missing divergence rule 1\.2-remote-start-transaction-connector-id for \S*v12\/RemoteStartTransaction\.json/,
+  ],
+  [
+    "the rule of a derived exception under another name",
+    (ruleOf) => {
+      ruleOf(connectorIdRule).id = "1.2-remote-start-transaction-request-connector-id";
+    },
+    /Missing divergence rule 1\.2-remote-start-transaction-connector-id/,
+  ],
+  [
+    "the rule of a derived exception on another action",
+    (ruleOf, { rules }) => {
+      const rule = ruleOf(connectorIdRule);
+      const target = ruleOf("1.2-start-transaction-request-id-tag");
+      rules.splice(rules.indexOf(rule), 1);
+      rules.splice(rules.indexOf(target), 0, { ...rule, action: target.action });
+    },
+    /Missing divergence rule 1\.2-remote-start-transaction-connector-id/,
+  ],
+  [
+    "the rule of a derived exception on the response of its action",
+    (ruleOf, { rules }) => {
+      const rule = ruleOf(connectorIdRule);
+      const schema = { properties: { status: {} }, additionalProperties: false };
+      rules.splice(rules.indexOf(rule), 2, rules[rules.indexOf(rule) + 1], {
+        ...rule,
+        kind: "response",
+        schema,
+      });
+    },
+    /Missing divergence rule 1\.2-remote-start-transaction-connector-id/,
+  ],
+  [
+    "additionalProperties in a rule that is not a derived exception",
+    (ruleOf) => {
+      ruleOf("1.2-authorize-request-id-tag").schema.additionalProperties = false;
+    },
+    /Divergence rule 1\.2-authorize-request-id-tag uses additionalProperties without a derived exception/,
+  ],
+  [
+    "a nested additionalProperties in a rule that is not a derived exception",
+    (ruleOf) => {
+      const { schema } = ruleOf("1.5-get-configuration-response-configuration-key-key");
+      schema.properties.configurationKey.items.additionalProperties = false;
+    },
+    /1\.5-get-configuration-response-configuration-key-key uses additionalProperties without/,
+  ],
+];
+
+for (const [name, edit, message] of refusedDivergences) {
+  test(`rejects ${name}`, async () => {
+    const { file, references } = await readDivergences();
+    validateDivergences(file, references);
+    const ruleOf = (id) => file.rules.find((rule) => rule.id === id);
+    edit(ruleOf, file, references);
+    assert.throws(() => validateDivergences(file, references), message);
+  });
+}

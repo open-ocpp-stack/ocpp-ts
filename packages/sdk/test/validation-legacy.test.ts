@@ -112,6 +112,15 @@ describe.each(versions)("OCPP %s payload fixtures", (version) => {
   }
 });
 
+/** The fixture that breaks a specification divergence rule: valid, with a warning by default. */
+const connectorIdWarning = {
+  rule: "1.2-remote-start-transaction-connector-id",
+  instancePath: "",
+  keyword: "additionalProperties",
+  category: "structure",
+  source: { document: "OCPP 1.2/OCPP 1.2 specification.pdf.pdf", section: "6.22" },
+};
+
 describe.each(versions)("OCPP %s valid payloads", (version) => {
   const validator = validators[version];
 
@@ -119,9 +128,16 @@ describe.each(versions)("OCPP %s valid payloads", (version) => {
     const { action, payload } = entry;
     const kind = entry.kind as "request";
     const before = JSON.stringify(payload);
-    expect(validator.validate(action, kind, payload)).toEqual({ ok: true, value: undefined });
+    const warned =
+      version === "1.2" &&
+      action === "RemoteStartTransaction" &&
+      entry.kind === "request" &&
+      entry.index === 0;
+    const warnings = warned ? { warnings: [connectorIdWarning] } : {};
+    const validated = validator.validate(action, kind, payload);
+    expect(validated).toEqual({ ok: true, value: undefined, ...warnings });
     const parsed = validator.safeParse(action, kind, payload);
-    expect(parsed).toEqual({ ok: true, value: payload });
+    expect(parsed).toEqual({ ok: true, value: payload, ...warnings });
     expect(parsed.ok && parsed.value).toBe(payload);
     expect(validator.parse(action, kind, payload)).toBe(payload);
     expect(JSON.stringify(payload)).toBe(before);

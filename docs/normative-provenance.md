@@ -324,12 +324,32 @@ a change, run `mise exec -- bun run check` and review the diff of the schemas.
 The `derived-schemas` job of the deep workflow runs the last three commands,
 without `--archive-dir`.
 
+[legacy-divergences.json](../normative/legacy-divergences.json) lists the points
+where the 1.2 and 1.5 specifications and WSDLs disagree, as rules that the
+validator checks apart from the schemas
+([validation](validation.md#specification-divergences)). The list is reviewed by
+hand against the structural columns of the pinned specifications.
+`provenance.mjs --check` verifies its form and order, that each rule cites the
+specification that `sources.json` pins, names a CALL action of the version and
+puts one constraint on one field of the derived schema, that this constraint
+fits the type of the field and is not one the derived schema already implies,
+and that the exception of the derived schemas has its rule, in a fixed form. It
+does not read the specifications: whether a limit or a section
+number is right, and whether the list is complete, rests on the review. After a
+change, run `mise exec -- node scripts/generate-model.mjs --write`, which writes
+the rules into the 1.2 and 1.5 schema sets, then `mise exec -- bun run check`, and
+update the cases in `packages/sdk/test/divergence-cases.ts`, which are written
+independently of the list.
+
 [NOTICE.md](../packages/sdk/provenance/NOTICE.md) describes the notices and
 artifact review policy. From M1, the package ships types generated from the
 official JSON schemas without their `description` text, with the per-version
 schema attribution in that notice. It also ships the schemas themselves,
 copied verbatim, with their manifest and attribution notice, for runtime
 validation. It ships the derived 1.2 and 1.5 schemas and the types generated
-from them too, with the manifest and notice of those schemas.
+from them too, with the manifest and notice of those schemas, and the rules of
+`legacy-divergences.json` in the generated validation modules of these versions.
+The redistribution review of the schemas and of the rules is in
+[ADR 0008](decisions/0008-derived-json-binding-for-ocpp-12-and-15.md#redistribution-review).
 Keep source archives, specification and errata documents, and WSDLs outside the
 repository and the package.
