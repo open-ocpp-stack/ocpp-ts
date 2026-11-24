@@ -30,9 +30,8 @@ to apply then is versioned: see [Apply the ruleset](#apply-the-ruleset).
 
 These are rules that people follow. **They are not technical enforcement.**
 
-- Until the first distributable version, the first one published to npm
-  ([#41](https://github.com/open-ocpp-stack/ocpp-ts/issues/41)), the owner
-  (`juherr`) reviews every pull request, their own included, and gives the
+- Until the first distributable version, 0.1.0 (nothing is published before it),
+  the owner (`juherr`) reviews every pull request, their own included, and gives the
   go-ahead for each merge. This is not an independent review. The owner decided it
   on 2026-11-24, after #115 to #118 were merged with the same go-ahead.
 - From that version on, the other maintainer reviews, and the author does not merge
