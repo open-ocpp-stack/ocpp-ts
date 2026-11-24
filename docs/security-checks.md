@@ -15,7 +15,7 @@ explains the choice of the tools.
 
 The names of the required checks are `workflow-lint` and `sast`. GitHub does not
 enforce them on this plan (see [GitHub features](#github-features)): whoever
-merges looks at them.
+merges looks at them, as the [merge policy](merge-policy.md) says.
 
 On pull requests, a required check gives the same verdict for the same commit,
 unless a download fails: each run installs its pinned tools, shellcheck included,
