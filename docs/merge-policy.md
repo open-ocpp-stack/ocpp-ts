@@ -54,7 +54,8 @@ The title of a pull request becomes the subject of its squash commit, so the job
 [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) header.
 
 - It runs when a pull request is opened, edited, pushed to (`synchronize`) or
-  reopened. An edited title runs this job again, and no other.
+  reopened. An edited title runs this job again, and no other. An edit of the
+  description runs it too.
 - Write the title without its number: GitHub appends ` (#n)`. The length is free.
 - To check a corrected title, do not re-run an old run: a re-run uses
   [the commit and the ref](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
@@ -93,9 +94,20 @@ subject. Always, read the message before you confirm:
 - It holds no instruction to skip the workflows (`[skip ci]` and the others
   above), even in the quoted message of an older commit: the push check would not
   run.
-- Not verified: the author of a squash commit takes an email from their GitHub
-  account. When it is not the one of the sign-off, the push check would be red
-  after the merge.
+- The author email of the squash commit is the one of the sign-off. It can be
+  another address of the author's GitHub account, and the push check is then red
+  after the merge. Measured on 2026-11-24 with `check-push.sh`: the squash commit
+  of #114 (`a4282c0`) fails, because its author email is not the one of the commits
+  of the pull request and of their sign-off. Those of #99 to #103, by the same
+  person, pass.
+  - In the dialog, choose the email. GitHub
+    [shows the choice](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/merging-a-pull-request)
+    for a squash only to the author of the pull request, when their account has
+    more than one email, and lists the verified ones.
+  - Or run `gh pr merge <n> --squash --author-email <sign-off email>`, with the
+    subject and the message of this section.
+  - Not measured: the email when someone merges the pull request of another
+    maintainer.
 
 ## Push check
 
@@ -142,6 +154,13 @@ What the ruleset will not do:
   again, for example the rebase on `main`, and the reviewer approves that.
 - It cannot see whether a pull request weakened the checks that it passed. Only
   the review can.
+- It accepts an `sdk` that passed on another base, when the branch is up to date
+  with `main`: see [Stacked pull requests](#stacked-pull-requests).
+
+GitHub requires one more approval for a pull request that Copilot opens without
+attribution to a person. It is a
+[default of rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets#additional-approval-for-unattributed-copilot-pull-requests),
+left as is.
 
 ## Required checks
 
@@ -194,6 +213,18 @@ base is `main`.
 3. The push runs the checks again. Once the ruleset is active, it requires the
    up-to-date branch, and drops an approval whose diff changed.
 
+After any change of base, `sdk` keeps its result for the old base: its sign-off,
+commit and patch-coverage checks did not see the commits between the new base and
+the old one. Verified locally with an unsigned commit on the lower branch: the
+sign-off check passes on the range from the lower branch to the top, and fails on
+the one from `main`. The up-to-date rule does not help when the branch already
+holds `main`, for example after the lower pull request was closed and not merged.
+So push a rebase. When there is nothing to rebase, close and reopen the pull
+request: `reopened`
+[runs its workflows again](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request),
+with the new base. Not tested on a pull request of this repository: check that
+`sdk` ran after the change.
+
 ## Apply the ruleset
 
 `.github/rulesets/main.json` is **not applied**. It is the body of the
@@ -210,8 +241,9 @@ git fetch origin
 git push origin origin/main:refs/heads/ruleset-test
 jq '.name = "test" | .conditions.ref_name.include = ["refs/heads/ruleset-test"]' \
   .github/rulesets/main.json > "$copy"
-gh api --method POST repos/open-ocpp-stack/ocpp-ts/rulesets \
-  --input "$copy" --jq .id
+id=$(gh api --method POST repos/open-ocpp-stack/ocpp-ts/rulesets \
+  --input "$copy" --jq .id)
+echo "$id"
 ```
 
 Then, as an administrator:
@@ -233,12 +265,18 @@ Then, as an administrator:
 | a pull request that does not touch the paths of `deep.yml`                 | no check stays pending                  |
 
 Several rules can refuse the same push. To see the force push and the deletion
-refused by their own rules, keep only these two in the copy
-(`jq '.rules |= map(select(.type == "deletion" or .type == "non_fast_forward"))'`),
-and update the test ruleset with `--method PUT …/rulesets/<id>`.
+refused by their own rules, keep only these two in the test ruleset, in the same
+shell, and try again:
+
+```sh
+jq '.rules |= map(select(.type == "deletion" or .type == "non_fast_forward"))' \
+  "$copy" > "$copy-narrow"
+gh api --method PUT "repos/open-ocpp-stack/ocpp-ts/rulesets/$id" \
+  --input "$copy-narrow"
+```
 
 Delete the test ruleset first
-(`gh api --method DELETE repos/open-ocpp-stack/ocpp-ts/rulesets/<id>`), then the
+(`gh api --method DELETE "repos/open-ocpp-stack/ocpp-ts/rulesets/$id"`), then the
 branch, and the pull requests that are left.
 
 ### Apply it to main
