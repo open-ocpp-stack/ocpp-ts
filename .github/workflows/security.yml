@@ -1,0 +1,34 @@
+name: Security
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  workflow-lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      MISE_ENV: security
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@90f833d396d0cc3674b631d2d225e306476c303a # v5.2.10
+        with:
+          # Only the tools of this job: not Node.js and Bun from mise.toml.
+          install_args: aqua:rhysd/actionlint aqua:zizmorcore/zizmor
+      # The online audits depend on GitHub data that changes without a commit:
+      # pull requests and main stay offline so that a tree keeps its verdict.
+      - name: Lint the workflows offline
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
+        run: bash .github/check-workflows.sh
+      - name: Lint the workflows with the online audits
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/check-workflows.sh --online

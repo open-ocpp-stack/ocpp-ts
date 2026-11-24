@@ -1,0 +1,6 @@
+rules:
+  dependabot-cooldown:
+    config:
+      # Deliberate policy: three days for minor, patch and action updates,
+      # seven for npm majors. A shorter default is still reported.
+      days: 3
