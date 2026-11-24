@@ -36,8 +36,9 @@ see that branch.
 
 ## Thresholds
 
-A threshold is the percentage that Vitest reports, with its two decimals, minus
-0.5 point, measured on 2026-11-24. "Margin" is how many more can be uncovered
+A threshold is the percentage that Vitest reports, truncated to two decimals, minus
+0.5 point. The counts were measured on 2026-11-24, on Linux in CI and on macOS, and
+are the same on both. "Margin" is how many more can be uncovered
 before the gate is red, in code of today's size.
 
 | Scope         | Metric     | Measured  | %     | Threshold | Margin |
@@ -47,17 +48,17 @@ before the gate is red, in code of today's size.
 |               | functions  | 29/29     | 100   | 99.5      | 0      |
 |               | statements | 247/247   | 100   | 99.5      | 1      |
 | `json-schema` | lines      | 360/360   | 100   | 99.5      | 1      |
-|               | branches   | 397/405   | 98.02 | 97.52     | 2      |
+|               | branches   | 398/405   | 98.27 | 97.77     | 2      |
 |               | functions  | 62/62     | 100   | 99.5      | 0      |
-|               | statements | 401/406   | 98.76 | 98.26     | 2      |
+|               | statements | 402/406   | 99.01 | 98.51     | 2      |
 | `validation`  | lines      | 251/252   | 99.6  | 99.1      | 1      |
 |               | branches   | 206/208   | 99.03 | 98.53     | 1      |
 |               | functions  | 55/55     | 100   | 99.5      | 0      |
 |               | statements | 258/259   | 99.61 | 99.11     | 1      |
 | all           | lines      | 963/970   | 99.27 | 98.77     | 4      |
-|               | branches   | 927/950   | 97.57 | 97.07     | 4      |
+|               | branches   | 928/950   | 97.68 | 97.18     | 4      |
 |               | functions  | 182/182   | 100   | 99.5      | 0      |
-|               | statements | 1058/1076 | 98.32 | 97.82     | 5      |
+|               | statements | 1059/1076 | 98.42 | 97.92     | 5      |
 
 "All" includes the three folders. The margin grows with the code: from 200
 functions on, a threshold of 99.5 lets one untested function pass.

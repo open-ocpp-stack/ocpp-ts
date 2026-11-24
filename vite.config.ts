@@ -23,9 +23,9 @@ export default defineConfig({
       // docs/coverage.md says where these come from and when to change them.
       thresholds: {
         lines: 98.77,
-        branches: 97.07,
+        branches: 97.18,
         functions: 99.5,
-        statements: 97.82,
+        statements: 97.92,
         "packages/sdk/src/wire/**": {
           lines: 99.5,
           branches: 99.5,
@@ -34,9 +34,9 @@ export default defineConfig({
         },
         "packages/sdk/src/json-schema/**": {
           lines: 99.5,
-          branches: 97.52,
+          branches: 97.77,
           functions: 99.5,
-          statements: 98.26,
+          statements: 98.51,
         },
         "packages/sdk/src/validation/**": {
           lines: 99.1,
