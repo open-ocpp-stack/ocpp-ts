@@ -18,7 +18,9 @@ and protected branches in its public repositories on the Free plan, and in its
 private ones on Team and Enterprise Cloud. So a red or unreviewed pull request can
 be merged, and both maintainers, who are administrators, can push to `main`,
 rewrite it or delete it. One force push happened on 2026-11-22 at 08:25 UTC
-(`02ddb1b` to `d433c7c`, activity API).
+(`02ddb1b` to `d433c7c`, activity API). Another one, on 2026-11-24 (`fad9320` to
+`7b54004`), is an exception that the owner decided: it gives the squash commits of
+#114 to #118 the author address of their sign-off. No tree and no message changed.
 
 [#109](https://github.com/open-ocpp-stack/ocpp-ts/issues/109) tracks the
 resolution: upgrade to Team, or make the repository public. The second one
@@ -122,8 +124,8 @@ subject. Always, read the message before you confirm:
 - The author email of the squash commit has to be the one of the sign-off. It can be
   another address of the author's GitHub account, and the push check is then red
   after the merge. Measured on 2026-11-24 with `check-push.sh`: the squash commit
-  of #114 (`a4282c0`) fails, because its author email is not the one of the commits
-  of the pull request and of their sign-off. Those of #99 to #103, by the same
+  of #114 (`a4282c0`, before the rewrite of that day) fails, because its author
+  email is not the one of the commits of the pull request and of their sign-off. Those of #99 to #103, by the same
   person, pass.
   - In the dialog, choose the email. GitHub
     [shows the choice](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/merging-a-pull-request)
