@@ -81,7 +81,7 @@ Follow-up milestones and API stabilization:
   consumption, concurrent RPC and observability evidence. The functional API
   and its signatures remain proposed during M0.
 
-[api-design]: https://app.notion.com/p/41f1c4daf27d81e1a1eae62a6944403b
+[api-design]: ../specification/README.md#target-session-and-transport-contracts
 [models]: https://github.com/open-ocpp-stack/ocpp-ts/issues/14
 [rpc]: https://github.com/open-ocpp-stack/ocpp-ts/issues/19
 [scheduling]: https://github.com/open-ocpp-stack/ocpp-ts/issues/20
