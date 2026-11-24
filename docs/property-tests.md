@@ -51,7 +51,7 @@ run count, the tests no longer require every schema and frame kind to be met.
 ## Reading and replaying a failure
 
 This is the report of a codec changed on purpose to accept message ids of 37
-characters, without the hint and the stack:
+characters, without the hint, the stacks and the cause:
 
 ```text
 Error: refuse a malformed message id on OCPP 1.6
@@ -60,9 +60,14 @@ Property failed after 33 tests
 Counterexample: [[3,"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",{}],{"space":"","escaped":false}]
 Shrunk 5 time(s)
 
+Got AssertionError: expected { ok: true, …(2) } to strictly equal { ok: false, …(2) }
+
 Replay:
 OCPP_TS_PROPERTY_SEED=97 OCPP_TS_PROPERTY_PATH=32:0:0:0:0:0 mise exec -- bun run test packages/sdk/test/wire-properties.test.ts -t "refuse a malformed message id on OCPP 1.6"
 ```
+
+`Got` is the error of the property on the shrunk counterexample. It is also the
+cause, which Vitest prints below (« Caused by ») with its stack and its diff.
 
 The counterexample is already shrunk. The last line can be pasted at the root of
 the repository: it runs this one value again.

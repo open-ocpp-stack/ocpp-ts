@@ -66,7 +66,7 @@ export function propertySettings(environment: Environment = process.env): Proper
 
 /**
  * Checks a property and reports a failure with its seed, its path, its shrunk
- * counterexample and the command that replays it.
+ * counterexample, the error of the property and the command that replays it.
  */
 export function assertProperty<T>(
   property: fc.IProperty<T>,
@@ -78,9 +78,12 @@ export function assertProperty<T>(
   const { currentTestName = "", testPath = "" } = expect.getState();
   // `-t` is a pattern: the test's own name, unique in its file, selects it alone.
   const name = currentTestName.split(" > ").at(-1);
+  // fast-check's includeErrorInReport would add the whole stack to the message.
+  // The cause keeps it, with the diff Vitest prints.
   throw new Error(
-    `${name}\n${fc.defaultReportMessage(details)}\n\nReplay:\n` +
+    `${name}\n${fc.defaultReportMessage(details)}\n\nGot ${String(details.errorInstance)}\n\nReplay:\n` +
       `OCPP_TS_PROPERTY_SEED=${details.seed} OCPP_TS_PROPERTY_PATH=${details.counterexamplePath} ` +
       `mise exec -- bun run test ${testPath.slice(testPath.lastIndexOf("/packages/") + 1)} -t "${name}"`,
+    { cause: details.errorInstance },
   );
 }

@@ -50,4 +50,22 @@ describe("property settings", () => {
     expect(replayed).toContain("Counterexample: [100]");
     expect(replayed).toContain("Property failed after 1 tests");
   });
+
+  it("report what the property objects to", () => {
+    const property = fc.property(fc.nat(), (value) => {
+      expect(value, "the objection").toBeLessThan(100);
+    });
+    let error: unknown;
+    try {
+      assertProperty(property, 1000, { seed: 1 });
+    } catch (thrown) {
+      error = thrown;
+    }
+    expect(error).toBeInstanceOf(Error);
+    const { message, cause } = error as Error;
+    expect(message).toContain("Counterexample: [100]");
+    expect(message).toContain("AssertionError: the objection: expected 100 to be less than 100");
+    // The reporter prints the diff of the original error from the cause.
+    expect(cause).toMatchObject({ actual: 100, expected: 100 });
+  });
 });
