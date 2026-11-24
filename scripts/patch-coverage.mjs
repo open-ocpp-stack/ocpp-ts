@@ -4,14 +4,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, realpathSync } from "node:fs";
 import { relative, resolve } from "node:path";
-
-const scope = "packages/sdk/src/";
-// Named in full, like in vite.config.ts: another folder of that name is measured.
-const generated = [scope + "model/generated/", scope + "validation/generated/"];
-const isSource = (path) =>
-  path.startsWith(scope) &&
-  !generated.some((folder) => path.startsWith(folder)) &&
-  /\.(?:[cm]?[jt]s|[jt]sx)$/.test(path);
+import { isSource, scope } from "./coverage-scope.mjs";
 
 // GIT_DIFF_OPTS would override -U0, and GIT_DIR the current directory.
 const env = Object.fromEntries(

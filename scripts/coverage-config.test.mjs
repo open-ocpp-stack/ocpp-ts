@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test } from "vite-plus/test";
 import { version } from "vite-plus/test/node";
 import config from "../vite.config.ts";
+import { generated, isGenerated, isSource } from "./coverage-scope.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const { provider, include, exclude, thresholds } = config.test.coverage;
@@ -15,12 +16,7 @@ const tracked = execFileSync("git", ["ls-files", "-z", "--", "packages/sdk/src"]
 })
   .split("\0")
   .slice(0, -1);
-// The scope of scripts/patch-coverage.mjs.
-const generated = ["packages/sdk/src/model/generated/", "packages/sdk/src/validation/generated/"];
-const isGenerated = (path) => generated.some((folder) => path.startsWith(folder));
-const sources = tracked.filter(
-  (path) => !isGenerated(path) && /\.(?:[cm]?[jt]s|[jt]sx)$/.test(path),
-);
+const sources = tracked.filter(isSource);
 // Vitest matches with picomatch, whose syntax and dotfiles differ from
 // matchesGlob. Both read `*` and `**` alike on paths without a leading dot, and
 // the patterns have nothing else.
@@ -84,6 +80,13 @@ test("the measured files are the ones patch-coverage.mjs expects", () => {
   expect(sources).not.toEqual([]);
   const measured = tracked.filter((path) => matches(path, include) && !matches(path, exclude));
   expect(measured).toEqual(sources);
+});
+
+// patch-coverage.mjs asks git for this folder only, so it cannot show this.
+test("a file outside the scope is not a source", () => {
+  expect(isSource("packages/sdk/src/index.ts")).toBe(true);
+  expect(isSource("packages/sdk/test/index.ts")).toBe(false);
+  expect(isSource("other/packages/sdk/src/index.ts")).toBe(false);
 });
 
 // Vitest only warns about another version.
