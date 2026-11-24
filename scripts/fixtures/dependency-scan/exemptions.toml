@@ -1,0 +1,12 @@
+# Self-test of .github/check-dependencies.sh: osv-scanner must apply the first
+# exemption and ignore the second, which has expired. The far date would be
+# refused in osv-scanner.toml.
+[[IgnoredVulns]]
+id = "GHSA-35jh-r3h4-6jhm"
+reason = "Self-test: in effect."
+effectiveUntil = 2999-01-01
+
+[[IgnoredVulns]]
+id = "GHSA-p6mc-m468-83gw"
+reason = "Self-test: expired."
+effectiveUntil = 2000-01-01

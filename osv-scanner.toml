@@ -1,0 +1,8 @@
+# Exemptions of the dependency scan (.github/check-dependencies.sh). None today.
+# scripts/check_osv_exemptions.py accepts only entries of this shape, with a date
+# at most 90 days ahead; the exemption ends at the start of that day, in UTC:
+#
+# [[IgnoredVulns]]
+# id = "GHSA-xxxx-xxxx-xxxx"
+# reason = "Why the vulnerability does not affect this repository."
+# effectiveUntil = 2026-12-31
