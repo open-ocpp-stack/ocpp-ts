@@ -1,10 +1,18 @@
 // Settings of the property tests: reproducible by default, replayed through
-// environment variables. No time limit anywhere: a run stopped by the clock
-// would pass without having looked at its instances.
+// environment variables. The run count is the only bound of a property: with a
+// fast-check time limit, a run stopped by the clock would pass without having
+// looked at its instances.
 import fc from "fast-check";
 import { expect } from "vite-plus/test";
 
 const DEFAULT_SEED = 97;
+
+/**
+ * Vitest timeout of one test of the property test files, in milliseconds: the
+ * default of 5 s is too close on a slow runner. It fails the test and never
+ * shortens a run.
+ */
+export const PROPERTY_TEST_TIMEOUT = 60_000;
 
 /** What fast-check needs to run, or replay, one property. */
 export interface PropertySettings {

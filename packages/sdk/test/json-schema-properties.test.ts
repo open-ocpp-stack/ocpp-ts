@@ -2,14 +2,16 @@
 // (#97): the same comparison as json-schema-differential.test.ts, which stays
 // the exhaustive one, on random and combined mutations.
 import fc from "fast-check";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { DEFAULT_MAX_ISSUES } from "../src/json-schema/index.js";
 import { compileReference, declaredDraft } from "./differential/ajv-reference.js";
 import { instances } from "./differential/generator.js";
 import { compileEngine, files, readJson, run } from "./differential/harness.js";
 import type { SchemaNode } from "./differential/instances.js";
-import { assertProperty, propertySettings } from "./property-settings.js";
+import { PROPERTY_TEST_TIMEOUT, assertProperty, propertySettings } from "./property-settings.js";
+
+vi.setConfig({ testTimeout: PROPERTY_TEST_TIMEOUT });
 
 /** Runs per schema, on average: each run picks a schema of the version. */
 const RUNS_PER_SCHEMA = 40;

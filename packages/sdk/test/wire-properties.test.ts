@@ -5,11 +5,11 @@
 import { isDeepStrictEqual } from "node:util";
 
 import fc from "fast-check";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { decodeFrame, encodeFrame } from "../src/index.js";
 import type { DiagnosticReason, EncodeReason, Version } from "../src/index.js";
-import { assertProperty, propertySettings } from "./property-settings.js";
+import { PROPERTY_TEST_TIMEOUT, assertProperty, propertySettings } from "./property-settings.js";
 import {
   foreignCode,
   frames,
@@ -25,6 +25,8 @@ import {
 } from "./wire-arbitraries.js";
 import type { Frame, Kind, Layout } from "./wire-arbitraries.js";
 import { legacy, versions } from "./wire-versions.js";
+
+vi.setConfig({ testTimeout: PROPERTY_TEST_TIMEOUT });
 
 /** Runs per version of each property. */
 const RUNS = 10_000;
