@@ -3,8 +3,9 @@
 `mise exec -- bun run test:coverage` runs all the tests and measures the sources
 of the SDK. CI runs it instead of `bun run test`, then checks the changed lines.
 [ADR 0010](decisions/0010-self-contained-coverage-gate.md) explains the choice.
-The default timeout of a test is 30 seconds there instead of 5, because coverage
-makes the longest property tests several times slower.
+The default timeout of a test is 30 seconds there instead of 5, because the longest
+differential test took up to 3.7 s under coverage on a development machine. The
+property tests set their own timeout.
 
 ## What is measured
 
