@@ -142,6 +142,11 @@ that its schema refuses
 | `"warn"` (default) | valid; the success lists the broken rules in `warnings` |
 | `"block"`          | invalid; each diagnostic of a rule has its id in `rule` |
 
+By default the WSDLs decide the verdict, and the specification only adds
+warnings. Set `"block"` to refuse also what breaks a rule, for example in a
+conformance tool. `"block"` is not a claim of conformance: it knows the named
+rules only.
+
 The versions 1.6, 2.0.1 and 2.1 have no divergence rules. Their validators refuse the
 option, in the types and with a `TypeError`, and their results and diagnostics
 have neither `warnings` nor `rule`. An unknown level is a `TypeError` too.

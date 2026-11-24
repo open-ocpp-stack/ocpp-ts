@@ -98,6 +98,11 @@ rules of the version's schema set.
   either one. `block` would refuse payloads one of them allows, and `ignore`
   would hide that the other does not allow them. `warn` keeps the verdict of the
   schema and shows the disagreement.
+- By default, then, the WSDLs decide the verdict on 1.2 and 1.5 (ADR 0008), and
+  the specification only adds warnings. A consumer that must also refuse what
+  breaks a rule, such as a conformance tool, sets `block`. A consumer that keeps
+  `warn` has to read `warnings`, so it cannot rely on `parse`. `block` is not a
+  claim of conformance: it knows the named rules only.
 - Warnings are on the success result, which stays a `Result`: `ok` keeps its two
   values and its meaning, and the warnings travel with the payload they
   concern. `warnings` is absent when there is none.
