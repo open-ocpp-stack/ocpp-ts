@@ -8,6 +8,7 @@ const suiteRoot = fileURLToPath(new URL("./fixtures/json-schema-test-suite/", im
 
 interface Manifest {
   readonly repository: string;
+  readonly tag: string;
   readonly commit: string;
   readonly license: string;
   readonly files: Readonly<Record<string, string>>;
