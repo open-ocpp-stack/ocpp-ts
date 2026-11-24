@@ -18,6 +18,7 @@ import {
   archiveKeys,
   checkDerivedSchemas,
   checkDivergences,
+  checkFeatureProfiles,
   checkProvenance,
   checkSchemas,
   derivedJsonOrigin,
@@ -33,6 +34,7 @@ import {
   soapReceivers,
   supplementKeys,
   validateDivergences,
+  validateFeatureProfiles,
   validateRelease,
   validateSources,
 } from "./provenance.mjs";
@@ -1996,5 +1998,234 @@ for (const [name, edit, message] of refusedDivergences) {
     const ruleOf = (id) => file.rules.find((rule) => rule.id === id);
     edit(ruleOf, file, references);
     assert.throws(() => validateDivergences(file, references), message);
+  });
+}
+
+const featureProfiles = "normative/feature-profiles.json";
+
+/** The committed feature profiles with everything their validation compares them to. */
+async function readFeatureProfiles() {
+  return {
+    file: await readJson(root, featureProfiles),
+    references: {
+      sources: await readSources(),
+      inventory: await readJson(root, "normative/inventory.json"),
+    },
+  };
+}
+
+// Section 9.1.29 gives the identifiers and their order, section 3.3 the number of
+// messages. Erratum 3.2 puts the columns of its last three profiles in order.
+test("accepts the committed feature profiles", async () => {
+  const { profiles } = await checkFeatureProfiles(root);
+  assert.deepEqual(
+    profiles.map(({ id, actions }) => [id, actions.length]),
+    [
+      ["Core", 16],
+      ["FirmwareManagement", 4],
+      ["LocalAuthListManagement", 2],
+      ["Reservation", 2],
+      ["SmartCharging", 3],
+      ["RemoteTrigger", 1],
+    ],
+  );
+  const actionsOf = (id) => profiles.find((profile) => profile.id === id).actions;
+  assert.deepEqual(actionsOf("Reservation"), ["CancelReservation", "ReserveNow"]);
+  assert.deepEqual(actionsOf("RemoteTrigger"), ["TriggerMessage"]);
+});
+
+test("checks the feature profiles of the directory against its inventory", async () => {
+  await withCopyOf([provenance, "normative"], async (directory) => {
+    await checkFeatureProfiles(directory);
+    await editJson(directory, "normative/inventory.json", (inventory) => {
+      const { specification } = bindingOf(inventory, "1.6", "json").origins;
+      specification.splice(specification.indexOf("Reset"), 1);
+    });
+    await assert.rejects(
+      checkFeatureProfiles(directory),
+      /Reset of feature profile Core is not a specification action of OCPP 1\.6/,
+    );
+  });
+});
+
+// Each edit gets the profile finder, the file and what it is compared to.
+const refusedFeatureProfiles = [
+  [
+    "another format version of the feature profiles",
+    (_profileOf, file) => {
+      file.formatVersion = 2;
+    },
+    /Unsupported formatVersion 2 of the feature profiles/,
+  ],
+  [
+    "feature profiles of another version",
+    (_profileOf, file) => {
+      file.version = "1.5";
+    },
+    /Unexpected version 1\.5 of the feature profiles/,
+  ],
+  [
+    "an unknown key of the feature profiles",
+    (_profileOf, file) => {
+      file.notes = [];
+    },
+    /Unknown key notes in feature profiles/,
+  ],
+  [
+    "feature profiles without sources",
+    (_profileOf, file) => {
+      delete file.sources;
+    },
+    /Missing key sources in feature profiles/,
+  ],
+  [
+    "feature profiles of another edition",
+    (_profileOf, _file, { sources }) => {
+      release16(sources).edition = 3;
+    },
+    /Feature profiles must cite the pinned OCPP 1\.6 specification and errata sheet/,
+  ],
+  [
+    "feature profiles of another errata revision",
+    (_profileOf, _file, { sources }) => {
+      release16(sources).errata[0].revision = "2026-04";
+    },
+    /Feature profiles must cite the pinned OCPP 1\.6 specification and errata sheet/,
+  ],
+  [
+    "feature profiles without the erratum on their table",
+    (_profileOf, { sources }) => {
+      sources.errata.sections = ["3.3"];
+    },
+    /Feature profiles must cite the pinned OCPP 1\.6 specification and errata sheet/,
+  ],
+  [
+    "feature profiles that are not a list",
+    (_profileOf, file) => {
+      file.profiles = {};
+    },
+    /Feature profiles must be an array/,
+  ],
+  [
+    "a feature profile that is not an object",
+    (_profileOf, { profiles }) => {
+      profiles[0] = null;
+    },
+    /feature profiles\[0\] must be an object/,
+  ],
+  [
+    "an unknown key of a feature profile",
+    (profileOf) => {
+      profileOf("Core").description = "none";
+    },
+    /Unknown key description in feature profiles\[0\]/,
+  ],
+  [
+    "a feature profile without actions",
+    (profileOf) => {
+      delete profileOf("Core").actions;
+    },
+    /Missing key actions in feature profiles\[0\]/,
+  ],
+  [
+    "a feature profile of another id",
+    (profileOf) => {
+      profileOf("SmartCharging").id = "Smart Charging";
+    },
+    /Feature profiles must be, in this order, Core \(Core\), FirmwareManagement/,
+  ],
+  [
+    "a feature profile of another name",
+    (profileOf) => {
+      profileOf("SmartCharging").name = "SmartCharging";
+    },
+    /Feature profiles must be, in this order, Core \(Core\), FirmwareManagement/,
+  ],
+  [
+    "a missing feature profile",
+    (_profileOf, { profiles }) => {
+      profiles.pop();
+    },
+    /Feature profiles must be, in this order, Core \(Core\), FirmwareManagement/,
+  ],
+  [
+    "a feature profile listed twice",
+    (_profileOf, { profiles }) => {
+      profiles.push(profiles[0]);
+    },
+    /Feature profiles must be, in this order, Core \(Core\), FirmwareManagement/,
+  ],
+  [
+    "feature profiles in another order",
+    (_profileOf, { profiles }) => {
+      profiles.reverse();
+    },
+    /Feature profiles must be, in this order, Core \(Core\), FirmwareManagement/,
+  ],
+  [
+    "actions of a feature profile that are not a list",
+    (profileOf) => {
+      profileOf("RemoteTrigger").actions = "TriggerMessage";
+    },
+    /Actions of feature profile RemoteTrigger must be an array/,
+  ],
+  [
+    "actions of a feature profile in another order",
+    (profileOf) => {
+      profileOf("Reservation").actions.reverse();
+    },
+    /Actions of feature profile Reservation must be sorted/,
+  ],
+  [
+    "an action without feature profile",
+    (profileOf) => {
+      profileOf("Core").actions.pop();
+    },
+    /Action UnlockConnector of OCPP 1\.6 has no feature profile/,
+  ],
+  [
+    "a feature profile of no action",
+    (profileOf) => {
+      profileOf("RemoteTrigger").actions = [];
+    },
+    /Action TriggerMessage of OCPP 1\.6 has no feature profile/,
+  ],
+  [
+    "an action in two feature profiles",
+    (profileOf) => {
+      profileOf("RemoteTrigger").actions.unshift("Reset");
+    },
+    /Reset is listed by feature profiles Core and RemoteTrigger/,
+  ],
+  [
+    "an action twice in a feature profile",
+    (profileOf) => {
+      profileOf("RemoteTrigger").actions.push("TriggerMessage");
+    },
+    /TriggerMessage is listed by feature profiles RemoteTrigger and RemoteTrigger/,
+  ],
+  [
+    "an unknown action in a feature profile",
+    (profileOf) => {
+      profileOf("RemoteTrigger").actions.push("UnknownAction");
+    },
+    /UnknownAction of feature profile RemoteTrigger is not a specification action of OCPP 1\.6/,
+  ],
+  [
+    "a whitepaper action in a feature profile",
+    (profileOf) => {
+      profileOf("RemoteTrigger").actions.unshift("ExtendedTriggerMessage");
+    },
+    /ExtendedTriggerMessage of feature profile RemoteTrigger is not a specification action of OCPP 1\.6/,
+  ],
+];
+
+for (const [name, edit, message] of refusedFeatureProfiles) {
+  test(`rejects ${name}`, async () => {
+    const { file, references } = await readFeatureProfiles();
+    validateFeatureProfiles(file, references);
+    const profileOf = (id) => file.profiles.find((profile) => profile.id === id);
+    edit(profileOf, file, references);
+    assert.throws(() => validateFeatureProfiles(file, references), message);
   });
 }
