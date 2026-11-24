@@ -124,6 +124,21 @@ test.each([[[]], [["HEAD"]], [["HEAD", "HEAD", "HEAD"]]])("rejects the arguments
   expect(result.status).toBe(1);
 });
 
+test("the CI checks the sign-offs and the headers of a pull request", () => {
+  const steps = ci.replace(/^ *#.*\n/gm, "").split(/^ {6}- /m);
+  expect(steps.filter((step) => /check-(?:dco|commits)\.sh/.test(step))).toEqual([
+    `name: Check commit sign-offs and conventional format
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: \${{ github.event.pull_request.base.sha }}
+          HEAD: \${{ github.event.pull_request.head.sha }}
+        run: |
+          bash .github/check-dco.sh "$BASE" "$HEAD"
+          bash .github/check-commits.sh "$BASE" "$HEAD"
+`,
+  ]);
+});
+
 // main already holds the commits: a bad message must not hide its tests.
 test("the CI checks a push last, whatever the earlier steps of the job said", () => {
   const steps = ci.split(/^ {6}- /m);

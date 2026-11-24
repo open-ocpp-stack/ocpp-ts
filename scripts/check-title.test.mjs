@@ -110,3 +110,9 @@ test("the workflow runs its title job on each change of any pull request", () =>
   // The check is named after the job id.
   expect(workflow).not.toMatch(/^ {4}name:/m);
 });
+
+test("the workflow runs the scripts of its own commit", () => {
+  const code = workflow.replace(/^ *#.*\n/gm, "");
+  expect(code).toContain("uses: actions/checkout@");
+  expect(code).not.toMatch(/\b(?:ref|repository)["']? *:/);
+});

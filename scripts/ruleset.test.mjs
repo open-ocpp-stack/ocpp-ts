@@ -18,7 +18,18 @@ const known = {
   workflow: ["name", "on", "permissions", "concurrency", "jobs"],
   event: ["push", "pull_request", "schedule", "workflow_dispatch"],
   filter: ["types", "branches", "branches-ignore", "paths", "paths-ignore"],
-  job: ["name", "runs-on", "needs", "if", "strategy", "uses", "timeout-minutes", "env", "steps"],
+  job: [
+    "name",
+    "runs-on",
+    "needs",
+    "if",
+    "permissions",
+    "strategy",
+    "uses",
+    "timeout-minutes",
+    "env",
+    "steps",
+  ],
 };
 
 /**
@@ -71,7 +82,7 @@ function readJobs(files) {
     const events = keys(section(root.get("on"), "on"), "event");
     for (const [name, { value, children }] of events) {
       if (value !== undefined) throw new Error(`${file}: unknown shape of ${name}`);
-      keys(children, "filter");
+      if (["push", "pull_request"].includes(name)) keys(children, "filter");
     }
     return [...section(root.get("jobs"), "jobs")].map(([id, node]) => {
       const job = keys(section(node, id), "job");
@@ -116,6 +127,9 @@ function duplicateNames(files) {
   const names = readJobs(files).map(({ name }) => name);
   return names.filter((name, index) => names.indexOf(name) !== index);
 }
+
+/** Whether a step or a job can fail without failing its check. */
+const ignoresFailures = (text) => /^(?! *#).*continue-on-error/m.test(text);
 
 const parameters = (rules, type) => rules.rules.find((rule) => rule.type === type)?.parameters;
 const review = (rules) => parameters(rules, "pull_request");
@@ -189,6 +203,10 @@ test.each(contexts(ruleset))("the required check %s reports on every pull reques
 
 test("no two jobs report the same check name", () => {
   expect(duplicateNames(workflows)).toEqual([]);
+});
+
+test.each(Object.keys(workflows))("%s ignores no failure with continue-on-error", (file) => {
+  expect(ignoresFailures(workflows[file])).toBe(false);
 });
 
 // Everything below changes copies in memory: the checks above must see it.
@@ -343,6 +361,31 @@ test.each([
 ])("%s of a required check is refused", (_, from, to, problems) => {
   const files = replaced("pull-request.yml", from, to);
   expect(checkProblems(files, "title")).toEqual(problems);
+});
+
+test.each([
+  ["job permissions in one word", title, `${title}    permissions: read-all\n`],
+  ["a block of job permissions", title, `${title}    permissions:\n      contents: read\n`],
+  [
+    "the inputs of a manual run",
+    "  pull_request:\n",
+    "  workflow_dispatch:\n    inputs:\n      title:\n        type: string\n  pull_request:\n",
+  ],
+])("a workflow with %s is read", (_, from, to) => {
+  expect(checkProblems(replaced("pull-request.yml", from, to), "title")).toEqual([]);
+});
+
+test.each([
+  ["a step", "      - env:\n", "      - continue-on-error: true\n        env:\n"],
+  ["a quoted key", "      - env:\n", '      - "continue-on-error": true\n        env:\n'],
+  ["a job", title, `${title}    continue-on-error: true\n`],
+])("continue-on-error in %s is refused", (_, from, to) => {
+  expect(ignoresFailures(replaced("pull-request.yml", from, to)["pull-request.yml"])).toBe(true);
+});
+
+test("a comment on continue-on-error is accepted", () => {
+  const files = replaced("pull-request.yml", "jobs:\n", "# No continue-on-error.\njobs:\n");
+  expect(ignoresFailures(files["pull-request.yml"])).toBe(false);
 });
 
 test("a check name is refused in two workflows", () => {
