@@ -38,7 +38,7 @@ const manifestFiles = (directory) =>
 // Compiled by each consumer: the type-only payload entry points resolve
 // through the package name and agree with RequestOf.
 const payloadTypes = [
-  'import type { RequestOf, ResponseOf } from "@open-ocpp-stack/ocpp-ts/model";',
+  'import type { RequestOf, ResponseOf, SendPayloadOf } from "@open-ocpp-stack/ocpp-ts/model";',
   'import type * as v12 from "@open-ocpp-stack/ocpp-ts/model/v12";',
   'import type * as v15 from "@open-ocpp-stack/ocpp-ts/model/v15";',
   'import type * as v16 from "@open-ocpp-stack/ocpp-ts/model/v16";',
@@ -63,11 +63,38 @@ const payloadTypes = [
   "// @ts-expect-error ImmediateAndResume is new in OCPP 2.1",
   'export const reset201: v201.ResetRequest = { type: "ImmediateAndResume" };',
   'export const requests: [RequestOf<"1.2", "BootNotification">, RequestOf<"1.5", "BootNotification">, RequestOf<"1.6", "BootNotification">, RequestOf<"2.0.1", "BootNotification">, RequestOf<"2.1", "Reset">] = [boot12, boot15, boot16, boot201, reset21];',
+  'export const stream21: SendPayloadOf<"2.1", "NotifyPeriodicEventStream"> = {',
+  '  id: 0, pending: 0, basetime: "2026-01-01T00:00:00Z", data: [{ t: 0, v: "1" }],',
+  "};",
+  "// @ts-expect-error SEND is new in OCPP 2.1",
+  'export type Stream201 = SendPayloadOf<"2.0.1", "NotifyPeriodicEventStream">;',
   'import { schemas } from "@open-ocpp-stack/ocpp-ts/validation/v16";',
   'export const schemaVersion: "1.6" = schemas.version;',
   'import { schemas as schemas12 } from "@open-ocpp-stack/ocpp-ts/validation/v12";',
   'import { schemas as schemas15 } from "@open-ocpp-stack/ocpp-ts/validation/v15";',
   'export const legacyVersions: ["1.2", "1.5"] = [schemas12.version, schemas15.version];',
+  'import { schemas as schemas201 } from "@open-ocpp-stack/ocpp-ts/validation/v201";',
+  'import { schemas as schemas21 } from "@open-ocpp-stack/ocpp-ts/validation/v21";',
+  'export const modernVersions: ["2.0.1", "2.1"] = [schemas201.version, schemas21.version];',
+  "",
+].join("\n");
+// Compiled by each consumer: the codec narrows the frames by version, and an
+// observation is read-only.
+const wireTypes = [
+  'import { createWireInspector, encodeFrame } from "@open-ocpp-stack/ocpp-ts/wire";',
+  'import type { FrameFor, WireObservation } from "@open-ocpp-stack/ocpp-ts/wire";',
+  'export const send21: FrameFor<"2.1"> = [6, "1", "NotifyPeriodicEventStream", {}];',
+  "// @ts-expect-error SEND is new in OCPP 2.1",
+  'export const send201: FrameFor<"2.0.1"> = [6, "1", "NotifyPeriodicEventStream", {}];',
+  "// @ts-expect-error CALLRESULTERROR is new in OCPP 2.1",
+  'encodeFrame([5, "1", "GenericError", "", {}], { version: "2.0.1" });',
+  "export const inspector = createWireInspector({",
+  '  capture: "raw",',
+  "  onObservation: (observation: WireObservation) => {",
+  "    // @ts-expect-error an observation is read-only",
+  '    observation.raw = "";',
+  "  },",
+  "});",
   "",
 ].join("\n");
 // Run by each consumer: the JSON imports of a schema set load without any
@@ -118,25 +145,153 @@ const legacyResult = (version, requests, intervalInstead) => ({
   intervalInstead,
   roundTrip: true,
 });
-// Each schema set is loaded alone, in its own process.
-const schemaSets = new Map([
+const modernSchemaSet = (entry, version) =>
+  [
+    'import { createValidator } from "@open-ocpp-stack/ocpp-ts/validation";',
+    'import { schemas } from "@open-ocpp-stack/ocpp-ts/validation/' + entry + '";',
+    "const version = " + JSON.stringify(version) + ";",
+    "const validator = createValidator({ version, schemas });",
+    "const boot = (model) =>",
+    '  validator.safeParse("BootNotification", "request", {',
+    '    reason: "PowerUp",',
+    '    chargingStation: { model, vendorName: "V" },',
+    "  });",
+    'const stream = { id: 0, pending: 0, basetime: "2026-01-01T00:00:00Z", data: [{ t: 0, v: "1" }] };',
+    'const send = (payload) => validator.safeParse("NotifyPeriodicEventStream", "send", payload);',
+    "console.log(JSON.stringify({",
+    "  version: schemas.version,",
+    "  requests: Object.keys(schemas.request).length,",
+    "  sends: Object.keys(schemas.send),",
+    "  frozen: Object.isFrozen(schemas.request.Authorize),",
+    '  valid: boot("M").ok,',
+    "  wrongType: boot(1).error?.code,",
+    '  missing: validator.safeParse("BootNotification", "request", {}).error?.code,',
+    "  ...(version === '2.1' && { send: send(stream).ok, emptySend: send({}).error?.code }),",
+    "}));",
+    "",
+  ].join("\n");
+const modernResult = (version, requests, sends) => ({
+  version,
+  requests,
+  sends,
+  frozen: true,
+  valid: true,
+  wrongType: "TypeConstraintViolation",
+  missing: "OccurrenceConstraintViolation",
+});
+// Run by each consumer: every frame kind on every version. The outcomes are the
+// decoder's, then the encoder's: a frame both accept comes back as the same text.
+const frameTexts = [
+  '[2,"1","Heartbeat",{}]',
+  '[3,"1",{}]',
+  '[4,"1","GenericError","d",{}]',
+  '[5,"1","GenericError","d",{}]',
+  '[6,"1","NotifyPeriodicEventStream",{"id":1}]',
+];
+const wireCodec = [
+  'import { decodeFrame, encodeFrame } from "@open-ocpp-stack/ocpp-ts/wire";',
+  "const texts = " + JSON.stringify(frameTexts) + ";",
+  "const outcome = (raw, version) => {",
+  "  const decoded = decodeFrame(raw, { version });",
+  "  const encoded = encodeFrame(JSON.parse(raw), { version });",
+  "  const same = decoded.ok && encodeFrame(decoded.frame, { version }).raw === raw;",
+  "  return [",
+  '    decoded.ok ? (same ? "same text" : "changed text") : decoded.diagnostic.reason,',
+  '    encoded.ok ? (encoded.raw === raw ? "same text" : "changed text") : encoded.reason,',
+  "  ];",
+  "};",
+  'const versions = ["1.2", "1.5", "1.6", "2.0.1", "2.1"];',
+  "console.log(JSON.stringify(Object.fromEntries(",
+  "  versions.map((version) => [version, texts.map((raw) => outcome(raw, version))]),",
+  ")));",
+  "",
+].join("\n");
+const sameText = ["same text", "same text"];
+const unsupported = ["unsupported-message-type", "unsupported-message-type"];
+// CALLRESULTERROR (5) and SEND (6) exist in OCPP 2.1 only.
+const before21 = [sameText, sameText, sameText, unsupported, unsupported];
+const wireCodecResult = {
+  1.2: before21,
+  1.5: before21,
+  1.6: before21,
+  "2.0.1": before21,
+  2.1: [sameText, sameText, sameText, sameText, sameText],
+};
+// Run by each consumer: the inspector keeps the text it is given. Encoding the
+// decoded frame would rewrite this one (spaces, 1.0, escape, duplicate member).
+const observedTexts = [
+  ' [ 2 ,"1", "DataTransfer",{"n":1.0,"n":2e0,"unknown":"\\u00e9\u{1f600}"} ]\n',
+  "not JSON",
+];
+const wireInspection = [
+  'import { createWireInspector, decodeFrame, encodeFrame } from "@open-ocpp-stack/ocpp-ts/wire";',
+  "const texts = " + JSON.stringify(observedTexts) + ";",
+  "const errors = [];",
+  'const connection = { id: "A" };',
+  "const observe = (options, raw) => {",
+  "  let observation;",
+  "  const onObservation = (value) => { observation = value; };",
+  "  const onError = (error) => { errors.push(String(error)); };",
+  '  const context = { direction: "station-to-csms", version: "2.1", connection };',
+  "  createWireInspector({ ...options, onObservation, onError }).observe(raw, context);",
+  "  return observation;",
+  "};",
+  "const decoded = decodeFrame(texts[0], { version: '2.1' });",
+  "const result = {",
+  "  observed: texts.map((raw) => {",
+  '    const captured = observe({ capture: "raw" }, raw);',
+  "    return {",
+  "      sameText: captured.raw === raw,",
+  "      truncated: captured.truncated,",
+  "      frozen: Object.isFrozen(captured) && Object.isFrozen(captured.metadata),",
+  "      sameConnection: captured.connection === connection,",
+  "      metadata: captured.metadata,",
+  '      rawByDefault: "raw" in observe({}, raw),',
+  "    };",
+  "  }),",
+  "  reencodedText: decoded.ok && encodeFrame(decoded.frame, { version: '2.1' }).raw === texts[0],",
+  "  connection,",
+  "  errors,",
+  "};",
+  "console.log(JSON.stringify(result));",
+  "",
+].join("\n");
+const observed = (metadata) => ({
+  sameText: true,
+  truncated: false,
+  frozen: true,
+  sameConnection: true,
+  metadata,
+  rawByDefault: false,
+});
+const wireInspectionResult = {
+  observed: [
+    observed({ messageType: 2, messageId: "1", action: "DataTransfer" }),
+    observed({ diagnostic: "invalid-json" }),
+  ],
+  reencodedText: false,
+  connection: { id: "A" },
+  errors: [],
+};
+// Each script runs alone, in its own process: a schema set is loaded alone.
+const consumerScripts = new Map([
   // heartbeatInterval is optional in OCPP 1.2 and required in OCPP 1.5.
   [
-    "v12",
+    "schema-set-v12",
     {
       source: legacySchemaSet("v12", "1.2"),
       expected: legacyResult("1.2", 18, "FormationViolation"),
     },
   ],
   [
-    "v15",
+    "schema-set-v15",
     {
       source: legacySchemaSet("v15", "1.5"),
       expected: legacyResult("1.5", 24, "OccurenceConstraintViolation"),
     },
   ],
   [
-    "v16",
+    "schema-set-v16",
     {
       source: schemaSet,
       expected: {
@@ -148,6 +303,23 @@ const schemaSets = new Map([
       },
     },
   ],
+  [
+    "schema-set-v201",
+    { source: modernSchemaSet("v201", "2.0.1"), expected: modernResult("2.0.1", 64, []) },
+  ],
+  [
+    "schema-set-v21",
+    {
+      source: modernSchemaSet("v21", "2.1"),
+      expected: {
+        ...modernResult("2.1", 90, ["NotifyPeriodicEventStream"]),
+        send: true,
+        emptySend: "OccurrenceConstraintViolation",
+      },
+    },
+  ],
+  ["wire-codec", { source: wireCodec, expected: wireCodecResult }],
+  ["wire-inspection", { source: wireInspection, expected: wireInspectionResult }],
 ]);
 const entryPoints = new Map([
   [".", "index"],
@@ -204,8 +376,9 @@ function verifyConsumer(directory, archive, runtime, node = process.execPath) {
     join(directory, "boot-notification.ts"),
   );
   writeFileSync(join(directory, "payload-types.ts"), payloadTypes);
-  for (const [entry, { source }] of schemaSets) {
-    writeFileSync(join(directory, "schema-set-" + entry + ".mjs"), source);
+  writeFileSync(join(directory, "wire-types.ts"), wireTypes);
+  for (const [script, { source }] of consumerScripts) {
+    writeFileSync(join(directory, script + ".mjs"), source);
   }
 
   if (runtime === "node") {
@@ -255,7 +428,7 @@ function verifyConsumer(directory, archive, runtime, node = process.execPath) {
         types: [],
         outDir: "compiled",
       },
-      files: ["boot-notification.ts", "payload-types.ts"],
+      files: ["boot-notification.ts", "payload-types.ts", "wire-types.ts"],
     }),
   );
   run(node, [tsc, "-p", "."], directory, env);
@@ -273,14 +446,14 @@ function verifyConsumer(directory, archive, runtime, node = process.execPath) {
   const response = JSON.parse(run(executable, ["compiled/boot-notification.js"], directory, env));
   assert.equal(response.status, "Accepted");
   assert.equal(response.interval, 60);
-  const loadedSchemaSets = [...schemaSets].map(([entry, { expected }]) => {
-    const script = "schema-set-" + entry + ".mjs";
-    const loaded = spawnSync(executable, [script], { cwd: directory, env, encoding: "utf8" });
-    assert.equal(loaded.status, 0, script + " failed\n" + loaded.stderr);
-    assert.equal(loaded.stderr, "", "Loading a schema set must print no warning");
-    const result = JSON.parse(loaded.stdout);
-    assert.deepEqual(result, expected, script);
-    return result;
+  const results = [...consumerScripts].map(([script, { expected }]) => {
+    const file = script + ".mjs";
+    const ran = spawnSync(executable, [file], { cwd: directory, env, encoding: "utf8" });
+    assert.equal(ran.status, 0, file + " failed\n" + ran.stderr);
+    assert.equal(ran.stderr, "", file + " must print no warning");
+    const result = JSON.parse(ran.stdout);
+    assert.deepEqual(result, expected, file);
+    return [script, result];
   });
 
   if (runtime === "node") {
@@ -306,7 +479,7 @@ function verifyConsumer(directory, archive, runtime, node = process.execPath) {
         runtime,
         runtimeVersion,
         response,
-        schemaSets: loadedSchemaSets,
+        scripts: Object.fromEntries(results),
         dependencies: { [name]: manifest.version },
       },
       null,
