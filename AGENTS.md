@@ -19,6 +19,12 @@ While iterating, run one test file with `mise exec -- bun run test <path>`
 (Vitest, `scripts/*.test.mjs` included; not `node --test`), and
 fix formatting that `check` reports with `mise exec -- bun x vp fmt <files>`.
 
+Benchmark the JSON Schema engine by hand after a build (not in CI):
+`mise exec -- node scripts/benchmark-json-schema.mjs [runs]` (5 by default).
+
+Import boundaries are checked by `package:verify` only, not by `check` or `test`;
+check them alone with `mise exec -- node scripts/check-boundaries.mjs`.
+
 For the complete runtime matrix, see [package verification](docs/package-boundaries.md).
 A new entry point or `dist` file needs `packages/sdk/package.json` `exports`,
 `knip.json` entries, `scripts/verify-package.mjs` (entry points, exports and the
@@ -29,7 +35,9 @@ exact tarball allowlist) and `docs/package-boundaries.md` updated together.
 `packages/sdk/src/`: `wire` (OCPP-J codec), `rpc` (session), `model`
 (generated types, action maps), `validation`, `transports/memory`; each is a
 public entry point in `packages/sdk/package.json` `exports`. `json-schema` is
-internal and not exported.
+internal and not exported. See [validation](docs/validation.md) for the payload
+checks and their error codes, and [wire inspection](docs/wire-inspection.md) for
+passive relays.
 
 ## Normative sources
 
@@ -63,6 +71,15 @@ compiled by `check` (not `test`), with negative cases as
 [reference interop replay](docs/interop/README.md) for changes to the harness.
 Run `gh workflow run deep.yml --ref <branch>` (reference interop and normative
 sources) on the top branch of a change to the codec, session or schemas.
+
+`json-schema-differential.test.ts` compares the JSON Schema engine with Ajv.
+Settle a new disagreement by fixing the engine, or by a narrow entry in
+`packages/sdk/test/differential/explained.ts` with its rule and a reproduction.
+The `multipleOf` tolerance is deliberate (ADR 0004): do not change it in passing.
+A keyword added to the engine also goes into `ASSERTIONS` (with its mutations in
+`replacements`) or `NEUTRAL` in `packages/sdk/test/differential/instances.ts`.
+Keep relative imports out of that file and `ajv-reference.ts`: the benchmark
+loads both under Node.
 
 ## Architecture
 
