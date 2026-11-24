@@ -1,8 +1,9 @@
 # Open OCPP Stack TypeScript
 
-M0 alpha for Node.js 22.13+ within 22.x, Node.js 24.x and 26.x, and Bun 1.4.5.
-The package includes a functional session API, passive OCPP-J inspection and
-an in-memory transport.
+Prerelease for Node.js 22.13+ within 22.x, Node.js 24.x and 26.x, and Bun 1.4.5.
+The package includes versioned payload types, strict payload validation, an
+OCPP-J codec with passive inspection, a functional session API and an in-memory
+transport.
 
 ```ts
 import { call, connectMemory, onCall } from "@open-ocpp-stack/ocpp-ts";

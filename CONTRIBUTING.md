@@ -27,8 +27,9 @@ part of a message.
 - Write the title of a pull request as a Conventional Commit header, without its
   number and without an instruction to skip the workflows: it becomes the subject
   of the squash commit. CI checks it, and checks it again when it is edited.
-- The other maintainer reviews. The author does not merge an unreviewed pull
-  request.
+- Until the first distributable version, the owner (`juherr`) reviews every pull
+  request and gives the go-ahead for its merge. After it, the other maintainer
+  reviews: see the [interim policy](docs/merge-policy.md#interim-policy).
 - The [required checks](docs/merge-policy.md#interim-policy) are green, and the
   branch is up to date with `main`. Update it with a rebase: CI refuses the merge
   commit of "Update branch", whose header is not conventional.
@@ -52,6 +53,9 @@ and update the comparison links.
 For a package change that should ship in a later release, run
 `mise exec -- bun run changeset:add` and include the resulting Changeset. When
 preparing a release, `mise exec -- bun run changeset:version` applies the
-queued version bumps, including to the private alpha SDK. The root changelog
+queued version bumps, including to the private alpha SDK. It leaves the alpha
+series: a `minor` bump of `0.0.1-alpha.1` gives `0.1.0`. While the SDK stays in
+that series, write the next `0.0.1-alpha.N` by hand in `packages/sdk/package.json`
+afterwards, then refresh `bun.lock` with `bun install`. The root changelog
 is maintained by hand in Keep a Changelog format. Update it in the release
 change alongside the version bump. npm publication is tracked by #41.
