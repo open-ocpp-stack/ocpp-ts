@@ -91,6 +91,7 @@ ignores; open `coverage/lcov-report/index.html` to see the lines.
 | `does not contain`, `what is not a source file at HEAD`     | the scope of the report changed: see `coverage` in `vite.config.ts`                                                                                            |
 | `stale lcov report`, `uncommitted changes`                  | commit, then run `test:coverage` again                                                                                                                         |
 | `holds a lone CR, U+2028 or U+2029`                         | JavaScript ends a line there and Git does not, so the line numbers differ: write the escape (`\r`, `\u2028`, `\u2029`) in the string, and LF or CRLF line ends |
+| `HEAD is not the merge of the pull request`                 | the job checked out something else: see [In CI](#in-ci)                                                                                                        |
 | `is not a commit`, `nothing to compare`, or a usage message | the base is missing or useless: see [In CI](#in-ci)                                                                                                            |
 | `scripts/coverage-config.test.mjs`                          | the configuration no longer measures what it should, or `@vitest/coverage-v8` and Vitest differ: update it together with vite-plus                             |
 
@@ -103,12 +104,14 @@ The `sdk` job runs both gates on pull requests and on pushes to `main`. A red
 threshold does not skip the changed-lines check, nor the upload.
 
 - **Pull request**: the job checks out the merge of the pull request with its
-  base. The script compares that merge with the base commit of the event.
-  Commits that reached the base in between count as changed lines too.
+  base. The script compares that merge with its first parent, the base it was
+  made with, so only the lines of the pull request count. The base commit of the
+  event is not used: it can be older. If the commit checked out is not a merge, the
+  step is red.
 - **Re-run**: it uses
   [the same commit](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
-  and the same base, even if the base branch moved. Push or rebase to measure
-  against the new one.
+  of the merge, hence the same first parent, even if the base branch moved. Push or
+  rebase to measure against the new one.
 - **Forks and Dependabot**: the gates and the upload use no secret. GitHub runs no
   workflow for a fork of this repository today: the repository setting is off, and
   forking is not allowed.

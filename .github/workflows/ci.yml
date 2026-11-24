@@ -32,11 +32,23 @@ jobs:
         run: mise exec -- bun run test:coverage
       # A pull request is checked out as its merge with the base: the diff with
       # HEAD covers the tree that the tests measured, the head commit does not.
+      # The base is the first parent of that merge. The base SHA of the event can
+      # be older: the lines merged in between would count as changed here, and
+      # hide uncovered lines of the pull request. Without a second parent, HEAD is
+      # no merge and HEAD^1 would leave out all the commits but the last.
       - name: Check the coverage of the changed lines
         if: ${{ !cancelled() && steps.coverage.conclusion != 'skipped' }}
         env:
-          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
-        run: mise exec -- node scripts/patch-coverage.mjs "$BASE"
+          BASE: ${{ github.event.before }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            if ! git rev-parse --verify --quiet 'HEAD^2' > /dev/null; then
+              echo "Cannot measure patch coverage: HEAD is not the merge of the pull request with its base" >&2
+              exit 2
+            fi
+            BASE='HEAD^1'
+          fi
+          mise exec -- node scripts/patch-coverage.mjs "$BASE"
       - name: Keep the coverage report
         if: ${{ !cancelled() && steps.coverage.conclusion != 'skipped' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

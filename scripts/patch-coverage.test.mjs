@@ -252,6 +252,20 @@ test("compares with the merge base, not with the base", () => {
   expectMeasure(run(repository, report, { args: ["base"] }), 0, 1, [a + ":3"]);
 });
 
+// Why CI gives the first parent of the merge it checks out, not the base of the
+// event: that one can be older, and the lines of others would count.
+test("counts only the lines of the branch when the base is the first parent of the merge", () => {
+  const repository = change({ [a]: "", [b]: "" }, { [a]: source(10) });
+  const branch = repository.git("rev-parse", "HEAD");
+  repository.git("checkout", "--quiet", "-b", "base", repository.base);
+  commit(repository, { [b]: source(200) });
+  repository.git("merge", "--quiet", "--no-ff", "--no-gpg-sign", "-m", "Merge", branch);
+  const report = lcov({ [a]: range(10, 0), [b]: range(200) });
+  const uncovered = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((line) => a + ":" + line);
+  expectMeasure(run(repository, report, { args: ["HEAD^1"] }), 0, 10, uncovered);
+  expectMeasure(run(repository, report), 200, 210, uncovered);
+});
+
 test("accepts absolute paths, through a symbolic link too", () => {
   const repository = changed();
   symlinkSync(repository.cwd, join(repository.cwd, ".git/link"));
