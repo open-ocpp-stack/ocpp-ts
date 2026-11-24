@@ -13,12 +13,9 @@ skip_instruction() (
   # ^ and $ are the ends of the message, not of a line.
   pattern='(\[(skip ci|ci skip|no ci|skip actions|actions skip)\])'
   pattern+=$'|(^|\n)[[:blank:]]*(skip-checks:[[:blank:]]*true)[[:space:]]*($|\n)'
-  status=0
-  [[ $1 =~ $pattern ]] || status=$?
-  # 1 is no match, 2 is a pattern that bash cannot use.
-  case $status in
-    0) printf '%s\n' "${BASH_REMATCH[1]}${BASH_REMATCH[4]}" ;;
-    1) ;;
-    *) exit "$status" ;;
-  esac
+  # A pattern that bash cannot use matches nothing either.
+  [[ '[skip ci]' =~ $pattern ]] || exit 2
+  if [[ $1 =~ $pattern ]]; then
+    printf '%s\n' "${BASH_REMATCH[1]}${BASH_REMATCH[4]}"
+  fi
 )
