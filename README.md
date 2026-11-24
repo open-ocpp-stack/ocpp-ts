@@ -4,6 +4,15 @@ The monorepo contains the independently consumable TypeScript SDK in `packages/s
 The SDK supports Node.js 22.13+ within 22.x, Node.js 24.x and 26.x, and Bun
 1.4.5. The workspace and CI pin Node.js 26.13.1 for builds and tooling.
 
+## Documentation
+
+- [SDK specification](docs/specification/README.md) for current behavior,
+  v1 contracts and open decisions.
+- [Roadmap](ROADMAP.md) for delivery milestones and release criteria.
+- [Test plan](docs/testing/test-plan.md) for T01–T110 and their evidence.
+- [Reference sources](docs/reference-sources.md) and
+  [research follow-ups](docs/research/interop-and-catalog.md).
+
 ## Development
 
 Install [mise](https://mise.jdx.dev/) and run these commands from the repository root.
