@@ -34,9 +34,9 @@ import { legacy, versions } from "./wire-versions.js";
 vi.setConfig({ testTimeout: PROPERTY_TEST_TIMEOUT });
 
 /** Runs per version of each property. */
-const RUNS = 10_000;
+const RUNS = 3000;
 /** Runs per version of each refusal. */
-const REFUSAL_RUNS = 2500;
+const REFUSAL_RUNS = 750;
 
 type Elements = readonly unknown[];
 

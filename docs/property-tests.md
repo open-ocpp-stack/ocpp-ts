@@ -38,8 +38,8 @@ The seed is fixed (97), and the run count is the only bound of a property:
 | Property                                                        | Default runs             |
 | --------------------------------------------------------------- | ------------------------ |
 | Verdicts, one property per version                              | 40 per schema on average |
-| Each malformed frame refusal, per version                       | 2,500                    |
-| Round trip, decode, never throw and altered values, per version | 10,000                   |
+| Each malformed frame refusal, per version                       | 750                      |
+| Round trip, decode, never throw and altered values, per version | 3,000                    |
 
 | Variable                | Value                                                        |
 | ----------------------- | ------------------------------------------------------------ |
@@ -122,5 +122,7 @@ files with the defaults and without a random seed. Bun only starts Vitest, which
 runs on Node.js, so these tests do not run on Bun. Bun runs the packed SDK in
 `package:verify` ([package boundaries](package-boundaries.md)).
 
-The budget is 20 s for both files together. They took 8 to 10 s on a loaded
-development machine; the time on a CI runner is not measured here.
+The budget is 20 s for both files together. On 2026-11-24, with 10,000 and 2,500
+runs per version for the codec, they took 24.2 s in CI on #115 and 23.0 s on #117
+(under coverage), as the sum of their two times. The current defaults took 5.0 s
+on a development machine, where those took 10 s; they are not yet measured in CI.
