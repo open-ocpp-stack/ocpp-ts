@@ -510,3 +510,53 @@ test("rejects a direction rule action missing from the inventory", async () => {
     await assert.rejects(generateModel(directory), /2\.1 CALL/);
   });
 });
+
+/** A formatter that runs `code` in Node, which leaves `--stdin-filepath=…` to it. */
+function fakeFormatter(code, timeout) {
+  return { command: process.execPath, args: ["-e", code, "--"], timeout };
+}
+
+// `vp` waited for its `oxfmt` child, so the fake has a child that shares its
+// stdio. It ends by itself: without the timeout this test fails, it does not
+// hang, since Vitest cannot interrupt a synchronous call.
+test("fails within the timeout when the formatter never returns", async () => {
+  const stuck = fakeFormatter(
+    `process.on("SIGTERM", () => {});
+    require("node:child_process").spawn(
+      process.execPath,
+      ["-e", "setTimeout(() => {}, 10_000)"],
+      { stdio: "inherit" },
+    );
+    setTimeout(() => process.exit(1), 10_000);`,
+    200,
+  );
+  const start = performance.now();
+  await assert.rejects(generateModel(root, { formatter: stuck }), {
+    message:
+      /^Formatter timed out after 200 ms on packages\/sdk\/src\/(model|validation)\/generated\/\w+\.ts$/,
+  });
+  const elapsed = performance.now() - start;
+  assert(elapsed < 8000, `Generation failed after ${elapsed} ms`);
+});
+
+test("reports the file and stderr of a formatter that fails", async () => {
+  const failing = fakeFormatter(
+    `process.stdin.resume().on("end", () => {
+      console.error("unexpected token");
+      process.exitCode = 3;
+    });`,
+    20_000,
+  );
+  await assert.rejects(generateModel(root, { formatter: failing }), {
+    message:
+      /^Formatter failed on packages\/sdk\/src\/(model|validation)\/generated\/\w+\.ts: unexpected token\n$/,
+  });
+});
+
+test("reports the file and error of a formatter that cannot start", async () => {
+  const missing = { command: join(root, "no-such-formatter"), args: [], timeout: 20_000 };
+  await assert.rejects(generateModel(root, { formatter: missing }), {
+    message:
+      /^Formatter failed on packages\/sdk\/src\/(model|validation)\/generated\/\w+\.ts: .*ENOENT/,
+  });
+});
