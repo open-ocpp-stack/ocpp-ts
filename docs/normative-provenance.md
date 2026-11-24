@@ -297,7 +297,8 @@ the JSON schemas this project derives from the pinned 1.2 and 1.5 WSDLs: 36
 under `v12/` and 48 under `v15/`. They are not OCA files and not vendored
 copies. [ADR 0008](decisions/0008-derived-json-binding-for-ocpp-12-and-15.md)
 gives the conversion rules, the one named exception and the redistribution
-review. The package ships them with their manifest and notice.
+review, and [OCPP 1.2 and 1.5 over JSON](legacy-ocpp-json.md) compares the
+schemas with the 1.6 ones. The package ships them with their manifest and notice.
 
 Never edit them by hand, format or lint them. `.gitattributes` and
 `vite.config.ts` treat them like the vendored ones. The directory's
@@ -340,6 +341,19 @@ change, run `mise exec -- node scripts/generate-model.mjs --write`, which writes
 the rules into the 1.2 and 1.5 schema sets, then `mise exec -- bun run check`, and
 update the cases in `packages/sdk/test/divergence-cases.ts`, which are written
 independently of the list.
+
+[feature-profiles.json](../normative/feature-profiles.json) groups the actions of
+the 1.6 specification by feature profile: the identifiers of Edition 2 section
+9.1.29, in its order, with the names and the grouping of section 3.3 as corrected
+by erratum 3.2 of the 2025-04 errata sheet. Edition 2 alone gives another
+grouping, because the headings of the last three columns of its table are mixed
+up. Erratum 3.3 makes the section normative, as Edition 2 already says. The file
+is reviewed by hand and is not in the package; the tables of
+[OCPP 1.2 and 1.5 over JSON](legacy-ocpp-json.md#feature-profiles) use it.
+`provenance.mjs --check` verifies its form and order, its sources against
+`sources.json`, and that the profiles partition the actions of origin
+`specification` of the 1.6 JSON binding. It does not read the specification:
+whether an action is in the right profile rests on the review.
 
 [NOTICE.md](../packages/sdk/provenance/NOTICE.md) describes the notices and
 artifact review policy. From M1, the package ships types generated from the

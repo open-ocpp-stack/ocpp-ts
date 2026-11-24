@@ -1,0 +1,70 @@
+{
+  "formatVersion": 1,
+  "version": "1.6",
+  "sources": {
+    "specification": {
+      "document": "OCPP_1.6_documentation/ocpp-1.6 edition 2.pdf",
+      "edition": 2,
+      "sections": ["3.3", "9.1.29"]
+    },
+    "errata": {
+      "document": "OCPP_1.6_documentation/ocpp-1.6-errata-sheet.pdf",
+      "revision": "2025-04",
+      "sections": ["3.2", "3.3"]
+    }
+  },
+  "profiles": [
+    {
+      "id": "Core",
+      "name": "Core",
+      "actions": [
+        "Authorize",
+        "BootNotification",
+        "ChangeAvailability",
+        "ChangeConfiguration",
+        "ClearCache",
+        "DataTransfer",
+        "GetConfiguration",
+        "Heartbeat",
+        "MeterValues",
+        "RemoteStartTransaction",
+        "RemoteStopTransaction",
+        "Reset",
+        "StartTransaction",
+        "StatusNotification",
+        "StopTransaction",
+        "UnlockConnector"
+      ]
+    },
+    {
+      "id": "FirmwareManagement",
+      "name": "Firmware Management",
+      "actions": [
+        "DiagnosticsStatusNotification",
+        "FirmwareStatusNotification",
+        "GetDiagnostics",
+        "UpdateFirmware"
+      ]
+    },
+    {
+      "id": "LocalAuthListManagement",
+      "name": "Local Auth List Management",
+      "actions": ["GetLocalListVersion", "SendLocalList"]
+    },
+    {
+      "id": "Reservation",
+      "name": "Reservation",
+      "actions": ["CancelReservation", "ReserveNow"]
+    },
+    {
+      "id": "SmartCharging",
+      "name": "Smart Charging",
+      "actions": ["ClearChargingProfile", "GetCompositeSchedule", "SetChargingProfile"]
+    },
+    {
+      "id": "RemoteTrigger",
+      "name": "Remote Trigger",
+      "actions": ["TriggerMessage"]
+    }
+  ]
+}

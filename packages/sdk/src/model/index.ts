@@ -5,6 +5,10 @@ import type * as v16 from "./generated/v16.js";
 import type * as v201 from "./generated/v201.js";
 import type * as v21 from "./generated/v21.js";
 
+/**
+ * The OCPP versions the SDK has models for. Having a model does not mean that a
+ * session can offer the version: {@link ProtocolProfile} lists those it can.
+ */
 export type Version = "1.2" | "1.5" | "1.6" | "2.0.1" | "2.1";
 export type Binding = "json" | "soap";
 export type Role = "station" | "csms";

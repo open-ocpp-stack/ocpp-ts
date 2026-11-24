@@ -12,7 +12,10 @@ A receiver applies them in this order and stops at the first failure.
 | ----- | --------------- | ---------------------------------------- | --------------------------------------------------------------- |
 | 1     | Parse validity  | version-aware codec (#16)                | JSON text, frame shape, message type, message id                |
 | 2     | Authorization   | `authorizeAction(input)`                 | action known to the version, carried by this frame, this sender |
-| 3     | Schema validity | `createValidator(options).validate(...)` | payload against the version's vendored JSON schema              |
+| 3     | Schema validity | `createValidator(options).validate(...)` | payload against the version's JSON schema                       |
+
+The schemas of 1.6, 2.0.1 and 2.1 are the vendored OCA ones. Those of 1.2 and 1.5
+are derived by this project: see [OCPP 1.2 and 1.5 over JSON](legacy-ocpp-json.md).
 
 Authorization reads the action catalog only: no payload, no schema. Schema
 validity reads the payload only: it does not know who sent it. It checks the
@@ -46,6 +49,11 @@ Table 8; P4-21 = OCPP 2.1 Part 4 §4.3 Table 9. The standard defines the codes
 and a one-line meaning each; it never maps a schema keyword or an
 authorization failure to a code. « Not specified » marks a mapping that is
 this SDK's choice, read from the code's meaning.
+
+OCPP 1.2 and 1.5 have the error codes of 1.6, by the choice of
+[ADR 0008](decisions/0008-derived-json-binding-for-ocpp-12-and-15.md#frames): no
+pinned source defines JSON error codes for them. The 1.6 column of the table
+below applies to them.
 
 | Category                | Engine keywords                                         | 1.6                            | 2.0.1 and 2.1                   | Mapping                                                |
 | ----------------------- | ------------------------------------------------------- | ------------------------------ | ------------------------------- | ------------------------------------------------------ |
@@ -133,6 +141,11 @@ that its schema refuses
 | `"ignore"`         | valid; the rules are not evaluated                      |
 | `"warn"` (default) | valid; the success lists the broken rules in `warnings` |
 | `"block"`          | invalid; each diagnostic of a rule has its id in `rule` |
+
+By default the WSDLs decide the verdict, and the specification only adds
+warnings. Set `"block"` to refuse also what breaks a rule, for example in a
+conformance tool. `"block"` is not a claim of conformance: it knows the named
+rules only.
 
 The versions 1.6, 2.0.1 and 2.1 have no divergence rules. Their validators refuse the
 option, in the types and with a `TypeError`, and their results and diagnostics
@@ -247,8 +260,10 @@ nothing.
 | `customData`   | `defineCustomData({ vendorId, schema })`                            | every object under a `customData` property with this `vendorId`         |
 
 - Extensions never override the standard: an action name of the version's
-  catalog, a key registered twice, or `customData` on a 1.6 validator is a
-  `TypeError`. The types refuse a catalog name and 1.6 CustomData too.
+  catalog or a key registered twice is a `TypeError`. So is a registry that the
+  version has no use for, even an empty list: `customData` on a 1.2, 1.5 or 1.6
+  validator, `dataTransfer` on a 1.2 validator. The types refuse a catalog name
+  and `customData` before 2.0.1 too, but not `dataTransfer` on 1.2.
 - A registered action answers `safeParse` and `parse` with the payload types
   given to `defineAction<Name, Req, Res>`; it has no SEND schema.
   `authorizeAction(input, { extensions })` authorizes it along its `routes`,
@@ -263,10 +278,10 @@ nothing.
 - An absent `data` is not checked, unless the registration sets
   `required: true`: then a message of a kind with a registered schema must
   carry `data`, and its absence yields a `required` diagnostic at the root
-  pointer (category `occurrence`: 1.6 `OccurenceConstraintViolation`, 2.x
+  pointer (category `occurrence`: 1.5 and 1.6 `OccurenceConstraintViolation`, 2.x
   `OccurrenceConstraintViolation`). A kind without a registered schema is not
   affected.
-- In 1.6 `data` is a string and is validated as received: it is never
+- In 1.5 and 1.6 `data` is a string and is validated as received: it is never
   `JSON.parse`d, which would be a conversion.
 - No registry schema applies to an unregistered `vendorId`.
 - The CustomData walk visits the whole payload, free-form areas included (2.x

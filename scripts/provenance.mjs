@@ -125,6 +125,16 @@ const divergenceKeywords = new Map(
     },
   }),
 );
+const featureProfiles = "normative/feature-profiles.json";
+// Name by identifier of the 1.6 feature profiles, in the order of section 9.1.29.
+const featureProfileNames = new Map([
+  ["Core", "Core"],
+  ["FirmwareManagement", "Firmware Management"],
+  ["LocalAuthListManagement", "Local Auth List Management"],
+  ["Reservation", "Reservation"],
+  ["SmartCharging", "Smart Charging"],
+  ["RemoteTrigger", "Remote Trigger"],
+]);
 const roles = ["station", "csms", "local-controller"];
 export async function readJson(directory, file) {
   return JSON.parse(await readFile(join(directory, file), "utf8"));
@@ -806,6 +816,82 @@ export async function checkDivergences(directory = root) {
   return divergences;
 }
 
+/**
+ * Checks that the feature profiles group each action of the 1.6 specification
+ * once, and that they cite the specification and the errata sheet of the sources.
+ */
+export function validateFeatureProfiles(file, { sources, inventory }) {
+  requireKeys(file, "feature profiles", ["formatVersion", "version", "sources", "profiles"]);
+  const { formatVersion, version, profiles } = file;
+  assert.equal(
+    formatVersion,
+    1,
+    `Unsupported formatVersion ${formatVersion} of the feature profiles`,
+  );
+  assert.equal(version, "1.6", `Unexpected version ${version} of the feature profiles`);
+  const release = sources.releases.find((entry) => entry.version === version);
+  const errata = release.errata.find(({ path }) => path.endsWith("/ocpp-1.6-errata-sheet.pdf"));
+  // Without erratum 3.2, the table of section 3.3 gives the columns of its last
+  // three profiles each other's headings.
+  assert.deepEqual(
+    file.sources,
+    {
+      specification: {
+        document: release.specification.path,
+        edition: release.edition,
+        sections: ["3.3", "9.1.29"],
+      },
+      errata: { document: errata?.path, revision: errata?.revision, sections: ["3.2", "3.3"] },
+    },
+    `Feature profiles must cite the pinned OCPP ${version} specification and errata sheet`,
+  );
+  assert(Array.isArray(profiles), "Feature profiles must be an array");
+  for (const [index, profile] of profiles.entries()) {
+    requireKeys(profile, `feature profiles[${index}]`, ["id", "name", "actions"]);
+  }
+  const described = (id, name) => `${id} (${name})`;
+  const expected = [...featureProfileNames].map(([id, name]) => described(id, name));
+  assert.deepEqual(
+    profiles.map(({ id, name }) => described(id, name)),
+    expected,
+    `Feature profiles must be, in this order, ${expected.join(", ")}`,
+  );
+  const { specification } = bindingOf(inventory, version, "json").origins;
+  const profileOf = new Map();
+  for (const { id, actions } of profiles) {
+    assert(Array.isArray(actions), `Actions of feature profile ${id} must be an array`);
+    for (const action of actions) {
+      assert(
+        specification.includes(action),
+        `${action} of feature profile ${id} is not a specification action of OCPP ${version}`,
+      );
+      assert(
+        !profileOf.has(action),
+        `${action} is listed by feature profiles ${profileOf.get(action)} and ${id}`,
+      );
+      profileOf.set(action, id);
+    }
+    assert.deepEqual(
+      actions,
+      actions.toSorted(),
+      `Actions of feature profile ${id} must be sorted`,
+    );
+  }
+  for (const action of specification) {
+    assert(profileOf.has(action), `Action ${action} of OCPP ${version} has no feature profile`);
+  }
+}
+
+export async function checkFeatureProfiles(directory = root) {
+  const [file, sources, inventory] = await Promise.all([
+    readJson(directory, featureProfiles),
+    readJson(directory, `${published}/sources.json`),
+    readJson(directory, "normative/inventory.json"),
+  ]);
+  validateFeatureProfiles(file, { sources, inventory });
+  return file;
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   switch (process.argv[2]) {
     case "--write": {
@@ -821,6 +907,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       await checkSchemas();
       await checkDerivedSchemas();
       await checkDivergences();
+      await checkFeatureProfiles();
       break;
     default:
       throw new Error("Expected --check or --write");

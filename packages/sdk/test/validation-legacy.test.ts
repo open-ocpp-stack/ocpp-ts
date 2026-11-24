@@ -3,9 +3,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { actionCatalog } from "../src/model/index.js";
-import type { Result } from "../src/model/index.js";
 import { ValidationError, createValidator } from "../src/validation/index.js";
-import type { ValidationFailure, ValidatorOptions } from "../src/validation/index.js";
+import type { ValidatorOptions } from "../src/validation/index.js";
 import { schemas as v12 } from "../src/validation/v12.js";
 import { schemas as v15 } from "../src/validation/v15.js";
 import { schemas as v16 } from "../src/validation/v16.js";
@@ -13,21 +12,9 @@ import { schemas as v201 } from "../src/validation/v201.js";
 import { schemas as v21 } from "../src/validation/v21.js";
 import { legacyPayloads, payloadsOf } from "./legacy-payloads.js";
 import type { LegacyPayload, LegacyVersion } from "./legacy-payloads.js";
-
-type LegacyResult<T> = Result<T, ValidationFailure<LegacyVersion>>;
+import { changed, schemaSets, validators } from "./legacy-validators.js";
 
 const versions = ["1.2", "1.5"] as const;
-/** The part of a validator that both versions share. The kind is checked at runtime. */
-interface LegacyValidator {
-  validate(action: string, kind: "request", payload: unknown): LegacyResult<void>;
-  safeParse(action: string, kind: "request", payload: unknown): LegacyResult<unknown>;
-  parse(action: string, kind: "request", payload: unknown): unknown;
-}
-const validators: Readonly<Record<LegacyVersion, LegacyValidator>> = {
-  "1.2": createValidator({ version: "1.2", schemas: v12 }),
-  "1.5": createValidator({ version: "1.5", schemas: v15 }),
-};
-const schemaSets = { "1.2": v12, "1.5": v15 };
 const callCounts = { "1.2": 18, "1.5": 24 };
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -188,17 +175,6 @@ const nodesOf = (value: unknown, pointer = "", name = ""): PayloadNode[] => {
   ];
 };
 
-/** A copy of `payload` whose node at `pointer` is changed by `change`. */
-const changed = (payload: object, pointer: string, change: (node: unknown) => unknown): unknown => {
-  const apply = (node: unknown, [key, ...rest]: readonly string[]): unknown => {
-    if (key === undefined) return change(node);
-    const child = apply((node as Record<string, unknown>)[key], rest);
-    if (Array.isArray(node))
-      return node.map((item, index) => (String(index) === key ? child : item));
-    return { ...(node as object), [key]: child };
-  };
-  return apply(payload, pointer.split("/").slice(1));
-};
 const without = (key: string) => (node: unknown) =>
   Object.fromEntries(Object.entries(node as object).filter(([name]) => name !== key));
 
@@ -313,6 +289,7 @@ describe("OCPP 1.2 and 1.5 refusals", () => {
           "2026-11-22",
           "2026-11-22T10:00:00",
           "2026-13-01T00:00:00Z",
+          "2026-11-22T24:00:00Z",
         ])
           expect(diagnostics(pointer, bad), pointer).toEqual([fault("format", pointer)]);
       } else if (kind === "uri") {
@@ -328,6 +305,24 @@ describe("OCPP 1.2 and 1.5 refusals", () => {
         expect(diagnostics(pointer, "x".repeat(max + 1)), pointer).toEqual([
           fault("maxLength", pointer),
         ]);
+      }
+    }
+  });
+
+  // ADR 0008: `integer` does not keep the range of the XSD `int`.
+  it.each(versions)("%s does not refuse an integer outside the range of the XSD int", (version) => {
+    const integers = complete
+      .filter((entry) => entry.version === version)
+      .flatMap((entry) =>
+        nodesOf(entry.payload).flatMap(({ pointer, value }) =>
+          typeof value === "number" ? [{ entry, pointer }] : [],
+        ),
+      );
+    expect(integers.length).toBeGreaterThan(0);
+    for (const { entry, pointer } of integers) {
+      for (const value of [-2147483649, 2147483648]) {
+        const payload = changed(entry.payload, pointer, () => value);
+        expect(diagnosticsOf(version, entry, payload), pointer).toBeUndefined();
       }
     }
   });

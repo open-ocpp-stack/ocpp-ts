@@ -1,9 +1,17 @@
 # OCPP-J codec
 
 The `/wire` entry point decodes and encodes OCPP-J frames (JSON over
-WebSocket) for a negotiated OCPP version: 1.6, 2.0.1 or 2.1. It checks the
-RPC envelope only. Payload validation against the message schemas
-belongs to [`/validation`](validation.md).
+WebSocket) for the OCPP `version` the caller passes: 1.2, 1.5, 1.6, 2.0.1 or
+2.1. Sessions negotiate 1.6, 2.0.1 or 2.1 only. The codec checks the RPC envelope
+only. Payload validation against the message schemas belongs to
+[`/validation`](validation.md).
+
+What this page says of 1.6 frames, including the 1.6 column of
+[Frames per version](#frames-per-version), [Error codes](#error-codes) and
+[Decoder decisions](#decoder-decisions), applies to 1.2 and 1.5 by the choice of
+[ADR 0008](decisions/0008-derived-json-binding-for-ocpp-12-and-15.md#frames):
+the cited sources do not specify it for them. See
+[OCPP 1.2 and 1.5 over JSON](legacy-ocpp-json.md).
 
 The codec is pure. It never sends anything and never throws for a bad frame.
 When a received frame is refused, the result describes what the receiver owes
@@ -245,5 +253,5 @@ CALLRESULTERROR support, the description limit and the error code table live
 in one entry per version of `versionRules` and `rpcErrorCodes` in
 `packages/sdk/src/wire/frames.ts`. The frame union of each version is one entry
 of a type map in the same file, from which `FrameFor` and the encodable frame
-type are derived. A new version (#55) is a new entry in each, not a new branch
+type are derived. A new version is a new entry in each, not a new branch
 in the decoder or encoder.

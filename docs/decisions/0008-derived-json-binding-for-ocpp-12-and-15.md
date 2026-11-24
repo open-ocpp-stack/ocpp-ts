@@ -97,6 +97,13 @@ the property.
   `integer`, `boolean`, `string` with format `date-time` and `string` with
   format `uri`. `decimal` is refused, except in the calibration below.
   `enumeration` becomes `enum` and `maxLength` is kept.
+- The JSON types do not have the value space of the XSD ones
+  ([XML Schema Part 2](https://www.w3.org/TR/2004/REC-xmlschema-2-20041028/)).
+  `integer` drops the range of `int`, -2147483648 to 2147483647 (§3.3.17).
+  `date-time` refuses a `dateTime` with no time zone or at hour 24 (§3.2.7.1),
+  and `uri` refuses a relative `anyURI` (§3.2.17). The converter keeps the
+  mapping of the official 1.6 schemas, and no rule of ADR 0006 adds the range.
+  This list is not exhaustive.
 - A sequence becomes an object with `additionalProperties: false`. An element
   is required unless it has `minOccurs="0"`, since the XSD default is 1.
 - `maxOccurs="unbounded"` becomes an array. `minItems` and `maxItems` are never
