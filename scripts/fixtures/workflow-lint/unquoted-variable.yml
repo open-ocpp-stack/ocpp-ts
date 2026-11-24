@@ -1,0 +1,11 @@
+# Deliberately wrong: .github/check-workflows.sh requires actionlint to report
+# the unquoted variable below with shellcheck.
+name: Unquoted variable
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  remove:
+    runs-on: ubuntu-latest
+    steps:
+      - run: rm $HOME/file

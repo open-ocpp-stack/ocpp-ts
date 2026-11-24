@@ -52,9 +52,11 @@ only.
 - **osv-scanner** 2.7.1 downloads the whole npm database, then matches
   `bun.lock` offline. An exemption is an `[[IgnoredVulns]]` entry of
   `osv-scanner.toml`, with a reason and an end at most 90 days ahead.
-- **actionlint** 1.7.12 and **zizmor** 1.32.0 check the workflows. They run
-  offline on pull requests and on `main`. The audits of zizmor that query
-  GitHub run weekly and by hand.
+- **actionlint** 1.7.12, with **shellcheck** 0.11.0 for the `run:` scripts, and
+  **zizmor** 1.32.0 check the workflows. They run offline on pull requests and on
+  `main`. The audits of zizmor that need a GitHub token run weekly and by hand.
+  An ignore of zizmor is an entry of `.github/zizmor.yml` with its reason: inline
+  ignores are refused.
 - `workflow-lint` and `sast` are meant to be required for a merge.
   `dependency-scan` is not: its verdict changes with the database, without a
   change of code, so a new advisory would block every pull request.
@@ -86,7 +88,8 @@ only.
   advisories, to apply an exemption to its own advisory only, and to ignore an
   expired exemption.
 - `.github/check-workflows.sh` requires actionlint and zizmor to report a
-  deliberate template injection.
+  deliberate template injection, and actionlint to report an unquoted variable
+  with the pinned shellcheck. It refuses inline zizmor ignores.
 - `scripts/check_osv_exemptions.py` refuses an exemption of another shape, and
   `scripts/test_check_osv_exemptions.py` tests it.
 

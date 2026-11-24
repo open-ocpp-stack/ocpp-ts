@@ -21,7 +21,7 @@ jobs:
       - uses: jdx/mise-action@90f833d396d0cc3674b631d2d225e306476c303a # v5.2.10
         with:
           # Only the tools of this job: not Node.js and Bun from mise.toml.
-          install_args: aqua:rhysd/actionlint aqua:zizmorcore/zizmor
+          install_args: aqua:rhysd/actionlint aqua:koalaman/shellcheck aqua:zizmorcore/zizmor
       # The online audits depend on GitHub data that changes without a commit:
       # pull requests and main stay offline so that a tree keeps its verdict.
       - name: Lint the workflows offline

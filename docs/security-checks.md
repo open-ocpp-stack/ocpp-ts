@@ -7,18 +7,19 @@ explains the choice of the tools.
 
 ## Checks
 
-| Job               | Tool                             | Covers                                                             | Required for a merge                             |
-| ----------------- | -------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------ |
-| `workflow-lint`   | actionlint 1.7.12, zizmor 1.32.0 | the workflows and the Dependabot configuration in `.github`        | yes                                              |
-| `dependency-scan` | osv-scanner 2.7.1                | known vulnerabilities and malicious packages of `bun.lock`         | no, its verdict changes without a change of code |
-| `sast`            | Semgrep CE 1.186.0               | JavaScript and TypeScript code of `packages/sdk/src` and `scripts` | yes                                              |
+| Job               | Tool                                                    | Covers                                                             | Required for a merge                             |
+| ----------------- | ------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------ |
+| `workflow-lint`   | actionlint 1.7.12 with shellcheck 0.11.0, zizmor 1.32.0 | the workflows and the Dependabot configuration in `.github`        | yes                                              |
+| `dependency-scan` | osv-scanner 2.7.1                                       | known vulnerabilities and malicious packages of `bun.lock`         | no, its verdict changes without a change of code |
+| `sast`            | Semgrep CE 1.186.0                                      | JavaScript and TypeScript code of `packages/sdk/src` and `scripts` | yes                                              |
 
 The names of the required checks are `workflow-lint` and `sast`. GitHub does not
 enforce them on this plan (see [GitHub features](#github-features)): whoever
 merges looks at them.
 
 On pull requests, a required check gives the same verdict for the same commit,
-unless a download fails: each run installs its tools or pulls the image.
+unless a download fails: each run installs its pinned tools, shellcheck included,
+or pulls the image.
 
 No job has a path filter. GitHub leaves the checks of a workflow skipped by a
 path filter
@@ -32,7 +33,7 @@ finding anything fails:
 
 | Job               | Deliberate case                                                                                                                                                             |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `workflow-lint`   | a template injection in `scripts/fixtures/workflow-lint`, reported by both tools                                                                                            |
+| `workflow-lint`   | in `scripts/fixtures/workflow-lint`, a template injection reported by both tools and an unquoted variable reported by shellcheck through actionlint                         |
 | `dependency-scan` | two advisories of an old lodash, one exemption that applies and one that has expired, in `scripts/fixtures/dependency-scan`; the tests of `scripts/check_osv_exemptions.py` |
 | `sast`            | the `ruleid:` and `ok:` lines beside each rule in `.semgrep`, under the extensions ts, mts, cts, mjs, js and cjs                                                            |
 
@@ -49,9 +50,11 @@ Every job runs on each pull request, on each push to `main`, each Monday at
 05:23 UTC, and by hand (`gh workflow run security.yml`).
 
 On pull requests and pushes zizmor is offline, so that a commit keeps its
-verdict. Weekly and manual runs add its four audits that query the GitHub API
-with the token of the job: `impostor-commit`, `known-vulnerable-actions`,
-`ref-confusion` and `stale-action-refs`.
+verdict. Weekly and manual runs give it the token of the job, for the five audits
+that it skips without one: `impostor-commit`, `known-vulnerable-actions`,
+`ref-confusion`, `ref-version-mismatch` and `stale-action-refs`. The last one
+adds nothing here: zizmor 1.32.0 reports its findings under `--persona pedantic`
+only.
 
 ### Run them locally
 
@@ -63,8 +66,10 @@ bash .github/check-sast.sh
 
 - All need jq. `check-workflows.sh` and `check-dependencies.sh` need mise, which
   installs the versions of `mise.security.toml`.
-- `check-workflows.sh` uses shellcheck when it finds it. Without it, actionlint
-  does not check the `run:` scripts, and the script says so.
+- `check-workflows.sh` gives actionlint the pinned shellcheck, whatever the one of
+  the machine, and fails without it: actionlint would skip the `run:` scripts
+  and exit 0. pyflakes is off, because actionlint would run the one of the
+  machine, if any. Nothing checks a `shell: python` script; there is none today.
 - `check-workflows.sh --online` adds the online audits and needs `GH_TOKEN`:
   `GH_TOKEN=$(gh auth token) bash .github/check-workflows.sh --online`. Without
   a token it stops, because zizmor would skip them and exit 0.
@@ -79,7 +84,9 @@ bash .github/check-sast.sh
 | Output                                                                      | Meaning                                       | What to do                                                              |
 | --------------------------------------------------------------------------- | --------------------------------------------- | ----------------------------------------------------------------------- |
 | a finding of actionlint or zizmor in `.github`                              | a workflow is wrong or unsafe                 | fix it, or see [workflow findings](#workflow-findings)                  |
-| `… did not report the injection in …`                                       | a linter no longer finds the deliberate case  | look at what changed: the tool, its options, the fixture                |
+| `actionlint did not report …`, `zizmor did not report …`                    | a linter no longer finds its deliberate case  | look at what changed: the tool, its options, the fixture                |
+| `Inline zizmor ignores are refused`, then `path:line:`                      | a comment hides a finding                     | remove it, then see [workflow findings](#workflow-findings)             |
+| `Expected shellcheck from …`                                                | the pinned shellcheck is not the one found    | look at `mise.security.toml` and at the installation of mise            |
 | `package@version: id summary`, then `osv-scanner exited with 1 on bun.lock` | an advisory matches a package of `bun.lock`   | [triage](#triage) it, even if the pull request did not touch `bun.lock` |
 | `osv-scanner.toml: …`                                                       | an exemption has a wrong shape or has expired | fix the dependency, or have a new exemption reviewed                    |
 | `osv-scanner exited with` another code, or `did not report …`               | the database is missing or the tool changed   | run again; if it stays, look at the tool and the database               |
@@ -162,9 +169,10 @@ An exemption is an `[[IgnoredVulns]]` entry of
 - `effectiveUntil`: a date at most 90 days ahead. The exemption ends at the start
   of that day, in UTC.
 
-A maintainer reviews the pull request that adds it. When it expires, `dependency-scan` becomes red, even if the advisory is gone: remove
-the entry, or renew it with a new date and a new review. Never move the date
-without looking at the advisory again.
+A maintainer reviews the pull request that adds it. When it expires,
+`dependency-scan` becomes red, even if the advisory is gone: remove the entry, or
+renew it with a new date and a new review. Never move the date without looking at
+the advisory again.
 
 The scan runs with `--all-vulns`, so it also reports the findings that
 osv-scanner would hide as unimportant.
@@ -173,8 +181,14 @@ osv-scanner would hide as unimportant.
 
 Fix the workflow. If the finding is a deliberate choice, add an entry with its
 reason to [`.github/zizmor.yml`](../.github/zizmor.yml). There is one today: the
-Dependabot cooldown of three days. Do not use the inline
-`# zizmor: ignore[…]` comments: nothing refuses them, so refuse them in review.
+Dependabot cooldown of three days. `check-workflows.sh` refuses the inline
+`# zizmor: ignore[…]` comments. The `--no-ignores` option of zizmor would also
+drop the `ignore` rules of `.github/zizmor.yml`.
+
+Two other places can hide a finding, and nothing refuses them: the `ignore`
+patterns of a `.github/actionlint.yaml` and the `# shellcheck disable=` comments
+of a `run:` script. There is none today. In review, refuse one without a comment
+that gives its reason.
 
 ### SAST findings
 
@@ -243,11 +257,11 @@ features for the day the plan or the visibility changes.
 Dependabot updates the pinned actions. It does not track the pins below. Look at
 them by hand when a check is red because of a tool, and at each release.
 
-| Pin                                | File                                                                        |
-| ---------------------------------- | --------------------------------------------------------------------------- |
-| actionlint, zizmor and osv-scanner | `mise.security.toml`                                                        |
-| Semgrep: version and digest        | `image` in `.github/check-sast.sh`                                          |
-| Node.js and Bun                    | `mise.toml`, `packageManager` in `package.json`, `.github/workflows/ci.yml` |
+| Pin                                            | File                                                                        |
+| ---------------------------------------------- | --------------------------------------------------------------------------- |
+| actionlint, shellcheck, zizmor and osv-scanner | `mise.security.toml`                                                        |
+| Semgrep: version and digest                    | `image` in `.github/check-sast.sh`                                          |
+| Node.js and Bun                                | `mise.toml`, `packageManager` in `package.json`, `.github/workflows/ci.yml` |
 
 1. Read the release notes between the two versions.
 2. Change the pin. For Semgrep, read the digest with
