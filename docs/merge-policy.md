@@ -47,7 +47,7 @@ Before a merge, look at:
 | `dependency-scan`                                                               | read it. It is not required, because its verdict [changes without a change of code](security-checks.md#checks); the [times](security-checks.md#times) of the triage apply   |
 | `normative-sources`, `derived-schemas`, `reference-interop`                     | green when they ran. [`deep.yml`](../.github/workflows/deep.yml) runs when its paths change; otherwise run it by hand for a change of the codec, the session or the schemas |
 | `.github/`, `.semgrep/`, `scripts/`, `*.toml`, `vite.config.ts`, `package.json` | read every change: a pull request runs its own version of the checks                                                                                                        |
-| the last commit message                                                         | no [instruction to skip the workflows](#skip-instructions): with one, GitHub runs none, so `sdk` and `title` are missing instead of red                                     |
+| the last commit message                                                         | no [instruction to skip the workflows](#skip-instructions): with one, GitHub runs none, so the checks are missing instead of red                                            |
 
 ## Title
 
@@ -70,9 +70,9 @@ also refuses a [skip instruction](#skip-instructions).
 GitHub [runs no workflow](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/skip-workflow-runs)
 on `push` or `pull_request` when the message of the pushed commit, or of the head
 commit of the pull request, has one of these: `[skip ci]`, `[ci skip]`, `[no ci]`,
-`[skip actions]`, `[actions skip]`, or the trailer `skip-checks: true`. A squash would bring them to `main`, so they are
-refused in the title of a pull request (the job `title`) and in the whole message
-of each of its commits (`sdk`).
+`[skip actions]`, `[actions skip]`, or the trailer `skip-checks: true`. A squash
+would bring them to `main`, so they are refused in the title of a pull request (the
+job `title`) and in the whole message of each of its commits (`sdk`).
 
 This is stricter than that page, as project policy. The page does not say whether
 the case matters: every case is refused. It wants the trailer at the end: a line
