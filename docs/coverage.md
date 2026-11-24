@@ -98,8 +98,9 @@ ignores; open `coverage/lcov-report/index.html` to see the lines.
 | `is not a commit`, `nothing to compare`, or a usage message | the base is missing or useless: see [In CI](#in-ci)                                                                                                            |
 | `scripts/coverage-config.test.mjs`                          | the configuration no longer measures what it should, or `@vitest/coverage-v8` and Vitest differ: update it together with vite-plus                             |
 
-A Dependabot pull request that updates only one of the two is red on that last
-test.
+Dependabot ignores `@vitest/coverage-v8`, whose own latest version can be ahead of
+the Vitest inside vite-plus. A pull request that brings a vite-plus with another
+Vitest is red on that last test until `@vitest/coverage-v8` is updated in it.
 
 ## In CI
 
