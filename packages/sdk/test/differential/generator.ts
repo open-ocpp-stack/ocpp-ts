@@ -4,6 +4,7 @@
 // below the engine bounds (100 issues, 64 levels).
 import fc from "fast-check";
 
+import { jsonOf, shortTextOf } from "../json-arbitraries.js";
 import { inventory, replacements, resolve, validInstance } from "./instances.js";
 import type { SchemaNode } from "./instances.js";
 
@@ -31,14 +32,7 @@ const MAX_MUTATIONS = 4;
 /** One-code-point fillers: ASCII, BMP, astral, and each lone surrogate. */
 const FILLERS = ["x", "\u{1F50C}", "\u00E9", "\uD83D", "\uDD0C"] as const;
 
-/** fast-check's `binary` unit has no lone surrogate. */
-const unit = fc.oneof(
-  { arbitrary: fc.constantFrom(...FILLERS), weight: 3 },
-  { arbitrary: fc.string({ minLength: 1, maxLength: 1 }), weight: 2 },
-  { arbitrary: fc.string({ unit: "binary", minLength: 1, maxLength: 1 }), weight: 2 },
-);
-
-const shortText = (maxLength: number) => fc.string({ unit, maxLength: Math.min(maxLength, 6) });
+const shortText = shortTextOf(FILLERS, [3, 2, 2]);
 
 /**
  * A string of exactly one of `lengths` code points, built from one repeated
@@ -188,17 +182,7 @@ const propertyName = fc.oneof(
   shortText(4),
 );
 
-/** Arbitrary JSON, at most 3 levels of at most 3 members. */
-const json = fc.letrec<{ value: unknown }>((tie) => ({
-  value: fc.oneof(
-    { depthSize: "small", maxDepth: 3, withCrossShrink: true },
-    fc.constantFrom<unknown>(null, true, false, 0, 1.5, ""),
-    shortText(6),
-    fc.double({ noNaN: true, noDefaultInfinity: true }),
-    fc.array(tie("value"), { maxLength: 3 }),
-    fc.dictionary(propertyName, tie("value"), { maxKeys: 3, noNullPrototype: true }),
-  ),
-})).value;
+const json = jsonOf([null, true, false, 0, 1.5, ""], shortText(), propertyName).value;
 
 /** Values meant to be valid, per node, so that shared definitions are built once. */
 function validArbitraries(root: SchemaNode): (node: SchemaNode) => fc.Arbitrary<unknown> {
