@@ -64,6 +64,11 @@ export function propertySettings(environment: Environment = process.env): Proper
   };
 }
 
+/** A replay runs a few instances on purpose, so it cannot cover everything. */
+export function isReplay(settings: PropertySettings): boolean {
+  return settings.path !== undefined || settings.numRuns !== undefined;
+}
+
 /**
  * Checks a property and reports a failure with its seed, its path, its shrunk
  * counterexample, the error of the property and the command that replays it.

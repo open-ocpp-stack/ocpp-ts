@@ -1,7 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
 
-import { assertProperty, propertySettings } from "./property-settings.js";
+import { assertProperty, isReplay, propertySettings } from "./property-settings.js";
 
 describe("property settings", () => {
   it("are deterministic without any variable", () => {
@@ -29,6 +29,16 @@ describe("property settings", () => {
     { OCPP_TS_PROPERTY_PATH: "1" },
   ])("refuse %o", (environment) => {
     expect(() => propertySettings(environment)).toThrow(/OCPP_TS_PROPERTY_/);
+  });
+
+  it.each([
+    [false, { seed: 97 }],
+    // Another seed alone is a full run.
+    [false, { seed: 1 }],
+    [true, { seed: 1, path: "12:0:3" }],
+    [true, { seed: 97, numRuns: 5 }],
+  ])("are a replay: %s for %o", (expected, settings) => {
+    expect(isReplay(settings)).toBe(expected);
   });
 
   it("report and replay the shrunk counterexample", () => {

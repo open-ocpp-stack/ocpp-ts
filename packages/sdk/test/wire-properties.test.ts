@@ -9,7 +9,12 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { decodeFrame, encodeFrame } from "../src/index.js";
 import type { DiagnosticReason, EncodeReason, Version } from "../src/index.js";
-import { PROPERTY_TEST_TIMEOUT, assertProperty, propertySettings } from "./property-settings.js";
+import {
+  PROPERTY_TEST_TIMEOUT,
+  assertProperty,
+  isReplay,
+  propertySettings,
+} from "./property-settings.js";
 import {
   foreignCode,
   frames,
@@ -68,7 +73,7 @@ function assertEveryKind(
   });
   const settings = propertySettings();
   assertProperty(property, RUNS, settings);
-  if (settings.path !== undefined || settings.numRuns !== undefined) return;
+  if (isReplay(settings)) return;
   expect([...seen].sort()).toEqual([...kindsOf(version)].sort());
 }
 

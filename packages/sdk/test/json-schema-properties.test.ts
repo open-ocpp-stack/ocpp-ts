@@ -10,7 +10,12 @@ import { instances } from "./differential/generator.js";
 import { compileEngine, files, readJson, run } from "./differential/harness.js";
 import { inventory } from "./differential/instances.js";
 import type { SchemaNode } from "./differential/instances.js";
-import { PROPERTY_TEST_TIMEOUT, assertProperty, propertySettings } from "./property-settings.js";
+import {
+  PROPERTY_TEST_TIMEOUT,
+  assertProperty,
+  isReplay,
+  propertySettings,
+} from "./property-settings.js";
 
 vi.setConfig({ testTimeout: PROPERTY_TEST_TIMEOUT });
 
@@ -92,12 +97,13 @@ describe("engine and Ajv verdicts", () => {
         ),
         ({ schema, instance }) => {
           const { engine, ajv } = subjectOf(schema);
-          const result = run(engine, ajv, [instance]);
+          const issues = engine(instance);
+          const result = run(() => issues, ajv, [instance]);
           if (result.failures.length > 0) throw new Error(result.failures.join("\n"));
           // Near the engine bounds, the verdicts would compare a bound instead of the schema.
-          const [issue, ...others] = engine(instance);
-          const bounded = others.length + 1 < DEFAULT_MAX_ISSUES;
+          const bounded = issues.length < DEFAULT_MAX_ISSUES;
           if (!bounded) throw new Error("The generator reaches the engine bounds");
+          const [issue, ...others] = issues;
           if (issue !== undefined && others.length === 0) alone.add(issue.keyword);
           seen.add(schema);
           counts.valid += result.counts.valid;
@@ -107,8 +113,7 @@ describe("engine and Ajv verdicts", () => {
       const settings = propertySettings();
       assertProperty(property, RUNS_PER_SCHEMA * paths.length, settings);
 
-      // A replay runs a few instances on purpose, so it cannot cover everything.
-      if (settings.path !== undefined || settings.numRuns !== undefined) return;
+      if (isReplay(settings)) return;
       expect([...seen].sort()).toEqual([...paths].sort());
       // Next to another issue, a keyword that one validator ignores goes unseen.
       const unseen = [...carriers.keys()].filter((keyword) => !alone.has(keyword));
