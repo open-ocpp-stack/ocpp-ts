@@ -56,7 +56,7 @@ The migration baseline is [36d7604](https://github.com/open-ocpp-stack/ocpp-ts/c
 
 - Keep the functional API primary. An endpoint advertises supported profiles.
   The selected version, binding and role determine the opaque session and the
-  actions available to it. Narrow a discriminated session before dispatch.
+  actions available to it. Narrow a discriminated session before dispatch. See the [session API alternatives](design-proposals.md#session-api-alternatives).
   Validate untrusted inputs and JavaScript callers at runtime. Use the same
   engine for any later convenience façade.
 - `call` waits for the correlated result. `submit` returns a handle to the
@@ -97,18 +97,10 @@ The migration baseline is [36d7604](https://github.com/open-ocpp-stack/ocpp-ts/c
 
 ### Extensions, security and operational limits
 
-- Use versioned, endpoint-scoped extension codecs. Preserve the standard
-  DataTransfer representations and CustomData fields. Device Model extensions
-  require a validated location and version contract. Unknown vendors and
-  proprietary actions need explicit handling. Extension APIs preserve the
-  standard role, validation and resource checks. Keep the portable codec
-  interface independent of consumer-supplied schema libraries and retain
-  unknown vendor data according to an explicit policy.
-- Keep strict validation as the baseline. Future compatibility rules need
-  authenticated scope where relevant, opt-in configuration, narrowly matched
-  vendor/model/firmware/action predicates and an audit of raw input,
-  normalization and applied rules. Define audit-only evaluation, rule
-  precedence, source, ownership and deprecation for the policy. See [#24](https://github.com/open-ocpp-stack/ocpp-ts/issues/24).
+- Keep versioned registries and compatibility policies scoped to the
+  application-authorized endpoint or peer. See the proposed
+  [vendor codec API](design-proposals.md#vendor-extension-codecs) and
+  [compatibility profile safeguards](design-proposals.md#compatibility-profiles).
 - Enforce supported security profiles per binding and version. Validate the
   TLS chain, hostname and peer identity, including CSMS identity and tenant
   checks, through transport and host policy. Support injected secret and
@@ -150,12 +142,15 @@ The migration baseline is [36d7604](https://github.com/open-ocpp-stack/ocpp-ts/c
   correlation and resource limits. A valid WebSocket TEXT message carrying
   malformed OCPP differs from invalid network framing. Lower-layer network
   tests need a separate adapter and controlled environment. Nominal endpoints
-  retain their normal validation and resource protections.
+  retain their normal validation and resource protections. See the
+  [transport, telemetry and Lab design follow-ups](design-proposals.md#transport-telemetry-and-lab-follow-ups).
 
 ### Evidence required for claims
 
 Record version, edition, errata, binding, role, action, feature/profile,
-requirement and test or replay, including known limitations. Keep normative
+requirement and test or replay, including known limitations. See the
+[proposed conformance matrix](conformance-matrix.md) for its data model and
+status definitions. Keep normative
 inventory, generated model, codec, runtime behavior, peer exchange, PICS/OCTT
 results and formal certification distinguishable. Validate npm exports,
 declarations and clean consumers. Before stabilizing the session API, exercise
@@ -178,6 +173,8 @@ The six Notion pages remain historical sources. Their technical content is
 maintained here and in the linked repository documents. The independent SDK
 decision supersedes the initial simulator-extraction or full-fork sequence.
 Portfolio planning and organization-wide discussions stay with their source.
+The [section-by-section migration audit](migration-audit.md) records how the
+technical material was consolidated, superseded, tracked or excluded.
 
 | Notion source                                                                                           | Repository destination                                                                                      |
 | ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |

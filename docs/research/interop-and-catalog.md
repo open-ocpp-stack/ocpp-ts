@@ -39,6 +39,21 @@ recorded replay, declared adapter capabilities and SDK test evidence.
   Treat it as a targeted SOAP and fixture reference under the SDK-first plan.
   Check the peer's supported versions and roles at its chosen revision.
 
+### Design reference stacks
+
+The original comparison explored functional calls and lifecycle in
+[ocpp-rpc](https://github.com/mikuso/ocpp-rpc), action/result type
+correlation in [typed-ocpp](https://github.com/jacoscaz/typed-ocpp),
+and deterministic test ports in [ocpptools](https://github.com/ocpptools/ocpptools).
+[Mobility House](https://github.com/mobilityhouse/ocpp) offers action routing
+cases. [gocpp](https://github.com/shiv3/gocpp) and
+[ocpp-kit](https://github.com/hupe1980/ocpp-kit) illustrate versioned models,
+transport-neutral processing and host-owned policies. The embedded C++
+[open-ocpp](https://github.com/c-jimenez/open-ocpp) is a reference for roles
+and separation of features from transport. These designs informed the
+[proposal](../specification/design-proposals.md). The corresponding
+[test plan](../testing/test-plan.md) pins usable upstream fixtures.
+
 ## Optional catalog and provenance exports
 
 [#83](https://github.com/open-ocpp-stack/ocpp-ts/issues/83) asks whether a
@@ -56,7 +71,8 @@ matrix.
 SPDX and CycloneDX representations of pinned normative inputs. Compare
 archives and known SHA-256s first. The previously observed 2.1 Edition 2
 hash discrepancy with OCPP-SBOM needs an archive identity check. Test
-current stable schema-valid exports, deterministic relationships, links to
+current stable schema-valid exports (the source proposed SPDX 3.0.1 and
+CycloneDX 1.7 for evaluation), deterministic relationships, links to
 errata and generation inputs, and attribution. Keep the exporter a build or
 CLI concern. The [release software SBOM in #95](https://github.com/open-ocpp-stack/ocpp-ts/issues/95)
 covers shipped software and dependencies. The optional normative exports
