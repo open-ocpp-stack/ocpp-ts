@@ -19,6 +19,7 @@ mise install
 mise exec -- bun install --frozen-lockfile --linker isolated
 mise exec -- bun run check
 mise exec -- bun run test
+mise exec -- bun run test:coverage
 mise exec -- bun run build
 mise exec -- bun run package:verify
 ```
@@ -93,6 +94,21 @@ A keyword added to the engine also goes into `ASSERTIONS` (with its mutations in
 `replacements`) or `NEUTRAL` in `packages/sdk/test/differential/instances.ts`.
 Keep relative imports out of that file and `ajv-reference.ts`: the benchmark
 loads both under Node.
+
+[Property tests](docs/property-tests.md) explains how to replay a failure. CI runs
+`test:coverage` and checks the changed lines: see [coverage](docs/coverage.md).
+[Security checks](docs/security-checks.md) run locally with
+`.github/check-workflows.sh`, `check-sast.sh` and `check-dependencies.sh`.
+
+## Merging
+
+Follow the [merge policy](docs/merge-policy.md): nothing is enforced by GitHub, so
+the other maintainer reviews and the merger looks at the
+[required checks](docs/merge-policy.md#interim-policy). Merge by squash. The job
+`title` requires a pull request title that is a Conventional Commit header, without
+its number. Update a branch by rebase. Never push to `main` or rewrite it.
+A new or renamed CI job: `.github/rulesets/main.json` (not applied) and
+`scripts/ruleset.test.mjs`.
 
 ## Architecture
 

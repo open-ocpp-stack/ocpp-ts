@@ -3,7 +3,7 @@
 Sign off each commit with `git commit --signoff` to certify the
 [Developer Certificate of Origin 1.1](https://developercertificate.org/).
 Use the same name and email in the sign-off and commit author fields. CI checks
-each commit introduced by a pull request. The only exception is Dependabot,
+each commit introduced by a pull request or pushed to `main`. The only exception is Dependabot,
 which signs off as `dependabot[bot] <support@github.com>`.
 
 ## Commit messages
@@ -18,8 +18,25 @@ Leave a blank line before any body or footers.
 git commit --signoff -m "feat(rpc): expose local send receipts"
 ```
 
-CI checks commit headers and the separator before the body or footers. When
-squashing, use a Conventional Commit header for the resulting commit.
+CI checks commit headers and the separator before the body or footers. It refuses
+[instructions to skip the workflows](docs/merge-policy.md#skip-instructions) in any
+part of a message.
+
+## Pull requests and merging
+
+- Write the title of a pull request as a Conventional Commit header, without its
+  number and without an instruction to skip the workflows: it becomes the subject
+  of the squash commit. CI checks it, and checks it again when it is edited.
+- The other maintainer reviews. The author does not merge an unreviewed pull
+  request.
+- The [required checks](docs/merge-policy.md#interim-policy) are green, and the
+  branch is up to date with `main`. Update it with a rebase: CI refuses the merge
+  commit of "Update branch", whose header is not conventional.
+- Merge by squash. Keep the `Signed-off-by` lines in the message, as its last
+  paragraph.
+
+GitHub does not enforce these rules on this plan. The
+[merge policy](docs/merge-policy.md) gives the details and the ruleset to apply.
 
 ## Changelog
 

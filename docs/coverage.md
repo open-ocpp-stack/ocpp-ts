@@ -125,8 +125,8 @@ threshold does not skip the changed-lines check, nor the upload.
   that commit can be gone, and for a new branch it is all zeros. The script refuses
   both: the job is red. Run `patch-coverage.mjs` by hand with the right base.
 
-The job is not required for a merge: branch protection is not available on this
-plan ([#109](https://github.com/open-ocpp-stack/ocpp-ts/issues/109)).
+Whoever merges looks at this job: GitHub does not enforce it on this plan (see the
+[merge policy](merge-policy.md)).
 
 ### The report
 
