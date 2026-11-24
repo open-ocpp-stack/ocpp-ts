@@ -18,7 +18,10 @@ const format =
   ({ params, value }) =>
     params["format"] === name && isString(value) && shape.test(value);
 
-interface Time {
+interface DateTime {
+  readonly year: number;
+  readonly month: number;
+  readonly day: number;
   readonly hour: number;
   readonly minute: number;
   /** The seconds with their fraction, as written. */
@@ -28,17 +31,21 @@ interface Time {
 }
 
 const DATE_TIME =
-  /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])t(\d{2}):(\d{2}):(\d{2}(?:\.\d+)?)(?:z|([+-])([01]\d|2[0-3]):([0-5]\d))$/i;
+  /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])t(\d{2}):(\d{2}):(\d{2}(?:\.\d+)?)(?:z|([+-])([01]\d|2[0-3]):([0-5]\d))$/i;
 
 const dateTime =
-  (test: (time: Time) => boolean): Explanation["matches"] =>
+  (test: (time: DateTime) => boolean): Explanation["matches"] =>
   ({ params, value }) => {
     const match =
       params["format"] === "date-time" && isString(value) ? DATE_TIME.exec(value) : null;
     if (match === null) return false;
-    const [, hour, minute, second = "", sign, offsetHour = 0, offsetMinute = 0] = match;
+    const [, year, month, day, hour, minute, second = "", sign, offsetHour = 0, offsetMinute = 0] =
+      match;
     const direction = sign === "-" ? -1 : 1;
     return test({
+      year: Number(year),
+      month: Number(month),
+      day: Number(day),
       hour: Number(hour),
       minute: Number(minute),
       second,
@@ -47,13 +54,28 @@ const dateTime =
   };
 
 /** The branch Ajv falls back to when the hour, minute or second is out of range. */
-function isAjvLeapSecond({ hour, minute, second, offset }: Time): boolean {
+function isAjvLeapSecond({ hour, minute, second, offset }: DateTime): boolean {
   const utcMinute = minute - offset[1];
   const utcHour = hour - offset[0] - (utcMinute < 0 ? 1 : 0);
   return (
     (utcHour === 23 || utcHour === -1) &&
     (utcMinute === 59 || utcMinute === -1) &&
     Number(second) < 61
+  );
+}
+
+/** RFC 3339 §5.7: the day exists, the time is in range, and second 60 is at 23:59 UTC. */
+function isInRange({ year, month, day, hour, minute, second, offset }: DateTime): boolean {
+  // A day past the end of its month moves the date to the next month.
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  const utc = new Date(0);
+  utc.setUTCHours(hour - offset[0], minute - offset[1]);
+  return (
+    date.getUTCDate() === day &&
+    hour <= 23 &&
+    minute <= 59 &&
+    (Number(second.slice(0, 2)) < 60 || (utc.getUTCHours() === 23 && utc.getUTCMinutes() === 59))
   );
 }
 
@@ -172,7 +194,7 @@ export const EXPLAINED: readonly Explained[] = [
     keyword: "format",
     accepts: "engine",
     rule: "Engine right: RFC 3339 §5.6 time-secfrac has any number of digits. Ajv reads the seconds as a float, which rounds up to 60 or 61.",
-    matches: dateTime(({ second }) => roundsUp(second)),
+    matches: dateTime((time) => isInRange(time) && roundsUp(time.second)),
     reproductions: formatReproductions("date-time", [
       "1985-04-12T00:59:59.999999999999999Z",
       "2016-12-31T23:59:60.999999999999999Z",
@@ -222,7 +244,7 @@ export const EXPLAINED: readonly Explained[] = [
     matches: format(
       "uri",
       new RegExp(
-        String.raw`^[a-z][a-z0-9+.-]*://${USERINFO}\[[0-9a-f:]*:(?:\d{1,3}\.)*0\d{1,2}(?:\.\d{1,3})*\]`,
+        String.raw`^[a-z][a-z0-9+.-]*://${USERINFO}\[[0-9a-f:]*:(?=(?:\d{1,3}\.){3}\d{1,3}\])(?:\d{1,3}\.)*0\d`,
         "i",
       ),
     ),

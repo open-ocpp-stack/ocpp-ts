@@ -378,6 +378,11 @@ describe("explained formats", () => {
         "http://u/v@[::01.1.1.1]",
         "http://u@01.1.1.1",
         "http:/u@[::01.1.1.1]",
+        // A hexadecimal group may start with 0: only the octets of a dotted quad may not.
+        "http://[::012]",
+        "http://u@[2001:db8::001]:80/",
+        "http://[::01.1.1]",
+        "http://[::01.1.1.1.1]",
       ],
     ],
     [
@@ -415,6 +420,23 @@ describe("explained formats", () => {
         "2016-12-31T23:59:60.999999999999996447286321199499070644378662109374Z",
         "2026-01-01T10:00:59.999999999999999+01",
         "2026-01-01 10:00:59.999999999999999Z",
+        // Not a date-time, whatever its fraction.
+        "2026-01-01T24:00:59.999999999999999Z",
+        "2026-01-01T99:00:59.999999999999999Z",
+        "2026-01-01T10:60:59.999999999999999Z",
+        "2026-01-01T10:99:59.999999999999999Z",
+        "2026-02-31T10:00:59.999999999999999Z",
+        "2026-04-31T10:00:59.999999999999999Z",
+        "2026-02-29T10:00:59.999999999999999Z",
+        "1900-02-29T10:00:59.999999999999999Z",
+        // Second 60 outside 23:59 UTC.
+        "2026-01-01T10:00:60.999999999999999Z",
+        "2016-12-31T22:59:60.999999999999999Z",
+        "2016-12-31T23:58:60.999999999999999Z",
+        "2016-12-31T23:59:60.999999999999999+01:00",
+        "2017-01-01T00:59:60.999999999999999-01:00",
+        "2016-12-31T24:59:60.999999999999999+01:00",
+        "2016-02-31T23:59:60.999999999999999Z",
       ],
     ],
   ] as const)("%s explains its own rule only", (id, name, values) => {
@@ -425,6 +447,54 @@ describe("explained formats", () => {
     expect(entry?.keyword).toBe("format");
     expect(matched).toEqual([]);
     expect(compare({ type: "string", format: name }, "draft-06", values).failures).toEqual([]);
+  });
+
+  it.each([
+    [
+      "uri-ipv4-leading-zero",
+      "uri",
+      "engine false, ajv true",
+      [
+        "http://[::01.1.1.1]",
+        "http://u@[::1.02.3.4]",
+        "http://[::1.2.3.04]:80/a",
+        "http://[::1.002.3.4]",
+        "http://[1:2:3:4:5:6:01.1.1.1]",
+        "http://u:x%40@[2001:DB8::1.2.3.00]",
+      ],
+    ],
+    [
+      "date-time-fraction-rounding",
+      "date-time",
+      "engine true, ajv false",
+      [
+        "2000-02-29T10:00:59.999999999999999Z",
+        "2024-02-29T10:00:59.999999999999999Z",
+        "2026-04-30T22:58:59.999999999999999-12:00",
+        // Second 60 at 23:59 UTC, on the same day, the day after and the day before.
+        "2016-12-31T18:59:60.999999999999999-05:00",
+        "2017-01-01T00:59:60.999999999999999+01:00",
+        "2017-01-01T05:29:60.999999999999999+05:30",
+        "2016-12-31T20:29:60.999999999999999-03:30",
+        "2016-12-31T00:00:60.999999999999999-23:59",
+      ],
+    ],
+  ] as const)("%s explains every form of its rule", (id, name, verdict, values) => {
+    for (const current of drafts) {
+      for (const value of values) {
+        const { verdicts, failures, explainedIds } = compare(
+          { type: "string", format: name },
+          current,
+          [value],
+        );
+        expect({ value, verdicts, failures, explainedIds }).toEqual({
+          value,
+          verdicts: [verdict],
+          failures: [],
+          explainedIds: [id],
+        });
+      }
+    }
   });
 
   it("date-time-fraction-rounding starts at the midpoint of two floats", () => {
