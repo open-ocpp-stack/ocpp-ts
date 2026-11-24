@@ -7,6 +7,8 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-11-24
+
 ### Added
 
 - Standalone TypeScript SDK alpha for Node.js 22.13+, 24 and 26, and Bun with ESM exports and no runtime dependencies.
@@ -39,4 +41,5 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 
 - The DataTransfer `data` and CustomData registries share the validator's `limits.maxIssues` budget: many invalid `customData` objects no longer yield more than `maxIssues` diagnostics, and the list ends with one `maxIssues` diagnostic when any was dropped.
 
-[Unreleased]: https://github.com/open-ocpp-stack/ocpp-ts/compare/354f1889acb411a55d7dcc6b47b6c85a389dccfd...main
+[Unreleased]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.1.0...main
+[0.1.0]: https://github.com/open-ocpp-stack/ocpp-ts/compare/354f1889acb411a55d7dcc6b47b6c85a389dccfd...v0.1.0
