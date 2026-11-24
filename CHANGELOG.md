@@ -10,10 +10,13 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 ### Changed
 
 - **Breaking:** the generated payload types of `./model/v12`, `./model/v15`, `./model/v16`, `./model/v201` and `./model/v21` are type aliases instead of interfaces, so `encodeFrame` takes a generated payload as it is: `encodeFrame([3, id, response], { version })` no longer needs `{ ...response }`. Code that adds properties to these types by module augmentation no longer compiles: declare a type of your own, for example `interface MyRequest extends AuthorizeRequest { … }`, which still compiles. `encodeFrame` still refuses the interfaces you write, and `{ ...payload }` still makes them acceptable. Nothing changes at run time.
+- `encodeFrame` has a lossless contract: it sends the JSON projection of a frame, reading each value once, and the text decodes to a frame equal to that projection. Symbol-keyed and non-enumerable properties and array metadata are left out, and `-0` is written `0`, as before. Payloads with a `null` prototype nest as deep as plain ones.
+- `encodeFrame` refuses, as `invalid-payload` naming the JSON pointer, a `toJSON` method that is hidden (non-enumerable), inherited or set on an array, a `toJSON` getter on `Array.prototype` or `Object.prototype`, and a `JSON.rawJSON` value. In a session, `call` resolves with a `transport` failure and a handler response is answered with `InternalError`. Error details whose hidden `toJSON` returned something else than an object, and a frame whose `toJSON` returned something else than a valid frame, could be refused with another reason (such as `invalid-error` or `unknown-message-type`) and are now `invalid-payload`; a frame array with a `null` prototype, refused before, is now encoded.
 
 ### Fixed
 
 - The types refuse a `dataTransfer` extension registry on OCPP 1.2, which has no DataTransfer, in `createValidator` and in `authorizeAction`: `ValidationExtensions<"1.2">["dataTransfer"]` is `never`. Generic versions, unions of versions and registries typed for no known version still take it, and `createValidator` still throws a `TypeError` on 1.2.
+- `encodeFrame` sends the values it checked. A hidden or inherited `toJSON` could replace a payload or the message id after the checks, a getter that changed between two reads could be sent as `null` or dropped, and `JSON.rawJSON` text went out unchecked.
 
 ## [0.0.1-alpha.1] - 2026-11-24
 

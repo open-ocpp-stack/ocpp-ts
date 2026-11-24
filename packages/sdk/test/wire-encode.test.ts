@@ -223,7 +223,7 @@ const unserialisable: readonly (readonly [label: string, frame: unknown, reason:
     ["undefined payload serialised as null", [3, "1", undefined], "invalid-payload"],
   ];
 
-describe("encodeFrame checks the serialised frame", () => {
+describe("encodeFrame refuses a frame it cannot read or JSON would rewrite", () => {
   it.each(unserialisable)("%s", (_label, frame, reason) => {
     const result = encodeUnchecked(frame, "1.6");
     if (result.ok) throw new Error(`expected a refusal, got ${result.raw}`);
@@ -892,6 +892,169 @@ describe("encodeFrame refuses raw JSON text (#77)", () => {
       encodeUnchecked([3, "1", { a: {} }], "1.6"),
     );
     expect(result).toStrictEqual({ ok: true, raw: '[3,"1",{"a":{}}]' });
+  });
+});
+
+/** Adds a property that is refused when read: `encodeFrame` must not read it. */
+function withUnreadable<T extends object>(target: T, key: PropertyKey, enumerable: boolean): T {
+  return Object.defineProperty(target, key, {
+    enumerable,
+    get() {
+      throw new Error(`read ${String(key)}`);
+    },
+  });
+}
+
+const tag = Symbol("tag");
+const shared = { n: 1 };
+
+/** Frames that are not their own JSON projection, with that projection and its text. */
+const projections: readonly (readonly [
+  label: string,
+  frame: unknown,
+  projection: unknown,
+  raw: string,
+])[] = [
+  [
+    "omits a symbol-keyed property of an object",
+    [3, "1", { a: 1, [tag]: undefined }],
+    [3, "1", { a: 1 }],
+    '[3,"1",{"a":1}]',
+  ],
+  [
+    "does not read a symbol-keyed getter of an object",
+    [3, "1", { a: withUnreadable({ b: 1 }, tag, true) }],
+    [3, "1", { a: { b: 1 } }],
+    '[3,"1",{"a":{"b":1}}]',
+  ],
+  [
+    "does not read a symbol-keyed getter of an array",
+    [3, "1", { a: withUnreadable([1, 2], tag, true) }],
+    [3, "1", { a: [1, 2] }],
+    '[3,"1",{"a":[1,2]}]',
+  ],
+  [
+    "omits a non-enumerable property",
+    [3, "1", Object.defineProperty({ a: 1 }, "b", { value: undefined })],
+    [3, "1", { a: 1 }],
+    '[3,"1",{"a":1}]',
+  ],
+  [
+    "does not read a non-enumerable getter",
+    [3, "1", withUnreadable({ a: 1 }, "b", false)],
+    [3, "1", { a: 1 }],
+    '[3,"1",{"a":1}]',
+  ],
+  [
+    "omits the metadata of an array",
+    [3, "1", { a: Object.assign([1, 2], { unit: "V" }) }],
+    [3, "1", { a: [1, 2] }],
+    '[3,"1",{"a":[1,2]}]',
+  ],
+  [
+    "does not read the enumerable metadata of an array",
+    [3, "1", { a: withUnreadable([1, 2], "unit", true) }],
+    [3, "1", { a: [1, 2] }],
+    '[3,"1",{"a":[1,2]}]',
+  ],
+  [
+    "does not read the non-enumerable metadata of an array",
+    [3, "1", { a: withUnreadable([1, 2], "unit", false) }],
+    [3, "1", { a: [1, 2] }],
+    '[3,"1",{"a":[1,2]}]',
+  ],
+  [
+    "does not read the metadata of the frame",
+    withUnreadable(withUnreadable([3, "1", {}], "unit", true), tag, true),
+    [3, "1", {}],
+    '[3,"1",{}]',
+  ],
+  ["writes -0 as 0 in a property", [3, "1", { n: -0 }], [3, "1", { n: 0 }], '[3,"1",{"n":0}]'],
+  [
+    "writes -0 as 0 in an array",
+    [3, "1", { a: [-0, 0] }],
+    [3, "1", { a: [0, 0] }],
+    '[3,"1",{"a":[0,0]}]',
+  ],
+  [
+    "writes -0 as 0 in nested values",
+    [3, "1", { a: [{ b: { n: -0 } }] }],
+    [3, "1", { a: [{ b: { n: 0 } }] }],
+    '[3,"1",{"a":[{"b":{"n":0}}]}]',
+  ],
+  [
+    "writes -0 as 0 in error details",
+    [4, "1", "GenericError", "", { n: -0 }],
+    [4, "1", "GenericError", "", { n: 0 }],
+    '[4,"1","GenericError","",{"n":0}]',
+  ],
+  [
+    "does not keep a null prototype",
+    [3, "1", Object.assign(Object.create(null) as object, { a: Object.create(null) as object })],
+    [3, "1", { a: {} }],
+    '[3,"1",{"a":{}}]',
+  ],
+  [
+    "does not keep the prototype of an array subclass",
+    [3, "1", { a: Object.setPrototypeOf([1, 2], class extends Array {}.prototype) as unknown }],
+    [3, "1", { a: [1, 2] }],
+    '[3,"1",{"a":[1,2]}]',
+  ],
+  [
+    "writes a shared reference once per reference",
+    [2, "1", "DataTransfer", { a: shared, b: [shared, shared] }],
+    [2, "1", "DataTransfer", { a: { n: 1 }, b: [{ n: 1 }, { n: 1 }] }],
+    '[2,"1","DataTransfer",{"a":{"n":1},"b":[{"n":1},{"n":1}]}]',
+  ],
+  [
+    "writes the value of an accessor",
+    [
+      3,
+      "1",
+      {
+        get a() {
+          return [1];
+        },
+      },
+    ],
+    [3, "1", { a: [1] }],
+    '[3,"1",{"a":[1]}]',
+  ],
+];
+
+function decoded(raw: string): unknown {
+  const result = decodeFrame(raw, { version: "1.6" });
+  if (!result.ok) throw new Error(result.diagnostic.message);
+  return result.frame;
+}
+
+describe("encodeFrame sends the JSON projection of a frame (#77)", () => {
+  it.each(projections)("%s", (_label, frame, projection, raw) => {
+    expect(encodeUnchecked(frame, "1.6")).toStrictEqual({ ok: true, raw });
+    expect(decoded(raw)).toStrictEqual(projection);
+  });
+
+  it.each<readonly [label: string, frame: unknown]>([
+    ...projections.map(([label, frame]) => [label, frame] as const),
+    ["integer-like keys", [3, "1", { b: 1, 10: 2, 9: 3 }]],
+    ["an own __proto__ key", JSON.parse('[3,"1",{"b":1,"__proto__":{"a":1}}]')],
+    ["numbers", [3, "1", { a: [1e21, 1e-7, 0.1 + 0.2, Number.MAX_VALUE, Number.MIN_VALUE] }]],
+    ["strings", [3, "1", { a: '\ud800 \u0000 \u2028 é / \\ "', "\udc00": "" }]],
+  ])("its text decodes then encodes to the same text: %s", (_label, frame) => {
+    const encoded = encodeUnchecked(frame, "1.6");
+    if (!encoded.ok) throw new Error(encoded.message);
+    expect(encodeUnchecked(decoded(encoded.raw), "1.6")).toStrictEqual(encoded);
+  });
+
+  it.each([
+    ["-0", '[3,"1",{"n":-0}]', '[3,"1",{"n":0}]'],
+    ["number spelling", '[3,"1",{"n":[1.0,1e2,0.10]}]', '[3,"1",{"n":[1,100,0.1]}]'],
+    ["escapes", '[3,"1",{"a":"\\u0041\\/"}]', '[3,"1",{"a":"A/"}]'],
+    ["whitespace", '[3, "1", {"a": 1}]', '[3,"1",{"a":1}]'],
+    ["duplicate keys", '[3,"1",{"a":1,"a":2}]', '[3,"1",{"a":2}]'],
+    ["integer-like keys", '[3,"1",{"b":1,"0":2}]', '[3,"1",{"0":2,"b":1}]'],
+  ])("rewrites other JSON text once decoded: %s", (_label, text, raw) => {
+    expect(encodeUnchecked(decoded(text), "1.6")).toStrictEqual({ ok: true, raw });
   });
 });
 

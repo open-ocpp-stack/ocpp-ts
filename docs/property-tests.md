@@ -23,8 +23,9 @@ or invalid verdict. The only accepted disagreements are the `EXPLAINED` entries 
 `packages/sdk/test/wire-properties.test.ts` checks the codec, for each OCPP-J
 version:
 
-- a valid frame of any kind survives encode then decode. `-0` becoming `0` is
-  the only canonicalisation, and the text itself is not compared;
+- a valid frame of any kind survives encode then decode. The generated frames
+  differ from their [JSON projection](ocpp-j-codec.md#json-projection) by `-0`
+  only, which is written `0`. The text itself is not compared;
 - a valid frame decodes from JSON texts written without the encoder;
 - a frame with one known fault is refused on decode and on encode, with the
   reason the codec page documents;
