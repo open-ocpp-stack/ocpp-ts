@@ -32,3 +32,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash .github/check-workflows.sh --online
+  dependency-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      MISE_ENV: security
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@90f833d396d0cc3674b631d2d225e306476c303a # v5.2.10
+        with:
+          # Only the tool of this job: not Node.js and Bun from mise.toml.
+          install_args: aqua:google/osv-scanner
+      - name: Scan bun.lock for known vulnerabilities
+        run: bash .github/check-dependencies.sh
