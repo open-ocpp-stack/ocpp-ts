@@ -8,8 +8,13 @@ rules:
       - pattern-either:
           - pattern: new RegExp(...)
           - pattern: RegExp(...)
-          - pattern: new $GLOBAL.RegExp(...)
-          - pattern: $GLOBAL.RegExp(...)
+          - patterns:
+              - pattern-either:
+                  - pattern: new $GLOBAL.RegExp(...)
+                  - pattern: $GLOBAL.RegExp(...)
+              - metavariable-regex: &global
+                  metavariable: $GLOBAL
+                  regex: ^(globalThis|window|self|global)$
       - pattern-not: new RegExp("...", ...)
       - pattern-not: new RegExp(/.../, ...)
       - pattern-not: RegExp("...", ...)
@@ -22,5 +27,8 @@ rules:
     pattern-either:
       - pattern: Math.random
       - pattern: Math["random"]
-      - pattern: $GLOBAL.Math.random
-      - pattern: 'const { random: $ALIAS } = Math;'
+      - patterns:
+          - pattern: $GLOBAL.Math.random
+          - metavariable-regex: *global
+      # As var, it also matches let and const.
+      - pattern: 'var { random: $ALIAS } = Math;'

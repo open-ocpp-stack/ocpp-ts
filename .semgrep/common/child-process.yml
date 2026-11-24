@@ -21,11 +21,12 @@ rules:
                   - pattern-inside: |
                       import { $NAME as $F } from "$MODULE"
                       ...
+                  # As var, these also match let and const.
                   - pattern-inside: |
-                      const { $NAME: $F } = require("$MODULE")
+                      var { $NAME: $F } = require("$MODULE")
                       ...
                   - pattern-inside: |
-                      const { $NAME: $F } = await import("$MODULE")
+                      var { $NAME: $F } = await import("$MODULE")
                       ...
               - pattern-either: *call
               - metavariable-regex: &exec

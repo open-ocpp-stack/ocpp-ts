@@ -204,7 +204,7 @@ have no effect. Never change a fixture only to make a check pass.
 | `child-process-shell`   | SDK and scripts    | a child process with a `shell` option, unless it is `false` or the call is one fixed string                |
 | `dynamic-code-eval`     | SDK and scripts    | `eval`                                                                                                     |
 | `dynamic-code-function` | SDK and scripts    | `Function` and `new Function`                                                                              |
-| `dynamic-code-timer`    | SDK and scripts    | `setTimeout` and `setInterval` with anything but a function or the name of one                             |
+| `dynamic-code-timer`    | SDK and scripts    | `setTimeout` and `setInterval` with a string: a literal, a template, a concatenation, `String(…)`          |
 | `sdk-regexp-from-value` | `packages/sdk/src` | `RegExp` built from anything but a fixed pattern                                                           |
 | `sdk-math-random`       | `packages/sdk/src` | `Math.random`                                                                                              |
 
@@ -213,26 +213,53 @@ have no effect. Never change a fixture only to make a check pass.
 The rules match the shapes above. They do not see:
 
 - a `child_process` function reached through an alias (`const run = cp.exec`),
-  brackets (`cp["exec"]`), `.default` or `process.getBuiltinModule`;
+  brackets (`cp["exec"]`), `.default`, `process.getBuiltinModule` or
+  `import("node:child_process").then(({ exec }) => …)`;
+- `exec` called by another function: `exec.call(null, command)`,
+  `[command].forEach(exec)`;
 - the `shell` option when the options come from a spread, a parameter or a
   mutation;
 - an explicit shell: `spawn("sh", ["-c", command])`;
-- `Function`, `RegExp` and `Math` under another name;
-- a string that a timer receives through a parameter;
+- `Function`, `RegExp` and `Math` under another name, `Math?.random()` and
+  `const { random } = globalThis.Math`;
+- `Reflect.construct(Function, …)`;
+- the pattern that `text.match(value)`, `text.matchAll(value)` and
+  `text.search(value)` build from a string;
+- a global object other than the plain names `globalThis`, `window`, `self` and
+  `global`: `globalThis?.eval`, `globalThis!.eval`, `globalThis.window.eval`,
+  and `(globalThis as any).setTimeout` with a string;
+- a string that a timer receives through a parameter or a call
+  (`setTimeout(getCode())`), from `value ?? "run()"`, or from a concatenation
+  whose only literal is in parentheses (`a + ("b" + c)`) or whose only string is
+  `String(a)` (`String(a) + b`);
 - `vm`, and code compiled through `.constructor(…)`.
 
-False positives of `dynamic-code-timer`: `setTimeout(f as T)` and
-`setTimeout(list[0])`. Name the function first.
+False positives: a local variable with the name of a global object
+(`const self = this; self.eval(x)`): rename it. `globalThis.RegExp("^a$")`: write
+`RegExp("^a$")`.
 
 Not scanned:
 
 - `packages/sdk/test`, `examples/`, `docs/` and the files at the root;
+- any package other than `packages/sdk`: add its sources to
+  `.github/check-sast.sh` in the change that creates it;
 - Python files, and the shell scripts of `.github`. The shell of the `run:`
   steps of the workflows is checked by shellcheck through actionlint.
 
 Six files of the SDK use `export type * from`, which Semgrep 1.186.0 cannot
 parse. Only that error, on that token, is accepted: Semgrep skips the word `type`
 and reads the rest of the file.
+
+It cannot parse these either, and the check is red on a file that uses one:
+
+- a class block `static { … }`;
+- the variance annotations `in` and `out` of a type parameter;
+- `export type * as ns from "…"`;
+- `import defer * as ns from "…"`.
+
+This is on purpose: Semgrep can skip code around the error. Write the file
+another way, or extend the tolerance in `.github/check-sast.sh` as a reviewed
+change that shows what Semgrep skips.
 
 ## GitHub features
 

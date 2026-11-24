@@ -5,8 +5,13 @@ rules:
     message: eval runs a string as code. Parse the data instead, with JSON.parse for instance.
     pattern-either:
       - pattern: eval
-      - pattern: $GLOBAL.eval
-      - pattern: $GLOBAL["eval"]
+      - patterns:
+          - pattern-either:
+              - pattern: $GLOBAL.eval
+              - pattern: $GLOBAL["eval"]
+          - metavariable-regex: &global
+              metavariable: $GLOBAL
+              regex: ^(globalThis|window|self|global)$
 
   - id: dynamic-code-function
     languages: [javascript, typescript]
@@ -15,30 +20,29 @@ rules:
     pattern-either:
       - pattern: new Function(...)
       - pattern: Function(...)
-      - pattern: new $GLOBAL.Function(...)
-      - pattern: $GLOBAL.Function(...)
+      - patterns:
+          - pattern-either:
+              - pattern: new $GLOBAL.Function(...)
+              - pattern: $GLOBAL.Function(...)
+          - metavariable-regex: *global
 
   - id: dynamic-code-timer
     languages: [javascript, typescript]
     severity: ERROR
-    message: A timer runs a string as code. Pass a function, or the name of one.
+    message: A timer runs a string as code. Pass a function.
     patterns:
+      # Whatever is not known to be a string counts as a function, or as the delay
+      # of a timer of node:timers/promises.
       - pattern-either:
           - pattern: $TIMER("...", ...)
-          - pattern: $GLOBAL.$TIMER("...", ...)
-          # A name counts as a function unless it is known to hold a string.
-          - patterns:
-              - pattern-either:
-                  - pattern: $TIMER($CALLBACK, ...)
-                  - pattern: $GLOBAL.$TIMER($CALLBACK, ...)
-              - metavariable-regex:
-                  metavariable: $CALLBACK
-                  regex: ^(?![\w$.#]+$)
+          - pattern: $TIMER(`...`, ...)
+          - pattern: $TIMER(String(...), ...)
+          - pattern: $TIMER("..." + ..., ...)
+          - pattern: $TIMER($LEFT + "...", ...)
+          - pattern: $TIMER($LEFT + "..." + ..., ...)
+          - pattern: $TIMER(`...` + ..., ...)
+          - pattern: $TIMER($LEFT + `...`, ...)
+          - pattern: $TIMER($LEFT + `...` + ..., ...)
       - metavariable-regex:
           metavariable: $TIMER
-          regex: ^(setTimeout|setInterval)$
-      # Arrow functions included.
-      - pattern-not: $TIMER(function (...) { ... }, ...)
-      - pattern-not: $GLOBAL.$TIMER(function (...) { ... }, ...)
-      - pattern-not: $TIMER($FUNCTION.bind(...), ...)
-      - pattern-not: $GLOBAL.$TIMER($FUNCTION.bind(...), ...)
+          regex: ^((globalThis|window|self|global)\.)?(setTimeout|setInterval)$
