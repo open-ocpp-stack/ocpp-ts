@@ -171,7 +171,7 @@ export const NUMBERS: readonly number[] = [
 
 const JSON_TYPES: readonly unknown[] = [null, true, 0, 1.5, "x", [], {}];
 
-function resolve(node: SchemaNode, root: SchemaNode): SchemaNode {
+export function resolve(node: SchemaNode, root: SchemaNode): SchemaNode {
   let resolved = node;
   while (resolved.$ref !== undefined) {
     const target = root.definitions?.[resolved.$ref.slice(DEFINITIONS.length)];
@@ -229,7 +229,7 @@ export function validInstance(
 }
 
 /** Values to put in place of a valid value of `node`; some of them are valid too. */
-function replacements(node: SchemaNode, valid: unknown): readonly unknown[] {
+export function replacements(node: SchemaNode, valid: unknown): readonly unknown[] {
   const values: unknown[] = [...JSON_TYPES];
   if (node.enum !== undefined) {
     values.push(...node.enum, "");
