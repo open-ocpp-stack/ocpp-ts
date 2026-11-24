@@ -4,6 +4,14 @@ Use English for code, documentation and commit messages. Follow
 [CONTRIBUTING.md](CONTRIBUTING.md) for DCO, Conventional Commits, Changesets
 and Keep a Changelog.
 
+## Specification and planning
+
+Use the [SDK specification](docs/specification/README.md),
+[roadmap](ROADMAP.md) and [test plan](docs/testing/test-plan.md) for
+requirements, milestone scope and verification evidence. Keep implemented
+behavior, proposed APIs and accepted ADRs distinct. When adding evidence,
+link reproducible tests or peer runs to the relevant T01–T110 cases.
+
 ## Commands
 
 ```sh
