@@ -18,6 +18,76 @@ const format =
   ({ params, value }) =>
     params["format"] === name && isString(value) && shape.test(value);
 
+interface DateTime {
+  readonly year: number;
+  readonly month: number;
+  readonly day: number;
+  readonly hour: number;
+  readonly minute: number;
+  /** The seconds with their fraction, as written. */
+  readonly second: string;
+  /** The offset in hours and minutes, both signed. */
+  readonly offset: readonly [hour: number, minute: number];
+}
+
+const DATE_TIME =
+  /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])t(\d{2}):(\d{2}):(\d{2}(?:\.\d+)?)(?:z|([+-])([01]\d|2[0-3]):([0-5]\d))$/i;
+
+const dateTime =
+  (test: (time: DateTime) => boolean): Explanation["matches"] =>
+  ({ params, value }) => {
+    const match =
+      params["format"] === "date-time" && isString(value) ? DATE_TIME.exec(value) : null;
+    if (match === null) return false;
+    const [, year, month, day, hour, minute, second = "", sign, offsetHour = 0, offsetMinute = 0] =
+      match;
+    const direction = sign === "-" ? -1 : 1;
+    return test({
+      year: Number(year),
+      month: Number(month),
+      day: Number(day),
+      hour: Number(hour),
+      minute: Number(minute),
+      second,
+      offset: [direction * Number(offsetHour), direction * Number(offsetMinute)],
+    });
+  };
+
+/** The branch Ajv falls back to when the hour, minute or second is out of range. */
+function isAjvLeapSecond({ hour, minute, second, offset }: DateTime): boolean {
+  const utcMinute = minute - offset[1];
+  const utcHour = hour - offset[0] - (utcMinute < 0 ? 1 : 0);
+  return (
+    (utcHour === 23 || utcHour === -1) &&
+    (utcMinute === 59 || utcMinute === -1) &&
+    Number(second) < 61
+  );
+}
+
+/** RFC 3339 §5.7: the day exists, the time is in range, and second 60 is at 23:59 UTC. */
+function isInRange({ year, month, day, hour, minute, second, offset }: DateTime): boolean {
+  // A day past the end of its month moves the date to the next month.
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  const utc = new Date(0);
+  utc.setUTCHours(hour - offset[0], minute - offset[1]);
+  return (
+    date.getUTCDate() === day &&
+    hour <= 23 &&
+    minute <= 59 &&
+    (Number(second.slice(0, 2)) < 60 || (utc.getUTCHours() === 23 && utc.getUTCMinutes() === 59))
+  );
+}
+
+/** Second 59 or 60 whose fraction rounds up to the next integer when read as a float. */
+function roundsUp(second: string): boolean {
+  const whole = Number(second.slice(0, 2));
+  return (whole === 59 || whole === 60) && Number(second) === whole + 1;
+}
+
+/** RFC 3986 §3.2.1 userinfo and its delimiter. */
+const USERINFO = String.raw`(?:(?:[a-z0-9\-._~!$&'()*+,;=:]|%[0-9a-f]{2})*@)?`;
+
 const formatReproductions = (name: string, instances: readonly string[]) =>
   instances.map((instance) => ({ schema: { type: "string", format: name }, instance }));
 
@@ -110,26 +180,26 @@ export const EXPLAINED: readonly Explained[] = [
     id: "date-time-out-of-range-time",
     keyword: "format",
     accepts: "ajv",
-    rule: "Engine right: RFC 3339 §5.6 time-hour is 00-23 and time-minute 00-59. Ajv's leap second branch lets 24:59 or 23:60 through with a matching offset.",
-    matches: format(
-      "date-time",
-      /^\d{4}-\d{2}-\d{2}t(?:2[4-9]:[0-5]\d|[01]\d:[6-9]\d|2[0-3]:[6-9]\d):(?:[0-5]\d|60)(?:\.\d+)?[+-]\d{2}:\d{2}$/i,
-    ),
+    rule: "Engine right: RFC 3339 §5.6 time-hour is 00-23 and time-minute 00-59. Ajv's leap second branch lets any other hour or minute through with a matching offset.",
+    matches: dateTime((time) => (time.hour > 23 || time.minute > 59) && isAjvLeapSecond(time)),
     reproductions: formatReproductions("date-time", [
       "2016-12-31T24:59:60+01:00",
       "1985-04-12T23:60:00+00:01",
+      "2016-12-31T30:59:00+07:00",
+      "2016-12-31T24:75:00+01:16",
     ]),
   },
   {
     id: "date-time-fraction-rounding",
     keyword: "format",
     accepts: "engine",
-    rule: "Engine right: RFC 3339 §5.6 time-secfrac has any number of digits. Ajv reads the seconds as a float, which rounds to 60.",
-    matches: format(
-      "date-time",
-      /^\d{4}-\d{2}-\d{2}t\d{2}:\d{2}:59\.9{15,}\d*(?:z|[+-]\d{2}:\d{2})$/i,
-    ),
-    reproductions: formatReproductions("date-time", ["1985-04-12T00:59:59.999999999999999Z"]),
+    rule: "Engine right: RFC 3339 §5.6 time-secfrac has any number of digits. Ajv reads the seconds as a float, which rounds up to 60 or 61.",
+    matches: dateTime((time) => isInRange(time) && roundsUp(time.second)),
+    reproductions: formatReproductions("date-time", [
+      "1985-04-12T00:59:59.999999999999999Z",
+      "2016-12-31T23:59:60.999999999999999Z",
+      "2026-01-01T10:00:59.999999999999997Z",
+    ]),
   },
   {
     id: "uri-empty-path",
@@ -146,9 +216,17 @@ export const EXPLAINED: readonly Explained[] = [
     rule: "Engine right: RFC 3986 §3.2 allows one unencoded @, and §3.2.3 digits only in the port. Ajv falls back to reading //authority as a path.",
     matches: format(
       "uri",
-      /^[a-z][a-z0-9+.-]*:\/\/(?:[^/?#[\]]*@[^/?#[\]]*@[^/?#[\]]*|[^/?#@[\]]*:[^/?#@[\]]*[^\d/?#@[\]][^/?#@[\]]*)(?:[/?#]|$)/i,
+      new RegExp(
+        String.raw`^[a-z][a-z0-9+.-]*://(?:[^/?#[\]]*@[^/?#[\]]*@[^/?#[\]]*|${USERINFO}[^/?#@[\]]*:[^/?#@[\]]*[^\d/?#@[\]][^/?#@[\]]*)(?:[/?#]|$)`,
+        "i",
+      ),
     ),
-    reproductions: formatReproductions("uri", ["http://u@v@h", "http://a:80a/", "http://a:b"]),
+    reproductions: formatReproductions("uri", [
+      "http://u@v@h",
+      "http://a:80a/",
+      "http://a:b",
+      "http://@:0.0.0.0",
+    ]),
   },
   {
     id: "uri-single-slash-ip-literal",
@@ -165,9 +243,12 @@ export const EXPLAINED: readonly Explained[] = [
     rule: "Engine right: RFC 3986 §3.2.2 dec-octet has no leading zero.",
     matches: format(
       "uri",
-      /^[a-z][a-z0-9+.-]*:\/\/\[[0-9a-f:]*:(?:\d{1,3}\.)*0\d{1,2}(?:\.\d{1,3})*\]/i,
+      new RegExp(
+        String.raw`^[a-z][a-z0-9+.-]*://${USERINFO}\[[0-9a-f:]*:(?=(?:\d{1,3}\.){3}\d{1,3}\])(?:\d{1,3}\.)*0\d`,
+        "i",
+      ),
     ),
-    reproductions: formatReproductions("uri", ["http://[::01.1.1.1]"]),
+    reproductions: formatReproductions("uri", ["http://[::01.1.1.1]", "http://u@[::01.1.1.1]"]),
   },
   {
     id: "multiple-of-ajv-rounding",

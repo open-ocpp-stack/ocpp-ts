@@ -1,17 +1,15 @@
 // Differential test of the in-house JSON Schema engine against Ajv standalone
 // (ADR 0004, #74): both give the same valid or invalid verdict on every
 // instance, except for the disagreements of differential/explained.ts.
-import { readFileSync } from "node:fs";
-
 import { describe, expect, it } from "vite-plus/test";
 
-import { DEFAULT_MAX_DEPTH, createSchemaCompiler } from "../src/json-schema/index.js";
-import type { SchemaIssue } from "../src/json-schema/index.js";
+import { DEFAULT_MAX_DEPTH } from "../src/json-schema/index.js";
 import { compileReference, declaredDraft } from "./differential/ajv-reference.js";
 import type { Draft } from "./differential/ajv-reference.js";
-import { describeDisagreement, disagreement, explanationsOf } from "./differential/compare.js";
-import type { Objection, Validator } from "./differential/compare.js";
+import { disagreement } from "./differential/compare.js";
+import type { Validator } from "./differential/compare.js";
 import { EXPLAINED, RECURSIVE, isDecimalMultiple, nested } from "./differential/explained.js";
+import { compare, compileEngine, files, readJson, run } from "./differential/harness.js";
 import {
   DATE_TIMES,
   NUMBERS,
@@ -23,23 +21,6 @@ import {
 import type { SchemaNode } from "./differential/instances.js";
 import { suiteFiles } from "./json-schema-suite-fixtures.js";
 
-interface SchemaFile {
-  readonly path: string;
-  readonly version: string;
-}
-
-const repository = new URL("../../../", import.meta.url);
-const readJson = (path: string): unknown =>
-  JSON.parse(readFileSync(new URL(path, repository), "utf8"));
-const files = ["schemas", "derived-schemas"].flatMap(
-  (directory) =>
-    (
-      readJson(`packages/sdk/${directory}/manifest.json`) as {
-        readonly files: readonly SchemaFile[];
-      }
-    ).files,
-);
-
 const drafts: readonly Draft[] = ["draft-04", "draft-06"];
 const sizes = ["minimal", "maximal"] as const;
 
@@ -48,41 +29,6 @@ const TENTHS = Array.from({ length: 10_001 }, (_, index) => index / 10);
 const COMPUTED_TENTHS = TENTHS.map((_, index) => index * 0.1);
 
 const pad = (value: number, length = 2) => String(value).padStart(length, "0");
-
-const compileEngine = (schema: object, draft: Draft) => {
-  const validate = createSchemaCompiler({ defaultDraft: draft }).compile(schema);
-  return (instance: unknown): readonly SchemaIssue[] => {
-    const result = validate(instance);
-    return result.ok ? [] : result.error;
-  };
-};
-
-/** Verdict counts and unexplained disagreements of both validators over `instances`. */
-function run(engine: Validator, ajv: Validator, instances: Iterable<unknown>) {
-  const counts = { valid: 0, invalid: 0 };
-  const failures: string[] = [];
-  const explainedIds = new Set<string>();
-  const verdicts: string[] = [];
-  for (const instance of instances) {
-    const engineIssues = engine(instance);
-    const ajvIssues = ajv(instance);
-    counts[engineIssues.length === 0 ? "valid" : "invalid"] += 1;
-    verdicts.push(`engine ${engineIssues.length === 0}, ajv ${ajvIssues.length === 0}`);
-    const found = disagreement(instance, engineIssues, ajvIssues);
-    if (found === undefined) continue;
-    const unexplained: Objection[] = [];
-    for (const objection of found.objections) {
-      const entries = explanationsOf(found.accepts, objection, EXPLAINED);
-      if (entries.length === 0) unexplained.push(objection);
-      for (const { id } of entries) explainedIds.add(id);
-    }
-    if (unexplained.length > 0) failures.push(describeDisagreement(found, unexplained));
-  }
-  return { counts, failures, verdicts, explainedIds: [...explainedIds].sort() };
-}
-
-const compare = (schema: object, draft: Draft, instances: Iterable<unknown>) =>
-  run(compileEngine(schema, draft), compileReference(schema, draft), instances);
 
 describe("vendored and derived OCPP schemas", () => {
   const totals = new Map<string, { schemas: number; valid: number; invalid: number }>();
@@ -399,6 +345,174 @@ describe.each(drafts)("targeted %s cases", (draft) => {
       }
     },
   );
+});
+
+describe("explained formats", () => {
+  // Both validators agree on these values, or another entry explains them.
+  it.each([
+    [
+      "uri-invalid-authority",
+      "uri",
+      [
+        "http://u:x@h",
+        "http://u:x@h:80",
+        "http://u@h",
+        "http://u@h:",
+        "http://u@h:0",
+        "http://u@h:80/a:b@c:d",
+        "http://u%40v@h:80",
+        "http://u%zz@h:80",
+        "http://u%zz@h:x",
+        "http://u@[::1]:x",
+      ],
+    ],
+    [
+      "uri-ipv4-leading-zero",
+      "uri",
+      [
+        "http://u@[::1.1.1.1]",
+        "http://u@[::1.1.1.0]",
+        "http://u:x%40@[::1.1.1.1]",
+        "http://u@v@[::01.1.1.1]",
+        "http://u%zz@[::01.1.1.1]",
+        "http://u/v@[::01.1.1.1]",
+        "http://u@01.1.1.1",
+        "http:/u@[::01.1.1.1]",
+        // A hexadecimal group may start with 0: only the octets of a dotted quad may not.
+        "http://[::012]",
+        "http://u@[2001:db8::001]:80/",
+        "http://[::01.1.1]",
+        "http://[::01.1.1.1.1]",
+      ],
+    ],
+    [
+      "date-time-out-of-range-time",
+      "date-time",
+      [
+        "2016-12-31T23:59:59+00:00",
+        "2016-12-31T23:59:60+00:00",
+        "2016-12-31T24:00:00Z",
+        "2016-12-31T24:00:00+00:00",
+        "2016-12-31T30:59:00+06:00",
+        "2016-12-31T24:59:61+01:00",
+        "2016-12-31T24:59:60.999999999999999+01:00",
+        "2016-12-32T23:59:60+00:00",
+        "2016-12-32T24:59:60+01:00",
+        "2016-13-31T24:59:60+01:00",
+        "2016-12-31T47:59:00+24:00",
+        "2016-12-31T24:119:00+01:60",
+        "2016-12-31T24:59:00+00:60",
+        "2016-12-31 24:59:60+01:00",
+        "2016-12-31T24:59:60+01",
+        "2016-12-31T24:59:60+0100",
+      ],
+    ],
+    [
+      "date-time-fraction-rounding",
+      "date-time",
+      [
+        "2026-01-01T10:00:58.999999999999999999Z",
+        "2026-01-01T10:00:59.9999Z",
+        "2026-01-01T10:00:59.99999999999999Z",
+        // Just below the midpoint of 60 and the float before it, where rounding up starts.
+        "2026-01-01T10:00:59.999999999999996447286321199499070644378662109374Z",
+        "2016-12-31T23:59:60.9Z",
+        "2016-12-31T23:59:60.999999999999996447286321199499070644378662109374Z",
+        "2026-01-01T10:00:59.999999999999999+01",
+        "2026-01-01 10:00:59.999999999999999Z",
+        // Not a date-time, whatever its fraction.
+        "2026-01-01T24:00:59.999999999999999Z",
+        "2026-01-01T99:00:59.999999999999999Z",
+        "2026-01-01T10:60:59.999999999999999Z",
+        "2026-01-01T10:99:59.999999999999999Z",
+        "2026-02-31T10:00:59.999999999999999Z",
+        "2026-04-31T10:00:59.999999999999999Z",
+        "2026-02-29T10:00:59.999999999999999Z",
+        "1900-02-29T10:00:59.999999999999999Z",
+        // Second 60 outside 23:59 UTC.
+        "2026-01-01T10:00:60.999999999999999Z",
+        "2016-12-31T22:59:60.999999999999999Z",
+        "2016-12-31T23:58:60.999999999999999Z",
+        "2016-12-31T23:59:60.999999999999999+01:00",
+        "2017-01-01T00:59:60.999999999999999-01:00",
+        "2016-12-31T24:59:60.999999999999999+01:00",
+        "2016-02-31T23:59:60.999999999999999Z",
+      ],
+    ],
+  ] as const)("%s explains its own rule only", (id, name, values) => {
+    const entry = EXPLAINED.find((explained) => explained.id === id);
+    const matched = values.filter((value) =>
+      entry?.matches({ instancePath: "", keyword: "format", params: { format: name }, value }),
+    );
+    expect(entry?.keyword).toBe("format");
+    expect(matched).toEqual([]);
+    expect(compare({ type: "string", format: name }, "draft-06", values).failures).toEqual([]);
+  });
+
+  it.each([
+    [
+      "uri-ipv4-leading-zero",
+      "uri",
+      "engine false, ajv true",
+      [
+        "http://[::01.1.1.1]",
+        "http://u@[::1.02.3.4]",
+        "http://[::1.2.3.04]:80/a",
+        "http://[::1.002.3.4]",
+        "http://[1:2:3:4:5:6:01.1.1.1]",
+        "http://u:x%40@[2001:DB8::1.2.3.00]",
+      ],
+    ],
+    [
+      "date-time-fraction-rounding",
+      "date-time",
+      "engine true, ajv false",
+      [
+        "2000-02-29T10:00:59.999999999999999Z",
+        "2024-02-29T10:00:59.999999999999999Z",
+        "2026-04-30T22:58:59.999999999999999-12:00",
+        // Second 60 at 23:59 UTC, on the same day, the day after and the day before.
+        "2016-12-31T18:59:60.999999999999999-05:00",
+        "2017-01-01T00:59:60.999999999999999+01:00",
+        "2017-01-01T05:29:60.999999999999999+05:30",
+        "2016-12-31T20:29:60.999999999999999-03:30",
+        "2016-12-31T00:00:60.999999999999999-23:59",
+      ],
+    ],
+  ] as const)("%s explains every form of its rule", (id, name, verdict, values) => {
+    for (const current of drafts) {
+      for (const value of values) {
+        const { verdicts, failures, explainedIds } = compare(
+          { type: "string", format: name },
+          current,
+          [value],
+        );
+        expect({ value, verdicts, failures, explainedIds }).toEqual({
+          value,
+          verdicts: [verdict],
+          failures: [],
+          explainedIds: [id],
+        });
+      }
+    }
+  });
+
+  it("date-time-fraction-rounding starts at the midpoint of two floats", () => {
+    const schema = { type: "string", format: "date-time" };
+    for (const [date, second] of [
+      ["2026-01-01T10:00", 59],
+      ["2016-12-31T23:59", 60],
+    ] as const) {
+      const last = `${date}:${second}.999999999999996447286321199499070644378662109374Z`;
+      const first = `${date}:${second}.999999999999996447286321199499070644378662109375Z`;
+      expect(compare(schema, "draft-06", [last, first])).toEqual({
+        counts: { valid: 2, invalid: 0 },
+        verdicts: ["engine true, ajv true", "engine true, ajv false"],
+        failures: [],
+        explainedIds: ["date-time-fraction-rounding"],
+      });
+    }
+  });
 });
 
 describe("drafts", () => {
