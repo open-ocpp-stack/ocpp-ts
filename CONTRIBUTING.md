@@ -18,13 +18,15 @@ Leave a blank line before any body or footers.
 git commit --signoff -m "feat(rpc): expose local send receipts"
 ```
 
-CI checks commit headers and the separator before the body or footers.
+CI checks commit headers and the separator before the body or footers. It refuses
+[instructions to skip the workflows](docs/merge-policy.md#skip-instructions) in any
+part of a message.
 
 ## Pull requests and merging
 
 - Write the title of a pull request as a Conventional Commit header, without its
-  number: it becomes the subject of the squash commit. CI checks it, and checks it
-  again when it is edited.
+  number and without an instruction to skip the workflows: it becomes the subject
+  of the squash commit. CI checks it, and checks it again when it is edited.
 - The other maintainer reviews. The author does not merge an unreviewed pull
   request.
 - The [required checks](docs/merge-policy.md#interim-policy) are green, and the

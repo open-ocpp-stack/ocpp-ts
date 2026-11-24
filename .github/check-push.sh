@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Check the sign-offs and the headers of the commits of a push, from the commit
+# Check the sign-offs and the messages of the commits of a push, from the commit
 # before it to the pushed one. A range that is not those commits is an error:
 # the checks would pass over the commits that it leaves out.
 set -euo pipefail

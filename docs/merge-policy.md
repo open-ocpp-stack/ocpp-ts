@@ -38,20 +38,21 @@ These are rules that people follow. **They are not technical enforcement.**
 
 Before a merge, look at:
 
-| What                                                                            | Expected                                                                                                                                                                                                        |
-| ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sdk`, `title`, `workflow-lint`, `sast`                                         | green on the head commit. All four are there: a missing check is not a green one                                                                                                                                |
-| the branch                                                                      | up to date with `main`                                                                                                                                                                                          |
-| `dependency-scan`                                                               | read it. It is not required, because its verdict [changes without a change of code](security-checks.md#checks); the [times](security-checks.md#times) of the triage apply                                       |
-| `normative-sources`, `derived-schemas`, `reference-interop`                     | green when they ran. [`deep.yml`](../.github/workflows/deep.yml) runs when its paths change; otherwise run it by hand for a change of the codec, the session or the schemas                                     |
-| `.github/`, `.semgrep/`, `scripts/`, `*.toml`, `vite.config.ts`, `package.json` | read every change: a pull request runs its own version of the checks                                                                                                                                            |
-| the last commit message                                                         | no `[skip ci]`, `[ci skip]`, `[no ci]`, `[skip actions]`, `[actions skip]` or `skip-checks`: GitHub would [run no workflow](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/skip-workflow-runs) |
+| What                                                                            | Expected                                                                                                                                                                    |
+| ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sdk`, `title`, `workflow-lint`, `sast`                                         | green on the head commit. All four are there: a missing check is not a green one                                                                                            |
+| the branch                                                                      | up to date with `main`                                                                                                                                                      |
+| `dependency-scan`                                                               | read it. It is not required, because its verdict [changes without a change of code](security-checks.md#checks); the [times](security-checks.md#times) of the triage apply   |
+| `normative-sources`, `derived-schemas`, `reference-interop`                     | green when they ran. [`deep.yml`](../.github/workflows/deep.yml) runs when its paths change; otherwise run it by hand for a change of the codec, the session or the schemas |
+| `.github/`, `.semgrep/`, `scripts/`, `*.toml`, `vite.config.ts`, `package.json` | read every change: a pull request runs its own version of the checks                                                                                                        |
+| the last commit message                                                         | no [instruction to skip the workflows](#skip-instructions): with one, GitHub runs none, so `sdk` and `title` are missing instead of red                                     |
 
 ## Title
 
 The title of a pull request becomes the subject of its squash commit, so the job
 `title` requires a
-[Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) header.
+[Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) header. It
+also refuses a [skip instruction](#skip-instructions).
 
 - It runs when a pull request is opened, edited, pushed to (`synchronize`) or
   reopened. An edited title runs this job again, and no other. An edit of the
@@ -61,6 +62,27 @@ The title of a pull request becomes the subject of its squash commit, so the job
   [the commit and the ref](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
   of its run, and probably its old title (the page does not say; not verified). The
   edit itself starts a new run.
+
+## Skip instructions
+
+GitHub [runs no workflow](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/skip-workflow-runs)
+on `push` or `pull_request` when the message of the pushed commit, or of the head
+commit of the pull request, has one of these: `[skip ci]`, `[ci skip]`, `[no ci]`,
+`[skip actions]`, `[actions skip]`, or the trailer `skip-checks: true`. A squash would bring them to `main`, so they are
+refused in the title of a pull request (the job `title`) and in the whole message
+of each of its commits (`sdk`).
+
+This is stricter than that page, as project policy. The page does not say whether
+the case matters: every case is refused. It wants the trailer at the end: a line
+that is the trailer is refused wherever it is, because a squash puts the messages
+one after the other. To name an instruction in a message, leave out its brackets or
+write the trailer inside a sentence.
+
+What nothing checks:
+
+- the final message of the squash, which the dialog lets you edit;
+- a head commit that carries an instruction. GitHub then runs no workflow, so
+  neither `title` nor `sdk` can refuse it. The signal is the missing checks.
 
 ## Squash
 
@@ -91,9 +113,8 @@ subject. Always, read the message before you confirm:
   need an Enterprise plan. The commits were checked, the final message was not.
 - The `Signed-off-by` of the author is in the last paragraph, with any
   `Co-authored-by` line.
-- It holds no instruction to skip the workflows (`[skip ci]` and the others
-  above), even in the quoted message of an older commit: the push check would not
-  run.
+- It holds no [skip instruction](#skip-instructions): the push check would not run.
+  Those of the title and of the commits were refused, but not one added here.
 - The author email of the squash commit has to be the one of the sign-off. It can be
   another address of the author's GitHub account, and the push check is then red
   after the merge. Measured on 2026-11-24 with `check-push.sh`: the squash commit
@@ -112,9 +133,9 @@ subject. Always, read the message before you confirm:
 ## Push check
 
 The last step of `sdk` on a push to `main`,
-[`check-push.sh`](../.github/check-push.sh), checks the sign-offs and the headers
-of the pushed commits. It detects after the merge and blocks nothing: `main`
-already holds the commits.
+[`check-push.sh`](../.github/check-push.sh), checks the sign-offs, the headers and
+the [skip instructions](#skip-instructions) of the pushed commits. It detects after
+the merge and blocks nothing: `main` already holds the commits.
 
 It is red too, without a verdict on the commits, when it cannot tell which ones
 were pushed: the push has no previous commit (GitHub sends zeros), the previous

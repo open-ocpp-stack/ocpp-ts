@@ -65,6 +65,45 @@ test.each(["feat: add a transport\n", "feat: add a transport\nand more", "feat: 
   },
 );
 
+test.each([
+  ["fix: [skip ci] x", "[skip ci]"],
+  ["fix: x [ci skip]", "[ci skip]"],
+  ["fix: x [no ci] y", "[no ci]"],
+  ["fix: x[skip actions]", "[skip actions]"],
+  ["fix([actions skip]): x", "[actions skip]"],
+  ["fix: x [CI SKIP]", "[CI SKIP]"],
+  ["fix: [Skip Actions]", "[Skip Actions]"],
+  ["skip-checks: true", "skip-checks: true"],
+  ["Skip-Checks: TRUE ", "Skip-Checks: TRUE"],
+])("rejects the workflow-skip instruction of the title %j", (title, found) => {
+  const result = checkTitle(title);
+  expect(result.stderr).toContain(`Invalid pull request title (${title}): `);
+  expect(result.stderr).toContain(`"${found}"`);
+  expect(result.status).toBe(1);
+});
+
+test.each([
+  "ci: skip ci",
+  "ci: refuse [skip-ci], [ci] and [skip  ci]",
+  "skip-checks: false",
+  "skip-checks: true or not",
+  "fix: skip-checks: true",
+])("accepts the title %j, which is no workflow-skip instruction", (title) => {
+  const result = checkTitle(title);
+  expect(result.stderr).toBe("");
+  expect(result.status).toBe(0);
+});
+
+test.each(["[Skip Actions]", "Skip-Checks:true"])(
+  "reports the malformed header of the title %j before its workflow-skip instruction",
+  (title) => {
+    const result = checkTitle(title);
+    expect(result.stderr).toContain('Use "type(scope): description"');
+    expect(result.stderr).not.toContain("workflow");
+    expect(result.status).toBe(1);
+  },
+);
+
 test.each([[[]], [["fix:", "a", "frame"]]])("rejects the arguments %j", (args) => {
   const result = checkTitle(...args);
   expect(result.stderr).toContain("Usage: ");
