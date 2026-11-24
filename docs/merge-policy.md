@@ -94,7 +94,7 @@ subject. Always, read the message before you confirm:
 - It holds no instruction to skip the workflows (`[skip ci]` and the others
   above), even in the quoted message of an older commit: the push check would not
   run.
-- The author email of the squash commit is the one of the sign-off. It can be
+- The author email of the squash commit has to be the one of the sign-off. It can be
   another address of the author's GitHub account, and the push check is then red
   after the merge. Measured on 2026-11-24 with `check-push.sh`: the squash commit
   of #114 (`a4282c0`) fails, because its author email is not the one of the commits
