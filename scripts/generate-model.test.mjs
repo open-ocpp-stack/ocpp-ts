@@ -184,9 +184,9 @@ test("names the request roots of OCPP 1.2 and 1.5 after their action", async () 
   const model = await sharedModel();
   for (const [, folder] of legacyVersions) {
     const source = model[`${generated}/${folder}.ts`];
-    assert.match(source, /export interface BootNotificationRequest \{/);
-    assert.match(source, /export interface BootNotificationResponse \{/);
-    assert.doesNotMatch(source, /export interface BootNotification \{/);
+    assert.match(source, /export type BootNotificationRequest = \{/);
+    assert.match(source, /export type BootNotificationResponse = \{/);
+    assert.doesNotMatch(source, /export type BootNotification = \{/);
     assert.match(source, /export type SendPayloads = Record<never, never>;/);
   }
 });
@@ -201,9 +201,9 @@ test("lists the OCPP 1.2 and 1.5 actions first in the catalog, without SEND", as
 
 test("names OCPP 1.6 request roots after their action", async () => {
   const source = (await sharedModel())[`${generated}/v16.ts`];
-  assert.match(source, /export interface BootNotificationRequest \{/);
-  assert.match(source, /export interface BootNotificationResponse \{/);
-  assert.doesNotMatch(source, /export interface BootNotification \{/);
+  assert.match(source, /export type BootNotificationRequest = \{/);
+  assert.match(source, /export type BootNotificationResponse = \{/);
+  assert.doesNotMatch(source, /export type BootNotification = \{/);
 });
 
 test("maps every CALL action, and no SEND action, to its payload types", async () => {

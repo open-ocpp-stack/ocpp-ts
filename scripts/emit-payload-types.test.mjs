@@ -35,7 +35,7 @@ test("emits a string enum as a string-literal union", () => {
     ),
   ]);
   assert.match(output, /export type StatusEnumType = "Accepted" \| "Current\.Import";/);
-  assert.match(output, /export interface Reset \{ readonly status: StatusEnumType; \}/);
+  assert.match(output, /export type Reset = \{ readonly status: StatusEnumType; \};/);
 });
 
 test("rejects a non-string enum", () => {
@@ -56,13 +56,13 @@ test("closes objects without additional properties and opens the others", () => 
   ]);
   assert.match(
     output,
-    /export interface Open \{ readonly vendorId: string; readonly \[key: string\]: unknown; \}/,
+    /export type Open = \{ readonly vendorId: string; readonly \[key: string\]: unknown; \};/,
   );
 });
 
 test("forbids every property on an empty closed object", () => {
   const output = emit(["Heartbeat", root({})]);
-  assert.match(output, /export interface Heartbeat \{ readonly \[key: string\]: never; \}/);
+  assert.match(output, /export type Heartbeat = \{ readonly \[key: string\]: never; \};/);
 });
 
 test("marks properties outside required as optional", () => {
@@ -149,7 +149,7 @@ test("emits identical definitions once", () => {
       ),
     ],
   );
-  assert.equal(output.match(/export interface CustomDataType/g)?.length, 1);
+  assert.equal(output.match(/export type CustomDataType =/g)?.length, 1);
 });
 
 // The OCPP 1.6 Security Whitepaper declares CertificateHashDataType in two
@@ -171,7 +171,7 @@ test("emits the whitepaper CertificateHashDataType once, ignoring its javaType",
   assert.equal(javaType, "CertificateHashData");
   assert.deepEqual(withoutJavaType, left);
   const output = emitPayloadTypes(entries);
-  assert.equal(output.match(/export interface CertificateHashDataType \{/g)?.length, 1);
+  assert.equal(output.match(/export type CertificateHashDataType = \{/g)?.length, 1);
 });
 
 test("rejects whitepaper CertificateHashDataType definitions that differ in structure", async () => {

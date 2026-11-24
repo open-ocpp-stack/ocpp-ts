@@ -35,7 +35,7 @@ if (received.ok && received.frame[0] === 2) {
     console.log(request.value.idTag);
 
     const response: AuthorizeResponse = { idTagInfo: { status: "Accepted" } };
-    const sent = encodeFrame([3, messageId, { ...response }], { version });
+    const sent = encodeFrame([3, messageId, response], { version });
     // [3,"19223201",{"idTagInfo":{"status":"Accepted"}}]
     console.log(sent.ok ? sent.raw : sent.message);
   }

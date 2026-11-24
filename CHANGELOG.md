@@ -7,6 +7,10 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** the generated payload types of `./model/v12`, `./model/v15`, `./model/v16`, `./model/v201` and `./model/v21` are type aliases instead of interfaces, so `encodeFrame` takes a generated payload as it is: `encodeFrame([3, id, response], { version })` no longer needs `{ ...response }`. Code that adds properties to these types by module augmentation no longer compiles: declare a type of your own, for example `interface MyRequest extends AuthorizeRequest { … }`, which still compiles. `encodeFrame` still refuses the interfaces you write, and `{ ...payload }` still makes them acceptable. Nothing changes at run time.
+
 ### Fixed
 
 - The types refuse a `dataTransfer` extension registry on OCPP 1.2, which has no DataTransfer, in `createValidator` and in `authorizeAction`: `ValidationExtensions<"1.2">["dataTransfer"]` is `never`. Generic versions, unions of versions and registries typed for no known version still take it, and `createValidator` still throws a `TypeError` on 1.2.

@@ -6,29 +6,29 @@
 // archiveSha256: 2774ada26a709e3bf8680ee6721b3b215b8bc345dc6d8979b4c6b3d77f3a1f69
 // schemaManifestSha256: 22e6baaa48fa3e5974a899bca61e40cb5370ce04eb4ac76abdb7d178ec236093
 
-export interface ACChargingParametersType {
+export type ACChargingParametersType = {
   readonly energyAmount: number;
   readonly evMinCurrent: number;
   readonly evMaxCurrent: number;
   readonly evMaxVoltage: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface AFRRSignalRequest {
+export type AFRRSignalRequest = {
   readonly timestamp: string;
   readonly signal: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface AFRRSignalResponse {
+export type AFRRSignalResponse = {
   readonly status: GenericStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
 export type APNAuthenticationEnumType = "PAP" | "CHAP" | "NONE" | "AUTO";
 
-export interface APNType {
+export type APNType = {
   readonly apn: string;
   readonly apnUserName?: string;
   readonly apnPassword?: string;
@@ -37,9 +37,9 @@ export interface APNType {
   readonly useOnlyPreferredNetwork?: boolean;
   readonly apnAuthentication: APNAuthenticationEnumType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface AbsolutePriceScheduleType {
+export type AbsolutePriceScheduleType = {
   readonly timeAnchor: string;
   readonly priceScheduleID: number;
   readonly priceScheduleDescription?: string;
@@ -53,21 +53,21 @@ export interface AbsolutePriceScheduleType {
   readonly overstayRuleList?: OverstayRuleListType;
   readonly additionalSelectedServices?: readonly AdditionalSelectedServicesType[];
   readonly customData?: CustomDataType;
-}
+};
 
-export interface AdditionalInfoType {
+export type AdditionalInfoType = {
   readonly additionalIdToken: string;
   readonly type: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface AdditionalSelectedServicesType {
+export type AdditionalSelectedServicesType = {
   readonly serviceFee: RationalNumberType;
   readonly serviceName: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface AddressType {
+export type AddressType = {
   readonly name: string;
   readonly address1: string;
   readonly address2?: string;
@@ -75,27 +75,27 @@ export interface AddressType {
   readonly postalCode?: string;
   readonly country: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface AdjustPeriodicEventStreamRequest {
+export type AdjustPeriodicEventStreamRequest = {
   readonly id: number;
   readonly params: PeriodicEventStreamParamsType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface AdjustPeriodicEventStreamResponse {
+export type AdjustPeriodicEventStreamResponse = {
   readonly status: GenericStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
 export type AttributeEnumType = "Actual" | "Target" | "MinSet" | "MaxSet";
 
-export interface AuthorizationData {
+export type AuthorizationData = {
   readonly idToken: IdTokenType;
   readonly idTokenInfo?: IdTokenInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
 export type AuthorizationStatusEnumType =
   | "Accepted"
@@ -118,22 +118,22 @@ export type AuthorizeCertificateStatusEnumType =
   | "CertChainError"
   | "ContractCancelled";
 
-export interface AuthorizeRequest {
+export type AuthorizeRequest = {
   readonly idToken: IdTokenType;
   readonly certificate?: string;
   readonly iso15118CertificateHashData?: readonly OCSPRequestDataType[];
   readonly customData?: CustomDataType;
-}
+};
 
-export interface AuthorizeResponse {
+export type AuthorizeResponse = {
   readonly idTokenInfo: IdTokenInfoType;
   readonly certificateStatus?: AuthorizeCertificateStatusEnumType;
   readonly allowedEnergyTransfer?: readonly EnergyTransferModeEnumType[];
   readonly tariff?: TariffType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface BatteryDataType {
+export type BatteryDataType = {
   readonly evseId: number;
   readonly serialNumber: string;
   readonly soC: number;
@@ -141,35 +141,35 @@ export interface BatteryDataType {
   readonly productionDate?: string;
   readonly vendorInfo?: string;
   readonly customData?: CustomDataType;
-}
+};
 
 export type BatterySwapEventEnumType = "BatteryIn" | "BatteryOut" | "BatteryOutTimeout";
 
-export interface BatterySwapRequest {
+export type BatterySwapRequest = {
   readonly batteryData: readonly BatteryDataType[];
   readonly eventType: BatterySwapEventEnumType;
   readonly idToken: IdTokenType;
   readonly requestId: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface BatterySwapResponse {
+export type BatterySwapResponse = {
   readonly customData?: CustomDataType;
-}
+};
 
-export interface BootNotificationRequest {
+export type BootNotificationRequest = {
   readonly chargingStation: ChargingStationType;
   readonly reason: BootReasonEnumType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface BootNotificationResponse {
+export type BootNotificationResponse = {
   readonly currentTime: string;
   readonly interval: number;
   readonly status: RegistrationStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
 export type BootReasonEnumType =
   | "ApplicationReset"
@@ -182,48 +182,48 @@ export type BootReasonEnumType =
   | "Unknown"
   | "Watchdog";
 
-export interface CancelReservationRequest {
+export type CancelReservationRequest = {
   readonly reservationId: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface CancelReservationResponse {
+export type CancelReservationResponse = {
   readonly status: CancelReservationStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
 export type CancelReservationStatusEnumType = "Accepted" | "Rejected";
 
 export type CertificateActionEnumType = "Install" | "Update";
 
-export interface CertificateHashDataChainType {
+export type CertificateHashDataChainType = {
   readonly certificateHashData: CertificateHashDataType;
   readonly certificateType: GetCertificateIdUseEnumType;
   readonly childCertificateHashData?: readonly CertificateHashDataType[];
   readonly customData?: CustomDataType;
-}
+};
 
-export interface CertificateHashDataType {
+export type CertificateHashDataType = {
   readonly hashAlgorithm: HashAlgorithmEnumType;
   readonly issuerNameHash: string;
   readonly issuerKeyHash: string;
   readonly serialNumber: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface CertificateSignedRequest {
+export type CertificateSignedRequest = {
   readonly certificateChain: string;
   readonly certificateType?: CertificateSigningUseEnumType;
   readonly requestId?: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface CertificateSignedResponse {
+export type CertificateSignedResponse = {
   readonly status: CertificateSignedStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
 export type CertificateSignedStatusEnumType = "Accepted" | "Rejected";
 
@@ -234,57 +234,57 @@ export type CertificateSigningUseEnumType =
 
 export type CertificateStatusEnumType = "Good" | "Revoked" | "Unknown" | "Failed";
 
-export interface CertificateStatusRequestInfoType {
+export type CertificateStatusRequestInfoType = {
   readonly certificateHashData: CertificateHashDataType;
   readonly source: CertificateStatusSourceEnumType;
   readonly urls: readonly string[];
   readonly customData?: CustomDataType;
-}
+};
 
 export type CertificateStatusSourceEnumType = "CRL" | "OCSP";
 
-export interface CertificateStatusType {
+export type CertificateStatusType = {
   readonly certificateHashData: CertificateHashDataType;
   readonly source: CertificateStatusSourceEnumType;
   readonly status: CertificateStatusEnumType;
   readonly nextUpdate: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface ChangeAvailabilityRequest {
+export type ChangeAvailabilityRequest = {
   readonly evse?: EVSEType;
   readonly operationalStatus: OperationalStatusEnumType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface ChangeAvailabilityResponse {
+export type ChangeAvailabilityResponse = {
   readonly status: ChangeAvailabilityStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
 export type ChangeAvailabilityStatusEnumType = "Accepted" | "Rejected" | "Scheduled";
 
-export interface ChangeTransactionTariffRequest {
+export type ChangeTransactionTariffRequest = {
   readonly tariff: TariffType;
   readonly transactionId: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface ChangeTransactionTariffResponse {
+export type ChangeTransactionTariffResponse = {
   readonly status: TariffChangeStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface ChargingLimitType {
+export type ChargingLimitType = {
   readonly chargingLimitSource: string;
   readonly isLocalGeneration?: boolean;
   readonly isGridCritical?: boolean;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface ChargingNeedsType {
+export type ChargingNeedsType = {
   readonly acChargingParameters?: ACChargingParametersType;
   readonly derChargingParameters?: DERChargingParametersType;
   readonly evEnergyOffer?: EVEnergyOfferType;
@@ -296,22 +296,22 @@ export interface ChargingNeedsType {
   readonly mobilityNeedsMode?: MobilityNeedsModeEnumType;
   readonly departureTime?: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface ChargingPeriodType {
+export type ChargingPeriodType = {
   readonly dimensions?: readonly CostDimensionType[];
   readonly tariffId?: string;
   readonly startPeriod: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface ChargingProfileCriterionType {
+export type ChargingProfileCriterionType = {
   readonly chargingProfilePurpose?: ChargingProfilePurposeEnumType;
   readonly stackLevel?: number;
   readonly chargingProfileId?: readonly number[];
   readonly chargingLimitSource?: readonly string[];
   readonly customData?: CustomDataType;
-}
+};
 
 export type ChargingProfileKindEnumType = "Absolute" | "Recurring" | "Relative" | "Dynamic";
 
@@ -325,7 +325,7 @@ export type ChargingProfilePurposeEnumType =
 
 export type ChargingProfileStatusEnumType = "Accepted" | "Rejected";
 
-export interface ChargingProfileType {
+export type ChargingProfileType = {
   readonly id: number;
   readonly stackLevel: number;
   readonly chargingProfilePurpose: ChargingProfilePurposeEnumType;
@@ -341,11 +341,11 @@ export interface ChargingProfileType {
   readonly dynUpdateTime?: string;
   readonly priceScheduleSignature?: string;
   readonly customData?: CustomDataType;
-}
+};
 
 export type ChargingRateUnitEnumType = "W" | "A";
 
-export interface ChargingSchedulePeriodType {
+export type ChargingSchedulePeriodType = {
   readonly startPeriod: number;
   readonly limit?: number;
   readonly limit_L2?: number;
@@ -368,9 +368,9 @@ export interface ChargingSchedulePeriodType {
   readonly v2xFreqWattCurve?: readonly V2XFreqWattPointType[];
   readonly v2xSignalWattCurve?: readonly V2XSignalWattPointType[];
   readonly customData?: CustomDataType;
-}
+};
 
-export interface ChargingScheduleType {
+export type ChargingScheduleType = {
   readonly id: number;
   readonly limitAtSoC?: LimitAtSoCType;
   readonly startSchedule?: string;
@@ -387,9 +387,9 @@ export interface ChargingScheduleType {
   readonly absolutePriceSchedule?: AbsolutePriceScheduleType;
   readonly priceLevelSchedule?: PriceLevelScheduleType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface ChargingScheduleUpdateType {
+export type ChargingScheduleUpdateType = {
   readonly limit?: number;
   readonly limit_L2?: number;
   readonly limit_L3?: number;
@@ -403,7 +403,7 @@ export interface ChargingScheduleUpdateType {
   readonly setpointReactive_L2?: number;
   readonly setpointReactive_L3?: number;
   readonly customData?: CustomDataType;
-}
+};
 
 export type ChargingStateEnumType =
   | "EVConnected"
@@ -412,153 +412,153 @@ export type ChargingStateEnumType =
   | "SuspendedEVSE"
   | "Idle";
 
-export interface ChargingStationType {
+export type ChargingStationType = {
   readonly serialNumber?: string;
   readonly model: string;
   readonly modem?: ModemType;
   readonly vendorName: string;
   readonly firmwareVersion?: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface ClearCacheRequest {
+export type ClearCacheRequest = {
   readonly customData?: CustomDataType;
-}
+};
 
-export interface ClearCacheResponse {
+export type ClearCacheResponse = {
   readonly status: ClearCacheStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
 export type ClearCacheStatusEnumType = "Accepted" | "Rejected";
 
-export interface ClearChargingProfileRequest {
+export type ClearChargingProfileRequest = {
   readonly chargingProfileId?: number;
   readonly chargingProfileCriteria?: ClearChargingProfileType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface ClearChargingProfileResponse {
+export type ClearChargingProfileResponse = {
   readonly status: ClearChargingProfileStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
 export type ClearChargingProfileStatusEnumType = "Accepted" | "Unknown";
 
-export interface ClearChargingProfileType {
+export type ClearChargingProfileType = {
   readonly evseId?: number;
   readonly chargingProfilePurpose?: ChargingProfilePurposeEnumType;
   readonly stackLevel?: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface ClearDERControlRequest {
+export type ClearDERControlRequest = {
   readonly isDefault: boolean;
   readonly controlType?: DERControlEnumType;
   readonly controlId?: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface ClearDERControlResponse {
+export type ClearDERControlResponse = {
   readonly status: DERControlStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface ClearDisplayMessageRequest {
+export type ClearDisplayMessageRequest = {
   readonly id: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface ClearDisplayMessageResponse {
+export type ClearDisplayMessageResponse = {
   readonly status: ClearMessageStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
 export type ClearMessageStatusEnumType = "Accepted" | "Unknown" | "Rejected";
 
-export interface ClearMonitoringResultType {
+export type ClearMonitoringResultType = {
   readonly status: ClearMonitoringStatusEnumType;
   readonly id: number;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
 export type ClearMonitoringStatusEnumType = "Accepted" | "Rejected" | "NotFound";
 
-export interface ClearTariffsRequest {
+export type ClearTariffsRequest = {
   readonly tariffIds?: readonly string[];
   readonly evseId?: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface ClearTariffsResponse {
+export type ClearTariffsResponse = {
   readonly clearTariffsResult: readonly ClearTariffsResultType[];
   readonly customData?: CustomDataType;
-}
+};
 
-export interface ClearTariffsResultType {
+export type ClearTariffsResultType = {
   readonly statusInfo?: StatusInfoType;
   readonly tariffId?: string;
   readonly status: TariffClearStatusEnumType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface ClearVariableMonitoringRequest {
+export type ClearVariableMonitoringRequest = {
   readonly id: readonly number[];
   readonly customData?: CustomDataType;
-}
+};
 
-export interface ClearVariableMonitoringResponse {
+export type ClearVariableMonitoringResponse = {
   readonly clearMonitoringResult: readonly ClearMonitoringResultType[];
   readonly customData?: CustomDataType;
-}
+};
 
-export interface ClearedChargingLimitRequest {
+export type ClearedChargingLimitRequest = {
   readonly chargingLimitSource: string;
   readonly evseId?: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface ClearedChargingLimitResponse {
+export type ClearedChargingLimitResponse = {
   readonly customData?: CustomDataType;
-}
+};
 
-export interface ClosePeriodicEventStreamRequest {
+export type ClosePeriodicEventStreamRequest = {
   readonly id: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface ClosePeriodicEventStreamResponse {
+export type ClosePeriodicEventStreamResponse = {
   readonly customData?: CustomDataType;
-}
+};
 
 export type ComponentCriterionEnumType = "Active" | "Available" | "Enabled" | "Problem";
 
-export interface ComponentType {
+export type ComponentType = {
   readonly evse?: EVSEType;
   readonly name: string;
   readonly instance?: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface ComponentVariableType {
+export type ComponentVariableType = {
   readonly component: ComponentType;
   readonly variable?: VariableType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface CompositeScheduleType {
+export type CompositeScheduleType = {
   readonly evseId: number;
   readonly duration: number;
   readonly scheduleStart: string;
   readonly chargingRateUnit: ChargingRateUnitEnumType;
   readonly chargingSchedulePeriod: readonly ChargingSchedulePeriodType[];
   readonly customData?: CustomDataType;
-}
+};
 
 export type ConnectorStatusEnumType =
   | "Available"
@@ -567,29 +567,29 @@ export type ConnectorStatusEnumType =
   | "Unavailable"
   | "Faulted";
 
-export interface ConstantStreamDataType {
+export type ConstantStreamDataType = {
   readonly id: number;
   readonly params: PeriodicEventStreamParamsType;
   readonly variableMonitoringId: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface ConsumptionCostType {
+export type ConsumptionCostType = {
   readonly startValue: number;
   readonly cost: readonly CostType[];
   readonly customData?: CustomDataType;
-}
+};
 
 export type ControlModeEnumType = "ScheduledControl" | "DynamicControl";
 
-export interface CostDetailsType {
+export type CostDetailsType = {
   readonly chargingPeriods?: readonly ChargingPeriodType[];
   readonly totalCost: TotalCostType;
   readonly totalUsage: TotalUsageType;
   readonly failureToCalculate?: boolean;
   readonly failureReason?: string;
   readonly customData?: CustomDataType;
-}
+};
 
 export type CostDimensionEnumType =
   | "Energy"
@@ -600,40 +600,40 @@ export type CostDimensionEnumType =
   | "IdleTIme"
   | "ChargingTime";
 
-export interface CostDimensionType {
+export type CostDimensionType = {
   readonly type: CostDimensionEnumType;
   readonly volume: number;
   readonly customData?: CustomDataType;
-}
+};
 
 export type CostKindEnumType =
   | "CarbonDioxideEmission"
   | "RelativePricePercentage"
   | "RenewableGenerationPercentage";
 
-export interface CostType {
+export type CostType = {
   readonly costKind: CostKindEnumType;
   readonly amount: number;
   readonly amountMultiplier?: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface CostUpdatedRequest {
+export type CostUpdatedRequest = {
   readonly totalCost: number;
   readonly transactionId: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface CostUpdatedResponse {
+export type CostUpdatedResponse = {
   readonly customData?: CustomDataType;
-}
+};
 
-export interface CustomDataType {
+export type CustomDataType = {
   readonly vendorId: string;
   readonly [key: string]: unknown;
-}
+};
 
-export interface CustomerInformationRequest {
+export type CustomerInformationRequest = {
   readonly customerCertificate?: CertificateHashDataType;
   readonly idToken?: IdTokenType;
   readonly requestId: number;
@@ -641,17 +641,17 @@ export interface CustomerInformationRequest {
   readonly clear: boolean;
   readonly customerIdentifier?: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface CustomerInformationResponse {
+export type CustomerInformationResponse = {
   readonly status: CustomerInformationStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
 export type CustomerInformationStatusEnumType = "Accepted" | "Rejected" | "Invalid";
 
-export interface DCChargingParametersType {
+export type DCChargingParametersType = {
   readonly evMaxCurrent: number;
   readonly evMaxVoltage: number;
   readonly evMaxPower?: number;
@@ -661,9 +661,9 @@ export interface DCChargingParametersType {
   readonly fullSoC?: number;
   readonly bulkSoC?: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface DERChargingParametersType {
+export type DERChargingParametersType = {
   readonly evSupportedDERControl?: readonly DERControlEnumType[];
   readonly evOverExcitedMaxDischargePower?: number;
   readonly evOverExcitedPowerFactor?: number;
@@ -706,7 +706,7 @@ export interface DERChargingParametersType {
   readonly evReactiveSusceptance?: number;
   readonly evSessionTotalDischargeEnergyAvailable?: number;
   readonly customData?: CustomDataType;
-}
+};
 
 export type DERControlEnumType =
   | "EnterService"
@@ -734,22 +734,22 @@ export type DERControlEnumType =
 
 export type DERControlStatusEnumType = "Accepted" | "Rejected" | "NotSupported" | "NotFound";
 
-export interface DERCurveGetType {
+export type DERCurveGetType = {
   readonly curve: DERCurveType;
   readonly id: string;
   readonly curveType: DERControlEnumType;
   readonly isDefault: boolean;
   readonly isSuperseded: boolean;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface DERCurvePointsType {
+export type DERCurvePointsType = {
   readonly x: number;
   readonly y: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface DERCurveType {
+export type DERCurveType = {
   readonly curveData: readonly DERCurvePointsType[];
   readonly hysteresis?: HysteresisType;
   readonly priority: number;
@@ -760,7 +760,7 @@ export interface DERCurveType {
   readonly startTime?: string;
   readonly duration?: number;
   readonly customData?: CustomDataType;
-}
+};
 
 export type DERUnitEnumType =
   | "Not_Applicable"
@@ -780,19 +780,19 @@ export type DataEnumType =
   | "SequenceList"
   | "MemberList";
 
-export interface DataTransferRequest {
+export type DataTransferRequest = {
   readonly messageId?: string;
   readonly data?: unknown;
   readonly vendorId: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface DataTransferResponse {
+export type DataTransferResponse = {
   readonly status: DataTransferStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly data?: unknown;
   readonly customData?: CustomDataType;
-}
+};
 
 export type DataTransferStatusEnumType =
   | "Accepted"
@@ -809,16 +809,16 @@ export type DayOfWeekEnumType =
   | "Saturday"
   | "Sunday";
 
-export interface DeleteCertificateRequest {
+export type DeleteCertificateRequest = {
   readonly certificateHashData: CertificateHashDataType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface DeleteCertificateResponse {
+export type DeleteCertificateResponse = {
   readonly status: DeleteCertificateStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
 export type DeleteCertificateStatusEnumType = "Accepted" | "Failed" | "NotFound";
 
@@ -831,49 +831,49 @@ export type DisplayMessageStatusEnumType =
   | "UnknownTransaction"
   | "LanguageNotSupported";
 
-export interface EVAbsolutePriceScheduleEntryType {
+export type EVAbsolutePriceScheduleEntryType = {
   readonly duration: number;
   readonly evPriceRule: readonly EVPriceRuleType[];
   readonly customData?: CustomDataType;
-}
+};
 
-export interface EVAbsolutePriceScheduleType {
+export type EVAbsolutePriceScheduleType = {
   readonly timeAnchor: string;
   readonly currency: string;
   readonly evAbsolutePriceScheduleEntries: readonly EVAbsolutePriceScheduleEntryType[];
   readonly priceAlgorithm: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface EVEnergyOfferType {
+export type EVEnergyOfferType = {
   readonly evAbsolutePriceSchedule?: EVAbsolutePriceScheduleType;
   readonly evPowerSchedule: EVPowerScheduleType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface EVPowerScheduleEntryType {
+export type EVPowerScheduleEntryType = {
   readonly duration: number;
   readonly power: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface EVPowerScheduleType {
+export type EVPowerScheduleType = {
   readonly evPowerScheduleEntries: readonly EVPowerScheduleEntryType[];
   readonly timeAnchor: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface EVPriceRuleType {
+export type EVPriceRuleType = {
   readonly energyFee: number;
   readonly powerRangeStart: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface EVSEType {
+export type EVSEType = {
   readonly id: number;
   readonly connectorId?: number;
   readonly customData?: CustomDataType;
-}
+};
 
 export type EnergyTransferModeEnumType =
   | "AC_single_phase"
@@ -888,13 +888,13 @@ export type EnergyTransferModeEnumType =
   | "DC_ACDP_BPT"
   | "WPT";
 
-export interface EnterServiceGetType {
+export type EnterServiceGetType = {
   readonly enterService: EnterServiceType;
   readonly id: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface EnterServiceType {
+export type EnterServiceType = {
   readonly priority: number;
   readonly highVoltage: number;
   readonly lowVoltage: number;
@@ -904,9 +904,9 @@ export interface EnterServiceType {
   readonly randomDelay?: number;
   readonly rampRate?: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface EventDataType {
+export type EventDataType = {
   readonly eventId: number;
   readonly timestamp: string;
   readonly trigger: EventTriggerEnumType;
@@ -922,7 +922,7 @@ export interface EventDataType {
   readonly variable: VariableType;
   readonly severity?: number;
   readonly customData?: CustomDataType;
-}
+};
 
 export type EventNotificationEnumType =
   | "HardWiredNotification"
@@ -950,69 +950,69 @@ export type FirmwareStatusEnumType =
   | "InvalidSignature"
   | "SignatureVerified";
 
-export interface FirmwareStatusNotificationRequest {
+export type FirmwareStatusNotificationRequest = {
   readonly status: FirmwareStatusEnumType;
   readonly requestId?: number;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface FirmwareStatusNotificationResponse {
+export type FirmwareStatusNotificationResponse = {
   readonly customData?: CustomDataType;
-}
+};
 
-export interface FirmwareType {
+export type FirmwareType = {
   readonly location: string;
   readonly retrieveDateTime: string;
   readonly installDateTime?: string;
   readonly signingCertificate?: string;
   readonly signature?: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface FixedPFGetType {
+export type FixedPFGetType = {
   readonly fixedPF: FixedPFType;
   readonly id: string;
   readonly isDefault: boolean;
   readonly isSuperseded: boolean;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface FixedPFType {
+export type FixedPFType = {
   readonly priority: number;
   readonly displacement: number;
   readonly excitation: boolean;
   readonly startTime?: string;
   readonly duration?: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface FixedVarGetType {
+export type FixedVarGetType = {
   readonly fixedVar: FixedVarType;
   readonly id: string;
   readonly isDefault: boolean;
   readonly isSuperseded: boolean;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface FixedVarType {
+export type FixedVarType = {
   readonly priority: number;
   readonly setpoint: number;
   readonly unit: DERUnitEnumType;
   readonly startTime?: string;
   readonly duration?: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface FreqDroopGetType {
+export type FreqDroopGetType = {
   readonly freqDroop: FreqDroopType;
   readonly id: string;
   readonly isDefault: boolean;
   readonly isSuperseded: boolean;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface FreqDroopType {
+export type FreqDroopType = {
   readonly priority: number;
   readonly overFreq: number;
   readonly underFreq: number;
@@ -1022,7 +1022,7 @@ export interface FreqDroopType {
   readonly startTime?: string;
   readonly duration?: number;
   readonly customData?: CustomDataType;
-}
+};
 
 export type GenericDeviceModelStatusEnumType =
   | "Accepted"
@@ -1032,44 +1032,44 @@ export type GenericDeviceModelStatusEnumType =
 
 export type GenericStatusEnumType = "Accepted" | "Rejected";
 
-export interface Get15118EVCertificateRequest {
+export type Get15118EVCertificateRequest = {
   readonly iso15118SchemaVersion: string;
   readonly action: CertificateActionEnumType;
   readonly exiRequest: string;
   readonly maximumContractCertificateChains?: number;
   readonly prioritizedEMAIDs?: readonly string[];
   readonly customData?: CustomDataType;
-}
+};
 
-export interface Get15118EVCertificateResponse {
+export type Get15118EVCertificateResponse = {
   readonly status: Iso15118EVCertificateStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly exiResponse: string;
   readonly remainingContracts?: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface GetBaseReportRequest {
+export type GetBaseReportRequest = {
   readonly requestId: number;
   readonly reportBase: ReportBaseEnumType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface GetBaseReportResponse {
+export type GetBaseReportResponse = {
   readonly status: GenericDeviceModelStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface GetCertificateChainStatusRequest {
+export type GetCertificateChainStatusRequest = {
   readonly certificateStatusRequests: readonly CertificateStatusRequestInfoType[];
   readonly customData?: CustomDataType;
-}
+};
 
-export interface GetCertificateChainStatusResponse {
+export type GetCertificateChainStatusResponse = {
   readonly certificateStatus: readonly CertificateStatusType[];
   readonly customData?: CustomDataType;
-}
+};
 
 export type GetCertificateIdUseEnumType =
   | "V2GRootCertificate"
@@ -1081,182 +1081,182 @@ export type GetCertificateIdUseEnumType =
 
 export type GetCertificateStatusEnumType = "Accepted" | "Failed";
 
-export interface GetCertificateStatusRequest {
+export type GetCertificateStatusRequest = {
   readonly ocspRequestData: OCSPRequestDataType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface GetCertificateStatusResponse {
+export type GetCertificateStatusResponse = {
   readonly status: GetCertificateStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly ocspResult?: string;
   readonly customData?: CustomDataType;
-}
+};
 
 export type GetChargingProfileStatusEnumType = "Accepted" | "NoProfiles";
 
-export interface GetChargingProfilesRequest {
+export type GetChargingProfilesRequest = {
   readonly requestId: number;
   readonly evseId?: number;
   readonly chargingProfile: ChargingProfileCriterionType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface GetChargingProfilesResponse {
+export type GetChargingProfilesResponse = {
   readonly status: GetChargingProfileStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface GetCompositeScheduleRequest {
+export type GetCompositeScheduleRequest = {
   readonly duration: number;
   readonly chargingRateUnit?: ChargingRateUnitEnumType;
   readonly evseId: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface GetCompositeScheduleResponse {
+export type GetCompositeScheduleResponse = {
   readonly status: GenericStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly schedule?: CompositeScheduleType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface GetDERControlRequest {
+export type GetDERControlRequest = {
   readonly requestId: number;
   readonly isDefault?: boolean;
   readonly controlType?: DERControlEnumType;
   readonly controlId?: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface GetDERControlResponse {
+export type GetDERControlResponse = {
   readonly status: DERControlStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface GetDisplayMessagesRequest {
+export type GetDisplayMessagesRequest = {
   readonly id?: readonly number[];
   readonly requestId: number;
   readonly priority?: MessagePriorityEnumType;
   readonly state?: MessageStateEnumType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface GetDisplayMessagesResponse {
+export type GetDisplayMessagesResponse = {
   readonly status: GetDisplayMessagesStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
 export type GetDisplayMessagesStatusEnumType = "Accepted" | "Unknown";
 
-export interface GetInstalledCertificateIdsRequest {
+export type GetInstalledCertificateIdsRequest = {
   readonly certificateType?: readonly GetCertificateIdUseEnumType[];
   readonly customData?: CustomDataType;
-}
+};
 
-export interface GetInstalledCertificateIdsResponse {
+export type GetInstalledCertificateIdsResponse = {
   readonly status: GetInstalledCertificateStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly certificateHashDataChain?: readonly CertificateHashDataChainType[];
   readonly customData?: CustomDataType;
-}
+};
 
 export type GetInstalledCertificateStatusEnumType = "Accepted" | "NotFound";
 
-export interface GetLocalListVersionRequest {
+export type GetLocalListVersionRequest = {
   readonly customData?: CustomDataType;
-}
+};
 
-export interface GetLocalListVersionResponse {
+export type GetLocalListVersionResponse = {
   readonly versionNumber: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface GetLogRequest {
+export type GetLogRequest = {
   readonly log: LogParametersType;
   readonly logType: LogEnumType;
   readonly requestId: number;
   readonly retries?: number;
   readonly retryInterval?: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface GetLogResponse {
+export type GetLogResponse = {
   readonly status: LogStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly filename?: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface GetMonitoringReportRequest {
+export type GetMonitoringReportRequest = {
   readonly componentVariable?: readonly ComponentVariableType[];
   readonly requestId: number;
   readonly monitoringCriteria?: readonly MonitoringCriterionEnumType[];
   readonly customData?: CustomDataType;
-}
+};
 
-export interface GetMonitoringReportResponse {
+export type GetMonitoringReportResponse = {
   readonly status: GenericDeviceModelStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface GetPeriodicEventStreamRequest {
+export type GetPeriodicEventStreamRequest = {
   readonly customData?: CustomDataType;
-}
+};
 
-export interface GetPeriodicEventStreamResponse {
+export type GetPeriodicEventStreamResponse = {
   readonly constantStreamData?: readonly ConstantStreamDataType[];
   readonly customData?: CustomDataType;
-}
+};
 
-export interface GetReportRequest {
+export type GetReportRequest = {
   readonly componentVariable?: readonly ComponentVariableType[];
   readonly requestId: number;
   readonly componentCriteria?: readonly ComponentCriterionEnumType[];
   readonly customData?: CustomDataType;
-}
+};
 
-export interface GetReportResponse {
+export type GetReportResponse = {
   readonly status: GenericDeviceModelStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface GetTariffsRequest {
+export type GetTariffsRequest = {
   readonly evseId: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface GetTariffsResponse {
+export type GetTariffsResponse = {
   readonly status: TariffGetStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly tariffAssignments?: readonly TariffAssignmentType[];
   readonly customData?: CustomDataType;
-}
+};
 
-export interface GetTransactionStatusRequest {
+export type GetTransactionStatusRequest = {
   readonly transactionId?: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface GetTransactionStatusResponse {
+export type GetTransactionStatusResponse = {
   readonly ongoingIndicator?: boolean;
   readonly messagesInQueue: boolean;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface GetVariableDataType {
+export type GetVariableDataType = {
   readonly attributeType?: AttributeEnumType;
   readonly component: ComponentType;
   readonly variable: VariableType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface GetVariableResultType {
+export type GetVariableResultType = {
   readonly attributeStatus: GetVariableStatusEnumType;
   readonly attributeStatusInfo?: StatusInfoType;
   readonly attributeType?: AttributeEnumType;
@@ -1264,7 +1264,7 @@ export interface GetVariableResultType {
   readonly component: ComponentType;
   readonly variable: VariableType;
   readonly customData?: CustomDataType;
-}
+};
 
 export type GetVariableStatusEnumType =
   | "Accepted"
@@ -1273,28 +1273,28 @@ export type GetVariableStatusEnumType =
   | "UnknownVariable"
   | "NotSupportedAttributeType";
 
-export interface GetVariablesRequest {
+export type GetVariablesRequest = {
   readonly getVariableData: readonly GetVariableDataType[];
   readonly customData?: CustomDataType;
-}
+};
 
-export interface GetVariablesResponse {
+export type GetVariablesResponse = {
   readonly getVariableResult: readonly GetVariableResultType[];
   readonly customData?: CustomDataType;
-}
+};
 
-export interface GradientGetType {
+export type GradientGetType = {
   readonly gradient: GradientType;
   readonly id: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface GradientType {
+export type GradientType = {
   readonly priority: number;
   readonly gradient: number;
   readonly softGradient: number;
   readonly customData?: CustomDataType;
-}
+};
 
 export type GridEventFaultEnumType =
   | "CurrentImbalance"
@@ -1311,24 +1311,24 @@ export type GridEventFaultEnumType =
 
 export type HashAlgorithmEnumType = "SHA256" | "SHA384" | "SHA512";
 
-export interface HeartbeatRequest {
+export type HeartbeatRequest = {
   readonly customData?: CustomDataType;
-}
+};
 
-export interface HeartbeatResponse {
+export type HeartbeatResponse = {
   readonly currentTime: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface HysteresisType {
+export type HysteresisType = {
   readonly hysteresisHigh?: number;
   readonly hysteresisLow?: number;
   readonly hysteresisDelay?: number;
   readonly hysteresisGradient?: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface IdTokenInfoType {
+export type IdTokenInfoType = {
   readonly status: AuthorizationStatusEnumType;
   readonly cacheExpiryDateTime?: string;
   readonly chargingPriority?: number;
@@ -1338,26 +1338,26 @@ export interface IdTokenInfoType {
   readonly evseId?: readonly number[];
   readonly personalMessage?: MessageContentType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface IdTokenType {
+export type IdTokenType = {
   readonly additionalInfo?: readonly AdditionalInfoType[];
   readonly idToken: string;
   readonly type: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface InstallCertificateRequest {
+export type InstallCertificateRequest = {
   readonly certificateType: InstallCertificateUseEnumType;
   readonly certificate: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface InstallCertificateResponse {
+export type InstallCertificateResponse = {
   readonly status: InstallCertificateStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
 export type InstallCertificateStatusEnumType = "Accepted" | "Rejected" | "Failed";
 
@@ -1387,52 +1387,52 @@ export type IslandingDetectionEnumType =
 
 export type Iso15118EVCertificateStatusEnumType = "Accepted" | "Failed";
 
-export interface LimitAtSoCType {
+export type LimitAtSoCType = {
   readonly soc: number;
   readonly limit: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface LimitMaxDischargeGetType {
+export type LimitMaxDischargeGetType = {
   readonly id: string;
   readonly isDefault: boolean;
   readonly isSuperseded: boolean;
   readonly limitMaxDischarge: LimitMaxDischargeType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface LimitMaxDischargeType {
+export type LimitMaxDischargeType = {
   readonly priority: number;
   readonly pctMaxDischargePower?: number;
   readonly powerMonitoringMustTrip?: DERCurveType;
   readonly startTime?: string;
   readonly duration?: number;
   readonly customData?: CustomDataType;
-}
+};
 
 export type LocationEnumType = "Body" | "Cable" | "EV" | "Inlet" | "Outlet" | "Upstream";
 
 export type LogEnumType = "DiagnosticsLog" | "SecurityLog" | "DataCollectorLog";
 
-export interface LogParametersType {
+export type LogParametersType = {
   readonly remoteLocation: string;
   readonly oldestTimestamp?: string;
   readonly latestTimestamp?: string;
   readonly customData?: CustomDataType;
-}
+};
 
 export type LogStatusEnumType = "Accepted" | "Rejected" | "AcceptedCanceled";
 
-export interface LogStatusNotificationRequest {
+export type LogStatusNotificationRequest = {
   readonly status: UploadLogStatusEnumType;
   readonly requestId?: number;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface LogStatusNotificationResponse {
+export type LogStatusNotificationResponse = {
   readonly customData?: CustomDataType;
-}
+};
 
 export type MeasurandEnumType =
   | "Current.Export"
@@ -1492,16 +1492,16 @@ export type MeasurandEnumType =
   | "Voltage.Minimum"
   | "Voltage.Maximum";
 
-export interface MessageContentType {
+export type MessageContentType = {
   readonly format: MessageFormatEnumType;
   readonly language?: string;
   readonly content: string;
   readonly customData?: CustomDataType;
-}
+};
 
 export type MessageFormatEnumType = "ASCII" | "HTML" | "URI" | "UTF8" | "QRCODE";
 
-export interface MessageInfoType {
+export type MessageInfoType = {
   readonly display?: ComponentType;
   readonly id: number;
   readonly priority: MessagePriorityEnumType;
@@ -1512,7 +1512,7 @@ export interface MessageInfoType {
   readonly message: MessageContentType;
   readonly messageExtra?: readonly MessageContentType[];
   readonly customData?: CustomDataType;
-}
+};
 
 export type MessagePriorityEnumType = "AlwaysFront" | "InFront" | "NormalCycle";
 
@@ -1539,29 +1539,29 @@ export type MessageTriggerEnumType =
   | "PublishFirmwareStatusNotification"
   | "CustomTrigger";
 
-export interface MeterValueType {
+export type MeterValueType = {
   readonly sampledValue: readonly SampledValueType[];
   readonly timestamp: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface MeterValuesRequest {
+export type MeterValuesRequest = {
   readonly evseId: number;
   readonly meterValue: readonly MeterValueType[];
   readonly customData?: CustomDataType;
-}
+};
 
-export interface MeterValuesResponse {
+export type MeterValuesResponse = {
   readonly customData?: CustomDataType;
-}
+};
 
 export type MobilityNeedsModeEnumType = "EVCC" | "EVCC_SECC";
 
-export interface ModemType {
+export type ModemType = {
   readonly iccid?: string;
   readonly imsi?: string;
   readonly customData?: CustomDataType;
-}
+};
 
 export type MonitorEnumType =
   | "UpperThreshold"
@@ -1579,16 +1579,16 @@ export type MonitoringCriterionEnumType =
   | "DeltaMonitoring"
   | "PeriodicMonitoring";
 
-export interface MonitoringDataType {
+export type MonitoringDataType = {
   readonly component: ComponentType;
   readonly variable: VariableType;
   readonly variableMonitoring: readonly VariableMonitoringType[];
   readonly customData?: CustomDataType;
-}
+};
 
 export type MutabilityEnumType = "ReadOnly" | "WriteOnly" | "ReadWrite";
 
-export interface NetworkConnectionProfileType {
+export type NetworkConnectionProfileType = {
   readonly apn?: APNType;
   readonly ocppVersion?: OCPPVersionEnumType;
   readonly ocppInterface: OCPPInterfaceEnumType;
@@ -1600,95 +1600,95 @@ export interface NetworkConnectionProfileType {
   readonly basicAuthPassword?: string;
   readonly vpn?: VPNType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface NotifyAllowedEnergyTransferRequest {
+export type NotifyAllowedEnergyTransferRequest = {
   readonly transactionId: string;
   readonly allowedEnergyTransfer: readonly EnergyTransferModeEnumType[];
   readonly customData?: CustomDataType;
-}
+};
 
-export interface NotifyAllowedEnergyTransferResponse {
+export type NotifyAllowedEnergyTransferResponse = {
   readonly status: NotifyAllowedEnergyTransferStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
 export type NotifyAllowedEnergyTransferStatusEnumType = "Accepted" | "Rejected";
 
-export interface NotifyChargingLimitRequest {
+export type NotifyChargingLimitRequest = {
   readonly chargingSchedule?: readonly ChargingScheduleType[];
   readonly evseId?: number;
   readonly chargingLimit: ChargingLimitType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface NotifyChargingLimitResponse {
+export type NotifyChargingLimitResponse = {
   readonly customData?: CustomDataType;
-}
+};
 
-export interface NotifyCustomerInformationRequest {
+export type NotifyCustomerInformationRequest = {
   readonly data: string;
   readonly tbc?: boolean;
   readonly seqNo: number;
   readonly generatedAt: string;
   readonly requestId: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface NotifyCustomerInformationResponse {
+export type NotifyCustomerInformationResponse = {
   readonly customData?: CustomDataType;
-}
+};
 
-export interface NotifyDERAlarmRequest {
+export type NotifyDERAlarmRequest = {
   readonly controlType: DERControlEnumType;
   readonly gridEventFault?: GridEventFaultEnumType;
   readonly alarmEnded?: boolean;
   readonly timestamp: string;
   readonly extraInfo?: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface NotifyDERAlarmResponse {
+export type NotifyDERAlarmResponse = {
   readonly customData?: CustomDataType;
-}
+};
 
-export interface NotifyDERStartStopRequest {
+export type NotifyDERStartStopRequest = {
   readonly controlId: string;
   readonly started: boolean;
   readonly timestamp: string;
   readonly supersededIds?: readonly string[];
   readonly customData?: CustomDataType;
-}
+};
 
-export interface NotifyDERStartStopResponse {
+export type NotifyDERStartStopResponse = {
   readonly customData?: CustomDataType;
-}
+};
 
-export interface NotifyDisplayMessagesRequest {
+export type NotifyDisplayMessagesRequest = {
   readonly messageInfo?: readonly MessageInfoType[];
   readonly requestId: number;
   readonly tbc?: boolean;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface NotifyDisplayMessagesResponse {
+export type NotifyDisplayMessagesResponse = {
   readonly customData?: CustomDataType;
-}
+};
 
-export interface NotifyEVChargingNeedsRequest {
+export type NotifyEVChargingNeedsRequest = {
   readonly evseId: number;
   readonly maxScheduleTuples?: number;
   readonly chargingNeeds: ChargingNeedsType;
   readonly timestamp?: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface NotifyEVChargingNeedsResponse {
+export type NotifyEVChargingNeedsResponse = {
   readonly status: NotifyEVChargingNeedsStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
 export type NotifyEVChargingNeedsStatusEnumType =
   | "Accepted"
@@ -1696,78 +1696,78 @@ export type NotifyEVChargingNeedsStatusEnumType =
   | "Processing"
   | "NoChargingProfile";
 
-export interface NotifyEVChargingScheduleRequest {
+export type NotifyEVChargingScheduleRequest = {
   readonly timeBase: string;
   readonly chargingSchedule: ChargingScheduleType;
   readonly evseId: number;
   readonly selectedChargingScheduleId?: number;
   readonly powerToleranceAcceptance?: boolean;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface NotifyEVChargingScheduleResponse {
+export type NotifyEVChargingScheduleResponse = {
   readonly status: GenericStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface NotifyEventRequest {
+export type NotifyEventRequest = {
   readonly generatedAt: string;
   readonly tbc?: boolean;
   readonly seqNo: number;
   readonly eventData: readonly EventDataType[];
   readonly customData?: CustomDataType;
-}
+};
 
-export interface NotifyEventResponse {
+export type NotifyEventResponse = {
   readonly customData?: CustomDataType;
-}
+};
 
-export interface NotifyMonitoringReportRequest {
+export type NotifyMonitoringReportRequest = {
   readonly monitor?: readonly MonitoringDataType[];
   readonly requestId: number;
   readonly tbc?: boolean;
   readonly seqNo: number;
   readonly generatedAt: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface NotifyMonitoringReportResponse {
+export type NotifyMonitoringReportResponse = {
   readonly customData?: CustomDataType;
-}
+};
 
-export interface NotifyPeriodicEventStream {
+export type NotifyPeriodicEventStream = {
   readonly data: readonly StreamDataElementType[];
   readonly id: number;
   readonly pending: number;
   readonly basetime: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface NotifyPriorityChargingRequest {
+export type NotifyPriorityChargingRequest = {
   readonly transactionId: string;
   readonly activated: boolean;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface NotifyPriorityChargingResponse {
+export type NotifyPriorityChargingResponse = {
   readonly customData?: CustomDataType;
-}
+};
 
-export interface NotifyReportRequest {
+export type NotifyReportRequest = {
   readonly requestId: number;
   readonly generatedAt: string;
   readonly reportData?: readonly ReportDataType[];
   readonly tbc?: boolean;
   readonly seqNo: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface NotifyReportResponse {
+export type NotifyReportResponse = {
   readonly customData?: CustomDataType;
-}
+};
 
-export interface NotifySettlementRequest {
+export type NotifySettlementRequest = {
   readonly transactionId?: string;
   readonly pspRef: string;
   readonly status: PaymentStatusEnumType;
@@ -1779,23 +1779,23 @@ export interface NotifySettlementRequest {
   readonly vatCompany?: AddressType;
   readonly vatNumber?: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface NotifySettlementResponse {
+export type NotifySettlementResponse = {
   readonly receiptUrl?: string;
   readonly receiptId?: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface NotifyWebPaymentStartedRequest {
+export type NotifyWebPaymentStartedRequest = {
   readonly evseId: number;
   readonly timeout: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface NotifyWebPaymentStartedResponse {
+export type NotifyWebPaymentStartedResponse = {
   readonly customData?: CustomDataType;
-}
+};
 
 export type OCPPInterfaceEnumType =
   | "Wired0"
@@ -1812,25 +1812,25 @@ export type OCPPTransportEnumType = "SOAP" | "JSON";
 
 export type OCPPVersionEnumType = "OCPP12" | "OCPP15" | "OCPP16" | "OCPP20" | "OCPP201" | "OCPP21";
 
-export interface OCSPRequestDataType {
+export type OCSPRequestDataType = {
   readonly hashAlgorithm: HashAlgorithmEnumType;
   readonly issuerNameHash: string;
   readonly issuerKeyHash: string;
   readonly serialNumber: string;
   readonly responderURL: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface OpenPeriodicEventStreamRequest {
+export type OpenPeriodicEventStreamRequest = {
   readonly constantStreamData: ConstantStreamDataType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface OpenPeriodicEventStreamResponse {
+export type OpenPeriodicEventStreamResponse = {
   readonly status: GenericStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
 export type OperationModeEnumType =
   | "Idle"
@@ -1844,28 +1844,28 @@ export type OperationModeEnumType =
 
 export type OperationalStatusEnumType = "Inoperative" | "Operative";
 
-export interface OverstayRuleListType {
+export type OverstayRuleListType = {
   readonly overstayPowerThreshold?: RationalNumberType;
   readonly overstayRule: readonly OverstayRuleType[];
   readonly overstayTimeThreshold?: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface OverstayRuleType {
+export type OverstayRuleType = {
   readonly overstayFee: RationalNumberType;
   readonly overstayRuleDescription?: string;
   readonly startTime: number;
   readonly overstayFeePeriod: number;
   readonly customData?: CustomDataType;
-}
+};
 
 export type PaymentStatusEnumType = "Settled" | "Canceled" | "Rejected" | "Failed";
 
-export interface PeriodicEventStreamParamsType {
+export type PeriodicEventStreamParamsType = {
   readonly interval?: number;
   readonly values?: number;
   readonly customData?: CustomDataType;
-}
+};
 
 export type PhaseEnumType =
   | "L1"
@@ -1883,28 +1883,28 @@ export type PowerDuringCessationEnumType = "Active" | "Reactive";
 
 export type PreconditioningStatusEnumType = "Unknown" | "Ready" | "NotReady" | "Preconditioning";
 
-export interface PriceLevelScheduleEntryType {
+export type PriceLevelScheduleEntryType = {
   readonly duration: number;
   readonly priceLevel: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface PriceLevelScheduleType {
+export type PriceLevelScheduleType = {
   readonly priceLevelScheduleEntries: readonly PriceLevelScheduleEntryType[];
   readonly timeAnchor: string;
   readonly priceScheduleId: number;
   readonly priceScheduleDescription?: string;
   readonly numberOfPriceLevels: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface PriceRuleStackType {
+export type PriceRuleStackType = {
   readonly duration: number;
   readonly priceRule: readonly PriceRuleType[];
   readonly customData?: CustomDataType;
-}
+};
 
-export interface PriceRuleType {
+export type PriceRuleType = {
   readonly parkingFeePeriod?: number;
   readonly carbonDioxideEmission?: number;
   readonly renewableGenerationPercentage?: number;
@@ -1912,31 +1912,31 @@ export interface PriceRuleType {
   readonly parkingFee?: RationalNumberType;
   readonly powerRangeStart: RationalNumberType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface PriceType {
+export type PriceType = {
   readonly exclTax?: number;
   readonly inclTax?: number;
   readonly taxRates?: readonly TaxRateType[];
   readonly customData?: CustomDataType;
-}
+};
 
 export type PriorityChargingStatusEnumType = "Accepted" | "Rejected" | "NoProfile";
 
-export interface PublishFirmwareRequest {
+export type PublishFirmwareRequest = {
   readonly location: string;
   readonly retries?: number;
   readonly checksum: string;
   readonly requestId: number;
   readonly retryInterval?: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface PublishFirmwareResponse {
+export type PublishFirmwareResponse = {
   readonly status: GenericStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
 export type PublishFirmwareStatusEnumType =
   | "Idle"
@@ -1950,42 +1950,42 @@ export type PublishFirmwareStatusEnumType =
   | "ChecksumVerified"
   | "PublishFailed";
 
-export interface PublishFirmwareStatusNotificationRequest {
+export type PublishFirmwareStatusNotificationRequest = {
   readonly status: PublishFirmwareStatusEnumType;
   readonly location?: readonly string[];
   readonly requestId?: number;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface PublishFirmwareStatusNotificationResponse {
+export type PublishFirmwareStatusNotificationResponse = {
   readonly customData?: CustomDataType;
-}
+};
 
-export interface PullDynamicScheduleUpdateRequest {
+export type PullDynamicScheduleUpdateRequest = {
   readonly chargingProfileId: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface PullDynamicScheduleUpdateResponse {
+export type PullDynamicScheduleUpdateResponse = {
   readonly scheduleUpdate?: ChargingScheduleUpdateType;
   readonly status: ChargingProfileStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface RationalNumberType {
+export type RationalNumberType = {
   readonly exponent: number;
   readonly value: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface ReactivePowerParamsType {
+export type ReactivePowerParamsType = {
   readonly vRef?: number;
   readonly autonomousVRefEnable?: boolean;
   readonly autonomousVRefTimeConstant?: number;
   readonly customData?: CustomDataType;
-}
+};
 
 export type ReadingContextEnumType =
   | "Interruption.Begin"
@@ -2023,28 +2023,28 @@ export type RecurrencyKindEnumType = "Daily" | "Weekly";
 
 export type RegistrationStatusEnumType = "Accepted" | "Pending" | "Rejected";
 
-export interface RelativeTimeIntervalType {
+export type RelativeTimeIntervalType = {
   readonly start: number;
   readonly duration?: number;
   readonly customData?: CustomDataType;
-}
+};
 
 export type ReportBaseEnumType = "ConfigurationInventory" | "FullInventory" | "SummaryInventory";
 
-export interface ReportChargingProfilesRequest {
+export type ReportChargingProfilesRequest = {
   readonly requestId: number;
   readonly chargingLimitSource: string;
   readonly chargingProfile: readonly ChargingProfileType[];
   readonly tbc?: boolean;
   readonly evseId: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface ReportChargingProfilesResponse {
+export type ReportChargingProfilesResponse = {
   readonly customData?: CustomDataType;
-}
+};
 
-export interface ReportDERControlRequest {
+export type ReportDERControlRequest = {
   readonly curve?: readonly DERCurveGetType[];
   readonly enterService?: readonly EnterServiceGetType[];
   readonly fixedPFAbsorb?: readonly FixedPFGetType[];
@@ -2056,74 +2056,74 @@ export interface ReportDERControlRequest {
   readonly requestId: number;
   readonly tbc?: boolean;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface ReportDERControlResponse {
+export type ReportDERControlResponse = {
   readonly customData?: CustomDataType;
-}
+};
 
-export interface ReportDataType {
+export type ReportDataType = {
   readonly component: ComponentType;
   readonly variable: VariableType;
   readonly variableAttribute: readonly VariableAttributeType[];
   readonly variableCharacteristics?: VariableCharacteristicsType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface RequestBatterySwapRequest {
+export type RequestBatterySwapRequest = {
   readonly idToken: IdTokenType;
   readonly requestId: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface RequestBatterySwapResponse {
+export type RequestBatterySwapResponse = {
   readonly status: GenericStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
 export type RequestStartStopStatusEnumType = "Accepted" | "Rejected";
 
-export interface RequestStartTransactionRequest {
+export type RequestStartTransactionRequest = {
   readonly evseId?: number;
   readonly groupIdToken?: IdTokenType;
   readonly idToken: IdTokenType;
   readonly remoteStartId: number;
   readonly chargingProfile?: ChargingProfileType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface RequestStartTransactionResponse {
+export type RequestStartTransactionResponse = {
   readonly status: RequestStartStopStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly transactionId?: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface RequestStopTransactionRequest {
+export type RequestStopTransactionRequest = {
   readonly transactionId: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface RequestStopTransactionResponse {
+export type RequestStopTransactionResponse = {
   readonly status: RequestStartStopStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface ReservationStatusUpdateRequest {
+export type ReservationStatusUpdateRequest = {
   readonly reservationId: number;
   readonly reservationUpdateStatus: ReservationUpdateStatusEnumType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface ReservationStatusUpdateResponse {
+export type ReservationStatusUpdateResponse = {
   readonly customData?: CustomDataType;
-}
+};
 
 export type ReservationUpdateStatusEnumType = "Expired" | "Removed" | "NoTransaction";
 
-export interface ReserveNowRequest {
+export type ReserveNowRequest = {
   readonly id: number;
   readonly expiryDateTime: string;
   readonly connectorType?: string;
@@ -2131,13 +2131,13 @@ export interface ReserveNowRequest {
   readonly evseId?: number;
   readonly groupIdToken?: IdTokenType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface ReserveNowResponse {
+export type ReserveNowResponse = {
   readonly status: ReserveNowStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
 export type ReserveNowStatusEnumType =
   | "Accepted"
@@ -2148,36 +2148,36 @@ export type ReserveNowStatusEnumType =
 
 export type ResetEnumType = "Immediate" | "OnIdle" | "ImmediateAndResume";
 
-export interface ResetRequest {
+export type ResetRequest = {
   readonly type: ResetEnumType;
   readonly evseId?: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface ResetResponse {
+export type ResetResponse = {
   readonly status: ResetStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
 export type ResetStatusEnumType = "Accepted" | "Rejected" | "Scheduled";
 
-export interface SalesTariffEntryType {
+export type SalesTariffEntryType = {
   readonly relativeTimeInterval: RelativeTimeIntervalType;
   readonly ePriceLevel?: number;
   readonly consumptionCost?: readonly ConsumptionCostType[];
   readonly customData?: CustomDataType;
-}
+};
 
-export interface SalesTariffType {
+export type SalesTariffType = {
   readonly id: number;
   readonly salesTariffDescription?: string;
   readonly numEPriceLevels?: number;
   readonly salesTariffEntry: readonly SalesTariffEntryType[];
   readonly customData?: CustomDataType;
-}
+};
 
-export interface SampledValueType {
+export type SampledValueType = {
   readonly value: number;
   readonly measurand?: MeasurandEnumType;
   readonly context?: ReadingContextEnumType;
@@ -2186,47 +2186,47 @@ export interface SampledValueType {
   readonly signedMeterValue?: SignedMeterValueType;
   readonly unitOfMeasure?: UnitOfMeasureType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface SecurityEventNotificationRequest {
+export type SecurityEventNotificationRequest = {
   readonly type: string;
   readonly timestamp: string;
   readonly techInfo?: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface SecurityEventNotificationResponse {
+export type SecurityEventNotificationResponse = {
   readonly customData?: CustomDataType;
-}
+};
 
-export interface SendLocalListRequest {
+export type SendLocalListRequest = {
   readonly localAuthorizationList?: readonly AuthorizationData[];
   readonly versionNumber: number;
   readonly updateType: UpdateEnumType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface SendLocalListResponse {
+export type SendLocalListResponse = {
   readonly status: SendLocalListStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
 export type SendLocalListStatusEnumType = "Accepted" | "Failed" | "VersionMismatch";
 
-export interface SetChargingProfileRequest {
+export type SetChargingProfileRequest = {
   readonly evseId: number;
   readonly chargingProfile: ChargingProfileType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface SetChargingProfileResponse {
+export type SetChargingProfileResponse = {
   readonly status: ChargingProfileStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface SetDERControlRequest {
+export type SetDERControlRequest = {
   readonly isDefault: boolean;
   readonly controlId: string;
   readonly controlType: DERControlEnumType;
@@ -2239,50 +2239,50 @@ export interface SetDERControlRequest {
   readonly gradient?: GradientType;
   readonly limitMaxDischarge?: LimitMaxDischargeType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface SetDERControlResponse {
+export type SetDERControlResponse = {
   readonly status: DERControlStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly supersededIds?: readonly string[];
   readonly customData?: CustomDataType;
-}
+};
 
-export interface SetDefaultTariffRequest {
+export type SetDefaultTariffRequest = {
   readonly evseId: number;
   readonly tariff: TariffType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface SetDefaultTariffResponse {
+export type SetDefaultTariffResponse = {
   readonly status: TariffSetStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface SetDisplayMessageRequest {
+export type SetDisplayMessageRequest = {
   readonly message: MessageInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface SetDisplayMessageResponse {
+export type SetDisplayMessageResponse = {
   readonly status: DisplayMessageStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface SetMonitoringBaseRequest {
+export type SetMonitoringBaseRequest = {
   readonly monitoringBase: MonitoringBaseEnumType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface SetMonitoringBaseResponse {
+export type SetMonitoringBaseResponse = {
   readonly status: GenericDeviceModelStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface SetMonitoringDataType {
+export type SetMonitoringDataType = {
   readonly id?: number;
   readonly periodicEventStream?: PeriodicEventStreamParamsType;
   readonly transaction?: boolean;
@@ -2292,20 +2292,20 @@ export interface SetMonitoringDataType {
   readonly component: ComponentType;
   readonly variable: VariableType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface SetMonitoringLevelRequest {
+export type SetMonitoringLevelRequest = {
   readonly severity: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface SetMonitoringLevelResponse {
+export type SetMonitoringLevelResponse = {
   readonly status: GenericStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface SetMonitoringResultType {
+export type SetMonitoringResultType = {
   readonly id?: number;
   readonly statusInfo?: StatusInfoType;
   readonly status: SetMonitoringStatusEnumType;
@@ -2314,7 +2314,7 @@ export interface SetMonitoringResultType {
   readonly variable: VariableType;
   readonly severity: number;
   readonly customData?: CustomDataType;
-}
+};
 
 export type SetMonitoringStatusEnumType =
   | "Accepted"
@@ -2324,46 +2324,46 @@ export type SetMonitoringStatusEnumType =
   | "Rejected"
   | "Duplicate";
 
-export interface SetNetworkProfileRequest {
+export type SetNetworkProfileRequest = {
   readonly configurationSlot: number;
   readonly connectionData: NetworkConnectionProfileType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface SetNetworkProfileResponse {
+export type SetNetworkProfileResponse = {
   readonly status: SetNetworkProfileStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
 export type SetNetworkProfileStatusEnumType = "Accepted" | "Rejected" | "Failed";
 
-export interface SetVariableDataType {
+export type SetVariableDataType = {
   readonly attributeType?: AttributeEnumType;
   readonly attributeValue: string;
   readonly component: ComponentType;
   readonly variable: VariableType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface SetVariableMonitoringRequest {
+export type SetVariableMonitoringRequest = {
   readonly setMonitoringData: readonly SetMonitoringDataType[];
   readonly customData?: CustomDataType;
-}
+};
 
-export interface SetVariableMonitoringResponse {
+export type SetVariableMonitoringResponse = {
   readonly setMonitoringResult: readonly SetMonitoringResultType[];
   readonly customData?: CustomDataType;
-}
+};
 
-export interface SetVariableResultType {
+export type SetVariableResultType = {
   readonly attributeType?: AttributeEnumType;
   readonly attributeStatus: SetVariableStatusEnumType;
   readonly attributeStatusInfo?: StatusInfoType;
   readonly component: ComponentType;
   readonly variable: VariableType;
   readonly customData?: CustomDataType;
-}
+};
 
 export type SetVariableStatusEnumType =
   | "Accepted"
@@ -2373,70 +2373,70 @@ export type SetVariableStatusEnumType =
   | "NotSupportedAttributeType"
   | "RebootRequired";
 
-export interface SetVariablesRequest {
+export type SetVariablesRequest = {
   readonly setVariableData: readonly SetVariableDataType[];
   readonly customData?: CustomDataType;
-}
+};
 
-export interface SetVariablesResponse {
+export type SetVariablesResponse = {
   readonly setVariableResult: readonly SetVariableResultType[];
   readonly customData?: CustomDataType;
-}
+};
 
-export interface SignCertificateRequest {
+export type SignCertificateRequest = {
   readonly csr: string;
   readonly certificateType?: CertificateSigningUseEnumType;
   readonly hashRootCertificate?: CertificateHashDataType;
   readonly requestId?: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface SignCertificateResponse {
+export type SignCertificateResponse = {
   readonly status: GenericStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface SignedMeterValueType {
+export type SignedMeterValueType = {
   readonly signedMeterData: string;
   readonly signingMethod?: string;
   readonly encodingMethod: string;
   readonly publicKey?: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface StatusInfoType {
+export type StatusInfoType = {
   readonly reasonCode: string;
   readonly additionalInfo?: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface StatusNotificationRequest {
+export type StatusNotificationRequest = {
   readonly timestamp: string;
   readonly connectorStatus: ConnectorStatusEnumType;
   readonly evseId: number;
   readonly connectorId: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface StatusNotificationResponse {
+export type StatusNotificationResponse = {
   readonly customData?: CustomDataType;
-}
+};
 
-export interface StreamDataElementType {
+export type StreamDataElementType = {
   readonly t: number;
   readonly v: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface TariffAssignmentType {
+export type TariffAssignmentType = {
   readonly tariffId: string;
   readonly tariffKind: TariffKindEnumType;
   readonly validFrom?: string;
   readonly evseIds?: readonly number[];
   readonly idTokens?: readonly string[];
   readonly customData?: CustomDataType;
-}
+};
 
 export type TariffChangeStatusEnumType =
   | "Accepted"
@@ -2448,7 +2448,7 @@ export type TariffChangeStatusEnumType =
 
 export type TariffClearStatusEnumType = "Accepted" | "Rejected" | "NoTariff";
 
-export interface TariffConditionsFixedType {
+export type TariffConditionsFixedType = {
   readonly startTimeOfDay?: string;
   readonly endTimeOfDay?: string;
   readonly dayOfWeek?: readonly DayOfWeekEnumType[];
@@ -2458,9 +2458,9 @@ export interface TariffConditionsFixedType {
   readonly paymentBrand?: string;
   readonly paymentRecognition?: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface TariffConditionsType {
+export type TariffConditionsType = {
   readonly startTimeOfDay?: string;
   readonly endTimeOfDay?: string;
   readonly dayOfWeek?: readonly DayOfWeekEnumType[];
@@ -2480,33 +2480,33 @@ export interface TariffConditionsType {
   readonly minIdleTime?: number;
   readonly maxIdleTime?: number;
   readonly customData?: CustomDataType;
-}
+};
 
 export type TariffCostEnumType = "NormalCost" | "MinCost" | "MaxCost";
 
-export interface TariffEnergyPriceType {
+export type TariffEnergyPriceType = {
   readonly priceKwh: number;
   readonly conditions?: TariffConditionsType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface TariffEnergyType {
+export type TariffEnergyType = {
   readonly prices: readonly TariffEnergyPriceType[];
   readonly taxRates?: readonly TaxRateType[];
   readonly customData?: CustomDataType;
-}
+};
 
-export interface TariffFixedPriceType {
+export type TariffFixedPriceType = {
   readonly conditions?: TariffConditionsFixedType;
   readonly priceFixed: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface TariffFixedType {
+export type TariffFixedType = {
   readonly prices: readonly TariffFixedPriceType[];
   readonly taxRates?: readonly TaxRateType[];
   readonly customData?: CustomDataType;
-}
+};
 
 export type TariffGetStatusEnumType = "Accepted" | "Rejected" | "NoTariff";
 
@@ -2519,19 +2519,19 @@ export type TariffSetStatusEnumType =
   | "ConditionNotSupported"
   | "DuplicateTariffId";
 
-export interface TariffTimePriceType {
+export type TariffTimePriceType = {
   readonly priceMinute: number;
   readonly conditions?: TariffConditionsType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface TariffTimeType {
+export type TariffTimeType = {
   readonly prices: readonly TariffTimePriceType[];
   readonly taxRates?: readonly TaxRateType[];
   readonly customData?: CustomDataType;
-}
+};
 
-export interface TariffType {
+export type TariffType = {
   readonly tariffId: string;
   readonly description?: readonly MessageContentType[];
   readonly currency: string;
@@ -2545,16 +2545,16 @@ export interface TariffType {
   readonly minCost?: PriceType;
   readonly maxCost?: PriceType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface TaxRateType {
+export type TaxRateType = {
   readonly type: string;
   readonly tax: number;
   readonly stack?: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface TaxRuleType {
+export type TaxRuleType = {
   readonly taxRuleID: number;
   readonly taxRuleName?: string;
   readonly taxIncludedInPrice?: boolean;
@@ -2564,9 +2564,9 @@ export interface TaxRuleType {
   readonly appliesToMinimumMaximumCost: boolean;
   readonly taxRate: RationalNumberType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface TotalCostType {
+export type TotalCostType = {
   readonly currency: string;
   readonly typeOfCost: TariffCostEnumType;
   readonly fixed?: PriceType;
@@ -2577,25 +2577,25 @@ export interface TotalCostType {
   readonly reservationFixed?: PriceType;
   readonly total: TotalPriceType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface TotalPriceType {
+export type TotalPriceType = {
   readonly exclTax?: number;
   readonly inclTax?: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface TotalUsageType {
+export type TotalUsageType = {
   readonly energy: number;
   readonly chargingTime: number;
   readonly idleTime: number;
   readonly reservationTime?: number;
   readonly customData?: CustomDataType;
-}
+};
 
 export type TransactionEventEnumType = "Ended" | "Started" | "Updated";
 
-export interface TransactionEventRequest {
+export type TransactionEventRequest = {
   readonly costDetails?: CostDetailsType;
   readonly eventType: TransactionEventEnumType;
   readonly meterValue?: readonly MeterValueType[];
@@ -2612,9 +2612,9 @@ export interface TransactionEventRequest {
   readonly evse?: EVSEType;
   readonly idToken?: IdTokenType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface TransactionEventResponse {
+export type TransactionEventResponse = {
   readonly totalCost?: number;
   readonly chargingPriority?: number;
   readonly idTokenInfo?: IdTokenInfoType;
@@ -2622,17 +2622,17 @@ export interface TransactionEventResponse {
   readonly updatedPersonalMessage?: MessageContentType;
   readonly updatedPersonalMessageExtra?: readonly MessageContentType[];
   readonly customData?: CustomDataType;
-}
+};
 
-export interface TransactionLimitType {
+export type TransactionLimitType = {
   readonly maxCost?: number;
   readonly maxEnergy?: number;
   readonly maxTime?: number;
   readonly maxSoC?: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface TransactionType {
+export type TransactionType = {
   readonly transactionId: string;
   readonly chargingState?: ChargingStateEnumType;
   readonly timeSpentCharging?: number;
@@ -2642,20 +2642,20 @@ export interface TransactionType {
   readonly tariffId?: string;
   readonly transactionLimit?: TransactionLimitType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface TriggerMessageRequest {
+export type TriggerMessageRequest = {
   readonly evse?: EVSEType;
   readonly requestedMessage: MessageTriggerEnumType;
   readonly customTrigger?: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface TriggerMessageResponse {
+export type TriggerMessageResponse = {
   readonly status: TriggerMessageStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
 export type TriggerMessageStatusEnumType = "Accepted" | "Rejected" | "NotImplemented";
 
@@ -2690,23 +2690,23 @@ export type TriggerReasonEnumType =
   | "TxResumed"
   | "UnlockCommand";
 
-export interface UnitOfMeasureType {
+export type UnitOfMeasureType = {
   readonly unit?: string;
   readonly multiplier?: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface UnlockConnectorRequest {
+export type UnlockConnectorRequest = {
   readonly evseId: number;
   readonly connectorId: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface UnlockConnectorResponse {
+export type UnlockConnectorResponse = {
   readonly status: UnlockStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
 export type UnlockStatusEnumType =
   | "Unlocked"
@@ -2714,45 +2714,45 @@ export type UnlockStatusEnumType =
   | "OngoingAuthorizedTransaction"
   | "UnknownConnector";
 
-export interface UnpublishFirmwareRequest {
+export type UnpublishFirmwareRequest = {
   readonly checksum: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface UnpublishFirmwareResponse {
+export type UnpublishFirmwareResponse = {
   readonly status: UnpublishFirmwareStatusEnumType;
   readonly customData?: CustomDataType;
-}
+};
 
 export type UnpublishFirmwareStatusEnumType = "DownloadOngoing" | "NoFirmware" | "Unpublished";
 
-export interface UpdateDynamicScheduleRequest {
+export type UpdateDynamicScheduleRequest = {
   readonly chargingProfileId: number;
   readonly scheduleUpdate: ChargingScheduleUpdateType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface UpdateDynamicScheduleResponse {
+export type UpdateDynamicScheduleResponse = {
   readonly status: ChargingProfileStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
 export type UpdateEnumType = "Differential" | "Full";
 
-export interface UpdateFirmwareRequest {
+export type UpdateFirmwareRequest = {
   readonly retries?: number;
   readonly retryInterval?: number;
   readonly requestId: number;
   readonly firmware: FirmwareType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface UpdateFirmwareResponse {
+export type UpdateFirmwareResponse = {
   readonly status: UpdateFirmwareStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
 export type UpdateFirmwareStatusEnumType =
   | "Accepted"
@@ -2771,19 +2771,19 @@ export type UploadLogStatusEnumType =
   | "Uploading"
   | "AcceptedCanceled";
 
-export interface UsePriorityChargingRequest {
+export type UsePriorityChargingRequest = {
   readonly transactionId: string;
   readonly activate: boolean;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface UsePriorityChargingResponse {
+export type UsePriorityChargingResponse = {
   readonly status: PriorityChargingStatusEnumType;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface V2XChargingParametersType {
+export type V2XChargingParametersType = {
   readonly minChargePower?: number;
   readonly minChargePower_L2?: number;
   readonly minChargePower_L3?: number;
@@ -2809,23 +2809,23 @@ export interface V2XChargingParametersType {
   readonly evMaxV2XEnergyRequest?: number;
   readonly targetSoC?: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface V2XFreqWattPointType {
+export type V2XFreqWattPointType = {
   readonly frequency: number;
   readonly power: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface V2XSignalWattPointType {
+export type V2XSignalWattPointType = {
   readonly signal: number;
   readonly power: number;
   readonly customData?: CustomDataType;
-}
+};
 
 export type VPNEnumType = "IKEv2" | "IPSec" | "L2TP" | "PPTP";
 
-export interface VPNType {
+export type VPNType = {
   readonly server: string;
   readonly user: string;
   readonly group?: string;
@@ -2833,18 +2833,18 @@ export interface VPNType {
   readonly key: string;
   readonly type: VPNEnumType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface VariableAttributeType {
+export type VariableAttributeType = {
   readonly type?: AttributeEnumType;
   readonly value?: string;
   readonly mutability?: MutabilityEnumType;
   readonly persistent?: boolean;
   readonly constant?: boolean;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface VariableCharacteristicsType {
+export type VariableCharacteristicsType = {
   readonly unit?: string;
   readonly dataType: DataEnumType;
   readonly minLimit?: number;
@@ -2853,9 +2853,9 @@ export interface VariableCharacteristicsType {
   readonly valuesList?: string;
   readonly supportsMonitoring: boolean;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface VariableMonitoringType {
+export type VariableMonitoringType = {
   readonly id: number;
   readonly transaction: boolean;
   readonly value: number;
@@ -2863,35 +2863,35 @@ export interface VariableMonitoringType {
   readonly severity: number;
   readonly eventNotificationType: EventNotificationEnumType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface VariableType {
+export type VariableType = {
   readonly name: string;
   readonly instance?: string;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface VatNumberValidationRequest {
+export type VatNumberValidationRequest = {
   readonly vatNumber: string;
   readonly evseId?: number;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface VatNumberValidationResponse {
+export type VatNumberValidationResponse = {
   readonly company?: AddressType;
   readonly statusInfo?: StatusInfoType;
   readonly vatNumber: string;
   readonly evseId?: number;
   readonly status: GenericStatusEnumType;
   readonly customData?: CustomDataType;
-}
+};
 
-export interface VoltageParamsType {
+export type VoltageParamsType = {
   readonly hv10MinMeanValue?: number;
   readonly hv10MinMeanTripDelay?: number;
   readonly powerDuringCessation?: PowerDuringCessationEnumType;
   readonly customData?: CustomDataType;
-}
+};
 
 export interface CallRequests {
   AFRRSignal: AFRRSignalRequest;

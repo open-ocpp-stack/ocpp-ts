@@ -152,11 +152,10 @@ function objectBody(schema, location, definitions) {
   return `{\n${members.join("\n")}\n}`;
 }
 
+// Type aliases, not interfaces: only an alias has the implicit index signature
+// that lets a payload into the frames of `encodeFrame` (ADR 0003).
 function declare(name, schema, location, definitions) {
-  const type = typeOf(schema, location, definitions);
-  return schema.$ref === undefined && schema.type === "object"
-    ? `export interface ${name} ${type}`
-    : `export type ${name} = ${type};`;
+  return `export type ${name} = ${typeOf(schema, location, definitions)};`;
 }
 
 function checkMapName(name, declarations) {

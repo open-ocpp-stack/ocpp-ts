@@ -78,16 +78,19 @@ const payloadTypes = [
   'export const modernVersions: ["2.0.1", "2.1"] = [schemas201.version, schemas21.version];',
   "",
 ].join("\n");
-// Compiled by each consumer: the codec narrows the frames by version, and an
-// observation is read-only.
+// Compiled by each consumer: the codec narrows the frames by version, a frame
+// takes a generated payload without a spread, and an observation is read-only.
 const wireTypes = [
   'import { createWireInspector, encodeFrame } from "@open-ocpp-stack/ocpp-ts/wire";',
   'import type { FrameFor, WireObservation } from "@open-ocpp-stack/ocpp-ts/wire";',
+  'import type { AuthorizeResponse } from "@open-ocpp-stack/ocpp-ts/model/v16";',
   'export const send21: FrameFor<"2.1"> = [6, "1", "NotifyPeriodicEventStream", {}];',
   "// @ts-expect-error SEND is new in OCPP 2.1",
   'export const send201: FrameFor<"2.0.1"> = [6, "1", "NotifyPeriodicEventStream", {}];',
   "// @ts-expect-error CALLRESULTERROR is new in OCPP 2.1",
   'encodeFrame([5, "1", "GenericError", "", {}], { version: "2.0.1" });',
+  'const response16: AuthorizeResponse = { idTagInfo: { status: "Accepted" } };',
+  'encodeFrame([3, "1", response16], { version: "1.6" });',
   "export const inspector = createWireInspector({",
   '  capture: "raw",',
   "  onObservation: (observation: WireObservation) => {",
