@@ -117,12 +117,15 @@ several seeds to one very long run, or raise `PROPERTY_TEST_TIMEOUT` in
 
 ## CI
 
-The `bun run test` step of the `sdk` job in `.github/workflows/ci.yml` runs both
-files with the defaults and without a random seed. Bun only starts Vitest, which
-runs on Node.js, so these tests do not run on Bun. Bun runs the packed SDK in
-`package:verify` ([package boundaries](package-boundaries.md)).
+The `bun run test:coverage` step of the `sdk` job in `.github/workflows/ci.yml`
+runs both files under coverage, with the defaults and without a random seed. Its
+test timeout of 30 s does not apply to them: they set their own,
+`PROPERTY_TEST_TIMEOUT`. Bun only starts Vitest, which runs on Node.js, so these
+tests do not run on Bun. Bun runs the packed SDK in `package:verify`
+([package boundaries](package-boundaries.md)).
 
 The budget is 20 s for both files together. On 2026-11-24, with 10,000 and 2,500
 runs per version for the codec, they took 24.2 s in CI on #115 and 23.0 s on #117
 (under coverage), as the sum of their two times. The current defaults took 5.0 s
-on a development machine, where those took 10 s; they are not yet measured in CI.
+on a development machine, where those took 10 s, and 15 s under coverage; they are
+not yet measured in CI.

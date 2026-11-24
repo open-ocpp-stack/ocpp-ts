@@ -133,7 +133,6 @@ The artifact `coverage` of the run holds `lcov.info` and `coverage-summary.json`
 review, because storage counts against the plan of the organization. A re-run
 replaces it. Any older one can be made again from its commit.
 
-There is no Codecov upload. The free plan covers one user and gives the patch
-status only for a private repository, the project status needs a paid plan, its
-GitHub App is installed by hand, and the reports go to a third party.
+There is no Codecov upload:
+[ADR 0010](decisions/0010-self-contained-coverage-gate.md) gives the reasons, and
 [#110](https://github.com/open-ocpp-stack/ocpp-ts/issues/110) tracks it.
