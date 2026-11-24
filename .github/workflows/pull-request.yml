@@ -1,0 +1,23 @@
+name: Pull request
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+permissions:
+  contents: read
+# Otherwise the run of an older title could finish after the newer one.
+concurrency:
+  group: pull-request-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  # No condition, not even to skip the edits that leave the title alone: a job
+  # skipped by one reports success, which would turn a red check green.
+  title:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: bash .github/check-title.sh "$TITLE"
