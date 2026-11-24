@@ -1,6 +1,7 @@
 # Dependabot does not track Bun and Node.js in mise.toml, packageManager and
 # the CI version checks, the tools in mise.security.toml, and the Semgrep image
-# in .github/check-sast.sh: update them by hand.
+# in .github/check-sast.sh: update them by hand. @vitest/coverage-v8 is ignored
+# below.
 version: 2
 updates:
   - package-ecosystem: bun
@@ -19,6 +20,10 @@ updates:
       minor-and-patch:
         patterns: ["*"]
         update-types: [minor, patch]
+    ignore:
+      # It follows the Vitest inside vite-plus, not its own latest version, which
+      # would hold back its whole group: scripts/coverage-config.test.mjs.
+      - dependency-name: "@vitest/coverage-v8"
   - package-ecosystem: github-actions
     directory: /
     commit-message:

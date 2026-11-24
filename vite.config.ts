@@ -10,5 +10,41 @@ export default defineConfig({
   fmt: { ignorePatterns: pinnedSchemas },
   lint: { ignorePatterns: pinnedSchemas },
   // Scratch copies of a test, whose relative imports do not resolve there.
-  test: { exclude: [...configDefaults.exclude, "**/.context/**"] },
+  test: {
+    exclude: [...configDefaults.exclude, "**/.context/**"],
+    coverage: {
+      // @vitest/coverage-v8 needs the version of the Vitest inside vite-plus:
+      // update both together.
+      provider: "v8",
+      include: ["packages/sdk/src/**/*.ts"],
+      exclude: ["packages/sdk/src/model/generated/**", "packages/sdk/src/validation/generated/**"],
+      reporter: ["text-summary", "lcov", "json-summary"],
+      reportsDirectory: "coverage",
+      // docs/coverage.md says where these come from and when to change them.
+      thresholds: {
+        lines: 98.77,
+        branches: 97.18,
+        functions: 99.5,
+        statements: 97.92,
+        "packages/sdk/src/wire/**": {
+          lines: 99.5,
+          branches: 99.5,
+          functions: 99.5,
+          statements: 99.5,
+        },
+        "packages/sdk/src/json-schema/**": {
+          lines: 99.5,
+          branches: 97.77,
+          functions: 99.5,
+          statements: 98.51,
+        },
+        "packages/sdk/src/validation/**": {
+          lines: 99.1,
+          branches: 98.53,
+          functions: 99.5,
+          statements: 99.11,
+        },
+      },
+    },
+  },
 });

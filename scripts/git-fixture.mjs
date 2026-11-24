@@ -12,10 +12,9 @@ const env = Object.fromEntries(
   Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")),
 );
 
-/** Runs a `.github` range check over one commit in a new repository. */
-export function checkCommit(script, message, author = contributor) {
-  const checker = fileURLToPath(new URL("../.github/" + script, import.meta.url));
-  const cwd = mkdtempSync(join(tmpdir(), "ocpp-commit-test-"));
+/** A new repository in a temporary directory, to be removed by the caller. */
+export function fixtureRepository() {
+  const cwd = mkdtempSync(join(tmpdir(), "ocpp-git-test-"));
   function git(...args) {
     return execFileSync(
       "git",
@@ -24,16 +23,22 @@ export function checkCommit(script, message, author = contributor) {
     ).trim();
   }
   function commit(...args) {
-    git("commit", "--allow-empty", "--no-gpg-sign", "--author", author, ...args);
+    git("commit", "--allow-empty", "--no-gpg-sign", ...args);
+    return git("rev-parse", "HEAD");
   }
+  git("init", "--quiet");
+  return { cwd, env, git, commit, remove: () => rmSync(cwd, { recursive: true, force: true }) };
+}
 
+/** Runs a `.github` range check over one commit in a new repository. */
+export function checkCommit(script, message, author = contributor) {
+  const checker = fileURLToPath(new URL("../.github/" + script, import.meta.url));
+  const { cwd, commit, remove } = fixtureRepository();
   try {
-    git("init", "--quiet");
-    commit("-m", "Initial commit");
-    const base = git("rev-parse", "HEAD");
-    commit("--cleanup=verbatim", "-m", message);
+    const base = commit("--author", author, "-m", "Initial commit");
+    commit("--author", author, "--cleanup=verbatim", "-m", message);
     return spawnSync("bash", [checker, base, "HEAD"], { cwd, env, encoding: "utf8" });
   } finally {
-    rmSync(cwd, { recursive: true, force: true });
+    remove();
   }
 }
