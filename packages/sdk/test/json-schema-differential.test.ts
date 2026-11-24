@@ -347,6 +347,104 @@ describe.each(drafts)("targeted %s cases", (draft) => {
   );
 });
 
+describe("explained formats", () => {
+  // Both validators agree on these values, or another entry explains them.
+  it.each([
+    [
+      "uri-invalid-authority",
+      "uri",
+      [
+        "http://u:x@h",
+        "http://u:x@h:80",
+        "http://u@h",
+        "http://u@h:",
+        "http://u@h:0",
+        "http://u@h:80/a:b@c:d",
+        "http://u%40v@h:80",
+        "http://u%zz@h:80",
+        "http://u%zz@h:x",
+        "http://u@[::1]:x",
+      ],
+    ],
+    [
+      "uri-ipv4-leading-zero",
+      "uri",
+      [
+        "http://u@[::1.1.1.1]",
+        "http://u@[::1.1.1.0]",
+        "http://u:x%40@[::1.1.1.1]",
+        "http://u@v@[::01.1.1.1]",
+        "http://u%zz@[::01.1.1.1]",
+        "http://u/v@[::01.1.1.1]",
+        "http://u@01.1.1.1",
+        "http:/u@[::01.1.1.1]",
+      ],
+    ],
+    [
+      "date-time-out-of-range-time",
+      "date-time",
+      [
+        "2016-12-31T23:59:59+00:00",
+        "2016-12-31T23:59:60+00:00",
+        "2016-12-31T24:00:00Z",
+        "2016-12-31T24:00:00+00:00",
+        "2016-12-31T30:59:00+06:00",
+        "2016-12-31T24:59:61+01:00",
+        "2016-12-31T24:59:60.999999999999999+01:00",
+        "2016-12-32T23:59:60+00:00",
+        "2016-12-32T24:59:60+01:00",
+        "2016-13-31T24:59:60+01:00",
+        "2016-12-31T47:59:00+24:00",
+        "2016-12-31T24:119:00+01:60",
+        "2016-12-31T24:59:00+00:60",
+        "2016-12-31 24:59:60+01:00",
+        "2016-12-31T24:59:60+01",
+        "2016-12-31T24:59:60+0100",
+      ],
+    ],
+    [
+      "date-time-fraction-rounding",
+      "date-time",
+      [
+        "2026-01-01T10:00:58.999999999999999999Z",
+        "2026-01-01T10:00:59.9999Z",
+        "2026-01-01T10:00:59.99999999999999Z",
+        // Just below the midpoint of 60 and the float before it, where rounding up starts.
+        "2026-01-01T10:00:59.999999999999996447286321199499070644378662109374Z",
+        "2016-12-31T23:59:60.9Z",
+        "2016-12-31T23:59:60.999999999999996447286321199499070644378662109374Z",
+        "2026-01-01T10:00:59.999999999999999+01",
+        "2026-01-01 10:00:59.999999999999999Z",
+      ],
+    ],
+  ] as const)("%s explains its own rule only", (id, name, values) => {
+    const entry = EXPLAINED.find((explained) => explained.id === id);
+    const matched = values.filter((value) =>
+      entry?.matches({ instancePath: "", keyword: "format", params: { format: name }, value }),
+    );
+    expect(entry?.keyword).toBe("format");
+    expect(matched).toEqual([]);
+    expect(compare({ type: "string", format: name }, "draft-06", values).failures).toEqual([]);
+  });
+
+  it("date-time-fraction-rounding starts at the midpoint of two floats", () => {
+    const schema = { type: "string", format: "date-time" };
+    for (const [date, second] of [
+      ["2026-01-01T10:00", 59],
+      ["2016-12-31T23:59", 60],
+    ] as const) {
+      const last = `${date}:${second}.999999999999996447286321199499070644378662109374Z`;
+      const first = `${date}:${second}.999999999999996447286321199499070644378662109375Z`;
+      expect(compare(schema, "draft-06", [last, first])).toEqual({
+        counts: { valid: 2, invalid: 0 },
+        verdicts: ["engine true, ajv true", "engine true, ajv false"],
+        failures: [],
+        explainedIds: ["date-time-fraction-rounding"],
+      });
+    }
+  });
+});
+
 describe("drafts", () => {
   it("give the same verdicts on every targeted case", () => {
     const [draft04 = [], draft06 = []] = drafts.map((draft) => targetedVerdicts.get(draft));
