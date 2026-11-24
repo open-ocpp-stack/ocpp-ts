@@ -79,11 +79,13 @@ const profileIndex = (action: string): number => {
   return index === -1 ? profiles.length : index;
 };
 const profileOf = (action: string): string => profiles[profileIndex(action)]?.id ?? "—";
-/** The distinct actions, grouped by feature profile and sorted within each. */
-const byProfile = (actions: readonly string[]): string[] =>
-  [...new Set(actions)].sort().sort((a, b) => profileIndex(a) - profileIndex(b));
-const legacyActions = byProfile([...Object.keys(catalog["1.2"]), ...Object.keys(catalog["1.5"])]);
-const allActions = byProfile(versions.flatMap((version) => Object.keys(catalog[version])));
+/** The distinct actions of `from`, grouped by feature profile and sorted within each. */
+const actionsOf = (...from: readonly Version[]): string[] =>
+  [...new Set(from.flatMap((version) => Object.keys(catalog[version])))]
+    .sort()
+    .sort((a, b) => profileIndex(a) - profileIndex(b));
+const legacyActions = actionsOf("1.2", "1.5");
+const allActions = actionsOf(...versions);
 
 /** The payload of a message, with the rules of its version at "block". */
 function field(version: Version, action: string, kind: Kind): Field | undefined {
@@ -255,13 +257,8 @@ const verdictOf = (narrow: Version, wide: Version, action: string, kind: Kind): 
 const verdictColumns = pairs.flatMap(([narrow, wide]) =>
   kinds.map((kind) => `${narrow} in ${wide}, ${kind}`),
 );
-const verdictRows = () =>
-  legacyActions.map((action) => [
-    action,
-    ...pairs.flatMap(([narrow, wide]) =>
-      kinds.map((kind) => verdictOf(narrow, wide, action, kind)),
-    ),
-  ]);
+const verdictsOf = (action: string): string[] =>
+  pairs.flatMap(([narrow, wide]) => kinds.map((kind) => verdictOf(narrow, wide, action, kind)));
 
 /** The messages of earlier versions not included in `wide`, with their version. */
 const notIncluded = (wide: Version): string[][] =>
@@ -294,10 +291,16 @@ const ruleKinds = [
 const count = (matches: (rule: (typeof rules)[number]) => boolean, version: Version): string =>
   String(rules.filter((rule) => rule.version === version && matches(rule)).length);
 
-/** A table whose rows start with an action, after its feature profile. */
-const perAction = (header: readonly string[], rows: readonly (readonly string[])[]): string[][] => [
+/** A table of the rows of each action, after its feature profile and its name. */
+const perAction = (
+  header: readonly string[],
+  actions: readonly string[],
+  rowsOf: (action: string) => readonly (readonly string[])[],
+): string[][] => [
   ["Profile", "Action", ...header],
-  ...rows.map((row) => [profileOf(row[0] ?? ""), ...row]),
+  ...actions.flatMap((action) =>
+    rowsOf(action).map((cells) => [profileOf(action), action, ...cells]),
+  ),
 ];
 
 /** Computes every checked table of the document. */
@@ -313,23 +316,18 @@ const tables: Readonly<Record<string, () => readonly (readonly string[])[]>> = {
     ]),
   ],
   actions: () =>
-    perAction(
-      [...versions, "Source of the 1.6 action"],
-      allActions.map((action) => [
-        action,
-        ...versions.map((version) => directions(version, action)),
-        originOf(action),
-      ]),
-    ),
-  verdicts: () => perAction(verdictColumns, verdictRows()),
+    perAction([...versions, "Source of the 1.6 action"], allActions, (action) => [
+      [...versions.map((version) => directions(version, action)), originOf(action)],
+    ]),
+  verdicts: () => perAction(verdictColumns, legacyActions, (action) => [verdictsOf(action)]),
   "verdict-counts": () => {
-    const rows = verdictRows();
+    const rows = legacyActions.map(verdictsOf);
     return [
       ["Verdict", ...verdictColumns],
       ...["same", "subset", "no", "absent"].map((name) => [
         name,
         ...verdictColumns.map((_, column) =>
-          String(rows.filter((row) => row[column + 1] === name).length),
+          String(rows.filter((row) => row[column] === name).length),
         ),
       ]),
     ];
@@ -337,16 +335,12 @@ const tables: Readonly<Record<string, () => readonly (readonly string[])[]>> = {
   "not-in-1.6": () => [["Message", "Versions"], ...notIncluded("1.6")],
   "not-in-1.5": () => [["Message"], ...notIncluded("1.5").map(([message = ""]) => [message])],
   fields: () =>
-    perAction(
-      ["Message", "Field", ...versions],
-      legacyActions.flatMap((action) =>
-        kinds.flatMap((kind) =>
-          differences(versions.map((version) => field(version, action, kind))).map((row) => [
-            action,
-            kind,
-            ...row,
-          ]),
-        ),
+    perAction(["Message", "Field", ...versions], legacyActions, (action) =>
+      kinds.flatMap((kind) =>
+        differences(versions.map((version) => field(version, action, kind))).map((row) => [
+          kind,
+          ...row,
+        ]),
       ),
     ),
   "sampled-value": () => [
