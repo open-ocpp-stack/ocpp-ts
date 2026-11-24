@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
+import { availableParallelism } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { emitPayloadTypes } from "./emit-payload-types.mjs";
@@ -47,6 +48,8 @@ const defaultFormatter = {
   args: ["fmt"],
   timeout: formatterTimeout,
 };
+// The 11 formats run on CI runners of 2 to 4 cores, beside Vitest's own workers.
+const formatterConcurrency = Math.min(4, availableParallelism());
 
 function rootTypeFor16(stem) {
   return stem.endsWith("Response") ? stem : `${stem}Request`;
@@ -149,21 +152,74 @@ function emitSchemaSet(version, entries, callActions, sendActions, rules) {
   ].join("\n");
 }
 
-function format(path, source, { command, args, timeout }) {
-  const result = spawnSync(command, [...args, `--stdin-filepath=${path}`], {
-    cwd: root,
-    input: source,
-    encoding: "utf8",
-    timeout,
-    // A child that traps SIGTERM would outlive the timeout.
-    killSignal: "SIGKILL",
+// Rejects when the formatter fails, and only once it has ended: `abort` kills
+// it, and is raised here by the timeout.
+function format(path, source, { command, args, timeout }, abort) {
+  return new Promise((resolve, reject) => {
+    const fail = (cause) => reject(new Error(`Formatter failed on ${path}: ${cause}`));
+    let child;
+    try {
+      child = spawn(command, [...args, `--stdin-filepath=${path}`], { cwd: root });
+    } catch (error) {
+      // Some failures to start are thrown, such as ENOTDIR and E2BIG.
+      fail(error);
+      return;
+    }
+    // Without a process there may be no streams either, and "error" tells why.
+    // Once there is one, "close" settles.
+    child.on("error", (error) => child.pid === undefined && fail(error));
+    if (child.pid === undefined) return;
+
+    // "close" also waits for a grandchild that inherited the streams, which
+    // outlives the child: destroying them ends that wait.
+    const stop = () => {
+      // A child that traps SIGTERM would outlive the timeout.
+      child.kill("SIGKILL");
+      for (const stream of child.stdio) stream.destroy();
+    };
+    abort.signal.addEventListener("abort", stop);
+    // The timeout of `spawn` would be cleared by "exit", before "close".
+    const timer = setTimeout(() => {
+      abort.abort(new Error(`Formatter timed out after ${timeout} ms on ${path}`));
+    }, timeout);
+
+    let stdout = "";
+    let stderr = "";
+    let inputError;
+    child.stdout.setEncoding("utf8").on("data", (text) => (stdout += text));
+    child.stderr.setEncoding("utf8").on("data", (text) => (stderr += text));
+    // A child that ends before it has read its input, whose own failure matters more.
+    child.stdin.on("error", (error) => (inputError = error)).end(source);
+    child.on("close", (code, signal) => {
+      clearTimeout(timer);
+      abort.signal.removeEventListener("abort", stop);
+      if (code !== 0) fail(stderr || (signal ? `signal ${signal}` : `exit code ${code}`));
+      else if (inputError) fail(inputError);
+      else resolve(stdout);
+    });
   });
-  assert(result.error?.code !== "ETIMEDOUT", `Formatter timed out after ${timeout} ms on ${path}`);
-  assert(
-    !result.error && result.status === 0,
-    `Formatter failed on ${path}: ${result.error ?? result.stderr}`,
-  );
-  return result.stdout;
+}
+
+// Keeps the order of the modules. The first failure is the one reported, once
+// no format is left running.
+async function formatModules(modules, { formatter, concurrency }) {
+  const abort = new AbortController();
+  const formatted = [];
+  const queue = modules.entries();
+  const worker = async () => {
+    for (const [index, [path, source]] of queue) {
+      if (abort.signal.aborted) return;
+      try {
+        formatted[index] = [path, await format(path, source, formatter, abort)];
+      } catch (error) {
+        // The signal keeps its first reason.
+        abort.abort(error);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: concurrency }, worker));
+  abort.signal.throwIfAborted();
+  return formatted;
 }
 
 // The archives a release declares as schema sources: its own archive, then
@@ -279,7 +335,7 @@ async function loadDivergences(directory, catalog) {
   return divergences;
 }
 
-async function generateVersionModules(directory, catalog, releases, formatter) {
+async function emitVersionModules(directory, catalog, releases) {
   const [vendored, derived, divergences] = await Promise.all([
     readJson(directory, vendoredManifest),
     readJson(directory, derivedManifest),
@@ -317,8 +373,8 @@ async function generateVersionModules(directory, catalog, releases, formatter) {
         rules.length > 0 ? [`// specificationDivergencesSha256: ${fingerprint(divergences)}`] : [],
       );
       return [
-        [target.output, format(target.output, types, formatter)],
-        [target.schemaSet, format(target.schemaSet, schemaSet, formatter)],
+        [target.output, types],
+        [target.schemaSet, schemaSet],
       ];
     }),
   ).then((outputs) => outputs.flat());
@@ -344,8 +400,8 @@ async function loadActionCatalog(directory) {
   return { catalog, inventory, directions };
 }
 
-function generateActionCatalog({ catalog, inventory, directions }, formatter) {
-  const source = [
+function emitActionCatalog({ catalog, inventory, directions }) {
+  return [
     ...header,
     `// inventorySha256: ${fingerprint(inventory)}`,
     `// directionRulesSha256: ${fingerprint(directions)}`,
@@ -356,28 +412,27 @@ function generateActionCatalog({ catalog, inventory, directions }, formatter) {
     )} as const;`,
     "",
   ].join("\n");
-  return format(output, source, formatter);
 }
 
 /** @returns {Promise<Record<string, string>>} Generated source by repository path. */
-export async function generateModel(directory = root, { formatter = defaultFormatter } = {}) {
+export async function generateModel(
+  directory = root,
+  { formatter = defaultFormatter, concurrency = formatterConcurrency } = {},
+) {
   const sourceManifest = await readJson(directory, sources);
   validateSources(sourceManifest);
   const actions = await loadActionCatalog(directory);
-  const versionModules = await generateVersionModules(
-    directory,
-    actions.catalog,
-    sourceManifest.releases,
-    formatter,
-  );
-  return Object.fromEntries([
-    [output, generateActionCatalog(actions, formatter)],
-    ...versionModules,
-  ]);
+  // Every module is emitted before the first one is formatted, which costs most.
+  const modules = [
+    [output, emitActionCatalog(actions)],
+    ...(await emitVersionModules(directory, actions.catalog, sourceManifest.releases)),
+  ];
+  return Object.fromEntries(await formatModules(modules, { formatter, concurrency }));
 }
 
-export async function checkModel(directory = root) {
-  for (const [path, expected] of Object.entries(await generateModel(directory))) {
+/** Compares the generated files of `directory` with `model`, by default its own generation. */
+export async function checkModel(directory = root, model = generateModel(directory)) {
+  for (const [path, expected] of Object.entries(await model)) {
     const actual = await readFile(join(directory, path), "utf8").catch((error) => {
       if (error.code === "ENOENT") assert.fail(`${path} is missing. Regenerate it with --write.`);
       throw error;

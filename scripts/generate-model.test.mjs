@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { test, vi } from "vite-plus/test";
 import { checkModel, generateModel } from "./generate-model.mjs";
@@ -28,8 +29,8 @@ const legacyVersions = [
   ["1.5", "v15"],
 ];
 
-// A full generation of every generated file costs about 2 s locally, and
-// GitHub runners (about 2.4x slower) bring it to Vitest's 5 s default.
+// Above the formatter's 20 s timeout, so that a test reports the stuck
+// formatter and its file rather than its own timeout.
 vi.setConfig({ testTimeout: 30_000 });
 
 async function edit(directory, path, change) {
@@ -38,20 +39,38 @@ async function edit(directory, path, change) {
   await writeFile(join(directory, path), JSON.stringify(value, null, 2) + "\n");
 }
 
-async function withCopy(run) {
+async function withDirectory(run) {
   const directory = await mkdtemp(join(tmpdir(), "ocpp-ts-generate-model-"));
   try {
-    for (const path of inputs) {
-      await cp(join(root, path), join(directory, path), { recursive: true });
-    }
     await run(directory);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
 }
 
+async function withCopy(run) {
+  await withDirectory(async (directory) => {
+    for (const path of inputs) {
+      await cp(join(root, path), join(directory, path), { recursive: true });
+    }
+    await run(directory);
+  });
+}
+
+let shared;
+
+/** One generation of the repository, for the tests that only read it. */
+function sharedModel() {
+  return (shared ??= generateModel(root).then(Object.freeze));
+}
+
+test("shares one generation that no test can alter", async () => {
+  const model = await sharedModel();
+  assert.throws(() => (model[output] = ""), TypeError);
+});
+
 test("generates byte-identical output on repeated runs", async () => {
-  const first = await generateModel(root);
+  const first = await sharedModel();
   const second = await generateModel(root);
   assert.deepEqual(first, second);
   assert.deepEqual(Object.keys(first).sort(), [
@@ -76,7 +95,7 @@ test("generates byte-identical output on repeated runs", async () => {
 
 test("records the version, edition and schema digests in payload type headers", async () => {
   const manifest = await readJson(root, "packages/sdk/schemas/manifest.json");
-  const source = (await generateModel(root))[`${generated}/v201.ts`];
+  const source = (await sharedModel())[`${generated}/v201.ts`];
   const header = source.split("\n\n")[0];
   assert.equal(
     header,
@@ -95,7 +114,7 @@ test("records the version, edition and schema digests in payload type headers", 
 
 test("lists every archive the OCPP 1.6 schemas come from in its headers", async () => {
   const manifest = await readJson(root, "packages/sdk/schemas/manifest.json");
-  const model = await generateModel(root);
+  const model = await sharedModel();
   for (const path of [`${generated}/v16.ts`, `${validation}/v16.ts`]) {
     assert.equal(
       model[path].split("\n\n")[0],
@@ -118,7 +137,7 @@ test("states the origin, WSDL digests and exceptions of the derived schemas in t
   const manifest = await readJson(root, derivedManifest);
   const divergenceRules = await readJson(root, divergences);
   const { releases } = await readJson(root, "packages/sdk/provenance/sources.json");
-  const model = await generateModel(root);
+  const model = await sharedModel();
   for (const [version, folder] of legacyVersions) {
     const { archive, soapServices } = releases.find((release) => release.version === version);
     const exceptions = {
@@ -156,7 +175,7 @@ test("states the origin, WSDL digests and exceptions of the derived schemas in t
 });
 
 test("names the request roots of OCPP 1.2 and 1.5 after their action", async () => {
-  const model = await generateModel(root);
+  const model = await sharedModel();
   for (const [, folder] of legacyVersions) {
     const source = model[`${generated}/${folder}.ts`];
     assert.match(source, /export interface BootNotificationRequest \{/);
@@ -167,7 +186,7 @@ test("names the request roots of OCPP 1.2 and 1.5 after their action", async () 
 });
 
 test("lists the OCPP 1.2 and 1.5 actions first in the catalog, without SEND", async () => {
-  const source = (await generateModel(root))[output];
+  const source = (await sharedModel())[output];
   assert.deepEqual(
     [...source.matchAll(/^ {2}"([\d.]+)": \{$/gm)].map(([, version]) => version),
     ["1.2", "1.5", "1.6", "2.0.1", "2.1"],
@@ -175,14 +194,14 @@ test("lists the OCPP 1.2 and 1.5 actions first in the catalog, without SEND", as
 });
 
 test("names OCPP 1.6 request roots after their action", async () => {
-  const source = (await generateModel(root))[`${generated}/v16.ts`];
+  const source = (await sharedModel())[`${generated}/v16.ts`];
   assert.match(source, /export interface BootNotificationRequest \{/);
   assert.match(source, /export interface BootNotificationResponse \{/);
   assert.doesNotMatch(source, /export interface BootNotification \{/);
 });
 
 test("maps every CALL action, and no SEND action, to its payload types", async () => {
-  const model = await generateModel(root);
+  const model = await sharedModel();
   const v16 = model[`${generated}/v16.ts`].replace(/\s+/g, " ");
   const v21 = model[`${generated}/v21.ts`].replace(/\s+/g, " ");
   assert.match(
@@ -195,7 +214,7 @@ test("maps every CALL action, and no SEND action, to its payload types", async (
 });
 
 test("maps every SEND action of the catalog to its payload type", async () => {
-  const model = await generateModel(root);
+  const model = await sharedModel();
   const flat = (version) => model[`${generated}/${version}.ts`].replace(/\s+/g, " ");
   assert.match(
     flat("v21"),
@@ -209,7 +228,7 @@ test("maps every SEND action of the catalog to its payload type", async () => {
 test("imports every schema of the version, and only those, as JSON", async () => {
   const vendored = await readJson(root, vendoredManifest);
   const derived = await readJson(root, derivedManifest);
-  const model = await generateModel(root);
+  const model = await sharedModel();
   for (const [version, folder, manifest] of [
     ["1.2", "v12", derived],
     ["1.5", "v15", derived],
@@ -233,7 +252,7 @@ test("imports every schema of the version, and only those, as JSON", async () =>
 });
 
 test("keys request, response and send schemas by catalog action", async () => {
-  const model = await generateModel(root);
+  const model = await sharedModel();
   const flat = (folder) => model[`${validation}/${folder}.ts`].replace(/\s+/g, " ");
   assert.match(flat("v16"), /request: \{ Authorize: AuthorizeRequest,/);
   assert.match(flat("v16"), /response: \{ Authorize: AuthorizeResponse,/);
@@ -247,7 +266,7 @@ test("keys request, response and send schemas by catalog action", async () => {
 
 test("emits the divergence rules of OCPP 1.2 and 1.5 into their own schema set only", async () => {
   const { rules } = await readJson(root, divergences);
-  const model = await generateModel(root);
+  const model = await sharedModel();
   for (const [path, source] of Object.entries(model)) {
     const version = { [`${validation}/v12.ts`]: "1.2", [`${validation}/v15.ts`]: "1.5" }[path];
     const expected = rules.filter((rule) => rule.version === version).map(({ id }) => id);
@@ -314,7 +333,7 @@ test("rejects a stale action catalog", async () => {
     const path = join(directory, output);
     const committed = await readFile(path, "utf8");
     await writeFile(path, committed.replace("Authorize", "Authorise"));
-    await assert.rejects(checkModel(directory), /actions\.ts is stale/);
+    await assert.rejects(checkModel(directory, await sharedModel()), /actions\.ts is stale/);
   });
 });
 
@@ -323,7 +342,7 @@ test("rejects stale payload types", async () => {
     const path = join(directory, generated, "v21.ts");
     const committed = await readFile(path, "utf8");
     await writeFile(path, committed.replace("ImmediateAndResume", "Immediate"));
-    await assert.rejects(checkModel(directory), /v21\.ts is stale/);
+    await assert.rejects(checkModel(directory, await sharedModel()), /v21\.ts is stale/);
   });
 });
 
@@ -335,14 +354,17 @@ test("rejects a stale validation schema module", async () => {
       path,
       committed.replace("Authorize: AuthorizeRequest", "Authorize: ResetRequest"),
     );
-    await assert.rejects(checkModel(directory), /validation\/generated\/v201\.ts is stale/);
+    await assert.rejects(
+      checkModel(directory, await sharedModel()),
+      /validation\/generated\/v201\.ts is stale/,
+    );
   });
 });
 
 test("rejects missing payload types", async () => {
   await withCopy(async (directory) => {
     await rm(join(directory, generated, "v16.ts"));
-    await assert.rejects(checkModel(directory), /v16\.ts is missing/);
+    await assert.rejects(checkModel(directory, await sharedModel()), /v16\.ts is missing/);
   });
 });
 
@@ -416,24 +438,32 @@ test("rejects a declared WSDL no schema is derived from", async () => {
   });
 });
 
+async function dropResponseSchema(directory) {
+  await edit(directory, derivedManifest, (manifest) => {
+    manifest.files = manifest.files.filter(
+      ({ path }) => !path.endsWith("v15/DataTransferResponse.json"),
+    );
+  });
+}
+
+async function addUnusedSchema(directory) {
+  const added = "packages/sdk/derived-schemas/v12/DataTransfer.json";
+  await cp(join(directory, added.replace("v12", "v15")), join(directory, added));
+  await edit(directory, derivedManifest, ({ files }) => {
+    files.push({ ...files.find(({ version }) => version === "1.2"), path: added });
+  });
+}
+
 test("rejects a derived schema missing from the manifest", async () => {
   await withCopy(async (directory) => {
-    await edit(directory, derivedManifest, (manifest) => {
-      manifest.files = manifest.files.filter(
-        ({ path }) => !path.endsWith("v15/DataTransferResponse.json"),
-      );
-    });
+    await dropResponseSchema(directory);
     await assert.rejects(generateModel(directory), /No DataTransferResponse root type/);
   });
 });
 
 test("rejects a derived schema no action uses", async () => {
   await withCopy(async (directory) => {
-    const added = "packages/sdk/derived-schemas/v12/DataTransfer.json";
-    await cp(join(directory, added.replace("v12", "v15")), join(directory, added));
-    await edit(directory, derivedManifest, ({ files }) => {
-      files.push({ ...files.find(({ version }) => version === "1.2"), path: added });
-    });
+    await addUnusedSchema(directory);
     await assert.rejects(generateModel(directory), /Schemas of OCPP 1\.2 used by no action/);
   });
 });
@@ -517,8 +547,8 @@ function fakeFormatter(code, timeout) {
 }
 
 // `vp` waited for its `oxfmt` child, so the fake has a child that shares its
-// stdio. It ends by itself: without the timeout this test fails, it does not
-// hang, since Vitest cannot interrupt a synchronous call.
+// stdio. Both end by themselves after 10 s: without the timeout this test
+// fails, it does not hang.
 test("fails within the timeout when the formatter never returns", async () => {
   const stuck = fakeFormatter(
     `process.on("SIGTERM", () => {});
@@ -531,7 +561,7 @@ test("fails within the timeout when the formatter never returns", async () => {
     200,
   );
   const start = performance.now();
-  await assert.rejects(generateModel(root, { formatter: stuck }), {
+  await assert.rejects(generateModel(root, { formatter: stuck, concurrency: 1 }), {
     message:
       /^Formatter timed out after 200 ms on packages\/sdk\/src\/(model|validation)\/generated\/\w+\.ts$/,
   });
@@ -558,5 +588,205 @@ test("reports the file and error of a formatter that cannot start", async () => 
   await assert.rejects(generateModel(root, { formatter: missing }), {
     message:
       /^Formatter failed on packages\/sdk\/src\/(model|validation)\/generated\/\w+\.ts: .*ENOENT/,
+  });
+});
+
+// `spawn` throws for this failure, instead of emitting "error".
+test("reports the file and error of a formatter that `spawn` refuses", async () => {
+  const refused = {
+    command: join(root, "package.json", "no-such-formatter"),
+    args: [],
+    timeout: 20_000,
+  };
+  await assert.rejects(generateModel(root, { formatter: refused, concurrency: 1 }), {
+    message: /^Formatter failed on packages\/sdk\/src\/model\/generated\/\w+\.ts: .*ENOTDIR/,
+  });
+});
+
+for (const [end, code] of [
+  ["exit code 3", "process.exitCode = 3;"],
+  ["signal SIGKILL", 'process.kill(process.pid, "SIGKILL");'],
+]) {
+  test(`reports the ${end} of a formatter that fails without stderr`, async () => {
+    await assert.rejects(
+      generateModel(root, { formatter: fakeFormatter(code, 20_000), concurrency: 1 }),
+      { message: `Formatter failed on ${output}: ${end}` },
+    );
+  });
+}
+
+test("fails within the timeout when a child of a finished formatter keeps its output open", async () => {
+  const leaving = fakeFormatter(
+    `require("node:child_process")
+      .spawn(process.execPath, ["-e", "setTimeout(() => {}, 10_000)"], {
+        stdio: ["ignore", "inherit", "ignore"],
+      })
+      .unref();`,
+    1000,
+  );
+  const start = performance.now();
+  await assert.rejects(generateModel(root, { formatter: leaving, concurrency: 1 }), {
+    message: `Formatter timed out after 1000 ms on ${output}`,
+  });
+  const elapsed = performance.now() - start;
+  assert(elapsed < 8000, `Generation failed after ${elapsed} ms`);
+});
+
+// The rule makes the module larger than what a pipe holds, so the write is
+// still pending when the formatter ends.
+for (const [title, code, message] of [
+  [
+    "reports the stderr of a formatter that fails without reading its input",
+    'console.error("bad config"); process.exitCode = 3;',
+    /^Formatter failed on .*validation\/generated\/v12\.ts: bad config\n$/,
+  ],
+  [
+    "rejects the output of a formatter that succeeds without reading its input",
+    'console.log("export {};");',
+    /^Formatter failed on .*validation\/generated\/v12\.ts: Error: .*(EPIPE|ECONNRESET)/,
+  ],
+]) {
+  test(title, async () => {
+    await withCopy(async (directory) => {
+      await edit(directory, divergences, ({ rules }) => {
+        rules[0].padding = "x".repeat(5_000_000);
+      });
+      const formatter = fakeFormatter(
+        `if (process.argv.at(-1).endsWith("validation/generated/v12.ts")) { ${code} }
+        else process.stdin.pipe(process.stdout);`,
+        20_000,
+      );
+      await assert.rejects(generateModel(directory, { formatter }), { message });
+    });
+  });
+}
+
+test("decodes a character the formatter writes in two parts", async () => {
+  const split = fakeFormatter(
+    `process.stdin.resume().on("end", () => {
+      process.stdout.write(Buffer.of(0xc3));
+      setTimeout(() => process.stdout.write(Buffer.of(0xa9)), 100);
+    });`,
+    20_000,
+  );
+  const model = await generateModel(root, { formatter: split });
+  assert.deepEqual([...new Set(Object.values(model))], ["é"]);
+});
+
+test("keeps the order of the modules whichever format ends first", async () => {
+  const reversed = fakeFormatter(
+    `const path = process.argv.at(-1).replace("--stdin-filepath=", "");
+    process.stdin.resume().on("end", () => {
+      const wait = path.endsWith("actions.ts") ? 400 : path.includes("/model/") ? 200 : 0;
+      setTimeout(() => process.stdout.write(path), wait);
+    });`,
+    20_000,
+  );
+  const paths = [
+    output,
+    ...["v12", "v15", "v16", "v201", "v21"].flatMap((folder) => [
+      `${generated}/${folder}.ts`,
+      `${validation}/${folder}.ts`,
+    ]),
+  ];
+  const model = await generateModel(root, { formatter: reversed, concurrency: 4 });
+  assert.deepEqual(
+    Object.entries(model),
+    paths.map((path) => [path, path]),
+  );
+});
+
+/** Fails if `fault` does not stop the generation before its first format. */
+async function assertNothingFormatted(fault, message) {
+  await withCopy(async (directory) => {
+    await fault(directory);
+    await withDirectory(async (marks) => {
+      const marking = fakeFormatter(
+        `require("node:fs").writeFileSync(${JSON.stringify(join(marks, "/"))} + process.pid, "");
+        process.stdin.pipe(process.stdout);`,
+        20_000,
+      );
+      await assert.rejects(generateModel(directory, { formatter: marking }), message);
+      // A format that a rejection did not stop would start in the background.
+      await sleep(500);
+      assert.deepEqual(await readdir(marks), [], `Formats despite ${message}`);
+    });
+  });
+}
+
+test("starts no format when the schemas of any version cannot be loaded", async () => {
+  await Promise.all(
+    [
+      ["1.2", derivedManifest],
+      ["1.5", derivedManifest],
+      ["1.6", vendoredManifest],
+      ["2.0.1", vendoredManifest],
+      ["2.1", vendoredManifest],
+    ].map(([version, manifest]) =>
+      assertNothingFormatted(
+        (directory) =>
+          edit(directory, manifest, ({ files }) => {
+            files.find((file) => file.version === version).archive.sha256 = "0".repeat(64);
+          }),
+        new RegExp(`Archive mismatch for ${version.replaceAll(".", "\\.")}:`),
+      ),
+    ),
+  );
+});
+
+test("starts no format when the modules of a version cannot be emitted", async () => {
+  await Promise.all([
+    assertNothingFormatted(dropResponseSchema, /No DataTransferResponse root type/),
+    assertNothingFormatted(addUnusedSchema, /Schemas of OCPP 1\.2 used by no action/),
+  ]);
+});
+
+test("ends the running formats and starts no other when one fails", async () => {
+  await withDirectory(async (pids) => {
+    const formatter = fakeFormatter(
+      `const { readdirSync, writeFileSync } = require("node:fs");
+      const pids = ${JSON.stringify(join(pids, "/"))};
+      setTimeout(() => process.exit(1), 10_000);
+      if (process.argv.at(-1).endsWith("/actions.ts")) {
+        setInterval(() => {
+          if (readdirSync(pids).length < 2) return;
+          console.error("unexpected token");
+          process.exit(3);
+        }, 10);
+      } else writeFileSync(pids + process.pid, "");`,
+      20_000,
+    );
+    const start = performance.now();
+    await assert.rejects(generateModel(root, { formatter, concurrency: 3 }), {
+      message: `Formatter failed on ${output}: unexpected token\n`,
+    });
+    const elapsed = performance.now() - start;
+    const started = await readdir(pids);
+    assert.equal(started.length, 2);
+    for (const pid of started) {
+      assert.throws(() => process.kill(Number(pid), 0), { code: "ESRCH" });
+    }
+    assert(elapsed < 8000, `Generation failed after ${elapsed} ms`);
+  });
+});
+
+test("runs no more formats at once than its concurrency", async () => {
+  await withDirectory(async (running) => {
+    const counting = fakeFormatter(
+      `const { readdirSync, rmSync, writeFileSync } = require("node:fs");
+      const running = ${JSON.stringify(join(running, "/"))};
+      writeFileSync(running + process.pid, "");
+      process.stdin.resume().on("end", () => {
+        setTimeout(() => {
+          const peers = readdirSync(running).length;
+          rmSync(running + process.pid);
+          if (peers > 2) process.exitCode = 3;
+          else process.stdout.write(String(peers));
+        }, 100);
+      });`,
+      20_000,
+    );
+    const model = await generateModel(root, { formatter: counting, concurrency: 2 });
+    assert.equal(Math.max(...Object.values(model).map(Number)), 2);
   });
 });
