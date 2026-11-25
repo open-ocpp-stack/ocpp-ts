@@ -194,7 +194,7 @@ describe.each(cases)("on $version, a $to", ({ version, to, action, request, resp
     expect(sender.sent()).toHaveLength(1);
   });
 
-  it("gives its end to its callers, and reports the replies it does not hand over", async () => {
+  it("gives its end to its callers, and makes no reply of the handlers it aborted", async () => {
     const { time, link, receiver, sender } = open();
     const reply = deferred();
     receiver.handle(action, () => reply.promise);
