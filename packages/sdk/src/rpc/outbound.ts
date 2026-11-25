@@ -465,8 +465,9 @@ export function createOutbound<Context, Value, Failure>(
     if (closed !== undefined) return job.fail({ kind: "closed", cause: closed.cause });
     if (signal?.aborted) return job.fail({ kind: "canceled", cause: signal.reason });
     const { backlog, bytes } = job;
-    // Only a CALL waits for the CALL in flight.
-    const waits = writing || (backlog === calls && slot !== undefined);
+    // Behind those of its backlog, even if nothing is written yet. Only a CALL waits
+    // for the CALL in flight.
+    const waits = writing || backlog.messages > 0 || (backlog === calls && slot !== undefined);
     const isFull = backlog.messages >= maxMessages || backlog.bytes + bytes > maxBytes;
     if (bytes > maxBytes || (waits && isFull)) return job.fail({ kind: "queue-full" });
     // First, since it throws on what is not a signal.

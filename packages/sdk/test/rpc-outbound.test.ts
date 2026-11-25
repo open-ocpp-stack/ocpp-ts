@@ -1190,6 +1190,37 @@ describe("a message submitted while the end of a write is told", () => {
   });
 });
 
+it("bounds the calls that a scheduler submits while it is asked for a deadline", () => {
+  const { scheduler } = createVirtualTime();
+  const operations: { readonly state: string }[] = [];
+  let submitted = 0;
+  const submit = () => {
+    submitted += 1;
+    const messageId = outbound.nextId();
+    operations.push(outbound.submit({ messageId, raw: messageId, context: "" }));
+  };
+  const outbound = createOutbound<string, string, string>({
+    write: () => new Promise(() => {}),
+    ids: createSeededIds(1),
+    history: createHistory<OutboundRecord<string>>(),
+    limits: { maxMessages: 2 },
+    scheduler: {
+      schedule(delayMs, task) {
+        if (submitted < 20) submit();
+        return scheduler.schedule(delayMs, task);
+      },
+    },
+  });
+
+  submit();
+
+  // Those of which none is written yet, and the one being written.
+  const states = operations.map(({ state }) => state);
+  expect(states.filter((state) => state === "queued").length).toBeLessThanOrEqual(2);
+  expect(states).toContain("failed");
+  outbound.close();
+});
+
 describe("the size of a text", () => {
   it("fits up to the bytes of one frame in UTF-8", () => {
     const { outbound } = harness({ limits: { maxBytes: 4 } });
