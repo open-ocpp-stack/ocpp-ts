@@ -117,14 +117,15 @@ function codePointLength(value: string): number {
 }
 
 /**
- * `multipleOf` rule. Two integers are compared exactly with `%`. Otherwise the
- * quotient `q = value / divisor` must be finite and
+ * `multipleOf` rule. Two integers are compared with `%` on their binary values,
+ * which beyond 2^53 may differ from the JSON text: `1e23` is refused under 10.
+ * Otherwise the quotient `q = value / divisor` must be finite and
  * `|q - round(q)| <= 4 * Number.EPSILON * |q|`, a deliberate tolerance that
  * absorbs binary rounding (`0.3 / 0.1`). It refuses `100000000000.05 / 0.1`,
  * but a non-multiple within the tolerance passes (`1000000.0000000002 / 0.1`).
- * Two limits: from a quotient of 2^49 the tolerance reaches 0.5, so every
+ * Two limits of the quotient: from 2^49 the tolerance reaches 0.5, so every
  * finite quotient passes; and a quotient that overflows to `Infinity` is
- * refused, exact multiple or not.
+ * refused, exact multiple or not. ADR 0004 records why they are kept.
  */
 function isMultipleOf(value: number, divisor: number): boolean {
   if (Number.isInteger(value) && Number.isInteger(divisor)) {
