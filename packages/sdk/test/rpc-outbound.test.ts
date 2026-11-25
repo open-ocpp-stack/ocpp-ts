@@ -20,11 +20,12 @@ const harnesses: ReturnType<typeof createHarness>[] = [];
 
 /**
  * Writes wait for the test, unless it gives its own `write`. The scheduler
- * throws on the delays in `refused`.
+ * throws on the delays in `refused`, and cancels as `faults` says.
  */
 function createHarness(options: Options = {}) {
   const time = createVirtualTime();
   const refused = new Set<number>();
+  const faults: { cancel?: () => void } = {};
   const writes: { raw: string; resolve: () => void; reject: (cause: unknown) => void }[] = [];
   const outbound = createOutbound<string, string, string>({
     write: (raw) =>
@@ -37,13 +38,15 @@ function createHarness(options: Options = {}) {
     scheduler: {
       schedule(delayMs, task) {
         if (refused.has(delayMs)) throw scheduleError;
-        return time.scheduler.schedule(delayMs, task);
+        const cancel = time.scheduler.schedule(delayMs, task);
+        return () => (faults.cancel ?? cancel)();
       },
     },
   });
   return {
     time,
     refused,
+    faults,
     outbound,
     raws: () => writes.map(({ raw }) => raw),
     submit: (messageId: string, call: CallOptions & Pick<OutboundText, "written"> = {}) =>
@@ -823,6 +826,87 @@ describe("a scheduler or a signal that throws", () => {
     expect(second.state).toBe("writing");
     expect(h.reply("a").kind).toBe("late");
     h.reply("b");
+  });
+
+  const throws = () => {
+    throw scheduleError;
+  };
+
+  it("settles what ends while a timer cannot be canceled", async () => {
+    const h = await inFlight();
+    h.faults.cancel = throws;
+    const [canceled, queued, ...rest] = ["b", "c", "d", "e"].map((id) => h.submit(id));
+    canceled!.cancel("bored");
+    expect(await canceled!.outcome).toEqual(failed({ kind: "canceled", cause: "bored" }));
+    expect(h.reply("a")).toEqual({ kind: "settled" });
+    expect(await h.operation.outcome).toEqual(ok("value"));
+    expect(queued!.state).toBe("writing");
+    const send = h.post("send", { messageId: "s" });
+    h.outbound.close("cut");
+    expect([queued, ...rest, send].map((operation) => operation!.state)).toEqual([
+      "outcome-unknown",
+      "failed",
+      "failed",
+      "failed",
+    ]);
+    const closed = failed({ kind: "closed", cause: "cut" });
+    expect(await Promise.all(rest.map(({ outcome }) => outcome))).toEqual([closed, closed]);
+    expect(await queued!.outcome).toEqual(unknown("closed", { cause: "cut" }));
+    expect(await send.outcome).toEqual(closed);
+    await h.handOver(1);
+    await h.time.advance(30_000);
+  });
+
+  it.each<[string, () => void]>([
+    ["throws", throws],
+    ["does nothing", () => {}],
+  ])("ignores a timer that fires after its cancellation, which %s", async (_, cancel) => {
+    const history = createHistory<OutboundRecord<string>>();
+    const deadlines = { queueMs: 1, writeMs: 2, responseMs: 3, totalMs: 4 };
+    const h = harness({ history, deadlines });
+    h.faults.cancel = cancel;
+    const done = h.submit("a");
+    const canceled = h.submit("b");
+    const next = h.submit("c", { deadlines: { queueMs: null, responseMs: null, totalMs: null } });
+    const send = h.post("send", { messageId: "s", writeMs: 1 });
+    canceled.cancel("bored");
+    await h.handOver(0);
+    await h.handOver(1);
+    h.reply("a");
+    const records = ["a", "b", "s"].map((id) => history.get(id));
+    expect(records).toEqual([
+      { purpose: "call", context: "action-a", answered: true },
+      undefined,
+      { purpose: "send" },
+    ]);
+    await h.handOver(2);
+    await h.time.advance(10);
+    const operations = [done, canceled, next, send];
+    expect(operations.map(({ state }) => state)).toEqual([
+      "completed",
+      "canceled",
+      "awaiting-response",
+      "completed",
+    ]);
+    expect(["a", "b", "s"].map((id) => history.get(id))).toEqual(records);
+    expect(h.time.pending).toBe(0);
+    h.reply("c");
+  });
+
+  it("settles a call whose signal keeps its listener", async () => {
+    const { signal } = new AbortController();
+    signal.removeEventListener = throws;
+    const h = await inFlight({ signal });
+    const queued = ["b", "c"].map((id) => h.submit(id, { signal }));
+    queued[0]!.cancel("bored");
+    expect(await queued[0]!.outcome).toEqual(failed({ kind: "canceled", cause: "bored" }));
+    expect(h.reply("a")).toEqual({ kind: "settled" });
+    expect(await h.operation.outcome).toEqual(ok("value"));
+    expect(queued[1]!.state).toBe("writing");
+    const last = h.submit("d", { signal });
+    h.outbound.close();
+    expect([queued[1]!.state, last.state]).toEqual(["outcome-unknown", "failed"]);
+    expect(h.outbound.isUsed("b")).toBe(false);
   });
 });
 

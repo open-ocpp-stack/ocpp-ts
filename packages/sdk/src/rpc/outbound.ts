@@ -273,6 +273,15 @@ function failedState(failure: OutboundFailure): OperationState {
     : "failed";
 }
 
+/** For what a port is told and need not obey: a timer or a listener that stays has no effect. */
+function ignoreErrors(tell: () => void): void {
+  try {
+    tell();
+  } catch {
+    // What ends must settle all the same.
+  }
+}
+
 export function createOutbound<Context, Value, Failure>(
   options: OutboundOptions<Context>,
 ): Outbound<Context, Value, Failure> {
@@ -294,7 +303,14 @@ export function createOutbound<Context, Value, Failure>(
 
   const arm = (job: Job, name: DeadlineName, deadlineMs: number | null, task: () => void): void => {
     if (deadlineMs === null || deadlineMs === Infinity) return;
-    job.timers.set(name, scheduler.schedule(deadlineMs, task));
+    let armed = true;
+    const cancel = scheduler.schedule(deadlineMs, () => {
+      if (armed) task();
+    });
+    job.timers.set(name, () => {
+      armed = false;
+      ignoreErrors(cancel);
+    });
   };
 
   const disarm = (job: Job, ...names: DeadlineName[]): void => {
@@ -401,7 +417,7 @@ export function createOutbound<Context, Value, Failure>(
       job.state = state;
       live.delete(job);
       disarm(job, "queue", "write", "total");
-      signal?.removeEventListener("abort", abort);
+      ignoreErrors(() => signal?.removeEventListener("abort", abort));
       if (messageId !== undefined) {
         liveIds.delete(messageId);
         if (used) history.record(messageId, record(answered));
