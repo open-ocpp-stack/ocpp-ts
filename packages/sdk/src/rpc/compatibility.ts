@@ -1,0 +1,131 @@
+// The compatibility of an offer: which rules run on a refused payload, and what
+// they make of it.
+import { applyRules, compileRules } from "../compatibility/apply.js";
+import { defineCompatibilityProfile } from "../compatibility/index.js";
+import type {
+  CompatibilityDirection,
+  CompatibilityMode,
+  CompatibilityProfile,
+} from "../compatibility/index.js";
+import { DEFAULT_MAX_DEPTH } from "../json-schema/index.js";
+import { deepFreeze } from "../model/deep-freeze.js";
+import type { ProtocolProfile } from "../model/index.js";
+import { expect } from "../validation/extensions.js";
+import type { ValidationFailure } from "../validation/index.js";
+import { isObject } from "../wire/frames.js";
+import type { Payload } from "../wire/index.js";
+import type { SessionEvent } from "./events.js";
+
+type SessionVersion = ProtocolProfile["version"];
+
+export interface CompatibilityOptions {
+  /** Default: `strict`. */
+  readonly mode?: CompatibilityMode;
+  /** They run in this order. Each lists the version of the offer, and has its own id. */
+  readonly profiles: readonly CompatibilityProfile[];
+}
+
+interface Review {
+  /** What its event says of the payload. Deeply frozen. */
+  readonly report: Pick<
+    Extract<SessionEvent, { type: "compatibility" }>,
+    "mode" | "verdict" | "failure" | "rules" | "original" | "normalized"
+  >;
+  /** A copy of what the rules made valid, which replaces the payload. Absent in audit. */
+  readonly accepted?: Payload;
+}
+
+export interface OfferCompatibility {
+  /**
+   * Runs the rules of `action` on an object `payload` decoded from JSON, which
+   * strict validation refused with `failure`, and freezes both. Undefined when
+   * there is no rule, or the payload is too deep to be copied.
+   */
+  review(
+    message: {
+      readonly action: string;
+      readonly direction: CompatibilityDirection;
+      readonly payload: Payload;
+      readonly failure: ValidationFailure<SessionVersion>;
+    },
+    /** Whether strict validation accepts this payload. Must not throw. */
+    accepts: (payload: unknown) => boolean,
+  ): Review | undefined;
+}
+
+const modes: readonly unknown[] = ["strict", "audit", "apply"] satisfies CompatibilityMode[];
+
+/**
+ * Whether an object or a list is more than `limit` levels below `value`, level
+ * by level: the engine does not walk an undeclared property, which may be deep.
+ */
+function isDeeperThan(limit: number, value: unknown): boolean {
+  let level: readonly unknown[] = [value];
+  for (let depth = 0; depth <= limit; depth += 1) {
+    level = level
+      .flatMap((node) => Object.values(node as object) as unknown[])
+      .filter((child) => typeof child === "object" && child !== null);
+    if (level.length === 0) return false;
+  }
+  return true;
+}
+
+/**
+ * Undefined in strict, where no rule runs.
+ *
+ * @throws TypeError when the options or one of the profiles is malformed, a
+ * profile does not list `version`, or two have the same id.
+ */
+export function createCompatibility(
+  options: unknown,
+  version: SessionVersion,
+): OfferCompatibility | undefined {
+  expect(isObject(options), "The compatibility of an offer must be an object");
+  const { mode = "strict", profiles } = options as { mode?: CompatibilityMode; profiles: unknown };
+  expect(
+    modes.includes(mode),
+    `The compatibility mode must be one of ${modes.map((known) => JSON.stringify(known)).join(", ")}`,
+  );
+  expect(Array.isArray(profiles), "The compatibility profiles must be a list");
+  const compiled = Array.from(profiles as readonly unknown[], (given) => {
+    // Once, before its id and its rules are read.
+    const profile: CompatibilityProfile = defineCompatibilityProfile(given as never);
+    return { id: profile.id, select: compileRules(profile, version) };
+  });
+  const ids = new Set<string>();
+  for (const { id } of compiled) {
+    expect(!ids.has(id), `Compatibility profile ${JSON.stringify(id)} is given twice`);
+    ids.add(id);
+  }
+  if (mode === "strict") return undefined;
+
+  return {
+    review({ action, direction, payload, failure }, accepts) {
+      const selected = compiled
+        .map(({ id, select }) => ({ profile: id, rules: select(action, direction) }))
+        .filter(({ rules }) => rules.length > 0);
+      if (selected.length === 0 || isDeeperThan(DEFAULT_MAX_DEPTH, payload)) return undefined;
+      let candidate: unknown = payload;
+      const rules = selected.flatMap(({ profile, rules: own }) => {
+        const { normalized, outcomes } = applyRules(own, candidate, mode);
+        candidate = normalized;
+        return outcomes.map((outcome) => ({ profile, ...outcome }));
+      });
+      const changed = candidate !== payload;
+      const verdict = changed && accepts(candidate) ? "accepted" : "refused";
+      const normalized = candidate as Payload;
+      return {
+        report: deepFreeze({
+          mode,
+          verdict,
+          failure,
+          rules,
+          original: payload,
+          ...(changed && { normalized }),
+        }),
+        ...(mode === "apply" &&
+          verdict === "accepted" && { accepted: structuredClone(normalized) }),
+      };
+    },
+  };
+}

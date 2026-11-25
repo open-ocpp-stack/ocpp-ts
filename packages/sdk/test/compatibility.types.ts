@@ -6,6 +6,11 @@ import type {
   CompatibilityProfile,
   CompatibilityRule,
 } from "../src/compatibility/index.js";
+import { defineOffer } from "../src/index.js";
+import type { Offer } from "../src/index.js";
+import { schemas as schemas15 } from "../src/validation/v15.js";
+import { schemas as schemas201 } from "../src/validation/v201.js";
+import { schemas as schemas21 } from "../src/validation/v21.js";
 
 type Equal<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
@@ -169,3 +174,41 @@ defineCompatibilityProfile({
 });
 // @ts-expect-error A rule without its reason.
 defineCompatibilityProfile(on201({ ...nullRule, reason: undefined }));
+
+// The compatibility of an offer, which changes nothing in its type.
+const on201Offer = { version: "2.0.1", binding: "json", schemas: schemas201 } as const;
+const offered = defineOffer({
+  ...on201Offer,
+  compatibility: { mode: "apply", profiles: [modern] },
+});
+export type Offered = Expect<Equal<typeof offered, Offer<"2.0.1">>>;
+// The mode is strict by default, and the profiles of other versions are only
+// refused when the offer is defined.
+defineOffer({ ...on201Offer, compatibility: { profiles: [modern, general, legacy] } });
+declare const mode: CompatibilityMode;
+declare const profiles: readonly CompatibilityProfile[];
+defineOffer({ ...on201Offer, compatibility: { mode, profiles } });
+defineOffer({
+  version: "2.1",
+  binding: "json",
+  schemas: schemas21,
+  compatibility: {
+    mode: "audit",
+    profiles: [{ id: "plain", appliesTo: { versions: ["2.1"] }, rules: [nullRule] }],
+  },
+});
+// @ts-expect-error Not a mode.
+defineOffer({ ...on201Offer, compatibility: { mode: "lenient", profiles: [modern] } });
+// @ts-expect-error No profiles.
+defineOffer({ ...on201Offer, compatibility: { mode: "apply" } });
+// @ts-expect-error One profile, not a list.
+defineOffer({ ...on201Offer, compatibility: { mode: "apply", profiles: modern } });
+// @ts-expect-error Not a profile.
+defineOffer({ ...on201Offer, compatibility: { mode: "apply", profiles: [nullRule] } });
+defineOffer({
+  ...on201Offer,
+  // @ts-expect-error Nothing the peer says of itself selects a profile.
+  compatibility: { mode: "apply", profiles: [modern], vendor: "ExampleVendor" },
+});
+// @ts-expect-error OCPP 1.5 has no session, with a profile either.
+defineOffer({ version: "1.5", binding: "json", schemas: schemas15, compatibility: { profiles } });

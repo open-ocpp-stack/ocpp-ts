@@ -447,6 +447,25 @@ export function createInbound({
     else await refuse(incoming, "InternalError");
   }
 
+  /** What replaces a CALL payload that is refused. Reported when rules ran on it. */
+  function normalize(message: ActionMessage, failure: Failure): Payload | undefined {
+    const { messageId, action } = message;
+    const payload = message.payload as Payload;
+    const review = offer.compatibility?.review(
+      { action, direction: "incoming-request", payload, failure },
+      (candidate) => {
+        try {
+          return check(offer, action, "request", candidate) === undefined;
+        } catch {
+          return false;
+        }
+      },
+    );
+    if (!review) return undefined;
+    tell({ type: "compatibility", messageType: 2, messageId, action, ...review.report });
+    return review.accepted;
+  }
+
   async function receiveAction(message: ActionMessage): Promise<void> {
     const { kind, action, payload } = message;
     const refusal = refusalCode(message);
@@ -460,10 +479,17 @@ export function createInbound({
       tell({ type: "receive-error" });
       return refuse(message, "InternalError");
     }
-    if (failure) return refusePayload(message, failure.code);
+    const accepted = failure && kind === "call" ? normalize(message, failure) : undefined;
+    if (accepted) {
+      // A listener of the event may have had a CALL of the same id admitted.
+      const reused = refusalCode(message);
+      if (reused !== undefined) return refuse(message, reused);
+    } else if (failure) {
+      return refusePayload(message, failure.code);
+    }
     // Recognized, and not supported: a known action is never NotImplemented.
     if (middleware.length === 0 && !handlers.has(action)) return refuse(message, "NotSupported");
-    return handle(message, payload as Payload);
+    return handle(message, accepted ?? (payload as Payload));
   }
 
   async function receive(message: InboundMessage): Promise<void> {

@@ -6,6 +6,8 @@ import { createValidator } from "../validation/index.js";
 import type { ActionDescriptor, ValidatorOptions, VersionSchemas } from "../validation/index.js";
 import { isObject } from "../wire/frames.js";
 import type { OfferInternals, VendorActions } from "./actions.js";
+import { createCompatibility } from "./compatibility.js";
+import type { CompatibilityOptions } from "./compatibility.js";
 import type { CallHistory } from "./engine.js";
 import { limitsOf, middlewareOf } from "./handlers.js";
 import type { HandlerLimits, Middleware } from "./handlers.js";
@@ -78,6 +80,12 @@ interface OfferOptions<V extends OfferVersion, X extends ActionDescriptor> {
    * validation and authorization use that copy.
    */
   readonly extensions?: ValidatorOptions<V, X>["extensions"];
+  /**
+   * The deviations of the peer to accept. Read once, and copied. Nothing the peer
+   * says of itself selects a profile. A rule for what the endpoint never receives
+   * never runs.
+   */
+  readonly compatibility?: CompatibilityOptions;
 }
 
 interface EndpointOptions<O extends Offers> {
@@ -160,13 +168,15 @@ function snapshot(extensions: unknown): Registries {
  * Defines a profile that endpoints can offer, and creates its validator.
  *
  * @throws TypeError when OCPP `version` has no session, the binding is not
- * `json`, the schemas are malformed or of another version, or the extensions
- * are refused by `createValidator`.
+ * `json`, the schemas are malformed or of another version, the extensions are
+ * refused by `createValidator`, or, in any mode, the compatibility is malformed:
+ * its mode, its list, a profile that `defineCompatibilityProfile` would refuse or
+ * that does not list `version`, or two profiles with the same id.
  */
 export function defineOffer<const V extends OfferVersion, X extends ActionDescriptor = never>(
   options: OfferOptions<V, X>,
 ): Offer<V, "json", X> {
-  const { version, binding, schemas } = options;
+  const { version, binding, schemas, compatibility: given } = options;
   expect(offerVersions.includes(version), "An offer is for OCPP 1.6, 2.0.1 or 2.1");
   expect(binding === "json", "An offer is for the JSON binding");
   expect(
@@ -179,8 +189,9 @@ export function defineOffer<const V extends OfferVersion, X extends ActionDescri
     schemas,
     extensions,
   } as unknown as ValidatorOptions<OfferVersion, never>);
+  const compatibility = given === undefined ? undefined : createCompatibility(given, version);
   const offer = Object.freeze({ version, binding });
-  offers.set(offer, { version, validator, extensions });
+  offers.set(offer, { version, validator, extensions, ...(compatibility && { compatibility }) });
   return offer as unknown as Offer<V, "json", X>;
 }
 

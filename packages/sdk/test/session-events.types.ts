@@ -12,6 +12,7 @@ export type Types = Expect<
   Equal<
     SessionEvent["type"],
     | "call-result-error"
+    | "compatibility"
     | "frame"
     | "handler-error"
     | "invalid-payload"
@@ -111,6 +112,70 @@ onEvent(session, "call-result-error", (event) => {
   void event.reply;
   // @ts-expect-error A call-result-error event has no message type: it is always 5.
   void event.messageType;
+});
+export type CompatibilityKeys = Expect<
+  Equal<
+    keyof EventOf<"compatibility">,
+    | "type"
+    | "messageType"
+    | "messageId"
+    | "action"
+    | "mode"
+    | "verdict"
+    | "failure"
+    | "rules"
+    | "original"
+    | "normalized"
+    | "sequence"
+    | "at"
+  >
+>;
+export type CompatibilityStates = Expect<
+  Equal<
+    Pick<EventOf<"compatibility">, "messageType" | "mode" | "verdict">,
+    {
+      readonly messageType: 2 | 3 | 4;
+      readonly mode: "audit" | "apply";
+      readonly verdict: "accepted" | "refused";
+    }
+  >
+>;
+onEvent(session, "compatibility", ({ rules, failure, original, normalized }) => {
+  for (const rule of rules) {
+    const names: readonly string[] = [rule.profile, rule.rule];
+    if (rule.status === "skipped") {
+      const reason: "no-match" = rule.reason;
+      void reason;
+    } else if (rule.status === "rejected") {
+      const reason: "target-exists" = rule.reason;
+      void reason;
+    } else {
+      const status: "applied" | "would-apply" = rule.status;
+      const matches: number = rule.matches;
+      void [status, matches];
+    }
+    // @ts-expect-error Only a rule that did not run has a reason.
+    void [names, rule.reason];
+  }
+  const code: string | undefined = failure?.code;
+  const version: "1.6" | "2.0.1" | "2.1" | undefined = failure?.version;
+  const value: unknown = original?.["iccid"] ?? normalized?.["iccid"];
+  void [code, version, value];
+  // @ts-expect-error A CALLERROR has no failure.
+  void failure.code;
+  // @ts-expect-error A CALLERROR has no payload.
+  void original["iccid"];
+  // @ts-expect-error No rule may have changed the payload.
+  void normalized["iccid"];
+  // @ts-expect-error The outcomes are read-only.
+  rules.pop();
+});
+onEvent(session, "compatibility", (event) => {
+  // @ts-expect-error Strict runs no rule.
+  const strict: "strict" = event.mode;
+  // @ts-expect-error The payload of the peer has no known type.
+  const vendor: string | undefined = event.original?.["chargePointVendor"];
+  void [strict, vendor];
 });
 // @ts-expect-error No event has this type.
 onEvent(session, "frame-refused", () => {});

@@ -72,12 +72,13 @@ describe.each([
     expect(accepted(original)).toBe(false);
   });
 
-  it("stays as it is, and refused, in audit", () => {
+  it("stays as it is in audit, which gives what apply would make of it", () => {
     const payload = of([meterValue("values"), meterValue("value"), meterValue("values")]);
     const { normalized, outcomes } = applyRules(rules, payload, "audit");
     expect(outcomes).toEqual([{ rule, status: "would-apply", matches: 2 }]);
-    expect(normalized).toBe(payload);
-    expect(accepted(normalized)).toBe(false);
+    expect(normalized).toEqual(of([meterValue("value"), meterValue("value"), meterValue("value")]));
+    expect(accepted(normalized)).toBe(true);
+    expect(accepted(payload)).toBe(false);
   });
 
   it("takes several items, one of them spelled value already", () => {

@@ -23,7 +23,7 @@ export interface CompiledRule {
  * What became of a rule on one payload. It names no value and no property of
  * the payload. `matches` counts the objects changed, or to change in audit.
  */
-type RuleOutcome =
+export type RuleOutcome =
   | {
       readonly rule: string;
       readonly status: "applied" | "would-apply";
@@ -39,8 +39,8 @@ export interface Normalization {
    */
   readonly original: unknown;
   /**
-   * The payload after the rules: `original` itself when none was applied, or
-   * else an object that shares with it all that no rule changed.
+   * The payload after the rules, in audit too: `original` itself when none changes
+   * it, or else an object that shares with it all that no rule changed.
    */
   readonly normalized: unknown;
   /** One per rule, in their order. */
@@ -165,8 +165,8 @@ function run(rule: CompiledRule, payload: unknown): { payload: unknown; outcome:
 /**
  * Runs `rules` on a payload decoded from JSON, in order, each on what the one
  * before left. Nothing is changed in place. A rule changes all the objects it
- * matches, or none. Audit runs the same rules, records `would-apply` for those
- * that would change the payload, and gives the payload back as it is.
+ * matches, or none. Audit runs the same rules, and records `would-apply` for those
+ * that change the payload: its caller must not use `normalized` as the payload.
  */
 export function applyRules(
   rules: readonly CompiledRule[],
@@ -181,5 +181,5 @@ export function applyRules(
       ? { ...result.outcome, status: "would-apply" }
       : result.outcome;
   });
-  return { original: payload, normalized: mode === "audit" ? payload : normalized, outcomes };
+  return { original: payload, normalized, outcomes };
 }

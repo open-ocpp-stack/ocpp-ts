@@ -646,6 +646,7 @@ try {
     "compatibility/path",
     "compatibility/profile",
     "rpc/actions",
+    "rpc/compatibility",
     "rpc/endpoint",
     "rpc/engine",
     "rpc/events",

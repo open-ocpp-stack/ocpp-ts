@@ -4,9 +4,10 @@ import type { ActionRole, CallAction, Version } from "../model/index.js";
 import { isPropertyName, parsePath } from "./path.js";
 
 /**
- * What a session does with the rules of its profile. `strict`, the default,
- * runs none. `audit` records what each rule would do and leaves the payload as
- * it is. `apply` changes the payload, before its validation.
+ * What a session does with the rules of its offer, on a payload that strict
+ * validation refuses. `strict`, the default, runs none. `audit` reports what each
+ * rule would do, and the payload stays refused. `apply` takes what the rules make
+ * of the payload in its place, if that is valid.
  */
 export type CompatibilityMode = "strict" | "audit" | "apply";
 

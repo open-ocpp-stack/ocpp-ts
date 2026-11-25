@@ -336,7 +336,7 @@ describe("applyRules", () => {
     expect(applied.outcomes.map(({ rule }) => rule)).toEqual([first.id, second.id]);
 
     const audit = applyRules(rulesOf(first, second), payload, "audit");
-    expect(audit.normalized).toBe(payload);
+    expect(audit.normalized).toEqual(output);
     expect(audit.outcomes.map(verdict)).toEqual(
       verdicts.map((text) => text.replace("applied", "would-apply")),
     );
@@ -364,7 +364,7 @@ describe("applyRules", () => {
     expect(normalized).toEqual({ x: {}, y: {} });
   });
 
-  it("records in audit what apply would do, and gives the input back", () => {
+  it("records in audit what apply would do, on a copy as it does", () => {
     const rules = rulesOf(
       rename("outer", "/old", "new"),
       removeNull("inner", "/new/x"),
@@ -375,8 +375,8 @@ describe("applyRules", () => {
     const audit = applyRules(rules, payload, "audit");
     const applied = applyRules(rules, payload, "apply");
     expect(audit.original).toBe(payload);
-    expect(audit.normalized).toBe(payload);
-    expect(applied.normalized).toEqual({ new: {}, p: 1, q: 2 });
+    expect(audit.normalized).toEqual({ new: {}, p: 1, q: 2 });
+    expect(applied.normalized).toEqual(audit.normalized);
     expect(applied.outcomes.map(({ status }) => status)).toEqual([
       "applied",
       "applied",
