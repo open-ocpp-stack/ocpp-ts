@@ -83,8 +83,9 @@ functional API only".
   "NotImplemented" if the message has not been implemented".
 - **Id of a CALL being handled**: `GenericError`, and the handler does not run again.
   J16, P4-201 and P4-21 §4.2.3 list this case among the uses of a CALLERROR and give no
-  code. The code is implementation policy. The id is free again just before the reply is
-  handed to the transport.
+  code. The code is implementation policy. If the codec refuses the number of elements or
+  the action of the second CALL, it gets the code of the codec. The id is free again just
+  before the reply is handed to the transport.
 - **Refused frames**: the session sends what the codec reports as due, the 2.1
   CALLRESULTERROR included when the CALLRESULT is refused by its envelope. A refused
   CALLRESULT or CALLERROR settles the CALL in flight with its id as `invalid-response`.

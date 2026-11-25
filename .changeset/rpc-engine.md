@@ -2,7 +2,7 @@
 "@open-ocpp-stack/ocpp-ts": minor
 ---
 
-Sessions run on an RPC engine that works on decoded messages. `docs/rpc.md` of the repository describes what a session does with each message. Breaking: a CALL whose action is known and has no handler is answered `NotSupported` instead of `NotImplemented`. Breaking: a frame that the codec refuses is answered as `decodeFrame` reports it due, with a CALLERROR, or a CALLRESULTERROR on 2.1, instead of being ignored. Breaking: a CALL whose id is that of a CALL still being handled is answered `GenericError` and does not reach its handler.
+Sessions run on an RPC engine that works on decoded messages. `docs/rpc.md` of the repository describes what a session does with each message. Breaking: a CALL whose action is known and has no handler is answered `NotSupported` instead of `NotImplemented`. Breaking: a frame that the codec refuses is answered as `decodeFrame` reports it due, with a CALLERROR, or a CALLRESULTERROR on 2.1, instead of being ignored. Breaking: a CALL whose id is that of a CALL still being handled is answered `GenericError` and does not reach its handler; if the codec refuses its number of elements or its action, it gets the code of the codec instead.
 
 Breaking: a refused CALLRESULT or CALLERROR settles the call in flight with its id as an `invalid-response` failure instead of leaving it pending. Breaking: on 2.0.1 and 2.1 a CALLERROR whose description exceeds 255 characters is one of them, and no longer a `remote` failure.
 

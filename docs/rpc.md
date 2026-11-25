@@ -208,9 +208,11 @@ CALL in flight with its id settles as `invalid-response`, without the code of th
 ### Duplicate ids
 
 A CALL whose id is that of a CALL being handled is answered `GenericError` and does not
-reach its handler, whatever its action and its payload. The id is free again just before
-the reply to the first CALL is handed to the transport. A later CALL with that id is
-handled again. A SEND takes no id.
+reach its handler, whatever the name of its action and its payload. If the codec refuses
+its number of elements or its action, it gets the code of the codec instead:
+`FormationViolation` on 1.6, `RpcFrameworkError` on 2.0.1 and 2.1. The id is free again
+just before the reply to the first CALL is handed to the transport. A later CALL with that
+id is handled again. A SEND takes no id.
 
 The CALLERROR carries the id of the first CALL. A peer whose transport duplicated a CALL
 therefore sees its call settle with `GenericError` while the handler still runs. The
@@ -252,6 +254,8 @@ has these fields:
   NOT send a CALL message to the other party unless all the CALL messages it sent before
   have been responded to or have timed out") and P4 §4.1.1 ("SHALL NOT") are therefore left
   to the application: wait for an outcome before the next call.
+- An id generator that repeats the id of a CALL in flight leaves the first CALL pending,
+  unless its write fails. [#20][i20] is to refuse it.
 - The scheduling of SEND, the CALLRESULTERROR for a response that the schema refuses, and
   what a received CALLRESULTERROR means to the handler that answered ([#21][i21]).
 - A handler gets its payload only: no context, no way to choose an error code, no deadline,
