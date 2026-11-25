@@ -343,16 +343,21 @@ describe("session over a transport that refuses a text", () => {
   });
 
   it.each([
-    ["a CALLRESULT", { type: "Soft" }],
-    ["a CALLERROR", null],
-  ])("reports %s that cannot be written", async (_, payload) => {
+    ["a CALLRESULT", { type: "Soft" }, 3],
+    ["a CALLERROR", null, 4],
+  ])("reports %s that cannot be written", async (_, payload, messageType) => {
     const { session, listener } = openPeer("1.6", "station", () => Promise.reject(cause));
     const events: unknown[] = [];
     onEvent(session, "frame", ({ direction }) => events.push(direction));
-    onEvent(session, "receive-error", (event) => events.push(reported(event)));
+    for (const type of ["receive-error", "write-failure"] as const) {
+      onEvent(session, type, (event) => events.push(reported(event)));
+    }
     onCall(session, "Reset", () => ({ status: "Accepted" }));
     listener.message(JSON.stringify([2, "reset-1", "Reset", payload]));
     await new Promise<void>((resolve) => setImmediate(resolve));
-    expect(events).toEqual(["incoming", { type: "receive-error" }]);
+    expect(events).toEqual([
+      "incoming",
+      { type: "write-failure", messageType, messageId: "reset-1" },
+    ]);
   });
 });

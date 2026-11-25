@@ -308,9 +308,7 @@ describe.each(editions)("incoming messages on %s", (version) => {
       await receive(frame);
       const due = messageType !== 5 || version === "2.1";
       expect(events.slice(1)).toEqual(
-        due
-          ? [{ type: "write-failure", messageType, messageId: "a-1" }, { type: "receive-error" }]
-          : [],
+        due ? [{ type: "write-failure", messageType, messageId: "a-1" }] : [],
       );
     }
   });

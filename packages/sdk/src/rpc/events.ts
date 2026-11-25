@@ -29,6 +29,7 @@ type Occurrence =
     }
   /** A CALL in flight was settled by a reply that the session refuses. */
   | { readonly type: "invalid-response"; readonly messageId: string; readonly action: string }
+  /** A message could not be processed, or its reply could not be encoded. */
   | { readonly type: "receive-error" }
   /** A text was received that the edition of the session does not admit. */
   | {

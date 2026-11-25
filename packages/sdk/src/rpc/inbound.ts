@@ -100,7 +100,6 @@ export function createInbound({
     if (written.ok) return;
     const { kind, messageId } = message;
     emit({ type: "write-failure", messageType: messageTypes[kind], messageId });
-    emit({ type: "receive-error" });
   }
 
   /** Rejects when the reply cannot be encoded. */

@@ -137,12 +137,13 @@ describe("functional API prototype", () => {
       if (hasHandler) onCall(csms, "BootNotification", () => response);
       onEvent(csms, "handler-error", ({ type }) => events.push(type));
       onEvent(csms, "receive-error", ({ type }) => events.push(type));
+      onEvent(csms, "write-failure", ({ type }) => events.push(type));
 
       listener.message(JSON.stringify([2, "boot-1", "BootNotification", request]));
       await new Promise<void>((resolve) => setImmediate(resolve));
 
       expect(writes).toEqual([hasHandler ? 3 : 4]);
-      expect(events).toEqual(["receive-error"]);
+      expect(events).toEqual(["write-failure"]);
     },
   );
 
