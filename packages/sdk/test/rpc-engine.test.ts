@@ -226,6 +226,19 @@ describe("an engine over any channel", () => {
     await engine.send(stream, streamed);
     expect(events).toEqual([]);
   });
+
+  it("encodes no refusal of a CALL whose event ends the connection", async () => {
+    const encoded: OutboundMessage[] = [];
+    const rawOf = (message: OutboundMessage) => `<text ${encoded.push(message)}>`;
+    const { engine, events, close, receive } = open("station", { rawOf });
+    const call = { kind: "call", messageId: "a-1", action: "Nothing", payload: {} } as const;
+    await receive(call);
+    expect(encoded).toMatchObject([{ kind: "error", messageId: "a-1" }]);
+    engine.onEvent(close);
+    await receive({ ...call, messageId: "a-2" });
+    expect(encoded).toHaveLength(1);
+    expect(events.at(-1)).toEqual(frame("incoming", 2, "a-2"));
+  });
 });
 
 /** Writes that the test ends itself. */

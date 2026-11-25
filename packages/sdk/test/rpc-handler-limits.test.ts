@@ -394,6 +394,7 @@ describe("abort", () => {
       },
       settle: () => ({ kind: "unmatched" }),
       fits: () => true,
+      ended: () => false,
       emit: ({ type }) => void events.push(type),
       clock: {
         now: () => 0,

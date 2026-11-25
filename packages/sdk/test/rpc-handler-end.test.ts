@@ -520,6 +520,52 @@ describe.each(sides)("a connection that ends on %s at a %s", (version, role) => 
     expect(x.written()).toHaveLength(1);
   });
 
+  it.each<[string, () => unknown, readonly Middleware[], readonly string[]]>([
+    ["that is written", () => accepted, [], []],
+    ["that a promise gives", () => Promise.resolve(accepted), [], []],
+    ["that went through middleware", () => accepted, [pass], []],
+    ["that is a rejection", () => rejectCall("SecurityError"), [], []],
+    ["that is refused", () => ({ wrong: 1 }), [], ["handler-error"]],
+  ])(
+    "as the deadline of an answer %s is canceled writes nothing",
+    async (_, answer, middleware, types) => {
+      const x = open("a transport", version, role, {
+        middleware,
+        scheduler: { schedule: () => () => x.end(cause) },
+      });
+      x.handle(answer);
+      await x.receive(incoming());
+      await x.time.advance(0);
+      expect(x.said().map(({ type }) => type)).toEqual(types);
+      expect(x.written()).toEqual([]);
+    },
+  );
+
+  it("lets no deadline elapse while its timers are canceled", async () => {
+    const tasks: (() => void)[] = [];
+    let canceled: () => void = () => {};
+    const x = open("a transport", version, role, {
+      scheduler: {
+        schedule(_, task) {
+          tasks.push(task);
+          return () => canceled();
+        },
+      },
+    });
+    x.handle(x.held);
+    await x.receive(incoming());
+    const [elapse] = tasks;
+    const operation = x.submit();
+    await x.time.advance(0);
+    canceled = () => elapse!();
+    await x.endNow(cause);
+    expect(operation.state).toBe("outcome-unknown");
+    expect(x.runs.map(({ signal }) => signal.aborted)).toEqual([true]);
+    // The CALL that it sent before, and no more.
+    expect(x.said()).toMatchObject([{ type: "frame", direction: "outgoing" }]);
+    expect(x.written()).toMatchObject([[2, operation.messageId, action, request]]);
+  });
+
   it("is followed by one that serves the same ids", async () => {
     const time = createVirtualTime({ start: new Date(at) });
     const { clock, scheduler } = time;

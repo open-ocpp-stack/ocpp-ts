@@ -152,6 +152,7 @@ export function createInbound({
   settle,
   fits,
   emit,
+  ended,
   clock,
   scheduler,
   handling,
@@ -166,6 +167,8 @@ export function createInbound({
   /** As `Outbound.fits`. */
   readonly fits: (raw: string) => boolean;
   readonly emit: SessionEvents["emit"];
+  /** Whether the connection has ended, which `abort` may be yet to follow. */
+  readonly ended: () => boolean;
   readonly clock: Clock;
   readonly scheduler: Scheduler;
   readonly handling: Handling;
@@ -178,11 +181,10 @@ export function createInbound({
   const { version, offer, role } = scope;
   const { session, connection, middleware, limits } = handling;
   const inFlight = createInFlight({ scheduler, ...limits });
-  let aborted = false;
 
-  /** For a message that the abort may have given up unseen: one that is not in flight. */
+  /** For a message that the end may have given up unseen: one that is not in flight. */
   const tell: typeof emit = (occurrence) => {
-    if (!aborted) emit(occurrence);
+    if (!ended()) emit(occurrence);
   };
 
   /** Never rejects. */
@@ -190,16 +192,18 @@ export function createInbound({
     void task().catch(() => tell({ type: "receive-error" }));
   }
 
+  /** Not after the end. A reply handed over before it still tells its failure. */
   async function write(message: ReplyMessage, raw: string): Promise<void> {
+    if (ended()) return;
     const written = await post(message, raw);
     if (written.ok) return;
     const { kind, messageId } = message;
     emit({ type: "write-failure", messageType: messageTypes[kind], messageId });
   }
 
-  /** Rejects when the reply cannot be encoded. Makes none once aborted. */
+  /** Rejects when the reply cannot be encoded. Makes none after the end. */
   async function reply(message: ReplyMessage): Promise<void> {
-    if (aborted) return;
+    if (ended()) return;
     const encoded = encode(message);
     if (!encoded.ok) throw encoded.error;
     await write(message, encoded.value.raw);
@@ -370,6 +374,8 @@ export function createInbound({
       ...(kind === "call" && { callId: messageId }),
       expired: () =>
         start(async () => {
+          // What ends the connection may run the deadlines that it cancels.
+          if (ended()) return;
           emit({ type: "handler-error", reason: "deadline", messageId, action });
           await refuse(incoming, "InternalError");
         }),
@@ -433,9 +439,6 @@ export function createInbound({
 
   return {
     receive: (message) => start(() => receive(message)),
-    abort(cause) {
-      aborted = true;
-      inFlight.abortAll(cause);
-    },
+    abort: (cause) => inFlight.abortAll(cause),
   };
 }

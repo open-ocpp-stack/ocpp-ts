@@ -150,6 +150,7 @@ export function createEngine({
     });
   }
 
+  let ended = false;
   const inbound = createInbound({
     scope,
     handlers,
@@ -165,11 +166,11 @@ export function createEngine({
     settle: (messageId, read) => outbound.receive(messageId, read),
     fits: (raw) => outbound.fits(raw),
     emit: (occurrence) => events.emit(occurrence),
+    ended: () => ended,
     clock,
     scheduler,
     handling,
   });
-  let ended = false;
   channel.subscribe({
     message(message) {
       if (!ended) inbound.receive(message);

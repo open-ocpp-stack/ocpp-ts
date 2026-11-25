@@ -558,6 +558,7 @@ it("a CALL whose handling fails frees its id", async () => {
     },
     settle: () => ({ kind: "unmatched" }),
     fits: () => true,
+    ended: () => false,
     emit: (occurrence) => {
       if (occurrence.type === "handler-error") throw new Error("emit failure");
       events.push(occurrence.type);
@@ -586,6 +587,7 @@ it("a reply that cannot be encoded is a receive error", async () => {
     post: async () => ({ ok: true, value: undefined }),
     settle: () => ({ kind: "unmatched" }),
     fits: () => true,
+    ended: () => false,
     emit: (occurrence) => events.push(occurrence),
     ...ports,
   });

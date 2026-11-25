@@ -524,6 +524,7 @@ describe("a secret", () => {
       },
       settle: () => ({ kind: "unmatched" }),
       fits: () => true,
+      ended: () => false,
       emit: (event) => void events.push(event),
       clock: time.clock,
       scheduler: time.scheduler,
