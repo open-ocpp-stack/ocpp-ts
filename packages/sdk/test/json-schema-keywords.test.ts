@@ -92,27 +92,16 @@ describe("string and number keywords", () => {
     expect(issues(schema, 2 ** 47 + 0.25)).toEqual([rootIssue("multipleOf", { multipleOf: 0.5 })]);
   });
 
-  describe("multipleOf verdicts that are wrong in exact decimal arithmetic (kept, ADR 0004)", () => {
+  describe("multipleOf tolerance (deliberate, ADR 0004)", () => {
     it.each([
       [1000000.0000000002, 0.1],
       [44228.99999999999, 0.1],
-      [56294995342131.25, 0.1],
       [56000000000000.05, 0.1],
       [56000000.00000005, 1e-7],
     ])("accepts %d under %d, not a multiple", (instance, multipleOf) => {
       expect(isDecimalMultiple(instance, multipleOf)).toBe(false);
+      expect(instance / multipleOf).toBeLessThan(2 ** 49);
       expect(validate({ multipleOf }, instance).ok).toBe(true);
-    });
-
-    it.each([
-      [1.8e307, 0.1],
-      [1e308, 0.1],
-      [1e308, 1e-8],
-      [1e23, 10],
-      [1e23, 5],
-    ])("refuses %d under %d, a multiple", (instance, multipleOf) => {
-      expect(isDecimalMultiple(instance, multipleOf)).toBe(true);
-      expect(issues({ multipleOf }, instance)).toEqual([rootIssue("multipleOf", { multipleOf })]);
     });
 
     it("accepts every power computed as A * 230 * phases, the reason for the tolerance", () => {
@@ -123,6 +112,34 @@ describe("string and number keywords", () => {
       expect(powers).toHaveLength(1602);
       expect(powers.filter((power) => !isDecimalMultiple(power, 0.1))).toHaveLength(116);
       expect(powers.filter((power) => !validate({ multipleOf: 0.1 }, power).ok)).toEqual([]);
+    });
+  });
+
+  describe("multipleOf numeric limits (not part of the tolerance, #146)", () => {
+    it.each([
+      ["saturation", 56294995342131.25, 0.1],
+      ["saturation", 56294995.35000001, 1e-7],
+    ])("%s: accepts %d under %d, not a multiple", (_limit, instance, multipleOf) => {
+      expect(isDecimalMultiple(instance, multipleOf)).toBe(false);
+      expect(instance / multipleOf).toBeGreaterThanOrEqual(2 ** 49);
+      expect(validate({ multipleOf }, instance).ok).toBe(true);
+    });
+
+    it.each([
+      ["overflow", 1.8e307, 0.1],
+      ["overflow", 1e308, 0.1],
+      ["overflow", 1e308, 1e-8],
+      ["unsafe integer", 1e23, 10],
+      ["unsafe integer", 1e23, 5],
+    ])("%s: refuses %d under %d, a multiple", (_limit, instance, multipleOf) => {
+      expect(isDecimalMultiple(instance, multipleOf)).toBe(true);
+      expect(issues({ multipleOf }, instance)).toEqual([rootIssue("multipleOf", { multipleOf })]);
+    });
+
+    it("unsafe integer: accepts 2^60 under 16, not a multiple as 1152921504606847000", () => {
+      expect(JSON.stringify(2 ** 60)).toBe("1152921504606847000");
+      expect(isDecimalMultiple(2 ** 60, 16)).toBe(false);
+      expect(validate({ multipleOf: 16 }, 2 ** 60).ok).toBe(true);
     });
   });
 

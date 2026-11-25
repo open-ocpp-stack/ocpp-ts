@@ -125,7 +125,8 @@ function codePointLength(value: string): number {
  * but a non-multiple within the tolerance passes (`1000000.0000000002 / 0.1`).
  * Two limits of the quotient: from 2^49 the tolerance reaches 0.5, so every
  * finite quotient passes; and a quotient that overflows to `Infinity` is
- * refused, exact multiple or not. ADR 0004 records why they are kept.
+ * refused, exact multiple or not. ADR 0004 gives the reason for the tolerance;
+ * the limits have none of their own, and #146 decides on them.
  */
 function isMultipleOf(value: number, divisor: number): boolean {
   if (Number.isInteger(value) && Number.isInteger(divisor)) {

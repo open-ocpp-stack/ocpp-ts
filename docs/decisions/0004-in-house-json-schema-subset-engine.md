@@ -54,7 +54,9 @@ by documented defaults.
 - Bad, because the maintenance is lasting: string formats, numeric edge
   cases (`multipleOf` with floats, code-point `maxLength`) and performance are
   ours.
-- Bad, because three `multipleOf` verdicts are known to be wrong: from a quotient
+- Bad, because `multipleOf` has three numeric limits, apart from its deliberate
+  tolerance ([#146](https://github.com/open-ocpp-stack/ocpp-ts/issues/146)
+  decides on them before v1.0): from a quotient
   of 2^49 every value passes; a quotient that overflows is refused; and under an
   integer divisor, an integer beyond 2^53 is checked on its binary value, so 1e23
   is refused under 10 and 5. With 0.1, the only divisor of the vendored schemas,
@@ -169,8 +171,8 @@ accepts every finite one from 2^49. Ajv's absolute 1e-10, set by this test, is a
 tolerance too and not a norm. The instances generated from the vendored schemas
 do not meet this deviation; the targeted cases and the reproductions do.
 
-The tolerance and the three engine limits are kept. Exact decimal arithmetic would
-remove them, but would refuse 3,595 of the 10,001 values computed as `i * 0.1`.
+The tolerance is kept. Exact decimal arithmetic would remove it, and the three
+engine limits with it, but would refuse 3,595 of the 10,001 values computed as `i * 0.1`.
 This run also measured it at about 430 ns instead of 8.5 ns per non-integer check,
 with a version that used BigInt for every one of them. A version with a fast path
 does not have that cost:
@@ -294,7 +296,9 @@ jq -r '.files | to_entries[] | "\(.value)  \(.key)"' $manifest | (cd "$upstream"
 
 ### `multipleOf` tolerance (2026-11-25, [#137](https://github.com/open-ocpp-stack/ocpp-ts/issues/137))
 
-Outcome: keep the tolerance and its three limits. The engine does not change.
+Outcome: keep the tolerance. The engine does not change. The three numeric limits
+are not part of this decision: see
+[`multipleOf` numeric limits](#multipleof-numeric-limits-2026-11-25-146).
 
 The alternative is exact decimal arithmetic on the shortest decimal that reads
 back as the value. It was prototyped with a fast path in binary floating point:
@@ -341,17 +345,45 @@ and three phases, multiplied from left to right unless the row says otherwise.
 The number of exact refusals depends on how the sender spells the computation, as
 the three rows show.
 
-What keeping it costs: these verdicts are wrong in exact decimal arithmetic, and
-`packages/sdk/test/json-schema-keywords.test.ts` names them.
-
-- Accepted, not multiples: 1000000.0000000002, 44228.99999999999,
-  56294995342131.25 and 56000000000000.05 under 0.1, and 56000000.00000005 under
-  1e-7. Ajv refuses all five.
-- Refused, multiples: 1.8e307 and 1e308 under 0.1, 1e308 under 1e-8, and 1e23
-  under 10 and 5. Ajv accepts all five.
+What keeping it costs: the tolerance accepts non-multiples, such as
+1000000.0000000002, 44228.99999999999 and 56000000000000.05 under 0.1, and
+56000000.00000005 under 1e-7. Ajv refuses all four.
+`packages/sdk/test/json-schema-keywords.test.ts` names them, and
+`packages/sdk/test/validation.test.ts` checks a tenth, a computed power and a
+non-multiple through `createValidator` in the three 1.6 messages that use
+`multipleOf`.
 
 With the prototype, the differential test met no unexplained disagreement with
 Ajv either.
+
+### `multipleOf` numeric limits (2026-11-25, [#146](https://github.com/open-ocpp-stack/ocpp-ts/issues/146))
+
+Outcome: the three limits stay for now, as defects and not as a choice.
+[#146](https://github.com/open-ocpp-stack/ocpp-ts/issues/146) decides on each
+before v1.0. The reason for the tolerance does not cover them.
+
+| Limit                                                        | Wrong verdict                                                                                          | Ajv         |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ | ----------- |
+| Saturation: from a quotient of 2^49, every finite one passes | accepted, not multiples: 56294995342131.25 under 0.1 and 56294995.35000001 under 1e-7                  | refuses     |
+| Overflow: an infinite quotient is refused                    | refused, multiples: 1.8e307 and 1e308 under 0.1, 1e308 under 1e-8                                      | accepts     |
+| Unsafe integers: `%` on binary values beyond 2^53            | refused, multiples: 1e23 under 10 and 5; accepted, not a multiple: 1152921504606847000 (2^60) under 16 | accepts all |
+
+They are tolerable until then because of their reach: 0.1 is the only divisor of
+the vendored schemas, where saturation starts at 5.6e13, overflow at 1.8e307, and
+the third cannot occur. An extension schema chooses its own divisor, so
+[validation](../validation.md#multipleof) states them as part of the public
+contract. The keyword test names these verdicts apart from those of the tolerance,
+and the differential test has one entry for each limit.
+
+A throwaway prototype (22 lines added, 4 removed) checked exactly from a quotient
+of 2^49 and for integers beyond 2^53, and kept the tolerance elsewhere. In the
+keyword, differential, property and JSON-Schema-Test-Suite tests, the 17 that then
+failed record the limits, and no new disagreement with Ajv appeared. It fixed
+overflow, saturation and unsafe integers on the values above, and still accepted
+56000000000000.05 under 0.1, below the threshold. It also refused values that the
+engine accepts because they were computed: of `(2^49 + 1 + i * 1009) * d` for i
+from 0 to 99,999, 40,000 under d = 0.1 and 34,192 under d = 1e-7. The trade differs
+by limit, hence one decision for each.
 
 ### Revisit trigger
 

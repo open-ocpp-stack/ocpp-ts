@@ -297,7 +297,7 @@ export const EXPLAINED: readonly Explained[] = [
     id: "multiple-of-engine-saturation",
     keyword: "multipleOf",
     accepts: "engine",
-    rule: "Ajv right. Known engine limit: from a quotient of 2^49 the relative tolerance reaches 0.5 and every finite quotient passes.",
+    rule: "Ajv right. Known engine limit (#146): from a quotient of 2^49 the relative tolerance reaches 0.5 and every finite quotient passes.",
     matches: multiple(({ exact, quotient }) => !exact && Math.abs(quotient) >= 2 ** 49),
     reproductions: multipleReproductions([56294995342131.25]),
   },
@@ -305,7 +305,7 @@ export const EXPLAINED: readonly Explained[] = [
     id: "multiple-of-engine-overflow",
     keyword: "multipleOf",
     accepts: "ajv",
-    rule: "Ajv right. Known engine limit: a quotient that overflows to Infinity is refused.",
+    rule: "Ajv right. Known engine limit (#146): a quotient that overflows to Infinity is refused.",
     matches: multiple(({ exact, quotient }) => exact && !Number.isFinite(quotient)),
     reproductions: multipleReproductions([Number.MAX_VALUE]),
   },
@@ -313,7 +313,7 @@ export const EXPLAINED: readonly Explained[] = [
     id: "multiple-of-engine-unsafe-integer",
     keyword: "multipleOf",
     accepts: "ajv",
-    rule: "Ajv right. Known engine limit: integers are compared with % on their binary values, and beyond 2^53 the binary value may differ from the JSON text (1e23 is 99999999999999991611392).",
+    rule: "Ajv right. Known engine limit (#146): integers are compared with % on their binary values, and beyond 2^53 the binary value may differ from the JSON text (1e23 is 99999999999999991611392).",
     // Every double beyond 2^53 is an integer. The bound names the rule: up to
     // 2^53, % and the exact test agree.
     matches: multiple(
