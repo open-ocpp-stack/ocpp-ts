@@ -7,6 +7,10 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+### Fixed
+
+- The types refuse a `dataTransfer` extension registry on OCPP 1.2, which has no DataTransfer, in `createValidator` and in `authorizeAction`: `ValidationExtensions<"1.2">["dataTransfer"]` is `never`. Generic versions, unions of versions and registries typed for no known version still take it, and `createValidator` still throws a `TypeError` on 1.2.
+
 ## [0.0.1-alpha.1] - 2026-11-24
 
 ### Added
