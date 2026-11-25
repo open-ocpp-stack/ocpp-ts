@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { cp, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { test, vi } from "vite-plus/test";
+import { afterEach, test, vi } from "vite-plus/test";
 import { checkModel, generateModel } from "./generate-model.mjs";
 import { fingerprint, readJson } from "./provenance.mjs";
 
@@ -30,8 +32,12 @@ const legacyVersions = [
 ];
 
 // Above the formatter's 20 s timeout, so that a test reports the stuck
-// formatter and its file rather than its own timeout.
+// formatter and its files rather than its own timeout.
 vi.setConfig({ testTimeout: 30_000 });
+
+// The calls go through, but for the failures two tests ask for.
+vi.mock("node:fs/promises", { spy: true });
+afterEach(() => vi.resetAllMocks());
 
 async function edit(directory, path, change) {
   const value = await readJson(directory, path);
@@ -541,159 +547,266 @@ test("rejects a direction rule action missing from the inventory", async () => {
   });
 });
 
-/** A formatter that runs `code` in Node, which leaves `--stdin-filepath=…` to it. */
-function fakeFormatter(code, timeout) {
-  return { command: process.execPath, args: ["-e", code, "--"], timeout };
+/** A formatter that runs `code` in Node, with the paths it is given as `files`. */
+function fakeFormatter(code, timeout = 20_000) {
+  const script = `const files = process.argv.slice(1); ${code}`;
+  return { command: process.execPath, args: ["-e", script, "--"], timeout };
 }
 
-// `vp` waited for its `oxfmt` child, so the fake has a child that shares its
-// stdio. Both end by themselves after 10 s: without the timeout this test
-// fails, it does not hang.
-test("fails within the timeout when the formatter never returns", async () => {
-  const stuck = fakeFormatter(
-    `process.on("SIGTERM", () => {});
-    require("node:child_process").spawn(
+/** Code that removes the blank line that marks a module as not formatted. */
+const formatting = `const { readFileSync, writeFileSync } = require("node:fs");
+  for (const file of files) writeFileSync(file, readFileSync(file, "utf8").trimStart());`;
+
+/**
+ * Code that leaves a child sharing its stdio, as `oxfmt` shares that of `vp`,
+ * and a file named after the pid of both in `pids`. The child ends by itself
+ * after 10 s: without the kill it waits for, a test fails, it does not hang.
+ */
+function leaveChild(pids, { detached = false } = {}) {
+  return `const child = require("node:child_process").spawn(
       process.execPath,
       ["-e", "setTimeout(() => {}, 10_000)"],
-      { stdio: "inherit" },
+      { stdio: "inherit", detached: ${detached} },
     );
-    setTimeout(() => process.exit(1), 10_000);`,
-    200,
+    child.unref();
+    for (const pid of [child.pid, process.pid]) {
+      require("node:fs").writeFileSync(${JSON.stringify(join(pids, "/"))} + pid, "");
+    }`;
+}
+
+/** `leaveChild`, in a formatter that traps SIGTERM and never returns, but for the same 10 s. */
+function neverReturn(pids) {
+  return `process.on("SIGTERM", () => {});
+    setTimeout(() => process.exit(1), 10_000);
+    ${leaveChild(pids)}`;
+}
+
+/** The pids of the formatter and its child, once both are known. */
+async function startedPids(directory) {
+  const pids = await readdir(directory);
+  assert.equal(pids.length, 2, "The formatter did not start its child");
+  return pids.map(Number);
+}
+
+async function isRunning(pid) {
+  try {
+    process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+  // An orphan stays visible as a zombie until PID 1 reaps it, when it does.
+  const stat = await readFile(`/proc/${pid}/stat`, "utf8").catch(() => "");
+  return !/\) Z /.test(stat);
+}
+
+async function assertEnded(pids) {
+  await vi.waitFor(
+    async () => {
+      for (const pid of pids) assert(!(await isRunning(pid)), `${pid} still runs`);
+    },
+    { timeout: 3000, interval: 20 },
   );
-  const start = performance.now();
-  await assert.rejects(generateModel(root, { formatter: stuck, concurrency: 1 }), {
-    message:
-      /^Formatter timed out after 200 ms on packages\/sdk\/src\/(model|validation)\/generated\/\w+\.ts$/,
+}
+
+/** Fails if `run` leaves a directory of the generator in the system's temporary directory. */
+async function withoutLeftovers(run) {
+  await withDirectory(async (directory) => {
+    vi.stubEnv("TMPDIR", directory);
+    try {
+      await run(directory);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    // `vp` also has its compile cache there.
+    const left = await readdir(directory);
+    assert.deepEqual(
+      left.filter((name) => name.startsWith("ocpp-ts-")),
+      [],
+    );
   });
-  const elapsed = performance.now() - start;
-  assert(elapsed < 8000, `Generation failed after ${elapsed} ms`);
+}
+
+const emittedPaths = [
+  output,
+  ...["v12", "v15", "v16", "v201", "v21"].flatMap((folder) => [
+    `${generated}/${folder}.ts`,
+    `${validation}/${folder}.ts`,
+  ]),
+].join(", ");
+
+test("removes its temporary directory after a generation", async () => {
+  await withoutLeftovers(() => generateModel(root));
 });
 
-test("reports the file and stderr of a formatter that fails", async () => {
+test("fails within the timeout when the formatter never returns", async () => {
+  await withDirectory(async (pids) => {
+    const formatter = fakeFormatter(neverReturn(pids), 1000);
+    const start = performance.now();
+    await withoutLeftovers(() =>
+      assert.rejects(generateModel(root, { formatter }), {
+        message: `Formatter timed out after 1000 ms on ${emittedPaths}`,
+      }),
+    );
+    const elapsed = performance.now() - start;
+    assert(elapsed < 8000, `Generation failed after ${elapsed} ms`);
+    await assertEnded(await startedPids(pids));
+  });
+});
+
+test("reports the stderr of a formatter that fails, with repository paths", async () => {
   const failing = fakeFormatter(
-    `process.stdin.resume().on("end", () => {
-      console.error("unexpected token");
-      process.exitCode = 3;
-    });`,
-    20_000,
+    `console.error("unexpected token in " + files[0]);
+    process.exitCode = 3;`,
   );
-  await assert.rejects(generateModel(root, { formatter: failing }), {
-    message:
-      /^Formatter failed on packages\/sdk\/src\/(model|validation)\/generated\/\w+\.ts: unexpected token\n$/,
-  });
+  await withoutLeftovers(() =>
+    assert.rejects(generateModel(root, { formatter: failing }), {
+      message: `Formatter failed on ${emittedPaths}: unexpected token in ${output}\n`,
+    }),
+  );
 });
 
-test("reports the file and error of a formatter that cannot start", async () => {
-  const missing = { command: join(root, "no-such-formatter"), args: [], timeout: 20_000 };
-  await assert.rejects(generateModel(root, { formatter: missing }), {
-    message:
-      /^Formatter failed on packages\/sdk\/src\/(model|validation)\/generated\/\w+\.ts: .*ENOENT/,
+// `spawn` emits "error" for the first failure, and throws for the second.
+for (const [code, command] of [
+  ["ENOENT", join(root, "no-such-formatter")],
+  ["ENOTDIR", join(root, "package.json", "no-such-formatter")],
+]) {
+  test(`reports the files and error of a formatter that cannot start (${code})`, async () => {
+    const formatter = { command, args: [], timeout: 20_000 };
+    await withoutLeftovers(() =>
+      assert.rejects(generateModel(root, { formatter }), ({ message }) => {
+        assert(message.startsWith(`Formatter failed on ${emittedPaths}: `), message);
+        assert(message.includes(code), message);
+        return true;
+      }),
+    );
   });
-});
-
-// `spawn` throws for this failure, instead of emitting "error".
-test("reports the file and error of a formatter that `spawn` refuses", async () => {
-  const refused = {
-    command: join(root, "package.json", "no-such-formatter"),
-    args: [],
-    timeout: 20_000,
-  };
-  await assert.rejects(generateModel(root, { formatter: refused, concurrency: 1 }), {
-    message: /^Formatter failed on packages\/sdk\/src\/model\/generated\/\w+\.ts: .*ENOTDIR/,
-  });
-});
+}
 
 for (const [end, code] of [
   ["exit code 3", "process.exitCode = 3;"],
   ["signal SIGKILL", 'process.kill(process.pid, "SIGKILL");'],
 ]) {
   test(`reports the ${end} of a formatter that fails without stderr`, async () => {
-    await assert.rejects(
-      generateModel(root, { formatter: fakeFormatter(code, 20_000), concurrency: 1 }),
-      { message: `Formatter failed on ${output}: ${end}` },
-    );
-  });
-}
-
-test("fails within the timeout when a child of a finished formatter keeps its output open", async () => {
-  const leaving = fakeFormatter(
-    `require("node:child_process")
-      .spawn(process.execPath, ["-e", "setTimeout(() => {}, 10_000)"], {
-        stdio: ["ignore", "inherit", "ignore"],
-      })
-      .unref();`,
-    1000,
-  );
-  const start = performance.now();
-  await assert.rejects(generateModel(root, { formatter: leaving, concurrency: 1 }), {
-    message: `Formatter timed out after 1000 ms on ${output}`,
-  });
-  const elapsed = performance.now() - start;
-  assert(elapsed < 8000, `Generation failed after ${elapsed} ms`);
-});
-
-// The rule makes the module larger than what a pipe holds, so the write is
-// still pending when the formatter ends.
-for (const [title, code, message] of [
-  [
-    "reports the stderr of a formatter that fails without reading its input",
-    'console.error("bad config"); process.exitCode = 3;',
-    /^Formatter failed on .*validation\/generated\/v12\.ts: bad config\n$/,
-  ],
-  [
-    "rejects the output of a formatter that succeeds without reading its input",
-    'console.log("export {};");',
-    /^Formatter failed on .*validation\/generated\/v12\.ts: Error: .*(EPIPE|ECONNRESET)/,
-  ],
-]) {
-  test(title, async () => {
-    await withCopy(async (directory) => {
-      await edit(directory, divergences, ({ rules }) => {
-        rules[0].padding = "x".repeat(5_000_000);
-      });
-      const formatter = fakeFormatter(
-        `if (process.argv.at(-1).endsWith("validation/generated/v12.ts")) { ${code} }
-        else process.stdin.pipe(process.stdout);`,
-        20_000,
-      );
-      await assert.rejects(generateModel(directory, { formatter }), { message });
+    await assert.rejects(generateModel(root, { formatter: fakeFormatter(code) }), {
+      message: `Formatter failed on ${emittedPaths}: ${end}`,
     });
   });
 }
 
-test("decodes a character the formatter writes in two parts", async () => {
-  const split = fakeFormatter(
-    `process.stdin.resume().on("end", () => {
-      process.stdout.write(Buffer.of(0xc3));
-      setTimeout(() => process.stdout.write(Buffer.of(0xa9)), 100);
-    });`,
-    20_000,
-  );
-  const model = await generateModel(root, { formatter: split });
-  assert.deepEqual([...new Set(Object.values(model))], ["é"]);
+// Out of reach of the kill, a child that left the process group only loses the streams.
+for (const [title, detached] of [
+  ["a child of a finished formatter", false],
+  ["a child that left the process group", true],
+]) {
+  test(`fails within the timeout when ${title} keeps its output open`, async () => {
+    await withDirectory(async (pids) => {
+      const formatter = fakeFormatter(leaveChild(pids, { detached }), 1000);
+      const start = performance.now();
+      await withoutLeftovers(() =>
+        assert.rejects(generateModel(root, { formatter }), {
+          message: `Formatter timed out after 1000 ms on ${emittedPaths}`,
+        }),
+      );
+      const elapsed = performance.now() - start;
+      assert(elapsed < 8000, `Generation failed after ${elapsed} ms`);
+      const started = await startedPids(pids);
+      if (detached) {
+        for (const pid of started) if (await isRunning(pid)) process.kill(pid, "SIGKILL");
+      }
+      await assertEnded(started);
+    });
+  });
+}
+
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+  test(`ends the formatter when ${signal} interrupts the generator`, async () => {
+    await withDirectory(async (pids) => {
+      await withoutLeftovers(async () => {
+        const formatter = fakeFormatter(neverReturn(pids));
+        const generator = new URL("generate-model.mjs", import.meta.url).href;
+        const child = spawn(process.execPath, [
+          "--input-type=module",
+          "-e",
+          `import { generateModel } from ${JSON.stringify(generator)};
+          await generateModel(${JSON.stringify(root)}, { formatter: ${JSON.stringify(formatter)} });`,
+        ]);
+        const errors = child.stderr.setEncoding("utf8").toArray();
+        const started = await vi.waitFor(() => startedPids(pids), { timeout: 8000, interval: 20 });
+        child.kill(signal);
+        assert.deepEqual(await once(child, "close"), [1, null]);
+        assert.match(
+          (await errors).join(""),
+          new RegExp(`Error: Formatter interrupted by ${signal} on ${emittedPaths}\n`),
+        );
+        await assertEnded(started);
+      });
+    });
+  });
+}
+
+test("listens to the signals only while the formatter runs", async () => {
+  const listeners = () =>
+    ["SIGINT", "SIGTERM", "SIGHUP"].map((signal) => process.listenerCount(signal));
+  const before = listeners();
+  await generateModel(root, { formatter: fakeFormatter(formatting) });
+  assert.deepEqual(listeners(), before, "After a success");
+  await assert.rejects(generateModel(root, { formatter: fakeFormatter("process.exitCode = 3;") }));
+  assert.deepEqual(listeners(), before, "After a failure");
 });
 
-test("keeps the order of the modules whichever format ends first", async () => {
-  const reversed = fakeFormatter(
-    `const path = process.argv.at(-1).replace("--stdin-filepath=", "");
-    process.stdin.resume().on("end", () => {
-      const wait = path.endsWith("actions.ts") ? 400 : path.includes("/model/") ? 200 : 0;
-      setTimeout(() => process.stdout.write(path), wait);
-    });`,
-    20_000,
-  );
-  const paths = [
-    output,
-    ...["v12", "v15", "v16", "v201", "v21"].flatMap((folder) => [
-      `${generated}/${folder}.ts`,
-      `${validation}/${folder}.ts`,
-    ]),
-  ];
-  const model = await generateModel(root, { formatter: reversed, concurrency: 4 });
-  assert.deepEqual(
-    Object.entries(model),
-    paths.map((path) => [path, path]),
-  );
+// `vp` exits with 0 whatever the number of files an ignore rule excludes, short
+// of all of them. This one is emitted as it is formatted.
+test("names a module that the formatter skipped", async () => {
+  await withoutLeftovers(async (directory) => {
+    const ignored = join(directory, "ignored");
+    await writeFile(ignored, "**/validation/generated/v21.ts\n");
+    const formatter = {
+      command: join(root, "node_modules/.bin/vp"),
+      args: ["fmt", `--ignore-path=${ignored}`],
+      timeout: 20_000,
+    };
+    await assert.rejects(generateModel(root, { formatter }), {
+      message: `Formatter left ${validation}/v21.ts missing, empty or unformatted`,
+    });
+  });
+});
+
+for (const [fault, code] of [
+  ["emptied", 'writeFileSync(files[0], "");'],
+  ["deleted", 'require("node:fs").unlinkSync(files[0]);'],
+]) {
+  test(`names a module that the formatter ${fault}`, async () => {
+    const formatter = fakeFormatter(`${formatting} ${code}`);
+    await withoutLeftovers(() =>
+      assert.rejects(generateModel(root, { formatter }), {
+        message: `Formatter left ${output} missing, empty or unformatted`,
+      }),
+    );
+  });
+}
+
+test("removes its temporary directory when a module cannot be written to it", async () => {
+  await withoutLeftovers(async () => {
+    vi.mocked(writeFile).mockRejectedValueOnce(new Error("ENOSPC"));
+    await assert.rejects(generateModel(root), { message: "ENOSPC" });
+  });
+});
+
+test("reports a temporary directory it cannot remove, unless the format failed first", async () => {
+  for (const [code, message] of [
+    [formatting, "EBUSY"],
+    ["process.exitCode = 3;", `Formatter failed on ${emittedPaths}: exit code 3`],
+  ]) {
+    await withDirectory(async (directory) => {
+      vi.stubEnv("TMPDIR", directory);
+      vi.mocked(rm).mockRejectedValueOnce(new Error("EBUSY"));
+      try {
+        await assert.rejects(generateModel(root, { formatter: fakeFormatter(code) }), { message });
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+  }
 });
 
 /** Fails if `fault` does not stop the generation before its first format. */
@@ -702,9 +815,7 @@ async function assertNothingFormatted(fault, message) {
     await fault(directory);
     await withDirectory(async (marks) => {
       const marking = fakeFormatter(
-        `require("node:fs").writeFileSync(${JSON.stringify(join(marks, "/"))} + process.pid, "");
-        process.stdin.pipe(process.stdout);`,
-        20_000,
+        `require("node:fs").writeFileSync(${JSON.stringify(join(marks, "/"))} + process.pid, "");`,
       );
       await assert.rejects(generateModel(directory, { formatter: marking }), message);
       // A format that a rejection did not stop would start in the background.
@@ -739,54 +850,4 @@ test("starts no format when the modules of a version cannot be emitted", async (
     assertNothingFormatted(dropResponseSchema, /No DataTransferResponse root type/),
     assertNothingFormatted(addUnusedSchema, /Schemas of OCPP 1\.2 used by no action/),
   ]);
-});
-
-test("ends the running formats and starts no other when one fails", async () => {
-  await withDirectory(async (pids) => {
-    const formatter = fakeFormatter(
-      `const { readdirSync, writeFileSync } = require("node:fs");
-      const pids = ${JSON.stringify(join(pids, "/"))};
-      setTimeout(() => process.exit(1), 10_000);
-      if (process.argv.at(-1).endsWith("/actions.ts")) {
-        setInterval(() => {
-          if (readdirSync(pids).length < 2) return;
-          console.error("unexpected token");
-          process.exit(3);
-        }, 10);
-      } else writeFileSync(pids + process.pid, "");`,
-      20_000,
-    );
-    const start = performance.now();
-    await assert.rejects(generateModel(root, { formatter, concurrency: 3 }), {
-      message: `Formatter failed on ${output}: unexpected token\n`,
-    });
-    const elapsed = performance.now() - start;
-    const started = await readdir(pids);
-    assert.equal(started.length, 2);
-    for (const pid of started) {
-      assert.throws(() => process.kill(Number(pid), 0), { code: "ESRCH" });
-    }
-    assert(elapsed < 8000, `Generation failed after ${elapsed} ms`);
-  });
-});
-
-test("runs no more formats at once than its concurrency", async () => {
-  await withDirectory(async (running) => {
-    const counting = fakeFormatter(
-      `const { readdirSync, rmSync, writeFileSync } = require("node:fs");
-      const running = ${JSON.stringify(join(running, "/"))};
-      writeFileSync(running + process.pid, "");
-      process.stdin.resume().on("end", () => {
-        setTimeout(() => {
-          const peers = readdirSync(running).length;
-          rmSync(running + process.pid);
-          if (peers > 2) process.exitCode = 3;
-          else process.stdout.write(String(peers));
-        }, 100);
-      });`,
-      20_000,
-    );
-    const model = await generateModel(root, { formatter: counting, concurrency: 2 });
-    assert.equal(Math.max(...Object.values(model).map(Number)), 2);
-  });
 });
