@@ -139,6 +139,13 @@ describe("applyRules", () => {
     expect(result.normalized).toBe(payload);
   });
 
+  it("does not rename the length of a list", () => {
+    const payload = { l: [1] };
+    const { normalized, outcomes } = apply(payload, rename("r", "/l/length", "x"));
+    expect(normalized).toBe(payload);
+    expect(outcomes).toEqual([{ rule: "r", status: "skipped", reason: "no-match" }]);
+  });
+
   it("reads escaped names", () => {
     const payload = { "a/b": { "c~d": null, "~1": null } };
     const { normalized } = apply(

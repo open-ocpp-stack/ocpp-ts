@@ -25,7 +25,7 @@ const longRule = {
   behavior: "accept-long-error-description",
   reason: "Stack traces in the description",
 } as const;
-const define = (rules: readonly unknown[], versions: readonly unknown[] = ["2.0.1"]) =>
+const define = (rules: unknown, versions: unknown = ["2.0.1"]) =>
   // Plain JavaScript reaches the runtime checks past the types.
   defineCompatibilityProfile({ id: "p", appliesTo: { versions }, rules } as never);
 
@@ -100,16 +100,25 @@ describe("defineCompatibilityProfile", () => {
   });
 
   it.each([
-    ["no profile", undefined],
-    ["null", null],
-    ["a list", []],
-    ["a function", () => ({})],
-    ["no id", { appliesTo: { versions: ["2.0.1"] }, rules: [nullRule] }],
-    ["an empty id", { id: "", appliesTo: { versions: ["2.0.1"] }, rules: [nullRule] }],
-    ["no appliesTo", { id: "p", rules: [nullRule] }],
-    ["no rules", { id: "p", appliesTo: { versions: ["2.0.1"] } }],
-    ["an unknown property", { id: "p", mode: "apply", appliesTo: {}, rules: [] }],
-  ])("refuses a profile with %s", (_label, profile) => {
+    ["no profile", undefined, "profile must be an object"],
+    ["null", null, "profile must be an object"],
+    ["a list", [], "profile must be an object"],
+    ["a function", () => ({}), "must be plain data"],
+    ["no id", { appliesTo: { versions: ["2.0.1"] }, rules: [nullRule] }, "id must be a non-empty"],
+    [
+      "an empty id",
+      { id: "", appliesTo: { versions: ["2.0.1"] }, rules: [nullRule] },
+      "id must be a non-empty",
+    ],
+    ["no appliesTo", { id: "p", rules: [nullRule] }, "appliesTo must be an object"],
+    ["no rules", { id: "p", appliesTo: { versions: ["2.0.1"] } }, "non-empty list of rules"],
+    [
+      "an unknown property",
+      { id: "p", mode: "apply", appliesTo: { versions: ["2.0.1"] }, rules: [nullRule] },
+      'Compatibility profile "p" has an unknown property "mode"',
+    ],
+  ])("refuses a profile with %s", (_label, profile, message) => {
+    expect(() => defineCompatibilityProfile(profile as never)).toThrow(message);
     expect(() => defineCompatibilityProfile(profile as never)).toThrow(TypeError);
   });
 
@@ -124,17 +133,20 @@ describe("defineCompatibilityProfile", () => {
   });
 
   it.each([
-    ["none", []],
-    ["an unknown one", ["2.0"]],
-    ["an inherited name", ["toString"]],
-    ["one twice", ["2.0.1", "2.0.1"]],
-    ["a list that reads like one", [["2.0.1"]]],
-    ["a hole", Array(1)],
-  ])("refuses versions with %s", (_label, versions) => {
+    ["none", [], "versions must be a non-empty list of OCPP versions"],
+    ["an unknown one", ["2.0"], 'versions has "2.0", which is not an OCPP version'],
+    ["an inherited name", ["toString"], 'versions has "toString", which is not an OCPP version'],
+    ["one twice", ["2.0.1", "2.0.1"], 'lists "2.0.1" twice'],
+    ["a list that reads like one", [["2.0.1"]], 'has ["2.0.1"], which is not an OCPP version'],
+    ["a hole", Array(1), "versions has undefined, which is not an OCPP version"],
+    ["no list, but what reads like one", { length: 1, 0: "2.0.1" }, "must be a non-empty list"],
+  ])("refuses versions with %s", (_label, versions, message) => {
+    expect(() => define([nullRule], versions)).toThrow(message);
     expect(() => define([nullRule], versions)).toThrow(TypeError);
   });
 
   it.each([
+    ["no list, but what reads like one", { length: 1, 0: nullRule }, "non-empty list of rules"],
     ["an empty list", [], "non-empty list of rules"],
     ["a hole", Array(1), "must be an object"],
     ["two rules of one id", [nullRule, { ...longRule, id: nullRule.id }], "is defined twice"],
@@ -199,7 +211,9 @@ describe("defineCompatibilityProfile", () => {
     "/*/a",
     "/*/*/a",
     "/a/0",
+    "/a/12",
     "/0/a",
+    "/-",
     "/a/-/b",
     "/a~",
     "/a~2",
