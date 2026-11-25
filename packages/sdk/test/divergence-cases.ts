@@ -149,8 +149,9 @@ export const lengthCases: readonly LengthCase[] = [
   length("1.5-status-notification-request-vendor-id", "StatusNotification", "request", "6.41", "/vendorId", 255, status("vendorId")),
 ];
 
-// The 1.2 RemoteStartTransaction connectorId has no case here: its only rule is
-// the one on its presence, below.
+// The lower bound of the 1.2 RemoteStartTransaction connectorId has no case here:
+// what breaks it also breaks the rule on its presence, below. It has tests of its
+// own in validation-divergences.test.ts.
 // prettier-ignore
 export const minimumCases: readonly MinimumCase[] = [
   minimum("1.2-change-availability-request-connector-id", "ChangeAvailability", "6.6", 0, connectorIn(inoperative)),
@@ -167,7 +168,7 @@ export const minimumCases: readonly MinimumCase[] = [
   minimum("1.5-unlock-connector-request-connector-id", "UnlockConnector", "6.45", 1, connectorIn({})),
 ];
 
-/** Every rule: the bounds, and the only one that is not a bound. */
+/** Every rule that a payload can break alone: the bounds, and the only one that is not a bound. */
 export const divergenceCases: readonly DivergenceCase[] = [
   ...lengthCases,
   ...minimumCases,

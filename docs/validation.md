@@ -223,8 +223,9 @@ definitions. Today there are three kinds:
   works the other way: `"block"` refuses its presence, at the root pointer, with
   the keyword `additionalProperties` and the category `structure`; `"warn"`
   accepts it with a warning; `"ignore"` accepts it. The specification bounds
-  that `connectorId` too, with no rule of its own: this one already reports or
-  refuses every value.
+  that `connectorId` too, which is the lower bound
+  `1.2-remote-start-transaction-request-connector-id`: a value of 0 or less breaks
+  both rules, the presence first.
 
 These are not rules:
 

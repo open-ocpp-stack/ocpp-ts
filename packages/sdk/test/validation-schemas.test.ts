@@ -207,7 +207,7 @@ describe("specification divergence keyword guard", () => {
   const compiler = createSchemaCompiler({ defaultDraft: "draft-04" });
 
   it("covers every rule", () => {
-    expect(rules).toHaveLength(24 + 21);
+    expect(rules).toHaveLength(25 + 21);
   });
 
   it("compiles every rule with the internal engine", () => {

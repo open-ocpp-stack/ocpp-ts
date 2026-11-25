@@ -17,6 +17,7 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 
 - The types refuse a `dataTransfer` extension registry on OCPP 1.2, which has no DataTransfer, in `createValidator` and in `authorizeAction`: `ValidationExtensions<"1.2">["dataTransfer"]` is `never`. Generic versions, unions of versions and registries typed for no known version still take it, and `createValidator` still throws a `TypeError` on 1.2.
 - `encodeFrame` sends the values it checked. A hidden or inherited `toJSON` could replace a payload or the message id after the checks, a getter that changed between two reads could be sent as `null` or dropped, and `JSON.rawJSON` text went out unchecked.
+- The OCPP 1.2 `RemoteStartTransaction` request reports a `connectorId` of 0 or less (1.2 §6.22) on its own, with the new rule `1.2-remote-start-transaction-request-connector-id`: a second warning at `specificationDivergences: "warn"`, a second diagnostic at `"block"`, whose `code` stays `FormationViolation`. A positive or absent `connectorId` gives the same result as before.
 
 ## [0.0.1-alpha.1] - 2026-11-24
 

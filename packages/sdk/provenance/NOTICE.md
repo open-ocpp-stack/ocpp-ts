@@ -124,9 +124,9 @@ above; the maintainer accepted this residual risk on 2026-11-23. The package
 ships these schemas in `derived-schemas/`, with their manifest and their own
 notice, and the TypeScript types generated from them.
 
-The generated validation modules of OCPP 1.2 and 1.5 also carry 45 rules for the
+The generated validation modules of OCPP 1.2 and 1.5 also carry 46 rules for the
 points where a specification and its WSDLs disagree. Each rule holds an id, an
-action, a message kind, and the document and section it cites. 44 of them hold
+action, a message kind, and the document and section it cites. 45 of them hold
 the path of one field and one numeric limit on it, a maximum length or a lower
 bound. The last one names the property that only the 1.2 specification has.
 These limits, the names of their fields and the section numbers are read from
