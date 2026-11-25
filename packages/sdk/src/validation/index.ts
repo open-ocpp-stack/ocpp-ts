@@ -48,10 +48,13 @@ import {
   compileExtensions,
   customDataIssues,
   dataTransferKey,
+  decodeJsonData,
   issuesAt,
 } from "./extensions.js";
 import type {
   ActionDescriptor,
+  CheckedData,
+  DecodedData,
   ExtensionIssue,
   ValidationContext,
   ValidationExtensions,
@@ -80,6 +83,7 @@ export type {
   CustomDataDescriptor,
   DataTransferDescriptor,
   ExtensionRoute,
+  JsonDataTransferDescriptor,
   ValidationContext,
   ValidationExtensions,
 } from "./extensions.js";
@@ -131,9 +135,15 @@ type DivergenceOption<V extends Version> = V extends DivergentVersion
 
 /** One broken rule. It names where and which rule, never the offending value. */
 export interface ValidationDiagnostic<V extends Version> {
-  /** RFC 6901 JSON Pointer to the failing payload node, `""` for the root. */
+  /**
+   * RFC 6901 JSON Pointer to the failing payload node, `""` for the root. Below
+   * `/data` it goes on into the value decoded by `dataEncoding`.
+   */
   readonly instancePath: string;
-  /** Schema keyword that failed, or `action` when no schema exists for the action and kind. */
+  /**
+   * Schema keyword that failed, `action` when no schema exists for the action
+   * and kind, or `dataEncoding` when the DataTransfer `data` cannot be decoded.
+   */
   readonly keyword: string;
   readonly category: DiagnosticCategory;
   readonly code: ValidationErrorCode<V>;
@@ -199,10 +209,25 @@ type DivergenceResult =
       readonly warnings?: readonly SpecificationDivergenceWarning[];
     }
   | { readonly ok: false };
-type Failed<V extends Version, T> = Result<T, ValidationFailure<V>> &
-  (V extends DivergentVersion ? DivergenceResult : unknown);
+/** Members that only the DataTransfer results of OCPP 1.6 have. */
+type DecodedResult =
+  | {
+      readonly ok: true;
+      /**
+       * The value of a `data` that its registration decodes
+       * (`dataEncoding: "json"`); absent otherwise. The payload keeps the text.
+       */
+      readonly decodedData?: unknown;
+    }
+  | { readonly ok: false };
+// DecodedResult is not distributive: a union of versions keeps the plain result.
+type Failed<V extends Version, T, A extends string = never> = Result<T, ValidationFailure<V>> &
+  (V extends DivergentVersion ? DivergenceResult : unknown) &
+  ([V, "DataTransfer"] extends ["1.6", A] ? DecodedResult : unknown);
 /** {@link Failed} as the implementation builds it, for every version at once. */
-type Checked<V extends Version, T> = Result<T, ValidationFailure<V>> & DivergenceResult;
+type Checked<V extends Version, T> = Result<T, ValidationFailure<V>> &
+  DivergenceResult &
+  DecodedResult;
 type Issue = ExtensionIssue & { readonly rule?: BrokenRule["rule"] };
 /** Payload kinds of a CALL action, the only kinds a registered action has. */
 type CallKind = "request" | "response";
@@ -228,30 +253,31 @@ export interface Validator<V extends Version, X extends ActionDescriptor = never
   /**
    * Checks `payload`; never throws for any payload. `context` carries the keys
    * of a DataTransfer response, which has none of its own. A success lists the
-   * broken {@link SpecificationDivergence} rules in `warnings`.
+   * broken {@link SpecificationDivergence} rules in `warnings`, and holds the
+   * `decodedData` of a 1.6 DataTransfer registered with `dataEncoding`.
    */
   validate(
     action: string,
     kind: PayloadKind<V>,
     payload: unknown,
     context?: ValidationContext,
-  ): Failed<V, void>;
+  ): Failed<V, void, string>;
   /**
    * Checks `payload` and returns it, unchanged and typed, with the `warnings`
-   * of `validate`; never throws for any payload.
+   * and `decodedData` of `validate`; never throws for any payload.
    */
   safeParse<A extends CallAction<V, ActionRole>>(
     action: A,
     kind: "request",
     payload: unknown,
     context?: ValidationContext,
-  ): Failed<V, RequestOf<V, A>>;
+  ): Failed<V, RequestOf<V, A>, A>;
   safeParse<A extends CallAction<V, ActionRole>>(
     action: A,
     kind: "response",
     payload: unknown,
     context?: ValidationContext,
-  ): Failed<V, ResponseOf<V, A>>;
+  ): Failed<V, ResponseOf<V, A>, A>;
   safeParse<A extends SendAction<V>>(
     action: A,
     kind: "send",
@@ -271,8 +297,8 @@ export interface Validator<V extends Version, X extends ActionDescriptor = never
     context?: ValidationContext,
   ): Failed<V, unknown>;
   /**
-   * Checks `payload` and returns it, unchanged and typed. It returns no
-   * warnings: use `safeParse` or `validate` to read them.
+   * Checks `payload` and returns it, unchanged and typed. It returns neither
+   * warnings nor decoded data: use `safeParse` or `validate` to read them.
    *
    * @throws ValidationError when the payload is invalid.
    */
@@ -321,7 +347,8 @@ export interface Validator<V extends Version, X extends ActionDescriptor = never
  * malformed (not checked at `"ignore"`), or an extension registration is malformed,
  * duplicated, names a catalog action, belongs to a registry the version has no
  * use for (DataTransfer in OCPP 1.2, CustomData before 2.0.1; even an empty
- * list is refused) or carries a schema the engine refuses.
+ * list is refused), has a `dataEncoding` on another version than 1.6 or carries
+ * a schema the engine refuses.
  */
 export function createValidator<V extends Version, X extends ActionDescriptor = never>(
   options: ValidatorOptions<V, X>,
@@ -346,7 +373,12 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
   >;
 
   const categorize = (keyword: string): DiagnosticCategory =>
-    keyword === "action" ? "unknown-action" : categoryOf(keyword);
+    keyword === "action"
+      ? "unknown-action"
+      : // Implementation policy: a frame whose `data` is no JSON text is itself valid JSON.
+        keyword === "dataEncoding"
+        ? "value"
+        : categoryOf(keyword);
 
   // Field by field: the engine's params may carry payload values.
   const diagnostic = ({
@@ -392,15 +424,17 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
    * Issues of the rules that block, then of the DataTransfer and CustomData
    * registries, once the payload is normative. They share one `maxIssues`
    * budget, in that order, DataTransfer data first; the list ends with one
-   * `maxIssues` issue when any issue was dropped.
+   * `maxIssues` issue when any issue was dropped. `decoded` holds the valid
+   * value of a DataTransfer `data` that its registration decodes.
    */
-  function strictIssues(
+  function strictChecks(
     action: string,
     kind: PayloadKind<V>,
     payload: unknown,
     context: ValidationContext | undefined,
     blocking: BrokenRules,
-  ): readonly Issue[] {
+  ): { readonly issues: readonly Issue[]; readonly decoded?: DecodedData | undefined } {
+    let decoded: DecodedData | undefined;
     const issues: Issue[] = [...blocking.issues];
     let { dropped } = blocking;
     const message = payload as { vendorId?: string; messageId?: string; data?: unknown };
@@ -419,7 +453,12 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
       );
       const validator = registered?.[kind as CallKind];
       if (validator !== undefined && Object.hasOwn(message, "data")) {
-        dropped = appendWithin(issues, issuesAt(validator, message.data, "/data"), maxIssues);
+        const result: CheckedData =
+          registered?.json === true
+            ? decodeJsonData(validator, message.data, "/data", maxDepth)
+            : { issues: issuesAt(validator, message.data, "/data") };
+        dropped = appendWithin(issues, result.issues, maxIssues);
+        decoded = result.decoded;
       } else if (validator !== undefined && registered?.required === true) {
         // The engine's `required` diagnostic: at the object missing the property.
         dropped = appendWithin(issues, [{ instancePath: "", keyword: "required" }], maxIssues);
@@ -433,7 +472,7 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
         maxIssues,
       );
     }
-    return dropped ? [...issues, MAX_ISSUES_ISSUE] : issues;
+    return { issues: dropped ? [...issues, MAX_ISSUES_ISSUE] : issues, decoded };
   }
 
   const isKind = (kind: string): kind is PayloadKind<V> =>
@@ -456,12 +495,14 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
     const isNormative = normative.length === 0;
     const broken = isNormative ? brokenRules(action, kind, payload) : NO_BROKEN_RULE;
     const blocking = level === "block" ? broken : NO_BROKEN_RULE;
-    const issues = isNormative ? strictIssues(action, kind, payload, context, blocking) : normative;
+    const { issues, decoded } = isNormative
+      ? strictChecks(action, kind, payload, context, blocking)
+      : { issues: normative };
     const diagnostics = issues.map(diagnostic);
     const [first] = diagnostics;
     if (first === undefined) {
       const warnings = broken.issues.map(warning);
-      return { ok: true, value: undefined, ...(warnings.length > 0 && { warnings }) };
+      return { ok: true, value: undefined, ...(warnings.length > 0 && { warnings }), ...decoded };
     }
     return {
       ok: false,

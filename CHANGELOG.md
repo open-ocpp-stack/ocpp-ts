@@ -7,6 +7,10 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+### Added
+
+- Opt-in JSON decoding of the OCPP 1.6 DataTransfer `data`: `defineDataTransfer({ …, dataEncoding: "json" })` validates the decoded value against the request or response schema of its `vendorId` and `messageId`, and a success of `validate` or `safeParse` returns it as `decodedData`. The payload keeps the received text. A text that is not JSON fails at `/data` with the keyword `dataEncoding` and the code `PropertyConstraintViolation`, and `maxDepth` bounds the whole decoded value. Other versions refuse the option, in the types and with a `TypeError`. Registrations without it give the same results as before.
+
 ### Changed
 
 - **Breaking:** the generated payload types of `./model/v12`, `./model/v15`, `./model/v16`, `./model/v201` and `./model/v21` are type aliases instead of interfaces, so `encodeFrame` takes a generated payload as it is: `encodeFrame([3, id, response], { version })` no longer needs `{ ...response }`. Code that adds properties to these types by module augmentation no longer compiles: declare a type of your own, for example `interface MyRequest extends AuthorizeRequest { … }`, which still compiles. `encodeFrame` still refuses the interfaces you write, and `{ ...payload }` still makes them acceptable. Nothing changes at run time.

@@ -12,6 +12,7 @@ import type {
   AuthorizationOptions,
   CustomDataDescriptor,
   DataTransferDescriptor,
+  JsonDataTransferDescriptor,
   ValidationExtensions,
   Validator,
   VersionSchemas,
@@ -149,15 +150,18 @@ type Registry<V extends Version, K extends "customData" | "dataTransfer"> = Excl
   undefined
 >;
 type Transfers = readonly DataTransferDescriptor[];
+// Where `dataEncoding` is refused, and where it is accepted.
+type PlainTransfers = readonly (DataTransferDescriptor & { readonly dataEncoding?: undefined })[];
+type JsonTransfers = readonly (DataTransferDescriptor | JsonDataTransferDescriptor)[];
 type Customs = readonly CustomDataDescriptor[];
-export type Transfer15 = Expect<Equal<Registry<"1.5", "dataTransfer">, Transfers>>;
-export type Transfer16 = Expect<Equal<Registry<"1.6", "dataTransfer">, Transfers>>;
-export type Transfer2x = Expect<Equal<Registry<"2.0.1" | "2.1", "dataTransfer">, Transfers>>;
+export type Transfer15 = Expect<Equal<Registry<"1.5", "dataTransfer">, PlainTransfers>>;
+export type Transfer16 = Expect<Equal<Registry<"1.6", "dataTransfer">, JsonTransfers>>;
+export type Transfer2x = Expect<Equal<Registry<"2.0.1" | "2.1", "dataTransfer">, PlainTransfers>>;
 export type Custom1x = Expect<Equal<Registry<"1.2" | "1.5" | "1.6", "customData">, never>>;
 export type Custom201 = Expect<Equal<Registry<"2.0.1", "customData">, Customs>>;
 export type Custom21 = Expect<Equal<Registry<"2.1", "customData">, Customs>>;
 // Without a known version, every registry some version has is accepted.
-export type AnyTransfer = Expect<Equal<Registry<Version, "dataTransfer">, Transfers>>;
+export type AnyTransfer = Expect<Equal<Registry<Version, "dataTransfer">, JsonTransfers>>;
 export type AnyCustom = Expect<Equal<Registry<Version, "customData">, Customs>>;
 
 // A generic version takes the registry: the refusal on 1.2 is a TypeError at creation.
@@ -298,8 +302,8 @@ export const defaultOptions12 = (options: AuthorizationOptions) =>
   authorizeAction({ version: "1.2", ...boot }, options);
 
 // A version that may be 1.2 takes the registry, and so does an untyped one.
-export type UnionTransfer = Expect<Equal<Registry<"1.2" | "1.6", "dataTransfer">, Transfers>>;
-export type UntypedTransfer = Expect<Equal<Registry<any, "dataTransfer">, Transfers>>;
+export type UnionTransfer = Expect<Equal<Registry<"1.2" | "1.6", "dataTransfer">, JsonTransfers>>;
+export type UntypedTransfer = Expect<Equal<Registry<any, "dataTransfer">, JsonTransfers>>;
 export const unionTransfer = (
   version: "1.2" | "1.6",
   schemas: VersionSchemas<"1.2" | "1.6">,
@@ -379,3 +383,125 @@ export const genericNestedExcess = <V extends Version>(version: V, schemas: Vers
     // @ts-expect-error not a field of a DataTransfer registration
     extensions: { dataTransfer: [{ vendorId: "acme", vendor: "acme" }] },
   });
+
+// `dataEncoding` is a 1.6 registration, inline or defined.
+interface Level {
+  readonly level: number;
+}
+const encoded = defineDataTransfer<Level>({
+  vendorId: "acme",
+  messageId: "Level",
+  dataEncoding: "json",
+  request: schema,
+});
+export type Encoded = Expect<Equal<typeof encoded, JsonDataTransferDescriptor<Level>>>;
+export type NotEncoded = Expect<Equal<typeof transfer, DataTransferDescriptor>>;
+export const encodedIsTransfer: DataTransferDescriptor<Level> = encoded;
+const validator16 = createValidator({
+  version: "1.6",
+  schemas: v16,
+  extensions: { dataTransfer: [encoded, transfer, { vendorId: "acme", dataEncoding: "json" }] },
+});
+authorizeAction({ version: "1.6", ...boot }, { extensions: { dataTransfer: [encoded] } });
+
+// @ts-expect-error json is the only encoding
+export const xmlEncoding = defineDataTransfer({ vendorId: "acme", dataEncoding: "xml" });
+const wide = { vendorId: "acme", dataEncoding: "json" };
+// @ts-expect-error the encoding is a literal, not any string
+export const wideEncoding = defineDataTransfer(wide);
+export const encoded12 = createValidator({
+  version: "1.2",
+  schemas: v12,
+  // @ts-expect-error OCPP 1.2 has no DataTransfer
+  extensions: { dataTransfer: [encoded] },
+});
+export const encoded15 = createValidator({
+  version: "1.5",
+  schemas: v15,
+  // @ts-expect-error dataEncoding is for OCPP 1.6
+  extensions: { dataTransfer: [encoded] },
+});
+export const encoded201 = createValidator({
+  version: "2.0.1",
+  schemas: v201,
+  // @ts-expect-error dataEncoding is for OCPP 1.6
+  extensions: { dataTransfer: [encoded] },
+});
+export const encoded21 = createValidator({
+  version: "2.1",
+  schemas: v21,
+  // @ts-expect-error dataEncoding is for OCPP 1.6
+  extensions: { dataTransfer: [encoded] },
+});
+export const inlineEncoded15 = createValidator({
+  version: "1.5",
+  schemas: v15,
+  // @ts-expect-error dataEncoding is for OCPP 1.6
+  extensions: { dataTransfer: [{ vendorId: "acme", dataEncoding: "json" }] },
+});
+export const inlineEncoded201 = createValidator({
+  version: "2.0.1",
+  schemas: v201,
+  // @ts-expect-error dataEncoding is for OCPP 1.6
+  extensions: { dataTransfer: [transfer, { vendorId: "acme", dataEncoding: "json" }] },
+});
+export const inlineEncoded21 = createValidator({
+  version: "2.1",
+  schemas: v21,
+  // @ts-expect-error dataEncoding is for OCPP 1.6
+  extensions: { dataTransfer: [{ vendorId: "acme", dataEncoding: "json" }] },
+});
+const encodedRegistry = { actions: [plus], dataTransfer: [encoded] };
+export const mixedEncoded21 = createValidator({
+  version: "2.1",
+  schemas: v21,
+  // @ts-expect-error dataEncoding is for OCPP 1.6
+  extensions: encodedRegistry,
+});
+// @ts-expect-error dataEncoding is for OCPP 1.6
+authorizeAction({ version: "2.1", ...boot }, { extensions: { dataTransfer: [encoded] } });
+// @ts-expect-error dataEncoding is for OCPP 1.6
+authorizeAction({ version: "1.5", ...boot }, { extensions: { dataTransfer: [encoded] } });
+export const union2x = (version: "2.0.1" | "2.1", schemas: VersionSchemas<"2.0.1" | "2.1">) =>
+  createValidator({
+    version,
+    schemas,
+    // @ts-expect-error neither version decodes data
+    extensions: { dataTransfer: [encoded] },
+  });
+// A version that may be 1.6 takes it: the refusal is then a TypeError at creation.
+export const unionEncoded = (
+  version: "1.6" | "2.1",
+  schemas: VersionSchemas<"1.6" | "2.1">,
+): PlusResponse =>
+  createValidator({ version, schemas, extensions: encodedRegistry }).parse(
+    "HeartbeatPlus",
+    "response",
+    {},
+  );
+export const anyEncoded = <V extends Version>(version: V, schemas: VersionSchemas<V>) =>
+  createValidator({ version, schemas, extensions: { dataTransfer: [encoded] } });
+
+// `decodedData` is on the success of a 1.6 DataTransfer, request and response.
+const decodedRequest = validator16.safeParse("DataTransfer", "request", {});
+const decodedResponse = validator16.safeParse("DataTransfer", "response", {});
+const decodedValidate = validator16.validate("DataTransfer", "request", {});
+export const decodedRequestData = decodedRequest.ok ? decodedRequest.decodedData : undefined;
+export const decodedResponseData = decodedResponse.ok ? decodedResponse.decodedData : undefined;
+export const decodedValidateData = decodedValidate.ok ? decodedValidate.decodedData : undefined;
+export type DecodedData = Expect<Equal<typeof decodedRequestData, unknown>>;
+export type DecodedPayload = Expect<
+  Equal<ValueOf<typeof decodedRequest>, RequestOf<"1.6", "DataTransfer">>
+>;
+// @ts-expect-error a failure has no decoded data
+export const failedData = decodedRequest.ok ? undefined : decodedRequest.decodedData;
+if (decodedRequest.ok) {
+  // @ts-expect-error the result is read-only
+  decodedRequest.decodedData = {};
+}
+const authorize16 = validator16.safeParse("Authorize", "request", {});
+// @ts-expect-error only DataTransfer has data
+export const authorizeData = authorize16.ok ? authorize16.decodedData : undefined;
+const transfer201 = validator.safeParse("DataTransfer", "request", {});
+// @ts-expect-error 2.0.1 data is not decoded
+export const transferData201 = transfer201.ok ? transfer201.decodedData : undefined;
