@@ -276,6 +276,29 @@ const wireInspectionResult = {
   connection: { id: "A" },
   errors: [],
 };
+// Run by each consumer: virtual time settles a long promise chain before the
+// next task on this runtime, and then lets the process end.
+const testingControls = [
+  'import { createSeededIds, createVirtualTime } from "@open-ocpp-stack/ocpp-ts/testing";',
+  'const time = createVirtualTime({ start: new Date("2026-01-01T00:00:00Z") });',
+  "const ran = [];",
+  "const schedule = (delayMs, name) => time.scheduler.schedule(delayMs, async () => {",
+  "  ran.push(name);",
+  "  for (let turn = 0; turn < 5000; turn += 1) await null;",
+  '  ran.push(name + " settled at " + time.clock.now());',
+  "});",
+  'schedule(86_400_000, "second");',
+  'schedule(10, "first");',
+  "await time.advance(86_400_000);",
+  "const ids = createSeededIds(0);",
+  "console.log(JSON.stringify({ ran, date: time.clock.date(), id: ids.next() }));",
+  "",
+].join("\n");
+const testingControlsResult = {
+  ran: ["first", "first settled at 10", "second", "second settled at 86400000"],
+  date: "2026-01-02T00:00:00.000Z",
+  id: "e220a839-7b1d-4daf-ae78-9e6aa1b965f4",
+};
 // Each script runs alone, in its own process: a schema set is loaded alone.
 const consumerScripts = new Map([
   // heartbeatInterval is optional in OCPP 1.2 and required in OCPP 1.5.
@@ -323,6 +346,7 @@ const consumerScripts = new Map([
   ],
   ["wire-codec", { source: wireCodec, expected: wireCodecResult }],
   ["wire-inspection", { source: wireInspection, expected: wireInspectionResult }],
+  ["testing-controls", { source: testingControls, expected: testingControlsResult }],
 ]);
 const entryPoints = new Map([
   [".", "index"],
@@ -333,6 +357,7 @@ const entryPoints = new Map([
   ["./model/v201", "model/v201"],
   ["./model/v21", "model/v21"],
   ["./rpc", "rpc/index"],
+  ["./testing", "testing/index"],
   ["./wire", "wire/index"],
   ["./transports/memory", "transports/memory"],
   ["./validation", "validation/index"],
@@ -519,7 +544,10 @@ try {
   ];
   const runtimeFiles = [
     ...entryPoints.values(),
+    "rpc/ports",
     "rpc/session",
+    "testing/seeded-ids",
+    "testing/virtual-time",
     "wire/frames",
     "wire/decode",
     "wire/encode",

@@ -9,6 +9,7 @@
         "src/index.ts",
         "src/model/index.ts",
         "src/rpc/index.ts",
+        "src/testing/index.ts",
         "src/wire/index.ts",
         "src/transports/memory.ts",
         "src/model/v12.ts",

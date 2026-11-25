@@ -1,6 +1,6 @@
 # Property tests
 
-Three test files check properties on random values with
+Four test files check properties on random values with
 [fast-check](https://fast-check.dev). They complement the deterministic tests
 and do not replace them. fast-check is a root development dependency only.
 
@@ -52,6 +52,10 @@ hold, the refused verdict stops at the envelope: the walk that reads the members
 transformed containers never starts. A test per transformation, on fixed containers,
 requires that what it counts as transformed can be observed.
 
+`packages/sdk/test/testing-seeded-ids.test.ts` checks the seeded ids of `/testing`:
+a seed gives one sequence, the ids of a sequence are distinct and have the shape of
+a UUID v4, and two seeds share no id. The last check only covers the pairs drawn.
+
 ## Reproducibility
 
 The seed is fixed (97), and the run count is the only bound of a property:
@@ -62,6 +66,7 @@ The seed is fixed (97), and the run count is the only bound of a property:
 | Each malformed frame refusal, per version                       | 750                      |
 | Round trip, decode, never throw and altered values, per version | 3,000                    |
 | Atypical frames, per version                                    | 5,000                    |
+| Each property of the seeded ids                                 | 1,000                    |
 
 | Variable                | Value                                                        |
 | ----------------------- | ------------------------------------------------------------ |
