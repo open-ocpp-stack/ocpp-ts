@@ -27,8 +27,9 @@ registration throw as programmer errors.
 
 OCPP 2.1 `send` resolves with a local write receipt containing `messageId` and
 `written` once the transport reports write completion. The memory transport
-completes the write after handing the serialized frame to the peer's receive
-callback. A completed write has no remote acknowledgement or business result.
+completes the write once the link has taken the serialized frame, before the
+peer receives it and even if the link then loses it. A completed write has no
+remote acknowledgement or business result.
 A queued message is still awaiting write completion. For CALL, the correlated
 response and its application status represent separate outcomes.
 
@@ -52,8 +53,11 @@ version. It replaced the M0 `inspectWire` prototype in M1, and the session
 decodes incoming text with it.
 
 The memory transport selects the first JSON offer of the station that the CSMS
-has too, as a `Result`, and serializes exchanges across the two endpoints. SOAP 1.6
-participates in type checking and in the runtime guard, and has no runtime adapter.
+has too, as a `Result`, and serializes exchanges across the two endpoints. Its
+`link` option takes a link of `createMemoryLink`, for one connection only: a link
+that has already ended is a `disconnected` failure with its cause, and an unknown
+or used one is a `TypeError`. SOAP 1.6 participates in type checking and in the
+runtime guard, and has no runtime adapter.
 
 Operations take the actions of the generated model that have a route from the
 sender to its peer, in the version and on the binding of the session, with their

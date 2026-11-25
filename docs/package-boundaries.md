@@ -61,13 +61,15 @@ codes per version.
 (`performance.now()`, `new Date()`, `setTimeout` and `crypto.randomUUID()`) are
 internal. `/testing` controls the same ports for tests: `createVirtualTime` and
 `createSeededIds`. It patches no global, and the comments on their types state
-what `advance` waits for and what it does not. No session uses the ports yet.
+what `advance` waits for and what it does not. A session takes its message ids
+from the generator of its endpoint, and writes to and listens on a `Transport`.
+An endpoint keeps its clock and scheduler, which no session uses yet.
 
 `/transports/memory` also gives `createMemoryLink`: two `Transport` ends in
 memory, whose frames a script may lose, delay or duplicate, and which end once.
 The link imports no scheduler: it takes one for its delays, virtual or not. The
-comments on the function state its order and end. `connectMemory` and its
-sessions do not use it yet.
+comments on the function state its order and end. `connectMemory` opens its
+sessions over such a link, the one of its `link` option or one without faults.
 
 Architecture decisions are recorded as MADR in
 [`docs/decisions/`](decisions/README.md).
