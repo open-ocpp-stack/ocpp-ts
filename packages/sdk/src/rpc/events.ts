@@ -53,7 +53,11 @@ type Occurrence =
       /** As it was read: possibly empty or too long. */
       readonly messageId?: string;
     }
-  /** A reply was not handed over: the peer is left without it. */
+  /**
+   * A reply was not handed over, or perhaps not when its write had started: the
+   * peer may then be left without it, and an outgoing `frame` event may still
+   * follow if the write ends late.
+   */
   | {
       readonly type: "write-failure";
       readonly messageType: 3 | 4 | 5;

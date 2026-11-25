@@ -104,8 +104,12 @@ Everything below that these clauses do not say is implementation policy.
   connection, and no kind takes the room of another.
 - A text larger than `maxBytes` is refused even if nothing waits. A response of a handler that
   is larger becomes a CALLERROR `InternalError` with a `handler-error` event, as an invalid one.
-- A reply that is not handed over (no room, deadline, transport, end of the connection) gives
-  one `write-failure` event. It is not tried again, and the peer gets no reply.
+- A reply that is not handed over (no room, deadline, transport, end of the connection, or a
+  scheduler that throws) gives one `write-failure` event, and is not tried again. The peer gets
+  no reply, unless the write had started: whether it got one is then unknown, and an outgoing
+  `frame` event still follows if the write ends late.
+- What a listener of outgoing `frame` events sends waits until the text of the event has given
+  its turn, and is bounded as anything that waits.
 - A write that never ends keeps its turn. Its operation ends by its own deadline, and so does
   each text behind it. The connection is not closed: that belongs to
   [#27](https://github.com/open-ocpp-stack/ocpp-ts/issues/27).
@@ -138,8 +142,8 @@ submits several CALLs at once, and wants them sent after a timeout, raises `queu
 - An endpoint remembers the last 256 ids that it gave, for each station identity, over
   successive and overlapping connections. An id enters when its write starts. A history lasts as
   long as its endpoint: there is one for each identity that ever connected.
-- A new id is one that is neither in use on the connection nor remembered. After 16 tries, a generator that only
-  gives such ids is a programmer error: `submit` throws.
+- A new id is one that is neither in use on the connection nor remembered. After 16 tries, a
+  generator that only gives such ids is a programmer error: `submit` throws.
 - The id is checked again when its write starts. If another connection took it meanwhile, the
   text is not written and the operation ends as `transport`.
 - A reply settles only the CALL in flight with its id, on its connection. Any other is a
