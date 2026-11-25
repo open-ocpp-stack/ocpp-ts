@@ -44,6 +44,16 @@ export interface CallOptions {
   readonly deadlines?: Deadlines | undefined;
 }
 
+export interface SendOptions {
+  /** Gives up, with its reason as the cause. The peer may have a SEND whose write started. */
+  readonly signal?: AbortSignal | undefined;
+  /**
+   * The only deadline of a SEND, which waits for no reply. `writeMs` runs from
+   * the submission to the end of the write. The default `writeMs` if omitted.
+   */
+  readonly deadlines?: Pick<Deadlines, "writeMs"> | undefined;
+}
+
 interface OutboundOperation<Value, Failure = never> {
   readonly state: OperationState;
   /** Never rejects. */
@@ -205,6 +215,11 @@ const defaultDeadlines: ResolvedDeadlines = {
 /** Deadlines that were checked, each with a value. */
 export type ResolvedDeadlines = Readonly<Record<keyof Deadlines, number | null>>;
 
+/** Throws a `TypeError` on what is not an object. */
+function checkDeadlines(given: Deadlines | undefined): void {
+  expect(given === undefined || isObject(given), "The deadlines must be an object");
+}
+
 function resolveDeadline(given: number | null | undefined, byDefault: number | null) {
   const deadlineMs = given === undefined ? byDefault : given;
   // `!(>=)` also refuses NaN. A timer would refuse a bigint too late.
@@ -219,7 +234,7 @@ export function resolveDeadlines(
   given?: Deadlines,
   byDefault: ResolvedDeadlines = defaultDeadlines,
 ): ResolvedDeadlines {
-  expect(given === undefined || isObject(given), "The deadlines must be an object");
+  checkDeadlines(given);
   return {
     queueMs: resolveDeadline(given?.queueMs, byDefault.queueMs),
     writeMs: resolveDeadline(given?.writeMs, byDefault.writeMs),
@@ -245,12 +260,9 @@ export function resolveLimits(given?: Partial<QueueLimits>): QueueLimits {
   };
 }
 
-/** Reads each option once. Throws a `TypeError`, or a `RangeError` on a deadline. */
-export function resolveCallOptions(
-  given: CallOptions | undefined,
-  byDefault: ResolvedDeadlines,
-): { readonly signal: AbortSignal | undefined; readonly deadlines: ResolvedDeadlines } {
-  expect(given === undefined || isObject(given), "The options of a CALL must be an object");
+/** Reads each option once, and no deadline. Throws a `TypeError`. */
+function readOptions<Options extends CallOptions>(given: Options | undefined, name: string) {
+  expect(given === undefined || isObject(given), `The options of a ${name} must be an object`);
   const { signal, deadlines } = given ?? {};
   // By its members: a signal may come from another realm.
   expect(
@@ -260,9 +272,28 @@ export function resolveCallOptions(
         [signal.addEventListener, signal.removeEventListener].every(
           (method) => typeof method === "function",
         )),
-    "The signal of a CALL must be an AbortSignal",
+    `The signal of a ${name} must be an AbortSignal`,
   );
+  return { signal, deadlines };
+}
+
+/** Reads each option once. Throws a `TypeError`, or a `RangeError` on a deadline. */
+export function resolveCallOptions(
+  given: CallOptions | undefined,
+  byDefault: ResolvedDeadlines,
+): { readonly signal: AbortSignal | undefined; readonly deadlines: ResolvedDeadlines } {
+  const { signal, deadlines } = readOptions(given, "CALL");
   return { signal, deadlines: resolveDeadlines(deadlines, byDefault) };
+}
+
+/** As {@link resolveCallOptions}. Reads no deadline but `writeMs`. */
+export function resolveSendOptions(
+  given: SendOptions | undefined,
+  byDefault: ResolvedDeadlines,
+): Required<Pick<OutboundText, "signal" | "writeMs">> {
+  const { signal, deadlines } = readOptions(given, "SEND");
+  checkDeadlines(deadlines);
+  return { signal, writeMs: resolveDeadline(deadlines?.writeMs, byDefault.writeMs) };
 }
 
 const utf8 = new TextEncoder();

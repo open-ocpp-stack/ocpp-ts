@@ -10,8 +10,15 @@ import { check, createInbound, responseContext } from "./inbound.js";
 import type { Handler, Handling, PendingCall } from "./inbound.js";
 import type { Channel, OutboundMessage } from "./messages.js";
 import type { Operation, ReplyFailure, SendFailure, WriteReceipt } from "./operations.js";
-import { createOutbound, resolveCallOptions } from "./outbound.js";
-import type { CallOptions, OutboundRecord, QueueLimits, ResolvedDeadlines } from "./outbound.js";
+import { createOutbound, resolveCallOptions, resolveSendOptions } from "./outbound.js";
+import type {
+  CallOptions,
+  OutboundRecord,
+  OutboundText,
+  QueueLimits,
+  ResolvedDeadlines,
+  SendOptions,
+} from "./outbound.js";
 import type { Clock, IdGenerator, Scheduler } from "./ports.js";
 
 type ActionMessage = Extract<OutboundMessage, { kind: "call" | "send" }>;
@@ -38,7 +45,11 @@ export interface Engine {
    */
   submit(action: string, payload: unknown, options?: CallOptions): Operation<Payload>;
   /** Sends a SEND. Rejects as {@link Engine.submit} throws. */
-  send(action: string, payload: unknown): Promise<Result<WriteReceipt, SendFailure>>;
+  send(
+    action: string,
+    payload: unknown,
+    options?: SendOptions,
+  ): Promise<Result<WriteReceipt, SendFailure>>;
   /**
    * Registers all the handlers, of one action each, or none.
    *
@@ -121,8 +132,13 @@ export function createEngine({
   }
 
   /** Writes a message that waits for no reply, in its turn. */
-  function post(message: OutboundMessage, raw: string) {
+  function post(
+    message: OutboundMessage,
+    raw: string,
+    options?: Pick<OutboundText, "signal" | "writeMs">,
+  ) {
     return outbound.post({
+      ...options,
       raw,
       ...(message.kind === "send" && { messageId: message.messageId }),
       written: written(message),
@@ -190,7 +206,9 @@ export function createEngine({
       const options = resolveCallOptions(given, deadlines);
       return exchange({ kind: "call", messageId: outbound.nextId(), action, payload }, options);
     },
-    async send(action, payload) {
+    async send(action, payload, given) {
+      // First, as those of a CALL.
+      const options = resolveSendOptions(given, deadlines);
       if (refusalOf(scope, "send", action, role) !== undefined) {
         return { ok: false, error: { kind: "unsupported-action" } };
       }
@@ -198,7 +216,7 @@ export function createEngine({
       const message = { kind: "send", messageId, action, payload } as const;
       const prepared = prepare(message);
       if (!prepared.ok) return prepared;
-      const posted = await post(message, prepared.value.raw);
+      const posted = await post(message, prepared.value.raw, options);
       return posted.ok ? { ok: true, value: { messageId, written: true } } : posted;
     },
     register(frame, entries) {

@@ -18,6 +18,6 @@ export type {
   SendFailure,
   WriteReceipt,
 } from "./operations.js";
-export type { CallOptions, Deadlines, QueueLimits } from "./outbound.js";
+export type { CallOptions, Deadlines, QueueLimits, SendOptions } from "./outbound.js";
 export type { SessionEvent } from "./events.js";
 export type { Clock, IdGenerator, Scheduler, Transport, TransportListener } from "./ports.js";
