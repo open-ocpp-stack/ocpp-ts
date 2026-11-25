@@ -1,8 +1,8 @@
 // Sessions under load, through the public API, in virtual time. How long a test
 // runs does not decide whether it passes.
 import { describe, expect, it } from "vite-plus/test";
-import { onEvent, onSend, send } from "../src/index.js";
-import type { Operation, Result, Role } from "../src/index.js";
+import { onEvent, onSend, send, submit } from "../src/index.js";
+import type { Operation, Result, Role, SessionEvent } from "../src/index.js";
 import { createVirtualTime } from "../src/testing/index.js";
 import type { MemoryFrame } from "../src/transports/memory.js";
 import { connect, editions, peerOf, watchRejections } from "./rpc-integration-pair.js";
@@ -322,6 +322,46 @@ describe.each(editions)("handlers of OCPP %s that await a CALL of their own", (v
 describe.each(
   editions.flatMap((version) => roles.map((role) => [version, role] as [Edition, Role])),
 )("a flood of CALLs that a session of OCPP %s refuses (%s)", (version, role) => {
+  it("leaves no more than the bound of the CALLs that each of its replies has submitted", async () => {
+    const time = createVirtualTime();
+    const REFUSED = 500;
+    let count = 0;
+    const sent: unknown[] = [];
+    const refuse = () => listener.message(JSON.stringify([2, `r-${count++}`, "Nothing", {}]));
+    const write = async (raw: string) => {
+      const [type, messageId, , payload] = JSON.parse(raw) as [number, string, unknown, Received];
+      if (type === 2) {
+        sent.push(payload.data);
+        listener.message(JSON.stringify([3, messageId, response(payload.data)]));
+      } else if (count < REFUSED) refuse();
+    };
+    const { session, listener } = openPeer(version, role, write, { scheduler: time.scheduler });
+    const operations: Operation<unknown>[] = [];
+    const states: string[] = [];
+    untyped(onEvent, session, "frame", (event: SessionEvent & { readonly type: "frame" }) => {
+      if (event.direction === "incoming" || event.messageType === 2) return;
+      const data = `${operations.length}`;
+      const operation = untyped(submit, session, "DataTransfer", request(data));
+      operations.push(operation as Operation<unknown>);
+      states.push(operations.at(-1)!.state);
+    });
+    // One more waits behind each reply: no CALL starts before the last one.
+    refuse();
+    refuse();
+    await time.advance(0);
+    expect(states).toEqual(
+      Array.from({ length: REFUSED }, (_, index) => (index < 64 ? "queued" : "failed")),
+    );
+    const outcomes = await Promise.all(operations.map(({ outcome }) => outcome));
+    expect(outcomes).toEqual(
+      Array.from(states, (_, index) =>
+        index < 64 ? replied(`${index}`) : failed({ kind: "queue-full" }),
+      ),
+    );
+    expect(sent).toEqual(Array.from({ length: 64 }, (_, index) => `${index}`));
+    expect(time.pending).toBe(0);
+  });
+
   it("over writes that never end leaves no more than the bound waiting", async () => {
     const time = createVirtualTime();
     const raws: string[] = [];

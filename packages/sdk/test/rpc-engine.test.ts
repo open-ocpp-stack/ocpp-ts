@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vite-plus/test";
-import type { IdGenerator, Role, SessionEvent } from "../src/index.js";
+import type { IdGenerator, Role, Scheduler, SessionEvent } from "../src/index.js";
 import type { OfferInternals } from "../src/rpc/actions.js";
 import { offerInternals } from "../src/rpc/endpoint.js";
 import { createEngine } from "../src/rpc/engine.js";
@@ -27,6 +27,7 @@ function open(
     readonly rawOf?: (message: OutboundMessage) => string;
     readonly ids?: IdGenerator;
     readonly history?: CallHistory;
+    readonly scheduler?: Scheduler;
   } = {},
 ) {
   const time = createVirtualTime();
@@ -56,7 +57,7 @@ function open(
     channel,
     ids: options.ids ?? countingIds(),
     clock: systemClock,
-    scheduler: time.scheduler,
+    scheduler: options.scheduler ?? time.scheduler,
     history: options.history ?? createHistory(),
     limits: resolveLimits(),
     deadlines: resolveDeadlines(),
@@ -452,6 +453,41 @@ describe("a response that is not handed over", () => {
     expect(failures().slice(66)).toEqual([writeFailure("b")]);
     expect(held.writes).toHaveLength(2);
     expect(time.pending).toBe(0);
+  });
+
+  it("is a write failure, then a frame when the write ends late", async () => {
+    const held = heldWrites();
+    const { time, events, receive } = open("station", held);
+    await receive(unknownAction("a-1"));
+    await time.advance(10_000);
+    expect(events).toEqual([frame("incoming", 2, "a-1"), writeFailure("a-1")]);
+    held.writes[0]!.resolve();
+    await turn();
+    // The peer has the reply after all.
+    expect(events.slice(2)).toEqual([frame("outgoing", 4, "a-1")]);
+    expect(time.pending).toBe(0);
+  });
+
+  it("is a write failure when the scheduler throws", async () => {
+    const cause = new Error("no timer");
+    const scheduler = {
+      schedule() {
+        throw cause;
+      },
+    };
+    const { engine, written, events, receive } = open("station", { scheduler });
+    engine.register("call", "Reset", () => accepted);
+    await receive(incoming("a-1"));
+    await receive(unknownAction("a-2"));
+    expect(written).toEqual([]);
+    expect(events).toEqual([
+      frame("incoming", 2, "a-1"),
+      writeFailure("a-1", 3),
+      frame("incoming", 2, "a-2"),
+      writeFailure("a-2"),
+    ]);
+    // A SEND has a caller to tell.
+    await expect(engine.send(stream, streamed)).rejects.toBe(cause);
   });
 });
 

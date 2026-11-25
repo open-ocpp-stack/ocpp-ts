@@ -44,6 +44,7 @@ const expected = [
   "a connection after another",
   "connections at once",
   "an id taken by the other connection",
+  "a CALL submitted by a listener",
 ];
 
 it.each(editions)("hold whatever happens on OCPP %s", async (version) => {

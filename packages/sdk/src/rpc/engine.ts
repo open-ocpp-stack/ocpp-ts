@@ -146,7 +146,14 @@ export function createEngine({
     scope,
     handlers,
     encode: (message) => channel.encode(message),
-    post,
+    post(message, raw) {
+      try {
+        return post(message, raw);
+      } catch (cause) {
+        // A scheduler that throws. No caller can be told, unlike that of a SEND.
+        return Promise.resolve({ ok: false, error: { kind: "transport", cause } });
+      }
+    },
     settle: (messageId, read) => outbound.receive(messageId, read),
     fits: (raw) => outbound.fits(raw),
     emit: (occurrence) => events.emit(occurrence),

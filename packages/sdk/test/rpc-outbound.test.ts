@@ -1077,12 +1077,116 @@ describe("a written text", () => {
     expect(texts).toEqual([]);
   });
 
+  it.each(kinds)("is as any other when its callback throws (%s)", async (kind) => {
+    const h = harness();
+    const written = () => {
+      throw new Error("bug");
+    };
+    const operation =
+      kind === "call"
+        ? h.submit("0", { written })
+        : h.post("0", { written, ...(kind === "SEND" && { messageId: "0" }) });
+    const next = h.submit("next");
+    await h.handOver(0);
+    if (kind === "call") {
+      expect(operation.state).toBe("awaiting-response");
+      h.reply("0");
+    }
+    expect(operation.state).toBe("completed");
+    expect(next.state).toBe("writing");
+    await h.handOver(1);
+    h.reply("next");
+  });
+
   it("is told before the operation of a reply or a SEND ends", async () => {
     const h = harness();
     const states: string[] = [];
     const operation = h.post("1", { written: () => void states.push(operation.state) });
     await h.handOver(0);
     expect([...states, operation.state]).toEqual(["writing", "completed"]);
+  });
+});
+
+describe("a message submitted while the end of a write is told", () => {
+  it.each(kinds)("keeps the bound of those that wait (%s)", async (kind) => {
+    const h = harness({ limits: { maxMessages: 2 } });
+    // Of another kind, which has a bound of its own. One always waits.
+    const other = kind === "SEND" ? "reply" : "SEND";
+    let refused: ReturnType<(typeof senders)[Kind]> | undefined;
+    for (const raw of ["0", "1"]) {
+      h.post(raw, {
+        written: () => {
+          refused = senders[kind](h, `excess ${raw}`);
+        },
+        ...(other === "SEND" && { messageId: raw }),
+      });
+    }
+    expect([senders[kind](h, "a").state, senders[kind](h, "b").state]).toEqual([
+      "queued",
+      "queued",
+    ]);
+    await h.handOver(0);
+    await expectRefused(refused!);
+    refused = undefined;
+    await h.handOver(1);
+    await expectRefused(refused!);
+    expect(h.raws()).toEqual(["0", "1", "a"]);
+    h.outbound.close();
+  });
+
+  it("does not make the queue of the CALLs grow, however many writes end", async () => {
+    const h = harness();
+    const states: string[] = [];
+    let replies = 0;
+    const reply = (): void => {
+      replies += 1;
+      const written = () => {
+        states.push(h.submit(`${states.length}`).state);
+        if (replies < 500) reply();
+      };
+      h.post("reply", { written });
+    };
+    reply();
+    // There is one more behind each reply that is written.
+    reply();
+    for (let index = 0; index < 500; index += 1) await h.handOver(index);
+    expect(states).toEqual(Array.from(states, (_, index) => (index < 64 ? "queued" : "failed")));
+    expect(states).toHaveLength(500);
+    h.outbound.close();
+  });
+
+  it.each(kinds)("is written as soon as nothing is ahead of it (%s)", async (kind) => {
+    const h = harness();
+    let operation: ReturnType<(typeof senders)[Kind]> | undefined;
+    const states: unknown[] = [];
+    const written = () => {
+      operation = senders[kind](h, "next");
+      states.push(operation.state);
+    };
+    h.post("0", { written });
+    await h.handOver(0);
+    expect([...states, operation?.state]).toEqual(["queued", "writing"]);
+    expect(h.raws()).toEqual(["0", "next"]);
+    h.outbound.close();
+  });
+
+  it("keeps the bound when a timer port sends one at the end of a refused write", async () => {
+    const h = harness({ limits: { maxMessages: 1 } });
+    h.post("0");
+    h.post("s", { messageId: "s", writeMs: null });
+    h.post("1", { writeMs: null });
+    const states: string[] = [];
+    h.faults.cancel = () => {
+      delete h.faults.cancel;
+      states.push(h.post("2", { writeMs: null }).state);
+    };
+    await h.refuse(0, new Error("gone"));
+    expect(states).toEqual(["failed"]);
+    expect(h.raws()).toEqual(["0", "s"]);
+    await h.handOver(1);
+    await h.handOver(2);
+    expect(h.raws()).toEqual(["0", "s", "1"]);
+    await h.time.advance(10_000);
   });
 });
 

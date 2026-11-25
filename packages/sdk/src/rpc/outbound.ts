@@ -71,7 +71,8 @@ export interface OutboundText {
   readonly messageId?: string | undefined;
   /**
    * Called once the transport took the text, whatever became of the operation
-   * meanwhile. Must not throw.
+   * meanwhile. What it throws is ignored. What it sends waits its turn, which
+   * comes once it has returned.
    */
   readonly written?: (() => void) | undefined;
   readonly signal?: AbortSignal | undefined;
@@ -273,7 +274,7 @@ function failedState(failure: OutboundFailure): OperationState {
     : "failed";
 }
 
-/** For what a port is told and need not obey: a timer or a listener that stays has no effect. */
+/** For what is told and need not obey: a timer or a listener that stays has no effect. */
 function ignoreErrors(tell: () => void): void {
   try {
     tell();
@@ -357,18 +358,20 @@ export function createOutbound<Context, Value, Failure>(
   const start = (job: Job): void => {
     writing = true;
     job.state = "writing";
-    // At once when the write ends: events follow the order of the exchange.
+    // At once when the write ends: events follow the order of the exchange. What
+    // is sent while they are told still waits, and is bounded: `writing` is true
+    // until the next text can start.
     handOver(job).then(
       () => {
-        writing = false;
         job.written();
+        writing = false;
         pump();
       },
       (cause: unknown) => {
-        writing = false;
         // Not handed over: the peer owes no answer.
         if (live.has(job)) job.fail({ kind: "transport", cause });
         if (slot?.job === job) release(slot);
+        writing = false;
         pump();
       },
     );
@@ -437,7 +440,7 @@ export function createOutbound<Context, Value, Failure>(
         if (messageId !== undefined) history.record(messageId, record(false));
       },
       written() {
-        written?.();
+        if (written) ignoreErrors(written);
         on.written();
       },
       fail: (error) => end(failedState(error), { ok: false, error }),

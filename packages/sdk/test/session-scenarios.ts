@@ -23,7 +23,9 @@ interface GivenDeadlines {
 export type Action =
   | ({ readonly kind: "submit"; readonly side: Role; readonly on: number } & GivenDeadlines)
   /** Of a 2.1 station. Nothing for the others. */
-  | { readonly kind: "send"; readonly on: number }
+  | { readonly kind: "send"; readonly on: number; readonly count: number }
+  /** Each of the next texts of `side` has it submit three CALLs when its event comes. */
+  | { readonly kind: "chat"; readonly side: Role; readonly texts: number }
   /** The handler that a CALL of `side` reached ends. */
   | {
       readonly kind: "answer";
@@ -84,7 +86,22 @@ const action: fc.Arbitrary<Action> = fc.oneof(
       totalMs: deadline,
     }),
   },
-  { weight: 2, arbitrary: fc.record({ kind: fc.constant("send" as const), on }) },
+  {
+    weight: 2,
+    arbitrary: fc.record({
+      kind: fc.constant("send" as const),
+      on,
+      count: fc.constantFrom(1, 1, 3),
+    }),
+  },
+  {
+    weight: 1,
+    arbitrary: fc.record({
+      kind: fc.constant("chat" as const),
+      side,
+      texts: fc.integer({ min: 1, max: 3 }),
+    }),
+  },
   { weight: 8, arbitrary: fc.record({ kind: fc.constant("answer" as const), side, which, how }) },
   {
     weight: 4,
@@ -270,6 +287,7 @@ export async function play(version: Edition, scenario: Scenario, seeds = { stati
     station: [],
     csms: [],
   };
+  const chats = { station: 0, csms: 0 };
   const handling: { readonly caller: Role; readonly marker: string; readonly answer: Deferred }[] =
     [];
   // Of the CALLs and the SENDs of each endpoint, over its connections.
@@ -419,6 +437,7 @@ export async function play(version: Edition, scenario: Scenario, seeds = { stati
           if (event.type === "frame" && event.direction === "outgoing") {
             const { messageType, messageId } = event;
             reportedOutgoing.push({ from: role, type: messageType, messageId });
+            chat(connection, role);
           }
         });
       }
@@ -482,7 +501,21 @@ export async function play(version: Edition, scenario: Scenario, seeds = { stati
     }) as Operation<unknown>;
     one.messageId = generators[role].last;
     must(one.messageId === one.operation.messageId, "not the id of the generator:", marker);
+    const waiting = calls.filter(({ operation }) => operation?.state === "queued").length;
+    const isWaiting = one.operation.state === "queued";
+    must(!isWaiting || waiting < limits.maxMessages, "beyond the bound:", marker);
     follow(one, one.operation.outcome);
+  }
+
+  function chat(connection: Connection, role: Role): void {
+    if (chats[role] === 0) return;
+    chats[role] -= 1;
+    met.add("a CALL submitted by a listener");
+    try {
+      for (let count = 0; count < 3; count += 1) submitOn(connection, role, "call");
+    } catch (error) {
+      violation ??= error;
+    }
   }
 
   function inject({
@@ -517,9 +550,15 @@ export async function play(version: Edition, scenario: Scenario, seeds = { stati
       }
       case "send": {
         const connection = connectionOn(given.on);
-        if (connection && version === "2.1") submitOn(connection, "station", "send");
+        if (!connection || version !== "2.1") return;
+        for (let count = 0; count < given.count; count += 1) {
+          submitOn(connection, "station", "send");
+        }
         return;
       }
+      case "chat":
+        chats[given.side] += given.texts;
+        return;
       case "answer": {
         const reached = handling.filter(({ caller }) => caller === given.side);
         const one = reached[given.which % Math.max(reached.length, 1)];
