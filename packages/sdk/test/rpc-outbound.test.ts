@@ -14,11 +14,17 @@ import { createSeededIds, createVirtualTime } from "../src/testing/index.js";
 
 type Options = Partial<Omit<OutboundOptions<string>, "scheduler">>;
 
+const scheduleError = new Error("schedule");
+
 const harnesses: ReturnType<typeof createHarness>[] = [];
 
-/** Writes wait for the test, unless it gives its own `write`. */
+/**
+ * Writes wait for the test, unless it gives its own `write`. The scheduler
+ * throws on the delays in `refused`.
+ */
 function createHarness(options: Options = {}) {
   const time = createVirtualTime();
+  const refused = new Set<number>();
   const writes: { raw: string; resolve: () => void; reject: (cause: unknown) => void }[] = [];
   const outbound = createOutbound<string, string, string>({
     write: (raw) =>
@@ -28,10 +34,16 @@ function createHarness(options: Options = {}) {
     ids: createSeededIds(1),
     history: createHistory<OutboundRecord<string>>(),
     ...options,
-    scheduler: time.scheduler,
+    scheduler: {
+      schedule(delayMs, task) {
+        if (refused.has(delayMs)) throw scheduleError;
+        return time.scheduler.schedule(delayMs, task);
+      },
+    },
   });
   return {
     time,
+    refused,
     outbound,
     raws: () => writes.map(({ raw }) => raw),
     submit: (messageId: string, call: CallOptions = {}) =>
@@ -331,6 +343,15 @@ describe("the write serializer", () => {
     await h.handOver(0);
   });
 
+  it("gives a direct message the write deadline of the connection by default", async () => {
+    const h = harness({ deadlines: { writeMs: 20 } });
+    const operation = h.post("1");
+    await h.time.advance(19);
+    expect(operation.state).toBe("writing");
+    await h.time.advance(1);
+    expect(await operation.outcome).toEqual(unknown("write-deadline"));
+  });
+
   it("cancels a direct message that waits, not one being written", async () => {
     const h = harness();
     const controller = new AbortController();
@@ -547,7 +568,8 @@ describe("deadlines", () => {
     expect(operation.state).toBe("completed");
   });
 
-  it.each([Number.NaN, -1])("refuses a deadline of %s", (ms) => {
+  it.each([Number.NaN, -1, 7n, "7", true])("refuses a deadline of %s", (given) => {
+    const ms = given as number;
     const h = harness();
     expect(() => h.submit("a", { deadlines: { responseMs: ms } })).toThrow(RangeError);
     expect(() => h.post("a", { writeMs: ms })).toThrow(RangeError);
@@ -660,6 +682,151 @@ describe("cancellation", () => {
   });
 });
 
+describe("calls made from inside a write", () => {
+  /** Runs `during` inside the write of "a", once its operation is known. */
+  async function duringWrite(
+    during: (h: Harness, operation: ReturnType<Harness["submit"]>) => void,
+    call: CallOptions = {},
+  ) {
+    const raws: string[] = [];
+    const h = harness({
+      write: async (raw) => {
+        raws.push(raw);
+        if (raw !== "a") return;
+        during(h, operation);
+        expect(raws).toEqual(["0", "a"]);
+      },
+    });
+    h.post("0");
+    const operation = h.submit("a", call);
+    await h.time.advance(0);
+    expect(raws.slice(0, 2)).toEqual(["0", "a"]);
+    return { ...h, operation, raws };
+  }
+
+  it.each(["signal", "cancel"])("cancel the call (%s), which keeps the slot", async (how) => {
+    const controller = new AbortController();
+    const h = await duringWrite(
+      (_, operation) => {
+        if (how === "signal") controller.abort("inside");
+        else operation.cancel("inside");
+        expect(operation.state).toBe("outcome-unknown");
+      },
+      { signal: controller.signal },
+    );
+    expect(await h.operation.outcome).toEqual(unknown("canceled", { cause: "inside" }));
+    expect(h.submit("b").state).toBe("queued");
+    expect(h.reply("a").kind).toBe("late");
+    await h.time.advance(0);
+    h.reply("b");
+    expect(h.raws).toEqual(["0", "a", "b"]);
+  });
+
+  it("follow the signal of a call written before `submit` returns", async () => {
+    const controller = new AbortController();
+    const h = harness({ write: async () => controller.abort("inside") });
+    const operation = h.submit("a", { signal: controller.signal });
+    expect(operation.state).toBe("outcome-unknown");
+    expect(await operation.outcome).toEqual(unknown("canceled", { cause: "inside" }));
+    h.reply("a");
+  });
+
+  it("leave no abort listener after a reply", async () => {
+    const { signal } = new AbortController();
+    const h = harness({
+      write: async (raw) => {
+        expect(getEventListeners(signal, "abort")).toHaveLength(1);
+        h.reply(raw);
+      },
+    });
+    expect(h.submit("a", { signal }).state).toBe("completed");
+    expect(getEventListeners(signal, "abort")).toEqual([]);
+    await h.time.advance(0);
+  });
+
+  it("queue what they send, and write it afterwards", async () => {
+    const h = await duringWrite((inside) => {
+      expect(inside.submit("b").state).toBe("queued");
+      expect(inside.post("send", { messageId: "s" }).state).toBe("queued");
+      expect(() => inside.submit("a")).toThrow("already used");
+    });
+    expect(h.raws).toEqual(["0", "a", "send"]);
+    h.reply("a");
+    h.reply("b");
+    expect(h.raws).toEqual(["0", "a", "send", "b"]);
+    await h.time.advance(0);
+  });
+});
+
+describe("a scheduler or a signal that throws", () => {
+  const notASignal = new AbortController() as unknown as AbortSignal;
+
+  it.each<[string, CallOptions]>([
+    ["the signal", { signal: notASignal, deadlines: { totalMs: 5 } }],
+    ["the first timer", { deadlines: { queueMs: 1, totalMs: 5 } }],
+    ["the second timer", { deadlines: { queueMs: 5, totalMs: 1 } }],
+  ])("leaves nothing of a refused call (%s)", async (_, call) => {
+    const { signal } = new AbortController();
+    const h = await inFlight({}, { limits: { maxMessages: 1, maxBytes: 1 } });
+    const pending = h.time.pending;
+    h.refused.add(1);
+    expect(() => h.submit("b", { signal, ...call })).toThrow();
+    expect(h.time.pending).toBe(pending);
+    expect(getEventListeners(signal, "abort")).toEqual([]);
+    expect(h.outbound.isUsed("b")).toBe(false);
+    // The room and the id are free.
+    expect(h.submit("b").state).toBe("queued");
+    h.reply("a");
+    h.reply("b");
+    await h.handOver(1);
+    expect(h.raws()).toEqual(["a", "b"]);
+  });
+
+  it.each<[string, Partial<OutboundMessage>]>([
+    ["the signal", { signal: notASignal }],
+    ["the timer", { writeMs: 1 }],
+  ])("leaves nothing of a refused SEND (%s)", async (_, message) => {
+    const { signal } = new AbortController();
+    const h = blocked({ maxMessages: 1, maxBytes: 1 });
+    h.refused.add(1);
+    expect(() => h.post("s", { messageId: "s", signal, ...message })).toThrow();
+    expect(h.time.pending).toBe(0);
+    expect(getEventListeners(signal, "abort")).toEqual([]);
+    expect(h.post("s", { messageId: "s" }).state).toBe("queued");
+    await h.handOver(0);
+    await h.handOver(1);
+    expect(h.raws()).toEqual(["0", "s"]);
+  });
+
+  it("ends a call that cannot start, and lets the next one go", async () => {
+    const h = harness();
+    h.refused.add(1);
+    const first = h.submit("a", { deadlines: { writeMs: 1, totalMs: 5 } });
+    const second = h.submit("b");
+    await h.time.advance(0);
+    expect(first.state).toBe("failed");
+    expect(await first.outcome).toEqual(failed({ kind: "transport", cause: scheduleError }));
+    // It was not handed over: its id was never used.
+    expect(h.outbound.isUsed("a")).toBe(false);
+    expect(second.state).toBe("writing");
+    expect(h.raws()).toEqual(["b"]);
+    h.reply("b");
+  });
+
+  it("does not leave a call written without its response deadline in flight", async () => {
+    const h = harness();
+    h.refused.add(1);
+    const first = h.submit("a", { deadlines: { responseMs: 1 } });
+    const second = h.submit("b");
+    await h.handOver(0);
+    expect(first.state).toBe("outcome-unknown");
+    expect(await first.outcome).toEqual(unknown("response-deadline"));
+    expect(second.state).toBe("writing");
+    expect(h.reply("a").kind).toBe("late");
+    h.reply("b");
+  });
+});
+
 describe("replies without a pending call", () => {
   it("tells a duplicate reply from the first one", async () => {
     const h = await inFlight();
@@ -709,6 +876,22 @@ describe("replies without a pending call", () => {
     expect(h.operation.state).toBe("outcome-unknown");
     expect(await h.operation.outcome).toEqual(unknown("canceled", { cause: "read" }));
     expect(h.reply("a").kind).toBe("duplicate");
+  });
+
+  it.each([
+    ["duplicate", 256],
+    // Forgotten meanwhile, and its slot given back.
+    ["unmatched", 1],
+  ])("takes the same reply only once while reading it, then %s", async (kind, capacity) => {
+    const h = await inFlight({}, { history: createHistory(capacity) });
+    const match = h.outbound.receive("a", () => {
+      h.operation.cancel();
+      expect(h.reply("a").kind).toBe("late");
+      h.post("send", { messageId: "s" });
+      return { ok: true, value: "value" };
+    });
+    expect(match.kind).toBe(kind);
+    await h.handOver(1);
   });
 
   it("does not match a queued call, a SEND, or an id it never used", async () => {
@@ -857,7 +1040,63 @@ describe("disconnection", () => {
     expect(reconnected.reply("a")).toEqual({ kind: "late", context: "action-a" });
     expect(operation.state).toBe("writing");
     // The disconnected side does not settle anything either.
-    expect(old.reply("b")).toEqual({ kind: "unmatched" });
-    reconnected.reply("b");
+    expect(old.reply("b")).toEqual({ kind: "late", context: "action-b" });
+    expect(reconnected.reply("b")).toEqual({ kind: "settled" });
+  });
+});
+
+describe("connections that overlap", () => {
+  async function overlap() {
+    const history = createHistory<OutboundRecord<string>>();
+    const old = await inFlight({}, { history });
+    return { old, current: harness({ history }) };
+  }
+
+  it("see the ids of each other from the start of their write", async () => {
+    const { old, current } = await overlap();
+    old.submit("b");
+    const send = old.post("send", { messageId: "s" });
+    expect(send.state).toBe("writing");
+    for (const id of ["a", "s"]) {
+      expect(current.outbound.isUsed(id)).toBe(true);
+      expect(() => current.submit(id)).toThrow("already used");
+      expect(() => current.post("send", { messageId: id })).toThrow("already used");
+      expect(current.reply(id).kind).toBe(id === "a" ? "late" : "unmatched");
+    }
+    expect(current.outbound.isUsed("b")).toBe(false);
+    old.outbound.close();
+  });
+
+  it("settle only their own call, and remember the reply the other one had", async () => {
+    const { old, current } = await overlap();
+    expect(current.reply("a")).toEqual({ kind: "late", context: "action-a" });
+    expect(old.operation.state).toBe("awaiting-response");
+    expect(current.reply("a").kind).toBe("duplicate");
+    expect(old.reply("a")).toEqual({ kind: "settled" });
+    expect(await old.operation.outcome).toEqual(ok("value"));
+  });
+
+  it("remember a reply when the call ends without one of its own", async () => {
+    const { old, current } = await overlap();
+    current.reply("a");
+    old.operation.cancel();
+    const next = old.submit("b");
+    expect(next.state).toBe("queued");
+    // The reply answers the call in flight here, whose slot it frees.
+    expect(old.reply("a")).toEqual({ kind: "duplicate", context: "action-a" });
+    expect(next.state).toBe("writing");
+    old.outbound.close();
+    expect(current.reply("a").kind).toBe("duplicate");
+  });
+
+  it("make an id the newest again when its operation ends", async () => {
+    const history = createHistory<OutboundRecord<string>>(2);
+    const h = await inFlight({}, { history });
+    h.post("send", { messageId: "s" });
+    await h.handOver(1);
+    h.reply("a");
+    h.post("send", { messageId: "t" });
+    await h.handOver(2);
+    expect(["a", "s", "t"].map((id) => history.has(id))).toEqual([true, false, true]);
   });
 });
