@@ -64,11 +64,23 @@ export interface SessionEvents {
   on(listener: (event: SessionEvent) => void): () => void;
 }
 
+/** Keeps the rejection of what may be a promise from being unhandled. Never rejects. */
+async function ignoreRejection(value: unknown): Promise<void> {
+  try {
+    await value;
+  } catch {
+    // Nothing depends on it.
+  }
+}
+
 /** A faulty clock dates no event: the clock of the system does. */
 function timestamp(clock: Clock): string {
+  let date: unknown;
   try {
-    return Date.prototype.toISOString.call(clock.date());
+    date = clock.date();
+    return Date.prototype.toISOString.call(date);
   } catch {
+    void ignoreRejection(date);
     return systemClock.date().toISOString();
   }
 }
@@ -84,7 +96,7 @@ export function createEvents(clock: Clock): SessionEvents {
       const observers = [...listeners];
       for (const listener of observers) {
         try {
-          void Promise.resolve(listener(event)).catch(() => {});
+          void ignoreRejection(listener(event));
         } catch {
           // Observers cannot change the outcome of protocol processing.
         }

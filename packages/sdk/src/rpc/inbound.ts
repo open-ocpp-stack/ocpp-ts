@@ -192,8 +192,9 @@ export function createInbound({
     action: string,
     context: ValidationContext | undefined,
   ): string | undefined {
-    const encoded = isObject(response.payload) ? encode(response) : undefined;
     try {
+      // In the try too: reading what a handler gave may throw (a revoked proxy).
+      const encoded = isObject(response.payload) ? encode(response) : undefined;
       if (encoded?.ok && !check(offer, action, "response", encoded.value.payload, context)) {
         return encoded.value.raw;
       }
@@ -212,13 +213,20 @@ export function createInbound({
     const { kind, messageId, action } = incoming;
     // Before the handler, which may change its request.
     const context = responseContext(action, payload);
-    if (kind === "call") handling.add(messageId);
-    const outcome = await invoke(incoming, handler, payload);
-    if (kind === "send") return;
-    const answer = { ...outcome, messageId };
-    const raw = answer.kind === "result" ? encodeResponse(answer, action, context) : undefined;
-    // Free again before the reply, which its receiver may answer at once.
-    handling.delete(messageId);
+    if (kind === "send") {
+      await invoke(incoming, handler, payload);
+      return;
+    }
+    let answer: ReplyMessage;
+    let raw: string | undefined;
+    handling.add(messageId);
+    try {
+      answer = { ...(await invoke(incoming, handler, payload)), messageId };
+      if (answer.kind === "result") raw = encodeResponse(answer, action, context);
+    } finally {
+      // Free again before the reply, which its receiver may answer at once.
+      handling.delete(messageId);
+    }
     if (raw !== undefined) await write(answer, raw);
     else
       await reply(

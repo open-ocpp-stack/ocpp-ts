@@ -271,6 +271,14 @@ describe.each(editions)("incoming messages on %s", (version) => {
     ["gives an array", () => []],
     ["gives an invalid response", async () => ({ status: "secret" })],
     ["gives what cannot be encoded", () => ({ status: 1n })],
+    [
+      "gives a proxy that is revoked before it is read",
+      () => {
+        const { proxy, revoke } = Proxy.revocable({ ...accepted }, {});
+        queueMicrotask(revoke);
+        return proxy;
+      },
+    ],
   ])("get InternalError from a handler that %s, and free their id", async (_, handler) => {
     const { written, handle, faults, receive } = open(version);
     handle(handler);
@@ -411,6 +419,41 @@ it("a SEND takes no id from the CALLs", async () => {
   await receive([2, "a-1", "Heartbeat", {}]);
   expect(received).toEqual([payload, payload]);
   expect(written).toEqual([error("NotSupported")]);
+});
+
+it("a CALL whose handling fails frees its id", async () => {
+  const events: unknown[] = [];
+  const posted: unknown[] = [];
+  let handled = 0;
+  const handler = () => {
+    handled += 1;
+    throw new Error("handler failure");
+  };
+  const receive = createInbound({
+    scope: {
+      version: "2.1",
+      binding: "json",
+      role: "station",
+      offer: offerInternals(offer21) as never,
+    },
+    handlers: new Map([["Reset", handler]]),
+    encode: () => ({ ok: true, value: { raw: "", payload: {} } }),
+    post: async (message) => {
+      posted.push(message);
+      return { ok: true, value: undefined };
+    },
+    settle: () => ({ kind: "unmatched" }),
+    emit: (occurrence) => {
+      if (occurrence.type === "handler-error") throw new Error("emit failure");
+      events.push(occurrence.type);
+    },
+  });
+  for (const _ of [1, 2]) {
+    receive({ kind: "call", messageId: "a-1", action: "Reset", payload: resetOf("2.1") });
+    await turn();
+  }
+  expect([handled, posted]).toEqual([2, []]);
+  expect(events).toEqual(["frame", "receive-error", "frame", "receive-error"]);
 });
 
 it("a reply that cannot be encoded is a receive error", async () => {

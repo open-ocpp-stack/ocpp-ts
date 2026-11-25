@@ -3,6 +3,7 @@ import { createCsms, createStation, onCall, onEvent, submit } from "../src/index
 import type { Clock, NegotiatedSession, SessionEvent } from "../src/index.js";
 import { createVirtualTime } from "../src/testing/index.js";
 import { connectMemory } from "../src/transports/memory.js";
+import { watchRejections } from "./rpc-integration-pair.js";
 import { offer16, openPeer, unwrap } from "./session-peer.js";
 
 const types = [
@@ -28,6 +29,8 @@ const boot = { chargePointVendor: "Example", chargePointModel: "A" };
 const sequences = (events: readonly SessionEvent[]) => events.map(({ sequence }) => sequence);
 
 describe("events of a session", () => {
+  watchRejections();
+
   it("are numbered from 1 across their types, and dated by the clock", async () => {
     const time = createVirtualTime({ start: new Date(start) });
     const { session, listener } = openPeer("1.6", "station", async () => {}, { clock: time.clock });
@@ -89,6 +92,7 @@ describe("events of a session", () => {
     ["gives no date", () => undefined],
     ["gives a text", () => start],
     ["gives an imitation", () => ({ toISOString: () => 1 })],
+    ["gives a rejected promise", () => Promise.reject(new Error("clock failure"))],
   ])("keep a real date with a clock that %s", async (_, date) => {
     const clock = { now: () => 0, date } as unknown as Clock;
     const written: unknown[] = [];
