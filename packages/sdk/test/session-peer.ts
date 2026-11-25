@@ -82,6 +82,8 @@ export function openPeer<
     readonly handlers?: HandlerLimits;
     /** Default: its own. */
     readonly history?: CallHistory;
+    /** Default: those of `countingIds`. */
+    readonly ids?: IdGenerator;
   } = {},
 ) {
   let listener!: TransportListener;
@@ -102,7 +104,7 @@ export function openPeer<
     scheduler,
     middleware,
     handlers: { maxInFlight, deadlineMs },
-    ids: countingIds(),
+    ids: options.ids ?? countingIds(),
     limits: resolveLimits(options.limits),
     deadlines: resolveDeadlines(options.deadlines),
     history: options.history ?? createHistory(),
