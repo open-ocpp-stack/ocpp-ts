@@ -2,6 +2,9 @@ import type { JsonProfile, Role } from "../model/index.js";
 import { bindSession } from "../rpc/session.js";
 import type { Session } from "../rpc/index.js";
 
+export { createMemoryLink } from "./memory-link.js";
+export type { MemoryDelivery, MemoryFrame, MemoryLink } from "./memory-link.js";
+
 type Receiver = (raw: string) => void;
 
 type Offer<V extends JsonProfile["version"]> = { readonly version: V; readonly binding: "json" };

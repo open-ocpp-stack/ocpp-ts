@@ -299,6 +299,52 @@ const testingControlsResult = {
   date: "2026-01-02T00:00:00.000Z",
   id: "e220a839-7b1d-4daf-ae78-9e6aa1b965f4",
 };
+// Run by each consumer: frames, injected faults and the end of a memory link,
+// on virtual time, across the public entry points.
+const memoryLink = [
+  'import { createVirtualTime } from "@open-ocpp-stack/ocpp-ts/testing";',
+  'import { createMemoryLink } from "@open-ocpp-stack/ocpp-ts/transports/memory";',
+  "const time = createVirtualTime();",
+  "const faults = [",
+  '  { kind: "delay", ms: 10 },',
+  '  { kind: "drop" },',
+  '  { kind: "duplicate" },',
+  '  { kind: "delay", ms: 60_000 },',
+  "];",
+  "const link = createMemoryLink({",
+  "  scheduler: time.scheduler,",
+  '  intercept: ({ from, index }) => (from === "station" && faults[index]) || { kind: "deliver" },',
+  "});",
+  "const events = [];",
+  "const listen = (side) => link[side].subscribe({",
+  '  message: (raw) => events.push([time.clock.now(), side, raw].join(" ")),',
+  '  closed: (cause) => events.push([time.clock.now(), side, "closed", cause.message].join(" ")),',
+  "});",
+  'await link.csms.write("kept");',
+  'listen("station");',
+  'listen("csms");',
+  'for (const raw of ["late", "lost", "twice", "never"]) await link.station.write(raw);',
+  "await time.advance(10);",
+  'link.disconnect(new Error("cable cut"));',
+  "const { pending } = time;",
+  "await time.advance(60_000);",
+  'const refused = await link.csms.write("refused").catch(({ message }) => message);',
+  "console.log(JSON.stringify({ events, pending, connected: link.connected, refused }));",
+  "",
+].join("\n");
+const memoryLinkResult = {
+  events: [
+    "0 station kept",
+    "0 csms twice",
+    "0 csms twice",
+    "10 csms late",
+    "10 station closed cable cut",
+    "10 csms closed cable cut",
+  ],
+  pending: 0,
+  connected: false,
+  refused: "The link is disconnected",
+};
 // Each script runs alone, in its own process: a schema set is loaded alone.
 const consumerScripts = new Map([
   // heartbeatInterval is optional in OCPP 1.2 and required in OCPP 1.5.
@@ -347,6 +393,7 @@ const consumerScripts = new Map([
   ["wire-codec", { source: wireCodec, expected: wireCodecResult }],
   ["wire-inspection", { source: wireInspection, expected: wireInspectionResult }],
   ["testing-controls", { source: testingControls, expected: testingControlsResult }],
+  ["memory-link", { source: memoryLink, expected: memoryLinkResult }],
 ]);
 const entryPoints = new Map([
   [".", "index"],
@@ -548,6 +595,7 @@ try {
     "rpc/session",
     "testing/seeded-ids",
     "testing/virtual-time",
+    "transports/memory-link",
     "wire/frames",
     "wire/decode",
     "wire/encode",

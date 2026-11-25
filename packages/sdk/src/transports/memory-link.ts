@@ -1,0 +1,196 @@
+import type { Role } from "../model/index.js";
+import type { Scheduler, Transport, TransportListener } from "../rpc/index.js";
+
+/** One write on a memory link. */
+export interface MemoryFrame {
+  /** The side that writes. */
+  readonly from: Role;
+  readonly raw: string;
+  /** Counts the writes of this side from 0, lost ones included. */
+  readonly index: number;
+}
+
+/** What becomes of a frame. Every `ms` goes through the scheduler of the link. */
+export type MemoryDelivery =
+  | { readonly kind: "deliver" }
+  /** Loses the frame. Its write still resolves. */
+  | { readonly kind: "drop" }
+  /** Delivers the frame `ms` milliseconds later. Other frames may overtake it. */
+  | { readonly kind: "delay"; readonly ms: number }
+  /**
+   * Delivers the frame, and `copies` more of it (1 by default, an integer from
+   * 1) right after it, or `ms` milliseconds later.
+   */
+  | { readonly kind: "duplicate"; readonly copies?: number; readonly ms?: number };
+
+/** One connection between a station and a CSMS, in memory. */
+export interface MemoryLink {
+  /** The end the station writes to and listens on. */
+  readonly station: Transport;
+  /** The end the CSMS writes to and listens on. */
+  readonly csms: Transport;
+  /** Ends the connection for both sides. Further calls do nothing. */
+  disconnect(cause?: unknown): void;
+  readonly connected: boolean;
+}
+
+/** What arrives at one side. */
+interface Inbox {
+  arrive(raw: string): void;
+  subscribe(listener: TransportListener): void;
+  /** Queues one call of the listener, for what it must be told by then. */
+  wake(): void;
+}
+
+/** The end of a link. */
+interface End {
+  readonly cause: unknown;
+}
+
+function createInbox(ended: () => End | undefined): Inbox {
+  const frames: string[] = [];
+  let listener: TransportListener | undefined;
+  let toldEnd = false;
+
+  // One call per microtask: a listener that throws holds nothing else back.
+  const wake = (): void =>
+    queueMicrotask(() => {
+      if (listener === undefined) return;
+      const end = ended();
+      if (end === undefined) {
+        const raw = frames.shift();
+        if (raw !== undefined) listener.message(raw);
+      } else if (!toldEnd) {
+        toldEnd = true;
+        listener.closed(end.cause);
+      }
+    });
+
+  return {
+    arrive(raw) {
+      frames.push(raw);
+      wake();
+    },
+    subscribe(next) {
+      listener = next;
+      // The end, or the frames kept so far. A call too many finds nothing to tell.
+      for (let calls = ended() ? 1 : frames.length; calls > 0; calls -= 1) wake();
+    },
+    wake,
+  };
+}
+
+/**
+ * Connects a station and a CSMS in memory, with the faults `intercept` asks for.
+ * A link ends once: to reconnect, create another one.
+ *
+ * Listeners are always called from a microtask, also once a delay falls due. The
+ * frames of one direction keep their order, unless they are delayed. Frames
+ * that arrive before a side subscribes are kept, and delivered in order then.
+ * Subscribing again replaces the listener. An error thrown by a listener is not
+ * caught: the runtime reports it as uncaught, and later frames still arrive.
+ *
+ * Once the link has ended, by `disconnect` or the `close` of either transport,
+ * writes reject with an `Error` whose `cause` is the first one given. Frames not
+ * delivered yet are discarded, their tasks are canceled, and each side is told
+ * `closed` once: upon its first subscription if it had none.
+ *
+ * @param options.scheduler Runs the delays. Without it, the write of a frame to
+ * delay rejects with a `TypeError`.
+ * @param options.intercept Decides what becomes of each frame. It is called once
+ * per write, synchronously and in write order. Without it, every frame is
+ * delivered. The write rejects with the error it throws, and with a
+ * `RangeError` when the number of copies is not an integer from 1. A write that
+ * rejects delivers nothing.
+ */
+export function createMemoryLink(
+  options: {
+    readonly scheduler?: Scheduler;
+    readonly intercept?: (frame: MemoryFrame) => MemoryDelivery;
+  } = {},
+): MemoryLink {
+  const { scheduler, intercept } = options;
+  const scheduled = new Set<() => void>();
+  let end: End | undefined;
+
+  const inboxes: Readonly<Record<Role, Inbox>> = {
+    station: createInbox(() => end),
+    csms: createInbox(() => end),
+  };
+
+  const disconnect = (cause?: unknown): void => {
+    if (end !== undefined) return;
+    end = { cause };
+    inboxes.station.wake();
+    inboxes.csms.wake();
+    for (const cancel of scheduled) cancel();
+    scheduled.clear();
+  };
+
+  const assertConnected = (): void => {
+    if (end !== undefined) throw new Error("The link is disconnected", { cause: end.cause });
+  };
+
+  const later = (ms: number, task: () => void): void => {
+    if (scheduler === undefined) throw new TypeError("A delayed delivery needs a scheduler");
+    const cancel = scheduler.schedule(ms, () => {
+      scheduled.delete(cancel);
+      task();
+    });
+    scheduled.add(cancel);
+  };
+
+  const deliver = (inbox: Inbox, raw: string, delivery: MemoryDelivery): void => {
+    switch (delivery.kind) {
+      case "deliver":
+        return inbox.arrive(raw);
+      case "drop":
+        return;
+      case "delay":
+        return later(delivery.ms, () => inbox.arrive(raw));
+      case "duplicate": {
+        const { copies = 1, ms } = delivery;
+        if (!Number.isInteger(copies) || copies < 1) {
+          throw new RangeError("The number of copies must be an integer from 1");
+        }
+        const repeat = (): void => {
+          for (let copy = 0; copy < copies; copy += 1) inbox.arrive(raw);
+        };
+        // First, since it may throw and nothing must arrive then.
+        if (ms !== undefined) later(ms, repeat);
+        inbox.arrive(raw);
+        if (ms === undefined) repeat();
+        return;
+      }
+      default:
+        throw new TypeError("Unknown memory delivery");
+    }
+  };
+
+  const createTransport = (from: Role, to: Role): Transport => {
+    let written = 0;
+    return Object.freeze({
+      async write(raw: string) {
+        assertConnected();
+        if (intercept === undefined) return inboxes[to].arrive(raw);
+        const index = written;
+        written += 1;
+        const delivery = intercept(Object.freeze({ from, raw, index }));
+        // It may have disconnected the link.
+        assertConnected();
+        deliver(inboxes[to], raw, delivery);
+      },
+      subscribe: inboxes[from].subscribe,
+      close: () => disconnect(),
+    });
+  };
+
+  return Object.freeze({
+    station: createTransport("station", "csms"),
+    csms: createTransport("csms", "station"),
+    disconnect,
+    get connected() {
+      return end === undefined;
+    },
+  });
+}
