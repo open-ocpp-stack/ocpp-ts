@@ -99,7 +99,7 @@ export function watchRejections(): void {
   });
 }
 
-const eventTypes = [
+export const eventTypes = [
   "frame",
   "handler-error",
   "invalid-payload",
