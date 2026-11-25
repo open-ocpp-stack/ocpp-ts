@@ -1,12 +1,12 @@
 import { prototypeActions } from "../model/index.js";
 import type {
+  ActionName,
   Binding,
   BindingFor,
   BootNotification16Request,
   BootNotification16Response,
   BootNotification2xRequest,
   BootNotification2xResponse,
-  JsonProfile,
   NotifyPeriodicEventStream,
   ProtocolProfile,
   Reset16Request,
@@ -17,24 +17,68 @@ import type {
   Role,
   Version,
 } from "../model/index.js";
+import type { ActionDescriptor, ValidationExtensions, Validator } from "../validation/index.js";
 import { isObject, versionRules } from "../wire/frames.js";
 import { decodeFrame, encodeFrame } from "../wire/index.js";
 import type { EncodableFrame, OcppFrame, Payload } from "../wire/index.js";
+import type { IdGenerator, Transport } from "./ports.js";
 
-declare class SessionIdentity {
-  private readonly identity: never;
+type SessionVersion = ProtocolProfile["version"];
+
+/** A vendor action as a session types it: its payload types are invariant. */
+interface VendorAction<Name extends string, Req, Res> {
+  readonly action: Name;
+  readonly payloads: (payloads: { request: Req; response: Res }) => {
+    request: Req;
+    response: Res;
+  };
 }
 
-type SessionFor<P extends ProtocolProfile, R extends Role> = P extends ProtocolProfile
+// A name the type does not settle (a string, a template, a union) could be any
+// of its values, and a catalog action of the version is never a vendor one.
+type IsVendorName<V extends Version, Name extends string> = true extends
+  | HasUnion<Name>
+  | ({} extends Record<Name, 1> ? true : false)
+  | (Name extends ActionName<V> ? true : false)
+  ? false
+  : true;
+
+/** The vendor actions that descriptors `X` add to a session of version `V`. */
+export type VendorActions<V extends Version, X extends ActionDescriptor> =
+  X extends ActionDescriptor<infer Name, infer Req, infer Res>
+    ? IsVendorName<V, Name> extends true
+      ? VendorAction<Name, Req, Res>
+      : never
+    : never;
+
+// Contravariant: a session may forget vendor actions and never gains one.
+declare class SessionIdentity<in Vendor> {
+  private readonly identity: (vendor: Vendor) => void;
+}
+
+type SessionFor<P extends ProtocolProfile, R extends Role, Vendor> = P extends ProtocolProfile
   ? R extends Role
-    ? P & SessionIdentity & { readonly role: R }
+    ? P & SessionIdentity<Vendor> & { readonly role: R }
     : never
   : never;
 
-export type Session<V extends Version, B extends BindingFor<V>, R extends Role> = SessionFor<
+/** A {@link Session} from its {@link VendorActions}. */
+export type SessionWith<V extends Version, B extends Binding, R extends Role, Vendor> = SessionFor<
   Extract<ProtocolProfile, { version: V; binding: B }>,
-  R
+  R,
+  Vendor
 >;
+
+/**
+ * A session, which only a negotiation creates. `X` are the vendor actions of the
+ * local offer.
+ */
+export type Session<
+  V extends Version,
+  B extends BindingFor<V>,
+  R extends Role,
+  X extends ActionDescriptor = never,
+> = V extends Version ? SessionWith<V, B, R, VendorActions<V, X>> : never;
 
 export type NegotiatedSession = Session<Version, Binding, Role>;
 
@@ -121,13 +165,24 @@ export type SessionEvent =
 type Listener = (event: SessionEvent) => void;
 type Handler = (payload: Payload | null) => unknown;
 
+/** What an offer holds: validation and authorization share its registries. */
+export interface OfferInternals<V extends SessionVersion = SessionVersion> {
+  readonly version: V;
+  readonly validator: Validator<V>;
+  /** Deeply frozen. */
+  readonly extensions: ValidationExtensions<V>;
+}
+
 interface State {
   readonly handlers: Map<string, Handler>;
   readonly listeners: Set<Listener>;
   readonly pending: Map<string, (result: Result<Payload, CallFailure>) => void>;
-  readonly write: (raw: string) => void | Promise<void>;
-  readonly version: Version;
-  nextId: number;
+  readonly version: SessionVersion;
+  readonly offer: OfferInternals;
+  readonly ids: IdGenerator;
+  /** The station of the connection, on both sides of it. */
+  readonly identity: string;
+  readonly transport: Transport;
 }
 
 const states = new WeakMap<NegotiatedSession, State>();
@@ -169,7 +224,7 @@ async function write(
   frame: OutgoingFrame,
   raw = encode(state, frame),
 ): Promise<void> {
-  await state.write(raw);
+  await state.transport.write(raw);
   emit(state, {
     type: "frame",
     direction: "outgoing",
@@ -325,24 +380,38 @@ async function receive(session: NegotiatedSession, raw: string): Promise<void> {
   await write(state, reply, rawReply);
 }
 
-export function bindSession<V extends JsonProfile["version"], R extends Role>(
-  version: V,
-  role: R,
-  writeRaw: State["write"],
-  subscribe: (receiver: (raw: string) => void) => void,
-): Session<V, "json", R> {
-  const session = Object.freeze({ version, binding: "json", role }) as Session<V, "json", R>;
-  const state: State = {
+/** Opens a session on a connection, once its offer has been selected. */
+export function openSession<
+  V extends SessionVersion,
+  B extends BindingFor<V>,
+  R extends Role,
+>(options: {
+  readonly offer: OfferInternals<V>;
+  readonly binding: B;
+  readonly role: R;
+  readonly ids: IdGenerator;
+  readonly identity: string;
+  readonly transport: Transport;
+}): Session<V, B, R> {
+  const { offer, binding, role, ids, identity, transport } = options;
+  const { version } = offer;
+  const session = Object.freeze({ version, binding, role }) as unknown as Session<V, B, R>;
+  states.set(session, {
     handlers: new Map(),
     listeners: new Set(),
     pending: new Map(),
-    write: writeRaw,
     version,
-    nextId: 0,
-  };
-  states.set(session, state);
-  subscribe((raw) => {
-    void receive(session, raw).catch(() => emit(state, { type: "receive-error" }));
+    offer: offer as unknown as OfferInternals,
+    ids,
+    identity,
+    transport,
+  });
+  const state = stateFor(session);
+  transport.subscribe({
+    message(raw) {
+      void receive(session, raw).catch(() => emit(state, { type: "receive-error" }));
+    },
+    closed() {},
   });
   return session;
 }
@@ -356,7 +425,7 @@ export function submit<
   request: NoInfer<CallRequest<S["version"], A>>,
 ): Operation<CallResponse<S["version"], A>> {
   const state = stateFor(session);
-  const messageId = String(++state.nextId);
+  const messageId = state.ids.next();
   const outcome = new Promise<Result<Payload, CallFailure>>((resolve) => {
     if (!supports(session, session.role, "CALL", action)) {
       resolve({ ok: false, error: { kind: "unsupported-action" } });
@@ -394,7 +463,7 @@ export async function send(
   if (!supports(session, session.role, "SEND", action)) {
     return { ok: false, error: { kind: "unsupported-action" } };
   }
-  const messageId = String(++state.nextId);
+  const messageId = state.ids.next();
   try {
     await write(state, [6, messageId, action, request]);
     return { ok: true, value: { messageId, written: true } };

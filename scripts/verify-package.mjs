@@ -641,6 +641,7 @@ try {
   ];
   const runtimeFiles = [
     ...entryPoints.values(),
+    "rpc/endpoint",
     "rpc/ports",
     "rpc/session",
     "testing/seeded-ids",

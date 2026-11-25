@@ -1,45 +1,85 @@
-import type { JsonProfile, Role } from "../model/index.js";
-import { bindSession } from "../rpc/session.js";
-import type { Session } from "../rpc/index.js";
+import type { Result, Role } from "../model/index.js";
+import { endpointInternals, negotiate } from "../rpc/endpoint.js";
+import type { Offers } from "../rpc/endpoint.js";
+import type {
+  Endpoint,
+  NegotiationFailure,
+  SessionOf,
+  Transport,
+  TransportListener,
+} from "../rpc/index.js";
+import { openSession } from "../rpc/session.js";
 
 export { createMemoryLink } from "./memory-link.js";
 export type { MemoryDelivery, MemoryFrame, MemoryLink } from "./memory-link.js";
 
-type Receiver = (raw: string) => void;
+type Station = Endpoint<"station", Offers>;
+type Csms = Endpoint<"csms", Offers>;
 
-type Offer<V extends JsonProfile["version"]> = { readonly version: V; readonly binding: "json" };
+/** Both ends of a connection, on the versions that both endpoints offer. */
+interface MemorySessions<S extends Station, C extends Csms> {
+  readonly station: Extract<SessionOf<S>, { readonly version: SessionOf<C>["version"] }>;
+  readonly csms: Extract<SessionOf<C>, { readonly version: SessionOf<S>["version"] }>;
+}
 
-export function connectMemory<const V extends JsonProfile["version"]>(
-  stationOffer: Offer<V>,
-  csmsOffer: Offer<NoInfer<V>>,
-): {
-  readonly station: Session<V, "json", "station">;
-  readonly csms: Session<V, "json", "csms">;
-} {
-  if (
-    stationOffer.binding !== "json" ||
-    csmsOffer.binding !== "json" ||
-    stationOffer.version !== csmsOffer.version ||
-    !["1.6", "2.0.1", "2.1"].includes(stationOffer.version)
-  ) {
-    throw new TypeError("In-memory endpoints must agree on a supported JSON profile");
+/** Delivers the texts of each end to the listener of the other one. */
+function createTransports(): Readonly<Record<Role, Transport>> {
+  const listeners = new Map<Role, TransportListener>();
+  const transport = (role: Role, peer: Role): Transport => ({
+    async write(raw) {
+      const listener = listeners.get(peer);
+      if (!listener) throw new Error("The peer is not connected");
+      await Promise.resolve();
+      listener.message(raw);
+    },
+    subscribe(listener) {
+      listeners.set(role, listener);
+    },
+    // Both ends are then without a peer.
+    close: listeners.clear.bind(listeners),
+  });
+  return { station: transport("station", "csms"), csms: transport("csms", "station") };
+}
+
+/**
+ * Connects a station to a CSMS in this process, on the first offer of the
+ * station that the CSMS has too.
+ *
+ * With several common versions, each session is a union: narrow its `version`
+ * before calling or handling an action.
+ *
+ * @throws TypeError when an endpoint was not created with its role, or the
+ * identity is not a string or is empty.
+ */
+export function connectMemory<const S extends Station, const C extends Csms>(
+  station: S,
+  csms: C,
+  options: {
+    /** Station identity of the connection. Default: `"station"`. */
+    readonly identity?: string;
+  } = {},
+): Result<MemorySessions<S, C>, NegotiationFailure> {
+  const endpoints = {
+    station: endpointInternals(station, "station"),
+    csms: endpointInternals(csms, "csms"),
+  };
+  const { identity = "station" } = options;
+  if (typeof identity !== "string" || identity === "") {
+    throw new TypeError("The station identity must be a string that is not empty");
   }
+  const negotiated = negotiate(endpoints.station, endpoints.csms);
+  if (!negotiated.ok) return negotiated;
 
-  const receivers = new Map<Role, Receiver>();
-  const bind = <R extends Role>(role: R, peer: Role): Session<V, "json", R> =>
-    bindSession(
-      stationOffer.version,
+  const transports = createTransports();
+  const open = (role: Role) =>
+    openSession({
+      offer: negotiated.value[role],
+      binding: "json",
       role,
-      async (raw) => {
-        const receiver = receivers.get(peer);
-        if (!receiver) throw new Error("The peer is not connected");
-        await Promise.resolve();
-        receiver(raw);
-      },
-      (receiver) => {
-        receivers.set(role, receiver);
-      },
-    );
-
-  return Object.freeze({ station: bind("station", "csms"), csms: bind("csms", "station") });
+      ids: endpoints[role].ids,
+      identity,
+      transport: transports[role],
+    });
+  const sessions: unknown = Object.freeze({ station: open("station"), csms: open("csms") });
+  return { ok: true, value: sessions as MemorySessions<S, C> };
 }

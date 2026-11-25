@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 import { call, onCall, onEvent, onSend } from "../src/index.js";
 import * as root from "../src/index.js";
-import { bindSession } from "../src/rpc/session.js";
 import * as wire from "../src/wire/index.js";
+import { openPeer } from "./session-peer.js";
 
 type Role = "station" | "csms";
 
@@ -10,19 +10,11 @@ type Role = "station" | "csms";
 // version: frame shapes J16 §4.2.1-4.2.3, P4-201 §4.2.1-4.2.3 and §7.1,
 // P4-21 §4.2.1-4.2.4; payload `null` allowed by J16 Table 4 and P4 §4.1.5.
 function peer<V extends "1.6" | "2.0.1" | "2.1", R extends Role>(version: V, role: R) {
-  let deliver!: (raw: string) => void;
   const written: unknown[] = [];
   const incoming: number[] = [];
-  const session = bindSession(
-    version,
-    role,
-    (raw) => {
-      written.push(JSON.parse(raw));
-    },
-    (receiver) => {
-      deliver = receiver;
-    },
-  );
+  const { session, listener } = openPeer(version, role, async (raw) => {
+    written.push(JSON.parse(raw));
+  });
   onEvent(session, "frame", ({ direction, messageType }) => {
     if (direction === "incoming") incoming.push(messageType);
   });
@@ -31,7 +23,7 @@ function peer<V extends "1.6" | "2.0.1" | "2.1", R extends Role>(version: V, rol
     invalid.push({ ...event });
   });
   const receive = async (frame: unknown) => {
-    deliver(JSON.stringify(frame));
+    listener.message(JSON.stringify(frame));
     await new Promise<void>((resolve) => setImmediate(resolve));
   };
   return { session, written, incoming, invalid, receive };
