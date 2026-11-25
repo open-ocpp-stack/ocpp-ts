@@ -129,7 +129,7 @@ the reference harness evaluation as P1.
 | T63 | Check SEND role/action/version, local receipt, absence of a pending CALL and SEND during a CALL, including NotifyPeriodicEventStream.                                                        | P · [prototype][api], [API types][types]; scheduling and peer verification [#20][i20], [#21][i21].                                                                                            |
 | T64 | Correlate received CALLRESULTERROR with the emitted response. Observe it without a reply loop and verify whether invalid 2.1 CALLRESULTs trigger type 5. Exclude type 5 from older versions. | P · [codec][golden], [refusals][refusals]; session behavior [#21][i21].                                                                                                                       |
 | T65 | Verify late and duplicate responses, ID reuse across sessions, bounded response history, abort/close and SEND independence across bindings.                                                  | O · [#20][i20], [#21][i21], [#27][i27]                                                                                                                                                        |
-| T66 | Test typed DataTransfer codecs with multiple vendors, request/response validation, unknown-vendor policy and binding-specific data representations.                                          | P · [registries][extensions], [extension types][extension-types], which refuse a registry when the version is known to be exactly 1.2; opt-in 1.6 JSON decoding [#56][i56].                   |
+| T66 | Test typed DataTransfer codecs with multiple vendors, request/response validation, unknown-vendor policy and binding-specific data representations.                                          | P · [registries][extensions], [extension types][extension-types], which refuse a registry when the version is known to be exactly 1.2; [1.6 JSON decoding][1.6-json-tests].                   |
 | T67 | Test 2.x CustomData by version/location and Device Model by variable. Keep standard fields and explicit proprietary actions.                                                                 | P · [registries][extensions], [extension types][extension-types]; Device Model policy open.                                                                                                   |
 | T68 | Reject invalid data in strict mode. Audit without mutation. Apply only eligible opted-in compatibility rules and retain raw, normalized and rule metadata.                                   | P · [strict validation][validation], [divergence tests][divergences]; vendor policy [#24][i24].                                                                                               |
 | T69 | Prove compatibility cannot weaken TLS, certificates, auth, signatures, size/memory or XML safety. Unauthenticated BootNotification data cannot enable a rule.                                | O · [#24][i24], [#26][i26], [#39][i39], [#54][i54]                                                                                                                                            |
@@ -231,6 +231,7 @@ determinism. T110 combines fidelity with release evidence.
 [dependabot]: ../../.github/dependabot.yml
 [security-checks]: ../security-checks.md
 [extension-types]: ../../packages/sdk/test/validation-extensions.types.ts
+[1.6-json-tests]: ../../packages/sdk/test/validation-data-encoding.test.ts
 [divergences]: ../../packages/sdk/test/validation-divergences.test.ts
 [legacy]: ../../packages/sdk/test/legacy-matrix.test.ts
 [relay]: ../../packages/sdk/test/wire-relay.test.ts
@@ -258,7 +259,6 @@ determinism. T110 combines fidelity with release evidence.
 [i41]: https://github.com/open-ocpp-stack/ocpp-ts/issues/41
 [i54]: https://github.com/open-ocpp-stack/ocpp-ts/issues/54
 [i55]: https://github.com/open-ocpp-stack/ocpp-ts/issues/55
-[i56]: https://github.com/open-ocpp-stack/ocpp-ts/issues/56
 [i90]: https://github.com/open-ocpp-stack/ocpp-ts/issues/90
 [i95]: https://github.com/open-ocpp-stack/ocpp-ts/issues/95
 [i106]: https://github.com/open-ocpp-stack/ocpp-ts/issues/106

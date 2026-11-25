@@ -65,7 +65,16 @@ success result" for the [specification divergences](#specification-divergences).
   `customData` per version, and opt-in unknown actions. The normative schemas
   win over a registry entry; nothing mutates global state.
 - In OCPP 1.6, DataTransfer `data` is validated as the string it is on the
-  wire (#56).
+  wire. Since 2026-11-25
+  ([#56](https://github.com/open-ocpp-stack/ocpp-ts/issues/56)), a 1.6
+  registration may opt in to decoding with `dataEncoding: "json"`: the schema of
+  its `vendorId` and `messageId` then applies to the value of the JSON text. It is
+  off by default and refused on the other versions. It is not a version conversion
+  nor a lax mode: the normative schema still decides first, the payload keeps the
+  received text, and a success carries the value next to it, in `decodedData`. A
+  text that is not JSON is a `value` failure with the keyword `dataEncoding`, hence
+  `PropertyConstraintViolation`: implementation policy, since the frame itself is
+  valid JSON and `data` is the string the schema requires.
 
 ### Specification divergences
 
@@ -139,8 +148,12 @@ rules of the version's schema set.
 - Bad, because the list of rules is reviewed by hand: the checks verify its form
   and its references, not that it is complete nor that a limit is the one the
   specification states.
-- Bad, because a 1.6 `data` that carries JSON is not decoded; an opt-in
-  decoding is a possible follow-up.
+- Good, because a 1.6 `data` that carries JSON by vendor agreement can be
+  validated as such, without an effect on registrations that do not ask for it.
+- Bad, because `decodedData` is typed `unknown`, and `parse` drops it as it drops
+  the warnings.
+- Bad, because the pointer of a decoding diagnostic goes on below `/data`, where
+  the payload holds a string.
 
 ### Confirmation
 

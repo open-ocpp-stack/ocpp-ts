@@ -10,7 +10,8 @@ TypeScript and refer to proposed functions.
 [Validation extensions](../validation.md#extensions) already provide immutable
 per-validator schema registries via ADR 0006. The proposal layers a typed
 codec and endpoint configuration over this mechanism. [#56](https://github.com/open-ocpp-stack/ocpp-ts/issues/56)
-covers opt-in decoding of 1.6 DataTransfer strings and
+added [opt-in JSON decoding](../validation.md#json-in-the-data-of-ocpp-16) of 1.6
+DataTransfer strings, and
 [#107](https://github.com/open-ocpp-stack/ocpp-ts/issues/107) added the 1.2 type guard.
 
 - Standard extension carriers include DataTransfer in versions that define it,

@@ -21,7 +21,9 @@ Authorization reads the action catalog only: no payload, no schema. Schema
 validity reads the payload only: it does not know who sent it. It checks the
 payload against its schema and stops there if the schema refuses it. Then come
 the [specification divergences](#specification-divergences) of OCPP 1.2 and 1.5,
-then the DataTransfer `data` and the CustomData [extensions](#extensions).
+then the DataTransfer `data`, [decoded](#json-in-the-data-of-ocpp-16) first when
+its registration asks for it on OCPP 1.6, and the CustomData
+[extensions](#extensions).
 
 ## Contracts
 
@@ -41,6 +43,8 @@ then the DataTransfer `data` and the CustomData [extensions](#extensions).
 - `failure.code` is the code of the first diagnostic.
 - On OCPP 1.2 and 1.5, a success of `validate` or `safeParse` may also carry
   `warnings` (see [Specification divergences](#specification-divergences)).
+- On OCPP 1.6, a success of `validate` or `safeParse` for a DataTransfer may also
+  carry `decodedData` (see [JSON in the `data` of OCPP 1.6](#json-in-the-data-of-ocpp-16)).
 
 ## Error codes
 
@@ -75,6 +79,8 @@ below applies to them.
   2.1 examples answer an invalid response with `FormatViolation`; see the
   note under Malformed messages.
 - An engine keyword missing from the table falls back to `limit`.
+- `dataEncoding` is not an engine keyword: it reports a 1.6 DataTransfer `data`
+  that [cannot be decoded](#json-in-the-data-of-ocpp-16), with the category `value`.
 - The tables are data in `packages/sdk/src/validation/codes.ts`, one row per
   version.
 
@@ -156,7 +162,8 @@ v1.0, so do not rely on these verdicts.
   version, action, kind, diagnostic count and the first code and pointer only.
 - A pointer is not free of payload content. The engine's pointers name only
   schema property names and array indices, but the CustomData walk, and any
-  free-form area a registry schema checks, reports at payload-chosen keys:
+  free-form area a registry schema checks or the depth bound of a decoded
+  `data` reaches, reports at payload-chosen keys:
   those keys reach `instancePath`, hence the `ValidationError` message. The
   redaction policy is #39.
 
@@ -291,11 +298,11 @@ module-level registry: two validators of one version with different registries
 give different results, and changing the input objects afterwards changes
 nothing.
 
-| Registry       | Descriptor                                                          | Applies to                                                              |
-| -------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `actions`      | `defineAction({ action, request, response, routes })`               | an action outside the version's catalog, as CALL request and response   |
-| `dataTransfer` | `defineDataTransfer({ vendorId, messageId?, request?, response? })` | the `data` of a DataTransfer with this exact `vendorId` and `messageId` |
-| `customData`   | `defineCustomData({ vendorId, schema })`                            | every object under a `customData` property with this `vendorId`         |
+| Registry       | Descriptor                                                                         | Applies to                                                              |
+| -------------- | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `actions`      | `defineAction({ action, request, response, routes })`                              | an action outside the version's catalog, as CALL request and response   |
+| `dataTransfer` | `defineDataTransfer({ vendorId, messageId?, request?, response?, dataEncoding? })` | the `data` of a DataTransfer with this exact `vendorId` and `messageId` |
+| `customData`   | `defineCustomData({ vendorId, schema })`                                           | every object under a `customData` property with this `vendorId`         |
 
 - Extensions never override the standard: an action name of the version's
   catalog or a key registered twice is a `TypeError`. So is a registry that the
@@ -324,10 +331,91 @@ nothing.
   `OccurrenceConstraintViolation`). A kind without a registered schema is not
   affected.
 - In 1.5 and 1.6 `data` is a string and is validated as received: it is never
-  `JSON.parse`d, which would be a conversion.
+  `JSON.parse`d, unless a 1.6 registration opts in as described in
+  [JSON in the `data` of OCPP 1.6](#json-in-the-data-of-ocpp-16).
 - No registry schema applies to an unregistered `vendorId`.
 - The CustomData walk visits the whole payload, free-form areas included (2.x
   `data`, the inside of a `customData` object), and stops at `maxDepth` like
   the engine: a deeper object yields a `maxDepth` diagnostic (GenericError).
   The walk stops, running no further CustomData schema, once the shared
   `maxIssues` budget is spent.
+
+### JSON in the `data` of OCPP 1.6
+
+In OCPP 1.6, the `data` of a request is a text « without specified length or
+format » (OCPP 1.6 edition 2, §6.15). Unless the answer is `UnknownVendor` or
+`UnknownMessageId`, the use of the data element is « part of the vendor-specific
+agreement between the parties involved » (§4.3). Neither section names JSON. When
+the parties agreed on it, a registration says so with `dataEncoding: "json"`:
+
+```ts
+import { createValidator, defineDataTransfer } from "@open-ocpp-stack/ocpp-ts/validation";
+import { schemas } from "@open-ocpp-stack/ocpp-ts/validation/v16";
+
+const keys = { vendorId: "com.example", messageId: "Level" };
+const level = defineDataTransfer({
+  ...keys,
+  dataEncoding: "json",
+  request: {
+    $schema: "http://json-schema.org/draft-06/schema#",
+    type: "object",
+    properties: { level: { type: "integer", maximum: 5 } },
+    required: ["level"],
+  },
+});
+const validator = createValidator({
+  version: "1.6",
+  schemas,
+  extensions: { dataTransfer: [level] },
+});
+
+const received = { ...keys, data: '{"level": 2}' };
+const accepted = validator.safeParse("DataTransfer", "request", received);
+if (accepted.ok) {
+  // {"level": 2} is decoded as {"level":2}
+  console.log(accepted.value.data, "is decoded as", JSON.stringify(accepted.decodedData));
+}
+
+const refused = validator.safeParse("DataTransfer", "request", { ...keys, data: "level=2" });
+if (!refused.ok) {
+  for (const { code, instancePath, keyword } of refused.error.diagnostics) {
+    // PropertyConstraintViolation /data dataEncoding
+    console.log(code, instancePath, keyword);
+  }
+}
+```
+
+- It is an opt-in of one `vendorId` and `messageId`, for the kinds that have a
+  schema: `request`, `response` or both. A kind without a schema is neither
+  decoded nor checked. Without the option, nothing changes.
+- It exists on OCPP 1.6 only. In 2.0.1 and 2.1 `data` is already structured, and
+  in 1.5 the option is not offered. The types refuse it on these versions and
+  `createValidator` throws a `TypeError`, for plain JavaScript too. With a generic
+  version, a union of versions that holds 1.6, `any`, or registries typed for no
+  known version, only the `TypeError` refuses it.
+- The schema applies to the decoded value, and its diagnostics are located under
+  `/data` as if the value were in the payload: `/data/level`. Categories and
+  codes are the usual ones.
+- A text that is not JSON, the empty string included, yields one diagnostic at
+  `/data` with the keyword `dataEncoding`, the category `value` and the code
+  `PropertyConstraintViolation`. No clause of the standard settles this code: it
+  is implementation policy. The frame itself is valid JSON, and `data` is a string
+  as the normative schema requires, so it is neither a formation nor a type error.
+- `validate` and `safeParse` return the decoded value in `decodedData`, only when
+  the whole payload is valid. It is absent when nothing was decoded. `parse`
+  returns the payload alone. The payload is never changed: `value` is the object
+  passed in, and its `data` keeps the received text.
+- Any JSON value is accepted, as far as its schema allows: the text `null` gives
+  `null`. The decoding is the `JSON.parse` of the [codec](ocpp-j-codec.md): the
+  last of duplicate keys wins, `__proto__` is an ordinary own key, and a number
+  becomes a double, so a long integer loses digits and `1e400` becomes `Infinity`,
+  which the `number` and `integer` types refuse. The received text keeps what the
+  decoded value loses.
+- `maxDepth` bounds the whole decoded value, the value being level 0, including
+  the areas its schema does not describe: there, the first object or array that is
+  too deep yields a `maxDepth` diagnostic (GenericError). It does not bound the
+  length of the text, which is the concern of the transport. `maxIssues` is
+  shared as for any registry.
+- An absent `data` is not decoded, and `required` applies to it as usual.
+- A response is decoded whatever its `status`: a peer that sends a plain text in
+  the `data` of a `Rejected` response gets a `dataEncoding` diagnostic.
