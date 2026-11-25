@@ -168,4 +168,5 @@ its keys do not show (#77) », « encodeFrame reads each value of the frame once
 
 Signed 2.0.1 and 2.1 CALL frames (five elements, action suffixed `-Signed`)
 are decoded without extracting or verifying the signature (#54). Sending
-owed responses belongs to the RPC engine (#19, #21).
+owed responses belongs to the RPC engine
+([ADR 0011](0011-rpc-engine-on-decoded-messages.md), #21).

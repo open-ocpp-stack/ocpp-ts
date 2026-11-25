@@ -42,15 +42,17 @@ response and its application status represent separate outcomes.
 unsubscribe functions. `onEvent(session, name, listener)` exposes frame
 direction, type and correlation ID, handler error metadata, `invalid-payload`
 (message type, correlation ID and action of an incoming CALL or SEND whose
-payload is invalid), and a payload-free `receive-error` when
-processing an incoming frame rejects. A handler only receives valid
+payload is invalid), `refused-frame`, `invalid-response` and `write-failure`, and a
+payload-free `receive-error` when processing an incoming frame rejects. Every event has a
+`sequence` and the date `at` ([RPC](../rpc.md#events)). A handler only receives valid
 payloads: a `null`, array or scalar CALL payload is answered with a CALLERROR
 carrying the version's payload code (`FormationViolation` for 1.6,
 `ProtocolError` for 2.x), an object that the validator refuses with the code of
 its failure, and a SEND is not answered. An outgoing frame
-event follows local write completion. A reply write failure is observed at
-the receiver and does not trigger a second reply. The peer's pending call
-awaits a response in this prototype.
+event follows local write completion. A reply write failure is a `write-failure` event
+at the receiver and does not trigger a second reply. The peer's pending call
+awaits a response: nothing settles it before
+[#20][scheduling].
 
 `decodeFrame` accepts text independently of a session, preserves the original
 text and reports whether it is a valid OCPP-J frame for the negotiated
@@ -75,7 +77,7 @@ nothing, a handler for one is a `TypeError`, an incoming CALL is answered with
 the code of the authorization failure and an incoming SEND is not answered, before
 their payload is looked at: neither gives an `invalid-payload` event. An
 action that the session may receive and that has no handler is answered
-`NotImplemented`. The runtime validates the OCPP-J frame for the session's version.
+`NotSupported` ([ADR 0011](0011-rpc-engine-on-decoded-messages.md)). The runtime validates the OCPP-J frame for the session's version.
 
 The validator of the offer checks payloads at four boundaries: outgoing and incoming
 requests (CALL and SEND), outgoing and incoming responses. An outgoing payload is
@@ -87,7 +89,8 @@ of its pending call, and a DataTransfer response with the `vendorId` and
 `messageId` of the request as it travelled: an invalid incoming one settles the call
 as `invalid-response`, an invalid outgoing one is a `handler-error` and an
 `InternalError` without details. Incoming messages are authorized, then validated,
-then given to their handler. When the validator throws, which a malformed schema
+then given to their handler; a CALL whose id is still being handled is refused first
+(ADR 0011). When the validator throws, which a malformed schema
 causes, nothing passes: the exception reaches the caller of an outgoing request, the
 pending call settles as `invalid-response`, an incoming CALL is answered
 `InternalError` and an incoming SEND is dropped, both with a `receive-error`. The
@@ -103,9 +106,9 @@ Follow-up milestones and API stabilization:
   Controller's role, routing and action eligibility with the generated
   model before stabilizing that type. [Model and action maps][models]
 - M2 owns RPC scheduling and queues, deadlines, cancellation, disconnect and
-  late response handling, processing of CALLRESULTERROR, and sending the
-  response `decodeFrame` reports a refused frame is owed; the session ignores
-  refused frames until then. [RPC engine][rpc] · [Scheduling][scheduling] ·
+  late response handling, and processing of CALLRESULTERROR. The
+  [engine](0011-rpc-engine-on-decoded-messages.md) ([#19][rpc]) sends the response that
+  `decodeFrame` reports a refused frame is owed. [Scheduling][scheduling] ·
   [OCPP 2.1 messages][message-types]
 - M3 will support subscriptions on endpoints before connect or listen so
   failed handshakes and transport lifecycle events are observable. Define
