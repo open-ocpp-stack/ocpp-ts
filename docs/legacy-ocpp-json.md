@@ -435,7 +435,7 @@ The exact rules are in
 No pinned source specifies a JSON binding for these versions, so each point below
 is a choice of this project.
 
-- **The WSDL governs.** 45 named rules cover points where a specification and
+- **The WSDL governs.** 46 named rules cover points where a specification and
   its WSDLs disagree, with one level for all: `"ignore"`, `"warn"` (the default)
   or `"block"` ([validation](validation.md#specification-divergences)). They are
   lengths, lower bounds of `connectorId` and the presence of one property. No
@@ -451,7 +451,8 @@ is a choice of this project.
   §6.22) and the WSDL omits it. The schema and the type have it, as the one
   exception of ADR 0008, and the rule
   `1.2-remote-start-transaction-connector-id` reports it at `"warn"` and refuses
-  it at `"block"`. Its lower bound has no rule.
+  it at `"block"`. Its lower bound has the rule
+  `1.2-remote-start-transaction-request-connector-id`.
 - **Frames and codes.** Envelope, message types, error codes and responses to
   refused frames are those of OCPP-J 1.6, anchored on J16 §3.1.2.
 - **Message id.** A non-empty string of at most 36 characters (J16 §4.1.4). The

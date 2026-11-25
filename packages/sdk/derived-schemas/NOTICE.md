@@ -43,8 +43,7 @@ modifications."
 
 The lengths and lower bounds that only the specifications state are not in these
 schemas. The generated validation modules of the package carry named rules for
-them, except for the lower bound of the 1.2 RemoteStartTransaction `connectorId`.
-The [attribution of the OCPP sources](../provenance/NOTICE.md) describes these
+them. The [attribution of the OCPP sources](../provenance/NOTICE.md) describes these
 rules and their status.
 
 ## Redistribution

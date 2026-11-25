@@ -90,8 +90,11 @@ rules of the version's schema set.
   `connectorId`, plus the presence of `connectorId` in the 1.2
   RemoteStartTransaction request, the exception of ADR 0008. That property is in
   the schema, so `block` refuses its presence, `warn` accepts it with a warning
-  and `ignore` accepts it. Its lower bound has no rule of its own, since the
-  presence rule already reports or refuses every value.
+  and `ignore` accepts it. Its lower bound is a rule of its own since 2026-11-25
+  ([#136](https://github.com/open-ocpp-stack/ocpp-ts/issues/136)): the presence
+  contradicts the WSDL, and a value of 0 or less also contradicts the
+  specification. Such a value breaks both rules, the presence first. Before, the
+  presence rule gave 0 and 1 the same result.
 - A bound stated in prose or in a description is not a rule. Any other point
   where the WSDL is the stricter source is not one either: the schema applies.
 - `warn` is the default because both sources are official and a peer may follow

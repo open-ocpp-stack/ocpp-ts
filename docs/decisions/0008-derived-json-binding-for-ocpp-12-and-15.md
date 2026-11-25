@@ -80,12 +80,14 @@ and the lower bounds of `connectorId` as named rules, apart from the schemas
 There is one named exception, `1.2-remote-start-transaction-connector-id`:
 the 1.2 RemoteStartTransaction request gains an optional `connectorId` of type
 `integer`. The 1.2 specification lists it in §6.22 (`int`, cardinality 0..1)
-and the WSDL omits it. The "connectorId > 0" of the same table is not encoded,
-in the schema or as a rule of its own: a rule of the same id as the exception
-already reports or refuses the property, whatever its value, depending on the
-level of ADR 0006. The exception is in the `EXCEPTIONS` table of the converter
-and in the manifest entry of that file. It fails if a later WSDL pin declares
-the property.
+and the WSDL omits it. A rule of the same id as the exception reports or refuses
+the property, whatever its value, depending on the level of ADR 0006. The
+"connectorId > 0" of the same table is not in the schema. It is a rule apart,
+`1.2-remote-start-transaction-request-connector-id`, added on 2026-11-25
+([#136](https://github.com/open-ocpp-stack/ocpp-ts/issues/136)): the first
+version of this record left it out, which made 0 and 1 give the same result. The
+exception is in the `EXCEPTIONS` table of the converter and in the manifest entry
+of that file. It fails if a later WSDL pin declares the property.
 
 ### Conversion rules
 
@@ -180,9 +182,9 @@ The upstream files carry these notices:
 - The divergence rules of
   [ADR 0006](0006-strict-validation-and-extension-registries.md#specification-divergences)
   carry more material read from the two specifications, which are under the
-  third notice of the table. Each of the 45 rules (24 for 1.2, 21 for 1.5)
+  third notice of the table. Each of the 46 rules (25 for 1.2, 21 for 1.5)
   holds an id, an action, a message kind, and the document and section it cites.
-  44 hold the path of one field and one numeric limit on it, a maximum length or
+  45 hold the path of one field and one numeric limit on it, a maximum length or
   a lower bound, read from that section. The rule of the named exception names
   its property in the id and lists the other property of the message, which the
   WSDL has too. The rules copy no text of the specifications. They are in
