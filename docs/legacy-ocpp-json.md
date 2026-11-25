@@ -397,9 +397,9 @@ the section each one cites, are in
 | Constraint  | 1.2 | 1.5 |
 | ----------- | --- | --- |
 | length      | 18  | 14  |
-| lower bound | 5   | 7   |
+| lower bound | 6   | 7   |
 | presence    | 1   | 0   |
-| all         | 24  | 21  |
+| all         | 25  | 21  |
 
 <!-- /legacy-matrix:rules -->
 

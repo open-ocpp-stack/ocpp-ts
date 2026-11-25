@@ -7,7 +7,7 @@
 // wsdlSha256 (OCPP 1.5/OCPP_CentralSystemService_1.5_FINAL.wsdl.wsdl): fb7ad5464cb3aab7ebc903a7c90dd7462ff07b8de8181c72be9f876c791e2c1d
 // wsdlSha256 (OCPP 1.5/OCPP_ChargePointService_1.5_FINAL.wsdl.wsdl): aff848dad98d9216b348181db53c7fb8b1e76305473fa604726f897e92f9b6e5
 // derivedSchemaManifestSha256: eb25eed0553bf75a8565fe3918206d67c36ea1db38b797d0c992f6acebb9c844
-// specificationDivergencesSha256: 51206c5b3bb3992438606e0e8551fe17418043c55006c5f06d04b1afd382d20a
+// specificationDivergencesSha256: 318b3f54c1b3f7503f408166591753bb3b7886604145bfdf86359cb0927aff02
 
 import type { VersionSchemas } from "../schemas.js";
 import AuthorizeRequest from "../../../derived-schemas/v15/Authorize.json" with { type: "json" };

@@ -42,8 +42,12 @@ function known(schema: Schema): Schema {
   return schema;
 }
 
-/** The schema of the payloads that both `schema` and `rule` accept. */
-export function constrained(schema: Schema, rule: RuleSchema): Schema {
+/**
+ * The schema of the payloads that both `schema` and `rule` accept. `plain` is the
+ * schema without any rule: an earlier rule may have refused a property that
+ * `rule` bounds.
+ */
+export function constrained(schema: Schema, rule: RuleSchema, plain: Schema = schema): Schema {
   const other = Object.keys(rule).find(
     (key) => !["properties", "additionalProperties", "items", "maxLength", "minimum"].includes(key),
   );
@@ -51,7 +55,7 @@ export function constrained(schema: Schema, rule: RuleSchema): Schema {
   const { properties, items, maxLength, minimum } = rule;
   const declared = Object.entries(schema.properties ?? {});
   for (const name of Object.keys(properties ?? {})) {
-    if (schema.properties?.[name] === undefined) throw new Error(`unknown property ${name}`);
+    if (plain.properties?.[name] === undefined) throw new Error(`unknown property ${name}`);
   }
   const kept = declared.filter(
     ([name]) => rule.additionalProperties !== false || properties?.[name] !== undefined,
@@ -60,10 +64,13 @@ export function constrained(schema: Schema, rule: RuleSchema): Schema {
     ...schema,
     ...(schema.properties && {
       properties: Object.fromEntries(
-        kept.map(([name, child]) => [name, constrained(child, properties?.[name] ?? {})]),
+        kept.map(([name, child]) => [
+          name,
+          constrained(child, properties?.[name] ?? {}, plain.properties?.[name]),
+        ]),
       ),
     }),
-    ...(schema.items && { items: constrained(schema.items, items ?? {}) }),
+    ...(schema.items && { items: constrained(schema.items, items ?? {}, plain.items) }),
     ...(maxLength !== undefined && {
       maxLength: Math.min(schema.maxLength ?? Infinity, maxLength),
     }),

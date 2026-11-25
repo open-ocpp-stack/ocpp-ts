@@ -1468,7 +1468,7 @@ async function readDivergences() {
 
 test("accepts the committed divergence rules", async () => {
   const { rules } = await checkDivergences(root);
-  assert.equal(rules.filter(({ version }) => version === "1.2").length, 24);
+  assert.equal(rules.filter(({ version }) => version === "1.2").length, 25);
   assert.equal(rules.filter(({ version }) => version === "1.5").length, 21);
   assert.deepEqual(
     rules.filter(({ schema }) => Object.hasOwn(schema, "additionalProperties")),
@@ -1947,7 +1947,7 @@ const refusedDivergences = [
   [
     "the rule of a derived exception under another name",
     (ruleOf) => {
-      ruleOf(connectorIdRule).id = "1.2-remote-start-transaction-request-connector-id";
+      ruleOf(connectorIdRule).id = `${connectorIdRule}-renamed`;
     },
     /Missing divergence rule 1\.2-remote-start-transaction-connector-id/,
   ],
@@ -1965,12 +1965,10 @@ const refusedDivergences = [
     "the rule of a derived exception on the response of its action",
     (ruleOf, { rules }) => {
       const rule = ruleOf(connectorIdRule);
+      const last = ruleOf("1.2-remote-start-transaction-request-id-tag");
       const schema = { properties: { status: {} }, additionalProperties: false };
-      rules.splice(rules.indexOf(rule), 2, rules[rules.indexOf(rule) + 1], {
-        ...rule,
-        kind: "response",
-        schema,
-      });
+      rules.splice(rules.indexOf(rule), 1);
+      rules.splice(rules.indexOf(last) + 1, 0, { ...rule, kind: "response", schema });
     },
     /Missing divergence rule 1\.2-remote-start-transaction-connector-id/,
   ],

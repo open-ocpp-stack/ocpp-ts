@@ -93,7 +93,7 @@ function field(version: Version, action: string, kind: Kind): Field | undefined 
   if (plain === undefined) return undefined;
   const effective = rules
     .filter((rule) => rule.version === version && rule.action === action && rule.kind === kind)
-    .reduce((schema, rule) => constrained(schema, rule.schema), plain);
+    .reduce((schema, rule) => constrained(schema, rule.schema, plain), plain);
   return { plain, effective };
 }
 
@@ -182,9 +182,11 @@ describe("comparison of two schemas", () => {
         c: { ...list, items: { ...string, maxLength: 2 } },
       }),
     );
-    expect(constrained(schema, { properties: { b: {} }, additionalProperties: false })).toEqual(
-      object({ b: integer }),
-    );
+    const refused = constrained(schema, { properties: { b: {} }, additionalProperties: false });
+    expect(refused).toEqual(object({ b: integer }));
+    // A later rule may bound a property that this one refuses, but no unknown one.
+    expect(constrained(refused, { properties: { a: { maxLength: 1 } } }, schema)).toEqual(refused);
+    expect(() => constrained(refused, { properties: { d: {} } }, schema)).toThrow("property d");
   });
 
   it("describes the fields that differ, in the versions that have their parent", () => {

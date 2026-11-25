@@ -631,11 +631,15 @@ function ruleSchemaOf({ instancePath, keyword, limit }: DivergenceCase): object 
     );
 }
 
+/** The rule without a case: what breaks it also breaks the one on the presence. */
+const connectorIdValueRule = "1.2-remote-start-transaction-request-connector-id";
+
 describe("the rules of the published sets", () => {
   it("are the ones written out here", () => {
     const published = [...v12.divergences!, ...v15.divergences!].map(({ id }) => id);
-    expect(divergenceCases).toHaveLength(45);
-    expect([...published].sort()).toEqual(divergenceCases.map(({ id }) => id).sort());
+    const written = [...divergenceCases.map(({ id }) => id), connectorIdValueRule];
+    expect(written).toHaveLength(46);
+    expect([...published].sort()).toEqual(written.sort());
   });
 });
 
@@ -736,5 +740,112 @@ describe("the RemoteStartTransaction connectorId of OCPP 1.2", () => {
   it("is refused neither on OCPP 1.5 nor when absent", () => {
     expect(validate("1.5", payload)).toStrictEqual(accepted);
     expect(validate("1.2", { idTag: "04A2B3C4" })).toStrictEqual(accepted);
+  });
+
+  // Section 6.22 bounds the value (connectorId > 0). A payload that breaks this
+  // rule also breaks the one on the presence.
+  const source = { document: spec12, section: "6.22" };
+  const presence = {
+    rule: "1.2-remote-start-transaction-connector-id",
+    instancePath: "",
+    keyword: "additionalProperties",
+    category: "structure",
+  };
+  const bound = {
+    rule: connectorIdValueRule,
+    instancePath: "/connectorId",
+    keyword: "minimum",
+    category: "value",
+  };
+  const presenceDiagnostic = { ...presence, code: "FormationViolation" };
+  const boundDiagnostic = { ...bound, code: "PropertyConstraintViolation" };
+  const valueLevels = [...levels, undefined];
+  /** Both results of the request, at `level`, the second one with its value. */
+  const resultsOf = (level: (typeof valueLevels)[number], value: object) => {
+    const validator = validatorOf("1.2", { specificationDivergences: level });
+    return [
+      validator.validate("RemoteStartTransaction", "request", value),
+      validator.safeParse("RemoteStartTransaction", "request", value),
+    ];
+  };
+  const succeeds = (value: object, warnings?: readonly object[]) => [
+    { ok: true, value: undefined, ...(warnings && { warnings }) },
+    { ok: true, value, ...(warnings && { warnings }) },
+  ];
+  const fails = (diagnostics: readonly { readonly code: string }[]) => {
+    const { code } = diagnostics[0]!;
+    const error = {
+      version: "1.2",
+      action: "RemoteStartTransaction",
+      kind: "request",
+      code,
+      diagnostics,
+    };
+    return [
+      { ok: false, error },
+      { ok: false, error },
+    ];
+  };
+
+  it(`${connectorIdValueRule} is published as written out here`, () => {
+    expect(v12.divergences!.find(({ id }) => id === connectorIdValueRule)).toStrictEqual({
+      id: connectorIdValueRule,
+      action: "RemoteStartTransaction",
+      kind: "request",
+      source,
+      schema: { properties: { connectorId: { minimum: 1 } } },
+    });
+  });
+
+  describe.each([0, -1])(`${connectorIdValueRule} on %i`, (connectorId) => {
+    const value = { idTag: "04A2B3C4", connectorId };
+
+    it("at ignore: accepted without a warning", () => {
+      expect(resultsOf("ignore", value)).toStrictEqual(succeeds(value));
+    });
+
+    it.each(["warn", undefined] as const)("at %s: accepted with both warnings", (level) => {
+      expect(resultsOf(level, value)).toStrictEqual(
+        succeeds(value, [
+          { ...presence, source },
+          { ...bound, source },
+        ]),
+      );
+    });
+
+    it("at block: refused with both diagnostics", () => {
+      expect(resultsOf("block", value)).toStrictEqual(fails([presenceDiagnostic, boundDiagnostic]));
+    });
+  });
+
+  it.each(valueLevels)("only has its presence reported at %s when it is 1", (level) => {
+    const value = { idTag: "04A2B3C4", connectorId: 1 };
+    expect(resultsOf(level, value)).toStrictEqual(
+      level === "ignore"
+        ? succeeds(value)
+        : level === "block"
+          ? fails([presenceDiagnostic])
+          : succeeds(value, [{ ...presence, source }]),
+    );
+  });
+
+  it.each(valueLevels)("has nothing reported at %s when it is absent", (level) => {
+    const value = { idTag: "04A2B3C4" };
+    expect(resultsOf(level, value)).toStrictEqual(succeeds(value));
+  });
+
+  it.each(valueLevels)("is refused by the schema alone at %s when no integer", (level) => {
+    for (const connectorId of ["1", null, 1.5]) {
+      expect(resultsOf(level, { idTag: "04A2B3C4", connectorId })).toStrictEqual(
+        fails([
+          {
+            instancePath: "/connectorId",
+            keyword: "type",
+            category: "type",
+            code: "TypeConstraintViolation",
+          } as { readonly code: string },
+        ]),
+      );
+    }
   });
 });
