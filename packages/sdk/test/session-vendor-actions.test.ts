@@ -145,7 +145,7 @@ describe("a vendor action", () => {
     });
     unregister();
     await expect(call(station, "VendorReport", { level: 1 })).resolves.toMatchObject({
-      error: { kind: "remote", code: "NotImplemented" },
+      error: { kind: "remote", code: "NotSupported" },
     });
   });
 

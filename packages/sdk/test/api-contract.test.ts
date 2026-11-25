@@ -37,7 +37,7 @@ describe("functional API prototype", () => {
     removeBoot();
     await expect(call(station, "BootNotification", request)).resolves.toMatchObject({
       ok: false,
-      error: { kind: "remote", code: "NotImplemented" },
+      error: { kind: "remote", code: "NotSupported" },
     });
   });
 

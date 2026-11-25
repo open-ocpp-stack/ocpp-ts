@@ -95,15 +95,16 @@ describe("session frame decoding", () => {
     ]);
   });
 
-  it("answers a CALL with an object payload and no handler with NotImplemented", async () => {
+  it("answers a CALL with an object payload and no handler with NotSupported", async () => {
     const csms = peer("1.6", "csms");
     await csms.receive([2, "boot-1", "BootNotification", legacyBoot]);
-    expect(csms.written).toEqual([[4, "boot-1", "NotImplemented", "", {}]]);
+    expect(csms.written).toEqual([[4, "boot-1", "NotSupported", "", {}]]);
     expect(csms.invalid).toEqual([]);
   });
 
-  // ADR 0007: cataloguing the 1.6 Security Whitepaper actions does not change
-  // the answer of a session that does not implement them.
+  // Cataloguing the 1.6 Security Whitepaper actions (ADR 0007) does not change
+  // the answer: every catalogued action without handler is recognized and not
+  // supported, theirs alike.
   it.each([
     ["csms", "SignCertificate", { csr: "-----BEGIN CERTIFICATE REQUEST-----" }],
     [
@@ -112,11 +113,11 @@ describe("session frame decoding", () => {
       { logType: "SecurityLog", requestId: 1, log: { remoteLocation: "https://logs.example.com" } },
     ],
   ] as const)(
-    "answers a valid whitepaper CALL without handler with NotImplemented (%s, %s)",
+    "answers a valid whitepaper CALL without handler with NotSupported (%s, %s)",
     async (receiver, action, payload) => {
       const session = peer("1.6", receiver);
       await session.receive([2, "sec-1", action, payload]);
-      expect(session.written).toEqual([[4, "sec-1", "NotImplemented", "", {}]]);
+      expect(session.written).toEqual([[4, "sec-1", "NotSupported", "", {}]]);
       expect(session.invalid).toEqual([]);
     },
   );
@@ -214,14 +215,18 @@ describe("session frame decoding", () => {
   });
 
   it.each([
-    ["an empty message id", [2, "", "Reset", { type: "Soft" }]],
-    ["a message id over 36 characters", [2, "x".repeat(37), "Reset", { type: "Soft" }]],
-    ["an empty action", [2, "reset-1", "", { type: "Soft" }]],
-  ])("ignores a CALL with %s", async (_, frame) => {
+    ["an empty message id", [2, "", "Reset", { type: "Soft" }], []],
+    ["a message id over 36 characters", [2, "x".repeat(37), "Reset", { type: "Soft" }], []],
+    [
+      "an empty action",
+      [2, "a-1", "", { type: "Soft" }],
+      [[4, "a-1", "FormationViolation", "", {}]],
+    ],
+  ])("does not observe a 1.6 CALL with %s, and answers if it can", async (_, frame, answers) => {
     const station = peer("1.6", "station");
     await station.receive(frame);
     expect(station.incoming).toEqual([]);
-    expect(station.written).toEqual([]);
+    expect(station.written).toEqual(answers);
   });
 
   it.each(["2.0.1", "2.1"] as const)(

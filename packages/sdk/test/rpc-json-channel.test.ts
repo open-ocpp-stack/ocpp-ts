@@ -283,11 +283,33 @@ describe("JSON channel, signed CALLs", () => {
       [version, "valid", [2, "a-1", {}, "Reset-Signed", { payload: "x" }]] as const,
       [version, "without an extension", [2, "a-1", [], "Reset-Signed", { payload: "x" }]] as const,
       [version, "without a payload", [2, "a-1", {}, "Reset-Signed", null]] as const,
-      [version, "without a suffix", [2, "a-1", {}, "Reset", { payload: "x" }]] as const,
-      [version, "without an id", [2, 1, {}, "Reset-Signed", { payload: "x" }]] as const,
     ]),
   )("drops a %s one that is %s", (version, _, frame) => {
     expect(receive(version, frame)).toEqual([]);
+  });
+
+  it.each(
+    modern.flatMap((version) => [
+      [
+        version,
+        "without its suffix",
+        [2, "a-1", {}, "Reset", {}],
+        "invalid-action",
+        "a-1",
+      ] as const,
+      [
+        version,
+        "without an id",
+        [2, 1, {}, "Reset-Signed", {}],
+        "invalid-message-id",
+        "-1",
+      ] as const,
+    ]),
+  )("refuses a %s CALL of their length %s", (version, _, frame, reason, messageId) => {
+    const due = { kind: "error", messageId, code: "RpcFrameworkError" };
+    expect(receive(version, frame)).toEqual([
+      expect.objectContaining({ kind: "refused", refused: "call", reason, due }),
+    ]);
   });
 
   it("refuses the arity of one on 1.6, which has none", () => {

@@ -8,13 +8,10 @@ import type {
 } from "../model/index.js";
 import type {
   ActionDescriptor,
-  PayloadKind,
-  ValidationContext,
   ValidationExtensions,
   ValidationFailure,
   Validator,
 } from "../validation/index.js";
-import { isObject, versionRules } from "../wire/frames.js";
 import type { Payload } from "../wire/index.js";
 import { peer, refusalOf } from "./actions.js";
 import type {
@@ -33,9 +30,11 @@ import { createCorrelation } from "./correlation.js";
 import type { Correlation } from "./correlation.js";
 import { createEvents } from "./events.js";
 import type { SessionEvent, SessionEvents } from "./events.js";
+import { check, createInbound, responseContext } from "./inbound.js";
+import type { Handler, PendingCall, ReplyFailure } from "./inbound.js";
 import { createJsonChannel, messageTypes } from "./json-channel.js";
 import type { Channel } from "./json-channel.js";
-import type { InboundMessage, OutboundMessage, RefusedMessage } from "./messages.js";
+import type { OutboundMessage } from "./messages.js";
 import type { Clock, IdGenerator, Transport } from "./ports.js";
 
 type SessionVersion = ProtocolProfile["version"];
@@ -123,8 +122,6 @@ export interface WriteReceipt {
   readonly written: true;
 }
 
-type Handler = (payload: Payload | null) => unknown;
-
 /** What an offer holds: validation and authorization share its registries. */
 export interface OfferInternals<V extends SessionVersion = SessionVersion> {
   readonly version: V;
@@ -132,15 +129,6 @@ export interface OfferInternals<V extends SessionVersion = SessionVersion> {
   /** Deeply frozen. */
   readonly extensions: ValidationExtensions<V>;
 }
-
-interface PendingCall {
-  readonly action: string;
-  /** Keys of a DataTransfer request, which its response does not have. */
-  readonly context: ValidationContext | undefined;
-}
-
-type ReplyFailure = Exclude<CallFailure, SendFailure>;
-type ReplyResult = Result<Payload, ReplyFailure>;
 
 interface State {
   readonly handlers: Map<string, Handler>;
@@ -172,25 +160,6 @@ function emitFrame(
   state.events.emit({ type: "frame", direction, messageType: messageTypes[kind], messageId });
 }
 
-/** Why `payload` is invalid. Throws when a schema of the offer is malformed. */
-function check(
-  state: State,
-  action: string,
-  kind: PayloadKind<SessionVersion>,
-  payload: unknown,
-  context?: ValidationContext,
-): ValidationFailure<SessionVersion> | undefined {
-  const checked = state.offer.validator.validate(action, kind, payload, context);
-  return checked.ok ? undefined : checked.error;
-}
-
-/** What the response to a valid `request` is checked with. */
-function responseContext(action: string, request: unknown): ValidationContext | undefined {
-  if (action !== "DataTransfer") return undefined;
-  const { vendorId, messageId } = request as { vendorId: string; messageId?: string };
-  return { dataTransfer: { vendorId, ...(messageId !== undefined && { messageId }) } };
-}
-
 type ActionMessage = Extract<OutboundMessage, { kind: "call" | "send" }>;
 
 /**
@@ -204,7 +173,7 @@ function prepare(
   const encoded = state.channel.encode(message);
   if (!encoded.ok) return { ok: false, error: { kind: "transport", cause: encoded.error } };
   const kind = message.kind === "call" ? "request" : "send";
-  const failure = check(state, message.action, kind, encoded.value.payload);
+  const failure = check(state.offer, message.action, kind, encoded.value.payload);
   return failure ? { ok: false, error: { kind: "invalid-request", failure } } : encoded;
 }
 
@@ -215,180 +184,6 @@ function post(state: State, message: OutboundMessage, raw: string) {
     ...(message.kind === "send" && { messageId: message.messageId }),
     written: () => emitFrame(state, "outgoing", message),
   }).outcome;
-}
-
-/** Rejects when the reply cannot be written. */
-async function reply(state: State, message: OutboundMessage, raw: string): Promise<void> {
-  const written = await post(state, message, raw);
-  if (!written.ok) throw written.error.cause;
-}
-
-async function replyError(state: State, messageId: string, code: string): Promise<void> {
-  const message = { kind: "error", messageId, code, description: "", details: {} } as const;
-  await reply(state, message, encodeOrThrow(state, message).raw);
-}
-
-/** Throws when the message cannot be encoded. */
-function encodeOrThrow(state: State, message: OutboundMessage) {
-  const result = state.channel.encode(message);
-  if (!result.ok) throw result.error;
-  return result.value;
-}
-
-function invalidResponse(
-  message: string,
-  failure?: ValidationFailure<SessionVersion>,
-): ReplyResult {
-  return {
-    ok: false,
-    error: { kind: "invalid-response", message, ...(failure && { failure }) },
-  };
-}
-
-/** The result of a call, from the payload of its CALLRESULT. */
-function responseResult(
-  state: State,
-  { action, context }: PendingCall,
-  payload: unknown,
-): ReplyResult {
-  if (!isObject(payload)) return invalidResponse("CALLRESULT payload is not a JSON object");
-  try {
-    const failure = check(state, action, "response", payload, context);
-    return failure
-      ? invalidResponse(`CALLRESULT payload is invalid: ${failure.code}`, failure)
-      : { ok: true, value: payload as Payload };
-  } catch {
-    return invalidResponse("CALLRESULT payload could not be checked");
-  }
-}
-
-type IncomingAction = Pick<ActionMessage, "kind" | "messageId" | "action">;
-
-/** The CALL or SEND that was refused only for its payload (an array or a scalar). */
-function refusedPayload({
-  refused,
-  messageId,
-  action,
-}: RefusedMessage): IncomingAction | undefined {
-  if (messageId === undefined || action === undefined) return undefined;
-  return refused === "call" || refused === "send"
-    ? { kind: refused, messageId, action }
-    : undefined;
-}
-
-/** The code that refuses an incoming action, if any. Not async: it delays no handler. */
-function incomingRefusal(state: State, { kind, action }: IncomingAction) {
-  return refusalOf(state, kind, action, peer(state.role));
-}
-
-/** Answers a refused CALL; a refused SEND is dropped. */
-async function refuseAction(
-  state: State,
-  { kind, messageId }: IncomingAction,
-  code: string,
-): Promise<void> {
-  if (kind === "call") await replyError(state, messageId, code);
-}
-
-// Typed handlers only ever see an object payload: a CALL or SEND carrying
-// anything else is reported, and a CALL is answered with its payload code.
-async function refusePayload(
-  state: State,
-  { kind, messageId, action }: IncomingAction,
-  code: string | undefined,
-): Promise<void> {
-  const messageType = messageTypes[kind];
-  state.events.emit({ type: "invalid-payload", messageType, messageId, action });
-  if (kind === "call" && code !== undefined) await replyError(state, messageId, code);
-}
-
-// Refused messages are ignored, except a CALLRESULT, CALL or SEND refused for
-// its payload.
-async function receiveRefused(state: State, message: RefusedMessage): Promise<void> {
-  const { reason, refused, messageId } = message;
-  // A CALLRESULT whose payload is not an object still settles its call.
-  if (reason === "invalid-payload" && refused === "result" && messageId !== undefined) {
-    state.correlation.receive(messageId, () => invalidResponse(message.message));
-    return;
-  }
-  const incoming = refusedPayload(message);
-  if (!incoming) return;
-  const refusal = incomingRefusal(state, incoming);
-  if (refusal !== undefined) await refuseAction(state, incoming, refusal);
-  else await refusePayload(state, incoming, message.due?.code);
-}
-
-async function receive(state: State, message: InboundMessage): Promise<void> {
-  if (message.kind === "refused") {
-    await receiveRefused(state, message);
-    return;
-  }
-  emitFrame(state, "incoming", message);
-
-  if (message.kind === "result") {
-    const { messageId, payload } = message;
-    state.correlation.receive(messageId, (pending) => responseResult(state, pending, payload));
-    return;
-  }
-  if (message.kind === "error") {
-    const { messageId, code, description, details } = message;
-    state.correlation.receive(messageId, () => ({
-      ok: false,
-      error: { kind: "remote", code, description, details },
-    }));
-    return;
-  }
-
-  if (message.kind === "result-error") return;
-  const { kind, messageId, action, payload } = message;
-  const refusal = incomingRefusal(state, message);
-  if (refusal !== undefined) {
-    await refuseAction(state, message, refusal);
-    return;
-  }
-  // The channel accepts a null payload (J16 Table 4, P4 §4.1.5); handlers do not.
-  if (!isObject(payload)) {
-    await refusePayload(state, message, versionRules[state.version].payloadCode);
-    return;
-  }
-  let failure: ValidationFailure<SessionVersion> | undefined;
-  try {
-    failure = check(state, action, kind === "call" ? "request" : "send", payload);
-  } catch {
-    state.events.emit({ type: "receive-error" });
-    if (kind === "call") await replyError(state, messageId, "InternalError");
-    return;
-  }
-  if (failure) {
-    await refusePayload(state, message, failure.code);
-    return;
-  }
-  const handler = state.handlers.get(action);
-  if (!handler) {
-    if (kind === "call") await replyError(state, messageId, "NotImplemented");
-    return;
-  }
-
-  // Before the handler, which may change its request.
-  const context = responseContext(action, payload);
-  let response: OutboundMessage;
-  let raw: string;
-  try {
-    const result = await handler(payload as Payload);
-    if (kind !== "call") return;
-    if (!isObject(result)) throw new TypeError("Expected a CALL response object");
-    response = { kind: "result", messageId, payload: result };
-    const { raw: text, payload: sent } = encodeOrThrow(state, response);
-    if (check(state, action, "response", sent, context)) {
-      throw new TypeError("Expected a valid CALL response");
-    }
-    raw = text;
-  } catch {
-    state.events.emit({ type: "handler-error", messageId, action });
-    if (kind === "call") await replyError(state, messageId, "InternalError");
-    return;
-  }
-  await reply(state, response, raw);
 }
 
 /** Opens a session on a connection, once its offer has been selected. */
@@ -423,9 +218,14 @@ export function openSession<
   };
   states.set(session, state);
   channel.subscribe({
-    message(message) {
-      void receive(state, message).catch(() => state.events.emit({ type: "receive-error" }));
-    },
+    message: createInbound({
+      scope: state,
+      handlers: state.handlers,
+      encode: (message) => channel.encode(message),
+      post: (message, raw) => post(state, message, raw),
+      settle: (messageId, read) => state.correlation.receive(messageId, read),
+      emit: (occurrence) => state.events.emit(occurrence),
+    }),
     closed() {},
   });
   return session;

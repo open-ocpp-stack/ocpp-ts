@@ -321,7 +321,7 @@ describe("connectMemory", () => {
     expect(observed).toEqual([]);
     await expect(call(second.station, "BootNotification", boot)).resolves.toMatchObject({
       ok: false,
-      error: { kind: "remote", code: "NotImplemented" },
+      error: { kind: "remote", code: "NotSupported" },
     });
   });
 });

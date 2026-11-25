@@ -86,9 +86,10 @@ function refusedMessageOf(
   // Without a message type, the frame may not even be an array.
   const frame: readonly unknown[] = messageType === undefined ? [] : JSON.parse(raw);
   const refused = messageType === undefined ? undefined : kinds.get(messageType);
-  // Where the edition has signed messages (P4 §7.1), a CALL of their length is one.
+  // A malformed signed CALL (P4 §7.1): its action is that of a signed message.
   const { signedCall } = versionRules[version];
-  if (refused === "call" && signedCall && frame.length === signedCallArity) return undefined;
+  const signed = refused === "call" && signedCall && frame.length === signedCallArity;
+  if (signed && reason === "invalid-payload") return undefined;
 
   const [, , actionOrCode, description, details] = frame;
   // Temporary (#19): a CALLERROR refused only for a field limit (the 2.x
