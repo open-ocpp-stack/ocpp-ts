@@ -4,6 +4,7 @@
 import fc from "fast-check";
 
 import type { Version } from "../src/index.js";
+import { jsonOf, shortTextOf } from "./json-arbitraries.js";
 import { legacy } from "./wire-versions.js";
 
 const kinds = {
@@ -62,13 +63,17 @@ export const foreignCode = (version: Version) =>
     fc.constant(""),
   );
 
-/** fast-check's `binary` unit has no lone surrogate. */
-const unit = fc.oneof(
-  fc.constantFrom("x", "\u{1F50C}", "é", "\uD83D", "\uDD0C", '"', "\\", "\u0000", " "),
-  fc.string({ minLength: 1, maxLength: 1 }),
-  fc.string({ unit: "binary", minLength: 1, maxLength: 1 }),
-);
-export const shortText = fc.string({ unit, maxLength: 6 });
+export const shortText = shortTextOf([
+  "x",
+  "\u{1F50C}",
+  "é",
+  "\uD83D",
+  "\uDD0C",
+  '"',
+  "\\",
+  "\u0000",
+  "\u2028",
+])();
 
 /** A text of exactly that many UTF-16 units; cutting one may leave a lone surrogate. */
 export const textOf = (length: fc.Arbitrary<number>) =>
@@ -91,21 +96,7 @@ export const propertyName = fc.oneof(
   shortText,
 );
 
-/** Arbitrary JSON, at most 3 levels of at most 3 members. */
-const { value, object } = fc.letrec<{
-  value: unknown;
-  object: Record<string, unknown>;
-}>((tie) => ({
-  value: fc.oneof(
-    { depthSize: "small", maxDepth: 3, withCrossShrink: true },
-    fc.constantFrom<unknown>(null, true, false, 0, -0, 1.5),
-    shortText,
-    fc.double({ noNaN: true, noDefaultInfinity: true }),
-    fc.array(tie("value"), { maxLength: 3 }),
-    tie("object"),
-  ),
-  object: fc.dictionary(propertyName, tie("value"), { maxKeys: 3, noNullPrototype: true }),
-}));
+const { value, object } = jsonOf([null, true, false, 0, -0, 1.5], shortText, propertyName);
 export const json = value;
 
 /** Valid frames of a version, of some kinds only when `only` is given. */
