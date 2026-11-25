@@ -13,25 +13,29 @@ export type CompatibilityMode = "strict" | "audit" | "apply";
 /** Payloads a rule is for: the CALLs this side receives, or the responses to its own. */
 export type CompatibilityDirection = "incoming-request" | "incoming-response";
 
-interface RuleScope<Action extends string> {
+// Object type aliases that this module does not export: the declarations of a
+// consumer spell them out. They could name neither an interface nor an alias
+// that the entry point does not give.
+type RuleScope<Action extends string> = {
   /** Names the rule in events; unique in its profile. */
   readonly id: string;
   /** CALL action of every version of the profile. A SEND payload has no rules. */
   readonly action: Action;
   /** Why the deviation is accepted, such as the document that shows it. */
   readonly reason: string;
-}
+};
 
-interface PayloadRuleScope<Action extends string> extends RuleScope<Action> {
+type PayloadRuleScope<Action extends string> = RuleScope<Action> & {
   readonly direction: CompatibilityDirection;
   /**
    * The property: an RFC 6901 JSON Pointer from the payload, where the token
    * `*` stands for every item of a list. A name matches own properties of
-   * objects only. The last token is a name. An empty token, a list index (only
-   * digits, or `-`), `__proto__` and a pointer to the whole payload are refused.
+   * objects only. The first and the last token are names. An empty token, a list
+   * index (only digits, or `-`), `__proto__` and a pointer to the whole payload
+   * are refused.
    */
   readonly path: `/${string}`;
-}
+};
 
 /**
  * Removes the property when its value is `null`. The rule reads no schema: its
@@ -39,37 +43,33 @@ interface PayloadRuleScope<Action extends string> extends RuleScope<Action> {
  * the schema accepts, as in `data` of a 2.0.1 `DataTransfer`. The validation
  * that follows only refuses the payload when the property is required.
  */
-export interface RemoveNullOptionalPropertyRule<
-  Action extends string = string,
-> extends PayloadRuleScope<Action> {
+type RemoveNullOptionalPropertyRule<Action extends string = string> = PayloadRuleScope<Action> & {
   readonly behavior: "remove-null-optional-property";
-}
+};
 
 /**
  * Renames the property, when no object it would change has a property `to`. It
- * becomes the last one of its object, except that JavaScript puts a name like
- * an array index, such as `0`, before the others.
+ * becomes the last one of its object.
  */
-export interface RenamePropertyRule<
-  Action extends string = string,
-> extends PayloadRuleScope<Action> {
+type RenamePropertyRule<Action extends string = string> = PayloadRuleScope<Action> & {
   readonly behavior: "rename-property";
-  /** The new name, as it is in the payload: neither a path nor escaped. */
+  /**
+   * The new name, as it is in the payload: neither a path nor escaped. What no
+   * path can name is refused: an empty name, only digits, `-`, `*`, `__proto__`.
+   */
   readonly to: string;
-}
+};
 
 /**
  * Accepts a CALLERROR whose description is longer than the 255 characters of
  * OCPP-J 2.x, in answer to a CALL of the action. It changes no payload.
  */
-export interface AcceptLongErrorDescriptionRule<
-  Action extends string = string,
-> extends RuleScope<Action> {
+type AcceptLongErrorDescriptionRule<Action extends string = string> = RuleScope<Action> & {
   readonly direction: "incoming-response";
   readonly behavior: "accept-long-error-description";
-}
+};
 
-export type PayloadRule<Action extends string = string> =
+type PayloadRule<Action extends string = string> =
   | RemoveNullOptionalPropertyRule<Action>
   | RenamePropertyRule<Action>;
 
@@ -108,11 +108,9 @@ type SharedCallAction<V extends Version> = {
     : never;
 }[CallAction<V, ActionRole>];
 
-type RuleFor<V extends Version> =
-  | PayloadRule<SharedCallAction<V>>
-  | ([V] extends [LongDescriptionVersion]
-      ? AcceptLongErrorDescriptionRule<SharedCallAction<V>>
-      : never);
+type RuleFor<V extends Version> = [V] extends [LongDescriptionVersion]
+  ? CompatibilityRule<SharedCallAction<V>>
+  : PayloadRule<SharedCallAction<V>>;
 
 type Fields = Readonly<Record<string, unknown>>;
 
@@ -211,12 +209,12 @@ function checkRule(rule: Fields, index: number, versions: readonly Version[]): v
   const parsed = parsePath(path);
   expect(
     parsed !== undefined,
-    `${label} path must be a JSON Pointer to a property, with * for every item of a list`,
+    `${label} path must be a JSON Pointer that starts and ends with a property name, with * for every item of a list`,
   );
   if (behavior === "rename-property") {
     expect(
       isPropertyName(to) && to !== parsed.property,
-      `${label} to must be another property name`,
+      `${label} to must be another property name, neither only digits, "-" nor "*"`,
     );
   }
 }
@@ -227,12 +225,13 @@ function checkRule(rule: Fields, index: number, versions: readonly Version[]): v
  * @throws TypeError when the profile is not plain data of the shape of
  * {@link CompatibilityProfile}, with no other property, or when it has no
  * version, no rule, a version or a rule id twice, an action that is not a CALL
- * action of each version, a malformed path, or
- * `accept-long-error-description` on a request or before OCPP 2.0.1.
+ * action of each version, a malformed path, a new name that no path can name or
+ * that the property already has, or `accept-long-error-description` on a request
+ * or before OCPP 2.0.1.
  */
 export function defineCompatibilityProfile<const V extends Version>(
   profile: CompatibilityProfile<V, RuleFor<NoInfer<V>>>,
-): CompatibilityProfile<V> {
+): CompatibilityProfile<V, RuleFor<V>> {
   let copy: unknown;
   try {
     // Before the checks: a getter or a proxy is read once, and then never again.
@@ -264,7 +263,7 @@ export function defineCompatibilityProfile<const V extends Version>(
     id,
     appliesTo: { versions },
     rules,
-  } as unknown as CompatibilityProfile<V>);
+  } as unknown as CompatibilityProfile<V, RuleFor<V>>);
 }
 
 const listOf = (value: unknown): unknown[] => (Array.isArray(value) ? Array.from(value) : []);

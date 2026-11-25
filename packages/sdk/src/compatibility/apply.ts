@@ -7,8 +7,10 @@ import type {
   CompatibilityDirection,
   CompatibilityMode,
   CompatibilityProfile,
-  PayloadRule,
+  CompatibilityRule,
 } from "./profile.js";
+
+type PayloadRule = Exclude<CompatibilityRule, { behavior: "accept-long-error-description" }>;
 
 /** A payload rule ready to run. `to` is absent when it removes a `null`. */
 export interface CompiledRule {

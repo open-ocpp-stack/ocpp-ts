@@ -336,10 +336,8 @@ describe("applyRules", () => {
   });
 
   it("puts a renamed property last in its object", () => {
-    const renamed = (to: string) =>
-      JSON.stringify(apply(json('{"a":1,"b":2,"c":3}'), rename("r", "/a", to)).normalized);
-    expect(renamed("z")).toBe('{"b":2,"c":3,"z":1}');
-    expect(renamed("0")).toBe('{"0":1,"b":2,"c":3}');
+    const { normalized } = apply(json('{"a":1,"b":2,"c":3}'), rename("r", "/a", "z"));
+    expect(JSON.stringify(normalized)).toBe('{"b":2,"c":3,"z":1}');
   });
 
   it("shares with the original what no rule changed, so a later change reaches both", () => {

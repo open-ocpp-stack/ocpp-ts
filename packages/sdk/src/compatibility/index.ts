@@ -10,11 +10,8 @@
  */
 export { defineCompatibilityProfile } from "./profile.js";
 export type {
-  AcceptLongErrorDescriptionRule,
   CompatibilityDirection,
   CompatibilityMode,
   CompatibilityProfile,
   CompatibilityRule,
-  RemoveNullOptionalPropertyRule,
-  RenamePropertyRule,
 } from "./profile.js";

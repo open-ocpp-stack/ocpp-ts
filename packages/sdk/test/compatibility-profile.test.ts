@@ -69,7 +69,21 @@ describe("defineCompatibilityProfile", () => {
       "rename-property",
       "accept-long-error-description",
     ]);
-    expect(defineCompatibilityProfile(profile as never)).toEqual(profile);
+    expect(defineCompatibilityProfile(profile)).toEqual(profile);
+  });
+
+  it("takes the rules of a profile it returned, with one more", () => {
+    const base = defineCompatibilityProfile({
+      id: "base",
+      appliesTo: { versions: ["2.0.1"] },
+      rules: [nullRule],
+    });
+    const { rules } = defineCompatibilityProfile({
+      id: "more",
+      appliesTo: base.appliesTo,
+      rules: [...base.rules, longRule],
+    });
+    expect(rules).toEqual([nullRule, longRule]);
   });
 
   it("reads each property once, so a getter cannot pass one value and keep another", () => {
@@ -163,7 +177,7 @@ describe("defineCompatibilityProfile", () => {
     expect(() => define([longRule], ["2.0.1", "1.6"])).toThrow("is for OCPP 2.0.1 and 2.1 only");
   });
 
-  it.each(["/a", "/a/b", "/a/*/b", "/*/a", "/a~1b/c~0d", "/meter start", "/*a", "/a1"])(
+  it.each(["/a", "/a/b", "/a/*/b", "/a/*/*/b", "/a~1b/c~0d", "/meter start", "/*a", "/a1"])(
     "takes the path %j",
     (path) => {
       expect(define([{ ...nullRule, path }]).rules[0]).toMatchObject({ path });
@@ -182,6 +196,8 @@ describe("defineCompatibilityProfile", () => {
     "/a/",
     "/*",
     "/a/*",
+    "/*/a",
+    "/*/*/a",
     "/a/0",
     "/0/a",
     "/a/-/b",
@@ -194,7 +210,14 @@ describe("defineCompatibilityProfile", () => {
     expect(() => define([{ ...nullRule, path }])).toThrow(/path must be/);
   });
 
-  it.each([undefined, 7, "", "__proto__", "values"])("refuses to rename to %j", (to) => {
-    expect(() => define([{ ...renameRule, to }], ["1.5"])).toThrow(/ to must be/);
+  it.each(["a/b", "a~b", "~2", "/a", "*a", "-1", "a1", "meter start"])("renames to %j", (to) => {
+    expect(define([{ ...renameRule, to }], ["1.5"]).rules[0]).toMatchObject({ to });
   });
+
+  it.each([undefined, 7, "", "__proto__", "values", "0", "12", "-", "*"])(
+    "refuses to rename to %j",
+    (to) => {
+      expect(() => define([{ ...renameRule, to }], ["1.5"])).toThrow(/ to must be/);
+    },
+  );
 });

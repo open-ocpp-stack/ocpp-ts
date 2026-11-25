@@ -1,13 +1,10 @@
 // Type checks on the ./compatibility entry point.
 import { defineCompatibilityProfile } from "../src/compatibility/index.js";
 import type {
-  AcceptLongErrorDescriptionRule,
   CompatibilityDirection,
   CompatibilityMode,
   CompatibilityProfile,
   CompatibilityRule,
-  RemoveNullOptionalPropertyRule,
-  RenamePropertyRule,
 } from "../src/compatibility/index.js";
 
 type Equal<A, B> =
@@ -18,8 +15,15 @@ export type Checks = [
   Expect<Equal<CompatibilityDirection, "incoming-request" | "incoming-response">>,
   Expect<
     Equal<
-      CompatibilityRule,
-      RemoveNullOptionalPropertyRule | RenamePropertyRule | AcceptLongErrorDescriptionRule
+      CompatibilityRule["behavior"],
+      "remove-null-optional-property" | "rename-property" | "accept-long-error-description"
+    >
+  >,
+  // A rule of one behaviour is extracted from the union.
+  Expect<
+    Equal<
+      keyof Extract<CompatibilityRule, { behavior: "rename-property" }>,
+      "id" | "action" | "direction" | "behavior" | "path" | "to" | "reason"
     >
   >,
 ];
@@ -50,13 +54,27 @@ const longRule = {
 } as const;
 
 // The versions of the profile are kept, and any profile is one of the general type.
-const modern: CompatibilityProfile<"2.0.1" | "2.1"> = defineCompatibilityProfile({
+const modern = defineCompatibilityProfile({
   id: "p",
   appliesTo: { versions: ["2.0.1", "2.1"] },
   rules: [nullRule, longRule],
 });
+export const modernVersions: CompatibilityProfile<"2.0.1" | "2.1"> = modern;
 export const general: CompatibilityProfile = modern;
-export const legacy: CompatibilityProfile<"1.5"> = defineCompatibilityProfile({
+const legacy = defineCompatibilityProfile({
+  id: "p",
+  appliesTo: { versions: ["1.5"] },
+  rules: [renameRule],
+});
+export const legacyVersion: CompatibilityProfile<"1.5"> = legacy;
+export const generalLegacy: CompatibilityProfile = legacy;
+// The expected type of the result does not change what is accepted.
+export const annotated: CompatibilityProfile<"1.5"> = defineCompatibilityProfile({
+  id: "p",
+  appliesTo: { versions: ["1.5"] },
+  rules: [renameRule],
+});
+export const annotatedGeneral: CompatibilityProfile = defineCompatibilityProfile({
   id: "p",
   appliesTo: { versions: ["1.5"] },
   rules: [renameRule],
@@ -65,6 +83,36 @@ export const legacy: CompatibilityProfile<"1.5"> = defineCompatibilityProfile({
 export const wrongVersion: CompatibilityProfile<"1.6"> = modern;
 // @ts-expect-error A profile is read-only.
 modern.id = "other";
+
+// A profile, its versions and its rules make another one.
+export const again: typeof modern = defineCompatibilityProfile(modern);
+defineCompatibilityProfile(legacy);
+defineCompatibilityProfile({ ...modern, rules: [...modern.rules, nullRule] });
+defineCompatibilityProfile({
+  id: "q",
+  appliesTo: { versions: ["2.0.1"] },
+  rules: [longRule, ...modern.rules],
+});
+defineCompatibilityProfile({
+  id: "q",
+  appliesTo: legacy.appliesTo,
+  rules: [...legacy.rules, { ...renameRule, id: "other" }],
+});
+defineCompatibilityProfile({
+  ...modern,
+  // @ts-expect-error An action of 1.x only, beside the rules of a 2.x profile.
+  rules: [...modern.rules, { ...nullRule, action: "StartTransaction" }],
+});
+defineCompatibilityProfile({
+  id: "q",
+  appliesTo: { versions: ["1.6"] },
+  // @ts-expect-error The rules of a 2.x profile may name actions that 1.6 does not have.
+  rules: modern.rules,
+});
+// @ts-expect-error The general type does not say which actions its rules name.
+defineCompatibilityProfile(general);
+// @ts-expect-error Not exported: Extract gives the rule of one behaviour.
+export type Hidden = import("../src/compatibility/index.js").RenamePropertyRule;
 
 const on15 = <const R>(rule: R) =>
   ({ id: "p", appliesTo: { versions: ["1.5"] }, rules: [rule] }) as const;
