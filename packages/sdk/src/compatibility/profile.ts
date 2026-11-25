@@ -33,7 +33,7 @@ type PayloadRuleScope<Action extends string> = RuleScope<Action> & {
    * `*` stands for every item of a list. A name matches own properties of
    * objects only. The first and the last token are names. An empty token, a list
    * index (only digits, or `-`), `__proto__` and a pointer to the whole payload
-   * are refused.
+   * are refused. So is a pointer into a `signedMeterValue`, whose data is signed.
    */
   readonly path: `/${string}`;
 };
@@ -57,6 +57,8 @@ type RenamePropertyRule<Action extends string = string> = PayloadRuleScope<Actio
   /**
    * The new name, as it is in the payload: neither a path nor escaped. What no
    * path can name is refused: an empty name, only digits, `-`, `*`, `__proto__`.
+   * Neither the path nor the new name may be that of a `signedMeterValue`.
+   * One that is under the property keeps its content.
    */
   readonly to: string;
 };
@@ -129,6 +131,13 @@ const directions: readonly unknown[] = [
   "incoming-request",
   "incoming-response",
 ] satisfies CompatibilityDirection[];
+
+/**
+ * The property of a SampledValue that carries signed data, from OCPP 2.0.1 on
+ * (Part 2, SignedMeterValueType). No clause speaks of rules: keeping them off it
+ * is implementation policy, whatever the version and the action.
+ */
+const SIGNED = "signedMeterValue";
 
 const quote = (value: unknown) => JSON.stringify(value);
 
@@ -212,7 +221,12 @@ function checkRule(rule: Fields, index: number, versions: readonly Version[]): v
     parsed !== undefined,
     `${label} path must be a JSON Pointer that starts and ends with a property name, with * for every item of a list`,
   );
-  if (behavior === "rename-property") {
+  const renames = behavior === "rename-property";
+  expect(
+    !parsed.parents.includes(SIGNED) && !(renames && [parsed.property, to].includes(SIGNED)),
+    `${label} must not change a ${SIGNED}, whose data is signed`,
+  );
+  if (renames) {
     expect(
       isPropertyName(to) && to !== parsed.property,
       `${label} to must be another property name, neither only digits, "-" nor "*"`,
@@ -227,8 +241,9 @@ function checkRule(rule: Fields, index: number, versions: readonly Version[]): v
  * {@link CompatibilityProfile}, with no other property, or when it has no
  * version, no rule, a version or a rule id twice, an action that is not a CALL
  * action of each version, a malformed path, a new name that no path can name or
- * that the property already has, or `accept-long-error-description` on a request
- * or before OCPP 2.0.1.
+ * that the property already has, a change in a `signedMeterValue` or a rename
+ * from or to one, or `accept-long-error-description` on a request or before
+ * OCPP 2.0.1.
  */
 export function defineCompatibilityProfile<const V extends Version>(
   profile: CompatibilityProfile<V, RuleFor<NoInfer<V>>>,

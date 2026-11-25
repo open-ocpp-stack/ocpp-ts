@@ -234,4 +234,40 @@ describe("defineCompatibilityProfile", () => {
       expect(() => define([{ ...renameRule, to }], ["1.5"])).toThrow(/ to must be/);
     },
   );
+
+  describe("keeps rules off signed meter values", () => {
+    const at = "/meterValue/*/sampledValue/*";
+    const nullAt = (path: string) => ({ ...nullRule, action: "MeterValues", path });
+    const renameAt = (path: string, to: string) => ({ ...nullAt(path), ...rename, to });
+    const rename = { behavior: "rename-property" };
+
+    it.each([
+      ["a removal in one", nullAt(`${at}/signedMeterValue/publicKey`)],
+      ["a removal deeper in one", nullAt(`${at}/signedMeterValue/customData/*/note`)],
+      ["a removal in a list of them", nullAt(`${at}/signedMeterValue/*/publicKey`)],
+      ["a removal in one at the root", nullAt("/signedMeterValue/publicKey")],
+      ["a rename in one", renameAt(`${at}/signedMeterValue/method`, "signingMethod")],
+      ["a rename of one", renameAt(`${at}/signedMeterValue`, "signed")],
+      ["a rename to one", renameAt(`${at}/signed`, "signedMeterValue")],
+    ])("by refusing %s", (_label, rule) => {
+      for (const version of ["1.2", "1.5", "1.6", "2.0.1", "2.1"]) {
+        for (const direction of ["incoming-request", "incoming-response"]) {
+          const attempt = () => define([{ ...rule, direction }], [version]);
+          expect(attempt).toThrow(TypeError);
+          expect(attempt).toThrow(
+            'Compatibility rule "null-status-info" must not change a signedMeterValue',
+          );
+        }
+      }
+    });
+
+    it.each([
+      ["the removal of a null one", nullAt(`${at}/signedMeterValue`)],
+      ["a rename above one", renameAt("/meterValue/*/sampledValues", "sampledValue")],
+      ["a rename beside one", renameAt(`${at}/Value`, "value")],
+      ["a name that only holds its own", nullAt(`${at}/signedMeterValues/x`)],
+    ])("and takes %s", (_label, rule) => {
+      expect(define([rule]).rules).toEqual([rule]);
+    });
+  });
 });
