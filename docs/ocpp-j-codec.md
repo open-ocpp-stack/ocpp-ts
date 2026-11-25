@@ -15,8 +15,7 @@ the cited sources do not specify it for them. See
 
 The codec is pure. It never sends anything and never throws for a bad frame.
 When a received frame is refused, the result describes what the receiver owes
-the peer as data. The session layer decides whether and when to send it
-(#19, #21).
+the peer as data. A [session](rpc.md#answers) sends it.
 
 Section references use these abbreviations for the pinned OCA documents (see
 [normative provenance](normative-provenance.md)):
@@ -79,7 +78,8 @@ if (sent.ok) socket.send(sent.raw);
 for its negotiated version and encodes outgoing frames with `encodeFrame`. The
 codec accepts a `null` CALL or SEND payload, but the session never hands a
 payload that is not an object to a typed handler. It refuses first an action
-that it may not receive, with the code of `authorizeAction`; otherwise it reports an
+that it may not receive, with the code of `authorizeAction`, and first of all a CALL whose
+id is still being handled; otherwise it reports an
 `invalid-payload` session event and answers a CALL with the version's payload
 code (`FormationViolation` for 1.6, `ProtocolError` for 2.x). The
 M0 `inspectWire` prototype and its `Frame` and `WireInspection` types were
@@ -176,7 +176,8 @@ Notes:
   structure".
 - The 2.x specifications also allow a receiver to drop a message that is not
   conform the JSON schema (P4 §4.2.3). The due response is what the codec
-  proposes; the session layer may still choose to drop.
+  proposes; a [session](rpc.md#answers) sends it, except for a malformed signed CALL
+  (#54) and for a CALL that it refuses first for its id or its action.
 
 ## Encoder checks
 

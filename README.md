@@ -38,6 +38,8 @@ Verify the npm tarball from external Node and Bun projects with
 [Validation](docs/validation.md) describes the payload checks, including the
 `specificationDivergences` option for the points where the OCPP 1.2 and 1.5
 specifications and WSDLs disagree.
+[Sessions and RPC](docs/rpc.md) describes what a session does with each message, its
+failures, its events and the answers it sends.
 [OCPP 1.2 and 1.5 over JSON](docs/legacy-ocpp-json.md) describes the JSON binding
 this project derives for these versions, and compares it with OCPP 1.6.
 [Property tests](docs/property-tests.md) describes the random tests of the

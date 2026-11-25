@@ -29,6 +29,11 @@ const samples: readonly {
     run: () => import("./samples/legacy-ocpp-json.js"),
   },
   {
+    doc: "docs/rpc.md",
+    fixtures: ["rpc.ts"],
+    run: () => import("./samples/rpc.js"),
+  },
+  {
     doc: "docs/validation.md",
     fixtures: ["specification-divergences.ts", "data-transfer-json.ts"],
     run: async () => {
