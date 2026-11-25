@@ -2,12 +2,22 @@
 // faults of a link do to a session.
 import { describe, expect, it } from "vite-plus/test";
 
-import { call, createCsms, createStation, onCall, onSend, send, submit } from "../src/index.js";
+import {
+  call,
+  createCsms,
+  createStation,
+  onCall,
+  onEvent,
+  onSend,
+  send,
+  submit,
+} from "../src/index.js";
 import type { IdGenerator } from "../src/index.js";
 import { createSeededIds, createVirtualTime } from "../src/testing/index.js";
+import type { VirtualTime } from "../src/testing/index.js";
 import { connectMemory, createMemoryLink } from "../src/transports/memory.js";
 import type { MemoryDelivery, MemoryFrame, MemoryLink } from "../src/transports/memory.js";
-import { offer16, offer201, offer21, untyped, unwrap } from "./session-peer.js";
+import { connect16, offer16, offer201, offer21, untyped, unwrap } from "./session-peer.js";
 
 const boot = (chargePointModel = "A") => ({ chargePointVendor: "Example", chargePointModel });
 const accepted = (interval = 60) =>
@@ -21,6 +31,19 @@ const stream = (id = 0) => {
 const station16 = createStation({ offers: [offer16] });
 const csms16 = createCsms({ offers: [offer16] });
 const csms201 = createCsms({ offers: [offer201] });
+
+/** The ports of endpoints on virtual time: a deadline of a session would run on it. */
+const portsOf = ({ clock, scheduler }: VirtualTime) => ({ clock, scheduler });
+
+/** A station and a CSMS of one version, on the virtual time of their link. */
+const endpoints16 = (time: VirtualTime) => ({
+  station: createStation({ offers: [offer16], ...portsOf(time) }),
+  csms: createCsms({ offers: [offer16], ...portsOf(time) }),
+});
+const endpoints21 = (time: VirtualTime) => ({
+  station: createStation({ offers: [offer21], ...portsOf(time) }),
+  csms: createCsms({ offers: [offer21], ...portsOf(time) }),
+});
 
 /** The values a promise settled with, so far. */
 function track<T>(outcome: Promise<T>): T[] {
@@ -57,7 +80,8 @@ const faulty =
  */
 function connected16(script?: Script) {
   const { time, link, frames } = scripted(script);
-  const sessions = unwrap(connectMemory(station16, csms16, { link }));
+  const endpoints = endpoints16(time);
+  const sessions = unwrap(connectMemory(endpoints.station, endpoints.csms, { link }));
   const handled: string[] = [];
   onCall(sessions.csms, "BootNotification", ({ chargePointModel }) => {
     handled.push(`csms ${chargePointModel}`);
@@ -72,11 +96,8 @@ function connected16(script?: Script) {
 
 function connected21(script?: Script) {
   const { time, link, frames } = scripted(script);
-  const sessions = unwrap(
-    connectMemory(createStation({ offers: [offer21] }), createCsms({ offers: [offer21] }), {
-      link,
-    }),
-  );
+  const endpoints = endpoints21(time);
+  const sessions = unwrap(connectMemory(endpoints.station, endpoints.csms, { link }));
   const received: number[] = [];
   onSend(sessions.csms, "NotifyPeriodicEventStream", ({ id }) => void received.push(id));
   return { time, link, frames, received, ...sessions };
@@ -241,6 +262,64 @@ describe("the link of connectMemory", () => {
     });
     // Nothing that failed has taken the link.
     expect(connectMemory(station16, csms16, { link: unused }).ok).toBe(true);
+  });
+});
+
+describe("the events of sessions without a link", () => {
+  function observed() {
+    const sessions = connect16();
+    const log: string[] = [];
+    for (const role of ["station", "csms"] as const) {
+      onEvent(sessions[role], "frame", ({ direction, messageType }) => {
+        log.push(`${role} ${direction} ${messageType}`);
+      });
+      onEvent(sessions[role], "handler-error", () => log.push(`${role} handler-error`));
+    }
+    const boots = async (): Promise<readonly string[]> => {
+      const result = await call(sessions.station, "BootNotification", boot());
+      log.push(result.ok ? "accepted" : `refused: ${result.error.kind}`);
+      return log;
+    };
+    return { ...sessions, boots };
+  }
+
+  // The receiver reads a frame before its sender has seen the write resolve. But
+  // the sender sees its CALL leave before the reply, and the reply leaves before
+  // the call settles.
+  it("follow the exchange of a call, which settles last", async () => {
+    const { csms, boots } = observed();
+    onCall(csms, "BootNotification", () => accepted());
+    expect(await boots()).toEqual([
+      "csms incoming 2",
+      "station outgoing 2",
+      "station incoming 3",
+      "csms outgoing 3",
+      "accepted",
+    ]);
+  });
+
+  it("follow the exchange of a call without handler", async () => {
+    const { boots } = observed();
+    expect(await boots()).toEqual([
+      "csms incoming 2",
+      "station outgoing 2",
+      "station incoming 4",
+      "csms outgoing 4",
+      "refused: remote",
+    ]);
+  });
+
+  it("report the rejection of a handler after the CALL left its sender", async () => {
+    const { csms, boots } = observed();
+    onCall(csms, "BootNotification", () => Promise.reject(new Error("failed")));
+    expect(await boots()).toEqual([
+      "csms incoming 2",
+      "station outgoing 2",
+      "csms handler-error",
+      "station incoming 4",
+      "csms outgoing 4",
+      "refused: remote",
+    ]);
   });
 });
 
@@ -475,12 +554,13 @@ describe("a new link between the same endpoints", () => {
   ];
 
   it.each(generators)("gives new sessions and new ids (%s ids)", async (_, ids) => {
-    const station = createStation({ offers: [offer16], ...ids() });
-    const csms = createCsms({ offers: [offer16], ...ids() });
+    const time = createVirtualTime();
+    const station = createStation({ offers: [offer16], ...portsOf(time), ...ids() });
+    const csms = createCsms({ offers: [offer16], ...portsOf(time), ...ids() });
     const ids16 = { station: [] as string[], csms: [] as string[] };
     const opened: object[] = [];
     for (let connection = 0; connection < 2; connection += 1) {
-      const { time, link, frames } = scripted();
+      const { link, frames } = scripted(undefined, time);
       const sessions = unwrap(connectMemory(station, csms, { link }));
       opened.push(sessions.station, sessions.csms);
       for (let count = 0; count < 3; count += 1) {
@@ -500,11 +580,13 @@ describe("a new link between the same endpoints", () => {
   });
 
   it("gives new ids to the SENDs of a station", async () => {
-    const station = createStation({ offers: [offer21], ids: createSeededIds(1) });
-    const csms = createCsms({ offers: [offer21] });
+    const time = createVirtualTime();
+    const { csms } = endpoints21(time);
+    const ids21 = createSeededIds(1);
+    const station = createStation({ offers: [offer21], ...portsOf(time), ids: ids21 });
     const ids: string[] = [];
     for (let connection = 0; connection < 2; connection += 1) {
-      const { link, frames } = scripted();
+      const { link, frames } = scripted(undefined, time);
       const sessions = unwrap(connectMemory(station, csms, { link }));
       await send(sessions.station, "NotifyPeriodicEventStream", stream());
       ids.push(...frames.map(idOf));
@@ -514,9 +596,9 @@ describe("a new link between the same endpoints", () => {
   });
 
   it.each(generators)("takes no reply of the one before (%s ids)", async (_, ids) => {
-    const station = createStation({ offers: [offer16], ...ids() });
-    const csms = createCsms({ offers: [offer16], ...ids() });
     const time = createVirtualTime();
+    const station = createStation({ offers: [offer16], ...portsOf(time), ...ids() });
+    const csms = createCsms({ offers: [offer16], ...portsOf(time), ...ids() });
     const held: Script = ({ from }) => (from === "csms" ? { kind: "delay", ms: 10 } : deliver);
 
     const old = scripted(held, time);
@@ -551,12 +633,13 @@ describe("a new link between the same endpoints", () => {
   it("takes no late reply of the one before, still connected", async () => {
     const time = createVirtualTime();
     const old = scripted(faulty("csms", 0, { kind: "delay", ms: 10 }), time);
-    const before = unwrap(connectMemory(station16, csms16, { link: old.link }));
+    const { station, csms } = endpoints16(time);
+    const before = unwrap(connectMemory(station, csms, { link: old.link }));
     onCall(before.csms, "BootNotification", () => accepted(1));
     const late = track(call(before.station, "BootNotification", boot()));
 
     const renewed = scripted(faulty("csms", 0, { kind: "drop" }), time);
-    const after = unwrap(connectMemory(station16, csms16, { link: renewed.link }));
+    const after = unwrap(connectMemory(station, csms, { link: renewed.link }));
     onCall(after.csms, "BootNotification", () => accepted(2));
     const pending = track(call(after.station, "BootNotification", boot()));
     await time.advance(LONG_MS);

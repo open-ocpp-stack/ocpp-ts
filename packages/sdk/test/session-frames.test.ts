@@ -169,11 +169,22 @@ describe("session frame decoding", () => {
     ]);
   });
 
-  it.each(["2.0.1", "2.1"] as const)(
-    "neither answers nor reports a %s signed CALL with a malformed extension",
-    async (version) => {
+  // A string in the third position is where an unsigned CALL has its action.
+  it.each(
+    (["2.0.1", "2.1"] as const).flatMap((version) =>
+      [[], "BootNotification", "Nothing"].map((extension) => [version, extension] as const),
+    ),
+  )(
+    "neither answers nor reports a %s signed CALL with the malformed extension %j",
+    async (version, extension) => {
       const csms = peer(version, "csms");
-      await csms.receive([2, "signed-1", [], "BootNotification-Signed", { payload: "x" }]);
+      const frame = [2, "signed-1", extension, "BootNotification-Signed", { payload: "x" }];
+      // Refused for its payload, as an unsigned CALL that gets an answer is.
+      expect(wire.decodeFrame(JSON.stringify(frame), { version })).toMatchObject({
+        ok: false,
+        diagnostic: { reason: "invalid-payload", messageType: 2, messageId: "signed-1" },
+      });
+      await csms.receive(frame);
       expect(csms.written).toEqual([]);
       expect(csms.invalid).toEqual([]);
     },

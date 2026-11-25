@@ -236,7 +236,9 @@ function offers() {
   return [forgotten, gained, forged, copied, other];
 }
 
-// No generic parameter makes a session, an offer or an endpoint gain an action.
+// No generic parameter makes a session, an offer or an endpoint gain an action,
+// except through indexed accesses (`Station<T["d"]>` to `Station<U["d"]>`), which
+// TypeScript itself assigns to each other for unrelated `T` and `U`.
 type Station<X extends ActionDescriptor> = Session<"1.6", "json", "station", X>;
 type Offering<X extends ActionDescriptor> = Offer<"1.6", "json", X>;
 type EndpointOf<X extends ActionDescriptor> = Endpoint<"station", readonly [Offering<X>]>;
