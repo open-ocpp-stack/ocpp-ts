@@ -232,6 +232,69 @@ describe.each(editions)("incoming messages on %s", (version) => {
     expect(written.slice(4)).toEqual([[3, "a-1", accepted]]);
   });
 
+  it("get the code of the codec when it refuses a CALL whose id is being handled", async () => {
+    const { written, handle, receive } = open(version);
+    let answer!: (value: unknown) => void;
+    handle(() => new Promise((resolve) => (answer = resolve)));
+    await receive(reset(version));
+    const malformed = [
+      [2, "a-1", "Reset"],
+      [2, "a-1", "Reset", {}, {}, {}],
+      [2, "a-1", "", {}],
+      [2, "a-1", 1, {}],
+    ];
+    for (const frame of malformed) await receive(frame);
+    expect(written).toEqual(malformed.map(() => error(wrapperCode)));
+    // The id is still that of the first CALL, which gets its own answer.
+    await receive(reset(version));
+    answer(accepted);
+    await turn();
+    expect(written.slice(malformed.length)).toEqual([error("GenericError"), [3, "a-1", accepted]]);
+  });
+
+  it.each(["__proto__", "constructor", "toString"])("take the id %s as any other", async (id) => {
+    const { written, handle, call: submit, receive, faults } = open(version, "csms");
+    const pending: ((value: unknown) => void)[] = [];
+    handle(() => new Promise((resolve) => pending.push(resolve)), "Heartbeat");
+    const outcome = submit("Reset", resetOf(version));
+    await receive([3, id, accepted]);
+    await receive([4, id, "InternalError", "", {}]);
+    await receive([2, id, "Heartbeat", {}]);
+    await receive([2, id, "Heartbeat", {}]);
+    expect(pending).toHaveLength(1);
+    expect(written.slice(1)).toEqual([error("GenericError", id)]);
+    const response = { currentTime: "2026-01-01T00:00:00Z" };
+    pending[0]!(response);
+    await turn();
+    expect(written.slice(2)).toEqual([[3, id, response]]);
+    await receive([2, id, "Heartbeat", {}]);
+    expect(pending).toHaveLength(2);
+    await receive([3, "1", accepted]);
+    await expect(outcome).resolves.toEqual({ ok: true, value: accepted });
+    expect(faults()).toEqual([]);
+  });
+
+  it.each(["__proto__", "constructor", "toString"])(
+    "take the action %s as any other unknown one",
+    async (action) => {
+      const { written, handle, receive, faults, call: submit } = open(version);
+      expect(() => handle(() => accepted, action)).toThrow(TypeError);
+      await expect(submit(action, {})).resolves.toEqual({
+        ok: false,
+        error: { kind: "unsupported-action" },
+      });
+      await receive([2, "a-1", action, {}]);
+      await receive([2, "a-2", action, []]);
+      await receive([6, "a-3", action, {}]);
+      expect(written).toEqual(["a-1", "a-2"].map((id) => error("NotImplemented", id)));
+      // The array, and the SEND that 1.6 and 2.0.1 do not define.
+      expect(faults().map(({ type }) => type)).toEqual([
+        "refused-frame",
+        ...(version === "2.1" ? [] : ["refused-frame"]),
+      ]);
+    },
+  );
+
   it("free the id of a CALL before its reply is written", async () => {
     const written: unknown[] = [];
     const peer = openPeer(version, "station", async (raw) => {
