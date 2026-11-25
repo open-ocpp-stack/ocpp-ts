@@ -345,6 +345,45 @@ const memoryLinkResult = {
   connected: false,
   refused: "The link is disconnected",
 };
+// Run by each consumer: the errors that listeners throw are uncaught, and hold
+// back neither the later frame nor the end told to the other side. Its
+// recorder would hide the errors of any other script run in the same process.
+const memoryLinkErrors = [
+  'import { createVirtualTime } from "@open-ocpp-stack/ocpp-ts/testing";',
+  'import { createMemoryLink } from "@open-ocpp-stack/ocpp-ts/transports/memory";',
+  "const time = createVirtualTime();",
+  "const link = createMemoryLink();",
+  "const events = [];",
+  'process.on("uncaughtException", ({ message }) => events.push("uncaught " + message));',
+  "const listen = (side) => link[side].subscribe({",
+  "  message: (raw) => {",
+  '    events.push([side, raw].join(" "));',
+  '    if (raw === "bad") throw new Error("message failed");',
+  "  },",
+  "  closed: (cause) => {",
+  '    events.push([side, "closed", cause.message].join(" "));',
+  '    if (side === "station") throw new Error("closed failed");',
+  "  },",
+  "});",
+  'listen("station");',
+  'listen("csms");',
+  'await Promise.all(["bad", "good"].map((raw) => link.csms.write(raw)));',
+  "await time.advance(0);",
+  'link.disconnect(new Error("cable cut"));',
+  "await time.advance(0);",
+  "console.log(JSON.stringify(events));",
+  "",
+].join("\n");
+const memoryLinkErrorsResult = [
+  "station bad",
+  "uncaught message failed",
+  "station good",
+  "station closed cable cut",
+  "uncaught closed failed",
+  "csms closed cable cut",
+];
+// A script whose process has not ended by itself by then fails.
+const consumerScriptTimeoutMs = 60_000;
 // Each script runs alone, in its own process: a schema set is loaded alone.
 const consumerScripts = new Map([
   // heartbeatInterval is optional in OCPP 1.2 and required in OCPP 1.5.
@@ -394,6 +433,7 @@ const consumerScripts = new Map([
   ["wire-inspection", { source: wireInspection, expected: wireInspectionResult }],
   ["testing-controls", { source: testingControls, expected: testingControlsResult }],
   ["memory-link", { source: memoryLink, expected: memoryLinkResult }],
+  ["memory-link-errors", { source: memoryLinkErrors, expected: memoryLinkErrorsResult }],
 ]);
 const entryPoints = new Map([
   [".", "index"],
@@ -523,8 +563,18 @@ function verifyConsumer(directory, archive, runtime, node = process.execPath) {
   assert.equal(response.interval, 60);
   const results = [...consumerScripts].map(([script, { expected }]) => {
     const file = script + ".mjs";
-    const ran = spawnSync(executable, [file], { cwd: directory, env, encoding: "utf8" });
-    assert.equal(ran.status, 0, file + " failed\n" + ran.stderr);
+    const ran = spawnSync(executable, [file], {
+      cwd: directory,
+      env,
+      encoding: "utf8",
+      timeout: consumerScriptTimeoutMs,
+    });
+    assert(
+      ran.error?.code !== "ETIMEDOUT",
+      [file, "did not end within", consumerScriptTimeoutMs, "ms on", runtime].join(" "),
+    );
+    const cause = ran.error?.message ?? ran.signal ?? "exit code " + ran.status;
+    assert.equal(ran.status, 0, file + " failed: " + cause + "\n" + ran.stderr);
     assert.equal(ran.stderr, "", file + " must print no warning");
     const result = JSON.parse(ran.stdout);
     assert.deepEqual(result, expected, file);

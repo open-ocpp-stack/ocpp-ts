@@ -118,9 +118,13 @@ Two more processes run `/wire` in each project:
 
 One process per project runs `/testing`. It moves the virtual time by a day over
 two tasks, and checks their order, that a long promise chain settles between
-them, the wall-clock date and the first id of a seed. The process must then end.
-Another one runs a memory link on virtual time: a frame kept until its
-subscription, a delay, a loss, a duplicate, and an end that cancels a delay.
+them, the wall-clock date and the first id of a seed. Another one runs a memory link
+on virtual time: a frame kept until its subscription, a delay, a loss, a
+duplicate, and an end that cancels a delay. A third one throws from the
+listeners of a memory link: the runtime must report each error as uncaught, the
+later frame must still arrive, and the other side must still be told the end.
+
+Each of these processes must end by itself within 60 seconds.
 
 The tarball must hold exactly the allowlisted files. The allowlist takes both
 schema directories from their manifests. Whatever the manifests list, no packed
