@@ -1,6 +1,6 @@
 ---
 status: "accepted"
-date: 2026-11-23
+date: 2026-11-25
 decision-makers: Julien Herr
 ---
 
@@ -62,9 +62,12 @@ by documented defaults.
 
 ### Confirmation
 
-- A subset of the official JSON-Schema-Test-Suite (MIT, pinned at tag 1.041)
-  runs the draft-04 and draft-06 cases of the supported keywords, and asserts
-  that unsupported groups throw.
+- A subset of the official JSON-Schema-Test-Suite (MIT, pinned at tag
+  `Test-JSON-Schema-Acceptance-1.041`, commit
+  `245a45abc90190c0bff04d97e6d2b541b4bb9f12`) runs the draft-04 and draft-06
+  cases of the supported keywords, and asserts that unsupported groups throw.
+  [The pin](#json-schema-test-suite-pin-2026-11-25-87) is older than the
+  upstream layout.
 - A keyword guard compiles every vendored schema and fails on any keyword the
   engine does not support.
 - A boundary rule keeps the module independent of the rest of the SDK.
@@ -210,6 +213,74 @@ reads the schemas, which the package ships anyway.
 | Shipped code         | 27 KiB                                                                                                                   | 6.3 MiB, plus the `ajv` and `ajv-formats` helpers it requires, as dependencies or bundled |
 | Upgrade path         | a new schema edition compiles or is refused with the keyword named                                                       | regenerate and review the generated code at each Ajv or schema change                     |
 | Correctness          | a deliberate `multipleOf` tolerance and two limits on large quotients, reachable by extension schemas; format rules ours | `date-time`, `uri` and `multipleOf` deviations above, some on plausible OCPP values       |
+
+### JSON-Schema-Test-Suite pin (2026-11-25, [#87](https://github.com/open-ocpp-stack/ocpp-ts/issues/87))
+
+Outcome: keep the 33 vendored files (32 test files and the license) at the
+pinned commit. They are byte-identical to it.
+
+The tag
+[`Test-JSON-Schema-Acceptance-1.041`](https://github.com/json-schema-org/JSON-Schema-Test-Suite/tree/Test-JSON-Schema-Acceptance-1.041)
+points to
+[`245a45a`](https://github.com/json-schema-org/JSON-Schema-Test-Suite/tree/245a45abc90190c0bff04d97e6d2b541b4bb9f12),
+an
+[ancestor](https://github.com/json-schema-org/JSON-Schema-Test-Suite/compare/245a45abc90190c0bff04d97e6d2b541b4bb9f12...e2a68a15cd490750fd6b95e604e4054d7d978d1f)
+of the default branch `main`, read at
+[`e2a68a1`](https://github.com/json-schema-org/JSON-Schema-Test-Suite/tree/e2a68a15cd490750fd6b95e604e4054d7d978d1f)
+(2026-11-16). `main` has since replaced the layout:
+
+- the pinned commit has a directory per draft (`tests/draft4/`,
+  `tests/draft6/`); `main` has no `tests/` at its root, and one file per topic in
+  [`validation/tests/`](https://github.com/json-schema-org/JSON-Schema-Test-Suite/tree/e2a68a15cd490750fd6b95e604e4054d7d978d1f/validation/tests),
+  an object whose `tests` member lists the cases;
+- a test case applies to every dialect unless its `compatibility` member says
+  otherwise
+  ([rule](https://github.com/json-schema-org/JSON-Schema-Test-Suite/blob/e2a68a15cd490750fd6b95e604e4054d7d978d1f/validation/README.md#test-case-compatibility)),
+  such as `"4,<=2019"` for draft-04 to 2019-09;
+- `format` cases move from `optional/format/` to `format-*.json`, and the ones
+  that depend on it are tagged `format-assertion` or `format-annotation`, to be
+  run only by an implementation with that behavior
+  ([rule](https://github.com/json-schema-org/JSON-Schema-Test-Suite/blob/e2a68a15cd490750fd6b95e604e4054d7d978d1f/validation/README.md#test-case-tags));
+- `definitions.json` is removed for both drafts
+  ([`22e6730`](https://github.com/json-schema-org/JSON-Schema-Test-Suite/commit/22e6730f6faf6f574533d907a70e52e73cc822e5)).
+
+Why the fixtures stay: at the pinned commit the directory selects the draft, so
+the test needs no selection of its own. Following `main` means implementing the
+`compatibility` and tag rules in the test, and an error there would drop cases
+without a failure. It would also lose `definitions.json`, one group per draft,
+which the engine refuses at compile time.
+
+Nothing upstream asks for it yet. In a one-off run at `e2a68a1`, limited to the
+15 files that replace the vendored ones, the cases with the same schema (leaving
+out `$schema`) and instance as a vendored case (352 for draft-04, 363 for
+draft-06) have the same verdict, and the engine agrees with every case whose
+schema it compiles (287 and 295).
+
+The cost: upstream recommends following
+[`main`](https://github.com/json-schema-org/JSON-Schema-Test-Suite/blob/e2a68a15cd490750fd6b95e604e4054d7d978d1f/README.md),
+and the cases it adds or corrects after the pin do not run here.
+
+Re-pin when upstream changes the verdict of a vendored case, or adds a draft-04
+or draft-06 case that the engine gets wrong; when the subset gains a keyword or
+a draft whose cases the pinned commit lacks; or when the commit is no longer
+available upstream. A re-pin selects the cases by `compatibility` and tags, and
+asserts which ones it selects. It must not lose a draft-04 or draft-06 keyword
+covered today.
+
+The suite test compares each file with its digest in the manifest. To check the
+tag, then the manifest, against upstream by hand:
+
+```sh
+manifest=packages/sdk/test/fixtures/json-schema-test-suite/manifest.json
+repository=$(jq -r .repository $manifest)
+commit=$(jq -r .commit $manifest)
+upstream=$(mktemp -d)
+git ls-remote "$repository" "refs/tags/$(jq -r .tag $manifest)^{}" | grep "^$commit"
+curl -fsSL "$repository/archive/$commit.tar.gz" | tar -xz --strip-components=1 -C "$upstream"
+jq -r '.files | to_entries[] | "\(.value)  \(.key)"' $manifest | (cd "$upstream" && shasum -a 256 -c)
+```
+
+`git ls-remote` prints the commit, and `shasum` 33 `OK` lines.
 
 ### Revisit trigger
 

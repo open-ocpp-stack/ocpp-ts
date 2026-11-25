@@ -255,8 +255,9 @@ const EXCLUSIONS: readonly Exclusion[] = [
 ];
 
 describe("vendored JSON-Schema-Test-Suite", () => {
-  it("pins an MIT-licensed commit", () => {
+  it("pins an MIT-licensed, tagged commit", () => {
     expect(manifest.repository).toBe("https://github.com/json-schema-org/JSON-Schema-Test-Suite");
+    expect(manifest.tag).toBe("Test-JSON-Schema-Acceptance-1.041");
     expect(manifest.commit).toMatch(/^[0-9a-f]{40}$/);
     expect(manifest.license).toBe("MIT");
   });
