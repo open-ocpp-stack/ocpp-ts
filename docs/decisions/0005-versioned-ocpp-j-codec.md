@@ -113,6 +113,8 @@ limits) the codec exists to settle, and the package is pre-1.0.
   ([#20](https://github.com/open-ocpp-stack/ocpp-ts/issues/20),
   [#29](https://github.com/open-ocpp-stack/ocpp-ts/issues/29)); huge payloads
   are tracked by [#39](https://github.com/open-ocpp-stack/ocpp-ts/issues/39).
+  The session has bounded its messages since
+  [ADR 0012](0012-outbound-scheduling-of-sessions.md).
 
 ### Confirmation
 
