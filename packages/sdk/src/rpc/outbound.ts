@@ -465,9 +465,12 @@ export function createOutbound<Context, Value, Failure>(
     if (closed !== undefined) return job.fail({ kind: "closed", cause: closed.cause });
     if (signal?.aborted) return job.fail({ kind: "canceled", cause: signal.reason });
     const { backlog, bytes } = job;
-    // Behind those of its backlog, even if nothing is written yet. Only a CALL waits
-    // for the CALL in flight.
-    const waits = writing || backlog.messages > 0 || (backlog === calls && slot !== undefined);
+    // Behind the SENDs and the replies, even if nothing is written yet. Only a CALL
+    // waits behind the CALLs, and for the one in flight.
+    const waits =
+      writing ||
+      direct.size > 0 ||
+      (backlog === calls && (backlog.messages > 0 || slot !== undefined));
     const isFull = backlog.messages >= maxMessages || backlog.bytes + bytes > maxBytes;
     if (bytes > maxBytes || (waits && isFull)) return job.fail({ kind: "queue-full" });
     // First, since it throws on what is not a signal.
@@ -536,9 +539,10 @@ export function createOutbound<Context, Value, Failure>(
         reply: (result) => end(result.ok ? "completed" : "failed", result, true),
       };
       enqueue(created, call, () => {
-        arm(job, "queue", deadlines.queueMs, () =>
-          job.fail({ kind: "deadline", deadline: "queue" }),
-        );
+        arm(job, "queue", deadlines.queueMs, () => {
+          // The write may have started while the scheduler set this timer.
+          if (job.state === "queued") job.fail({ kind: "deadline", deadline: "queue" });
+        });
         arm(job, "total", deadlines.totalMs, () => expire(job, "total"));
       });
       const { outcome, cancel } = operation;

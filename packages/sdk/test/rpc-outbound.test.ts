@@ -20,12 +20,13 @@ const harnesses: ReturnType<typeof createHarness>[] = [];
 
 /**
  * Writes wait for the test, unless it gives its own `write`. The scheduler
- * throws on the delays in `refused`, and cancels as `faults` says.
+ * throws on the delays in `refused`, runs `faults.schedule` once, before it sets
+ * the next timer, and cancels as `faults.cancel` says.
  */
 function createHarness(options: Options = {}) {
   const time = createVirtualTime();
   const refused = new Set<number>();
-  const faults: { cancel?: () => void } = {};
+  const faults: { cancel?: () => void; schedule?: () => void } = {};
   const writes: { raw: string; resolve: () => void; reject: (cause: unknown) => void }[] = [];
   const outbound = createOutbound<string, string, string>({
     write: (raw) =>
@@ -38,6 +39,9 @@ function createHarness(options: Options = {}) {
     scheduler: {
       schedule(delayMs, task) {
         if (refused.has(delayMs)) throw scheduleError;
+        const { schedule } = faults;
+        delete faults.schedule;
+        schedule?.();
         const cancel = time.scheduler.schedule(delayMs, task);
         return () => (faults.cancel ?? cancel)();
       },
@@ -1219,6 +1223,41 @@ it("bounds the calls that a scheduler submits while it is asked for a deadline",
   expect(states.filter((state) => state === "queued").length).toBeLessThanOrEqual(2);
   expect(states).toContain("failed");
   outbound.close();
+});
+
+it("does not end a call by a queue deadline that was being set when its write started", async () => {
+  const h = harness();
+  h.faults.schedule = () => {
+    h.submit("b", { deadlines: noDeadlines });
+  };
+  const operation = h.submit("a", { deadlines: { queueMs: 1_000, responseMs: 5_000 } });
+  expect(h.raws()).toEqual(["a"]);
+  await h.handOver(0);
+  await h.time.advance(1_000);
+  expect(operation.state).toBe("awaiting-response");
+  await h.time.advance(4_000);
+  expect(operation.state).toBe("outcome-unknown");
+  expect(await operation.outcome).toEqual(unknown("response-deadline"));
+  h.outbound.close();
+});
+
+describe("a bound of 0 on what a scheduler sends while it sets a write deadline", () => {
+  it.each([
+    ["call", "SEND"],
+    ["call", "reply"],
+    ["SEND", "reply"],
+    ["reply", "SEND"],
+  ] as const)("refuses a %s behind a %s", async (kind, ahead) => {
+    const h = harness({ limits: { maxMessages: 0 } });
+    let behind: ReturnType<(typeof senders)[Kind]> | undefined;
+    h.faults.schedule = () => {
+      behind = senders[kind](h, "behind");
+    };
+    expect(senders[ahead](h, "ahead").state).toBe("writing");
+    await expectRefused(behind!);
+    expect(h.raws()).toEqual(["ahead"]);
+    h.outbound.close();
+  });
 });
 
 describe("the size of a text", () => {
