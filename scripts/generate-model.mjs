@@ -38,6 +38,15 @@ const generatedVersions = [
   schemaSet: `${validationGenerated}/${target.folder}.ts`,
 }));
 const versions = generatedVersions.map(({ version }) => version);
+// One format takes well under a second locally, and CI runners are about 2.4x
+// slower: 20 s leaves a wide margin on a loaded machine, and stays under the
+// 30 s of the generator's tests, so that a stuck formatter is what they report.
+const formatterTimeout = 20_000;
+const defaultFormatter = {
+  command: join(root, "node_modules/.bin/vp"),
+  args: ["fmt"],
+  timeout: formatterTimeout,
+};
 
 function rootTypeFor16(stem) {
   return stem.endsWith("Response") ? stem : `${stem}Request`;
@@ -140,13 +149,20 @@ function emitSchemaSet(version, entries, callActions, sendActions, rules) {
   ].join("\n");
 }
 
-function format(path, source) {
-  const result = spawnSync(
-    join(root, "node_modules/.bin/vp"),
-    ["fmt", "--stdin-filepath=" + path],
-    { cwd: root, input: source, encoding: "utf8" },
+function format(path, source, { command, args, timeout }) {
+  const result = spawnSync(command, [...args, `--stdin-filepath=${path}`], {
+    cwd: root,
+    input: source,
+    encoding: "utf8",
+    timeout,
+    // A child that traps SIGTERM would outlive the timeout.
+    killSignal: "SIGKILL",
+  });
+  assert(result.error?.code !== "ETIMEDOUT", `Formatter timed out after ${timeout} ms on ${path}`);
+  assert(
+    !result.error && result.status === 0,
+    `Formatter failed on ${path}: ${result.error ?? result.stderr}`,
   );
-  assert.equal(result.status, 0, `Formatter failed: ${result.error ?? result.stderr}`);
   return result.stdout;
 }
 
@@ -263,7 +279,7 @@ async function loadDivergences(directory, catalog) {
   return divergences;
 }
 
-async function generateVersionModules(directory, catalog, releases) {
+async function generateVersionModules(directory, catalog, releases, formatter) {
   const [vendored, derived, divergences] = await Promise.all([
     readJson(directory, vendoredManifest),
     readJson(directory, derivedManifest),
@@ -301,8 +317,8 @@ async function generateVersionModules(directory, catalog, releases) {
         rules.length > 0 ? [`// specificationDivergencesSha256: ${fingerprint(divergences)}`] : [],
       );
       return [
-        [target.output, format(target.output, types)],
-        [target.schemaSet, format(target.schemaSet, schemaSet)],
+        [target.output, format(target.output, types, formatter)],
+        [target.schemaSet, format(target.schemaSet, schemaSet, formatter)],
       ];
     }),
   ).then((outputs) => outputs.flat());
@@ -328,7 +344,7 @@ async function loadActionCatalog(directory) {
   return { catalog, inventory, directions };
 }
 
-function generateActionCatalog({ catalog, inventory, directions }) {
+function generateActionCatalog({ catalog, inventory, directions }, formatter) {
   const source = [
     ...header,
     `// inventorySha256: ${fingerprint(inventory)}`,
@@ -340,11 +356,11 @@ function generateActionCatalog({ catalog, inventory, directions }) {
     )} as const;`,
     "",
   ].join("\n");
-  return format(output, source);
+  return format(output, source, formatter);
 }
 
 /** @returns {Promise<Record<string, string>>} Generated source by repository path. */
-export async function generateModel(directory = root) {
+export async function generateModel(directory = root, { formatter = defaultFormatter } = {}) {
   const sourceManifest = await readJson(directory, sources);
   validateSources(sourceManifest);
   const actions = await loadActionCatalog(directory);
@@ -352,8 +368,12 @@ export async function generateModel(directory = root) {
     directory,
     actions.catalog,
     sourceManifest.releases,
+    formatter,
   );
-  return Object.fromEntries([[output, generateActionCatalog(actions)], ...versionModules]);
+  return Object.fromEntries([
+    [output, generateActionCatalog(actions, formatter)],
+    ...versionModules,
+  ]);
 }
 
 export async function checkModel(directory = root) {
