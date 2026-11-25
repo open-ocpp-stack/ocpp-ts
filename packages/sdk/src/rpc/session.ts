@@ -15,8 +15,7 @@ import type {
   Validator,
 } from "../validation/index.js";
 import { isObject, versionRules } from "../wire/frames.js";
-import { decodeFrame, encodeFrame } from "../wire/index.js";
-import type { EncodableFrame, OcppFrame, Payload } from "../wire/index.js";
+import type { OcppFrame, Payload } from "../wire/index.js";
 import { peer, refusalOf } from "./actions.js";
 import type {
   CallHandler,
@@ -30,6 +29,11 @@ import type {
   VendorActions,
   VendorName,
 } from "./actions.js";
+import { createCorrelation } from "./correlation.js";
+import type { Correlation } from "./correlation.js";
+import { createJsonChannel, messageTypes } from "./json-channel.js";
+import type { Channel } from "./json-channel.js";
+import type { InboundMessage, OutboundMessage, RefusedMessage } from "./messages.js";
 import type { IdGenerator, Transport } from "./ports.js";
 
 type SessionVersion = ProtocolProfile["version"];
@@ -148,13 +152,16 @@ interface PendingCall {
   readonly action: string;
   /** Keys of a DataTransfer request, which its response does not have. */
   readonly context: ValidationContext | undefined;
-  readonly resolve: (result: Result<Payload, CallFailure>) => void;
 }
+
+type ReplyFailure = Exclude<CallFailure, SendFailure>;
+type ReplyResult = Result<Payload, ReplyFailure>;
 
 interface State {
   readonly handlers: Map<string, Handler>;
   readonly listeners: Set<Listener>;
-  readonly pending: Map<string, PendingCall>;
+  readonly channel: Channel;
+  readonly correlation: Correlation<PendingCall, Payload, ReplyFailure>;
   readonly version: SessionVersion;
   readonly binding: Binding;
   readonly role: Role;
@@ -162,7 +169,6 @@ interface State {
   readonly ids: IdGenerator;
   /** The station of the connection, on both sides of it. */
   readonly identity: string;
-  readonly transport: Transport;
 }
 
 const states = new WeakMap<NegotiatedSession, State>();
@@ -185,18 +191,12 @@ function emit(state: State, event: SessionEvent): void {
   }
 }
 
-function emitFrame(state: State, direction: "incoming" | "outgoing", frame: OcppFrame): void {
-  emit(state, { type: "frame", direction, messageType: frame[0], messageId: frame[1] });
-}
-
-type OutgoingFrame = readonly unknown[] & Pick<OcppFrame, 0 | 1>;
-
-function encode(state: State, frame: OutgoingFrame): string {
-  // The session only builds frames its version defines, with payloads typed by
-  // the action; `encodeFrame` checks the same rules again at runtime.
-  const encoded = encodeFrame(frame as EncodableFrame<Version>, { version: state.version });
-  if (!encoded.ok) throw new TypeError(`Expected a serializable OCPP frame: ${encoded.message}`);
-  return encoded.raw;
+function emitFrame(
+  state: State,
+  direction: "incoming" | "outgoing",
+  { kind, messageId }: OutboundMessage,
+): void {
+  emit(state, { type: "frame", direction, messageType: messageTypes[kind], messageId });
 }
 
 /** Why `payload` is invalid. Throws when a schema of the offer is malformed. */
@@ -211,11 +211,6 @@ function check(
   return checked.ok ? undefined : checked.error;
 }
 
-/** The payload of an encoded frame, as its receiver reads it. */
-function payloadOf(raw: string): unknown {
-  return (JSON.parse(raw) as readonly unknown[]).at(-1);
-}
-
 /** What the response to a valid `request` is checked with. */
 function responseContext(action: string, request: unknown): ValidationContext | undefined {
   if (action !== "DataTransfer") return undefined;
@@ -223,66 +218,54 @@ function responseContext(action: string, request: unknown): ValidationContext | 
   return { dataTransfer: { vendorId, ...(messageId !== undefined && { messageId }) } };
 }
 
+type ActionMessage = Extract<OutboundMessage, { kind: "call" | "send" }>;
+
 /**
  * Encodes a CALL or a SEND, then checks the text: what the caller's object
  * returns to another read, or later, does not change the message.
  */
 function prepare(
   state: State,
-  frame: readonly [2 | 6, string, string, unknown],
+  message: ActionMessage,
 ): Result<{ readonly raw: string; readonly payload: unknown }, SendFailure> {
-  let raw: string;
-  let payload: unknown;
-  try {
-    raw = encode(state, frame);
-    payload = payloadOf(raw);
-  } catch (cause) {
-    return { ok: false, error: { kind: "transport", cause } };
-  }
-  const failure = check(state, frame[2], frame[0] === 2 ? "request" : "send", payload);
-  return failure
-    ? { ok: false, error: { kind: "invalid-request", failure } }
-    : { ok: true, value: { raw, payload } };
+  const encoded = state.channel.encode(message);
+  if (!encoded.ok) return { ok: false, error: { kind: "transport", cause: encoded.error } };
+  const kind = message.kind === "call" ? "request" : "send";
+  const failure = check(state, message.action, kind, encoded.value.payload);
+  return failure ? { ok: false, error: { kind: "invalid-request", failure } } : encoded;
 }
 
-async function write(
-  state: State,
-  frame: OutgoingFrame,
-  raw = encode(state, frame),
-): Promise<void> {
-  await state.transport.write(raw);
-  emit(state, {
-    type: "frame",
-    direction: "outgoing",
-    messageType: frame[0],
-    messageId: frame[1],
-  });
+/** Writes a message that waits for no reply. */
+function post(state: State, message: OutboundMessage, raw: string) {
+  return state.correlation.post({
+    raw,
+    ...(message.kind === "send" && { messageId: message.messageId }),
+    written: () => emitFrame(state, "outgoing", message),
+  }).outcome;
 }
 
-// A CALLERROR refused only for a field limit (the 2.x description over
-// 255 characters, P4 Table 7) still settles its pending call.
-function toleratedCallError(
-  decoded: Extract<ReturnType<typeof decodeFrame>, { ok: false }>,
-): OcppFrame | undefined {
-  const { reason, messageType, messageId } = decoded.diagnostic;
-  if (reason !== "invalid-error" || messageType !== 4 || messageId === undefined) return undefined;
-  const [, , code, description, details]: unknown[] = JSON.parse(decoded.raw);
-  if (typeof code !== "string" || typeof description !== "string") return undefined;
-  if (details === null || typeof details !== "object" || Array.isArray(details)) return undefined;
-  return [4, messageId, code, description, details as Payload];
+/** Rejects when the reply cannot be written. */
+async function reply(state: State, message: OutboundMessage, raw: string): Promise<void> {
+  const written = await post(state, message, raw);
+  if (!written.ok) throw written.error.cause;
 }
 
-function settle(state: State, messageId: string, result: Result<Payload, CallFailure>): void {
-  const call = state.pending.get(messageId);
-  if (!call) return;
-  state.pending.delete(messageId);
-  call.resolve(result);
+async function replyError(state: State, messageId: string, code: string): Promise<void> {
+  const message = { kind: "error", messageId, code, description: "", details: {} } as const;
+  await reply(state, message, encodeOrThrow(state, message).raw);
+}
+
+/** Throws when the message cannot be encoded. */
+function encodeOrThrow(state: State, message: OutboundMessage) {
+  const result = state.channel.encode(message);
+  if (!result.ok) throw result.error;
+  return result.value;
 }
 
 function invalidResponse(
   message: string,
   failure?: ValidationFailure<SessionVersion>,
-): Result<Payload, CallFailure> {
+): ReplyResult {
   return {
     ok: false,
     error: { kind: "invalid-response", message, ...(failure && { failure }) },
@@ -294,7 +277,7 @@ function responseResult(
   state: State,
   { action, context }: PendingCall,
   payload: unknown,
-): Result<Payload, CallFailure> {
+): ReplyResult {
   if (!isObject(payload)) return invalidResponse("CALLRESULT payload is not a JSON object");
   try {
     const failure = check(state, action, "response", payload, context);
@@ -306,146 +289,133 @@ function responseResult(
   }
 }
 
-type IncomingAction = Omit<Extract<SessionEvent, { type: "invalid-payload" }>, "type">;
+type IncomingAction = Pick<ActionMessage, "kind" | "messageId" | "action">;
 
-// An unsigned CALL or SEND refused only for its payload (an array or a
-// scalar), with the action the decoder checked before the payload (row 7).
-function refusedPayload(
-  decoded: Extract<ReturnType<typeof decodeFrame>, { ok: false }>,
-): IncomingAction | undefined {
-  const { reason, messageType, messageId } = decoded.diagnostic;
-  if (reason !== "invalid-payload" || messageId === undefined) return undefined;
-  if (messageType !== 2 && messageType !== 6) return undefined;
-  const frame: unknown[] = JSON.parse(decoded.raw);
-  // A signed CALL (P4 §7.1) refused for its extension or payload stays ignored.
-  if (frame.length !== 4 || typeof frame[2] !== "string") return undefined;
-  return { messageType, messageId, action: frame[2] };
+/** The CALL or SEND that was refused only for its payload (an array or a scalar). */
+function refusedPayload({
+  refused,
+  messageId,
+  action,
+}: RefusedMessage): IncomingAction | undefined {
+  if (messageId === undefined || action === undefined) return undefined;
+  return refused === "call" || refused === "send"
+    ? { kind: refused, messageId, action }
+    : undefined;
 }
 
 /** The code that refuses an incoming action, if any. Not async: it delays no handler. */
-function incomingRefusal(state: State, { messageType, action }: IncomingAction) {
-  return refusalOf(state, messageType === 2 ? "call" : "send", action, peer(state.role));
+function incomingRefusal(state: State, { kind, action }: IncomingAction) {
+  return refusalOf(state, kind, action, peer(state.role));
 }
 
 /** Answers a refused CALL; a refused SEND is dropped. */
 async function refuseAction(
   state: State,
-  { messageType, messageId }: IncomingAction,
+  { kind, messageId }: IncomingAction,
   code: string,
 ): Promise<void> {
-  if (messageType === 2) await write(state, [4, messageId, code, "", {}]);
+  if (kind === "call") await replyError(state, messageId, code);
 }
 
 // Typed handlers only ever see an object payload: a CALL or SEND carrying
 // anything else is reported, and a CALL is answered with its payload code.
 async function refusePayload(
   state: State,
-  refused: IncomingAction,
+  { kind, messageId, action }: IncomingAction,
   code: string | undefined,
 ): Promise<void> {
-  emit(state, { type: "invalid-payload", ...refused });
-  if (refused.messageType === 2 && code !== undefined) {
-    await write(state, [4, refused.messageId, code, "", {}]);
-  }
+  const messageType = messageTypes[kind];
+  emit(state, { type: "invalid-payload", messageType, messageId, action });
+  if (kind === "call" && code !== undefined) await replyError(state, messageId, code);
 }
 
-async function receive(session: NegotiatedSession, raw: string): Promise<void> {
-  // Refused frames are ignored, except a CALLRESULT, CALL or SEND refused for
-  // its payload and a CALLERROR refused only for its description length.
-  const decoded = decodeFrame(raw, { version: session.version });
-  if (!decoded.ok) {
-    const { reason, message, messageType, messageId, response } = decoded.diagnostic;
-    // A CALLRESULT whose payload is not an object still settles its call.
-    if (reason === "invalid-payload" && messageType === 3 && messageId !== undefined) {
-      settle(stateFor(session), messageId, invalidResponse(message));
-      return;
-    }
-    const refused = refusedPayload(decoded);
-    if (refused) {
-      const state = stateFor(session);
-      const refusal = incomingRefusal(state, refused);
-      if (refusal !== undefined) {
-        await refuseAction(state, refused, refusal);
-        return;
-      }
-      const code = response.kind === "call-error" ? response.code : undefined;
-      await refusePayload(state, refused, code);
-      return;
-    }
-  }
-  const frame = decoded.ok ? decoded.frame : toleratedCallError(decoded);
-  if (!frame) return;
-  // Signed CALLs (P4 §7.1) are not supported by the session and are ignored.
-  if (frame.length === 5 && frame[0] === 2) return;
-  const [type, messageId] = frame;
-  const state = stateFor(session);
-  emitFrame(state, "incoming", frame);
-
-  if (frame[0] === 3) {
-    const pending = state.pending.get(messageId);
-    if (pending) settle(state, messageId, responseResult(state, pending, frame[2]));
+// Refused messages are ignored, except a CALLRESULT, CALL or SEND refused for
+// its payload.
+async function receiveRefused(state: State, message: RefusedMessage): Promise<void> {
+  const { reason, refused, messageId } = message;
+  // A CALLRESULT whose payload is not an object still settles its call.
+  if (reason === "invalid-payload" && refused === "result" && messageId !== undefined) {
+    state.correlation.receive(messageId, () => invalidResponse(message.message));
     return;
   }
-  if (frame[0] === 4) {
-    settle(state, messageId, {
-      ok: false,
-      error: { kind: "remote", code: frame[2], description: frame[3], details: frame[4] },
-    });
-    return;
-  }
-
-  if (type === 5) return;
-  const [, , action, payload] = frame;
-  const incoming = { messageType: frame[0], messageId, action };
+  const incoming = refusedPayload(message);
+  if (!incoming) return;
   const refusal = incomingRefusal(state, incoming);
-  if (refusal !== undefined) {
-    await refuseAction(state, incoming, refusal);
+  if (refusal !== undefined) await refuseAction(state, incoming, refusal);
+  else await refusePayload(state, incoming, message.due?.code);
+}
+
+async function receive(state: State, message: InboundMessage): Promise<void> {
+  if (message.kind === "refused") {
+    await receiveRefused(state, message);
     return;
   }
-  // `decodeFrame` accepts a null payload (J16 Table 4, P4 §4.1.5); handlers do not.
+  emitFrame(state, "incoming", message);
+
+  if (message.kind === "result") {
+    const { messageId, payload } = message;
+    state.correlation.receive(messageId, (pending) => responseResult(state, pending, payload));
+    return;
+  }
+  if (message.kind === "error") {
+    const { messageId, code, description, details } = message;
+    state.correlation.receive(messageId, () => ({
+      ok: false,
+      error: { kind: "remote", code, description, details },
+    }));
+    return;
+  }
+
+  if (message.kind === "result-error") return;
+  const { kind, messageId, action, payload } = message;
+  const refusal = incomingRefusal(state, message);
+  if (refusal !== undefined) {
+    await refuseAction(state, message, refusal);
+    return;
+  }
+  // The channel accepts a null payload (J16 Table 4, P4 §4.1.5); handlers do not.
   if (!isObject(payload)) {
-    await refusePayload(state, incoming, versionRules[session.version].payloadCode);
+    await refusePayload(state, message, versionRules[state.version].payloadCode);
     return;
   }
   let failure: ValidationFailure<SessionVersion> | undefined;
   try {
-    failure = check(state, action, type === 2 ? "request" : "send", payload);
+    failure = check(state, action, kind === "call" ? "request" : "send", payload);
   } catch {
     emit(state, { type: "receive-error" });
-    if (type === 2) await write(state, [4, messageId, "InternalError", "", {}]);
+    if (kind === "call") await replyError(state, messageId, "InternalError");
     return;
   }
   if (failure) {
-    await refusePayload(state, incoming, failure.code);
+    await refusePayload(state, message, failure.code);
     return;
   }
   const handler = state.handlers.get(action);
   if (!handler) {
-    if (type === 2) await write(state, [4, messageId, "NotImplemented", "", {}]);
+    if (kind === "call") await replyError(state, messageId, "NotImplemented");
     return;
   }
 
   // Before the handler, which may change its request.
   const context = responseContext(action, payload);
-  let reply: OutgoingFrame;
-  let rawReply: string;
+  let response: OutboundMessage;
+  let raw: string;
   try {
-    const response = await handler(payload);
-    if (type !== 2) return;
-    if (response === null || typeof response !== "object" || Array.isArray(response)) {
-      throw new TypeError("Expected a CALL response object");
-    }
-    reply = [3, messageId, response];
-    rawReply = encode(state, reply);
-    if (check(state, action, "response", payloadOf(rawReply), context)) {
+    const result = await handler(payload as Payload);
+    if (kind !== "call") return;
+    if (!isObject(result)) throw new TypeError("Expected a CALL response object");
+    response = { kind: "result", messageId, payload: result };
+    const { raw: text, payload: sent } = encodeOrThrow(state, response);
+    if (check(state, action, "response", sent, context)) {
       throw new TypeError("Expected a valid CALL response");
     }
+    raw = text;
   } catch {
     emit(state, { type: "handler-error", messageId, action });
-    if (type === 2) await write(state, [4, messageId, "InternalError", "", {}]);
+    if (kind === "call") await replyError(state, messageId, "InternalError");
     return;
   }
-  await write(state, reply, rawReply);
+  await reply(state, response, raw);
 }
 
 /** Opens a session on a connection, once its offer has been selected. */
@@ -464,22 +434,23 @@ export function openSession<
   const { offer, binding, role, ids, identity, transport } = options;
   const { version } = offer;
   const session = Object.freeze({ version, binding, role }) as unknown as Session<V, B, R>;
-  states.set(session, {
+  const channel = createJsonChannel(transport, version);
+  const state: State = {
     handlers: new Map(),
     listeners: new Set(),
-    pending: new Map(),
+    channel,
+    correlation: createCorrelation({ write: (raw) => channel.write(raw) }),
     version,
     binding,
     role,
     offer: offer as unknown as OfferInternals,
     ids,
     identity,
-    transport,
-  });
-  const state = stateFor(session);
-  transport.subscribe({
-    message(raw) {
-      void receive(session, raw).catch(() => emit(state, { type: "receive-error" }));
+  };
+  states.set(session, state);
+  channel.subscribe({
+    message(message) {
+      void receive(state, message).catch(() => emit(state, { type: "receive-error" }));
     },
     closed() {},
   });
@@ -489,22 +460,21 @@ export function openSession<
 /** Not async: what a validator throws reaches the caller at once. */
 function exchange(
   state: State,
-  frame: readonly [2, string, string, unknown],
+  message: ActionMessage & { readonly kind: "call" },
 ): Promise<Result<Payload, CallFailure>> {
-  const [, messageId, action] = frame;
+  const { messageId, action } = message;
   if (refusalOf(state, "call", action, state.role) !== undefined) {
     return Promise.resolve({ ok: false, error: { kind: "unsupported-action" } });
   }
-  const prepared = prepare(state, frame);
+  const prepared = prepare(state, message);
   if (!prepared.ok) return Promise.resolve(prepared);
   const { raw, payload } = prepared.value;
-  return new Promise((resolve) => {
-    state.pending.set(messageId, { action, context: responseContext(action, payload), resolve });
-    void write(state, frame, raw).catch((cause: unknown) => {
-      state.pending.delete(messageId);
-      resolve({ ok: false, error: { kind: "transport", cause } });
-    });
-  });
+  return state.correlation.submit({
+    messageId,
+    raw,
+    context: { action, context: responseContext(action, payload) },
+    written: () => emitFrame(state, "outgoing", message),
+  }).outcome;
 }
 
 /**
@@ -521,7 +491,7 @@ export function submit<const S extends NegotiatedSession, const A extends Outgoi
 ): Operation<CallResponse<S["version"], A, VendorOf<S>>> {
   const state = stateFor(session);
   const messageId = state.ids.next();
-  const outcome = exchange(state, [2, messageId, action, request]);
+  const outcome = exchange(state, { kind: "call", messageId, action, payload: request });
 
   // The caller's action selects its response type after OCPP message ID correlation.
   return { messageId, outcome } as Operation<CallResponse<S["version"], A, VendorOf<S>>>;
@@ -546,15 +516,11 @@ export async function send<const A extends StreamAction>(
     return { ok: false, error: { kind: "unsupported-action" } };
   }
   const messageId = state.ids.next();
-  const frame = [6, messageId, action, request] as const;
-  const prepared = prepare(state, frame);
+  const message = { kind: "send", messageId, action, payload: request } as const;
+  const prepared = prepare(state, message);
   if (!prepared.ok) return prepared;
-  try {
-    await write(state, frame, prepared.value.raw);
-    return { ok: true, value: { messageId, written: true } };
-  } catch (cause) {
-    return { ok: false, error: { kind: "transport", cause } };
-  }
+  const written = await post(state, message, prepared.value.raw);
+  return written.ok ? { ok: true, value: { messageId, written: true } } : written;
 }
 
 function register(
