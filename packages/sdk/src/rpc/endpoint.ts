@@ -6,6 +6,8 @@ import { createValidator } from "../validation/index.js";
 import type { ActionDescriptor, ValidatorOptions, VersionSchemas } from "../validation/index.js";
 import { isObject } from "../wire/frames.js";
 import type { OfferInternals, VendorActions } from "./actions.js";
+import type { CallHistory } from "./engine.js";
+import { createHistory } from "./history.js";
 import { resolveDeadlines, resolveLimits } from "./outbound.js";
 import type { Deadlines, QueueLimits, ResolvedDeadlines } from "./outbound.js";
 import { systemClock, systemScheduler, uuidIds } from "./ports.js";
@@ -105,6 +107,20 @@ export interface EndpointInternals {
   readonly ids: IdGenerator;
   readonly limits: QueueLimits;
   readonly deadlines: ResolvedDeadlines;
+  /**
+   * The ids that the endpoint gave on its connections of one station identity,
+   * successive or overlapping. Kept as long as the endpoint.
+   */
+  readonly historyOf: (identity: string) => CallHistory;
+}
+
+function createHistories(): EndpointInternals["historyOf"] {
+  const histories = new Map<string, CallHistory>();
+  return (identity) => {
+    const history: CallHistory = histories.get(identity) ?? createHistory();
+    histories.set(identity, history);
+    return history;
+  };
 }
 
 const offerVersions: readonly unknown[] = ["1.6", "2.0.1", "2.1"] satisfies OfferVersion[];
@@ -206,6 +222,7 @@ function createEndpoint<R extends Role, O extends Offers>(
     ...given,
     limits: resolveLimits(limits),
     deadlines: resolveDeadlines(deadlines),
+    historyOf: createHistories(),
   });
   return endpoint as unknown as Endpoint<R, O>;
 }

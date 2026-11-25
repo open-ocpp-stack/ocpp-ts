@@ -21,9 +21,8 @@ import type {
   VendorName,
 } from "./actions.js";
 import { createEngine } from "./engine.js";
-import type { Engine } from "./engine.js";
+import type { CallHistory, Engine } from "./engine.js";
 import type { SessionEvent } from "./events.js";
-import { createHistory } from "./history.js";
 import type { Handler } from "./inbound.js";
 import { createJsonChannel } from "./json-channel.js";
 import type { CallFailure, Operation, SendFailure, WriteReceipt } from "./operations.js";
@@ -112,11 +111,12 @@ export function openSession<
   readonly ids: IdGenerator;
   readonly limits: QueueLimits;
   readonly deadlines: ResolvedDeadlines;
+  readonly history: CallHistory;
   readonly identity: string;
   readonly transport: Transport;
 }): Session<V, B, R> {
   const { offer, binding, role, clock, scheduler, ids, limits, deadlines } = options;
-  const { identity, transport } = options;
+  const { history, identity, transport } = options;
   const { version } = offer;
   const session = Object.freeze({ version, binding, role }) as unknown as Session<V, B, R>;
   const engine = createEngine({
@@ -125,7 +125,7 @@ export function openSession<
     ids,
     clock,
     scheduler,
-    history: createHistory(),
+    history,
     limits,
     deadlines,
   });

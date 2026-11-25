@@ -13,6 +13,7 @@ import type {
   TransportListener,
 } from "../src/index.js";
 import { offerInternals } from "../src/rpc/endpoint.js";
+import { createHistory } from "../src/rpc/history.js";
 import { resolveDeadlines, resolveLimits } from "../src/rpc/outbound.js";
 import { systemClock } from "../src/rpc/ports.js";
 import { openSession } from "../src/rpc/session.js";
@@ -90,6 +91,7 @@ export function openPeer<
     ids: countingIds(),
     limits: resolveLimits(),
     deadlines: resolveDeadlines(options.deadlines),
+    history: createHistory(),
     identity: "station",
     transport: {
       write,

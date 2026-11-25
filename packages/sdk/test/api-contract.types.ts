@@ -23,6 +23,7 @@ import type { ValidationErrorCode, ValidationFailure } from "../src/validation/i
 import { openSession } from "../src/rpc/session.js";
 import * as root from "../src/index.js";
 import * as wire from "../src/wire/index.js";
+import { createHistory } from "../src/rpc/history.js";
 import { resolveDeadlines, resolveLimits } from "../src/rpc/outbound.js";
 import { offerInternals } from "../src/rpc/endpoint.js";
 import { offer16 } from "./session-peer.js";
@@ -213,6 +214,7 @@ function legacyOffers() {
     ids: { next: () => "1" },
     limits: resolveLimits(),
     deadlines: resolveDeadlines(),
+    history: createHistory<never>(),
     identity: "station",
     transport: { write: async () => {}, subscribe: () => {}, close: () => {} },
   } as const;
