@@ -135,6 +135,7 @@ Limits left to other issues:
   There is no queue, bound, deadline or cancellation, and the end of the connection
   settles nothing. A CALL whose peer never answers, or whose connection ends, stays
   pending.
+  [ADR 0012](0012-outbound-scheduling-of-sessions.md) decides it.
 - [#21](https://github.com/open-ocpp-stack/ocpp-ts/issues/21): the scheduling of SEND and
   the meaning of CALLRESULTERROR.
 - [#22](https://github.com/open-ocpp-stack/ocpp-ts/issues/22): handler context, deadline,
