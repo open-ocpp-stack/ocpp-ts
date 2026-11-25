@@ -178,10 +178,16 @@ export function createInbound({
   const { version, offer, role } = scope;
   const { session, connection, middleware, limits } = handling;
   const inFlight = createInFlight({ scheduler, ...limits });
+  let aborted = false;
+
+  /** For a message that the abort may have given up unseen: one that is not in flight. */
+  const tell: typeof emit = (occurrence) => {
+    if (!aborted) emit(occurrence);
+  };
 
   /** Never rejects. */
   function start(task: () => Promise<void>): void {
-    void task().catch(() => emit({ type: "receive-error" }));
+    void task().catch(() => tell({ type: "receive-error" }));
   }
 
   async function write(message: ReplyMessage, raw: string): Promise<void> {
@@ -191,8 +197,9 @@ export function createInbound({
     emit({ type: "write-failure", messageType: messageTypes[kind], messageId });
   }
 
-  /** Rejects when the reply cannot be encoded. */
+  /** Rejects when the reply cannot be encoded. Makes none once aborted. */
   async function reply(message: ReplyMessage): Promise<void> {
+    if (aborted) return;
     const encoded = encode(message);
     if (!encoded.ok) throw encoded.error;
     await write(message, encoded.value.raw);
@@ -215,7 +222,7 @@ export function createInbound({
   // anything else is reported, and a CALL is answered with its payload code.
   async function refusePayload(incoming: IncomingAction, code: string): Promise<void> {
     const { kind, messageId, action } = incoming;
-    emit({ type: "invalid-payload", messageType: messageTypes[kind], messageId, action });
+    tell({ type: "invalid-payload", messageType: messageTypes[kind], messageId, action });
     await refuse(incoming, code);
   }
 
@@ -401,7 +408,7 @@ export function createInbound({
     try {
       failure = check(offer, action, kind === "call" ? "request" : "send", payload);
     } catch {
-      emit({ type: "receive-error" });
+      tell({ type: "receive-error" });
       return refuse(message, "InternalError");
     }
     if (failure) return refusePayload(message, failure.code);
@@ -426,6 +433,9 @@ export function createInbound({
 
   return {
     receive: (message) => start(() => receive(message)),
-    abort: (cause) => inFlight.abortAll(cause),
+    abort(cause) {
+      aborted = true;
+      inFlight.abortAll(cause);
+    },
   };
 }

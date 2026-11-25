@@ -100,6 +100,28 @@ export function watchRejections(): void {
   });
 }
 
+/** Keeps the errors that the runtime reports as uncaught, and gives those of the test so far. */
+export function watchUncaught(): () => Promise<unknown[]> {
+  const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
+  const uncaught: unknown[] = [];
+  let others: NodeJS.UncaughtExceptionListener[] = [];
+  beforeEach(() => {
+    others = process.listeners("uncaughtException");
+    process.removeAllListeners("uncaughtException");
+    process.on("uncaughtException", (error) => void uncaught.push(error.message));
+  });
+  afterEach(async () => {
+    await turn();
+    process.removeAllListeners("uncaughtException");
+    for (const other of others) process.on("uncaughtException", other);
+    uncaught.length = 0;
+  });
+  return async () => {
+    await turn();
+    return uncaught;
+  };
+}
+
 export const eventTypes = [
   "frame",
   "handler-error",

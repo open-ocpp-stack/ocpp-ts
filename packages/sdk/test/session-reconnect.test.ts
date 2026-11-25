@@ -229,9 +229,7 @@ describe.each(
     ]);
     expect(before.texts()).toHaveLength(1);
     expect(before.texts()).not.toContain(text);
-    expect(before.events).toEqual([
-      { type: "write-failure", messageType: 3, messageId: incoming.messageId },
-    ]);
+    expect(before.events).toEqual([]);
     expect(await incoming.outcome).toEqual(unknown);
     const ended = await Promise.all(operations.map(({ outcome }) => outcome));
     const canceled = { kind: "outcome-unknown", reason: "canceled", cause: "bored" };

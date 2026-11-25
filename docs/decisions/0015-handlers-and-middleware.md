@@ -106,6 +106,11 @@ functions, fixed when the endpoint is created". All of them are implementation p
 - **Deadline**: 30 seconds by default, or none. When it expires, the slot and the id are
   free, the signal aborts, and the CALL is answered `InternalError`. What comes later is
   ignored.
+- **End of the connection**: every message in flight ends, without an answer or an event. Its
+  slot, its id and its timer are free, and its signal aborts with the cause of the end. What
+  comes later is ignored, as after the deadline. The scheduler of
+  [ADR 0012](0012-outbound-scheduling-of-sessions.md) ends first, so that what a listener of
+  a signal sends is `closed`. A message that is not in flight yet is given up.
 - **Failures**: a step that throws, or gives what is refused, becomes a rejection
   `InternalError` for the step outside, with a `handler-error` event whose `reason` tells
   which. No event carries a payload, a description or an exception.
@@ -144,6 +149,7 @@ resulting behavior.
   `reject-call.types.ts` and `handler-context.types.ts` their types.
 - `rpc-in-flight.test.ts` and `rpc-handler-limits.test.ts` cover the bound, the deadline and
   the faulty schedulers.
+- `rpc-handler-end.test.ts` covers the end of the connection.
 - `rpc-middleware.test.ts` covers the composition, `rpc-handler-middleware.test.ts` the
   middleware of sessions, and `rpc-middleware-guarantees.test.ts` what it cannot bypass.
 - `rpc-on-calls.test.ts` covers the maps, and `rpc-handler-leaks.test.ts` what is left after

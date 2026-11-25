@@ -104,9 +104,9 @@ Everything below that these clauses do not say is implementation policy.
   connection, and no kind takes the room of another.
 - A text larger than `maxBytes` is refused even if nothing waits. A response of a handler that
   is larger becomes a CALLERROR `InternalError` with a `handler-error` event, as an invalid one.
-- A reply that is not handed over (no room, deadline, transport, end of the connection, or a
-  scheduler that throws) gives one `write-failure` event, and is not tried again. The peer gets
-  no reply, unless the write had started: whether it got one is then unknown, and an outgoing
+- A reply that is not handed over (no room, deadline, transport, end of the connection while it
+  waits, or a scheduler that throws) gives one `write-failure` event, and is not tried again. No
+  reply is made once the connection has ended. The peer gets no reply, unless the write had started: whether it got one is then unknown, and an outgoing
   `frame` event still follows if the write ends late.
 - What a listener of outgoing `frame` events sends waits until the text of the event has given
   its turn, and is bounded as anything that waits.
@@ -157,8 +157,9 @@ written or awaited a reply is `outcome-unknown`, and no timer stays. Two edges:
 
 - A CALL submitted after the link has ended and before the transport says so can end as
   `outcome-unknown`, since its write had started.
-- A message whose own `frame` event ended the connection is processed to its end: its handler
-  runs, and its reply is a `write-failure`.
+- A message that a listener of its events interrupts by ending the connection is given up: its
+  handler does not run, and nothing answers it. A reply to a CALL is a `late-response`. The
+  handlers that run are aborted ([ADR 0015](0015-handlers-and-middleware.md)).
 
 [RPC](../rpc.md) describes the resulting behavior for applications.
 

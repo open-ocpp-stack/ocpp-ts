@@ -18,8 +18,9 @@ export interface HandlerContext<
   /** The same object for all the messages of a connection. */
   readonly connection: ConnectionContext;
   /**
-   * Aborts when the message is no longer waited for, with a `TimeoutError` at
-   * its deadline: what its handler gives from there on is ignored.
+   * Aborts when the message is no longer waited for: with a `TimeoutError` at its
+   * deadline, and with the cause of the end of its connection, an `AbortError`
+   * when that has none. What its handler gives from there on is ignored.
    */
   readonly signal: AbortSignal;
   /** Time of the message by the clock of the endpoint, in ISO 8601 and UTC. */

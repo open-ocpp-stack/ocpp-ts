@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import type { Scheduler } from "../src/rpc/index.js";
 import { createInFlight } from "../src/rpc/in-flight.js";
 import { createVirtualTime } from "../src/testing/index.js";
+import { watchUncaught } from "./rpc-integration-pair.js";
 
 const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
 
@@ -368,20 +369,8 @@ describe("end of the registry", () => {
 });
 
 describe("abort listeners that throw", () => {
-  const uncaught: unknown[] = [];
-  let others: NodeJS.UncaughtExceptionListener[] = [];
-  beforeEach(() => {
-    // The runtime reports what a listener throws as an uncaught exception.
-    others = process.listeners("uncaughtException");
-    process.removeAllListeners("uncaughtException");
-    process.on("uncaughtException", (error) => void uncaught.push(error.message));
-  });
-  afterEach(async () => {
-    await turn();
-    process.removeAllListeners("uncaughtException");
-    for (const other of others) process.on("uncaughtException", other);
-    uncaught.length = 0;
-  });
+  // The runtime reports what a listener throws as an uncaught exception.
+  const uncaught = watchUncaught();
 
   const breakSignal = (signal: AbortSignal, message: string) => {
     signal.addEventListener("abort", () => {
@@ -402,8 +391,7 @@ describe("abort listeners that throw", () => {
     await time.advance(1000);
     expect(expired).toEqual(["first", "second"]);
     expect(inFlight.size).toBe(0);
-    await turn();
-    expect(uncaught).toEqual(["first"]);
+    expect(await uncaught()).toEqual(["first"]);
   });
 
   it("do not keep the other messages from being aborted", async () => {
@@ -412,7 +400,6 @@ describe("abort listeners that throw", () => {
     for (const { signal } of entries) breakSignal(signal, "broken");
     inFlight.abortAll();
     expect(entries.map(({ signal }) => signal.aborted)).toEqual([true, true]);
-    await turn();
-    expect(uncaught).toEqual(["broken", "broken"]);
+    expect(await uncaught()).toEqual(["broken", "broken"]);
   });
 });

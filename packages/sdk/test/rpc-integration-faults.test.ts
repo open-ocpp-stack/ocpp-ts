@@ -198,13 +198,14 @@ describe.each(cases)("on $version, a $to", ({ version, to, action, request, resp
     const { time, link, receiver, sender } = open();
     const reply = deferred();
     receiver.handle(action, () => reply.promise);
-    const { messageId, outcome } = sender.submit(action, request);
+    const { outcome } = sender.submit(action, request);
     await time.advance(0);
     const cause = new Error("cable cut");
     link.disconnect(cause);
     reply.resolve(response);
     await time.advance(0);
-    expect(receiver.faults()).toEqual([{ type: "write-failure", messageType: 3, messageId }]);
+    // Its handler was aborted: there is no reply to hand over.
+    expect(receiver.faults()).toEqual([]);
 
     expect(time.pending).toBe(0);
     expect(await outcome).toEqual({

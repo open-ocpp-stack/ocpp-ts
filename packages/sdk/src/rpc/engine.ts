@@ -24,8 +24,9 @@ export type CallHistory = History<OutboundRecord<PendingCall>>;
 
 /**
  * The exchanges of one connection, whose payloads have no static type. They end
- * when the channel is closed: every operation settles, what is sent later fails
- * as `closed`, and what the channel still brings is ignored.
+ * when the channel is closed: every operation settles, the messages in flight are
+ * aborted, what is sent later fails as `closed`, and what the channel still brings
+ * is ignored.
  */
 export interface Engine {
   /**
@@ -174,8 +175,11 @@ export function createEngine({
       if (!ended) inbound.receive(message);
     },
     closed(cause) {
+      if (ended) return;
       ended = true;
+      // First: what a listener of an aborted signal sends is closed too.
       outbound.close(cause);
+      inbound.abort(cause);
     },
   });
 

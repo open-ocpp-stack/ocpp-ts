@@ -259,14 +259,22 @@ edition, and counts SENDs.
 ### End of the connection
 
 A session ends with its connection. What it had not written ends as `closed`, and what it was
-writing or awaiting the reply of as `outcome-unknown`, `closed`. No timer stays. What the
-application sends later fails as `closed`, and what the transport still brings is ignored. Taking
-a handler or a listener still works, without effect.
+writing or awaiting the reply of as `outcome-unknown`, `closed`. Then the messages being handled
+end: the [signal](#context) of each aborts, and its slot and its id are free. No timer stays, that
+of a handler included. What the application sends later fails as `closed`, also from a listener of
+such a signal, and what the transport still brings is ignored. Taking a handler or a listener
+still works, without effect.
 
 - A CALL submitted after the link has ended and before the transport says so can end as
   `outcome-unknown`: its write had started.
-- A message whose own `frame` event ended the connection is processed to its end.
-- A handler that was running goes on. Its reply is a `write-failure`.
+- A handler that ignores its signal goes on: nothing can stop it. What it or a middleware gives,
+  throws or rejects afterwards is ignored: no text, no event, and no unhandled rejection.
+- A message whose treatment a listener interrupts by ending the connection, from its `frame`,
+  `refused-frame`, `invalid-payload`, `overload` or `handler-error` event, is given up: no handler
+  starts, nothing answers it, and no other event tells it. The memory link
+  tells its end later: a reply made meanwhile is a `write-failure`.
+- A reply that was handed over before the end, and not written yet, is a `write-failure`.
+- A reply to a CALL whose own `frame` event ended the connection is still a `late-response`.
 - To reconnect, open other sessions. Nothing is sent again, and a reply to a CALL of the connection
   before is a `late-response` that settles nothing.
 
@@ -389,7 +397,9 @@ one message.
   is frozen, and one object for all the messages of a connection. Its `identity` is what
   the transport gives: the memory transport authenticates nothing.
 - `signal`: an `AbortSignal`. It aborts at the [deadline](#limits), with a
-  `TimeoutError`. It does not abort when the handler ends in time. What a listener of
+  `TimeoutError`, and at the [end of the connection](#end-of-the-connection), with the
+  cause that the transport gives, or an `AbortError` when it gives none. It does not
+  abort when the handler ends before. What a listener of
   `abort` throws does not reach the session: it is an uncaught exception of the runtime,
   which can end the process.
 - `receivedAt`: the time of the message, in ISO 8601 and UTC, by the same rule as the
@@ -467,12 +477,18 @@ endpoint, and it covers the middleware and the handler together. When it expires
 What the handler or the middleware gives later is ignored: no answer, no event, and no
 unhandled rejection.
 
+The default is also that of the [response deadline](#deadlines) of the peer. With both
+defaults, the `InternalError` may reach a caller that has already given up, as a
+`late-response`. To have it answered in time, set a `deadlineMs` shorter than the
+deadline of the callers.
+
 The slot is free while the handler may still run. If it stayed taken, 16 handlers that
 never end would have the session refuse everything for good. The cost is that handlers
 that ignore their signal pile up, 16 for each deadline at most with the defaults. A
 handler that starts long work should stop it when its signal aborts.
 
-With `deadlineMs: null`, a handler that never ends keeps its slot and its id for good.
+With `deadlineMs: null`, a handler that never ends keeps its slot and its id until its
+connection ends.
 Once as many as `maxInFlight` do so, the session refuses every other message that it
 would handle.
 
@@ -632,17 +648,17 @@ has these fields:
 - `at`: the time of the event, in ISO 8601 and UTC, from the `date()` of the clock of the
   endpoint. When `date()` throws or returns no valid date, the system clock dates the event.
 
-| `type`             | Other fields                                   | When                                                                                                                                                                                                                                                                                                                                                               |
-| ------------------ | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `frame`            | `direction`, `messageType`, `messageId`        | A message that the codec accepts was received, or a message was handed to the transport. Signed CALLs give none.                                                                                                                                                                                                                                                   |
-| `refused-frame`    | `reason`, `messageType?`, `messageId?`         | The codec refused a text. `messageType` is absent when it cannot be read or is none of OCPP-J. `messageId` is as it was read: it can be empty or too long.                                                                                                                                                                                                         |
-| `invalid-payload`  | `messageType`, `messageId`, `action`           | The payload of a CALL or a SEND that passed steps 1 and 2 is not an object or is invalid.                                                                                                                                                                                                                                                                          |
-| `invalid-response` | `messageId`, `action`                          | A CALL in flight settled as `invalid-response`.                                                                                                                                                                                                                                                                                                                    |
-| `handler-error`    | `messageId`, `action`, `reason`                | A message was admitted and not handled as it should be. `reason` says why, as below.                                                                                                                                                                                                                                                                               |
-| `late-response`    | `messageType`, `messageId`, `action?`, `reply` | A CALLRESULT or a CALLERROR settles nothing: `late`, `duplicate` or `unmatched`, which has no `action`. Refused ones with a usable id too.                                                                                                                                                                                                                         |
-| `overload`         | `messageType`, `messageId`, `action`           | A CALL or a SEND was refused for the [bound](#limits) of the messages being handled.                                                                                                                                                                                                                                                                               |
-| `write-failure`    | `messageType`, `messageId`                     | A reply was not handed over, or perhaps not: refused by the transport, no room, a deadline, a scheduler that throws, or the end of the connection. It is not tried again. After a write that had started, the peer may be left without it, and an outgoing `frame` event may still follow if the write ends late. Replies only: a CALL or a SEND has its `Result`. |
-| `receive-error`    | none                                           | An incoming message could not be processed: the validator threw, or a reply could not be encoded.                                                                                                                                                                                                                                                                  |
+| `type`             | Other fields                                   | When                                                                                                                                                                                                                                                                                                                                                                                     |
+| ------------------ | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `frame`            | `direction`, `messageType`, `messageId`        | A message that the codec accepts was received, or a message was handed to the transport. Signed CALLs give none.                                                                                                                                                                                                                                                                         |
+| `refused-frame`    | `reason`, `messageType?`, `messageId?`         | The codec refused a text. `messageType` is absent when it cannot be read or is none of OCPP-J. `messageId` is as it was read: it can be empty or too long.                                                                                                                                                                                                                               |
+| `invalid-payload`  | `messageType`, `messageId`, `action`           | The payload of a CALL or a SEND that passed steps 1 and 2 is not an object or is invalid.                                                                                                                                                                                                                                                                                                |
+| `invalid-response` | `messageId`, `action`                          | A CALL in flight settled as `invalid-response`.                                                                                                                                                                                                                                                                                                                                          |
+| `handler-error`    | `messageId`, `action`, `reason`                | A message was admitted and not handled as it should be. `reason` says why, as below.                                                                                                                                                                                                                                                                                                     |
+| `late-response`    | `messageType`, `messageId`, `action?`, `reply` | A CALLRESULT or a CALLERROR settles nothing: `late`, `duplicate` or `unmatched`, which has no `action`. Refused ones with a usable id too.                                                                                                                                                                                                                                               |
+| `overload`         | `messageType`, `messageId`, `action`           | A CALL or a SEND was refused for the [bound](#limits) of the messages being handled.                                                                                                                                                                                                                                                                                                     |
+| `write-failure`    | `messageType`, `messageId`                     | A reply was not handed over, or perhaps not: refused by the transport, no room, a deadline, a scheduler that throws, or the end of the connection before it was written. It is not tried again. After a write that had started, the peer may be left without it, and an outgoing `frame` event may still follow if the write ends late. Replies only: a CALL or a SEND has its `Result`. |
+| `receive-error`    | none                                           | An incoming message could not be processed: the validator threw, or a reply could not be encoded.                                                                                                                                                                                                                                                                                        |
 
 - The `reason` of a `handler-error` is `exception` when the handler threw or rejected,
   `response` when what it gave is refused, `middleware` for either of a middleware, and
@@ -666,13 +682,11 @@ has these fields:
 - Events for the queue and its pressure ([#28][i28]).
 - Options for `send`, the CALLRESULTERROR for a response that the schema refuses, and what a
   received CALLRESULTERROR means to the handler that answered ([#21][i21]).
-- The end of a connection aborts no `signal` and ends no handler ([#20][i20]).
 - Opt-in compatibility rules ([#24][i24]).
 - Signed messages ([#54][i54]).
 - SOAP sessions ([#30][i30], [#31][i31]).
 
 [codes]: validation.md#error-codes
-[i20]: https://github.com/open-ocpp-stack/ocpp-ts/issues/20
 [i21]: https://github.com/open-ocpp-stack/ocpp-ts/issues/21
 [i24]: https://github.com/open-ocpp-stack/ocpp-ts/issues/24
 [i27]: https://github.com/open-ocpp-stack/ocpp-ts/issues/27
