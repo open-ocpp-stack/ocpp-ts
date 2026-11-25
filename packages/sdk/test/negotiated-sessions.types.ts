@@ -12,6 +12,8 @@ import type {
 } from "../src/index.js";
 import type { VendorActions } from "../src/rpc/actions.js";
 import type { SessionWith } from "../src/rpc/session.js";
+import { createVirtualTime } from "../src/testing/index.js";
+import { createMemoryLink } from "../src/transports/memory.js";
 import { defineAction } from "../src/validation/index.js";
 import type { ActionDescriptor, ValidationExtensions } from "../src/validation/index.js";
 import { schemas as schemas12 } from "../src/validation/v12.js";
@@ -95,6 +97,16 @@ const boot2 = {
 async function single() {
   const result = connectMemory(station, csms16);
   if (!result.ok) {
+    // @ts-expect-error The link may have ended too.
+    const anyFailure: NegotiationFailure = result.error;
+    void anyFailure;
+    if (result.error.kind === "disconnected") {
+      const cause: Expect<Equal<typeof result.error.cause, unknown>> = true;
+      // @ts-expect-error The versions come with a failed negotiation.
+      return [cause, result.error.station];
+    }
+    // @ts-expect-error The cause comes with a link that has ended.
+    void result.error.cause;
     const failure: NegotiationFailure = result.error;
     const kind: "no-common-offer" = failure.kind;
     const versions: readonly Version[] = [...failure.station, ...failure.csms];
@@ -115,6 +127,8 @@ async function single() {
   result.value.station = own;
   return [own, gained];
 }
+
+const unlinked = () => connectMemory(station, csms);
 
 async function several() {
   const result = connectMemory(station, csms);
@@ -370,8 +384,17 @@ function endpoints(list: Offer<"1.6">[], anyStation: Endpoint<"station", readonl
   connectMemory({ ...station }, csms);
   // @ts-expect-error The identity is a string.
   connectMemory(station, csms, { identity: 1 });
-  // @ts-expect-error The memory transport has no other option.
+  const linked = connectMemory(station, csms, { identity: "CP-1", link: createMemoryLink() });
+  const sameFailure: Expect<Equal<typeof linked, ReturnType<typeof unlinked>>> = true;
+  void sameFailure;
+  // @ts-expect-error An empty object is not a link.
   connectMemory(station, csms, { link: {} });
+  // @ts-expect-error An end of a link is not a link.
+  connectMemory(station, csms, { link: createMemoryLink().station });
+  // @ts-expect-error A link is not null.
+  connectMemory(station, csms, { link: null });
+  // @ts-expect-error The memory transport has no other option.
+  connectMemory(station, csms, { scheduler: createVirtualTime().scheduler });
   connectMemory(anyStation, csms, { identity: "CP-1" });
   // @ts-expect-error An endpoint is not a session.
   void call(station, "BootNotification", boot);
