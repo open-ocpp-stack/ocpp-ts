@@ -54,11 +54,12 @@ by documented defaults.
 - Bad, because the maintenance is lasting: string formats, numeric edge
   cases (`multipleOf` with floats, code-point `maxLength`) and performance are
   ours.
-- Bad, because two `multipleOf` verdicts are known to be wrong: from a quotient
-  of 2^49 every value passes, and a quotient that overflows is refused. With
-  0.1, the only divisor of the vendored schemas, that starts at 5.6e13; an
-  extension schema (ADR 0006) with a small divisor meets it sooner, at about
-  5.6e7 for 1e-7.
+- Bad, because three `multipleOf` verdicts are known to be wrong: from a quotient
+  of 2^49 every value passes; a quotient that overflows is refused; and under an
+  integer divisor, an integer beyond 2^53 is checked on its binary value, so 1e23
+  is refused under 10 and 5. With 0.1, the only divisor of the vendored schemas,
+  the first starts at 5.6e13 and the third cannot occur; an extension schema
+  (ADR 0006) with a small divisor meets the first sooner, at about 5.6e7 for 1e-7.
 
 ### Confirmation
 
@@ -106,10 +107,10 @@ by documented defaults.
 
 ### Differential test result (2026-11-23, [#74](https://github.com/open-ocpp-stack/ocpp-ts/issues/74))
 
-Outcome: keep the engine. No verdict disagreement is left unexplained. On OCPP
-payloads of a plausible magnitude under the vendored schemas, the engine is
-right wherever the two differ, except for its deliberate tolerance on
-`multipleOf`, described below.
+Outcome: keep the engine. No verdict disagreement is left unexplained on the
+corpus compared, listed below. On OCPP payloads of a plausible magnitude under
+the vendored schemas, the engine is right wherever the two differ, except for its
+deliberate tolerance on `multipleOf`, described below.
 
 Compared with Ajv 8.20.0 standalone code, ajv-draft-04 1.0.0 and ajv-formats
 3.0.1 (`full` mode), one Ajv instance per document and per dialect:
@@ -146,8 +147,13 @@ Only the verdict is compared, not the diagnostics. Both sides see values
 | `multipleOf`: non-multiple within the engine's tolerance (44228.99999999999 and 0.1) | engine      | deliberate engine deviation                   |
 | `multipleOf`: any value from a quotient of 2^49 (5.6e13 for 0.1)                     | engine      | Ajv right, engine limit                       |
 | `multipleOf`: exact multiple whose quotient overflows (1.8e308)                      | Ajv         | Ajv right, engine limit                       |
+| `multipleOf`: exact multiple beyond 2^53, integer divisor (1e23 and 10)              | Ajv         | Ajv right, engine limit                       |
 | `properties` entry named `__proto__`                                                 | Ajv         | engine right, an ordinary JSON member name    |
 | Nesting deeper than `maxDepth`                                                       | Ajv         | engine bound; no vendored schema is that deep |
+
+The `1e23` row was added on 2026-11-25
+([#137](https://github.com/open-ocpp-stack/ocpp-ts/issues/137)): the first corpus
+had no such value under such a divisor. A targeted case now does.
 
 RFC 3339 §5.6 ends with a note letting an application choose a space separator
 for readability. The engine keeps to the grammar's `T`, as it does elsewhere.
@@ -163,9 +169,13 @@ accepts every finite one from 2^49. Ajv's absolute 1e-10, set by this test, is a
 tolerance too and not a norm. The instances generated from the vendored schemas
 do not meet this deviation; the targeted cases and the reproductions do.
 
-The tolerance and the two engine limits are kept. Exact decimal arithmetic would
-remove them, but measured about 430 ns instead of 8.5 ns per non-integer check
-and would refuse 3,595 of the 10,001 values computed as `i * 0.1`.
+The tolerance and the three engine limits are kept. Exact decimal arithmetic would
+remove them, but would refuse 3,595 of the 10,001 values computed as `i * 0.1`.
+This run also measured it at about 430 ns instead of 8.5 ns per non-integer check,
+with a version that used BigInt for every one of them. A version with a fast path
+does not have that cost:
+[the decision of 2026-11-25](#multipleof-tolerance-2026-11-25-137) gives its
+figures and the reason that remains.
 
 Ajv runs with options that align it with draft-04 and draft-06 semantics,
 commented one by one in `test/differential/ajv-reference.ts`. The one that
@@ -204,15 +214,15 @@ reads the schemas, which the package ships anyway.
 
 ### Maintenance assessment
 
-|                      | In-house engine                                                                                                          | Ajv standalone                                                                            |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
-| Keywords             | 13 assertions to own, guarded by tests; others refused at compile time                                                   | all, maintained upstream                                                                  |
-| Drafts               | draft-04 and draft-06 behave the same within the subset                                                                  | draft-06 needs its metaschema; draft-04 needs `ajv-draft-04`, last released in 2021       |
-| Draft-07             | not accepted; one `$schema` entry as long as no new keyword is used                                                      | default dialect                                                                           |
-| Extension registries | compiled at run time from application schemas (ADR 0006)                                                                 | impossible without Ajv's compiler at run time, hence `unsafe-eval`                        |
-| Shipped code         | 27 KiB                                                                                                                   | 6.3 MiB, plus the `ajv` and `ajv-formats` helpers it requires, as dependencies or bundled |
-| Upgrade path         | a new schema edition compiles or is refused with the keyword named                                                       | regenerate and review the generated code at each Ajv or schema change                     |
-| Correctness          | a deliberate `multipleOf` tolerance and two limits on large quotients, reachable by extension schemas; format rules ours | `date-time`, `uri` and `multipleOf` deviations above, some on plausible OCPP values       |
+|                      | In-house engine                                                                                                         | Ajv standalone                                                                            |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Keywords             | 13 assertions to own, guarded by tests; others refused at compile time                                                  | all, maintained upstream                                                                  |
+| Drafts               | draft-04 and draft-06 behave the same within the subset                                                                 | draft-06 needs its metaschema; draft-04 needs `ajv-draft-04`, last released in 2021       |
+| Draft-07             | not accepted; one `$schema` entry as long as no new keyword is used                                                     | default dialect                                                                           |
+| Extension registries | compiled at run time from application schemas (ADR 0006)                                                                | impossible without Ajv's compiler at run time, hence `unsafe-eval`                        |
+| Shipped code         | 27 KiB                                                                                                                  | 6.3 MiB, plus the `ajv` and `ajv-formats` helpers it requires, as dependencies or bundled |
+| Upgrade path         | a new schema edition compiles or is refused with the keyword named                                                      | regenerate and review the generated code at each Ajv or schema change                     |
+| Correctness          | a deliberate `multipleOf` tolerance and three limits on large values, reachable by extension schemas; format rules ours | `date-time`, `uri` and `multipleOf` deviations above, some on plausible OCPP values       |
 
 ### JSON-Schema-Test-Suite pin (2026-11-25, [#87](https://github.com/open-ocpp-stack/ocpp-ts/issues/87))
 
@@ -282,10 +292,71 @@ jq -r '.files | to_entries[] | "\(.value)  \(.key)"' $manifest | (cd "$upstream"
 
 `git ls-remote` prints the commit, and `shasum` 33 `OK` lines.
 
+### `multipleOf` tolerance (2026-11-25, [#137](https://github.com/open-ocpp-stack/ocpp-ts/issues/137))
+
+Outcome: keep the tolerance and its three limits. The engine does not change.
+
+The alternative is exact decimal arithmetic on the shortest decimal that reads
+back as the value. It was prototyped with a fast path in binary floating point:
+under 0.1, BigInt is only reached from an absolute value of 1e14. The prototype
+gave the verdict of the test oracle (`isDecimalMultiple`) on 2,769,949 seeded
+checks.
+
+The cost is not the reason. Measured on Node v26.13.1 and Bun 1.4.5, darwin
+arm64, on a machine shared with other work, engine of this ADR against
+prototype:
+
+| Measure                                                                              |           Engine |        Prototype |
+| ------------------------------------------------------------------------------------ | ---------------: | ---------------: |
+| 1.6 `SetChargingProfile`, 24 fractional limits, six processes each, Node             |  4.34 to 4.48 µs |  4.27 to 4.46 µs |
+| The same, Bun                                                                        |  2.71 to 2.76 µs |  2.74 to 2.89 µs |
+| One check through the engine, tenths under 0.1, median of three processes, Node, Bun | 15.1 ns, 15.4 ns | 15.5 ns, 11.8 ns |
+| The function alone, where BigInt is reached (123456789012345.5 and up), Node, Bun    |   1.5 ns, 1.4 ns |   231 ns, 174 ns |
+| Engine files, built                                                                  |     27,889 bytes |     28,537 bytes |
+
+On the payloads of [Performance](#performance), the same for both, the median
+ratio of the throughputs (prototype over engine, Node) is between 0.993 and 1.004
+over 20 paired runs, on six sets: minimal, maximal and invalid payloads, for the
+387 schemas and for the three that use `multipleOf`. The valid payloads of those
+three only hold zeros there, hence the `SetChargingProfile` above. The figures of
+2026-11-23 (430 ns instead of 8.5 ns) compared a version that always used BigInt,
+in another loop.
+
+The reason is the verdicts. On the ordinary values sampled, the engine gives no
+wrong one: it refuses none of the tenths `i / 10` up to 10,000,000 (100,000,001
+values) and accepts none of the values `k / 100` up to 10,000 and `k / 1000` up to
+1,000 that are not tenths (900,000 and 990,000). It also accepts values that are
+only inexact because they were computed, as Ajv mostly does with its 1e-10. Exact
+arithmetic would refuse them. Refusals under 0.1:
+
+| Sample                                               | Values | Engine | Exact | Ajv, `multipleOfPrecision: 10` |
+| ---------------------------------------------------- | -----: | -----: | ----: | -----------------------------: |
+| Power `A * 230 * phases`, A written `i / 10`         |  1,602 |      0 |   116 |                             15 |
+| The same, A computed as `i * 0.1`                    |  1,602 |      0 |   604 |                             24 |
+| The same, A written `i / 10`, times `(230 * phases)` |  1,602 |      0 |   246 |                             32 |
+| `i * 0.1`, i from 0 to 10,000                        | 10,001 |      0 | 3,595 |                              0 |
+
+The 1,602 powers are A from 0 to 80 A in steps of 0.1 A (i from 0 to 800), on one
+and three phases, multiplied from left to right unless the row says otherwise.
+The number of exact refusals depends on how the sender spells the computation, as
+the three rows show.
+
+What keeping it costs: these verdicts are wrong in exact decimal arithmetic, and
+`packages/sdk/test/json-schema-keywords.test.ts` names them.
+
+- Accepted, not multiples: 1000000.0000000002, 44228.99999999999,
+  56294995342131.25 and 56000000000000.05 under 0.1, and 56000000.00000005 under
+  1e-7. Ajv refuses all five.
+- Refused, multiples: 1.8e307 and 1e308 under 0.1, 1e308 under 1e-8, and 1e23
+  under 10 and 5. Ajv accepts all five.
+
+With the prototype, the differential test met no unexplained disagreement with
+Ajv either.
+
 ### Revisit trigger
 
 An unexplained disagreement in the differential test on a realistic payload, a
 keyword or draft outside the subset in a future schema edition, a schema (an
 extension with a small divisor, for instance) whose plausible values reach one
-of the two `multipleOf` limits, or a measurement showing validation as a
+of the three `multipleOf` limits, or a measurement showing validation as a
 bottleneck reopens this decision.
