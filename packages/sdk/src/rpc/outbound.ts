@@ -1,0 +1,482 @@
+import type { Result } from "../model/index.js";
+import type { History } from "./history.js";
+import type { IdGenerator, Scheduler } from "./ports.js";
+
+/**
+ * Where an operation stands. `canceled` and `failed` without a reply mean that
+ * the peer was not handed the message; `outcome-unknown` that it may have been.
+ */
+type OperationState =
+  | "queued"
+  | "writing"
+  | "awaiting-response"
+  | "completed"
+  | "failed"
+  | "canceled"
+  | "outcome-unknown";
+
+/** Bounds of the CALLs that wait for their turn. The CALL in flight is not counted. */
+interface QueueLimits {
+  /** 64 by default. */
+  readonly maxMessages: number;
+  /** Bytes of the frames in UTF-8. 1 MiB by default. */
+  readonly maxBytes: number;
+}
+
+/**
+ * Deadlines in milliseconds. An omitted one takes the default; `null` and
+ * `Infinity` set none.
+ */
+interface Deadlines {
+  /** Until the write starts. 30 s by default. */
+  readonly queueMs?: number | null | undefined;
+  /** From the start of the write to its end. 10 s by default. */
+  readonly writeMs?: number | null | undefined;
+  /**
+   * From the end of the write to the reply. 30 s by default. Without one, only
+   * a reply or a disconnection lets the next CALL start, even after a cancellation.
+   */
+  readonly responseMs?: number | null | undefined;
+  /** From the submission to the reply. None by default. */
+  readonly totalMs?: number | null | undefined;
+}
+
+export interface CallOptions {
+  /** Cancels the operation, with its reason as the cause. */
+  readonly signal?: AbortSignal | undefined;
+  readonly deadlines?: Deadlines | undefined;
+}
+
+/** Why an operation ended without a reply. */
+type OutboundFailure =
+  // Not handed over to the peer.
+  | { readonly kind: "queue-full" }
+  | { readonly kind: "canceled"; readonly cause: unknown }
+  | { readonly kind: "deadline"; readonly deadline: "queue" | "write" | "total" }
+  | { readonly kind: "closed"; readonly cause: unknown }
+  | { readonly kind: "transport"; readonly cause: unknown }
+  // The write had started: the peer may have received the message and acted on it.
+  | {
+      readonly kind: "outcome-unknown";
+      readonly reason: "canceled" | "closed";
+      readonly cause: unknown;
+    }
+  | {
+      readonly kind: "outcome-unknown";
+      readonly reason: "write-deadline" | "response-deadline" | "total-deadline";
+    };
+
+interface OutboundOperation<Value, Failure = never> {
+  readonly state: OperationState;
+  /** Never rejects. */
+  readonly outcome: Promise<Result<Value, Failure | OutboundFailure>>;
+  /** Gives up. Once the write has started, the peer is not told and may still act. */
+  cancel(reason?: unknown): void;
+}
+
+interface OutboundCall<Context> extends CallOptions {
+  readonly messageId: string;
+  readonly raw: string;
+  /** What reading the reply takes. The history keeps it after the CALL ended. */
+  readonly context: Context;
+}
+
+/** A text that waits for no reply. */
+export interface OutboundMessage {
+  readonly raw: string;
+  /** The id of a SEND. A reply has the id of the peer's CALL, and none here. */
+  readonly messageId?: string | undefined;
+  readonly signal?: AbortSignal | undefined;
+  /** From the submission to the end of the write. The default `writeMs` if omitted. */
+  readonly writeMs?: number | null | undefined;
+}
+
+/** What the history of the ids this side gave remembers. */
+export type OutboundRecord<Context> =
+  | { readonly purpose: "call"; readonly context: Context; readonly answered: boolean }
+  | { readonly purpose: "send" };
+
+/** What a reply was the reply to. */
+type ReplyMatch<Context> =
+  | { readonly kind: "settled" }
+  /** The first reply to a CALL that had ended without one. */
+  | { readonly kind: "late"; readonly context: Context }
+  /** A CALL that already had a reply. */
+  | { readonly kind: "duplicate"; readonly context: Context }
+  /** Nothing in flight or in the history. */
+  | { readonly kind: "unmatched" };
+
+export interface OutboundOptions<Context> {
+  /** Hands a text over, as `Transport.write` does. */
+  readonly write: (raw: string) => Promise<void>;
+  readonly scheduler: Scheduler;
+  readonly ids: IdGenerator;
+  /** Shared by the successive connections to a peer, whose ids must all differ. */
+  readonly history: History<OutboundRecord<Context>>;
+  readonly limits?: Partial<QueueLimits> | undefined;
+  /** The defaults of the CALLs. */
+  readonly deadlines?: Deadlines | undefined;
+}
+
+/**
+ * The outgoing side of one connection. At most one CALL is in flight in every
+ * edition (J16 §4.1.1 "SHOULD NOT", P4-201 and P4-21 §4.1.1 "SHALL NOT"), and
+ * CALLs start in submission order. Texts are written one at a time, and those
+ * that wait for no reply go ahead of the waiting CALLs.
+ *
+ * The CALL in flight gives its place to the next one when its reply arrives,
+ * when its response deadline elapses or when the transport rejects its write.
+ * Canceling it does not: the peer has neither answered nor timed out.
+ */
+export interface Outbound<Context, Value, Failure> {
+  /** Throws an `Error` on an id already used, a `RangeError` on an invalid deadline. */
+  submit(call: OutboundCall<Context>): OutboundOperation<Value, Failure> & {
+    readonly messageId: string;
+  };
+  /** Writes a reply or a SEND. Throws as `submit` does. */
+  post(message: OutboundMessage): OutboundOperation<void>;
+  /**
+   * Takes a CALLRESULT or a CALLERROR. `read` runs only for the CALL in flight,
+   * which its result settles; what it throws is thrown, and changes nothing.
+   */
+  receive(
+    messageId: string,
+    read: (context: Context) => Result<Value, Failure>,
+  ): ReplyMatch<Context>;
+  /** Whether this id is in use or in the history. */
+  isUsed(messageId: string): boolean;
+  /** Gives an id that is not used. Throws an `Error` on a generator that repeats itself. */
+  nextId(): string;
+  /** The connection ended: settles every operation and clears every timer. */
+  close(cause?: unknown): void;
+}
+
+type DeadlineName = "queue" | "write" | "response" | "total";
+type UnknownFailure = Extract<OutboundFailure, { kind: "outcome-unknown" }>;
+
+/** A text to write, and the operation that follows it. */
+interface Job {
+  readonly raw: string;
+  readonly bytes: number;
+  /** Where it waits. */
+  readonly lane: Set<Job>;
+  readonly timers: Map<DeadlineName, () => void>;
+  state: OperationState;
+  started(): void;
+  written(): void;
+  /** Ends the operation, which has not ended, with a failure. */
+  fail(failure: OutboundFailure): void;
+}
+
+interface SlotHolder<Context, Value, Failure> {
+  readonly job: Job;
+  readonly messageId: string;
+  readonly context: Context;
+  /** Ends the operation, which has not ended, with its reply. */
+  reply(result: Result<Value, Failure>): void;
+}
+
+const MAX_ID_COLLISIONS = 16;
+
+const defaultDeadlines = { queueMs: 30_000, writeMs: 10_000, responseMs: 30_000, totalMs: null };
+
+type ResolvedDeadlines = Readonly<Record<keyof Deadlines, number | null>>;
+
+function resolveDeadline(given: number | null | undefined, byDefault: number | null) {
+  const deadlineMs = given === undefined ? byDefault : given;
+  // `!(>=)` also refuses NaN.
+  if (deadlineMs !== null && !(deadlineMs >= 0)) {
+    throw new RangeError("A deadline must be a number of milliseconds from 0, or null");
+  }
+  return deadlineMs;
+}
+
+function resolveDeadlines(
+  given: Deadlines | undefined,
+  byDefault: ResolvedDeadlines,
+): ResolvedDeadlines {
+  return {
+    queueMs: resolveDeadline(given?.queueMs, byDefault.queueMs),
+    writeMs: resolveDeadline(given?.writeMs, byDefault.writeMs),
+    responseMs: resolveDeadline(given?.responseMs, byDefault.responseMs),
+    totalMs: resolveDeadline(given?.totalMs, byDefault.totalMs),
+  };
+}
+
+function resolveLimit(given: number | undefined, byDefault: number): number {
+  const limit = given ?? byDefault;
+  if (!Number.isSafeInteger(limit) || limit < 0) {
+    throw new RangeError("A queue limit must be a safe integer from 0");
+  }
+  return limit;
+}
+
+const utf8 = new TextEncoder();
+
+function failedState(failure: OutboundFailure): OperationState {
+  return failure.kind === "canceled" || failure.kind === "outcome-unknown"
+    ? failure.kind
+    : "failed";
+}
+
+export function createOutbound<Context, Value, Failure>(
+  options: OutboundOptions<Context>,
+): Outbound<Context, Value, Failure> {
+  const { write, scheduler, ids, history } = options;
+  const maxMessages = resolveLimit(options.limits?.maxMessages, 64);
+  const maxBytes = resolveLimit(options.limits?.maxBytes, 2 ** 20);
+  const defaults = resolveDeadlines(options.deadlines, defaultDeadlines);
+
+  // The jobs that wait, in order.
+  const calls = new Set<Job>();
+  const direct = new Set<Job>();
+  // The jobs whose operation has not ended, and their ids.
+  const live = new Set<Job>();
+  const liveIds = new Set<string>();
+  let queuedBytes = 0;
+  let writing = false;
+  // The CALL in flight, which its operation may have given up on.
+  let slot: SlotHolder<Context, Value, Failure> | undefined;
+  let closed: { readonly cause: unknown } | undefined;
+
+  const arm = (job: Job, name: DeadlineName, deadlineMs: number | null, task: () => void): void => {
+    if (deadlineMs === null || deadlineMs === Infinity) return;
+    job.timers.set(name, scheduler.schedule(deadlineMs, task));
+  };
+
+  const disarm = (job: Job, ...names: DeadlineName[]): void => {
+    for (const name of names) job.timers.get(name)?.();
+  };
+
+  const dequeue = (job: Job): void => {
+    if (job.lane.delete(job)) queuedBytes -= job.bytes;
+  };
+
+  const interrupt = (job: Job, notWritten: OutboundFailure, unknown: UnknownFailure): void => {
+    if (live.has(job)) job.fail(job.state === "queued" ? notWritten : unknown);
+  };
+
+  const stop = (job: Job, reason: "canceled" | "closed", cause: unknown): void =>
+    interrupt(job, { kind: reason, cause }, { kind: "outcome-unknown", reason, cause });
+
+  const expire = (job: Job, deadline: "write" | "total"): void =>
+    interrupt(
+      job,
+      { kind: "deadline", deadline },
+      { kind: "outcome-unknown", reason: `${deadline}-deadline` },
+    );
+
+  const release = (holder: typeof slot): void => {
+    if (holder === undefined || slot !== holder) return;
+    disarm(holder.job, "response");
+    slot = undefined;
+  };
+
+  const pump = (): void => {
+    if (writing) return;
+    const [job] = direct.size > 0 || slot !== undefined ? direct : calls;
+    if (job === undefined) return;
+    writing = true;
+    dequeue(job);
+    job.state = "writing";
+    job.started();
+    // The transport may call back, or throw, before it returns a promise.
+    new Promise<void>((resolve) => resolve(write(job.raw))).then(
+      () => {
+        writing = false;
+        job.written();
+        pump();
+      },
+      (cause: unknown) => {
+        writing = false;
+        // Not handed over: the peer owes no answer.
+        if (live.has(job)) job.fail({ kind: "transport", cause });
+        if (slot?.job === job) release(slot);
+        pump();
+      },
+    );
+  };
+
+  const isUsed = (messageId: string): boolean =>
+    liveIds.has(messageId) || slot?.messageId === messageId || history.has(messageId);
+
+  function checkUnused(messageId: string | undefined): void {
+    if (messageId !== undefined && isUsed(messageId)) {
+      throw new Error(`The message id ${JSON.stringify(messageId)} is already used`);
+    }
+  }
+
+  function createOperation<T, E>(
+    message: Pick<OutboundMessage, "raw" | "messageId" | "signal">,
+    lane: Set<Job>,
+    record: (answered: boolean) => OutboundRecord<Context>,
+    on: Pick<Job, "started" | "written">,
+  ) {
+    const { raw, messageId, signal } = message;
+    let resolve: (result: Result<T, E | OutboundFailure>) => void;
+    const outcome = new Promise<Result<T, E | OutboundFailure>>((resolveOutcome) => {
+      resolve = resolveOutcome;
+    });
+    const end = (
+      state: OperationState,
+      result: Result<T, E | OutboundFailure>,
+      answered = false,
+    ): void => {
+      const used = job.state !== "queued";
+      dequeue(job);
+      job.state = state;
+      live.delete(job);
+      disarm(job, "queue", "write", "total");
+      signal?.removeEventListener("abort", abort);
+      if (messageId !== undefined) {
+        liveIds.delete(messageId);
+        if (used) history.record(messageId, record(answered));
+      }
+      resolve(result);
+    };
+    const job: Job = {
+      raw,
+      bytes: lane === calls ? utf8.encode(raw).length : 0,
+      lane,
+      timers: new Map(),
+      state: "queued",
+      ...on,
+      fail: (error) => end(failedState(error), { ok: false, error }),
+    };
+    const abort = (): void => stop(job, "canceled", signal?.reason);
+    const operation: OutboundOperation<T, E> = Object.freeze({
+      get state() {
+        return job.state;
+      },
+      outcome,
+      cancel: (reason?: unknown) => stop(job, "canceled", reason),
+    });
+    live.add(job);
+    return { job, end, operation, abort };
+  }
+
+  /** Takes a job in, unless it fails at once. */
+  function enqueue(
+    { job, abort }: { readonly job: Job; readonly abort: () => void },
+    { messageId, signal }: Pick<OutboundMessage, "messageId" | "signal">,
+    armTimers: () => void,
+  ): void {
+    if (closed !== undefined) return stop(job, "closed", closed.cause);
+    if (signal?.aborted) return abort();
+    const waits = writing || slot !== undefined;
+    const isFull = calls.size >= maxMessages || queuedBytes + job.bytes > maxBytes;
+    if (job.lane === calls && waits && isFull) return job.fail({ kind: "queue-full" });
+    if (messageId !== undefined) liveIds.add(messageId);
+    job.lane.add(job);
+    queuedBytes += job.bytes;
+    signal?.addEventListener("abort", abort);
+    armTimers();
+    pump();
+  }
+
+  return Object.freeze({
+    submit(call: OutboundCall<Context>) {
+      const { messageId, context } = call;
+      const deadlines = resolveDeadlines(call.deadlines, defaults);
+      checkUnused(messageId);
+      const created = createOperation<Value, Failure>(
+        call,
+        calls,
+        (answered) => ({ purpose: "call", context, answered }),
+        {
+          started() {
+            slot = holder;
+            disarm(job, "queue");
+            arm(job, "write", deadlines.writeMs, () => expire(job, "write"));
+          },
+          written() {
+            // The reply, or the end of the connection, came first.
+            if (slot !== holder) return;
+            disarm(job, "write");
+            if (live.has(job)) job.state = "awaiting-response";
+            arm(job, "response", deadlines.responseMs, () => {
+              if (live.has(job)) {
+                job.fail({ kind: "outcome-unknown", reason: "response-deadline" });
+              }
+              release(holder);
+              pump();
+            });
+          },
+        },
+      );
+      const { job, end, operation } = created;
+      const holder: SlotHolder<Context, Value, Failure> = {
+        job,
+        messageId,
+        context,
+        reply: (result) => end(result.ok ? "completed" : "failed", result, true),
+      };
+      enqueue(created, call, () => {
+        arm(job, "queue", deadlines.queueMs, () =>
+          job.fail({ kind: "deadline", deadline: "queue" }),
+        );
+        arm(job, "total", deadlines.totalMs, () => expire(job, "total"));
+      });
+      const { outcome, cancel } = operation;
+      return Object.freeze({
+        messageId,
+        get state() {
+          return job.state;
+        },
+        outcome,
+        cancel,
+      });
+    },
+    post(message: OutboundMessage) {
+      const writeMs = resolveDeadline(message.writeMs, defaults.writeMs);
+      checkUnused(message.messageId);
+      const created = createOperation<void, never>(message, direct, () => ({ purpose: "send" }), {
+        started() {},
+        written() {
+          if (live.has(job)) end("completed", { ok: true, value: undefined });
+        },
+      });
+      const { job, end, operation } = created;
+      enqueue(created, message, () => arm(job, "write", writeMs, () => expire(job, "write")));
+      return operation;
+    },
+    receive(messageId: string, read: (context: Context) => Result<Value, Failure>) {
+      const holder = slot?.messageId === messageId ? slot : undefined;
+      if (holder !== undefined && live.has(holder.job)) {
+        const result = read(holder.context);
+        // Unless reading it ended the operation.
+        if (live.has(holder.job)) {
+          holder.reply(result);
+          release(holder);
+          pump();
+          return { kind: "settled" as const };
+        }
+      }
+      const record =
+        holder !== undefined && slot === holder
+          ? ({ purpose: "call", context: holder.context, answered: false } as const)
+          : history.get(messageId);
+      if (record?.purpose !== "call") return { kind: "unmatched" as const };
+      const { context } = record;
+      if (record.answered) return { kind: "duplicate" as const, context };
+      history.record(messageId, { ...record, answered: true });
+      release(holder);
+      pump();
+      return { kind: "late" as const, context };
+    },
+    isUsed,
+    nextId() {
+      for (let attempt = 0; attempt < MAX_ID_COLLISIONS; attempt += 1) {
+        const messageId = ids.next();
+        if (!isUsed(messageId)) return messageId;
+      }
+      throw new Error(`The id generator gave ${MAX_ID_COLLISIONS} ids in a row already used`);
+    },
+    close(cause?: unknown) {
+      if (closed !== undefined) return;
+      closed = { cause };
+      for (const job of live) stop(job, "closed", cause);
+      release(slot);
+    },
+  });
+}
