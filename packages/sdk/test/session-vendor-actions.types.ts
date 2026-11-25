@@ -14,10 +14,13 @@ import {
 import type {
   CallFailure,
   Endpoint,
+  HandlerContext,
   NegotiatedSession,
   Offer,
   Operation,
+  Rejection,
   Result,
+  RpcErrorCode,
   Session,
   SessionOf,
 } from "../src/index.js";
@@ -83,11 +86,20 @@ export type OperationTypes = [
   Expect<
     Equal<
       Parameters<typeof onCall<typeof vendor21, "VendorPing">>[2],
-      (request: PingRequest) => PingResponse | Promise<PingResponse>
+      (
+        request: PingRequest,
+        context: HandlerContext<typeof vendor21, "VendorPing">,
+      ) =>
+        | PingResponse
+        | Rejection<RpcErrorCode<"2.1">>
+        | Promise<PingResponse | Rejection<RpcErrorCode<"2.1">>>
     >
   >,
   Expect<
-    Equal<Parameters<typeof onCall<typeof vendor, "VendorRaw">>[2], (request: unknown) => unknown>
+    Equal<
+      Parameters<typeof onCall<typeof vendor, "VendorRaw">>[2],
+      (request: unknown, context: HandlerContext<typeof vendor, "VendorRaw">) => unknown
+    >
   >,
 ];
 

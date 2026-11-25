@@ -211,6 +211,8 @@ function legacyOffers() {
     binding: "json",
     clock: { now: () => 0, date: () => new Date(0) },
     scheduler: { schedule: () => () => {} },
+    middleware: [],
+    handlers: { maxInFlight: 1, deadlineMs: null },
     ids: { next: () => "1" },
     limits: resolveLimits(),
     deadlines: resolveDeadlines(),
