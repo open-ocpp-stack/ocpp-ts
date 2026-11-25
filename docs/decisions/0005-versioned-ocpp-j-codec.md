@@ -105,7 +105,8 @@ limits) the codec exists to settle, and the package is pre-1.0.
   taken: bounding outgoing messages belongs to the session and the transport,
   which do not do it yet
   ([#20](https://github.com/open-ocpp-stack/ocpp-ts/issues/20),
-  [#29](https://github.com/open-ocpp-stack/ocpp-ts/issues/29)).
+  [#29](https://github.com/open-ocpp-stack/ocpp-ts/issues/29)); huge payloads
+  are tracked by [#39](https://github.com/open-ocpp-stack/ocpp-ts/issues/39).
 
 ### Confirmation
 

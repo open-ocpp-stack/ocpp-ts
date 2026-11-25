@@ -247,8 +247,9 @@ double the text per level: 25 such levels are 928 Mi characters, which Bun 1.4.5
 writes and Node.js 26.13.1 refuses as `invalid-payload`, without a pointer.
 Bounding outgoing messages belongs to the session and the transport, which do
 not do it yet ([#20](https://github.com/open-ocpp-stack/ocpp-ts/issues/20),
-[#29](https://github.com/open-ocpp-stack/ocpp-ts/issues/29)). A limit on the text
-applies only after `encodeFrame` has built it.
+[#29](https://github.com/open-ocpp-stack/ocpp-ts/issues/29)), and
+[#39](https://github.com/open-ocpp-stack/ocpp-ts/issues/39) tracks huge payloads.
+A limit on the text applies only after `encodeFrame` has built it.
 
 Text that `encodeFrame` wrote decodes then encodes to the same text. Other JSON
 text does not have to: `-0`, the spelling of numbers, escapes, whitespace,
