@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { CompatibilityMode, CompatibilityProfile } from "../src/compatibility/index.js";
-import { call, defineOffer, onEvent, onSend } from "../src/index.js";
+import { call, defineOffer, onCall, onEvent, onSend } from "../src/index.js";
 import type { Middleware } from "../src/index.js";
 import type { OfferInternals } from "../src/rpc/actions.js";
 import type { OfferCompatibility } from "../src/rpc/compatibility.js";
@@ -682,4 +682,29 @@ it("a listener that ends the connection leaves the request unhandled", async () 
   expect(peer.events).toHaveLength(1);
   expect(requests).toEqual([]);
   expect(peer.written).toEqual([]);
+});
+
+describe("a listener of the event changes the handlers of the request it tells of", () => {
+  it("which is not supported once it has removed its handler", async () => {
+    const peer = open(bootOffer("apply", iccid));
+    const handler = vi.fn(() => bootResponse);
+    const remove = untyped(onCall, peer.session, "BootNotification", handler) as () => void;
+    onEvent(peer.session, "compatibility", remove);
+    await peer.receive("BootNotification", nullBoot);
+    expect(peer.events).toMatchObject([{ verdict: "accepted" }]);
+    expect(handler).not.toHaveBeenCalled();
+    expect(peer.written).toEqual([error("NotSupported")]);
+  });
+
+  it("which is handled, normalized, once it has registered one", async () => {
+    const peer = open(bootOffer("apply", iccid));
+    let requests: Json[] = [];
+    onEvent(peer.session, "compatibility", () => {
+      requests = peer.handle("BootNotification", bootResponse);
+    });
+    await peer.receive("BootNotification", nullBoot);
+    expect(requests).toEqual([boot]);
+    expect(peer.log).toEqual(["compatibility", "handler"]);
+    expect(peer.written).toEqual([[3, "a-1", bootResponse]]);
+  });
 });
