@@ -24,35 +24,9 @@ export type ProtocolProfile =
 
 export type JsonProfile = Extract<ProtocolProfile, { binding: "json" }>;
 
-export type EndpointConfig = {
-  readonly role: Role;
-  readonly offers: readonly [ProtocolProfile, ...ProtocolProfile[]];
-};
-
 export type Result<T, E> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly error: E };
-
-// Prototype payload names, kept as aliases of the generated types. The 2.0.1
-// and 2.1 BootNotification and Reset responses only differ by validation-only
-// keywords, so the 2.0.1 types stand for both.
-export type BootNotification16Request = v16.BootNotificationRequest;
-export type BootNotification16Response = v16.BootNotificationResponse;
-export type BootNotification2xRequest = v201.BootNotificationRequest;
-export type BootNotification2xResponse = v201.BootNotificationResponse;
-export type Reset16Request = v16.ResetRequest;
-export type Reset16Response = v16.ResetResponse;
-export type Reset2xRequest<V extends "2.0.1" | "2.1"> = V extends "2.1"
-  ? v21.ResetRequest
-  : v201.ResetRequest;
-export type Reset2xResponse = v201.ResetResponse;
-// Arrays stay `T[]` even with minItems: value constraints are validation's job.
-export type NotifyPeriodicEventStream = v21.NotifyPeriodicEventStream;
-
-export const prototypeActions = Object.freeze({
-  station: Object.freeze({ CALL: "BootNotification", SEND: "NotifyPeriodicEventStream" } as const),
-  csms: Object.freeze({ CALL: "Reset" } as const),
-});
 
 type ActionCatalog = typeof generatedActionCatalog;
 type Direction = { readonly sender: ActionRole; readonly receiver: ActionRole };

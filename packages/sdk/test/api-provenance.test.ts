@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
 import { actionCatalog } from "../src/model/generated/actions.js";
-import { prototypeActions } from "../src/model/index.js";
 import type { Binding, Version } from "../src/model/index.js";
 
 const roles = ["station", "csms", "local-controller"] as const;
@@ -75,7 +74,7 @@ describe("generated action catalog", () => {
   });
 });
 
-describe("prototype action directions in the normative matrix", () => {
+describe("action directions in the normative matrix", () => {
   it("recognizes all eight bindings and verifies every modeled action", () => {
     expect(matrix.bindings.map(({ version, binding }) => [version, binding])).toEqual([
       ["1.2", "json"],
@@ -89,9 +88,9 @@ describe("prototype action directions in the normative matrix", () => {
     ]);
 
     for (const { version, binding, actions } of matrix.bindings) {
-      const boot = prototypeActions.station.CALL;
-      const reset = prototypeActions.csms.CALL;
-      const stream = prototypeActions.station.SEND;
+      const boot = "BootNotification";
+      const reset = "Reset";
+      const stream = "NotifyPeriodicEventStream";
       expect(actions.station.CALL).toContain(boot);
       expect(actions.csms.CALL).toContain(reset);
       expect(actions.station.CALL).not.toContain(reset);

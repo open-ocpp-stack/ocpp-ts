@@ -11,7 +11,7 @@ import type { SessionEvents } from "./events.js";
 import type { Channel, InboundMessage, OutboundMessage, RefusedMessage } from "./messages.js";
 import type { ReplyFailure } from "./operations.js";
 
-export type Handler = (payload: Payload | null) => unknown;
+export type Handler = (payload: Payload) => unknown;
 type Failure = ValidationFailure<ActionScope["version"]>;
 
 /** A CALL in flight. */
