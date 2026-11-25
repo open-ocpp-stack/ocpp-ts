@@ -176,6 +176,19 @@ describe("correlation over a transport that refuses a text", () => {
     expect(correlation.receive("1", reply("done"))).toEqual({ kind: "settled" });
     await expect(outcome).resolves.toEqual({ ok: true, value: "again:done" });
   });
+
+  it("ends each of two CALLs in flight with one id when its own write fails", async () => {
+    const { correlation, writes, reply } = open();
+    const [first, second] = ["first", "second"].map(
+      (context) => correlation.submit({ messageId: "1", raw: context, context }).outcome,
+    );
+    writes[0]?.fail(cause);
+    expect(await hasEnded(first!)).toBe(true);
+    await expect(first).resolves.toEqual(transport);
+    expect(await hasEnded(second!)).toBe(false);
+    expect(correlation.receive("1", reply("done"))).toEqual({ kind: "settled" });
+    await expect(second).resolves.toEqual({ ok: true, value: "second:done" });
+  });
 });
 
 describe("correlation of written texts", () => {

@@ -80,8 +80,9 @@ export function createCorrelation<Context, Value, Failure>({
         // Before the write, which may give the reply.
         inFlight.set(messageId, call);
         void handOver(message).then((result) => {
-          if (result.ok || inFlight.get(messageId) !== call) return;
-          inFlight.delete(messageId);
+          if (result.ok) return;
+          // Another CALL may have taken the id. Without effect if the reply came first.
+          if (inFlight.get(messageId) === call) inFlight.delete(messageId);
           settle(result);
         });
       });
