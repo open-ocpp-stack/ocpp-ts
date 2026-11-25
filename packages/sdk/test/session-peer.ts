@@ -4,7 +4,10 @@ import type {
   BindingFor,
   Clock,
   Deadlines,
+  HandlerLimits,
   IdGenerator,
+  Middleware,
+  QueueLimits,
   Result,
   Role,
   Scheduler,
@@ -17,8 +20,8 @@ import { createHistory } from "../src/rpc/history.js";
 import { resolveDeadlines, resolveLimits } from "../src/rpc/outbound.js";
 import { systemClock } from "../src/rpc/ports.js";
 import { openSession } from "../src/rpc/session.js";
-import type { OfferInternals } from "../src/rpc/actions.js";
 import { createVirtualTime } from "../src/testing/index.js";
+import type { OfferInternals } from "../src/rpc/actions.js";
 import { connectMemory } from "../src/transports/memory.js";
 import { schemas as schemas16 } from "../src/validation/v16.js";
 import { schemas as schemas201 } from "../src/validation/v201.js";
@@ -68,10 +71,14 @@ export function openPeer<
     readonly binding?: B;
     readonly offer?: OfferInternals<V>;
     readonly clock?: Clock;
+    /** Default: one that never runs a task. */
     readonly scheduler?: Scheduler;
+    readonly limits?: Partial<QueueLimits>;
     readonly deadlines?: Deadlines;
     /** Called with what the session subscribes, before `subscribe` returns. */
     readonly onSubscribe?: (listener: TransportListener) => void;
+    readonly middleware?: readonly Middleware[];
+    readonly handlers?: HandlerLimits;
   } = {},
 ) {
   let listener!: TransportListener;
@@ -81,6 +88,8 @@ export function openPeer<
     clock = systemClock,
     // Virtual: no deadline elapses, and no timer is left behind.
     scheduler = createVirtualTime().scheduler,
+    middleware = [],
+    handlers: { maxInFlight = 16, deadlineMs = 30_000 } = {},
   } = options;
   const session = openSession({
     offer,
@@ -88,8 +97,10 @@ export function openPeer<
     role,
     clock,
     scheduler,
+    middleware,
+    handlers: { maxInFlight, deadlineMs },
     ids: countingIds(),
-    limits: resolveLimits(),
+    limits: resolveLimits(options.limits),
     deadlines: resolveDeadlines(options.deadlines),
     history: createHistory(),
     identity: "station",
@@ -104,6 +115,14 @@ export function openPeer<
   });
   return { session, listener };
 }
+
+/** What an engine takes to handle messages, for the tests that use neither. */
+export const handling = {
+  session: {},
+  connection: { identity: "station" },
+  middleware: [],
+  limits: { maxInFlight: 16, deadlineMs: 1000 },
+};
 
 /** What an event reports, whatever its position and its time. */
 export function reported({ sequence, at, ...occurrence }: SessionEvent) {

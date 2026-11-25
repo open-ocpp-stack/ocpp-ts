@@ -49,6 +49,8 @@ function opened(role: Role, settings: Settings = {}) {
   const { session, listener } = openPeer("2.1", role, write, {
     clock: time.clock,
     scheduler: time.scheduler,
+    // The end of a connection does not end its handlers yet.
+    handlers: { deadlineMs: null },
     ...(onSubscribe && { onSubscribe }),
   });
   const events: ReturnType<typeof reported>[] = [];
@@ -265,7 +267,7 @@ describe.each(["station", "csms"] as const)("a %s whose connection ended", (role
     refused!.reject(new Error("no"));
     await x.settle();
     expect(faults().slice(1)).toEqual([
-      { type: "handler-error", messageId: "b", action: "DataTransfer" },
+      { type: "handler-error", reason: "exception", messageId: "b", action: "DataTransfer" },
       writeFailure("b", 4),
     ]);
     expect([x.writes, x.time.pending]).toEqual([[], 0]);

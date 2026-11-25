@@ -167,7 +167,7 @@ const invalidResponse = (version: SessionVersion, action: string, code: string) 
 
 const transportFailure = { ok: false, error: { kind: "transport", cause: expect.any(TypeError) } };
 const handlerError = (action: string) => [
-  { type: "handler-error", messageId: "call-1", action },
+  { type: "handler-error", reason: "response", messageId: "call-1", action },
   { type: "outgoing", messageType: 4 },
 ];
 const internalError = [[4, "call-1", "InternalError", "", {}]];

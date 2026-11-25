@@ -20,7 +20,16 @@ type Occurrence =
       readonly messageType: OcppFrame[0];
       readonly messageId: string;
     }
-  | { readonly type: "handler-error"; readonly messageId: string; readonly action: string }
+  | {
+      readonly type: "handler-error";
+      /**
+       * `exception`: the handler threw or rejected. `response`: what it gave is
+       * refused. `middleware`: either, of a middleware. `deadline`: none ended in time.
+       */
+      readonly reason: "exception" | "response" | "middleware" | "deadline";
+      readonly messageId: string;
+      readonly action: string;
+    }
   | {
       readonly type: "invalid-payload";
       readonly messageType: 2 | 6;
@@ -42,6 +51,13 @@ type Occurrence =
     }
   /** A CALL in flight was settled by a reply that the session refuses. */
   | { readonly type: "invalid-response"; readonly messageId: string; readonly action: string }
+  /** A message was refused for the bound of those in flight. */
+  | {
+      readonly type: "overload";
+      readonly messageType: 2 | 6;
+      readonly messageId: string;
+      readonly action: string;
+    }
   /** A message could not be processed, or its reply could not be encoded. */
   | { readonly type: "receive-error" }
   /** A text was received that the edition of the session does not admit. */
@@ -91,7 +107,7 @@ async function ignoreRejection(value: unknown): Promise<void> {
 }
 
 /** A faulty clock dates no event: the clock of the system does. */
-function timestamp(clock: Clock): string {
+export function timestamp(clock: Clock): string {
   let date: unknown;
   try {
     date = clock.date();

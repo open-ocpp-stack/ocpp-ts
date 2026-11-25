@@ -7,6 +7,8 @@ import type { ActionDescriptor, ValidatorOptions, VersionSchemas } from "../vali
 import { isObject } from "../wire/frames.js";
 import type { OfferInternals, VendorActions } from "./actions.js";
 import type { CallHistory } from "./engine.js";
+import { limitsOf, middlewareOf } from "./handlers.js";
+import type { HandlerLimits, Middleware } from "./handlers.js";
 import { createHistory } from "./history.js";
 import { resolveDeadlines, resolveLimits } from "./outbound.js";
 import type { Deadlines, QueueLimits, ResolvedDeadlines } from "./outbound.js";
@@ -97,6 +99,10 @@ interface EndpointOptions<O extends Offers> {
    * replies, from their submission.
    */
   readonly deadlines?: Deadlines;
+  /** Run around the handlers, the first one outermost. Copied. Default: none. */
+  readonly middleware?: readonly Middleware[];
+  /** Copied. */
+  readonly handlers?: HandlerLimits;
 }
 
 /** What an endpoint holds. */
@@ -107,6 +113,8 @@ export interface EndpointInternals {
   readonly ids: IdGenerator;
   readonly limits: QueueLimits;
   readonly deadlines: ResolvedDeadlines;
+  readonly middleware: readonly Middleware[];
+  readonly handlers: ReturnType<typeof limitsOf>;
   /**
    * The ids that the endpoint gave on its connections of one station identity,
    * successive or overlapping. Kept as long as the endpoint.
@@ -198,6 +206,8 @@ function createEndpoint<R extends Role, O extends Offers>(
     scheduler = systemScheduler,
     limits,
     deadlines,
+    middleware,
+    handlers,
   } = options;
   expect(Array.isArray(offered), "The offers of an endpoint must be a list");
   const internals = Array.from(offered, offerInternals);
@@ -216,10 +226,12 @@ function createEndpoint<R extends Role, O extends Offers>(
       `The ${name} of an endpoint must have ${ports[name].join(" and ")}`,
     );
   }
+  const handling = { middleware: middlewareOf(middleware), handlers: limitsOf(handlers) };
   const endpoint = Object.freeze({ role });
   endpoints[role].set(endpoint, {
     offers: Object.freeze(internals),
     ...given,
+    ...handling,
     limits: resolveLimits(limits),
     deadlines: resolveDeadlines(deadlines),
     historyOf: createHistories(),
@@ -231,9 +243,10 @@ function createEndpoint<R extends Role, O extends Offers>(
  * Creates a station from its offers.
  *
  * @throws TypeError when there is no offer, an offer was not created by
- * {@link defineOffer}, a version is offered twice, or a port, the limits or the
- * deadlines are malformed. RangeError when a limit is not a safe integer from 0,
- * or a deadline is not a number from 0, or null.
+ * {@link defineOffer}, a version is offered twice, or a port, the limits, the
+ * deadlines, the middleware or the limits of the handlers are malformed.
+ * RangeError when a limit is not a safe integer from 0, or a deadline is not a
+ * number from 0, or null.
  */
 export function createStation<const O extends Offers>(
   options: EndpointOptions<O>,
@@ -245,9 +258,10 @@ export function createStation<const O extends Offers>(
  * Creates a CSMS from its offers.
  *
  * @throws TypeError when there is no offer, an offer was not created by
- * {@link defineOffer}, a version is offered twice, or a port, the limits or the
- * deadlines are malformed. RangeError when a limit is not a safe integer from 0,
- * or a deadline is not a number from 0, or null.
+ * {@link defineOffer}, a version is offered twice, or a port, the limits, the
+ * deadlines, the middleware or the limits of the handlers are malformed.
+ * RangeError when a limit is not a safe integer from 0, or a deadline is not a
+ * number from 0, or null.
  */
 export function createCsms<const O extends Offers>(
   options: EndpointOptions<O>,

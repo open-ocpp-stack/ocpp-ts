@@ -261,7 +261,9 @@ describe.each(editions)("a connection of OCPP %s with much traffic", (version) =
 describe.each(editions)("handlers of OCPP %s that await a CALL of their own", (version) => {
   /** Each side calls its peer, whose handler calls back and awaits that before it answers. */
   async function nested(callers: readonly Role[], deadlines: { readonly queueMs: number }) {
-    const pair = connect(version, undefined, { station: { deadlines }, csms: { deadlines } });
+    // The handlers outlive the deadlines of the CALLs.
+    const settings = { deadlines, handlers: { deadlineMs: null } };
+    const pair = connect(version, undefined, { station: settings, csms: settings });
     const backs: Operation<unknown>[] = [];
     for (const role of roles) {
       pair[role].handle("DataTransfer", async ({ data }: Received) => {

@@ -17,10 +17,11 @@ const toSources = (code: string): string =>
     return `"${entry.import.replace("./dist/", "../../src/")}"`;
   });
 
-/** Documents with TypeScript samples, and the fixtures that are their copies, in order. */
+/** Documents, and the fixtures that are the copies of their TypeScript samples, in order. */
 const samples: readonly {
   readonly doc: string;
   readonly fixtures: readonly string[];
+  /** Runs the fixtures that log. */
   readonly run: () => Promise<unknown>;
 }[] = [
   {
@@ -30,7 +31,7 @@ const samples: readonly {
   },
   {
     doc: "docs/rpc.md",
-    fixtures: ["rpc.ts"],
+    fixtures: ["rpc.ts", "refuse-before-boot.ts"],
     run: () => import("./samples/rpc.js"),
   },
   {
@@ -43,19 +44,19 @@ const samples: readonly {
   },
 ];
 
-describe.each(samples)("sample of $doc", ({ doc, fixtures, run }) => {
+describe.each(samples)("samples of $doc", ({ doc, fixtures, run }) => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
   const blocks = [...readText(doc).matchAll(/```ts\n([^]*?)```/g)].map(([, code = ""]) => code);
 
-  it("is the fixtures that check compiles", () => {
+  it("are the fixtures that check compiles", () => {
     expect(blocks.map(toSources)).toEqual(
       fixtures.map((fixture) => readText(`packages/sdk/test/samples/${fixture}`)),
     );
   });
 
-  it("prints what its comments say", async () => {
+  it("print what their comments say", async () => {
     const log = vi.spyOn(console, "log").mockReturnValue();
     await run();
     const comments = blocks.flatMap((code) =>

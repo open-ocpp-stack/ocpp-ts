@@ -7,7 +7,7 @@ import { createEvents, messageTypes } from "./events.js";
 import type { SessionEvents } from "./events.js";
 import type { History } from "./history.js";
 import { check, createInbound, responseContext } from "./inbound.js";
-import type { Handler, PendingCall } from "./inbound.js";
+import type { Handler, Handling, PendingCall } from "./inbound.js";
 import type { Channel, OutboundMessage } from "./messages.js";
 import type { Operation, ReplyFailure, SendFailure, WriteReceipt } from "./operations.js";
 import { createOutbound, resolveCallOptions } from "./outbound.js";
@@ -15,6 +15,9 @@ import type { CallOptions, OutboundRecord, QueueLimits, ResolvedDeadlines } from
 import type { Clock, IdGenerator, Scheduler } from "./ports.js";
 
 type ActionMessage = Extract<OutboundMessage, { kind: "call" | "send" }>;
+
+/** An action and its handler. */
+export type HandlerEntry = readonly [action: string, handler: Handler];
 
 /** The ids that an endpoint gave to the messages it sends one peer. */
 export type CallHistory = History<OutboundRecord<PendingCall>>;
@@ -36,11 +39,13 @@ export interface Engine {
   /** Sends a SEND. Rejects as {@link Engine.submit} throws. */
   send(action: string, payload: unknown): Promise<Result<WriteReceipt, SendFailure>>;
   /**
-   * @returns Removes the handler.
-   * @throws TypeError when the peer may not send the action, and an Error when
-   * it has a handler.
+   * Registers all the handlers, of one action each, or none.
+   *
+   * @returns Removes them, and no other.
+   * @throws TypeError when the peer may not send an action, and an Error when
+   * one has a handler.
    */
-  register(frame: ActionMessage["kind"], action: string, handler: Handler): () => void;
+  register(frame: ActionMessage["kind"], entries: readonly HandlerEntry[]): () => void;
   readonly onEvent: SessionEvents["on"];
 }
 
@@ -64,6 +69,7 @@ export function createEngine({
   history,
   limits,
   deadlines,
+  handling,
 }: {
   readonly scope: EngineScope;
   readonly channel: Channel;
@@ -75,6 +81,7 @@ export function createEngine({
   readonly limits: QueueLimits;
   /** The defaults of the CALLs, and of the writes. */
   readonly deadlines: ResolvedDeadlines;
+  readonly handling: Handling;
 }): Engine {
   const { role, offer } = scope;
   const handlers = new Map<string, Handler>();
@@ -142,7 +149,7 @@ export function createEngine({
     });
   }
 
-  const receive = createInbound({
+  const inbound = createInbound({
     scope,
     handlers,
     encode: (message) => channel.encode(message),
@@ -157,11 +164,14 @@ export function createEngine({
     settle: (messageId, read) => outbound.receive(messageId, read),
     fits: (raw) => outbound.fits(raw),
     emit: (occurrence) => events.emit(occurrence),
+    clock,
+    scheduler,
+    handling,
   });
   let ended = false;
   channel.subscribe({
     message(message) {
-      if (!ended) receive(message);
+      if (!ended) inbound.receive(message);
     },
     closed(cause) {
       ended = true;
@@ -186,14 +196,18 @@ export function createEngine({
       const posted = await post(message, prepared.value.raw);
       return posted.ok ? { ok: true, value: { messageId, written: true } } : posted;
     },
-    register(frame, action, handler) {
-      if (refusalOf(scope, frame, action, peer(role)) !== undefined) {
+    register(frame, entries) {
+      if (entries.some(([action]) => refusalOf(scope, frame, action, peer(role)) !== undefined)) {
         throw new TypeError("Action cannot be received on this session");
       }
-      if (handlers.has(action)) throw new Error("An action handler is already registered");
-      handlers.set(action, handler);
+      if (entries.some(([action]) => handlers.has(action))) {
+        throw new Error("An action handler is already registered");
+      }
+      for (const [action, handler] of entries) handlers.set(action, handler);
       return () => {
-        if (handlers.get(action) === handler) handlers.delete(action);
+        for (const [action, handler] of entries) {
+          if (handlers.get(action) === handler) handlers.delete(action);
+        }
       };
     },
     onEvent: (listener) => events.on(listener),

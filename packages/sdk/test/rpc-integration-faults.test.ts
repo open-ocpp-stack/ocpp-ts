@@ -99,13 +99,14 @@ describe.each(cases)("on $version, a $to", ({ version, to, action, request, resp
     ],
     ["rejects", async () => Promise.reject(new Error("secret"))],
     ["gives an invalid response", () => ({ status: "secret" })],
-  ])("answers InternalError, and no more, for a handler that %s", async (_, handler) => {
+  ])("answers InternalError, and no more, for a handler that %s", async (how, handler) => {
     const { receiver, sender } = open();
     receiver.handle(action, handler);
     const { messageId, outcome } = sender.submit(action, request);
     expect(await outcome).toEqual(remote("InternalError"));
     expect(receiver.sent()).toEqual([error("InternalError", messageId)]);
-    expect(receiver.faults()).toEqual([{ type: "handler-error", messageId, action }]);
+    const reason = how.startsWith("gives") ? "response" : "exception";
+    expect(receiver.faults()).toEqual([{ type: "handler-error", reason, messageId, action }]);
     expect(sender.faults()).toEqual([]);
   });
 

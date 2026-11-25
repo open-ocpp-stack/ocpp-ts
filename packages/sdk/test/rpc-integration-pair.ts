@@ -12,6 +12,7 @@ import {
 import type {
   CallOptions,
   Deadlines,
+  HandlerLimits,
   Operation,
   QueueLimits,
   Result,
@@ -105,6 +106,7 @@ export const eventTypes = [
   "invalid-payload",
   "invalid-response",
   "late-response",
+  "overload",
   "receive-error",
   "refused-frame",
   "write-failure",
@@ -113,6 +115,7 @@ export const eventTypes = [
 type Outcome = Promise<Result<unknown, unknown>>;
 
 export interface Settings {
+  readonly handlers?: HandlerLimits;
   readonly limits?: Partial<QueueLimits>;
   readonly deadlines?: Deadlines;
 }

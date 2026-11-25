@@ -236,7 +236,7 @@ describe.each(["1.6", "2.1"] as const)("a vendor action on %s", (version) => {
       await station.receive([2, "call-1", "VendorPing", { at }]);
       expect(station.written).toEqual([[4, "call-1", "InternalError", "", {}]]);
       expect(station.events).toEqual([
-        { type: "handler-error", messageId: "call-1", action: "VendorPing" },
+        { type: "handler-error", reason: "response", messageId: "call-1", action: "VendorPing" },
       ]);
     },
   );

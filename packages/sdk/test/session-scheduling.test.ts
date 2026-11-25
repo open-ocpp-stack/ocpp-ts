@@ -43,7 +43,11 @@ function exchange(
   other: Settings = {},
 ) {
   const peer = peerOf[side];
-  const ends = connect(version, undefined, { [side]: settings, [peer]: other });
+  const ends = connect(version, undefined, {
+    [side]: settings,
+    // Its answers come when a test says so.
+    [peer]: { ...other, handlers: { deadlineMs: null } },
+  });
   const { time } = ends;
   watched(time);
   const handled: string[] = [];
@@ -462,7 +466,12 @@ describe.each(editions)("the limits of an endpoint of OCPP %s", (version) => {
     );
     const { messageId } = operation;
     expect(x.ends.csms.faults()).toEqual([
-      expect.objectContaining({ type: "handler-error", messageId, action: "DataTransfer" }),
+      expect.objectContaining({
+        type: "handler-error",
+        reason: "response",
+        messageId,
+        action: "DataTransfer",
+      }),
     ]);
     expect(x.ends.csms.sent()).toEqual([[4, messageId, "InternalError", "", {}]]);
   });

@@ -275,6 +275,8 @@ export async function play(version: Edition, scenario: Scenario, seeds = { stati
     ids: generators[role],
     limits,
     deadlines: defaults,
+    // What ends a handler here is the scenario, and nothing refuses one.
+    handlers: { deadlineMs: null, maxInFlight: 1_000 },
   });
   const endpoints = {
     station: createStation(options("station")),
