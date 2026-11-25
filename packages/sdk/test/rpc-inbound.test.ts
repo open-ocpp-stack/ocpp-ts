@@ -28,6 +28,7 @@ afterEach(async () => {
 });
 
 const types = [
+  "call-result-error",
   "frame",
   "handler-error",
   "invalid-payload",
@@ -141,7 +142,7 @@ describe.each(editions)("incoming messages on %s", (version) => {
     ],
     ["no type", [null, "1"], { reason: "unknown-message-type", messageId: "1" }, []],
     ["an unknown type", [7, "1", {}], { reason: "unknown-message-type", messageId: "1" }, []],
-    ["a long CALLRESULT", [3, "1", {}, {}], longResult, resultError(wrapperCode)],
+    ["a long CALLRESULT", [3, "1", {}, {}], longResult, []],
   ])("are reported and answered as due when refused: %s", async (_, frame, refusal, answers) => {
     const { written, events, faults, receive } = open(version);
     await receive(frame);
@@ -169,10 +170,7 @@ describe.each(editions)("incoming messages on %s", (version) => {
       ok: false,
       error: { kind: "invalid-response", message: expect.stringMatching(/./) },
     });
-    expect(csms.written.slice(1)).toEqual([
-      ...answers.map((answer) => (answer as unknown[]).with(1, "other")),
-      ...answers,
-    ]);
+    expect(csms.written.slice(1)).toEqual(answers);
     const [type] = frame("other") as [3 | 4];
     expect(csms.faults()).toEqual([
       expect.objectContaining({ type: "refused-frame", messageId: "other" }),
@@ -182,13 +180,16 @@ describe.each(editions)("incoming messages on %s", (version) => {
     ]);
   });
 
-  it.each([[{}], [null]])("settle their CALL, unanswered, with payload %j", async (payload) => {
+  it.each([
+    [{}, "OccurrenceConstraintViolation"],
+    [null, "ProtocolError"],
+  ])("settle their CALL, answered once, with payload %j", async (payload, code) => {
     const csms = open(version, "csms");
     const outcome = csms.call("Reset", resetOf(version));
     await csms.receive([3, "1", payload]);
     await csms.receive([3, "1", payload]);
     await expect(outcome).resolves.toMatchObject({ error: { kind: "invalid-response" } });
-    expect(csms.written).toHaveLength(1);
+    expect(csms.written.slice(1)).toEqual(resultError(code));
     const late = { type: "late-response", messageType: 3, messageId: "1", action: "Reset" };
     expect(csms.faults()).toEqual([
       { type: "invalid-response", messageId: "1", action: "Reset" },
@@ -393,16 +394,11 @@ describe.each(editions)("incoming messages on %s", (version) => {
     const failures: readonly [unknown, number][] = [
       [reset(version), 3],
       [[2, "a-1", "Nothing", {}], 4],
-      [[3, "a-1", []], 5],
     ];
     for (const [frame, messageType] of failures) {
       events.length = 0;
       await receive(frame);
-      const due = messageType !== 5 || version === "2.1";
-      expect(events.slice(1)).toEqual([
-        ...(messageType === 5 ? [unmatched(3, "a-1")] : []),
-        ...(due ? [{ type: "write-failure", messageType, messageId: "a-1" }] : []),
-      ]);
+      expect(events.slice(1)).toEqual([{ type: "write-failure", messageType, messageId: "a-1" }]);
     }
   });
 });

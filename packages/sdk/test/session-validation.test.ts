@@ -258,7 +258,8 @@ describe.each(profiles)("payloads of a %s %s %s", (version, binding, role) => {
       const outcome = session.call(outgoing.action, outgoing.request);
       await session.receive([3, "1", response]);
       await expect(outcome).resolves.toEqual(invalidResponse(version, outgoing.action, code));
-      expect(session.written).toHaveLength(1);
+      // FR.06 of P2-21: the other editions have no CALLRESULTERROR.
+      expect(session.written.slice(1)).toEqual(version === "2.1" ? [[5, "1", code, "", {}]] : []);
     }
   });
 

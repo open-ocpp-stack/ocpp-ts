@@ -123,6 +123,7 @@ export function watchUncaught(): () => Promise<unknown[]> {
 }
 
 export const eventTypes = [
+  "call-result-error",
   "frame",
   "handler-error",
   "invalid-payload",

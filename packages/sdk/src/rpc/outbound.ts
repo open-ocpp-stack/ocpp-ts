@@ -79,6 +79,8 @@ export interface OutboundText {
    * tells the bounds that apply to it.
    */
   readonly messageId?: string | undefined;
+  /** Called when the write starts, before the transport has the text. As {@link written}. */
+  readonly started?: (() => void) | undefined;
   /**
    * Called once the transport took the text, whatever became of the operation
    * meanwhile. What it throws is ignored. What it sends waits its turn, which
@@ -591,7 +593,9 @@ export function createOutbound<Context, Value, Failure>(
       checkUnused(message.messageId);
       const backlog = message.messageId === undefined ? replies : sends;
       const created = createOperation<void, never>(message, backlog, () => ({ purpose: "send" }), {
-        started() {},
+        started() {
+          if (message.started) ignoreErrors(message.started);
+        },
         written() {
           if (live.has(job)) end("completed", { ok: true, value: undefined });
         },

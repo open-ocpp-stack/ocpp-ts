@@ -1,4 +1,4 @@
-import type { DiagnosticReason, OcppFrame } from "../wire/index.js";
+import type { DiagnosticReason, OcppFrame, Payload } from "../wire/index.js";
 import type { OutboundMessage } from "./messages.js";
 import { systemClock } from "./ports.js";
 import type { Clock } from "./ports.js";
@@ -51,6 +51,20 @@ type Occurrence =
     }
   /** A CALL in flight was settled by a reply that the session refuses. */
   | { readonly type: "invalid-response"; readonly messageId: string; readonly action: string }
+  /**
+   * The peer says that it cannot process a CALLRESULT of this session, with a
+   * CALLRESULTERROR (2.1). It is told of, and changes nothing.
+   */
+  | {
+      readonly type: "call-result-error";
+      readonly messageId: string;
+      /** The action of the CALLRESULT. Absent when none with this id is remembered. */
+      readonly action?: string;
+      readonly code: string;
+      readonly description: string;
+      /** Frozen, and all that they hold. */
+      readonly details: Payload;
+    }
   /** A message was refused for the bound of those in flight. */
   | {
       readonly type: "overload";

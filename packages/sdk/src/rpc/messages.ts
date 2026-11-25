@@ -41,7 +41,10 @@ export interface RefusedMessage {
   readonly messageId?: string;
   /** The action of a CALL or a SEND refused for its payload. */
   readonly action?: string;
-  /** The reply that the peer is owed. Nothing is owed without it. */
+  /**
+   * The reply that the peer is owed. Nothing is owed without it. A CALLRESULTERROR
+   * is owed only for the reply to a CALL, which the binding cannot tell.
+   */
   readonly due?: Pick<ErrorMessage<"error" | "result-error">, "kind" | "messageId" | "code">;
 }
 

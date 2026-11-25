@@ -135,7 +135,7 @@ export function createEngine({
   function post(
     message: OutboundMessage,
     raw: string,
-    options?: Pick<OutboundText, "signal" | "writeMs">,
+    options?: Pick<OutboundText, "signal" | "writeMs" | "started">,
   ) {
     return outbound.post({
       ...options,
@@ -161,7 +161,7 @@ export function createEngine({
       ...options,
       messageId,
       raw,
-      context: { action, context: responseContext(action, payload) },
+      context: { version: scope.version, action, context: responseContext(action, payload) },
       written: written(message),
     });
   }
@@ -171,9 +171,9 @@ export function createEngine({
     scope,
     handlers,
     encode: (message) => channel.encode(message),
-    post(message, raw) {
+    post(message, raw, started) {
       try {
-        return post(message, raw);
+        return post(message, raw, { started });
       } catch (cause) {
         // A scheduler that throws. No caller can be told, unlike that of a SEND.
         return Promise.resolve({ ok: false, error: { kind: "transport", cause } });

@@ -11,6 +11,7 @@ type EventOf<T extends SessionEvent["type"]> = Extract<SessionEvent, { type: T }
 export type Types = Expect<
   Equal<
     SessionEvent["type"],
+    | "call-result-error"
     | "frame"
     | "handler-error"
     | "invalid-payload"
@@ -91,6 +92,25 @@ onEvent(session, "write-failure", ({ messageType, messageId }) => {
 onEvent(session, "write-failure", (failure) => {
   // @ts-expect-error A write-failure event carries no cause.
   void failure.cause;
+});
+onEvent(session, "call-result-error", ({ messageId, action, code, description, details }) => {
+  const strings: readonly string[] = [messageId, code, description];
+  const answered: string | undefined = action;
+  const data: Readonly<Record<string, unknown>> = details;
+  void [strings, answered, data];
+  // @ts-expect-error The action is not known without a CALLRESULT that is remembered.
+  const known: string = action;
+  // @ts-expect-error What the details hold is for the application to check.
+  const path: string = details["path"];
+  void [known, path];
+  // @ts-expect-error The details are read-only.
+  details["path"] = "/";
+});
+onEvent(session, "call-result-error", (event) => {
+  // @ts-expect-error It is no reply to a CALL.
+  void event.reply;
+  // @ts-expect-error A call-result-error event has no message type: it is always 5.
+  void event.messageType;
 });
 // @ts-expect-error No event has this type.
 onEvent(session, "frame-refused", () => {});
