@@ -82,17 +82,31 @@ limits) the codec exists to settle, and the package is pre-1.0.
 - Bad, because the session still does not send the response a refused frame
   is owed (M2, #18, #19).
 - Good, because `encodeFrame` refuses, as `invalid-payload` naming the
-  value's JSON pointer, a frame carrying a value `JSON.stringify` would drop
-  or rewrite (`undefined`, a non-finite number, a function, a symbol, a
-  bigint, a cycle, a non-plain object such as a `Date` or an object with
-  `toJSON`), so for JSON-representable data the text it returns decodes back
-  to an equal frame. This resolves
+  value's JSON pointer, a frame carrying a value JSON would drop, rewrite or
+  write unchecked (`undefined`, a non-finite number, a function, a symbol, a
+  bigint, a cycle, a non-plain object such as a `Date`, a `JSON.rawJSON` value)
+  or a callable `toJSON`, own, hidden or inherited, or a `toJSON` getter on
+  `Array.prototype` or `Object.prototype`, whatever it returns. This resolves
   [#67](https://github.com/open-ocpp-stack/ocpp-ts/issues/67).
-- Bad, because `encodeFrame` does not yet guarantee JavaScript object
-  identity: own symbol-keyed properties, non-enumerable own properties,
-  non-index array properties and signed zero (`-0`) are dropped or
-  normalised by JSON serialisation, tracked in
+- Good, because `encodeFrame` has a lossless contract: it sends the
+  [JSON projection](../ocpp-j-codec.md#json-projection) of a frame (its own
+  enumerable string-keyed properties and array indices, each read once), and
+  the text decodes to a frame equal to that projection. Passive
+  [wire inspection](../wire-inspection.md) is not concerned: it stays lossless
+  for the observed text. This resolves
   [#77](https://github.com/open-ocpp-stack/ocpp-ts/issues/77).
+- Neutral, because the projection leaves out symbol-keyed, non-enumerable and
+  non-index array properties, writes `-0` as `0`, and does not keep prototypes,
+  accessors or shared references. The option not taken, JavaScript object
+  identity, would refuse frames for hidden properties that JSON never sends.
+- Bad, because `encodeFrame` does not bound the size of the text: an object is
+  written once per reference, so a small graph of shared objects can expand
+  until the runtime's `JSON.stringify` refuses it. A limit in the codec was not
+  taken: bounding outgoing messages belongs to the session and the transport,
+  which do not do it yet
+  ([#20](https://github.com/open-ocpp-stack/ocpp-ts/issues/20),
+  [#29](https://github.com/open-ocpp-stack/ocpp-ts/issues/29)); huge payloads
+  are tracked by [#39](https://github.com/open-ocpp-stack/ocpp-ts/issues/39).
 
 ### Confirmation
 
@@ -119,7 +133,12 @@ In `wire-encode.test.ts`, « encodeFrame refuses values JSON would
 alter (#67) » (one case per value category, nested in objects and arrays of
 every frame kind, CALLERROR details and a signed CALL) and « encodeFrame
 output decodes back to an equal frame » (every accepted frame kind and
-version, deep payloads included).
+version, deep payloads included). For the JSON projection: « encodeFrame sends
+the JSON projection of a frame (#77) », « encodeFrame refuses a toJSON method
+its keys do not show (#77) », « encodeFrame reads each value of the frame once
+(#77) », « encodeFrame nests as deep as JSON.stringify does (#77) »,
+« encodeFrame reading the envelope keeps the order of refusals (#77) » and
+« encodeFrame refuses raw JSON text (#77) ».
 
 ## Pros and Cons of the Options
 

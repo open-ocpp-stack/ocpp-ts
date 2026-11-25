@@ -1,6 +1,6 @@
 # Property tests
 
-Two test files check properties on random values with
+Three test files check properties on random values with
 [fast-check](https://fast-check.dev). They complement the deterministic tests
 and do not replace them. fast-check is a root development dependency only.
 
@@ -23,13 +23,34 @@ or invalid verdict. The only accepted disagreements are the `EXPLAINED` entries 
 `packages/sdk/test/wire-properties.test.ts` checks the codec, for each OCPP-J
 version:
 
-- a valid frame of any kind survives encode then decode. `-0` becoming `0` is
-  the only canonicalisation, and the text itself is not compared;
+- a valid frame of any kind survives encode then decode. The generated frames
+  differ from their [JSON projection](ocpp-j-codec.md#json-projection) by `-0`
+  only, which is written `0`. The text itself is not compared;
 - a valid frame decodes from JSON texts written without the encoder;
 - a frame with one known fault is refused on decode and on encode, with the
   reason the codec page documents;
 - no generated text makes the decoder throw;
 - the encoder refuses a value that JSON would alter.
+
+`packages/sdk/test/wire-projection-properties.test.ts` gives the encoder atypical
+objects, for each OCPP-J version: if it accepts a frame, the text decodes, in the
+same version, to the frame's [JSON projection](ocpp-j-codec.md#json-projection).
+It starts from a valid frame, or from one with an edited element or element count,
+and transforms the frame itself, its elements, what they hold, or all of these
+(`packages/sdk/test/wire-atypical.ts`): null prototypes, array subclasses, stable
+and unstable getters and Proxies, hidden properties, shared references, `toJSON`
+methods, throwing reads, holes, cycles and foreign prototypes. The expected
+projection is built next to these objects, without the encoder. An unstable value
+counts for its first read, and a second read fails the property. A frame may be
+refused only as its projection is, or for a transformation that the codec page
+refuses, and always with a documented reason.
+Every transformation must be met with each pair of a frame kind (as drawn, before any
+edit) and a verdict on the projection, accepted or refused, and with each pair of a
+place (one it applies to, or all of them at once) and a verdict; kinds and places are
+not crossed. An edit can only break the envelope, so in the elements or in what they
+hold, the refused verdict stops at the envelope: the walk that reads the members of the
+transformed containers never starts. A test per transformation, on fixed containers,
+requires that what it counts as transformed can be observed.
 
 ## Reproducibility
 
@@ -40,6 +61,7 @@ The seed is fixed (97), and the run count is the only bound of a property:
 | Verdicts, one property per version                              | 40 per schema on average |
 | Each malformed frame refusal, per version                       | 750                      |
 | Round trip, decode, never throw and altered values, per version | 3,000                    |
+| Atypical frames, per version                                    | 5,000                    |
 
 | Variable                | Value                                                        |
 | ----------------------- | ------------------------------------------------------------ |
@@ -48,8 +70,8 @@ The seed is fixed (97), and the run count is the only bound of a property:
 | `OCPP_TS_PROPERTY_RUNS` | 1 to 10,000,000, the run count of every property that is run |
 
 A malformed value, or a path without its seed, fails the tests. With a path or a
-run count, the tests no longer require every schema, keyword and frame kind to
-be met.
+run count, the tests no longer require every schema, keyword, frame kind and
+transformation to be met.
 
 ## Reading and replaying a failure
 
@@ -107,10 +129,10 @@ The first one kept is `http://@:0.0.0.0`, in `uri-invalid-authority`.
 ## More seeds and runs
 
 ```sh
-OCPP_TS_PROPERTY_SEED=12345 OCPP_TS_PROPERTY_RUNS=20000 mise exec -- bun run test packages/sdk/test/json-schema-properties.test.ts packages/sdk/test/wire-properties.test.ts
+OCPP_TS_PROPERTY_SEED=12345 OCPP_TS_PROPERTY_RUNS=20000 mise exec -- bun run test packages/sdk/test/json-schema-properties.test.ts packages/sdk/test/wire-properties.test.ts packages/sdk/test/wire-projection-properties.test.ts
 ```
 
-This took 52 s on a loaded development machine. A test above 60 s fails on
+The first two files took 52 s on a loaded development machine, and the third 8 s. A test above 60 s fails on
 Vitest's timeout even without a counterexample; its run is not cut short. Prefer
 several seeds to one very long run, or raise `PROPERTY_TEST_TIMEOUT` in
 `property-settings.ts` locally.
@@ -118,14 +140,15 @@ several seeds to one very long run, or raise `PROPERTY_TEST_TIMEOUT` in
 ## CI
 
 The `bun run test:coverage` step of the `sdk` job in `.github/workflows/ci.yml`
-runs both files under coverage, with the defaults and without a random seed. Its
+runs the three files under coverage, with the defaults and without a random seed. Its
 test timeout of 30 s does not apply to them: they set their own,
 `PROPERTY_TEST_TIMEOUT`. Bun only starts Vitest, which runs on Node.js, so these
 tests do not run on Bun. Bun runs the packed SDK in `package:verify`
 ([package boundaries](package-boundaries.md)).
 
-The budget is 20 s for both files together. On 2026-11-24, with 10,000 and 2,500
-runs per version for the codec, they took 24.2 s in CI on #115 and 23.0 s on #117
-(under coverage), as the sum of their two times. The current defaults took 5.0 s
-on a development machine, where those took 10 s, and 15 s under coverage; they are
-not yet measured in CI.
+The budget is 30 s for all these files together, in CI, under coverage and as the
+sum of their times. On 2026-11-25, with the defaults, the three files took 12.7 to
+27.4 s in 12 jobs (#132 to #134 and #138), and the first two alone took 14.7 to
+23.3 s in 4 jobs (#130 and #131). Compare several jobs before changing a number of
+runs. Fewer runs of the third file are not safe: at 2,000, two seeds left one of
+its cases unseen.

@@ -22,20 +22,23 @@ function refuse(reason: EncodeReason, message: string): Refusal {
  * only admits the kinds and error codes `V` defines; the same checks run at
  * runtime, so a frame that bypassed the types comes back as a refusal.
  *
- * Every value the frame carries must be one JSON writes unchanged: for
- * JSON-representable data, the text decodes back to an equal frame.
- * `undefined` (a property or an array element, holes included), a
- * non-finite number, a function, a symbol,
- * a bigint, a cycle, or an object whose prototype is neither
- * `Object.prototype` nor `null` (a `Date`, a `Map`, a class instance, a boxed
- * primitive) is refused as `invalid-payload`, and the message names its JSON
- * pointer in the frame (RFC 6901). An object with a `toJSON` method is
- * refused for that method.
+ * The text is that of the frame's JSON projection: the own enumerable
+ * string-keyed properties of its objects and the indices of its arrays, each
+ * read once. Symbol-keyed and non-enumerable properties and non-index array
+ * properties are omitted, `-0` is written `0`, and prototypes, accessors and
+ * shared references are not kept. The text decodes to a frame equal to that
+ * projection.
  *
- * This does not yet guarantee JavaScript object identity: own symbol-keyed
- * properties, non-enumerable own properties, non-index array properties and
- * signed zero (`-0`) are dropped or normalised by JSON serialisation, tracked
- * in https://github.com/open-ocpp-stack/ocpp-ts/issues/77.
+ * A value JSON would drop, rewrite or write unchecked is refused as
+ * `invalid-payload`, and the message names its JSON pointer in the frame
+ * (RFC 6901): `undefined` (a property or an array element, holes included), a
+ * non-finite number, a function, a symbol, a bigint, a cycle, an object whose
+ * prototype is neither `Object.prototype` nor `null` (a `Date`, a `Map`, a
+ * class instance, a boxed primitive), or a `JSON.rawJSON` value. So is a
+ * callable `toJSON`, own, hidden or inherited, and a `toJSON` getter on
+ * `Array.prototype` or `Object.prototype`, whatever it returns. A frame that
+ * cannot be read, or that nests past the limit of the runtime's
+ * `JSON.stringify`, is refused without a pointer.
  *
  * Never throws for a bad frame; throws `TypeError` only for an unknown
  * version.
@@ -47,38 +50,81 @@ export function encodeFrame<V extends Version>(
   const { version } = options;
   if (!isVersion(version)) throw new TypeError(`Unknown OCPP version "${String(version)}"`);
   try {
-    // The envelope is checked first so that its reasons stay the decoder's;
-    // the walk then refuses what JSON would drop or rewrite, and the
-    // serialised snapshot is checked so that the text is what the decoder accepts.
-    const refusal = check(frame, version) ?? alteredValue(frame);
-    if (refusal) return refusal;
-    const raw = JSON.stringify(frame);
-    return check(JSON.parse(raw), version) ?? { ok: true, raw };
+    if (!Array.isArray(frame)) return refuse("unknown-message-type", "Frame is not an array");
+    const source: readonly unknown[] = frame;
+    // Each value of the frame is read once, here or by the walk: the text is
+    // that of the values checked. The envelope is checked first so that its
+    // reasons stay the decoder's; the walk then refuses what JSON would drop
+    // or rewrite.
+    const { length } = source;
+    const elements = readEnvelope(source, length);
+    const refusal = check(elements, length, version) ?? copyInto(elements, source);
+    return refusal ?? { ok: true, raw: JSON.stringify(elements) };
   } catch {
     // Throwing getters, Proxy traps, and a nesting deeper than JSON.stringify's stack.
     return refuse("invalid-payload", "Frame contains values JSON cannot represent");
   }
 }
 
+/**
+ * The elements of a frame, as many as the longest frame has. One whose read
+ * throws throws again when `check` needs it, so it does not pre-empt a refusal
+ * of the elements before it.
+ */
+function readEnvelope(source: readonly unknown[], length: number): unknown[] {
+  const elements: unknown[] = [];
+  // Error frames, unsigned, have as many elements as a signed CALL.
+  for (let index = 0; index < length && index < signedCallArity; index++) {
+    try {
+      elements.push(source[index]);
+    } catch (error) {
+      Object.defineProperty(elements, index, {
+        get() {
+          throw error;
+        },
+      });
+    }
+  }
+  return elements;
+}
+
 /** A value awaiting the walk, with the link to build its pointer on refusal only. */
 type Visit = {
   readonly value: unknown;
-  readonly key: string;
+  readonly key: string | number;
   readonly parent: Visit | undefined;
 };
 
-/** Leaving an object or array: it is no longer an ancestor. */
-type Leave = { readonly leave: object };
+/** Leaving an object or array: its values are accepted and can be copied. */
+type Leave = {
+  readonly leave: object;
+  /** Of an object; an array has none. */
+  readonly keys: readonly string[] | undefined;
+  readonly values: unknown[];
+};
+
+/** The copy of each source visited; one without a copy yet is an ancestor. */
+type Copies = Map<object, object | undefined>;
 
 function pointer(visit: Visit): string {
   const segments: string[] = [];
   for (let at: Visit | undefined = visit; at?.parent; at = at.parent) {
-    segments.push(`/${at.key.replaceAll("~", "~0").replaceAll("/", "~1")}`);
+    segments.push(`/${String(at.key).replaceAll("~", "~0").replaceAll("/", "~1")}`);
   }
   return segments.reverse().join("");
 }
 
-function alteration(value: unknown, ancestors: ReadonlySet<object>): string | undefined {
+function isReference(value: unknown): value is object {
+  return value !== null && typeof value === "object";
+}
+
+/** `JSON.isRawJSON`, where the runtime has it: elsewhere there is no raw JSON. */
+function isRawJson(value: unknown): boolean {
+  const json: JSON & { readonly isRawJSON?: (value: unknown) => boolean } = JSON;
+  return json.isRawJSON?.(value) ?? false;
+}
+
+function alteration(value: unknown, copies: Copies): string | undefined {
   switch (typeof value) {
     case "string":
     case "boolean":
@@ -94,8 +140,9 @@ function alteration(value: unknown, ancestors: ReadonlySet<object>): string | un
       return "a bigint, which JSON cannot write";
     default:
       if (value === null) return undefined;
-      if (ancestors.has(value as object)) return "a cycle, which JSON cannot write";
+      if (copies.has(value as object)) return "a cycle, which JSON cannot write";
       if (Array.isArray(value)) return undefined;
+      if (isRawJson(value)) return "a JSON.rawJSON value, which JSON writes unchecked";
       const prototype: unknown = Object.getPrototypeOf(value);
       return prototype === Object.prototype || prototype === null
         ? undefined
@@ -103,56 +150,131 @@ function alteration(value: unknown, ancestors: ReadonlySet<object>): string | un
   }
 }
 
+function refuseValue(at: Visit, problem: string): Refusal {
+  return refuse("invalid-payload", `Value at ${pointer(at)} is ${problem}`);
+}
+
+function refuseToJson(at: Visit): Refusal {
+  const visit = { value: undefined, key: "toJSON", parent: at };
+  return refuseValue(visit, "a toJSON method or accessor, which JSON calls");
+}
+
+/** Whether `JSON.stringify` would find a `toJSON` method to call on `value`. */
+function hasToJsonMethod(value: unknown): boolean {
+  return typeof (value as { readonly toJSON?: unknown }).toJSON === "function";
+}
+
+/**
+ * Whether ordinary objects could inherit a `toJSON` method from `prototype`.
+ * Unlike a property read this runs no user code: a getter would get a copy as
+ * `this`, and can return something else when `JSON.stringify` reads it again.
+ * `hasOwn`, because a descriptor inherits from `Object.prototype` too.
+ */
+function providesToJson(prototype: object): boolean {
+  const descriptor = Object.getOwnPropertyDescriptor(prototype, "toJSON");
+  if (!descriptor) return false;
+  return Object.hasOwn(descriptor, "get")
+    ? descriptor.get !== undefined
+    : typeof descriptor.value === "function";
+}
+
 /**
  * Walks every value of the frame without recursion (a deep payload cannot
- * exhaust the stack here) and refuses the first one JSON would alter.
- * Objects are read through `Object.keys`, as `JSON.stringify` reads them.
+ * exhaust the stack here), refuses the first one JSON would alter, and
+ * replaces each object and array in `elements` by a copy of its checked
+ * values. Objects are read through `Object.keys`, as `JSON.stringify` reads
+ * them.
+ *
+ * The copies are ordinary objects: V8 serialises null-prototype ones
+ * recursively, hence less deep. `Object.fromEntries` keeps an own `__proto__`
+ * key, which an assignment would lose.
  */
-function alteredValue(frame: unknown): Refusal | undefined {
-  const ancestors = new Set<object>();
-  const stack: (Visit | Leave)[] = [{ value: frame, key: "", parent: undefined }];
+function copyInto(elements: unknown[], source: readonly unknown[]): Refusal | undefined {
+  const copies: Copies = new Map();
+  const stack: (Visit | Leave)[] = [];
+  /** Where `toJSON` is not among the values copied: inherited, hidden, or on an array. */
+  const withoutToJsonKey: Visit[] = [];
+
+  function enter(visit: Visit, object: object, keys: Leave["keys"], values: unknown[]): void {
+    copies.set(object, undefined);
+    if (!keys?.includes("toJSON")) withoutToJsonKey.push(visit);
+    stack.push({ leave: object, keys, values });
+    // Pushed in reverse to visit in order.
+    for (let index = values.length - 1; index >= 0; index--) {
+      stack.push({ value: values[index], key: keys?.[index] ?? index, parent: visit });
+    }
+  }
+
+  function leave({ leave: object, keys, values }: Leave): void {
+    for (const [index, value] of values.entries()) {
+      if (isReference(value)) values[index] = copies.get(value);
+    }
+    const copy = keys && Object.fromEntries(keys.map((key, index) => [key, values[index]]));
+    copies.set(object, copy ?? values);
+  }
+
+  const root: Visit = { value: source, key: "", parent: undefined };
+  enter(root, source, undefined, elements);
   for (let item = stack.pop(); item; item = stack.pop()) {
     if ("leave" in item) {
-      ancestors.delete(item.leave);
+      leave(item);
       continue;
     }
     const { value } = item;
-    const problem = alteration(value, ancestors);
-    if (problem) return refuse("invalid-payload", `Value at ${pointer(item)} is ${problem}`);
-    if (value === null || typeof value !== "object") continue;
-    ancestors.add(value);
-    stack.push({ leave: value });
-    const record = value as Record<string, unknown>;
-    // Indexed reads so that holes are seen as undefined; pushed in reverse to visit in order.
-    const keys = Array.isArray(value)
-      ? Array.from({ length: value.length }, (_, index) => String(index))
-      : Object.keys(value);
-    for (let index = keys.length - 1; index >= 0; index--) {
-      const key = keys[index] as string;
-      stack.push({ value: record[key], key, parent: item });
+    // A shared reference, not a cycle: copied already.
+    if (isReference(value) && copies.get(value)) continue;
+    const problem = alteration(value, copies);
+    if (problem) return refuseValue(item, problem);
+    if (Array.isArray(value)) {
+      const array: readonly unknown[] = value;
+      // Indexed reads so that holes are seen as undefined.
+      const { length } = array;
+      enter(
+        item,
+        array,
+        undefined,
+        Array.from({ length }, (_, index) => array[index]),
+      );
+    } else if (isReference(value)) {
+      const record = value as Readonly<Record<string, unknown>>;
+      const keys = Object.keys(record);
+      enter(
+        item,
+        record,
+        keys,
+        keys.map((key) => record[key]),
+      );
     }
   }
-  return undefined;
+  // After the walk, so that any other refusal comes first.
+  for (const visit of withoutToJsonKey) {
+    if (hasToJsonMethod(visit.value)) return refuseToJson(visit);
+  }
+  // Last: the copies inherit a method that a getter installed during the walk,
+  // or that a source with another prototype did not. No user code may run from
+  // here until JSON.stringify has read them.
+  return providesToJson(Array.prototype) || providesToJson(Object.prototype)
+    ? refuseToJson(root)
+    : undefined;
 }
 
-function check(value: unknown, version: Version): Refusal | undefined {
+/** `frame` may hold fewer elements than `length`, the one the source declares. */
+function check(frame: readonly unknown[], length: number, version: Version): Refusal | undefined {
   const rules = versionRules[version];
-  if (!Array.isArray(value)) return refuse("unknown-message-type", "Frame is not an array");
-  const frame: readonly unknown[] = value;
   const [type, id] = frame;
   if (typeof type !== "number" || arity[type] === undefined) {
     return refuse("unknown-message-type", "Message type is not a known OCPP-J message type");
   }
   // A 5-element CALL is signed (P4 §7.1); the version must define both.
-  const signed = type === 2 && frame.length === signedCallArity;
+  const signed = type === 2 && length === signedCallArity;
   if (!rules.messageTypes.includes(type) || (signed && !rules.signedCall)) {
     const kind = signed ? "Signed messages are" : `Message type ${type} is`;
     return refuse("unsupported-message-type", `${kind} not defined in OCPP ${version}`);
   }
-  if (frame.length !== arity[type] && !signed) {
+  if (length !== arity[type] && !signed) {
     return refuse(
       "invalid-arity",
-      `Message type ${type} expects ${arity[type]} elements, got ${frame.length}`,
+      `Message type ${type} expects ${arity[type]} elements, got ${length}`,
     );
   }
   if (!isNonEmptyString(id) || id.length > maxMessageIdLength) {

@@ -196,29 +196,68 @@ Notes:
   string or exceeds 255 characters on 2.x, or details that are not an object:
   `invalid-error`;
 - anywhere in the frame (payloads, error details, signed extension and
-  payload), a value JSON would drop or rewrite: `undefined` as a property or
-  an array element (holes included), `NaN` or `±Infinity`, a function, a
-  symbol, a bigint, a cycle, or an object whose prototype is neither
+  payload), a value JSON would drop, rewrite or write unchecked: `undefined` as
+  a property or an array element (holes included), `NaN` or `±Infinity`, a
+  function, a symbol, a bigint, a cycle, an object whose prototype is neither
   `Object.prototype` nor `null` (a `Date`, a `Map`, a class instance, a boxed
-  primitive). An object with a `toJSON` method is refused for that method.
-  The reason is `invalid-payload` and the message names the value's JSON
-  pointer in the frame, for example `/3/meterValue/0/timestamp`. A throwing
-  getter or Proxy trap is refused with the same reason.
+  primitive), or a `JSON.rawJSON` value: `invalid-payload`;
+- a callable `toJSON` on an object or an array, the frame itself included,
+  whether it is an own property, a hidden (non-enumerable) one or an inherited
+  one: `invalid-payload`. A `toJSON` that is not callable is like any other
+  property: data when enumerable on an object, left out otherwise. A `toJSON`
+  getter on `Array.prototype` or `Object.prototype` is refused whatever it
+  returns, because `JSON.stringify` would call it on the checked values.
 
-The envelope checks run first, then the walk, then the envelope checks again
-on the serialised text. A sub-object referenced twice is not a cycle and
-encodes twice. Sessions turn a refusal into a `TypeError` carrying its
-message: `call` resolves with a `transport` failure, and a handler response
-is answered with an `InternalError` CALLERROR.
+For these two, the message names the value's JSON pointer in the frame, for
+example `/3/meterValue/0/timestamp` or `/3/toJSON`. A throwing getter or Proxy
+trap, or a frame that nests past the limit of the runtime's `JSON.stringify`, is
+refused as `invalid-payload` without a pointer. Objects with a `null` prototype
+nest as deep as plain ones.
 
-The encoder refuses the values JSON would alter, listed above. For
-JSON-representable data, a frame built with the right types encodes to compact
-JSON that decodes back to an equal frame, and decoding compact JSON then
-encoding it gives the same text. This does not yet guarantee JavaScript object
-identity: own symbol-keyed properties, non-enumerable own properties,
-non-index array properties and signed zero (`-0`) are dropped or normalised by
-JSON serialisation, tracked in
-[#77](https://github.com/open-ocpp-stack/ocpp-ts/issues/77).
+The envelope is checked first, on the values read. The walk of all the values
+comes next, then the `toJSON` methods that the keys do not show. The text is
+written from the checked values, so it is not checked again. Sessions turn a
+refusal into a `TypeError` carrying its message: `call` resolves with a
+`transport` failure, and a handler response is answered with an `InternalError`
+CALLERROR.
+
+### JSON projection
+
+`encodeFrame` sends the JSON projection of a frame, not its JavaScript objects:
+
+- the projection holds the own enumerable string-keyed properties of each object
+  (an own `__proto__` key included) and the indices 0 to `length - 1` of each
+  array. Each one is read once, and the text is that of the values read;
+- left out without a refusal: symbol-keyed properties, non-enumerable properties
+  and non-index properties of arrays (metadata). Only a `toJSON` among them is
+  read;
+- `-0` is written `0`;
+- not kept, because JSON has no word for it: a `null` prototype or an array
+  subclass (it decodes as an ordinary object or array), an accessor (its value
+  is sent) and a shared reference (the object is written once per reference; it
+  is not a cycle).
+
+Encoding is lossless for this projection: the text decodes, for the same
+version, to a frame equal to it. A frame that is its own projection decodes to
+an equal frame.
+
+`encodeFrame` does not bound the size of the text. It reads a shared object once
+but writes it once per reference, so objects that share others at each level
+double the text per level: 25 such levels are 928 Mi characters, which Bun 1.4.5
+writes and Node.js 26.13.1 refuses as `invalid-payload`, without a pointer.
+Bounding outgoing messages belongs to the session and the transport, which do
+not do it yet ([#20](https://github.com/open-ocpp-stack/ocpp-ts/issues/20),
+[#29](https://github.com/open-ocpp-stack/ocpp-ts/issues/29)), and
+[#39](https://github.com/open-ocpp-stack/ocpp-ts/issues/39) tracks huge payloads.
+A limit on the text applies only after `encodeFrame` has built it.
+
+Text that `encodeFrame` wrote decodes then encodes to the same text. Other JSON
+text does not have to: `-0`, the spelling of numbers, escapes, whitespace,
+duplicate keys and the place of integer-like keys can change.
+
+This is about active encoding only. [Passive wire inspection](wire-inspection.md)
+stays lossless for the observed text: the forwarding path never parses that text
+to encode it again.
 
 ## Asymmetries between decode and encode
 
