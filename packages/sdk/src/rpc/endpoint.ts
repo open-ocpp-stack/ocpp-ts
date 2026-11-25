@@ -12,7 +12,7 @@ import type { OfferInternals, SessionWith } from "./session.js";
 
 type OfferVersion = JsonProfile["version"];
 
-declare class OfferIdentity<V extends OfferVersion, B extends "json", in Vendor> {
+declare class OfferIdentity<V extends OfferVersion, B extends "json", Vendor> {
   readonly version: V;
   readonly binding: B;
   private readonly identity: (vendor: Vendor) => void;
@@ -32,7 +32,7 @@ export type Offer<
 /** At least one offer, whatever its vendor actions. */
 export type Offers = readonly [Offer<OfferVersion>, ...Offer<OfferVersion>[]];
 
-declare class EndpointIdentity<R extends Role, out O> {
+declare class EndpointIdentity<R extends Role, O> {
   readonly role: R;
   private readonly identity: O;
 }

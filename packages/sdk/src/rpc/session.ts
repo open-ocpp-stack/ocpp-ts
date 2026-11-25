@@ -35,7 +35,7 @@ import type { IdGenerator, Transport } from "./ports.js";
 type SessionVersion = ProtocolProfile["version"];
 
 // Contravariant: a session may forget vendor actions and never gains one.
-declare class SessionIdentity<in Vendor> {
+declare class SessionIdentity<Vendor> {
   private readonly identity: (vendor: Vendor) => void;
 }
 
