@@ -99,6 +99,13 @@ limits) the codec exists to settle, and the package is pre-1.0.
   non-index array properties, writes `-0` as `0`, and does not keep prototypes,
   accessors or shared references. The option not taken, JavaScript object
   identity, would refuse frames for hidden properties that JSON never sends.
+- Bad, because `encodeFrame` does not bound the size of the text: an object is
+  written once per reference, so a small graph of shared objects can expand
+  until the runtime's `JSON.stringify` refuses it. A limit in the codec was not
+  taken: bounding outgoing messages belongs to the session and the transport,
+  which do not do it yet
+  ([#20](https://github.com/open-ocpp-stack/ocpp-ts/issues/20),
+  [#29](https://github.com/open-ocpp-stack/ocpp-ts/issues/29)).
 
 ### Confirmation
 

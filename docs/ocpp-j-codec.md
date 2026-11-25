@@ -241,6 +241,15 @@ Encoding is lossless for this projection: the text decodes, for the same
 version, to a frame equal to it. A frame that is its own projection decodes to
 an equal frame.
 
+`encodeFrame` does not bound the size of the text. It reads a shared object once
+but writes it once per reference, so objects that share others at each level
+double the text per level: 25 such levels are 928 Mi characters, which Bun 1.4.5
+writes and Node.js 26.13.1 refuses as `invalid-payload`, without a pointer.
+Bounding outgoing messages belongs to the session and the transport, which do
+not do it yet ([#20](https://github.com/open-ocpp-stack/ocpp-ts/issues/20),
+[#29](https://github.com/open-ocpp-stack/ocpp-ts/issues/29)). A limit on the text
+applies only after `encodeFrame` has built it.
+
 Text that `encodeFrame` wrote decodes then encodes to the same text. Other JSON
 text does not have to: `-0`, the spelling of numbers, escapes, whitespace,
 duplicate keys and the place of integer-like keys can change.
