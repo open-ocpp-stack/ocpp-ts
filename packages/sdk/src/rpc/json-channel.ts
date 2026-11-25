@@ -1,10 +1,10 @@
 // The OCPP-J side of a session: the only file of `rpc` that knows its frames.
 import type { Version } from "../model/index.js";
-import { signedCallArity, versionRules } from "../wire/frames.js";
+import { isObject, signedCallArity, versionRules } from "../wire/frames.js";
 import { decodeFrame, encodeFrame } from "../wire/index.js";
-import type { DecodeResult, EncodableFrame, OcppFrame } from "../wire/index.js";
+import type { DecodeResult, EncodableFrame, OcppFrame, Payload } from "../wire/index.js";
 import { messageTypes } from "./events.js";
-import type { Channel, InboundMessage, OutboundMessage } from "./messages.js";
+import type { Channel, InboundMessage, OutboundMessage, RefusedMessage } from "./messages.js";
 import type { Transport } from "./ports.js";
 
 type Kind = OutboundMessage["kind"];
@@ -45,6 +45,19 @@ function messageOf(frame: OcppFrame): InboundMessage | undefined {
   }
 }
 
+/** Undefined when anything but the length of its description refuses an error frame. */
+function longErrorOf(frame: readonly unknown[], version: Version): RefusedMessage["longError"] {
+  const { maxDescriptionLength = Infinity } = versionRules[version];
+  const [, , code, description, details] = frame;
+  // As the codec counts: in UTF-16 code units.
+  return typeof code === "string" &&
+    typeof description === "string" &&
+    description.length > maxDescriptionLength &&
+    isObject(details)
+    ? { code, description, details: details as Payload }
+    : undefined;
+}
+
 type Refusal = Extract<DecodeResult<Version>, { ok: false }>;
 
 /** Undefined for a signed CALL. */
@@ -64,6 +77,9 @@ function refusedMessageOf(
   const [, , action] = frame;
   // The decoder checks the action before the payload.
   const hasAction = reason === "invalid-payload" && (refused === "call" || refused === "send");
+  // The decoder checks what an error holds last, after its id and its arity.
+  const longError =
+    reason === "invalid-error" && refused === "error" ? longErrorOf(frame, version) : undefined;
   return {
     kind: "refused",
     reason,
@@ -71,6 +87,7 @@ function refusedMessageOf(
     ...(refused !== undefined && { refused }),
     ...(messageId !== undefined && { messageId }),
     ...(hasAction && { action: action as string }),
+    ...(longError && { longError }),
     ...(response.kind !== "ignore" && {
       due: {
         kind: response.kind === "call-error" ? "error" : "result-error",

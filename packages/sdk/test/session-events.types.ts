@@ -170,6 +170,15 @@ onEvent(session, "compatibility", ({ rules, failure, original, normalized }) => 
   // @ts-expect-error The outcomes are read-only.
   rules.pop();
 });
+onEvent(session, "compatibility", ({ messageType, messageId }) => {
+  if (messageType === 2) return;
+  const reply: 3 | 4 = messageType;
+  const replies: readonly (typeof messageType)[] = [3, 4];
+  const id: string = messageId;
+  void [reply, replies, id];
+  // @ts-expect-error No rule runs on a CALLRESULTERROR, nor on a SEND.
+  void (messageType === 5 || messageType === 6);
+});
 onEvent(session, "compatibility", (event) => {
   // @ts-expect-error Strict runs no rule.
   const strict: "strict" = event.mode;

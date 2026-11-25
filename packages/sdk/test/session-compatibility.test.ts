@@ -2,65 +2,24 @@
 // handler gets and what is reported.
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { defineCompatibilityProfile } from "../src/compatibility/index.js";
 import type { CompatibilityMode, CompatibilityProfile } from "../src/compatibility/index.js";
 import { call, defineOffer, onCall, onEvent, onSend } from "../src/index.js";
 import type { Middleware, Role, SessionEvent } from "../src/index.js";
 import type { OfferInternals } from "../src/rpc/actions.js";
 import { offerInternals } from "../src/rpc/endpoint.js";
 import { defineDataTransfer } from "../src/validation/index.js";
-import type { DataTransferDescriptor } from "../src/validation/index.js";
 import { schemas as schemas16 } from "../src/validation/v16.js";
-import { schemas as schemas201 } from "../src/validation/v201.js";
-import { schemas as schemas21 } from "../src/validation/v21.js";
+import { internalsOf, profile, rulesOf } from "./compatibility-offer.js";
+import type { Compatibility } from "./compatibility-offer.js";
 import { isDeepFrozen } from "./deep-frozen.js";
+import type { Edition } from "./rpc-integration-pair.js";
 import { openPeer, reported, untyped } from "./session-peer.js";
 
-type Edition = "1.6" | "2.0.1" | "2.1";
 type Json = Record<string, unknown>;
-type Compatibility = NonNullable<Parameters<typeof defineOffer>[0]["compatibility"]>;
 
 const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-const removeNull = (path: `/${string}`, action = "BootNotification", id = "null") => ({
-  id,
-  action,
-  direction: "incoming-request" as const,
-  behavior: "remove-null-optional-property" as const,
-  path,
-  reason: "test",
-});
-const rename = (path: `/${string}`, to: string, action = "BootNotification", id = "rename") => ({
-  ...removeNull(path, action, id),
-  behavior: "rename-property" as const,
-  to,
-});
-const profile = (
-  version: Edition,
-  rules: readonly object[],
-  id = "test-profile",
-): CompatibilityProfile =>
-  untyped(defineCompatibilityProfile, {
-    id,
-    appliesTo: { versions: [version] },
-    rules,
-  }) as CompatibilityProfile;
-
-const schemaSets = { "1.6": schemas16, "2.0.1": schemas201, "2.1": schemas21 };
-const internalsOf = (
-  version: Edition,
-  compatibility?: Compatibility,
-  extensions?: { readonly dataTransfer: readonly DataTransferDescriptor[] },
-) =>
-  offerInternals(
-    untyped(defineOffer, {
-      version,
-      binding: "json",
-      schemas: schemaSets[version],
-      extensions,
-      compatibility,
-    }) as never,
-  ) as OfferInternals;
+const { removeNull, rename } = rulesOf("incoming-request", "BootNotification");
 
 const eventTypes = [
   "compatibility",
@@ -433,7 +392,7 @@ describe("no rule runs", () => {
   function watched(offer: OfferInternals) {
     const { compatibility } = offer;
     const review = vi.fn(compatibility!.review);
-    return { review, offer: { ...offer, compatibility: { review } } };
+    return { review, offer: { ...offer, compatibility: { ...compatibility!, review } } };
   }
 
   it("on a valid request, whatever a rule would change", async () => {

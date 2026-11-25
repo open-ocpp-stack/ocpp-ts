@@ -25,12 +25,14 @@ export interface CompatibilityOptions {
   readonly profiles: readonly CompatibilityProfile[];
 }
 
+/** What the event of a message says of the rules. Deeply frozen. */
+export type CompatibilityReport = Pick<
+  Extract<SessionEvent, { type: "compatibility" }>,
+  "mode" | "verdict" | "failure" | "rules" | "original" | "normalized"
+>;
+
 interface Review {
-  /** What its event says of the payload. Deeply frozen. */
-  readonly report: Pick<
-    Extract<SessionEvent, { type: "compatibility" }>,
-    "mode" | "verdict" | "failure" | "rules" | "original" | "normalized"
-  >;
+  readonly report: CompatibilityReport;
   /** A copy of what the rules made valid, which replaces the payload. Absent in audit. */
   readonly accepted?: Payload;
 }
@@ -38,8 +40,8 @@ interface Review {
 export interface OfferCompatibility {
   /**
    * Runs the rules of `action` on an object `payload` decoded from JSON, which
-   * strict validation refused with `failure`, and freezes both. Undefined when
-   * there is no rule, or the payload is too deep to be copied.
+   * strict validation refused with `failure`, and freezes the payload. Undefined
+   * when there is no rule, or the payload is too deep to be copied.
    */
   review(
     message: {
@@ -51,6 +53,14 @@ export interface OfferCompatibility {
     /** Whether strict validation accepts this payload. Must not throw. */
     accepts: (payload: unknown) => boolean,
   ): Review | undefined;
+  /**
+   * What the rules make of a CALLERROR in answer to a CALL of `action`, whose
+   * description is too long and which nothing else refuses. Undefined when there
+   * is no rule.
+   */
+  reviewLongError(
+    action: string,
+  ): { readonly report: CompatibilityReport; readonly accepted: boolean } | undefined;
 }
 
 const modes: readonly unknown[] = ["strict", "audit", "apply"] satisfies CompatibilityMode[];
@@ -90,7 +100,8 @@ export function createCompatibility(
   const compiled = Array.from(profiles as readonly unknown[], (given) => {
     // Once, before its id and its rules are read.
     const profile: CompatibilityProfile = defineCompatibilityProfile(given as never);
-    return { id: profile.id, select: compileRules(profile, version) };
+    const { id, rules } = profile;
+    return { id, rules, select: compileRules(profile, version) };
   });
   const ids = new Set<string>();
   for (const { id } of compiled) {
@@ -118,7 +129,8 @@ export function createCompatibility(
         report: deepFreeze({
           mode,
           verdict,
-          failure,
+          // The caller may get the failure itself.
+          failure: structuredClone(failure),
           rules,
           original: payload,
           ...(changed && { normalized }),
@@ -126,6 +138,25 @@ export function createCompatibility(
         ...(mode === "apply" &&
           verdict === "accepted" && { accepted: structuredClone(normalized) }),
       };
+    },
+    reviewLongError(action) {
+      const apply = mode === "apply";
+      const rules = compiled
+        .flatMap(({ id: profile, rules: own }) =>
+          own
+            .filter(
+              (rule) => rule.behavior === "accept-long-error-description" && rule.action === action,
+            )
+            .map(({ id: rule }) => ({ profile, rule })),
+        )
+        .map((rule, index) =>
+          index === 0
+            ? ({ ...rule, status: apply ? "applied" : "would-apply", matches: 1 } as const)
+            : // It is accepted already.
+              ({ ...rule, status: "skipped", reason: "no-match" } as const),
+        );
+      if (rules.length === 0) return undefined;
+      return { report: deepFreeze({ mode, verdict: "accepted", rules }), accepted: apply };
     },
   };
 }
