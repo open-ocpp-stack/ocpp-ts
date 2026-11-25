@@ -208,6 +208,25 @@ describe.each(profiles)("payloads of a %s %s %s", (version, binding, role) => {
     expect(session.events).toEqual([]);
   });
 
+  it("leave no pending call for a request that is refused", async () => {
+    const session = open();
+    const settled: unknown[] = [];
+    const refused = session.call(outgoing.action, {});
+    void refused.then((outcome) => settled.push(outcome));
+    const expected = invalidRequest(version, outgoing.action, occurrences[version]);
+    // Before the caller knows: the id of the refused operation is "1".
+    await session.receive([3, "1", outgoing.response]);
+    await session.receive([4, "1", "GenericError", "", {}]);
+    await expect(refused).resolves.toEqual(expected);
+    expect(settled).toEqual([expected]);
+    // The next operation has its own id, and the one refused settles nothing.
+    const outcome = session.call(outgoing.action, outgoing.request);
+    expect(session.written).toEqual([[2, "2", outgoing.action, outgoing.request]]);
+    await session.receive([4, "1", "GenericError", "", {}]);
+    await session.receive([3, "2", outgoing.response]);
+    await expect(outcome).resolves.toEqual({ ok: true, value: outgoing.response });
+  });
+
   it.each([true, false])("refuse an incoming request (handler: %s)", async (hasHandler) => {
     for (const [request, code] of invalid(version, incoming.request)) {
       const session = open();
