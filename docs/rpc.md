@@ -94,15 +94,15 @@ console.log(outcome(unhandled));
 Expected failures are `Result` values: `{ ok: false, error }`. Only programmer
 errors throw ([ADR 0001](decisions/0001-functional-session-api.md)).
 
-| Function                      | Returns                                                                                                                                            | Throws                                                                                                                                                                                                                           | Rejects                        |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| `createStation`, `createCsms` | The endpoint.                                                                                                                                      | For its `limits` and `deadlines`: `TypeError` if one is not an object, `RangeError` if a limit is not a safe integer from 0, or a deadline a number from 0 or `null`.                                                            | Not a promise                  |
-| `submit`                      | At once, the [operation](#states-of-an-operation) `{ messageId, state, outcome, cancel }`. `outcome` is a promise of a `Result` and never rejects. | `TypeError`: the session was not negotiated, a schema of its offer is malformed, or an option is not of its type. `RangeError`: a deadline. `Error`: `ids` gave 16 ids in a row that are used. What a port or the signal throws. | Never                          |
-| `call`                        | The `outcome` of `submit`.                                                                                                                         | As `submit`, and at once: not through the promise.                                                                                                                                                                               | Never                          |
-| `send`                        | A promise of a `Result` with the receipt `{ messageId, written: true }`.                                                                           | Never                                                                                                                                                                                                                            | With what `submit` would throw |
-| `onCall`                      | A function that removes the handler.                                                                                                               | `TypeError`: not negotiated, or the peer may not send the action. `Error`: it already has a handler.                                                                                                                             | Not a promise                  |
-| `onSend`                      | As `onCall`.                                                                                                                                       | As `onCall`.                                                                                                                                                                                                                     | Not a promise                  |
-| `onEvent`                     | A function that removes the listener.                                                                                                              | `TypeError`: not negotiated.                                                                                                                                                                                                     | Not a promise                  |
+| Function                      | Returns                                                                                                                                            | Throws                                                                                                                                                                                                                                      | Rejects                        |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| `createStation`, `createCsms` | The endpoint.                                                                                                                                      | For its `limits` and `deadlines`: `TypeError` if one is not an object, `RangeError` if a limit is not a safe integer from 0, or a deadline a number from 0 or `null`. For its `middleware` and `handlers`: `TypeError` ([limits](#limits)). | Not a promise                  |
+| `submit`                      | At once, the [operation](#states-of-an-operation) `{ messageId, state, outcome, cancel }`. `outcome` is a promise of a `Result` and never rejects. | `TypeError`: the session was not negotiated, a schema of its offer is malformed, or an option is not of its type. `RangeError`: a deadline. `Error`: `ids` gave 16 ids in a row that are used. What a port or the signal throws.            | Never                          |
+| `call`                        | The `outcome` of `submit`.                                                                                                                         | As `submit`, and at once: not through the promise.                                                                                                                                                                                          | Never                          |
+| `send`                        | A promise of a `Result` with the receipt `{ messageId, written: true }`.                                                                           | Never                                                                                                                                                                                                                                       | With what `submit` would throw |
+| `onCall`                      | A function that removes the handler.                                                                                                               | `TypeError`: not negotiated, or the peer may not send the action. `Error`: it already has a handler.                                                                                                                                        | Not a promise                  |
+| `onSend`                      | As `onCall`.                                                                                                                                       | As `onCall`.                                                                                                                                                                                                                                | Not a promise                  |
+| `onEvent`                     | A function that removes the listener.                                                                                                              | `TypeError`: not negotiated.                                                                                                                                                                                                                | Not a promise                  |
 
 - `call`, `submit` and `send` encode the payload, then check the text, before they
   return. A later change of the caller's object does not change the message.
@@ -164,7 +164,8 @@ cited, this section is implementation policy.
   elapses, or when the transport rejects its write.
 
 A CALL whose handler on the peer awaits a CALL of its own can wait for this side, and this side
-for the peer, when other CALLs are ahead. Their deadlines end it.
+for the peer, when other CALLs are ahead. Their deadlines end it, or that of the
+[handler](#limits).
 
 ### States of an operation
 
@@ -230,8 +231,8 @@ written, and not the CALL in flight.
 - CALLs, SENDs and replies are counted apart, so no kind takes the room of another, and at most
   three times the limits wait.
 - A CALL or a SEND beyond them is refused at once, as `queue-full`. Nothing is kept of it.
-- A response of a handler that is larger than `maxBytes` is answered `InternalError`, with a
-  `handler-error` event.
+- A response or a [rejection](#rejections) that is larger than `maxBytes` is answered
+  `InternalError`, with a `handler-error` event.
 - A reply beyond them is not sent: the peer gets none, and the session emits `write-failure`.
 - What a listener of outgoing `frame` events sends waits, and is bounded, until the text of the
   event has given its turn.
@@ -273,8 +274,8 @@ a handler or a listener still works, without effect.
 
 | Message              | What the session does                                                                                                                                                                                      |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CALL                 | Runs its handler once it has passed steps 1 to 5 below, and answers with a CALLRESULT or a CALLERROR.                                                                                                      |
-| SEND (2.1)           | Runs its handler once it has passed steps 2 to 5. Never answers.                                                                                                                                           |
+| CALL                 | Runs its handler once it has passed steps 1 to 6 below, and answers with a CALLRESULT or a CALLERROR.                                                                                                      |
+| SEND (2.1)           | Runs its handler once it has passed steps 2 to 6. Never answers.                                                                                                                                           |
 | CALLRESULT           | Settles the CALL in flight with its id, as a success or as `invalid-response`.                                                                                                                             |
 | CALLERROR            | Settles the CALL in flight with its id, as `remote`.                                                                                                                                                       |
 | CALLRESULTERROR      | Emits a `frame` event and does nothing else ([#21][i21]).                                                                                                                                                  |
@@ -287,50 +288,57 @@ A reply that matches no CALL in flight settles nothing: a
 The steps of a CALL, in order. The first that fails decides of the answer. A SEND that
 fails one is dropped:
 
-1. its id is not that of a CALL whose handler is running;
+1. its id is not that of a CALL being handled;
 2. the session may receive its action (`authorizeAction`, with the registries of the
    offer);
 3. its payload is a JSON object. The codec also accepts `null`, which J16 Table 4 and
    P4 §4.1.5 mention as a JSON notation for no payload: the session refuses it
    (implementation policy);
 4. its payload is valid;
-5. it has a handler;
-6. its handler returns;
-7. the response is an object, can be encoded, is not larger than `maxBytes`, and is valid as
-   its receiver reads it.
+5. it has a handler. When the endpoint has [middleware](#middleware), the handler is looked up
+   in step 7 instead;
+6. fewer messages than the [bound](#limits) are being handled;
+7. its middleware and its handler end, without throwing, before the [deadline](#limits);
+8. what they give is a [rejection](#rejections) that the edition admits, or a response that is
+   an object and is valid as its receiver reads it. Either can be encoded, and is not larger
+   than `maxBytes`.
 
 A CALL whose payload is an array or a scalar takes the same steps, though the codec
 refuses it: it is authorized first. The order is implementation policy.
 
 Handlers run at once, in the order of arrival, and not one after the other: several
-can be running. Each reply is written when its handler ends. A handler only gets a
+can be running, up to the [bound](#limits). Each reply is written when its handler ends. A handler only gets a
 payload that its public type admits.
 
 ### Answers
 
-| Cause                                                                                           | 1.6                            | 2.0.1                          | 2.1                                 | Source                                                                                                                                                                                                                                                                                                      |
-| ----------------------------------------------------------------------------------------------- | ------------------------------ | ------------------------------ | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Text that is not JSON, or a CALL without a usable id                                            | none                           | `RpcFrameworkError`, id `"-1"` | as 2.0.1                            | P4 §4.2.3: "When also the MessageId cannot be read, the CALLERROR SHALL contain "-1" as MessageId". The code is that of P4 §4.3 for "MessageId could not be read". 1.6: implementation policy.                                                                                                              |
-| JSON that is not an array, or a CALLRESULT without a usable id                                  | none                           | `RpcFrameworkError`, id `"-1"` | as 2.0.1                            | Implementation policy.                                                                                                                                                                                                                                                                                      |
-| Message type number that the edition does not define                                            | none                           | none                           | none                                | J16 §4.1.3: "When a server receives a message with a Message Type Number not in this list, it SHALL ignore the message payload". P4 §4.1.3 says so of "a system", and E201 §4.1 and E21 §4.1 add that the intention was to ignore the entire message. A type that is not an integer: implementation policy. |
-| CALL with a wrong number of elements, or with a malformed action                                | `FormationViolation`           | `RpcFrameworkError`            | `RpcFrameworkError`                 | 2.x: P2-201 and P2-21 FR.03, "SHALL respond with a RPC Framework: CALLERROR"; code by its description in P4 §4.3. 1.6: implementation policy.                                                                                                                                                               |
-| CALL whose id is that of a CALL being handled                                                   | `GenericError`                 | `GenericError`                 | `GenericError`                      | J16, P4-201 and P4-21 §4.2.3 list it among the uses of a CALLERROR, with no code and no modal verb. The code is implementation policy.                                                                                                                                                                      |
-| CALL of an unknown action                                                                       | `NotImplemented`               | `NotImplemented`               | `NotImplemented`                    | J16 Table 7 and P4 §4.3: "Requested Action is not known by receiver". P4 §4.1.7: a message is valid only if its action is known, and otherwise "the server SHALL respond with a CALLERROR".                                                                                                                 |
-| CALL of a known action that the session may not receive                                         | `NotSupported`                 | `NotSupported`                 | `NotSupported`                      | Implementation policy, from "Requested Action is recognized but not supported by the receiver" (J16 Table 7, P4 §4.3).                                                                                                                                                                                      |
-| CALL whose payload is not an object                                                             | `FormationViolation`           | `ProtocolError`                | `ProtocolError`                     | J16 Table 7, "syntactically incorrect or not conform the PDU structure for Action". P4 §4.3, "not conform the PDU structure". `null`: implementation policy.                                                                                                                                                |
-| CALL with an invalid payload                                                                    | code of the [validator][codes] | code of the [validator][codes] | code of the [validator][codes]      | 2.x: P2-201 and P2-21 FR.03, "SHALL respond with a RPC Framework: CALLERROR". P4 §4.2.3 also says that "the system is allowed to drop the message": the session answers. 1.6: J16E §3.3, "the server SHALL use a Message Type: CallError" to report a failure to process the message.                       |
-| CALL of a known action that has no handler                                                      | `NotSupported`                 | `NotSupported`                 | `NotSupported`                      | "Requested Action is recognized but not supported by the receiver" (J16 Table 7, P4 §4.3). Another reading is possible: the note of P2-21 I07.FR.01 says "Or "NotImplemented" if the message has not been implemented". A vendor action counts as known once it is registered in the offer.                 |
-| A validator that throws on the payload of a CALL                                                | `InternalError`                | `InternalError`                | `InternalError`                     | Implementation policy.                                                                                                                                                                                                                                                                                      |
-| A handler that throws or rejects, or a response that is invalid, too large or cannot be encoded | `InternalError`                | `InternalError`                | `InternalError`                     | J16 Table 7 and P4 §4.3: "An internal error occurred and the receiver was not able to process the requested Action successfully". An invalid or too large response: implementation policy.                                                                                                                  |
-| CALLRESULT with a wrong number of elements                                                      | none                           | none                           | CALLRESULTERROR `RpcFrameworkError` | 2.1: P2-21 FR.06, "SHALL respond with a RPC Framework: CALLRESULTERROR"; code by its description in P4-21 §4.3. 1.6 and 2.0.1 define no CALLRESULTERROR: implementation policy.                                                                                                                             |
-| CALLRESULT whose payload is an array or a scalar                                                | none                           | none                           | CALLRESULTERROR `ProtocolError`     | As above.                                                                                                                                                                                                                                                                                                   |
-| CALLRESULT whose payload is `null` or refused by the validator                                  | none                           | none                           | none                                | 2.1: a gap. P2-21 FR.06 asks for a CALLRESULTERROR when the response is invalid "according to the JSON schemas" ([#21][i21]). 1.6 and 2.0.1: implementation policy.                                                                                                                                         |
-| SEND, whatever is wrong with it                                                                 | not applicable                 | not applicable                 | none                                | P4-21 §4.2.4: "The receiver SHALL NOT respond to a SEND message with a CALLRESULT or CALLERROR message". P2-21 FR.07: "CSMS SHALL NOT respond with a message".                                                                                                                                              |
-| CALLERROR or CALLRESULTERROR, refused or not                                                    | none                           | none                           | none                                | Implementation policy: an error is never answered with an error.                                                                                                                                                                                                                                            |
+| Cause                                                                                                       | 1.6                            | 2.0.1                          | 2.1                                 | Source                                                                                                                                                                                                                                                                                                      |
+| ----------------------------------------------------------------------------------------------------------- | ------------------------------ | ------------------------------ | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Text that is not JSON, or a CALL without a usable id                                                        | none                           | `RpcFrameworkError`, id `"-1"` | as 2.0.1                            | P4 §4.2.3: "When also the MessageId cannot be read, the CALLERROR SHALL contain "-1" as MessageId". The code is that of P4 §4.3 for "MessageId could not be read". 1.6: implementation policy.                                                                                                              |
+| JSON that is not an array, or a CALLRESULT without a usable id                                              | none                           | `RpcFrameworkError`, id `"-1"` | as 2.0.1                            | Implementation policy.                                                                                                                                                                                                                                                                                      |
+| Message type number that the edition does not define                                                        | none                           | none                           | none                                | J16 §4.1.3: "When a server receives a message with a Message Type Number not in this list, it SHALL ignore the message payload". P4 §4.1.3 says so of "a system", and E201 §4.1 and E21 §4.1 add that the intention was to ignore the entire message. A type that is not an integer: implementation policy. |
+| CALL with a wrong number of elements, or with a malformed action                                            | `FormationViolation`           | `RpcFrameworkError`            | `RpcFrameworkError`                 | 2.x: P2-201 and P2-21 FR.03, "SHALL respond with a RPC Framework: CALLERROR"; code by its description in P4 §4.3. 1.6: implementation policy.                                                                                                                                                               |
+| CALL whose id is that of a CALL being handled                                                               | `GenericError`                 | `GenericError`                 | `GenericError`                      | J16, P4-201 and P4-21 §4.2.3 list it among the uses of a CALLERROR, with no code and no modal verb. The code is implementation policy.                                                                                                                                                                      |
+| CALL of an unknown action                                                                                   | `NotImplemented`               | `NotImplemented`               | `NotImplemented`                    | J16 Table 7 and P4 §4.3: "Requested Action is not known by receiver". P4 §4.1.7: a message is valid only if its action is known, and otherwise "the server SHALL respond with a CALLERROR".                                                                                                                 |
+| CALL of a known action that the session may not receive                                                     | `NotSupported`                 | `NotSupported`                 | `NotSupported`                      | Implementation policy, from "Requested Action is recognized but not supported by the receiver" (J16 Table 7, P4 §4.3).                                                                                                                                                                                      |
+| CALL whose payload is not an object                                                                         | `FormationViolation`           | `ProtocolError`                | `ProtocolError`                     | J16 Table 7, "syntactically incorrect or not conform the PDU structure for Action". P4 §4.3, "not conform the PDU structure". `null`: implementation policy.                                                                                                                                                |
+| CALL with an invalid payload                                                                                | code of the [validator][codes] | code of the [validator][codes] | code of the [validator][codes]      | 2.x: P2-201 and P2-21 FR.03, "SHALL respond with a RPC Framework: CALLERROR". P4 §4.2.3 also says that "the system is allowed to drop the message": the session answers. 1.6: J16E §3.3, "the server SHALL use a Message Type: CallError" to report a failure to process the message.                       |
+| CALL of a known action that has no handler                                                                  | `NotSupported`                 | `NotSupported`                 | `NotSupported`                      | "Requested Action is recognized but not supported by the receiver" (J16 Table 7, P4 §4.3). Another reading is possible: the note of P2-21 I07.FR.01 says "Or "NotImplemented" if the message has not been implemented". A vendor action counts as known once it is registered in the offer.                 |
+| A validator that throws on the payload of a CALL                                                            | `InternalError`                | `InternalError`                | `InternalError`                     | Implementation policy.                                                                                                                                                                                                                                                                                      |
+| A handler that throws or rejects, or a response that is invalid, too large or cannot be encoded             | `InternalError`                | `InternalError`                | `InternalError`                     | J16 Table 7 and P4 §4.3: "An internal error occurred and the receiver was not able to process the requested Action successfully". An invalid or too large response: implementation policy.                                                                                                                  |
+| CALL above the bound of the messages being handled                                                          | `GenericError`                 | `GenericError`                 | `GenericError`                      | Implementation policy: [limits](#limits).                                                                                                                                                                                                                                                                   |
+| CALL whose handler returns a rejection                                                                      | its code                       | its code                       | its code                            | The application. A code that the edition does not have, or a content that cannot be encoded or is too large, gives `InternalError`: implementation policy ([rejections](#rejections)).                                                                                                                      |
+| Middleware that throws or rejects, or that gives an outcome that is invalid, too large or cannot be encoded | `InternalError`                | `InternalError`                | `InternalError`                     | As a handler.                                                                                                                                                                                                                                                                                               |
+| CALL that is not handled before its deadline                                                                | `InternalError`                | `InternalError`                | `InternalError`                     | Implementation policy: [limits](#limits).                                                                                                                                                                                                                                                                   |
+| CALLRESULT with a wrong number of elements                                                                  | none                           | none                           | CALLRESULTERROR `RpcFrameworkError` | 2.1: P2-21 FR.06, "SHALL respond with a RPC Framework: CALLRESULTERROR"; code by its description in P4-21 §4.3. 1.6 and 2.0.1 define no CALLRESULTERROR: implementation policy.                                                                                                                             |
+| CALLRESULT whose payload is an array or a scalar                                                            | none                           | none                           | CALLRESULTERROR `ProtocolError`     | As above.                                                                                                                                                                                                                                                                                                   |
+| CALLRESULT whose payload is `null` or refused by the validator                                              | none                           | none                           | none                                | 2.1: a gap. P2-21 FR.06 asks for a CALLRESULTERROR when the response is invalid "according to the JSON schemas" ([#21][i21]). 1.6 and 2.0.1: implementation policy.                                                                                                                                         |
+| SEND, whatever is wrong with it                                                                             | not applicable                 | not applicable                 | none                                | P4-21 §4.2.4: "The receiver SHALL NOT respond to a SEND message with a CALLRESULT or CALLERROR message". P2-21 FR.07: "CSMS SHALL NOT respond with a message".                                                                                                                                              |
+| CALLERROR or CALLRESULTERROR, refused or not                                                                | none                           | none                           | none                                | Implementation policy: an error is never answered with an error.                                                                                                                                                                                                                                            |
 
 - An answer is a CALLERROR unless the table says otherwise. Its description is empty
-  and its details are `{}`: nothing of the failure, of the payload or of the exception
-  travels.
+  and its details are `{}`, except those of a rejection: nothing of the failure, of the
+  payload or of the exception travels.
 - A refused CALLRESULT of 2.1 is answered even if no CALL waits for it.
 - A 5-element CALL is an ordinary refusal when its id or its action is malformed, when
   its action does not end with `-Signed`, and on 1.6, which defines no signed message.
@@ -358,12 +366,261 @@ A CALL whose id is that of a CALL being handled is answered `GenericError` and d
 reach its handler, whatever the name of its action and its payload. If the codec refuses
 its number of elements or its action, it gets the code of the codec instead:
 `FormationViolation` on 1.6, `RpcFrameworkError` on 2.0.1 and 2.1. The id is free again
-just before the reply to the first CALL is handed to the transport. A later CALL with that
+just before the reply to the first CALL is handed to the transport, or at its [deadline](#limits). A later CALL with that
 id is handled again. A SEND takes no id.
 
 The CALLERROR carries the id of the first CALL. A peer whose transport duplicated a CALL
 therefore sees its call settle with `GenericError` while the handler still runs. The
 CALLRESULT that follows is a `duplicate`.
+
+## Handlers
+
+A handler gets the payload and a context. The handler of a CALL returns a response or a
+rejection, or a promise of one. What the handler of a SEND returns is dropped.
+
+### Context
+
+The context is frozen. The object is the same for all the middleware and the handler of
+one message.
+
+- `session`: the session that received the message. The handler can call back on it.
+- `messageId` and `action`.
+- `connection`: `{ identity }`, the station of the connection, on both sides of it. It
+  is frozen, and one object for all the messages of a connection. Its `identity` is what
+  the transport gives: the memory transport authenticates nothing.
+- `signal`: an `AbortSignal`. It aborts at the [deadline](#limits), with a
+  `TimeoutError`. It does not abort when the handler ends in time. What a listener of
+  `abort` throws does not reach the session: it is an uncaught exception of the runtime,
+  which can end the process.
+- `receivedAt`: the time of the message, in ISO 8601 and UTC, by the same rule as the
+  `at` of an [event](#events). It is read once the message is admitted.
+
+### Rejections
+
+`rejectCall(code, description?, details?)` gives a rejection. The handler that returns
+it has the CALL answered with a CALLERROR of that code, description and details. The
+description is empty and the details are `{}` by default.
+
+- The codes are those of the edition: `FormationViolation` and
+  `OccurenceConstraintViolation` exist on 1.6 only, for example. A code of another
+  edition does not compile in the handler of a session that returns `rejectCall(…)`.
+  Where the response has no required property, as that of StatusNotification, a
+  rejection of another edition that comes from a variable or a function may compile
+  beside `{}`, and is answered `InternalError`.
+- `rejectCall` never throws. What it carries is read and checked when the CALL is
+  answered. A code of another edition, a description of more than 255 characters on
+  2.0.1 and 2.1 (P4 Table 7), details that are not a JSON object, or a text larger than
+  [`maxBytes`](#bounds) give `InternalError` and a `handler-error` event.
+- An object with the fields of a rejection is not one, nor is a copy or a proxy of one.
+  It is checked as a response, even where it compiles: `structuredClone` and
+  `Object.assign` keep the type of what they copy. A copy for an empty response gives
+  `InternalError` and a `handler-error` event.
+- A rejection that is thrown is an exception like any other: the peer gets
+  `InternalError`.
+- Nothing of an exception travels: not its message, not its cause. Only what
+  `rejectCall` is given does, so give it nothing that the peer must not read.
+
+### Several handlers at once
+
+`onCalls(session, handlers)` takes a map of CALL actions to handlers. It registers them
+all or none. The map is read once, before anything is registered, and only its own
+enumerable string keys count. The function that it returns removes these handlers, and
+none that was registered since. It throws a `TypeError` when the session was not
+negotiated, the map is not a plain object, a handler is not a function or the peer may
+not send an action, and an `Error` when an action already has a handler. An instance of
+a class compiles and is refused: its methods are not its own keys.
+
+There is one handler per action, and no way to add one for several sessions: register on
+each session.
+
+### Limits
+
+`createStation` and `createCsms` take `handlers: { maxInFlight, deadlineMs }`. They
+bound the messages that the endpoint handles, middleware included. Both defaults are
+implementation policy.
+
+- `maxInFlight`: the CALLs and the SENDs handled at a time, together, in each session.
+  An integer of at least 1, 16 by default.
+- `deadlineMs`: the milliseconds to handle a message, more than 0, 30,000 by default.
+  `null` or `Infinity` is no deadline.
+
+A value out of these ranges is a `TypeError` at the creation of the endpoint.
+
+**Above the bound.** The CALL is answered `GenericError` and the SEND is dropped.
+Neither the handler nor the middleware runs, and the session emits `overload`. No clause
+gives a code to this case. The code is implementation policy: `GenericError` is for "Any
+other error not covered by the previous ones" (J16 §4.2.3 Table 7), or "Any other error
+not covered by the more specific error codes in this table" (P4-201 and P4-21 §4.3).
+`InternalError` says that "An internal error occurred", and none did. The peer cannot
+tell this answer from that to a [duplicate id](#duplicate-ids). The bound comes after
+the checks of the message: a message that they refuse takes no slot and keeps its own
+code.
+
+**At the deadline.** It runs from the admission of the message, on the scheduler of the
+endpoint, and it covers the middleware and the handler together. When it expires:
+
+1. the slot and the id are free;
+2. the signal aborts;
+3. the session emits `handler-error` with the reason `deadline`;
+4. the CALL is answered `InternalError`. A SEND is not answered.
+
+What the handler or the middleware gives later is ignored: no answer, no event, and no
+unhandled rejection.
+
+The slot is free while the handler may still run. If it stayed taken, 16 handlers that
+never end would have the session refuse everything for good. The cost is that handlers
+that ignore their signal pile up, 16 for each deadline at most with the defaults. A
+handler that starts long work should stop it when its signal aborts.
+
+With `deadlineMs: null`, a handler that never ends keeps its slot and its id for good.
+Once as many as `maxInFlight` do so, the session refuses every other message that it
+would handle.
+
+**A faulty scheduler.** When it throws instead of taking the deadline, the handler does
+not run: the session emits `receive-error` and answers the CALL `InternalError`, which is a
+`write-failure` when the scheduler does not take the deadline of that write either. A
+deadline that it cannot cancel, or that it runs twice, changes nothing.
+
+## Middleware
+
+`createStation` and `createCsms` take `middleware`, a list of functions. The list is
+copied when the endpoint is created, and no function can be added later. All the
+sessions of the endpoint run them, the first one outermost, around the handler of each
+received CALL and SEND.
+
+A middleware gets the [context](#context) of the message and `next`, and returns a
+promise of an outcome:
+
+| Outcome                         | Meaning                                        |
+| ------------------------------- | ---------------------------------------------- |
+| `{ kind: "response", payload }` | The CALL is answered with this payload.        |
+| A rejection of `rejectCall`     | The CALL is answered with this error.          |
+| `{ kind: "none" }`              | What `next` gives for a SEND that was handled. |
+
+### Placement
+
+Middleware runs after the authorization and the validation of the message and after the
+bound, and around the lookup of the handler. So:
+
+- a message that is refused before step 7 never reaches it;
+- an action that the session may receive and that has no handler does reach it. The
+  innermost step then gives the rejection `NotSupported`, and middleware can answer
+  before it;
+- the handler is the one registered when the innermost step runs.
+
+The placement is implementation policy.
+
+### `next`
+
+`next()` runs what is inside: the next middleware, or the handler. It takes no argument.
+
+- A middleware that does not call it answers alone: the handler does not run.
+- It never rejects. What throws inside gives a rejection `InternalError`, and one
+  `handler-error` event.
+- It runs once. Called again, or after its middleware has ended, it throws a `TypeError`
+  at once. Called in a `then` that the middleware put on the promise it returns, it can
+  still run the handler: the answer waits for it, and stays that of the middleware.
+- A middleware ends only once what it called has ended too. One that does not await
+  `next()` can therefore neither answer before the handler has ended nor free its slot.
+- After the deadline it runs nothing, and gives a rejection `InternalError`.
+
+### Outcomes
+
+The outcome of each step is checked before the one outside sees it. For a CALL, it must
+be a rejection of the edition that can be encoded, or a response that is valid for the
+action, and not be larger than `maxBytes`. Anything else becomes a rejection `InternalError`, with a `handler-error` event.
+What `next()` gives is the payload as its receiver reads it, deeply frozen. A middleware
+that returns it as it is has it accepted without a second check. One that returns
+another outcome has it checked: an outcome kept from another message too.
+
+Middleware may turn the `InternalError` of a handler into another outcome. The event of
+the failure was already emitted.
+
+On a SEND nothing is answered, whatever the outcome. `next()` gives a rejection when the
+SEND has no handler or its handler throws. A middleware that does not call `next` drops
+the SEND.
+
+### What middleware cannot do
+
+- Read or change the payload of the request: it is not in the context.
+- Change the action, the id or the session: the context is frozen, and `next` takes no
+  argument.
+- Bypass the authorization, the validation of the request or of the response, the bound
+  or the deadline.
+- Answer twice, or answer a SEND.
+
+### Example: refuse a station before boot acceptance
+
+This middleware of a CSMS answers `SecurityError` to a station that it has not accepted.
+Put it first in the list.
+
+```ts
+import { rejectCall } from "@open-ocpp-stack/ocpp-ts";
+import type { HandlerContext, Middleware } from "@open-ocpp-stack/ocpp-ts";
+
+/**
+ * Outermost middleware of a CSMS: answers SecurityError to what a station sends
+ * while its last BootNotification is not answered Accepted.
+ *
+ * @param triggered Whether the CSMS asked for this message, which a 2.x station
+ * may then send while Pending.
+ */
+export function refuseBeforeBoot(
+  triggered: (context: HandlerContext) => boolean = () => false,
+): Middleware {
+  const statuses = new Map<string, unknown>();
+  return async (context, next) => {
+    const { action, connection, session } = context;
+    if (action === "BootNotification") {
+      const outcome = await next();
+      const status = outcome.kind === "response" ? outcome.payload["status"] : undefined;
+      statuses.set(connection.identity, status);
+      return outcome;
+    }
+    const status = statuses.get(connection.identity);
+    if (status === "Accepted") return next();
+    if (status === "Pending" && session.version !== "1.6" && triggered(context)) return next();
+    return rejectCall("SecurityError");
+  };
+}
+```
+
+What the editions ask of the CSMS, read for each:
+
+- 1.6: J16E §3.10 adds §5.6. To the CALL messages "(other then BootNotification)"
+  received before the Charge Point is accepted, the Central System "is RECOMMENDED to
+  respond" with `SecurityError`. It exempts no message, so the example ignores
+  `triggered` on 1.6.
+- 2.0.1 and 2.1, in the same words: once the CSMS rejected the BootNotificationRequest,
+  it "SHALL respond" `SecurityError` to a message other than BootNotificationRequest
+  (P2-201 and P2-21 FR.04 and B03.FR.07). B03.FR.03 says that it "SHALL NOT initiate any
+  messages", so it triggers none meanwhile.
+- 2.0.1 and 2.1, in the same words: while the status is Pending, it "SHALL respond"
+  `SecurityError` to a CALL that is not a BootNotificationRequest (P2-201 and P2-21
+  B02.FR.09, and B01.FR.10 for a status that is not Accepted). The messages triggered by
+  TriggerMessageRequest, GetBaseReportRequest or GetReportRequest are exempted.
+  `triggered` tells them: the application knows what it asked for.
+
+What is the policy of this example, which no clause settles: on 2.0.1 and 2.1, the same
+answer before any BootNotification and after one that got no response. On every edition,
+an acceptance that outlives its connection. On 2.1, a SEND before acceptance is dropped:
+P2-21 FR.07 says "CSMS SHALL NOT respond with a message".
+
+Its limits:
+
+- It must be outermost: a middleware outside it could change the status that it
+  recorded.
+- It is for a CSMS. B03.FR.08 asks a 2.x station for the same code, and the example does
+  not do it.
+- A message that is refused before step 7 keeps its code: an invalid payload, an unknown
+  action, a duplicate id or the bound. FR.03 and FR.04 of 2.x can both apply to an
+  invalid payload, and no clause read here orders them: implementation policy.
+- The `Map` of statuses grows with each identity that sends a message called
+  BootNotification, and is never emptied. An application bounds or persists it.
+- A BootNotification that gets no response, because its handler threw or ended after the
+  deadline, cancels an earlier acceptance.
+- The status is recorded before the response is written: a write that fails leaves the
+  station accepted here.
 
 ## Events
 
@@ -381,11 +638,17 @@ has these fields:
 | `refused-frame`    | `reason`, `messageType?`, `messageId?`         | The codec refused a text. `messageType` is absent when it cannot be read or is none of OCPP-J. `messageId` is as it was read: it can be empty or too long.                                                                                                                                                                                                         |
 | `invalid-payload`  | `messageType`, `messageId`, `action`           | The payload of a CALL or a SEND that passed steps 1 and 2 is not an object or is invalid.                                                                                                                                                                                                                                                                          |
 | `invalid-response` | `messageId`, `action`                          | A CALL in flight settled as `invalid-response`.                                                                                                                                                                                                                                                                                                                    |
-| `handler-error`    | `messageId`, `action`                          | A handler threw or rejected, or its response is invalid, too large or cannot be encoded.                                                                                                                                                                                                                                                                           |
+| `handler-error`    | `messageId`, `action`, `reason`                | A message was admitted and not handled as it should be. `reason` says why, as below.                                                                                                                                                                                                                                                                               |
 | `late-response`    | `messageType`, `messageId`, `action?`, `reply` | A CALLRESULT or a CALLERROR settles nothing: `late`, `duplicate` or `unmatched`, which has no `action`. Refused ones with a usable id too.                                                                                                                                                                                                                         |
+| `overload`         | `messageType`, `messageId`, `action`           | A CALL or a SEND was refused for the [bound](#limits) of the messages being handled.                                                                                                                                                                                                                                                                               |
 | `write-failure`    | `messageType`, `messageId`                     | A reply was not handed over, or perhaps not: refused by the transport, no room, a deadline, a scheduler that throws, or the end of the connection. It is not tried again. After a write that had started, the peer may be left without it, and an outgoing `frame` event may still follow if the write ends late. Replies only: a CALL or a SEND has its `Result`. |
 | `receive-error`    | none                                           | An incoming message could not be processed: the validator threw, or a reply could not be encoded.                                                                                                                                                                                                                                                                  |
 
+- The `reason` of a `handler-error` is `exception` when the handler threw or rejected,
+  `response` when what it gave is refused, `middleware` for either of a middleware, and
+  `deadline` when none of them ended in time. A message can give several: one for each step
+  that fails.
+- A `receive-error` is also for a scheduler that does not take the deadline of a handler.
 - No event carries a payload, a description, the cause of a failure or an exception.
 - The text that gives `refused-frame` gives no `frame` event. The event comes before the
   answer, and before `invalid-payload`, `invalid-response` or `late-response` if the text gives
@@ -403,15 +666,14 @@ has these fields:
 - Events for the queue and its pressure ([#28][i28]).
 - Options for `send`, the CALLRESULTERROR for a response that the schema refuses, and what a
   received CALLRESULTERROR means to the handler that answered ([#21][i21]).
-- A handler gets its payload only: no context, no way to choose an error code, no deadline,
-  no bound on running handlers, no middleware ([#22][i22]).
+- The end of a connection aborts no `signal` and ends no handler ([#20][i20]).
 - Opt-in compatibility rules ([#24][i24]).
 - Signed messages ([#54][i54]).
 - SOAP sessions ([#30][i30], [#31][i31]).
 
 [codes]: validation.md#error-codes
+[i20]: https://github.com/open-ocpp-stack/ocpp-ts/issues/20
 [i21]: https://github.com/open-ocpp-stack/ocpp-ts/issues/21
-[i22]: https://github.com/open-ocpp-stack/ocpp-ts/issues/22
 [i24]: https://github.com/open-ocpp-stack/ocpp-ts/issues/24
 [i27]: https://github.com/open-ocpp-stack/ocpp-ts/issues/27
 [i28]: https://github.com/open-ocpp-stack/ocpp-ts/issues/28

@@ -63,8 +63,9 @@ internal. `/testing` controls the same ports for tests: `createVirtualTime` and
 `createSeededIds`. It patches no global, and the comments on their types state
 what `advance` waits for and what it does not. A session takes its message ids
 from the generator of its endpoint, and writes to and listens on a `Transport`.
-It dates its [events](rpc.md#events) by the clock of its endpoint. An endpoint keeps its
-scheduler, which no session uses yet.
+It dates its [events](rpc.md#events) by the clock of its endpoint. A session
+schedules the [deadlines](rpc.md#deadlines) of its calls and writes and those of its
+[handlers](rpc.md#limits) on the scheduler of its endpoint.
 
 `/transports/memory` also gives `createMemoryLink`: two `Transport` ends in
 memory, whose frames a script may lose, delay or duplicate, and which end once.
