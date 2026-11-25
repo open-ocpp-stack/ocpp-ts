@@ -146,9 +146,9 @@ test timeout of 30 s does not apply to them: they set their own,
 tests do not run on Bun. Bun runs the packed SDK in `package:verify`
 ([package boundaries](package-boundaries.md)).
 
-The budget is 20 s for all these files together. On 2026-11-24, with 10,000 and 2,500
-runs per version for the codec, the first two took 24.2 s in CI on #115 and 23.0 s on #117
-(under coverage), as the sum of their two times. The current defaults took 5.0 s
-on a development machine, where those took 10 s, and 15 s under coverage; they are
-not yet measured in CI. The third file took 1.6 s on a development machine and 2.5 s
-under coverage, and is not yet measured in CI either.
+The budget is 30 s for all these files together, in CI, under coverage and as the
+sum of their times. On 2026-11-25, with the defaults, the three files took 12.7 to
+27.4 s in 12 jobs (#132 to #134 and #138), and the first two alone took 14.7 to
+23.3 s in 4 jobs (#130 and #131). Compare several jobs before changing a number of
+runs. Fewer runs of the third file are not safe: at 2,000, two seeds left one of
+its cases unseen.
