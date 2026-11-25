@@ -27,7 +27,7 @@ it("finds the tests of the sessions", () => {
   expect(files.filter((name) => name.endsWith(".test.ts")).length).toBeGreaterThan(10);
 });
 
-it.each(files)("%s uses no real time and patches no global", (name) => {
+it.each(files)("%s waits for no real time and patches no global", (name) => {
   const source = readFileSync(new URL(name, directory), "utf8");
   expect(forbidden.flatMap((pattern) => pattern.exec(source)?.[0] ?? [])).toEqual([]);
 });

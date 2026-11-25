@@ -197,7 +197,7 @@ Limits left to other issues:
   budgets, and no second text of a command.
 - `session-stress.test.ts` loads both sides, and `session-properties.test.ts` plays random
   scenarios ([property tests](../property-tests.md)).
-- `deterministic-tests.test.ts` checks that the tests of the sessions use no real time.
+- `deterministic-tests.test.ts` checks that the tests of the sessions wait for no real time.
 
 ## Pros and Cons of the Options
 
