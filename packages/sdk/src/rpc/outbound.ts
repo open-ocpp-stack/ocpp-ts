@@ -308,9 +308,10 @@ function failedState(failure: OutboundFailure): OperationState {
 }
 
 /** For what is told and need not obey: a timer or a listener that stays has no effect. */
-function ignoreErrors(tell: () => void): void {
+function ignoreErrors(tell: (() => void) | undefined): void {
   try {
-    tell();
+    // A cancel function may be async.
+    void Promise.resolve(tell?.()).catch(() => {});
   } catch {
     // What ends must settle all the same.
   }
@@ -338,13 +339,16 @@ export function createOutbound<Context, Value, Failure>(
   const arm = (job: Job, name: DeadlineName, deadlineMs: number | null, task: () => void): void => {
     if (deadlineMs === null || deadlineMs === Infinity) return;
     let armed = true;
-    const cancel = scheduler.schedule(deadlineMs, () => {
-      if (armed) task();
-    });
+    let cancel: (() => void) | undefined;
+    // Before the timer is set: what the scheduler does then may disarm it.
     job.timers.set(name, () => {
       armed = false;
       ignoreErrors(cancel);
     });
+    cancel = scheduler.schedule(deadlineMs, () => {
+      if (armed) task();
+    });
+    if (!armed) ignoreErrors(cancel);
   };
 
   const disarm = (job: Job, ...names: DeadlineName[]): void => {
@@ -576,7 +580,8 @@ export function createOutbound<Context, Value, Failure>(
           // The write may have started while the scheduler set this timer.
           if (job.state === "queued") job.fail({ kind: "deadline", deadline: "queue" });
         });
-        arm(job, "total", deadlines.totalMs, () => expire(job, "total"));
+        // The call may have ended while the scheduler set the queue deadline.
+        if (live.has(job)) arm(job, "total", deadlines.totalMs, () => expire(job, "total"));
       });
       const { outcome, cancel } = operation;
       return Object.freeze({
