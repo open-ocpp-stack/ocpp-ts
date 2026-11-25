@@ -576,7 +576,7 @@ import type { HandlerContext, Middleware } from "@open-ocpp-stack/ocpp-ts";
 
 /**
  * Outermost middleware of a CSMS: answers SecurityError to what a station sends
- * while its last BootNotification is not answered Accepted.
+ * while its last BootNotification, aborted ones aside, is not answered Accepted.
  *
  * @param triggered Whether the CSMS asked for this message, which a 2.x station
  * may then send while Pending.
@@ -589,6 +589,8 @@ export function refuseBeforeBoot(
     const { action, connection, session } = context;
     if (action === "BootNotification") {
       const outcome = await next();
+      // The station may have booted on a new connection since.
+      if (context.signal.aborted) return outcome;
       const status = outcome.kind === "response" ? outcome.payload["status"] : undefined;
       statuses.set(connection.identity, status);
       return outcome;
@@ -618,8 +620,9 @@ What the editions ask of the CSMS, read for each:
   `triggered` tells them: the application knows what it asked for.
 
 What is the policy of this example, which no clause settles: on 2.0.1 and 2.1, the same
-answer before any BootNotification and after one that got no response. On every edition,
-an acceptance that outlives its connection. On 2.1, a SEND before acceptance is dropped:
+answer before any BootNotification and after one whose handler failed. On every edition,
+an acceptance that outlives its connection, or a later BootNotification that is aborted.
+On 2.1, a SEND before acceptance is dropped:
 P2-21 FR.07 says "CSMS SHALL NOT respond with a message".
 
 Its limits:
@@ -633,8 +636,10 @@ Its limits:
   invalid payload, and no clause read here orders them: implementation policy.
 - The `Map` of statuses grows with each identity that sends a message called
   BootNotification, and is never emptied. An application bounds or persists it.
-- A BootNotification that gets no response, because its handler threw or ended after the
-  deadline, cancels an earlier acceptance.
+- A BootNotification whose handler threw or gave an invalid response, or that is rejected,
+  cancels an earlier acceptance. One that is aborted, at its deadline or by the end of its
+  connection, changes nothing: the status stays what it was, even if its handler answers
+  later. The station may have been accepted on a new connection since.
 - The status is recorded before the response is written: a write that fails leaves the
   station accepted here.
 

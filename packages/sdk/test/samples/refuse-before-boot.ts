@@ -3,7 +3,7 @@ import type { HandlerContext, Middleware } from "../../src/index.js";
 
 /**
  * Outermost middleware of a CSMS: answers SecurityError to what a station sends
- * while its last BootNotification is not answered Accepted.
+ * while its last BootNotification, aborted ones aside, is not answered Accepted.
  *
  * @param triggered Whether the CSMS asked for this message, which a 2.x station
  * may then send while Pending.
@@ -16,6 +16,8 @@ export function refuseBeforeBoot(
     const { action, connection, session } = context;
     if (action === "BootNotification") {
       const outcome = await next();
+      // The station may have booted on a new connection since.
+      if (context.signal.aborted) return outcome;
       const status = outcome.kind === "response" ? outcome.payload["status"] : undefined;
       statuses.set(connection.identity, status);
       return outcome;

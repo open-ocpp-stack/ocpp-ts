@@ -10,8 +10,9 @@
 //   to a message triggered by TriggerMessageRequest, GetBaseReportRequest or
 //   GetReportRequest.
 // Policy of this example, which no clause settles: on 2.x the same before any
-// BootNotification and after one that got no response, on every edition an
-// acceptance that outlives its connection, and the SENDs of 2.1 that are dropped.
+// BootNotification and after one whose handler failed, on every edition an
+// acceptance that outlives its connection or a later BootNotification that is
+// aborted, and the SENDs of 2.1 that are dropped.
 import { describe, expect, it } from "vite-plus/test";
 import {
   call,
@@ -23,10 +24,12 @@ import {
   send,
 } from "../src/index.js";
 import type { HandlerContext, Result } from "../src/index.js";
+import { createVirtualTime } from "../src/testing/index.js";
 import { createMemoryLink } from "../src/transports/memory.js";
 import { at, editions, stream, streamed } from "./handler-peer.js";
 import type { Edition } from "./handler-peer.js";
-import { watchRejections } from "./rpc-integration-pair.js";
+import { deferred, watchRejections } from "./rpc-integration-pair.js";
+import type { Deferred } from "./rpc-integration-pair.js";
 import { refuseBeforeBoot } from "./samples/refuse-before-boot.js";
 import { offer16, offer201, offer21, untyped, unwrap } from "./session-peer.js";
 
@@ -34,7 +37,7 @@ watchRejections();
 
 const offers = { "1.6": offer16, "2.0.1": offer201, "2.1": offer21 };
 const security = { code: "SecurityError", description: "", details: {} };
-type Status = "Accepted" | "Pending" | "Rejected" | "fails";
+type Status = "Accepted" | "Pending" | "Rejected" | "fails" | Deferred;
 
 /** A CSMS whose stations connect by their identity. */
 function open(version: Edition, triggered?: (context: HandlerContext) => boolean) {
@@ -45,7 +48,10 @@ function open(version: Edition, triggered?: (context: HandlerContext) => boolean
   const handled: string[] = [];
   let status: Status = "Accepted";
   const offer = offers[version];
-  const csms = createCsms({ offers: [offer], middleware: [refuseBeforeBoot(triggered)] });
+  const time = createVirtualTime({ start: new Date(at) });
+  const { clock, scheduler } = time;
+  const middleware = [refuseBeforeBoot(triggered)];
+  const csms = createCsms({ offers: [offer], middleware, clock, scheduler });
   const station = createStation({ offers: [offer] });
 
   function connect(identity = "CP-1") {
@@ -61,6 +67,7 @@ function open(version: Edition, triggered?: (context: HandlerContext) => boolean
     untyped(onCalls, sessions.csms, {
       BootNotification: () => {
         if (status === "fails") throw new Error("The database is down");
+        if (typeof status === "object") return status.promise;
         return { status, currentTime: at, interval: 10 };
       },
       Heartbeat: () => {
@@ -88,7 +95,7 @@ function open(version: Edition, triggered?: (context: HandlerContext) => boolean
       },
     };
   }
-  return { connect, handled };
+  return { connect, handled, time };
 }
 
 const refused = expect.objectContaining(security) as unknown;
@@ -170,6 +177,62 @@ describe.each(editions)("a CSMS that refuses a station before boot, on %s", (ver
     expect(handled).toEqual(["CP-1", "CP-1"]);
   });
 });
+
+describe.each(editions)(
+  "a CSMS whose BootNotification ends after its message, on %s",
+  (version) => {
+    const response = (status: string) => ({ status, currentTime: at, interval: 10 });
+
+    it.each<[string, (held: Deferred) => void]>([
+      ["is answered Rejected", ({ resolve }) => resolve(response("Rejected"))],
+      ["is answered Pending", ({ resolve }) => resolve(response("Pending"))],
+      ["throws", ({ reject }) => reject(new Error("late"))],
+    ])("keeps the acceptance of a new connection when the old one %s", async (_, end) => {
+      const { connect, time } = open(version);
+      const [first, held] = [connect(), deferred()];
+      const cut = first.boot(held);
+      await time.advance(0);
+      first.link.disconnect();
+      expect(await cut).toMatchObject({ kind: "outcome-unknown" });
+      const next = connect();
+      expect(await next.boot("Accepted")).toBe("ok");
+      expect(await next.heartbeat()).toBe("ok");
+      end(held);
+      await time.advance(0);
+      expect(await next.heartbeat()).toBe("ok");
+    });
+
+    it("does not accept a station on a connection that ended", async () => {
+      const { connect, time } = open(version);
+      const [first, held] = [connect(), deferred()];
+      const cut = first.boot(held);
+      await time.advance(0);
+      first.link.disconnect();
+      await cut;
+      held.resolve(response("Accepted"));
+      await time.advance(0);
+      expect(await connect().heartbeat()).toEqual(refused);
+    });
+
+    it.each<[string, readonly Status[], boolean]>([
+      ["an acceptance", ["Accepted"], true],
+      ["a refusal", ["Accepted", "Rejected"], false],
+      ["nothing", [], false],
+    ])("keeps %s when its deadline elapses", async (_, before, accepted) => {
+      const { connect, time } = open(version);
+      const { boot, heartbeat } = connect();
+      for (const status of before) await boot(status);
+      const held = deferred();
+      const late = boot(held);
+      await time.advance(30_000);
+      expect(await late).toMatchObject({ code: "InternalError" });
+      expect(await heartbeat()).toEqual(accepted ? "ok" : refused);
+      held.resolve(response(accepted ? "Rejected" : "Accepted"));
+      await time.advance(0);
+      expect(await heartbeat()).toEqual(accepted ? "ok" : refused);
+    });
+  },
+);
 
 it("a 2.1 CSMS drops a SEND before boot acceptance, without any answer", async () => {
   const { boot, sessions, answers } = open("2.1").connect();
