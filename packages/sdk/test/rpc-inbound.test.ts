@@ -143,7 +143,9 @@ describe.each(editions)("incoming messages on %s", (version) => {
     ["a long CALLRESULT", (id) => [3, id, accepted, {}], resultError(wrapperCode)],
     ["a short CALLERROR", (id) => [4, id, "InternalError"], []],
     ["a CALLERROR whose code is a number", (id) => [4, id, 1, "", {}], []],
+    ["a CALLERROR whose description is a number", (id) => [4, id, "InternalError", 1, {}], []],
     ["a CALLERROR whose details are null", (id) => [4, id, "InternalError", "", null], []],
+    ["a CALLERROR whose details are an array", (id) => [4, id, "InternalError", longText, []], []],
   ])("settle their CALL when refused: %s", async (_, frame, answers) => {
     const csms = open(version, "csms");
     const outcome = csms.call("Reset", resetOf(version));
@@ -312,6 +314,32 @@ describe.each(editions)("incoming messages on %s", (version) => {
       );
     }
   });
+});
+
+// P4-201 and P4-21 Table 7 `string[255]`.
+it.each(modern)("a %s CALLERROR with a long description settles its CALL only", async (version) => {
+  const csms = open(version, "csms");
+  const outcomes = [1, 2].map(() => csms.call("Reset", resetOf(version)));
+  const settled: number[] = [];
+  outcomes.forEach((outcome, index) => void outcome.then(() => settled.push(index)));
+  const long = (id: unknown) => [4, id, "InternalError", longText, { at: 1 }];
+  for (const id of ["other", "", longId, 2, null, "2"]) await csms.receive(long(id));
+  expect(settled).toEqual([1]);
+  await expect(outcomes[1]).resolves.toEqual({
+    ok: false,
+    error: { kind: "invalid-response", message: expect.stringMatching(/./) },
+  });
+  expect(csms.written).toHaveLength(2);
+  const refusal = { type: "refused-frame", messageType: 4 };
+  expect(csms.faults()).toEqual([
+    { ...refusal, reason: "invalid-error", messageId: "other" },
+    { ...refusal, reason: "invalid-message-id", messageId: "" },
+    { ...refusal, reason: "invalid-message-id", messageId: longId },
+    { ...refusal, reason: "invalid-message-id" },
+    { ...refusal, reason: "invalid-message-id" },
+    { ...refusal, reason: "invalid-error", messageId: "2" },
+    { type: "invalid-response", messageId: "2", action: "Reset" },
+  ]);
 });
 
 it.each(modern)("a signed CALL on %s is neither reported nor answered", async (version) => {

@@ -1,8 +1,8 @@
 // The OCPP-J side of a session: the only file of `rpc` that knows its frames.
 import type { Version } from "../model/index.js";
-import { isObject, signedCallArity, versionRules } from "../wire/frames.js";
+import { signedCallArity, versionRules } from "../wire/frames.js";
 import { decodeFrame, encodeFrame } from "../wire/index.js";
-import type { DecodeResult, EncodableFrame, OcppFrame, Payload } from "../wire/index.js";
+import type { DecodeResult, EncodableFrame, OcppFrame } from "../wire/index.js";
 import { messageTypes } from "./events.js";
 import type { Channel, InboundMessage, OutboundMessage } from "./messages.js";
 import type { Transport } from "./ports.js";
@@ -61,26 +61,7 @@ function refusedMessageOf(
   const signed = refused === "call" && signedCall && frame.length === signedCallArity;
   if (signed && reason === "invalid-payload") return undefined;
 
-  const [, , actionOrCode, description, details] = frame;
-  // Temporary (#19): a CALLERROR refused only for a field limit (the 2.x
-  // description over 255 characters, P4 Table 7) still settles its call.
-  if (
-    reason === "invalid-error" &&
-    refused === "error" &&
-    messageId !== undefined &&
-    typeof actionOrCode === "string" &&
-    typeof description === "string" &&
-    isObject(details)
-  ) {
-    return {
-      kind: "error",
-      messageId,
-      code: actionOrCode,
-      description,
-      details: details as Payload,
-    };
-  }
-
+  const [, , action] = frame;
   // The decoder checks the action before the payload.
   const hasAction = reason === "invalid-payload" && (refused === "call" || refused === "send");
   return {
@@ -89,7 +70,7 @@ function refusedMessageOf(
     message,
     ...(refused !== undefined && { refused }),
     ...(messageId !== undefined && { messageId }),
-    ...(hasAction && { action: actionOrCode as string }),
+    ...(hasAction && { action: action as string }),
     ...(response.kind !== "ignore" && {
       due: {
         kind: response.kind === "call-error" ? "error" : "result-error",

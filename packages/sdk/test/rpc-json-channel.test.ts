@@ -268,9 +268,24 @@ describe("JSON channel, refused frames", () => {
     ]);
   });
 
-  it.each(modern)("gives a %s CALLERROR refused only for its long description", (version) => {
+  // P4-201 and P4-21 Table 7 `string[255]`.
+  it.each(modern)("refuses a %s CALLERROR for its long description", (version) => {
+    const error = (length: number) => [4, "a-1", "InternalError", "x".repeat(length), {}];
+    expect([...receive(version, error(256)), ...receive(version, error(255))]).toEqual([
+      {
+        kind: "refused",
+        reason: "invalid-error",
+        message: expect.stringMatching(/./),
+        refused: "error",
+        messageId: "a-1",
+      },
+      expect.objectContaining({ kind: "error", messageId: "a-1" }),
+    ]);
+  });
+
+  it("gives a 1.6 CALLERROR whatever the length of its description", () => {
     const description = "x".repeat(256);
-    expect(receive(version, [4, "a-1", "InternalError", description, { at: 1 }])).toEqual([
+    expect(receive("1.6", [4, "a-1", "InternalError", description, { at: 1 }])).toEqual([
       { kind: "error", messageId: "a-1", code: "InternalError", description, details: { at: 1 } },
     ]);
   });

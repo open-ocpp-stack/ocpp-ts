@@ -230,19 +230,17 @@ describe("session frame decoding", () => {
   });
 
   it.each(["2.0.1", "2.1"] as const)(
-    "resolves a call on a %s CALLERROR whose description exceeds 255 characters",
+    "refuses a %s CALLERROR whose description exceeds 255 characters, which settles its call",
     async (version) => {
       // Typed as 2.1 to pick one payload shape; the session runs on `version`.
       const station = peer(version as "2.1", "station");
       const outcome = call(station.session, "BootNotification", modernBoot);
-      // P4 Table 7: ErrorDescription is string[255]. The codec still refuses
-      // the frame; the session tolerates a limit-only refusal of a CALLERROR.
-      const description = "x".repeat(256);
-      await station.receive([4, "1", "InternalError", description, { at: 1 }]);
-      expect(station.incoming).toEqual([4]);
+      // P4 Table 7: ErrorDescription is string[255].
+      await station.receive([4, "1", "InternalError", "x".repeat(256), { at: 1 }]);
+      expect(station.incoming).toEqual([]);
       await expect(outcome).resolves.toEqual({
         ok: false,
-        error: { kind: "remote", code: "InternalError", description, details: { at: 1 } },
+        error: { kind: "invalid-response", message: expect.stringMatching(/./) },
       });
     },
   );
