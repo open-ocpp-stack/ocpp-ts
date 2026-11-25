@@ -24,6 +24,9 @@ const rulesOf = (...rules: [TestRule, ...TestRule[]]) =>
   )("Reset", "incoming-request");
 const apply = (payload: unknown, ...rules: [TestRule, ...TestRule[]]) =>
   applyRules(rulesOf(...rules), payload, "apply");
+/** An outcome in short: the reason of what did not run, or the status and its count. */
+const verdict = (outcome: ReturnType<typeof apply>["outcomes"][number]) =>
+  "reason" in outcome ? outcome.reason : `${outcome.status} ${outcome.matches}`;
 const json = (text: string): unknown => JSON.parse(text);
 
 describe("compileRules", () => {
@@ -181,27 +184,169 @@ describe("applyRules", () => {
     expect(normalized).toEqual({ list: [{ b: 1 }, { b: 2 }] });
   });
 
-  it.each<[string, TestRule, TestRule]>([
-    ["read one path", removeNull("r", "/a"), rename("s", "/a", "b")],
-    ["rename to one name", rename("r", "/a", "c"), rename("s", "/b", "c")],
-    ["rename one after the other", rename("r", "/a", "b"), rename("s", "/b", "c")],
-    ["swap two names", rename("r", "/a", "b"), rename("s", "/b", "a")],
-    ["rename onto a removed one", removeNull("r", "/b"), rename("s", "/a", "b")],
-    ["share an item path", removeNull("r", "/l/*/a"), rename("s", "/l/*/b", "a")],
-  ])("rejects both of two rules that %s", (_label, left, right) => {
-    const payload = { a: null, l: [{ a: null }], kept: null };
-    for (const pair of [
-      [left, right],
-      [right, left],
-    ] as const) {
-      const { normalized, outcomes } = apply(payload, ...pair, removeNull("other", "/kept"));
-      expect(normalized).toEqual({ a: null, l: [{ a: null }] });
-      expect(outcomes).toEqual([
-        { rule: pair[0].id, status: "rejected", reason: "conflicting-rules" },
-        { rule: pair[1].id, status: "rejected", reason: "conflicting-rules" },
-        { rule: "other", status: "applied", matches: 1 },
-      ]);
-    }
+  it("gives no-match to a rule and its duplicate when the property is absent", () => {
+    const payload = {};
+    const result = apply(payload, removeNull("r", "/a"), removeNull("s", "/a"));
+    expect(result.normalized).toBe(payload);
+    expect(result.outcomes.map(verdict)).toEqual(["no-match", "no-match"]);
+  });
+
+  const removeA = removeNull("removeA", "/a");
+  const removeB = removeNull("removeB", "/b");
+  const removeInner = removeNull("removeInner", "/p/x");
+  const removeItem = removeNull("removeItem", "/l/*/a");
+  const aToB = rename("aToB", "/a", "b");
+  const aToC = rename("aToC", "/a", "c");
+  const bToA = rename("bToA", "/b", "a");
+  const bToC = rename("bToC", "/b", "c");
+  const bToAItem = rename("bToAItem", "/l/*/b", "a");
+  const pToQ = rename("pToQ", "/p", "q");
+  const pToA = rename("pToA", "/p", "a");
+  const innerToA = rename("innerToA", "/p/x", "a");
+
+  // Each pair in the order of the profile, then in the other one.
+  it.each<[string, object, TestRule, TestRule, object, string[]]>([
+    ["remove null, rename", { a: null }, removeA, aToB, {}, ["applied 1", "no-match"]],
+    ["rename, remove null", { a: null }, aToB, removeA, { b: null }, ["applied 1", "no-match"]],
+    ["remove null, rename a value", { a: 1 }, removeA, aToB, { b: 1 }, ["no-match", "applied 1"]],
+    ["rename a value, remove null", { a: 1 }, aToB, removeA, { b: 1 }, ["applied 1", "no-match"]],
+    ["a then b to c, a present", { a: 1 }, aToC, bToC, { c: 1 }, ["applied 1", "no-match"]],
+    ["b then a to c, a present", { a: 1 }, bToC, aToC, { c: 1 }, ["no-match", "applied 1"]],
+    [
+      "a then b to c, both present",
+      { a: 1, b: 2 },
+      aToC,
+      bToC,
+      { b: 2, c: 1 },
+      ["applied 1", "target-exists"],
+    ],
+    [
+      "b then a to c, both present",
+      { a: 1, b: 2 },
+      bToC,
+      aToC,
+      { a: 1, c: 2 },
+      ["applied 1", "target-exists"],
+    ],
+    ["chain a to b to c", { a: 1 }, aToB, bToC, { c: 1 }, ["applied 1", "applied 1"]],
+    ["chain, the last link first", { a: 1 }, bToC, aToB, { b: 1 }, ["no-match", "applied 1"]],
+    ["chain, b taken", { a: 1, b: 2 }, aToB, bToC, { a: 1, c: 2 }, ["target-exists", "applied 1"]],
+    [
+      "chain, b freed first",
+      { a: 1, b: 2 },
+      bToC,
+      aToB,
+      { b: 1, c: 2 },
+      ["applied 1", "applied 1"],
+    ],
+    ["there and back", { a: 1 }, aToB, bToA, { a: 1 }, ["applied 1", "applied 1"]],
+    ["back and there", { a: 1 }, bToA, aToB, { b: 1 }, ["no-match", "applied 1"]],
+    [
+      "swap, both present",
+      { a: 1, b: 2 },
+      aToB,
+      bToA,
+      { a: 1, b: 2 },
+      ["target-exists", "target-exists"],
+    ],
+    [
+      "swap the other way",
+      { a: 1, b: 2 },
+      bToA,
+      aToB,
+      { a: 1, b: 2 },
+      ["target-exists", "target-exists"],
+    ],
+    [
+      "remove null, rename onto the free name",
+      { a: 1, b: null },
+      removeB,
+      aToB,
+      { b: 1 },
+      ["applied 1", "applied 1"],
+    ],
+    [
+      "rename onto a null, remove it",
+      { a: 1, b: null },
+      aToB,
+      removeB,
+      { a: 1 },
+      ["target-exists", "applied 1"],
+    ],
+    [
+      "in items, remove null, rename onto the free name",
+      { l: [{ a: null, b: 1 }, { b: 2 }] },
+      removeItem,
+      bToAItem,
+      { l: [{ a: 1 }, { a: 2 }] },
+      ["applied 1", "applied 2"],
+    ],
+    [
+      "in items, rename onto a null, remove it",
+      { l: [{ a: null, b: 1 }, { b: 2 }] },
+      bToAItem,
+      removeItem,
+      { l: [{ b: 1 }, { b: 2 }] },
+      ["target-exists", "applied 1"],
+    ],
+    [
+      "rename the parent, change the child",
+      { p: { x: null } },
+      pToQ,
+      removeInner,
+      { q: { x: null } },
+      ["applied 1", "no-match"],
+    ],
+    [
+      "change the child, rename the parent",
+      { p: { x: null } },
+      removeInner,
+      pToQ,
+      { q: {} },
+      ["applied 1", "applied 1"],
+    ],
+    [
+      "rename the parent, rename the child",
+      { p: { x: 1 } },
+      pToA,
+      innerToA,
+      { a: { x: 1 } },
+      ["applied 1", "no-match"],
+    ],
+    [
+      "rename the child, rename the parent",
+      { p: { x: 1 } },
+      innerToA,
+      pToA,
+      { a: { a: 1 } },
+      ["applied 1", "applied 1"],
+    ],
+  ])("runs in order two rules that meet: %s", (_label, input, first, second, output, verdicts) => {
+    const payload = deepFreeze(input);
+    const applied = apply(payload, first, second);
+    expect(applied.normalized).toEqual(output);
+    expect(applied.outcomes.map(verdict)).toEqual(verdicts);
+    expect(applied.outcomes.map(({ rule }) => rule)).toEqual([first.id, second.id]);
+
+    const audit = applyRules(rulesOf(first, second), payload, "audit");
+    expect(audit.normalized).toBe(payload);
+    expect(audit.outcomes.map(verdict)).toEqual(
+      verdicts.map((text) => text.replace("applied", "would-apply")),
+    );
+  });
+
+  it("puts a renamed property last in its object", () => {
+    const renamed = (to: string) =>
+      JSON.stringify(apply(json('{"a":1,"b":2,"c":3}'), rename("r", "/a", to)).normalized);
+    expect(renamed("z")).toBe('{"b":2,"c":3,"z":1}');
+    expect(renamed("0")).toBe('{"0":1,"b":2,"c":3}');
+  });
+
+  it("shares with the original what no rule changed, so a later change reaches both", () => {
+    const payload = { a: null, kept: { deep: 1 } };
+    const { original, normalized } = apply(payload, removeNull("r", "/a"));
+    (normalized as typeof payload).kept.deep = 2;
+    expect(original).toEqual({ a: null, kept: { deep: 2 } });
   });
 
   it("does not take two objects of one name for one path", () => {

@@ -15,8 +15,6 @@ export interface CompiledRule {
   readonly id: string;
   readonly path: RulePath;
   readonly to: string | undefined;
-  /** Another rule of the same action and direction reads or writes its path. */
-  readonly conflicting: boolean;
 }
 
 /**
@@ -30,11 +28,7 @@ type RuleOutcome =
       readonly matches: number;
     }
   | { readonly rule: string; readonly status: "skipped"; readonly reason: "no-match" }
-  | {
-      readonly rule: string;
-      readonly status: "rejected";
-      readonly reason: "conflicting-rules" | "target-exists";
-    };
+  | { readonly rule: string; readonly status: "rejected"; readonly reason: "target-exists" };
 
 export interface Normalization {
   /** The payload as received, never changed. */
@@ -52,28 +46,12 @@ type RuleSelector = (action: string, direction: CompatibilityDirection) => reado
 
 const NO_RULES: readonly CompiledRule[] = Object.freeze([]);
 
-/** The paths a rule reads or writes, each as one comparable text. */
-const touched = ({ path, to }: Pick<CompiledRule, "path" | "to">) =>
-  [path.property, ...(to === undefined ? [] : [to])].map((name) =>
-    JSON.stringify([...path.parents, name]),
-  );
-
-function compileGroup(rules: readonly PayloadRule[]): readonly CompiledRule[] {
-  const compiled = rules.map((rule) => ({
-    id: rule.id,
-    // The profile was checked: the path parses.
-    path: parsePath(rule.path) as RulePath,
-    to: rule.behavior === "rename-property" ? rule.to : undefined,
-  }));
-  const uses = new Map<string, number>();
-  for (const path of compiled.flatMap(touched)) {
-    uses.set(path, (uses.get(path) ?? 0) + 1);
-  }
-  return compiled.map((rule) => ({
-    ...rule,
-    conflicting: touched(rule).some((path) => (uses.get(path) ?? 0) > 1),
-  }));
-}
+const compileRule = (rule: PayloadRule): CompiledRule => ({
+  id: rule.id,
+  // The profile was checked: the path parses.
+  path: parsePath(rule.path) as RulePath,
+  to: rule.behavior === "rename-property" ? rule.to : undefined,
+});
 
 /**
  * Compiles the payload rules of `profile` for a session of `version`, and
@@ -90,15 +68,14 @@ export function compileRules(profile: CompatibilityProfile, version: Version): R
     );
   }
   const key = (action: string, direction: CompatibilityDirection) => `${direction} ${action}`;
-  const groups = new Map<string, PayloadRule[]>();
+  const groups = new Map<string, CompiledRule[]>();
   for (const rule of rules) {
     if (rule.behavior !== "accept-long-error-description") {
       const name = key(rule.action, rule.direction);
-      groups.set(name, [...(groups.get(name) ?? []), rule]);
+      groups.set(name, [...(groups.get(name) ?? []), compileRule(rule)]);
     }
   }
-  const compiled = new Map([...groups].map(([name, group]) => [name, compileGroup(group)]));
-  return (action, direction) => compiled.get(key(action, direction)) ?? NO_RULES;
+  return (action, direction) => groups.get(key(action, direction)) ?? NO_RULES;
 }
 
 type Container = Record<string | number, unknown>;
@@ -154,11 +131,8 @@ function replace(site: Site, value: Container): void {
 
 /** Runs one rule on `payload`, which it does not change. */
 function run(rule: CompiledRule, payload: unknown): { payload: unknown; outcome: RuleOutcome } {
-  const { id, path, to, conflicting } = rule;
+  const { id, path, to } = rule;
   const { property } = path;
-  if (conflicting) {
-    return { payload, outcome: { rule: id, status: "rejected", reason: "conflicting-rules" } };
-  }
   const root: Site = { value: payload, parent: undefined, key: "" };
   const matching = sitesOf(root, path).filter(
     ({ value }) =>

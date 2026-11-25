@@ -85,9 +85,9 @@ property name. Empty tokens, list indexes and `__proto__` are refused, and no
 path names a property called `*`. `accept-long-error-description` has no path
 and is for OCPP 2.0.1 and 2.1. The module that runs the rules on a payload is
 internal, and no session uses it yet. The rules run in the order of the profile,
-each on what the one before left. Two rules of one action and direction that read
-or write one path are both rejected, and so is a rename onto a property that
-exists, in all the items of its path.
+each on what the one before left, so the order decides between two rules that
+meet on one property. A rename is rejected, in all the items of its path, when one
+object it would change already has the new name.
 
 Architecture decisions are recorded as MADR in
 [`docs/decisions/`](decisions/README.md).

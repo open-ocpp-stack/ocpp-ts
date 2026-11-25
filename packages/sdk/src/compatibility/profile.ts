@@ -84,8 +84,9 @@ export interface CompatibilityProfile<
   readonly appliesTo: { readonly versions: readonly [V, ...V[]] };
   /**
    * At least one rule. They run in this order, each on what the one before
-   * left. Two payload rules of one action and direction that read or write one
-   * path are both rejected when they run.
+   * left. So the order decides between two rules that meet on one property: the
+   * first may remove, rename or add what the second looks for, or free the name
+   * it renames to.
    */
   readonly rules: readonly [Rule, ...Rule[]];
 }
