@@ -104,6 +104,42 @@ ignore is decided by the RPC layer (#19, #21).
   `authorizeAction` refuses an action of another version as `unknown-action`.
 - No lenient admission: a payload is checked as received, with no type
   coercion and no property the schema forbids. Compatibility profiles are #24.
+- [`multipleOf`](#multipleof) is the exception: it has a deliberate tolerance and three
+  numeric limits.
+
+## `multipleOf`
+
+`multipleOf` is not checked in exact decimal arithmetic. It applies to the numbers
+that `JSON.parse` returns, in binary floating point. The vendored schemas use it in
+1.6 only, always with 0.1, for `limit` and `minChargingRate` in `SetChargingProfile`,
+`RemoteStartTransaction` and the `GetCompositeSchedule` response. An
+[extension](#extensions) schema gets the same check with the divisor it declares.
+
+**Tolerance.** Unless the value and the divisor are both integers, the value passes
+when its quotient `q = value / divisor` is within `4 * Number.EPSILON * abs(q)` of an
+integer. This is deliberate
+([ADR 0004](decisions/0004-in-house-json-schema-subset-engine.md#multipleof-tolerance-2026-11-25-137)):
+it accepts a value that is only inexact because it was computed.
+
+| Value under 0.1                                 | Verdict                                                  |
+| ----------------------------------------------- | -------------------------------------------------------- |
+| 44229.1                                         | accepted                                                 |
+| 44228.99999999999, computed as 64.1 \* 230 \* 3 | accepted                                                 |
+| 1000000.0000000002                              | accepted: the check cannot tell it from a computed value |
+| 44228.95                                        | refused, category `value`                                |
+
+The tolerance grows with the quotient. An application that needs exact decimal
+multiples checks them itself.
+
+**Numeric limits.** These are known defects, not a choice.
+[#146](https://github.com/open-ocpp-stack/ocpp-ts/issues/146) decides on them before
+v1.0, so do not rely on these verdicts.
+
+| Limit           | Applies to                                                             | Verdict                                                                                       | Under 0.1    | Under 1e-7   |
+| --------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ------------ | ------------ |
+| Saturation      | a quotient of 2^49 or more, unless value and divisor are both integers | every value with a finite quotient is accepted                                                | from 5.6e13  | from 5.6e7   |
+| Overflow        | a quotient that overflows to `Infinity`                                | every value is refused, exact multiples included                                              | from 1.8e307 | from 1.8e301 |
+| Unsafe integers | an integer divisor and a value beyond 2^53                             | the binary value decides: 1e23 is refused under 10, and 1152921504606847000 accepted under 16 | no           | no           |
 
 ## Bounds and diagnostics
 
@@ -249,7 +285,8 @@ Registries are plain data passed to `createValidator({ version, schemas, extensi
 The validator copies and freezes them at creation and compiles every
 registry schema then, with the same engine and rules as the vendored schemas:
 each schema declares `$schema` (draft-04 or draft-06) and uses only the
-supported keywords, else `createValidator` throws a `TypeError`. There is no
+supported keywords, else `createValidator` throws a `TypeError`. The limits of
+[`multipleOf`](#multipleof) depend on the divisor it declares. There is no
 module-level registry: two validators of one version with different registries
 give different results, and changing the input objects afterwards changes
 nothing.
