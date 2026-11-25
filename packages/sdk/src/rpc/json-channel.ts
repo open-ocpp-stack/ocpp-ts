@@ -1,43 +1,13 @@
 // The OCPP-J side of a session: the only file of `rpc` that knows its frames.
-import type { Result, Version } from "../model/index.js";
+import type { Version } from "../model/index.js";
 import { isObject, signedCallArity, versionRules } from "../wire/frames.js";
 import { decodeFrame, encodeFrame } from "../wire/index.js";
 import type { DecodeResult, EncodableFrame, OcppFrame, Payload } from "../wire/index.js";
-import type { InboundMessage, OutboundMessage } from "./messages.js";
+import { messageTypes } from "./events.js";
+import type { Channel, InboundMessage, OutboundMessage } from "./messages.js";
 import type { Transport } from "./ports.js";
 
-/** A message ready to be written. */
-interface EncodedMessage {
-  /** What `Channel.write` takes. */
-  readonly raw: string;
-  /** The payload, or the details of an error, as the receiver reads it. */
-  readonly payload: unknown;
-}
-
-interface ChannelListener {
-  message(message: InboundMessage): void;
-  closed(cause?: unknown): void;
-}
-
-export interface Channel {
-  /** Reads each value of the message once. Never throws: gives the cause. */
-  encode(message: OutboundMessage): Result<EncodedMessage, unknown>;
-  /** As `Transport.write`. */
-  write(raw: string): Promise<void>;
-  /** Sets the listener of the connection. */
-  subscribe(listener: ChannelListener): void;
-}
-
 type Kind = OutboundMessage["kind"];
-
-/** The message type number of each kind. */
-export const messageTypes = Object.freeze({
-  call: 2,
-  result: 3,
-  error: 4,
-  "result-error": 5,
-  send: 6,
-} as const satisfies Record<Kind, OcppFrame[0]>);
 
 const kinds: ReadonlyMap<number, Kind> = new Map(
   Object.entries(messageTypes).map(([kind, type]) => [type, kind as Kind]),

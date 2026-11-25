@@ -1,16 +1,15 @@
 // What a session makes of the messages it receives.
-import type { Result, Role } from "../model/index.js";
+import type { Result } from "../model/index.js";
 import type { PayloadKind, ValidationContext, ValidationFailure } from "../validation/index.js";
 import { isObject, versionRules } from "../wire/frames.js";
 import type { Payload } from "../wire/index.js";
 import { peer, refusalOf } from "./actions.js";
-import type { ActionScope } from "./actions.js";
+import type { ActionScope, EngineScope, OfferInternals } from "./actions.js";
 import type { Correlation } from "./correlation.js";
+import { messageTypes } from "./events.js";
 import type { SessionEvents } from "./events.js";
-import { messageTypes } from "./json-channel.js";
-import type { Channel } from "./json-channel.js";
-import type { InboundMessage, OutboundMessage, RefusedMessage } from "./messages.js";
-import type { CallFailure, OfferInternals, SendFailure } from "./session.js";
+import type { Channel, InboundMessage, OutboundMessage, RefusedMessage } from "./messages.js";
+import type { ReplyFailure } from "./operations.js";
 
 export type Handler = (payload: Payload | null) => unknown;
 type Failure = ValidationFailure<ActionScope["version"]>;
@@ -22,7 +21,6 @@ export interface PendingCall {
   readonly context: ValidationContext | undefined;
 }
 
-export type ReplyFailure = Exclude<CallFailure, SendFailure>;
 type ReplyResult = Result<Payload, ReplyFailure>;
 
 type ActionMessage = Extract<OutboundMessage, { kind: "call" | "send" }>;
@@ -84,7 +82,7 @@ export function createInbound({
   settle,
   emit,
 }: {
-  readonly scope: ActionScope & { readonly role: Role; readonly offer: OfferInternals };
+  readonly scope: EngineScope;
   readonly handlers: ReadonlyMap<string, Handler>;
   readonly encode: Channel["encode"];
   /** Hands a reply over at once. */

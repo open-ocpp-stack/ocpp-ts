@@ -20,6 +20,7 @@ import type {
   ActionDescriptor,
   AuthorizationErrorCode,
   ValidationExtensions,
+  Validator,
 } from "../validation/index.js";
 
 type SessionVersion = ProtocolProfile["version"];
@@ -162,11 +163,25 @@ export type SendPayload<V extends Version, A> = Single<
   A extends SendAction<V> ? SendPayloadOf<V, A> : never
 >;
 
+/** What an offer holds: validation and authorization share its registries. */
+export interface OfferInternals<V extends SessionVersion = SessionVersion> {
+  readonly version: V;
+  readonly validator: Validator<V>;
+  /** Deeply frozen. */
+  readonly extensions: ValidationExtensions<V>;
+}
+
 /** What decides of the actions of a session. */
 export interface ActionScope {
   readonly version: SessionVersion;
   readonly binding: Binding;
   readonly offer: { readonly extensions: ValidationExtensions<SessionVersion> };
+}
+
+/** What an engine works for. */
+export interface EngineScope extends ActionScope {
+  readonly role: Role;
+  readonly offer: OfferInternals;
 }
 
 /**

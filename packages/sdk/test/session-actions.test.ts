@@ -16,7 +16,7 @@ import {
 } from "../src/index.js";
 import type { Binding, Role } from "../src/index.js";
 import { offerInternals } from "../src/rpc/endpoint.js";
-import type { OfferInternals } from "../src/rpc/session.js";
+import type { OfferInternals } from "../src/rpc/actions.js";
 import { defineAction } from "../src/validation/index.js";
 import { schemas as schemas16 } from "../src/validation/v16.js";
 import { forgeries, offer16, openPeer, untyped } from "./session-peer.js";

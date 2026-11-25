@@ -5,7 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { call, defineOffer, onCall, onEvent, onSend, send, submit } from "../src/index.js";
 import type { Binding, Role } from "../src/index.js";
 import { offerInternals } from "../src/rpc/endpoint.js";
-import type { OfferInternals } from "../src/rpc/session.js";
+import type { OfferInternals } from "../src/rpc/actions.js";
 import { createValidator, defineDataTransfer } from "../src/validation/index.js";
 import type { VersionSchemas } from "../src/validation/index.js";
 import { schemas as schemas16 } from "../src/validation/v16.js";

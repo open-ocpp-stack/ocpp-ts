@@ -3,7 +3,7 @@ import { call, defineOffer, onCall, onEvent, onSend } from "../src/index.js";
 import type { Role, SessionEvent } from "../src/index.js";
 import { offerInternals } from "../src/rpc/endpoint.js";
 import { createInbound } from "../src/rpc/inbound.js";
-import type { OfferInternals } from "../src/rpc/session.js";
+import type { OfferInternals } from "../src/rpc/actions.js";
 import { schemas as schemas21 } from "../src/validation/v21.js";
 import { offer21, openPeer, reported, untyped } from "./session-peer.js";
 

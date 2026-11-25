@@ -13,7 +13,7 @@ import type {
 import { offerInternals } from "../src/rpc/endpoint.js";
 import { systemClock } from "../src/rpc/ports.js";
 import { openSession } from "../src/rpc/session.js";
-import type { OfferInternals } from "../src/rpc/session.js";
+import type { OfferInternals } from "../src/rpc/actions.js";
 import { connectMemory } from "../src/transports/memory.js";
 import { schemas as schemas16 } from "../src/validation/v16.js";
 import { schemas as schemas201 } from "../src/validation/v201.js";

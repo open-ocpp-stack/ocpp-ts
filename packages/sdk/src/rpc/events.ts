@@ -1,6 +1,16 @@
 import type { DiagnosticReason, OcppFrame } from "../wire/index.js";
+import type { OutboundMessage } from "./messages.js";
 import { systemClock } from "./ports.js";
 import type { Clock } from "./ports.js";
+
+/** The message type number by which events report each kind. */
+export const messageTypes = Object.freeze({
+  call: 2,
+  result: 3,
+  error: 4,
+  "result-error": 5,
+  send: 6,
+} as const satisfies Record<OutboundMessage["kind"], OcppFrame[0]>);
 
 /** What happened, before its event is numbered and dated. */
 type Occurrence =

@@ -1,4 +1,5 @@
-// The messages of a session, whatever the binding that carries them.
+// The messages of a session and their channel, whatever the binding that carries them.
+import type { Result } from "../model/index.js";
 import type { DiagnosticReason, Payload } from "../wire/index.js";
 
 interface ActionMessage<Kind extends "call" | "send"> {
@@ -45,3 +46,26 @@ export interface RefusedMessage {
 }
 
 export type InboundMessage = OutboundMessage | RefusedMessage;
+
+/** A message ready to be written. */
+interface EncodedMessage {
+  /** What `Channel.write` takes. */
+  readonly raw: string;
+  /** The payload, or the details of an error, as the receiver reads it. */
+  readonly payload: unknown;
+}
+
+interface ChannelListener {
+  message(message: InboundMessage): void;
+  closed(cause?: unknown): void;
+}
+
+/** Carries the messages of one connection. */
+export interface Channel {
+  /** Reads each value of the message once. Never throws: gives the cause. */
+  encode(message: OutboundMessage): Result<EncodedMessage, unknown>;
+  /** As `Transport.write`. */
+  write(raw: string): Promise<void>;
+  /** Sets the listener of the connection. */
+  subscribe(listener: ChannelListener): void;
+}
