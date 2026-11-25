@@ -362,7 +362,8 @@ describe("message ids", () => {
         createCsms({ offers: [offer21] }),
       ),
     );
-    const stream = { id: 0, pending: 0, basetime: "2026-01-01T00:00:00Z", data: [] };
+    const data = [{ t: 0, v: "10" }] as const;
+    const stream = { id: 0, pending: 0, basetime: "2026-01-01T00:00:00Z", data };
     await expect(send(station, "NotifyPeriodicEventStream", stream)).resolves.toEqual({
       ok: true,
       value: { messageId: createSeededIds(1).next(), written: true },

@@ -97,7 +97,7 @@ describe("session frame decoding", () => {
 
   it("answers a CALL with an object payload and no handler with NotImplemented", async () => {
     const csms = peer("1.6", "csms");
-    await csms.receive([2, "boot-1", "BootNotification", {}]);
+    await csms.receive([2, "boot-1", "BootNotification", legacyBoot]);
     expect(csms.written).toEqual([[4, "boot-1", "NotImplemented", "", {}]]);
     expect(csms.invalid).toEqual([]);
   });

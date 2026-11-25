@@ -15,9 +15,12 @@ import type {
   NegotiatedSession,
   ProtocolProfile,
   Role,
+  SendFailure,
+  SendPayloadOf,
   Session,
   SessionEvent,
 } from "../src/index.js";
+import type { ValidationErrorCode, ValidationFailure } from "../src/validation/index.js";
 import { openSession } from "../src/rpc/session.js";
 import * as root from "../src/index.js";
 import * as wire from "../src/wire/index.js";
@@ -27,6 +30,7 @@ import { offer16 } from "./session-peer.js";
 type Equal<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 type Expect<T extends true> = T;
+type FailureCode = ValidationErrorCode<"1.6" | "2.0.1" | "2.1">;
 
 declare const json16: Session<"1.6", "json", "station">;
 declare const soap16: Session<"1.6", "soap", "station">;
@@ -149,11 +153,34 @@ async function callResults() {
     void value;
   } else if (result.error.kind === "invalid-response") {
     const message: string = result.error.message;
-    void message;
+    const code: FailureCode | undefined = result.error.failure?.code;
+    // @ts-expect-error A response that is not an object has no validation failure.
+    const always: FailureCode = result.error.failure.code;
+    void [message, code, always];
+  } else if (result.error.kind === "invalid-request") {
+    const { version, kind, code }: ValidationFailure<"1.6" | "2.0.1" | "2.1"> =
+      result.error.failure;
+    void [version, kind, code];
   }
   // @ts-expect-error CallFailure has no such kind.
   const unknown: CallFailure = { kind: "invalid-payload", message: "" };
   void unknown;
+  // @ts-expect-error An invalid request says why.
+  const unexplained: CallFailure = { kind: "invalid-request" };
+  // @ts-expect-error A SEND has no response.
+  const answered: SendFailure = { kind: "invalid-response", message: "" };
+  void [unexplained, answered];
+}
+
+async function sendResults(
+  station: Session<"2.1", "json", "station">,
+  stream: SendPayloadOf<"2.1", "NotifyPeriodicEventStream">,
+) {
+  const result = await send(station, "NotifyPeriodicEventStream", stream);
+  if (!result.ok && result.error.kind === "invalid-request") {
+    const code: FailureCode = result.error.failure.code;
+    void code;
+  }
 }
 
 // OCPP 1.2 and 1.5 have payload types and schemas, but no session.
@@ -222,5 +249,6 @@ function legacyOffers() {
 void legacyOffers;
 
 void callResults;
+void sendResults;
 
 void contract;

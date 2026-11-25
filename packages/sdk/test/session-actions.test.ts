@@ -76,8 +76,13 @@ function expectUnregistered({ session }: Peer, action: unknown) {
 }
 
 /** A CALL of `action` is answered with `code`, and no handler is asked. */
-async function expectAnswer({ written, events, receive }: Peer, action: string, code: string) {
-  await receive([2, "call-1", action, {}]);
+async function expectAnswer(
+  { written, events, receive }: Peer,
+  action: string,
+  code: string,
+  request = {},
+) {
+  await receive([2, "call-1", action, request]);
   expect(written).toEqual([[4, "call-1", code, "", {}]]);
   expect(events).toEqual(["incoming 2", "outgoing 4"]);
 }
@@ -94,6 +99,43 @@ const capabilities = JSON.parse(
 const capabilitiesOf = (binding: Binding) =>
   capabilities.bindings.find((each) => each.version === "1.6" && each.binding === binding)!;
 const whitepaper = capabilitiesOf("json").origins["security-whitepaper"] ?? [];
+
+const accepted = { status: "Accepted" };
+const hashData = {
+  hashAlgorithm: "SHA256",
+  issuerNameHash: "a1b2",
+  issuerKeyHash: "c3d4",
+  serialNumber: "0123",
+};
+const firmware = {
+  location: "https://firmware.example.com/1.bin",
+  retrieveDateTime: "2026-01-01T00:00:00Z",
+  signingCertificate: "-----BEGIN CERTIFICATE-----",
+  signature: "c2lnbmF0dXJl",
+};
+/** A valid request and response of each whitepaper action. */
+const exchanges: Readonly<Record<string, readonly [request: object, response: object]>> = {
+  CertificateSigned: [{ certificateChain: "-----BEGIN CERTIFICATE-----" }, accepted],
+  DeleteCertificate: [{ certificateHashData: hashData }, accepted],
+  ExtendedTriggerMessage: [{ requestedMessage: "Heartbeat" }, accepted],
+  GetInstalledCertificateIds: [{ certificateType: "CentralSystemRootCertificate" }, accepted],
+  GetLog: [
+    { logType: "SecurityLog", requestId: 1, log: { remoteLocation: "https://logs.example.com" } },
+    accepted,
+  ],
+  InstallCertificate: [
+    {
+      certificateType: "CentralSystemRootCertificate",
+      certificate: "-----BEGIN CERTIFICATE-----",
+    },
+    accepted,
+  ],
+  LogStatusNotification: [{ status: "Uploaded", requestId: 1 }, {}],
+  SecurityEventNotification: [{ type: "FirmwareUpdated", timestamp: "2026-01-01T00:00:00Z" }, {}],
+  SignCertificate: [{ csr: "-----BEGIN CERTIFICATE REQUEST-----" }, accepted],
+  SignedFirmwareStatusNotification: [{ status: "Installed", requestId: 1 }, {}],
+  SignedUpdateFirmware: [{ requestId: 1, firmware }, accepted],
+};
 
 describe("the 11 actions of the OCPP 1.6 Security Whitepaper", () => {
   const routes = whitepaper.map((action) => {
@@ -129,16 +171,17 @@ describe("the 11 actions of the OCPP 1.6 Security Whitepaper", () => {
     });
 
     it("is sent and handled in its direction on 1.6 JSON", async () => {
+      const [request, response] = exchanges[action]!;
       const caller = peer("1.6", sender);
-      const outcome = untyped(call, caller.session, action, {});
-      expect(caller.written).toEqual([[2, "1", action, {}]]);
-      await caller.receive([3, "1", {}]);
-      await expect(outcome).resolves.toEqual({ ok: true, value: {} });
+      const outcome = untyped(call, caller.session, action, request);
+      expect(caller.written).toEqual([[2, "1", action, request]]);
+      await caller.receive([3, "1", response]);
+      await expect(outcome).resolves.toEqual({ ok: true, value: response });
 
       const receiver = peer("1.6", peerOf[sender]);
-      untyped(onCall, receiver.session, action, () => ({ status: "Accepted" }));
-      await receiver.receive([2, "call-1", action, {}]);
-      expect(receiver.written).toEqual([[3, "call-1", { status: "Accepted" }]]);
+      untyped(onCall, receiver.session, action, () => response);
+      await receiver.receive([2, "call-1", action, request]);
+      expect(receiver.written).toEqual([[3, "call-1", response]]);
     });
 
     it("is refused in the other direction on 1.6 JSON", async () => {
@@ -201,8 +244,11 @@ describe("actions without a route between a station and a CSMS", () => {
   );
 
   it("answers NotImplemented to a known action without handler", async () => {
-    await expectAnswer(peer("2.1", "station"), "GetVariables", "NotImplemented");
-    await expectAnswer(peer("1.6", "station", { binding: "soap" }), "Reset", "NotImplemented");
+    const station = peer("2.1", "station");
+    const variable = { component: { name: "Clock" }, variable: { name: "DateTime" } };
+    await expectAnswer(station, "GetVariables", "NotImplemented", { getVariableData: [variable] });
+    const soap = peer("1.6", "station", { binding: "soap" });
+    await expectAnswer(soap, "Reset", "NotImplemented", { type: "Soft" });
   });
 
   it("keeps a handler registered again, whatever its first registration does", async () => {
@@ -212,7 +258,7 @@ describe("actions without a route between a station and a CSMS", () => {
     first();
     untyped(onCall, session, "Reset", handler);
     first();
-    await receive([2, "call-1", "Reset", {}]);
+    await receive([2, "call-1", "Reset", { type: "Immediate" }]);
     expect(written).toEqual([[3, "call-1", { status: "Accepted" }]]);
   });
 
@@ -234,7 +280,8 @@ describe("actions without a route between a station and a CSMS", () => {
 });
 
 describe("SEND", () => {
-  const stream = { id: 0, pending: 0, basetime: "2026-01-01T00:00:00Z", data: [] };
+  const data = [{ t: 0, v: "10" }];
+  const stream = { id: 0, pending: 0, basetime: "2026-01-01T00:00:00Z", data };
 
   it.each([
     ["1.6", "json", "station"],
