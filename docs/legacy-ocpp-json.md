@@ -88,8 +88,11 @@ headings of the last three columns of the 1.6 §3.3 table are mixed up in Editio
 
 The `model` entry point has the 1.6 grouping: `featureProfiles` lists the actions of
 each `FeatureProfile`, and `featureProfileOf(action)` gives the profile of an action,
-or `undefined` for the whitepaper actions, the vendor actions and any other name. It
-has none for 1.2 and 1.5, nor for OCPP 2.x: the action names are those of 1.6.
+or `undefined` for the whitepaper actions, the vendor actions and any other name. Both
+are about 1.6 only: `featureProfileOf` takes 1.6 action names and does not know the
+version of the caller, so an action of another version that has the same name, such as
+`Authorize` in 1.5 or 2.1, gets the 1.6 profile. Check the version before calling it.
+
 `parseSupportedFeatureProfiles(value)` gives the `profiles` that the value of the key
 names, the `unknown` items and the `duplicates`:
 

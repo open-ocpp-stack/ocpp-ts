@@ -24,6 +24,10 @@ const profileByFoldedIdentifier: ReadonlyMap<string, FeatureProfile> = new Map(
 /**
  * The feature profile of an OCPP 1.6 action, or `undefined` when 1.6 §3.3 gives
  * it none: Security Whitepaper actions, vendor actions and any other name.
+ *
+ * It takes a 1.6 action name and does not know the version of the caller: an
+ * action of another version that has the same name, such as the 2.1 `Authorize`,
+ * gets the 1.6 profile.
  */
 export function featureProfileOf(action: string): FeatureProfile | undefined {
   return profileByAction.get(action);

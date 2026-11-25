@@ -78,9 +78,16 @@ describe("featureProfileOf", () => {
     }
   });
 
+  it("gives the 1.6 profile to a name that other versions share, as it takes no version", () => {
+    for (const version of ["1.2", "1.5", "1.6", "2.0.1", "2.1"] as const) {
+      expect(actionCatalog[version]).toHaveProperty("Authorize");
+    }
+    expect(featureProfileOf("Authorize")).toBe("Core");
+  });
+
   it.each([
     ["a vendor action", "VendorAction"],
-    ["a 2.x action", "GetVariables"],
+    ["an action of 2.x only", "GetVariables"],
     ["an action in another case", "authorize"],
     ["a profile identifier", "Core"],
     ["an empty string", ""],

@@ -24,7 +24,6 @@ export type KeyPerProfile = Expect<Equal<keyof typeof featureProfiles, FeaturePr
 type ProfiledAction = (typeof featureProfiles)[FeatureProfile][number];
 /** The core actions, which are those of 1.6 on SOAP, and no Security Whitepaper action. */
 export type CoreActions = Expect<Equal<ProfiledAction, ActionName<"1.6", "soap">>>;
-export type NoWhitepaperAction = Expect<Equal<Extract<ProfiledAction, "GetLog">, never>>;
 export type ReservationActions = Expect<
   Equal<(typeof featureProfiles.Reservation)[number], "CancelReservation" | "ReserveNow">
 >;
@@ -62,6 +61,6 @@ const { Core } = featureProfiles;
 // @ts-expect-error the profiles are read-only
 featureProfiles.Core = Core;
 // @ts-expect-error the actions of a profile are read-only
-featureProfiles.Core.push("GetLog");
+featureProfiles.Core.push("Authorize");
 // @ts-expect-error the reported profiles are read-only
 parseSupportedFeatureProfiles("Core").profiles.push("Reservation");
