@@ -6,7 +6,7 @@ import { createHistory } from "../src/rpc/history.js";
 import { createOutbound } from "../src/rpc/outbound.js";
 import type {
   CallOptions,
-  OutboundMessage,
+  OutboundText,
   OutboundOptions,
   OutboundRecord,
 } from "../src/rpc/outbound.js";
@@ -46,10 +46,9 @@ function createHarness(options: Options = {}) {
     refused,
     outbound,
     raws: () => writes.map(({ raw }) => raw),
-    submit: (messageId: string, call: CallOptions = {}) =>
+    submit: (messageId: string, call: CallOptions & Pick<OutboundText, "written"> = {}) =>
       outbound.submit({ messageId, raw: messageId, context: `action-${messageId}`, ...call }),
-    post: (raw: string, message: Partial<OutboundMessage> = {}) =>
-      outbound.post({ raw, ...message }),
+    post: (raw: string, message: Partial<OutboundText> = {}) => outbound.post({ raw, ...message }),
     reply: (messageId: string, value = "value") =>
       outbound.receive(messageId, () => ({ ok: true, value })),
     async handOver(index: number) {
@@ -150,8 +149,8 @@ describe("a call", () => {
     });
     const operation = h.submit("a");
     expect(operation.state).toBe("completed");
-    expect(await operation.outcome).toEqual(ok("value"));
     expect(h.submit("b").state).toBe("queued");
+    expect(await operation.outcome).toEqual(ok("value"));
     await h.time.advance(0);
   });
 
@@ -782,7 +781,7 @@ describe("a scheduler or a signal that throws", () => {
     expect(h.raws()).toEqual(["a", "b"]);
   });
 
-  it.each<[string, Partial<OutboundMessage>]>([
+  it.each<[string, Partial<OutboundText>]>([
     ["the signal", { signal: notASignal }],
     ["the timer", { writeMs: 1 }],
   ])("leaves nothing of a refused SEND (%s)", async (_, message) => {
@@ -900,7 +899,8 @@ describe("replies without a pending call", () => {
     h.post("send", { messageId: "s" });
     expect(h.reply("s")).toEqual({ kind: "unmatched" });
     await h.handOver(1);
-    for (const id of ["b", "s", "x"]) expect(h.reply(id)).toEqual({ kind: "unmatched" });
+    for (const id of ["b", "s", "x", "toString"])
+      expect(h.reply(id)).toEqual({ kind: "unmatched" });
     expect(queued.state).toBe("queued");
     h.outbound.close();
   });
@@ -919,6 +919,101 @@ describe("replies without a pending call", () => {
     await h.handOver(3);
     expect(h.outbound.isUsed("c")).toBe(true);
     expect(h.reply("c")).toEqual({ kind: "late", context: "action-c" });
+  });
+});
+
+describe("a written text", () => {
+  /** Counts the calls of a `written` callback. */
+  function writtenTexts() {
+    const texts: string[] = [];
+    return { texts, as: (raw: string) => ({ written: () => void texts.push(raw) }) };
+  }
+
+  it("is told once the transport took it, and once only", async () => {
+    const h = harness();
+    const { texts, as } = writtenTexts();
+    h.submit("a", as("a"));
+    h.post("1", as("1"));
+    h.post("send", { messageId: "s", ...as("s") });
+    await h.time.advance(0);
+    expect(texts).toEqual([]);
+    await h.handOver(0);
+    expect(texts).toEqual(["a"]);
+    await h.handOver(1);
+    await h.handOver(2);
+    h.reply("a");
+    await h.time.advance(0);
+    expect(texts).toEqual(["a", "1", "s"]);
+  });
+
+  it.each<readonly [string, (h: ReturnType<typeof harness>, cancel: () => void) => unknown]>([
+    ["canceled", (_, cancel) => cancel()],
+    ["timed out", (h) => h.time.advance(10_000)],
+    ["replied to", (h) => h.reply("a")],
+    ["closed", (h) => h.outbound.close()],
+  ])("is told after its operation ended (%s)", async (_, end) => {
+    const h = harness();
+    const { texts, as } = writtenTexts();
+    const operation = h.submit("a", as("a"));
+    await end(h, () => operation.cancel());
+    await operation.outcome;
+    expect(texts).toEqual([]);
+    await h.handOver(0);
+    expect(texts).toEqual(["a"]);
+    h.outbound.close();
+  });
+
+  it("is told when a reply canceled during its write is handed over", async () => {
+    const h = harness();
+    const { texts, as } = writtenTexts();
+    const operation = h.post("1", as("1"));
+    operation.cancel();
+    expect(operation.state).toBe("outcome-unknown");
+    await h.handOver(0);
+    expect(texts).toEqual(["1"]);
+  });
+
+  it.each(["reject", "throw"])("is not told when the transport refuses it (%s)", async (how) => {
+    const { texts, as } = writtenTexts();
+    const cause = new Error("gone");
+    const h = harness({
+      write: () => {
+        if (how === "throw") throw cause;
+        return Promise.reject(cause);
+      },
+    });
+    const refused = [h.submit("a", as("a")), h.post("1", as("1"))];
+    refused.push(h.post("send", { messageId: "s", ...as("s") }));
+    for (const { outcome } of refused) {
+      expect(await outcome).toEqual(failed({ kind: "transport", cause }));
+    }
+    const canceled = h.submit("b", as("b"));
+    canceled.cancel();
+    await h.time.advance(0);
+    expect(texts).toEqual([]);
+  });
+
+  it("is told before the operation of a reply or a SEND ends", async () => {
+    const h = harness();
+    const states: string[] = [];
+    const operation = h.post("1", { written: () => void states.push(operation.state) });
+    await h.handOver(0);
+    expect([...states, operation.state]).toEqual(["writing", "completed"]);
+  });
+});
+
+describe("the size of a text", () => {
+  it("fits up to the bytes of one frame in UTF-8", () => {
+    const { outbound } = harness({ limits: { maxBytes: 4 } });
+    expect(["", "abcd", "éé", "abcde", "ééa"].map((raw) => outbound.fits(raw))).toEqual([
+      true,
+      true,
+      true,
+      false,
+      false,
+    ]);
+    expect(harness().outbound.fits("x".repeat(2 ** 20))).toBe(true);
+    expect(harness().outbound.fits("x".repeat(2 ** 20 + 1))).toBe(false);
   });
 });
 
@@ -1087,6 +1182,52 @@ describe("connections that overlap", () => {
     expect(next.state).toBe("writing");
     old.outbound.close();
     expect(current.reply("a").kind).toBe("duplicate");
+  });
+
+  const taken = failed({ kind: "transport", cause: expect.any(Error) });
+
+  it.each([false, true])(
+    "do not write a queued CALL whose id the other one took (answered: %s)",
+    async (answered) => {
+      const history = createHistory<OutboundRecord<string>>();
+      const old = await inFlight({}, { history });
+      const written: string[] = [];
+      const queued = old.submit("b", { written: () => void written.push("b") });
+      const next = old.submit("c");
+      const current = harness({ history });
+      const operation = current.outbound.submit({ messageId: "b", raw: "B", context: "theirs" });
+      await current.handOver(0);
+      if (answered) current.reply("b");
+      const record = history.get("b");
+      old.reply("a");
+      expect([queued.state, next.state]).toEqual(["failed", "writing"]);
+      expect(await queued.outcome).toEqual(taken);
+      expect(history.get("b")).toBe(record);
+      expect(record).toEqual({ purpose: "call", context: "theirs", answered });
+      await old.handOver(1);
+      expect(old.raws()).toEqual(["a", "c"]);
+      expect(written).toEqual([]);
+      if (!answered) expect(current.reply("b")).toEqual({ kind: "settled" });
+      expect(await operation.outcome).toEqual(ok("value"));
+      expect(old.reply("c")).toEqual({ kind: "settled" });
+    },
+  );
+
+  it("do not write a waiting SEND whose id the other one took", async () => {
+    const { old, current } = await overlap();
+    const writing = old.post("1");
+    const waiting = old.post("send", { messageId: "s" });
+    const next = old.post("2");
+    current.submit("s");
+    await old.handOver(1);
+    expect((await writing.outcome).ok).toBe(true);
+    expect(await waiting.outcome).toEqual(taken);
+    await old.handOver(2);
+    expect((await next.outcome).ok).toBe(true);
+    expect(old.raws()).toEqual(["a", "1", "2"]);
+    expect(current.reply("s")).toEqual({ kind: "settled" });
+    old.reply("a");
+    await current.handOver(0);
   });
 
   it("make an id the newest again when its operation ends", async () => {

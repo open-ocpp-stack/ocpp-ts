@@ -1,19 +1,7 @@
 import type { Result } from "../model/index.js";
 import type { History } from "./history.js";
+import type { OperationState, OutboundFailure } from "./operations.js";
 import type { IdGenerator, Scheduler } from "./ports.js";
-
-/**
- * Where an operation stands. `canceled` and `failed` without a reply mean that
- * the peer was not handed the message; `outcome-unknown` that it may have been.
- */
-type OperationState =
-  | "queued"
-  | "writing"
-  | "awaiting-response"
-  | "completed"
-  | "failed"
-  | "canceled"
-  | "outcome-unknown";
 
 /**
  * Bounds of the messages that wait for their turn, not of the one being written
@@ -54,26 +42,6 @@ export interface CallOptions {
   readonly deadlines?: Deadlines | undefined;
 }
 
-/** Why an operation ended without a reply. */
-type OutboundFailure =
-  // Not handed over to the peer.
-  /** Beyond the `QueueLimits`, on submission. */
-  | { readonly kind: "queue-full" }
-  | { readonly kind: "canceled"; readonly cause: unknown }
-  | { readonly kind: "deadline"; readonly deadline: "queue" | "write" | "total" }
-  | { readonly kind: "closed"; readonly cause: unknown }
-  | { readonly kind: "transport"; readonly cause: unknown }
-  // The write had started: the peer may have received the message and acted on it.
-  | {
-      readonly kind: "outcome-unknown";
-      readonly reason: "canceled" | "closed";
-      readonly cause: unknown;
-    }
-  | {
-      readonly kind: "outcome-unknown";
-      readonly reason: "write-deadline" | "response-deadline" | "total-deadline";
-    };
-
 interface OutboundOperation<Value, Failure = never> {
   readonly state: OperationState;
   /** Never rejects. */
@@ -85,18 +53,25 @@ interface OutboundOperation<Value, Failure = never> {
 interface OutboundCall<Context> extends CallOptions {
   readonly messageId: string;
   readonly raw: string;
+  /** As that of {@link OutboundText}. */
+  readonly written?: (() => void) | undefined;
   /** What reading the reply takes. The history keeps it from the start of the write. */
   readonly context: Context;
 }
 
 /** A text that waits for no reply: a SEND, or a reply to the peer. */
-export interface OutboundMessage {
+export interface OutboundText {
   readonly raw: string;
   /**
    * The id of a SEND. A reply has the id of the peer's CALL, and none here, which
    * tells the bounds that apply to it.
    */
   readonly messageId?: string | undefined;
+  /**
+   * Called once the transport took the text, whatever became of the operation
+   * meanwhile. Must not throw.
+   */
+  readonly written?: (() => void) | undefined;
   readonly signal?: AbortSignal | undefined;
   /** From the submission to the end of the write. The default `writeMs` if omitted. */
   readonly writeMs?: number | null | undefined;
@@ -147,7 +122,11 @@ export interface OutboundOptions<Context> {
  * Canceling it does not: the peer has neither answered nor timed out.
  */
 export interface Outbound<Context, Value, Failure> {
-  /** Throws an `Error` on an id already used, a `RangeError` on an invalid deadline. */
+  /**
+   * Throws an `Error` on an id already used, a `RangeError` on an invalid deadline.
+   * A CALL or a SEND whose id another connection of the history takes before its
+   * write ends as `transport`, and is not written.
+   */
   submit(call: OutboundCall<Context>): OutboundOperation<Value, Failure> & {
     readonly messageId: string;
   };
@@ -155,7 +134,7 @@ export interface Outbound<Context, Value, Failure> {
    * Writes a reply or a SEND, in submission order. One there is no room for ends
    * as `queue-full`, a reply too: the peer then gets none. Throws as `submit` does.
    */
-  post(message: OutboundMessage): OutboundOperation<void>;
+  post(message: OutboundText): OutboundOperation<void>;
   /**
    * Takes a CALLRESULT or a CALLERROR. `read` runs only for the CALL in flight,
    * which its result settles; what it throws is thrown, and changes nothing.
@@ -164,6 +143,8 @@ export interface Outbound<Context, Value, Failure> {
     messageId: string,
     read: (context: Context) => Result<Value, Failure>,
   ): ReplyMatch<Context>;
+  /** Whether a text of this size is taken at all: `queue-full` otherwise. */
+  fits(raw: string): boolean;
   /** Whether this id is in use or in the history. */
   isUsed(messageId: string): boolean;
   /** Gives an id that is not used. Throws an `Error` on a generator that repeats itself. */
@@ -191,6 +172,8 @@ interface Job {
   readonly backlog: Backlog;
   readonly timers: Map<DeadlineName, () => void>;
   state: OperationState;
+  /** Whether its id was taken while it waited. */
+  isTaken(): boolean;
   started(): void;
   written(): void;
   /** Ends the operation, which has not ended, with a failure. */
@@ -241,6 +224,7 @@ function resolveLimit(given: number | undefined, byDefault: number): number {
 }
 
 const utf8 = new TextEncoder();
+const sizeOf = (raw: string): number => utf8.encode(raw).length;
 
 function failedState(failure: OutboundFailure): OperationState {
   return failure.kind === "canceled" || failure.kind === "outcome-unknown"
@@ -304,18 +288,21 @@ export function createOutbound<Context, Value, Failure>(
     slot = undefined;
   };
 
-  const pump = (): void => {
-    if (writing) return;
-    const [job] = direct.size > 0 || slot !== undefined ? direct : calls.lane;
-    if (job === undefined) return;
-    writing = true;
-    dequeue(job);
-    job.state = "writing";
-    // The transport may call back, or throw, before it returns a promise.
-    new Promise<void>((resolve) => {
+  /** The write of a job. The transport may call back, or throw, before it returns. */
+  const handOver = (job: Job): Promise<void> => {
+    try {
       job.started();
-      resolve(write(job.raw));
-    }).then(
+      return Promise.resolve(write(job.raw));
+    } catch (cause) {
+      return Promise.reject(cause);
+    }
+  };
+
+  const start = (job: Job): void => {
+    writing = true;
+    job.state = "writing";
+    // At once when the write ends: events follow the order of the exchange.
+    handOver(job).then(
       () => {
         writing = false;
         job.written();
@@ -331,6 +318,18 @@ export function createOutbound<Context, Value, Failure>(
     );
   };
 
+  const pump = (): void => {
+    while (!writing) {
+      const [job] = direct.size > 0 || slot !== undefined ? direct : calls.lane;
+      if (job === undefined) return;
+      dequeue(job);
+      if (job.isTaken()) {
+        const cause = new Error("Another connection took the message id");
+        job.fail({ kind: "transport", cause });
+      } else start(job);
+    }
+  };
+
   const isUsed = (messageId: string): boolean =>
     liveIds.has(messageId) || slot?.messageId === messageId || history.has(messageId);
 
@@ -341,12 +340,12 @@ export function createOutbound<Context, Value, Failure>(
   }
 
   function createOperation<T, E>(
-    message: Pick<OutboundMessage, "raw" | "messageId" | "signal">,
+    message: Pick<OutboundText, "raw" | "messageId" | "signal" | "written">,
     backlog: Backlog,
     record: (answered: boolean) => OutboundRecord<Context>,
     on: Pick<Job, "started" | "written">,
   ) {
-    const { raw, messageId, signal } = message;
+    const { raw, messageId, signal, written } = message;
     let resolve: (result: Result<T, E | OutboundFailure>) => void;
     const outcome = new Promise<Result<T, E | OutboundFailure>>((resolveOutcome) => {
       resolve = resolveOutcome;
@@ -371,16 +370,20 @@ export function createOutbound<Context, Value, Failure>(
     };
     const job: Job = {
       raw,
-      bytes: utf8.encode(raw).length,
+      bytes: sizeOf(raw),
       backlog,
       timers: new Map(),
       state: "queued",
+      isTaken: () => messageId !== undefined && history.has(messageId),
       started() {
         on.started();
         used = true;
         if (messageId !== undefined) history.record(messageId, record(false));
       },
-      written: on.written,
+      written() {
+        written?.();
+        on.written();
+      },
       fail: (error) => end(failedState(error), { ok: false, error }),
     };
     const abort = (): void => stop(job, "canceled", signal?.reason);
@@ -397,7 +400,7 @@ export function createOutbound<Context, Value, Failure>(
   /** Takes a job in, unless it fails at once. Leaves nothing of it when it throws. */
   function enqueue(
     { job, abort }: { readonly job: Job; readonly abort: () => void },
-    { messageId, signal }: Pick<OutboundMessage, "messageId" | "signal">,
+    { messageId, signal }: Pick<OutboundText, "messageId" | "signal">,
     armTimers: () => void,
   ): void {
     if (closed !== undefined) return job.fail({ kind: "closed", cause: closed.cause });
@@ -488,7 +491,7 @@ export function createOutbound<Context, Value, Failure>(
         cancel,
       });
     },
-    post(message: OutboundMessage) {
+    post(message: OutboundText) {
       const writeMs = resolveDeadline(message.writeMs, defaults.writeMs);
       checkUnused(message.messageId);
       const backlog = message.messageId === undefined ? replies : sends;
@@ -527,6 +530,7 @@ export function createOutbound<Context, Value, Failure>(
       pump();
       return { kind: answered ? ("duplicate" as const) : ("late" as const), context };
     },
+    fits: (raw: string) => sizeOf(raw) <= maxBytes,
     isUsed,
     nextId() {
       for (let attempt = 0; attempt < MAX_ID_COLLISIONS; attempt += 1) {

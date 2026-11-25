@@ -23,10 +23,11 @@ import type {
 import { createEngine } from "./engine.js";
 import type { Engine } from "./engine.js";
 import type { SessionEvent } from "./events.js";
+import { createHistory } from "./history.js";
 import type { Handler } from "./inbound.js";
 import { createJsonChannel } from "./json-channel.js";
 import type { CallFailure, Operation, SendFailure, WriteReceipt } from "./operations.js";
-import type { Clock, IdGenerator, Transport } from "./ports.js";
+import type { Clock, IdGenerator, Scheduler, Transport } from "./ports.js";
 
 type SessionVersion = ProtocolProfile["version"];
 
@@ -106,11 +107,12 @@ export function openSession<
   readonly binding: B;
   readonly role: R;
   readonly clock: Clock;
+  readonly scheduler: Scheduler;
   readonly ids: IdGenerator;
   readonly identity: string;
   readonly transport: Transport;
 }): Session<V, B, R> {
-  const { offer, binding, role, clock, ids, identity, transport } = options;
+  const { offer, binding, role, clock, scheduler, ids, identity, transport } = options;
   const { version } = offer;
   const session = Object.freeze({ version, binding, role }) as unknown as Session<V, B, R>;
   const engine = createEngine({
@@ -118,6 +120,8 @@ export function openSession<
     channel: createJsonChannel(transport, version),
     ids,
     clock,
+    scheduler,
+    history: createHistory(),
   });
   states.set(session, { engine, identity });
   return session;

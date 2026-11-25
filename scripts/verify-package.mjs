@@ -642,7 +642,6 @@ try {
   const runtimeFiles = [
     ...entryPoints.values(),
     "rpc/actions",
-    "rpc/correlation",
     "rpc/endpoint",
     "rpc/engine",
     "rpc/events",

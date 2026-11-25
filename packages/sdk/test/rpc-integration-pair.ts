@@ -96,6 +96,7 @@ const eventTypes = [
   "handler-error",
   "invalid-payload",
   "invalid-response",
+  "late-response",
   "receive-error",
   "refused-frame",
   "write-failure",

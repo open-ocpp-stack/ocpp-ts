@@ -399,8 +399,11 @@ describe("the action of a pending call", () => {
     const csms = peer("1.6", "csms");
     const open = () => [csms.call("Reset", { type: "Soft" }), csms.call("GetLocalListVersion", {})];
     const valid = open();
+    // The second CALL waits for the first one: its id is not taken yet.
     await csms.receive([3, "2", listVersion]);
+    expect(csms.written).toHaveLength(1);
     await csms.receive([3, "1", { status: "Accepted" }]);
+    await csms.receive([3, "2", listVersion]);
     await expect(Promise.all(valid)).resolves.toEqual([
       { ok: true, value: { status: "Accepted" } },
       { ok: true, value: listVersion },
@@ -526,9 +529,9 @@ describe.each(jsonProfiles)("DataTransfer responses of a %s %s %s", (version, _,
     const outcomes = [...requests, ...requests].map(([request]) =>
       session.call("DataTransfer", request),
     );
-    // In reverse order; the second half gets the data of another registration.
+    // The second half gets the data of another registration.
     const others = [...requests.slice(1), requests[0]];
-    for (const [index, [, value]] of [...[...requests, ...others].entries()].reverse()) {
+    for (const [index, [, value]] of [...requests, ...others].entries()) {
       await session.receive([3, String(index + 1), answer(value)]);
     }
     await expect(Promise.all(outcomes)).resolves.toEqual([

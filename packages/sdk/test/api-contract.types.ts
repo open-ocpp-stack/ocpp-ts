@@ -208,6 +208,7 @@ function legacyOffers() {
     role: "station",
     binding: "json",
     clock: { now: () => 0, date: () => new Date(0) },
+    scheduler: { schedule: () => () => {} },
     ids: { next: () => "1" },
     identity: "station",
     transport: { write: async () => {}, subscribe: () => {}, close: () => {} },

@@ -28,6 +28,7 @@ const types = [
   "handler-error",
   "invalid-payload",
   "invalid-response",
+  "late-response",
   "receive-error",
   "refused-frame",
   "write-failure",
@@ -66,6 +67,12 @@ const accepted = { status: "Accepted" };
 const resetOf = (version: Version) => ({ type: version === "1.6" ? "Soft" : "Immediate" });
 const reset = (version: Version, id = "a-1") => [2, id, "Reset", resetOf(version)];
 const error = (code: string, id = "a-1") => [4, id, code, "", {}];
+const unmatched = (messageType: 3 | 4, messageId: string) => ({
+  type: "late-response",
+  messageType,
+  messageId,
+  reply: "unmatched",
+});
 const streamed = { id: 0, pending: 0, basetime: "2026-01-01T00:00:00Z", data: [{ t: 0, v: "1" }] };
 const longId = "x".repeat(37);
 const longText = "x".repeat(256);
@@ -73,6 +80,7 @@ const longText = "x".repeat(256);
 describe.each(editions)("incoming messages on %s", (version) => {
   const wrapperCode = version === "1.6" ? "FormationViolation" : "RpcFrameworkError";
   const unreadable = version === "1.6" ? [] : [error("RpcFrameworkError", "-1")];
+  const longResult = { reason: "invalid-arity", messageType: 3, messageId: "1" };
   const resultError = (code: string) => (version === "2.1" ? [[5, "1", code, "", {}]] : []);
 
   it.each<[string, unknown]>(
@@ -128,19 +136,15 @@ describe.each(editions)("incoming messages on %s", (version) => {
     ],
     ["no type", [null, "1"], { reason: "unknown-message-type", messageId: "1" }, []],
     ["an unknown type", [7, "1", {}], { reason: "unknown-message-type", messageId: "1" }, []],
-    [
-      "a long CALLRESULT",
-      [3, "1", {}, {}],
-      { reason: "invalid-arity", messageType: 3, messageId: "1" },
-      resultError(wrapperCode),
-    ],
+    ["a long CALLRESULT", [3, "1", {}, {}], longResult, resultError(wrapperCode)],
   ])("are reported and answered as due when refused: %s", async (_, frame, refusal, answers) => {
     const { written, events, faults, receive } = open(version);
     await receive(frame);
     expect(written).toEqual(answers);
     expect(events[0]).toEqual({ type: "refused-frame", ...refusal });
-    expect(faults()).toHaveLength(1);
-    expect(events).toHaveLength(1 + answers.length);
+    const late = refusal === longResult ? [unmatched(3, "1")] : [];
+    expect(faults().slice(1)).toEqual(late);
+    expect(events).toHaveLength(1 + late.length + answers.length);
   });
 
   it.each<[string, (id: string) => unknown, readonly unknown[]]>([
@@ -164,8 +168,10 @@ describe.each(editions)("incoming messages on %s", (version) => {
       ...answers.map((answer) => (answer as unknown[]).with(1, "other")),
       ...answers,
     ]);
+    const [type] = frame("other") as [3 | 4];
     expect(csms.faults()).toEqual([
       expect.objectContaining({ type: "refused-frame", messageId: "other" }),
+      unmatched(type, "other"),
       expect.objectContaining({ type: "refused-frame", messageId: "1" }),
       { type: "invalid-response", messageId: "1", action: "Reset" },
     ]);
@@ -178,7 +184,11 @@ describe.each(editions)("incoming messages on %s", (version) => {
     await csms.receive([3, "1", payload]);
     await expect(outcome).resolves.toMatchObject({ error: { kind: "invalid-response" } });
     expect(csms.written).toHaveLength(1);
-    expect(csms.faults()).toEqual([{ type: "invalid-response", messageId: "1", action: "Reset" }]);
+    const late = { type: "late-response", messageType: 3, messageId: "1", action: "Reset" };
+    expect(csms.faults()).toEqual([
+      { type: "invalid-response", messageId: "1", action: "Reset" },
+      { ...late, reply: "duplicate" },
+    ]);
   });
 
   it("report no invalid response for a CALL that settles otherwise", async () => {
@@ -271,7 +281,7 @@ describe.each(editions)("incoming messages on %s", (version) => {
     expect(pending).toHaveLength(2);
     await receive([3, "1", accepted]);
     await expect(outcome).resolves.toEqual({ ok: true, value: accepted });
-    expect(faults()).toEqual([]);
+    expect(faults()).toEqual([unmatched(3, id), unmatched(4, id)]);
   });
 
   it.each(["__proto__", "constructor", "toString"])(
@@ -383,9 +393,10 @@ describe.each(editions)("incoming messages on %s", (version) => {
       events.length = 0;
       await receive(frame);
       const due = messageType !== 5 || version === "2.1";
-      expect(events.slice(1)).toEqual(
-        due ? [{ type: "write-failure", messageType, messageId: "a-1" }] : [],
-      );
+      expect(events.slice(1)).toEqual([
+        ...(messageType === 5 ? [unmatched(3, "a-1")] : []),
+        ...(due ? [{ type: "write-failure", messageType, messageId: "a-1" }] : []),
+      ]);
     }
   });
 });
@@ -396,9 +407,10 @@ it.each(modern)("a %s CALLERROR with a long description settles its CALL only", 
   const outcomes = [1, 2].map(() => csms.call("Reset", resetOf(version)));
   const settled: number[] = [];
   outcomes.forEach((outcome, index) => void outcome.then(() => settled.push(index)));
+  await csms.receive([3, "1", accepted]);
   const long = (id: unknown) => [4, id, "InternalError", longText, { at: 1 }];
   for (const id of ["other", "", longId, 2, null, "2"]) await csms.receive(long(id));
-  expect(settled).toEqual([1]);
+  expect(settled).toEqual([0, 1]);
   await expect(outcomes[1]).resolves.toEqual({
     ok: false,
     error: { kind: "invalid-response", message: expect.stringMatching(/./) },
@@ -407,6 +419,7 @@ it.each(modern)("a %s CALLERROR with a long description settles its CALL only", 
   const refusal = { type: "refused-frame", messageType: 4 };
   expect(csms.faults()).toEqual([
     { ...refusal, reason: "invalid-error", messageId: "other" },
+    unmatched(4, "other"),
     { ...refusal, reason: "invalid-message-id", messageId: "" },
     { ...refusal, reason: "invalid-message-id", messageId: longId },
     { ...refusal, reason: "invalid-message-id" },
@@ -538,6 +551,7 @@ it("a CALL whose handling fails frees its id", async () => {
       return { ok: true, value: undefined };
     },
     settle: () => ({ kind: "unmatched" }),
+    fits: () => true,
     emit: (occurrence) => {
       if (occurrence.type === "handler-error") throw new Error("emit failure");
       events.push(occurrence.type);
@@ -564,6 +578,7 @@ it("a reply that cannot be encoded is a receive error", async () => {
     encode: () => ({ ok: false, error: new TypeError("unencodable") }),
     post: async () => ({ ok: true, value: undefined }),
     settle: () => ({ kind: "unmatched" }),
+    fits: () => true,
     emit: (occurrence) => events.push(occurrence),
   });
   receive({ kind: "call", messageId: "a-1", action: "Nothing", payload: {} });

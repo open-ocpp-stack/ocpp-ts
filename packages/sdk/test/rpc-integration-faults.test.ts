@@ -36,6 +36,17 @@ describe.each(cases)("on $version, a $to", ({ version, to, action, request, resp
     ok: false,
     error: { kind: "remote", code, description, details: {} },
   });
+  const unmatched = (messageType: 3 | 4, messageId: string) => ({
+    type: "late-response",
+    messageType,
+    messageId,
+    reply: "unmatched",
+  });
+  const duplicate = (messageType: 3 | 4, messageId: string) => ({
+    ...unmatched(messageType, messageId),
+    action,
+    reply: "duplicate",
+  });
   const invalidResponse = expect.objectContaining({ kind: "invalid-response" });
 
   /** The connection still works, in the direction of `action`. */
@@ -48,7 +59,7 @@ describe.each(cases)("on $version, a $to", ({ version, to, action, request, resp
     await sender.inject([2, "a-1", "Nothing", {}]);
     expect(receiver.sent()).toEqual([error("NotImplemented")]);
     expect(sender.sent()).toHaveLength(1);
-    expect(sender.faults()).toEqual([]);
+    expect(sender.faults()).toEqual([unmatched(4, "a-1")]);
     receiver.handle(action, () => response);
     await expectCall(sender);
   });
@@ -107,7 +118,10 @@ describe.each(cases)("on $version, a $to", ({ version, to, action, request, resp
     expect(await pending.outcome).toEqual({ ok: false, error: invalidResponse });
     await forged;
     expect(sender.sent()).toHaveLength(1);
-    expect(sender.faults()).toEqual([{ type: "invalid-response", messageId, action }]);
+    expect(sender.faults()).toEqual([
+      { type: "invalid-response", messageId, action },
+      duplicate(4, messageId),
+    ]);
     receiver.handle(action, () => response);
     await expectCall(sender);
   });
@@ -120,7 +134,7 @@ describe.each(cases)("on $version, a $to", ({ version, to, action, request, resp
       legacy ? [] : malformed.map(() => error("RpcFrameworkError", "-1")),
     );
     expect(receiver.faults()).toMatchObject(malformed.map(() => ({ type: "refused-frame" })));
-    expect(sender.faults()).toEqual([]);
+    expect(sender.faults()).toEqual(legacy ? [] : malformed.map(() => unmatched(4, "-1")));
     receiver.handle(action, () => response);
     await expectCall(sender);
   });
@@ -139,7 +153,13 @@ describe.each(cases)("on $version, a $to", ({ version, to, action, request, resp
     expect(await outcome).toEqual({ ok: true, value: response });
     for (const reply of replies(messageId)) await receiver.inject(reply);
     expect(sender.sent()).toHaveLength(1);
-    expect([...sender.faults(), ...receiver.faults()]).toEqual([]);
+    expect(sender.faults()).toEqual([
+      unmatched(4, "other"),
+      unmatched(3, "other"),
+      duplicate(4, messageId),
+      duplicate(3, messageId),
+    ]);
+    expect(receiver.faults()).toEqual([]);
     await expectCall(sender);
   });
 
@@ -167,7 +187,9 @@ describe.each(cases)("on $version, a $to", ({ version, to, action, request, resp
     );
     await forged;
     const types = sender.faults().map(({ type }) => type);
-    expect(types).toEqual(legacy ? [] : ["refused-frame", "invalid-response"]);
+    // Then the reply of its own session, which settles nothing more.
+    const settled = legacy ? [] : ["refused-frame", "invalid-response"];
+    expect(types).toEqual([...settled, "late-response"]);
     expect(sender.sent()).toHaveLength(1);
   });
 
@@ -183,7 +205,10 @@ describe.each(cases)("on $version, a $to", ({ version, to, action, request, resp
     await time.advance(0);
     expect(receiver.faults()).toEqual([{ type: "write-failure", messageType: 3, messageId }]);
 
-    const result = await sender.call(action, request);
+    const next = sender.call(action, request);
+    // The CALL in flight holds the next one back until its response deadline.
+    await time.advance(30_000);
+    const result = await next;
     expect(result).toEqual({ ok: false, error: { kind: "transport", cause: expect.any(Error) } });
     expect((result as unknown as { error: { cause: Error } }).error.cause.cause).toBe(cause);
     expect([sender.sent().length, receiver.sent().length]).toEqual([1, 0]);

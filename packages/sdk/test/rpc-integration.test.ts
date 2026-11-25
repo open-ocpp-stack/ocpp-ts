@@ -186,7 +186,7 @@ describe.each(editions)("on %s", (version) => {
     expect([...station.faults(), ...csms.faults()]).toEqual([]);
   });
 
-  it("each of 25 concurrent calls of both sides gets its own outcome, in any order", async () => {
+  it("each of 25 concurrent calls of both sides gets its own outcome, in turn", async () => {
     const count = 25;
     const { time, ...sides } = connect(version);
     const deferreds = new Map<string, Deferred>();
@@ -228,30 +228,44 @@ describe.each(editions)("on %s", (version) => {
     }
     await time.advance(0);
     expect(new Set(ids).size).toBe(2 * count);
-    expect(deferreds.size).toBe(2 * 20);
+    expect([...deferreds.keys()]).toEqual(["station 0", "csms 0"]);
     expect(settled).toHaveLength(2 * 5);
 
-    // 7 and 25 are coprime: every call once, far from the order of submission.
+    // Two calls of the station are released for each one of the CSMS.
     const released: string[] = [];
-    for (let step = 0; step < count; step += 1) {
-      const index = (step * 7 + 3) % count;
-      if (index % 5 === 4) continue;
-      for (const role of ["csms", "station"] as const) {
-        const name = `${role} ${index}`;
-        const response = deferreds.get(name)!;
-        released.push(name);
-        if (index % 5 === 3) {
-          const id = ids[2 * index + (role === "csms" ? 1 : 0)];
-          await sides[peerOf[role]].inject([3, id, { status: "nothing" }]);
-          response.resolve(success(name));
-        } else if (index % 5 === 2) response.resolve({ status: "secret" });
-        else if (index % 5 === 1) response.reject(new Error("secret"));
-        else response.resolve(success(name));
-        await time.advance(0);
-        expect(settled.slice(2 * 5)).toEqual(released);
+    const indexes = Array.from({ length: count }, (_, index) => index);
+    const waiting = {
+      station: indexes.filter((index) => index % 5 !== 4),
+      csms: indexes.filter((index) => index % 5 !== 4),
+    };
+    const idOf = (role: "station" | "csms", index: number | undefined) =>
+      ids[2 * index! + (role === "csms" ? 1 : 0)];
+    for (let step = 0; released.length < 2 * 20; step += 1) {
+      const isStation = step % 3 < 2 ? waiting.station.length > 0 : waiting.csms.length === 0;
+      const role = isStation ? "station" : "csms";
+      const index = waiting[role].shift()!;
+      const name = `${role} ${index}`;
+      const response = deferreds.get(name)!;
+      // At most one call of each side is in flight. No reply settles those that wait.
+      const inFlight = waiting[peerOf[role]].length > 0 ? 2 : 1;
+      expect(deferreds.size).toBe(released.length + inFlight);
+      const [queued] = waiting[role];
+      if (queued !== undefined) {
+        await sides[peerOf[role]].inject([3, idOf(role, queued), success("forged")]);
       }
+      expect(settled.slice(2 * 5)).toEqual(released);
+      released.push(name);
+      if (index % 5 === 3) {
+        await sides[peerOf[role]].inject([3, idOf(role, index), { status: "nothing" }]);
+        response.resolve(success(name));
+      } else if (index % 5 === 2) response.resolve({ status: "secret" });
+      else if (index % 5 === 1) response.reject(new Error("secret"));
+      else response.resolve(success(name));
+      await time.advance(0);
+      expect(settled.slice(2 * 5)).toEqual(released);
     }
-    expect(released).not.toEqual(released.toSorted());
+    expect(released.indexOf("station 23")).toBeLessThan(released.indexOf("csms 23"));
+    expect(time.pending).toBe(0);
     expect(results.size).toBe(2 * count);
     expect(results).toEqual(expected);
 

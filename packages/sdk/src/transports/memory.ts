@@ -75,6 +75,7 @@ export function connectMemory<const S extends Station, const C extends Csms>(
       binding: "json",
       role,
       clock: endpoints[role].clock,
+      scheduler: endpoints[role].scheduler,
       ids: endpoints[role].ids,
       identity,
       transport: link[role],

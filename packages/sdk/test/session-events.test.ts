@@ -11,6 +11,7 @@ const types = [
   "handler-error",
   "invalid-payload",
   "invalid-response",
+  "late-response",
   "receive-error",
   "refused-frame",
   "write-failure",
@@ -60,7 +61,10 @@ describe("events of a session", () => {
     const [seen, others] = [observe(first!.session), observe(second!.session)];
     first!.listener.message('[4,"2","InternalError","",{}]');
     second!.listener.message('[4,"1","InternalError","",{}]');
-    expect([sequences(seen), sequences(others)]).toEqual([[2], [1]]);
+    expect([sequences(seen), sequences(others)]).toEqual([
+      [3, 4],
+      [1, 2],
+    ]);
   });
 
   it("are dated by the clock of their own endpoint", async () => {
@@ -123,7 +127,7 @@ describe("events of a session", () => {
     const { session, listener } = openPeer("1.6", "csms", async () => {}, { clock: new Fixed() });
     const events = observe(session);
     listener.message('[4,"1","InternalError","",{}]');
-    expect(events.map(({ at }) => at)).toEqual([start]);
+    expect(events.map(({ at }) => at)).toEqual([start, start]);
   });
 
   it("keep increasing when the clock has the session emit", () => {
@@ -142,7 +146,7 @@ describe("events of a session", () => {
     });
     const events = observe(session);
     listener.message('[4,"outer","InternalError","",{}]');
-    expect(sequences(events)).toEqual([1, 2]);
+    expect(sequences(events)).toEqual([1, 2, 3, 4]);
   });
 
   it("do not depend on their observers", async () => {
@@ -169,6 +173,6 @@ describe("events of a session", () => {
     } finally {
       process.off("unhandledRejection", probe);
     }
-    expect([sequences(events), removed, unhandled]).toEqual([[1], [], []]);
+    expect([sequences(events), removed, unhandled]).toEqual([[1, 2], [], []]);
   });
 });

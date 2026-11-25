@@ -6,6 +6,7 @@ import type {
   IdGenerator,
   Result,
   Role,
+  Scheduler,
   SessionEvent,
   Transport,
   TransportListener,
@@ -14,6 +15,7 @@ import { offerInternals } from "../src/rpc/endpoint.js";
 import { systemClock } from "../src/rpc/ports.js";
 import { openSession } from "../src/rpc/session.js";
 import type { OfferInternals } from "../src/rpc/actions.js";
+import { createVirtualTime } from "../src/testing/index.js";
 import { connectMemory } from "../src/transports/memory.js";
 import { schemas as schemas16 } from "../src/validation/v16.js";
 import { schemas as schemas201 } from "../src/validation/v201.js";
@@ -63,6 +65,7 @@ export function openPeer<
     readonly binding?: B;
     readonly offer?: OfferInternals<V>;
     readonly clock?: Clock;
+    readonly scheduler?: Scheduler;
   } = {},
 ) {
   let listener!: TransportListener;
@@ -70,12 +73,15 @@ export function openPeer<
     binding = "json" as B,
     offer = internals[version] as unknown as OfferInternals<V>,
     clock = systemClock,
+    // Virtual: no deadline elapses, and no timer is left behind.
+    scheduler = createVirtualTime().scheduler,
   } = options;
   const session = openSession({
     offer,
     binding,
     role,
     clock,
+    scheduler,
     ids: countingIds(),
     identity: "station",
     transport: {

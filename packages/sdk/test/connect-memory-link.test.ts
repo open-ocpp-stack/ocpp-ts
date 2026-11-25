@@ -326,33 +326,42 @@ describe("the events of sessions without a link", () => {
 /** Longer than any plausible deadline. */
 const LONG_MS = 24 * 60 * 60 * 1000;
 
+/** The outcome of a CALL in flight whose reply does not come in time. */
+const unanswered = {
+  ok: false,
+  error: { kind: "outcome-unknown", reason: "response-deadline" },
+} as const;
+const RESPONSE_MS = 30_000;
+
 describe("a lost frame", () => {
-  it("leaves the call of a station pending when it is the CALL", async () => {
+  it("leaves the outcome of the call of a station unknown when it is the CALL", async () => {
     const { time, handled, station } = connected16(faulty("station", 0, { kind: "drop" }));
     const lost = track(call(station, "BootNotification", boot("A")));
-    await time.advance(LONG_MS);
-    expect([lost, handled]).toEqual([[], []]);
+    await time.advance(RESPONSE_MS - 1);
+    expect(lost).toEqual([]);
+    await time.advance(1);
+    expect([lost, handled]).toEqual([[unanswered], []]);
 
     const next = track(call(station, "BootNotification", boot("B")));
     await time.advance(0);
     expect(next).toEqual([{ ok: true, value: accepted(120) }]);
-    expect([lost, handled]).toEqual([[], ["csms B"]]);
+    expect([lost, handled]).toEqual([[unanswered], ["csms B"]]);
   });
 
-  it("leaves the call of a CSMS pending when it is the CALL", async () => {
+  it("leaves the outcome of the call of a CSMS unknown when it is the CALL", async () => {
     const { time, handled, csms } = connected16(faulty("csms", 0, { kind: "drop" }));
     const lost = track(call(csms, "Reset", reset));
     await time.advance(LONG_MS);
-    expect([lost, handled]).toEqual([[], []]);
+    expect([lost, handled]).toEqual([[unanswered], []]);
 
     const next = track(call(csms, "Reset", reset));
     await time.advance(0);
     expect(next).toEqual([{ ok: true, value: { status: "Accepted" } }]);
-    expect([lost, handled]).toEqual([[], ["station Reset"]]);
+    expect([lost, handled]).toEqual([[unanswered], ["station Reset"]]);
   });
 
   it.each(["station", "csms"] as const)(
-    "leaves the call of a %s pending when it is the CALLRESULT, though it was handled",
+    "leaves the outcome of the call of a %s unknown when it is the CALLRESULT, though it was handled",
     async (role) => {
       const peer = role === "station" ? "csms" : "station";
       const { time, handled, station, csms } = connected16(faulty(peer, 0, { kind: "drop" }));
@@ -361,12 +370,12 @@ describe("a lost frame", () => {
       const name = role === "station" ? "csms A" : "station Reset";
       const lost = track(request());
       await time.advance(LONG_MS);
-      expect([lost, handled]).toEqual([[], [name]]);
+      expect([lost, handled]).toEqual([[unanswered], [name]]);
 
       const next = track(request());
       await time.advance(0);
       expect(next).toMatchObject([{ ok: true }]);
-      expect([lost, handled]).toEqual([[], [name, name]]);
+      expect([lost, handled]).toEqual([[unanswered], [name, name]]);
     },
   );
 
@@ -396,18 +405,38 @@ describe("a late frame", () => {
     },
   );
 
-  it("settles its own call, though another reply overtook it", async () => {
+  it("settles its own call, and holds the next one back until then", async () => {
     const { time, station, frames } = connected16(faulty("csms", 0, { kind: "delay", ms: 50 }));
     const late = track(call(station, "BootNotification", boot("A")));
-    const early = track(call(station, "BootNotification", boot("B")));
-    await time.advance(0);
-    expect(frames.filter(({ from }) => from === "csms")).toHaveLength(2);
-    expect([late, early]).toEqual([[], [{ ok: true, value: accepted(120) }]]);
-    await time.advance(50);
-    expect([late, early]).toEqual([
+    const next = track(call(station, "BootNotification", boot("B")));
+    await time.advance(49);
+    expect(frames.map(({ from }) => from)).toEqual(["station", "csms"]);
+    expect([late, next]).toEqual([[], []]);
+    await time.advance(1);
+    expect([late, next]).toEqual([
       [{ ok: true, value: accepted(60) }],
       [{ ok: true, value: accepted(120) }],
     ]);
+  });
+
+  it("settles no other call once its own has ended, and is reported", async () => {
+    const script: Script = ({ from, index }) =>
+      from === "csms" ? { kind: "delay", ms: index === 0 ? RESPONSE_MS + 10 : 20 } : deliver;
+    const { time, station, frames } = connected16(script);
+    const reported: unknown[] = [];
+    onEvent(station, "late-response", ({ messageId, action, reply }) => {
+      reported.push({ messageId, action, reply });
+    });
+    const late = track(call(station, "BootNotification", boot("A")));
+    await time.advance(1);
+    const next = track(call(station, "BootNotification", boot("B")));
+    await time.advance(RESPONSE_MS + 9);
+    const [, messageId] = JSON.parse(frames[0]!.raw) as [number, string];
+    expect(reported).toEqual([{ messageId, action: "BootNotification", reply: "late" }]);
+    expect([late, next]).toEqual([[unanswered], []]);
+    await time.advance(10);
+    expect([late, next]).toEqual([[unanswered], [{ ok: true, value: accepted(120) }]]);
+    expect([reported.length, time.pending]).toEqual([1, 0]);
   });
 
   it("reaches its handler once it arrives when it is a SEND", async () => {
@@ -434,7 +463,8 @@ describe("a duplicate frame", () => {
 
     const second = track(call(station, "BootNotification", boot("B")));
     await time.advance(9);
-    expect(time.pending).toBe(1);
+    // The second reply, and the deadline it has to meet.
+    expect(time.pending).toBe(2);
     expect([first.length, second]).toEqual([1, []]);
     await time.advance(1);
     expect(second).toEqual([{ ok: true, value: accepted(120) }]);
@@ -689,6 +719,6 @@ describe("a new link between the same endpoints", () => {
     onCall(after.csms, "BootNotification", () => accepted(2));
     const pending = track(call(after.station, "BootNotification", boot()));
     await time.advance(LONG_MS);
-    expect([late, pending]).toEqual([[{ ok: true, value: accepted(1) }], []]);
+    expect([late, pending]).toEqual([[{ ok: true, value: accepted(1) }], [unanswered]]);
   });
 });
