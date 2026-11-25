@@ -27,7 +27,10 @@ export interface QueueLimits {
 export interface Deadlines {
   /** Until the write starts. 30 s by default. */
   readonly queueMs?: number | null | undefined;
-  /** From the start of the write to its end. 10 s by default. */
+  /**
+   * To the end of the write. 10 s by default. From its start for a CALL, and from
+   * the submission for a SEND or a reply.
+   */
   readonly writeMs?: number | null | undefined;
   /**
    * From the end of the write to the reply. 30 s by default. Without one, only

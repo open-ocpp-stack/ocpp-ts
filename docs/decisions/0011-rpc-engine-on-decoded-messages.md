@@ -92,6 +92,8 @@ functional API only".
   A CALLRESULT refused by its schema, or whose payload is `null`, settles its CALL
   locally and is not answered before
   [#21](https://github.com/open-ocpp-stack/ocpp-ts/issues/21).
+  Since [ADR 0013](0013-send-and-callresulterror.md) these are answered too, and a refused
+  CALLRESULT is answered only as the first reply to a CALL that is remembered.
 - **No answer**: SEND, CALLERROR and CALLRESULTERROR are never answered. Signed CALLs,
   valid or malformed, stay ignored
   ([#54](https://github.com/open-ocpp-stack/ocpp-ts/issues/54)).
@@ -126,7 +128,7 @@ each answer.
 - Bad, because a peer that retries a CALL with the same id, which P4 §4.1.4 and J16E §3.1
   say "MAY be identical", gets `GenericError` while the first one is being handled.
 - Bad, because on 2.1 a CALLRESULT refused by its schema is not answered yet, although
-  P2-21 FR.06 says "SHALL".
+  P2-21 FR.06 says "SHALL". It is since [ADR 0013](0013-send-and-callresulterror.md).
 - Bad, because a call loses the code of a peer that sends an over-long description.
 
 Limits left to other issues:
@@ -137,7 +139,8 @@ Limits left to other issues:
   pending.
   [ADR 0012](0012-outbound-scheduling-of-sessions.md) decides it.
 - [#21](https://github.com/open-ocpp-stack/ocpp-ts/issues/21): the scheduling of SEND and
-  the meaning of CALLRESULTERROR.
+  the meaning of CALLRESULTERROR. [ADR 0012](0012-outbound-scheduling-of-sessions.md) and
+  [ADR 0013](0013-send-and-callresulterror.md) decide it.
 - [#22](https://github.com/open-ocpp-stack/ocpp-ts/issues/22): handler context, deadline,
   bound and middleware.
 
