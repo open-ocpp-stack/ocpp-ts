@@ -95,15 +95,19 @@ policy.
   same registries. In `apply`, a valid result takes the place of the payload. In every other case,
   the outcome is the strict one, with the failure of the first validation. `audit` is always the
   strict outcome.
-- **Depth guard.** No rule runs, and no event tells it, on a payload with an object or a list more
-  than 64 levels below it, the default `maxDepth` of the schema engine. Freezing and copying a
-  payload recurse, and the engine does not walk a property that the schema does not declare: a
-  payload nested 100,000 deep would otherwise lose its strict answer. The guard itself does not
-  recurse.
+- **Depth and size guard.** No rule runs, and no event tells it, on a payload with an object or a
+  list more than 64 levels below it, the default `maxDepth` of the schema engine. Freezing and
+  copying a payload recurse, and the engine does not walk a property that the schema does not
+  declare: a payload nested 100,000 deep would otherwise lose its strict answer. The same holds for
+  a payload of more than 50,000 values: the properties and the items that it holds at any level. The
+  number is implementation policy. A review copies the payload synchronously, the session does not
+  limit the text it receives, and a refused text would otherwise cost many times its strict check.
+  The guard itself does not recurse, and stops at either limit.
 - **Late CALLRESULT.** On 2.1 a late CALLRESULT is checked for the sake of its CALLRESULTERROR
   ([ADR 0013](0013-send-and-callresulterror.md)). It is checked with the rules too, so that a
   response that is accepted in time is not refused late. A reply that strict does not check runs
   no rule.
+- **Failure of the rules.** A review that throws leaves the strict outcome, without an event.
 - **Never**: a SEND, a signed CALL, a CALLRESULTERROR, a duplicate or an unmatched reply, an
   action that the peer may not send, a payload that is not an object, a frame that the codec
   refuses (but for the next section), and everything that this side sends. A response that a
@@ -168,7 +172,8 @@ sets no limit, so a profile that lists it cannot have the rule.
   offer takes its profiles, whatever the station.
 - Bad, because `original` and `normalized` are content of the peer, not redacted.
 - Bad, because the guard on `signedMeterValue` is a list of one name.
-- Bad, because a payload deeper than the guard is refused without a compatibility event.
+- Bad, because a payload deeper or larger than the guard allows is refused without a compatibility
+  event.
 - Bad, because the rules run for 1.6, 2.0.1 and 2.1 sessions only. A profile for 1.2 or 1.5 can be
   defined and nothing public runs it: no session has these versions, and the module that runs rules
   is internal.

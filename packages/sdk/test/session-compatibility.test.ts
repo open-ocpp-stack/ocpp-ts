@@ -6,6 +6,7 @@ import type { CompatibilityMode, CompatibilityProfile } from "../src/compatibili
 import { call, defineOffer, onEvent, onSend } from "../src/index.js";
 import type { Middleware } from "../src/index.js";
 import type { OfferInternals } from "../src/rpc/actions.js";
+import type { OfferCompatibility } from "../src/rpc/compatibility.js";
 import { offerInternals } from "../src/rpc/endpoint.js";
 import { defineDataTransfer } from "../src/validation/index.js";
 import { schemas as schemas16 } from "../src/validation/v16.js";
@@ -489,6 +490,87 @@ describe("no rule runs", () => {
     expect(peer.events).toHaveLength(events);
     expect(peer.written).toEqual([error("TypeConstraintViolation")]);
   });
+
+  const transferOffer = (mode: CompatibilityMode) =>
+    internalsOf("2.0.1", {
+      mode,
+      profiles: [profile("2.0.1", [removeNull("/messageId", "DataTransfer")])],
+    });
+  /** Three values, and those that `data` holds. */
+  const wide = (data: unknown) => ({ vendorId: "v", messageId: null, data });
+  describe.each([
+    ["lists", (count: number) => Array.from({ length: count }, () => [])],
+    ["scalars", (count: number) => Array.from({ length: count }, (_, index) => index)],
+    [
+      "properties",
+      (count: number) =>
+        Object.fromEntries(Array.from({ length: count }, (_, index) => [`p${index}`, index])),
+    ],
+    [
+      "values of two levels",
+      (count: number) => ["a", Array.from({ length: count - 3 }, () => null), {}],
+    ],
+  ])("on a payload of more than 50,000 values: %s", (_label, values) => {
+    it.each(["audit", "apply"] as const)("in %s", async (mode) => {
+      const peer = open(transferOffer(mode));
+      const requests = peer.handle("DataTransfer", { status: "Accepted" });
+      await peer.receive("DataTransfer", wide(values(49_998)));
+      expect(peer.log).toEqual(["invalid-payload"]);
+      expect(peer.written).toEqual([error("TypeConstraintViolation")]);
+      expect(requests).toEqual([]);
+
+      await peer.receive("DataTransfer", wide(values(49_997)));
+      expect(peer.events).toMatchObject([{ mode, verdict: "accepted" }]);
+      expect(requests).toHaveLength(mode === "apply" ? 1 : 0);
+    });
+  });
+
+  const review = (payload: object) =>
+    transferOffer("apply").compatibility?.review(
+      {
+        action: "DataTransfer",
+        direction: "incoming-request",
+        payload: payload as never,
+        failure: {} as never,
+      },
+      () => true,
+    );
+
+  it("which ends its count there", () => {
+    let reads = 0;
+    const data = new Proxy(
+      Array.from({ length: 1_000_000 }, () => []),
+      {
+        get(list, key, receiver) {
+          if (key !== "length") reads += 1;
+          return Reflect.get(list, key, receiver);
+        },
+      },
+    );
+    expect(review(wide(data))).toBeUndefined();
+    expect(reads).toBeGreaterThan(49_000);
+    expect(reads).toBeLessThan(50_010);
+  });
+
+  it("which counts no inherited value", () => {
+    const inherited = { list: Array.from({ length: 60_000 }, () => 0) };
+    const data = Object.setPrototypeOf({ a: 1 }, inherited) as object;
+    expect(review(wide(data))?.report.verdict).toBe("accepted");
+  });
+});
+
+it("rules that throw leave a request refused as in strict", async () => {
+  const review = vi.fn(() => {
+    throw new Error("review");
+  });
+  const compatibility: OfferCompatibility = { review, reviewLongError: () => undefined };
+  const peer = open({ ...internalsOf("1.6"), compatibility });
+  const requests = peer.handle("BootNotification", bootResponse);
+  await peer.receive("BootNotification", nullBoot);
+  expect(review).toHaveBeenCalledTimes(1);
+  expect(peer.log).toEqual(["invalid-payload"]);
+  expect(peer.written).toEqual([error("TypeConstraintViolation")]);
+  expect(requests).toEqual([]);
 });
 
 describe("what a handler gets", () => {

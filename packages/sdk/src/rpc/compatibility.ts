@@ -41,7 +41,7 @@ export interface OfferCompatibility {
   /**
    * Runs the rules of `action` on an object `payload` decoded from JSON, which
    * strict validation refused with `failure`, and freezes the payload. Undefined
-   * when there is no rule, or the payload is too deep to be copied.
+   * when there is no rule, or the payload is too deep or too large to be copied.
    */
   review(
     message: {
@@ -66,18 +66,45 @@ export interface OfferCompatibility {
 const modes: readonly unknown[] = ["strict", "audit", "apply"] satisfies CompatibilityMode[];
 
 /**
- * Whether an object or a list is more than `limit` levels below `value`, level
- * by level: the engine does not walk an undeclared property, which may be deep.
+ * The values that a payload may hold to get a review. Implementation policy: the
+ * session does not limit the text it receives, and the rules, the freeze and the
+ * copies visit every value before anything else is done. With this many, a review
+ * takes tens of milliseconds at most.
  */
-function isDeeperThan(limit: number, value: unknown): boolean {
-  let level: readonly unknown[] = [value];
-  for (let depth = 0; depth <= limit; depth += 1) {
-    level = level
-      .flatMap((node) => Object.values(node as object) as unknown[])
-      .filter((child) => typeof child === "object" && child !== null);
-    if (level.length === 0) return false;
+const MAX_VALUES = 50_000;
+
+function* valuesOf(container: object): Generator<unknown> {
+  if (Array.isArray(container)) yield* container as unknown[];
+  else {
+    // Lists the names at once, as every loop does, but not the values.
+    for (const key in container) {
+      if (Object.hasOwn(container, key)) yield (container as Record<string, unknown>)[key];
+    }
   }
-  return true;
+}
+
+/**
+ * Whether an object or a list is more than `DEFAULT_MAX_DEPTH` levels below
+ * `payload`, or it holds more than `MAX_VALUES` values: properties, items, and
+ * what they hold. Level by level, because the engine does not walk an undeclared
+ * property, which may be deep; and no further than either limit.
+ */
+function isBeyondLimits(payload: Payload): boolean {
+  let left = MAX_VALUES;
+  let level: readonly object[] = [payload];
+  for (let depth = 0; level.length > 0; depth += 1) {
+    if (depth > DEFAULT_MAX_DEPTH) return true;
+    const next: object[] = [];
+    for (const container of level) {
+      for (const value of valuesOf(container)) {
+        left -= 1;
+        if (left < 0) return true;
+        if (typeof value === "object" && value !== null) next.push(value);
+      }
+    }
+    level = next;
+  }
+  return false;
 }
 
 /**
@@ -115,7 +142,7 @@ export function createCompatibility(
       const selected = compiled
         .map(({ id, select }) => ({ profile: id, rules: select(action, direction) }))
         .filter(({ rules }) => rules.length > 0);
-      if (selected.length === 0 || isDeeperThan(DEFAULT_MAX_DEPTH, payload)) return undefined;
+      if (selected.length === 0 || isBeyondLimits(payload)) return undefined;
       let candidate: unknown = payload;
       const rules = selected.flatMap(({ profile, rules: own }) => {
         const { normalized, outcomes } = applyRules(own, candidate, mode);

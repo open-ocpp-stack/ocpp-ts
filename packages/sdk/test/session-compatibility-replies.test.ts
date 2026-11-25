@@ -6,6 +6,7 @@ import type { CompatibilityMode } from "../src/compatibility/index.js";
 import { call, onEvent } from "../src/index.js";
 import type { Result, Role, SessionEvent } from "../src/index.js";
 import type { OfferInternals } from "../src/rpc/actions.js";
+import type { OfferCompatibility } from "../src/rpc/compatibility.js";
 import type { CallHistory } from "../src/rpc/engine.js";
 import { createHistory } from "../src/rpc/history.js";
 import { defineDataTransfer } from "../src/validation/index.js";
@@ -451,6 +452,66 @@ it("a normalized response keeps an own __proto__ and an infinite number", async 
     ["n", Infinity],
   ]);
 });
+
+describe.each(roles)("a CALLRESULT of more than 50,000 values, to a %s", (role) => {
+  const { rename } = rulesOf("incoming-response", "DataTransfer");
+  const profiles = [profile("2.1", [rename("/State", "status")])];
+  const transfer = (x: ReturnType<typeof open>) =>
+    untyped(call, x.session, "DataTransfer", { vendorId: "v" }) as Promise<Outcome>;
+  const zeros = (count: number) => Array.from({ length: count }, () => 0);
+  // Two values, and those that `data` holds.
+  const response = (count: number) => ({ State: "Accepted", data: zeros(count) });
+
+  it.each(running)("is refused as in strict, without an event, in %s", async (mode) => {
+    const [strict, x] = (["strict", mode] as const).map((of) =>
+      open("2.1", role, internalsOf("2.1", { mode: of, profiles })),
+    ) as [ReturnType<typeof open>, ReturnType<typeof open>];
+    const outcomes = [strict, x].map(transfer);
+    await strict.receive();
+    for (const peer of [strict, x]) await peer.receive([3, "1", response(49_999)]);
+    const [expected, given] = await Promise.all(outcomes);
+    expect(expected).toMatchObject({ ok: false, error: { kind: "invalid-response" } });
+    expect(given).toEqual(expected);
+    expect(x.written).toEqual(strict.written);
+    expect(x.all.map(reported)).toEqual(strict.all.map(reported));
+  });
+
+  it.each(running)("gets its rules with 50,000 of them, in %s", async (mode) => {
+    const x = open("2.1", role, internalsOf("2.1", { mode, profiles }));
+    const outcome = transfer(x);
+    await x.receive([3, "1", response(49_998)]);
+    expect((await outcome).ok).toBe(mode === "apply");
+    expect(x.events()).toMatchObject([{ mode, verdict: "accepted" }]);
+  });
+});
+
+describe.each(everywhere)(
+  "rules that throw leave a reply refused as in strict, on $version to a $role",
+  ({ version, role }) => {
+    const { received } = renamed(version, role);
+    const fail = () => {
+      throw new Error("review");
+    };
+    it.each([
+      ["a CALLRESULT", [3, "1", received]],
+      ...(version === "1.6"
+        ? []
+        : [["a long description", [4, "1", "InternalError", "x".repeat(256), {}]] as const]),
+    ] as const)("%s", async (_label, frame) => {
+      const compatibility: OfferCompatibility = { review: fail, reviewLongError: fail };
+      const strict = open(version, role, internalsOf(version));
+      const x = open(version, role, { ...internalsOf(version), compatibility });
+      const outcomes = [strict, x].map((peer) => peer.outcome());
+      await strict.receive();
+      for (const peer of [strict, x]) await peer.receive(frame);
+      const [expected, given] = await Promise.all(outcomes);
+      expect(expected).toMatchObject({ ok: false, error: { kind: "invalid-response" } });
+      expect(given).toEqual(expected);
+      expect(x.written).toEqual(strict.written);
+      expect(x.all.map(reported)).toEqual(strict.all.map(reported));
+    });
+  },
+);
 
 const modern = everywhere.filter(({ version }) => version !== "1.6");
 

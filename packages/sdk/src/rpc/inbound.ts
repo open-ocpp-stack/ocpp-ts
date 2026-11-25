@@ -248,7 +248,10 @@ export function createInbound({
     await refuse(incoming, code);
   }
 
-  /** What the compatibility rules make of a payload refused with `failure`. */
+  /**
+   * What the compatibility rules make of a payload refused with `failure`. Must not
+   * throw: without it, the strict refusal stands.
+   */
   function review(
     action: string,
     kind: "request" | "response",
@@ -257,13 +260,27 @@ export function createInbound({
     context?: ValidationContext,
   ) {
     const direction = kind === "response" ? "incoming-response" : "incoming-request";
-    return offer.compatibility?.review({ action, direction, payload, failure }, (candidate) => {
+    const accepts = (candidate: unknown) => {
       try {
         return check(offer, action, kind, candidate, context) === undefined;
       } catch {
         return false;
       }
-    });
+    };
+    try {
+      return offer.compatibility?.review({ action, direction, payload, failure }, accepts);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** The same of a CALLERROR whose description is too long. */
+  function reviewLongError(action: string) {
+    try {
+      return offer.compatibility?.reviewLongError(action);
+    } catch {
+      return undefined;
+    }
   }
 
   /** The result of a call, from the payload of its CALLRESULT. */
@@ -290,7 +307,7 @@ export function createInbound({
     const refusal = due?.kind === "result-error" ? due.code : undefined;
     const refused = invalidResponse(message, refusal);
     if (!longError) return refused;
-    const { accepted, report } = offer.compatibility?.reviewLongError(action) ?? {};
+    const { accepted, report } = reviewLongError(action) ?? {};
     const error = { kind: "remote", ...longError } as const;
     return accepted ? { result: { ok: false, error }, report } : { ...refused, report };
   }

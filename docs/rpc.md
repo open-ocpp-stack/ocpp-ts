@@ -749,8 +749,11 @@ steps and their order do not change. They run only when:
 - the payload is an object, and the validator did not throw;
 - a rule of the offer is for the action and the direction;
 - no object or list of the payload is more than 64 levels below it, the `maxDepth` that a
-  validator has by default. A deeper payload gets its strict answer, without a `compatibility`
-  event.
+  validator has by default;
+- the payload holds at most 50,000 values, counting its properties and items at every level.
+
+A deeper or larger payload gets its strict answer, without a `compatibility` event. Both limits are
+implementation policy, and bound what a refused payload costs.
 
 When a rule changed something, the result is validated once more, by the validator of the offer with
 its registries. If it is valid, `apply` hands it over. If it is not, or that validation throws, the
