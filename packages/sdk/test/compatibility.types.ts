@@ -15,6 +15,7 @@ import { schemas as schemas21 } from "../src/validation/v21.js";
 type Equal<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 type Expect<T extends true> = T;
+type KeyOf<T> = T extends unknown ? keyof T : never;
 export type Checks = [
   Expect<Equal<CompatibilityMode, "strict" | "audit" | "apply">>,
   Expect<Equal<CompatibilityDirection, "incoming-request" | "incoming-response">>,
@@ -29,6 +30,21 @@ export type Checks = [
     Equal<
       keyof Extract<CompatibilityRule, { behavior: "rename-property" }>,
       "id" | "action" | "direction" | "behavior" | "path" | "to" | "reason"
+    >
+  >,
+  // Nothing else: no option on the transport, its security or the limits.
+  Expect<
+    Equal<
+      KeyOf<CompatibilityRule>,
+      "id" | "action" | "direction" | "behavior" | "path" | "to" | "reason"
+    >
+  >,
+  Expect<Equal<keyof CompatibilityProfile, "id" | "appliesTo" | "rules">>,
+  Expect<Equal<keyof CompatibilityProfile["appliesTo"], "versions">>,
+  Expect<
+    Equal<
+      keyof NonNullable<Parameters<typeof defineOffer>[0]["compatibility"]>,
+      "mode" | "profiles"
     >
   >,
 ];
@@ -209,6 +225,24 @@ defineOffer({
   ...on201Offer,
   // @ts-expect-error Nothing the peer says of itself selects a profile.
   compatibility: { mode: "apply", profiles: [modern], vendor: "ExampleVendor" },
+});
+defineOffer({
+  ...on201Offer,
+  // @ts-expect-error Nor does a profile weaken the transport.
+  compatibility: { mode: "apply", profiles: [modern], tls: { rejectUnauthorized: false } },
+});
+defineCompatibilityProfile({
+  id: "p",
+  appliesTo: { versions: ["2.0.1"] },
+  rules: [nullRule],
+  // @ts-expect-error Nor the authentication.
+  auth: "off",
+});
+defineCompatibilityProfile({
+  id: "p",
+  appliesTo: { versions: ["2.0.1"] },
+  // @ts-expect-error Nor the limits of the validation.
+  rules: [{ ...nullRule, limits: { maxDepth: 1000 } }],
 });
 // @ts-expect-error OCPP 1.5 has no session, with a profile either.
 defineOffer({ version: "1.5", binding: "json", schemas: schemas15, compatibility: { profiles } });

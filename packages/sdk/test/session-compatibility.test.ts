@@ -3,83 +3,20 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { CompatibilityMode, CompatibilityProfile } from "../src/compatibility/index.js";
-import { call, defineOffer, onCall, onEvent, onSend } from "../src/index.js";
-import type { Middleware, Role, SessionEvent } from "../src/index.js";
+import { call, defineOffer, onEvent, onSend } from "../src/index.js";
+import type { Middleware } from "../src/index.js";
 import type { OfferInternals } from "../src/rpc/actions.js";
 import { offerInternals } from "../src/rpc/endpoint.js";
 import { defineDataTransfer } from "../src/validation/index.js";
 import { schemas as schemas16 } from "../src/validation/v16.js";
 import { internalsOf, profile, rulesOf } from "./compatibility-offer.js";
 import type { Compatibility } from "./compatibility-offer.js";
+import { open } from "./compatibility-peer.js";
+import type { Json } from "./compatibility-peer.js";
 import { isDeepFrozen } from "./deep-frozen.js";
-import type { Edition } from "./rpc-integration-pair.js";
-import { openPeer, reported, untyped } from "./session-peer.js";
-
-type Json = Record<string, unknown>;
-
-const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
+import { reported, untyped } from "./session-peer.js";
 
 const { removeNull, rename } = rulesOf("incoming-request", "BootNotification");
-
-const eventTypes = [
-  "compatibility",
-  "handler-error",
-  "invalid-payload",
-  "overload",
-  "receive-error",
-  "refused-frame",
-] as const satisfies readonly SessionEvent["type"][];
-type CompatibilityEvent = Extract<SessionEvent, { type: "compatibility" }>;
-
-function open(
-  offer: OfferInternals,
-  { role = "csms", middleware = [] }: { role?: Role; middleware?: readonly Middleware[] } = {},
-) {
-  const written: unknown[] = [];
-  /** The events and the calls of the handlers, in order. */
-  const log: string[] = [];
-  const events: CompatibilityEvent[] = [];
-  const { session, listener } = openPeer(
-    offer.version as Edition,
-    role,
-    async (raw) => {
-      written.push(JSON.parse(raw));
-    },
-    { offer: offer as never, middleware },
-  );
-  for (const type of eventTypes) {
-    onEvent(session, type, (event) => {
-      log.push(event.type);
-      if (event.type === "compatibility") events.push(event);
-    });
-  }
-  const receiveText = async (raw: string) => {
-    listener.message(raw);
-    await turn();
-  };
-  return {
-    session,
-    listener,
-    written,
-    log,
-    events,
-    receiveText,
-    receive: (action: string, payload: unknown, type: 2 | 6 = 2) =>
-      receiveText(JSON.stringify([type, "a-1", action, payload])),
-    /** The requests the handler gets. */
-    handle(action: string, response: unknown | ((request: Json) => unknown)) {
-      const requests: Json[] = [];
-      untyped(onCall, session, action, (request: Json) => {
-        log.push("handler");
-        requests.push(request);
-        return typeof response === "function"
-          ? (response as (request: Json) => unknown)(request)
-          : response;
-      });
-      return requests;
-    },
-  };
-}
 
 const bootResponse = { status: "Accepted", currentTime: "2026-01-01T00:00:00Z", interval: 60 };
 const boot = { chargePointVendor: "Example", chargePointModel: "A" };

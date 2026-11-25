@@ -4,7 +4,7 @@ import type { CompatibilityDirection, CompatibilityProfile } from "../src/compat
 import { defineOffer } from "../src/index.js";
 import type { OfferInternals } from "../src/rpc/actions.js";
 import { offerInternals } from "../src/rpc/endpoint.js";
-import type { DataTransferDescriptor } from "../src/validation/index.js";
+import type { ValidationExtensions } from "../src/validation/index.js";
 import { schemas as schemas16 } from "../src/validation/v16.js";
 import { schemas as schemas201 } from "../src/validation/v201.js";
 import { schemas as schemas21 } from "../src/validation/v21.js";
@@ -55,7 +55,7 @@ const schemaSets = { "1.6": schemas16, "2.0.1": schemas201, "2.1": schemas21 };
 export const internalsOf = (
   version: Edition,
   compatibility?: Compatibility,
-  extensions?: { readonly dataTransfer: readonly DataTransferDescriptor[] },
+  extensions?: ValidationExtensions,
 ) =>
   offerInternals(
     untyped(defineOffer, {
