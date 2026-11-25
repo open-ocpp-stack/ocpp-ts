@@ -157,7 +157,7 @@ T95–T97 qualify ergonomics and opt-in integrations.
 | T83 | Reject SOAP on 2.x and prevent silent security downgrade or fallback. Diagnose unsupported bindings and require explicit callback and identity configuration.                                              | P · [type constraints][types]; runtime [#26][i26], [#31][i31].                                                                                                                |
 | T84 | Run JSON-only typed and any adopted hybrid helpers with injected WS. Package and type resolution must remain SOAP-free. Exercise separate SOAP activation.                                                 | P · [current npm isolation][package]; production adapters [#25][i25], [#31][i31].                                                                                             |
 | T85 | Install strict and dynamic examples on Node and Bun, check completion, typing, runtime diagnostics and documentation, and keep one engine.                                                                 | P · [consumer checks][package] of the local archive cover a strict example, typing and runtime diagnostics on Node and Bun; dynamic and live examples [#18][i18], [#40][i40]. |
-| T86 | Narrow a discriminated session to 2.1 JSON SEND. Reject older/SOAP sessions and invalid actions/roles in types and JavaScript.                                                                             | P · [API types][types], [prototype][api]; confirm with production session profiles [#18][i18].                                                                                |
+| T86 | Narrow a discriminated session to 2.1 JSON SEND. Reject older/SOAP sessions and invalid actions/roles in types and JavaScript.                                                                             | P · [session types][session-types], [session actions][session-actions]; confirm with production session profiles [#18][i18].                                                  |
 | T87 | Guard session construction with SDK-owned identity. Real negotiation creates the session, distinguishes endpoint and connection, and rejects false subprotocols.                                           | P · [API contract][api]; real handshakes [#18][i18], [#25][i25], [#112][i112].                                                                                                |
 | T88 | Subscribe before connect/listen. Observe connection and failed handshake without a session, plus accept and close.                                                                                         | O · [#27][i27], [#28][i28]                                                                                                                                                    |
 | T89 | Infer event payloads by event kind across WS/SOAP, session, RPC including SEND/CALLRESULTERROR, security and compatibility. Omit unknown pre-negotiation metadata.                                         | P · [session events][api], [inspection][inspection]; endpoint contract [#28][i28].                                                                                            |
@@ -203,7 +203,8 @@ determinism. T110 combines fidelity with release evidence.
 [diagnostics]: ../../packages/sdk/test/validation-codes.test.ts
 [session]: ../../packages/sdk/test/session-frames.test.ts
 [types]: ../../packages/sdk/test/api-contract.types.ts
-[session-types]: ../../packages/sdk/test/session-payloads.types.ts
+[session-actions]: ../../packages/sdk/test/session-actions.test.ts
+[session-types]: ../../packages/sdk/test/session-actions.types.ts
 [api]: ../../packages/sdk/test/api-contract.test.ts
 [interop]: ../interop/README.md
 [fixtures]: ../interop/fixtures.md

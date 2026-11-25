@@ -50,12 +50,12 @@ generator.
 
 For OCPP 1.6 JSON, the package types the 11 Security Whitepaper actions, and
 `./validation` with `./validation/v16` checks their payloads and directions.
-Message support is not functional security support. The session API does not
-handle these actions yet and checks no payload against the schemas. PKI,
-certificate lifecycle, log upload and firmware signature checks stay with your
-application. [capabilities.json](provenance/capabilities.json) lists what the
-protocol allows; an action in it does not mean that a given station implements
-it.
+A session sends and handles them in their direction, over JSON only, and checks
+no payload against the schemas yet. Message support is not functional security
+support. PKI, certificate lifecycle, log upload and firmware signature checks
+stay with your application. [capabilities.json](provenance/capabilities.json)
+lists what the protocol allows; an action in it does not mean that a given
+station implements it.
 
 ## OCPP 1.2 and 1.5 over JSON
 

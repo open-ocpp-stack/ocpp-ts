@@ -51,13 +51,21 @@ version. It replaced the M0 `inspectWire` prototype in M1, and the session
 decodes incoming text with it.
 
 The memory transport selects the first JSON offer of the station that the CSMS
-has too, as a `Result`, and serializes exchanges across the two endpoints. SOAP 1.6 participates in
-type checking and has no runtime adapter in M0. The package uses hand-authored
-types for the prototype's BootNotification, Reset and NotifyPeriodicEventStream
-shapes. Provenance tests check that each action has the expected sender and
-message type in the pinned OCA matrix. The runtime validates the OCPP-J frame
-for the session's version and delegates payload interpretation to the typed API and registered
-handlers.
+has too, as a `Result`, and serializes exchanges across the two endpoints. SOAP 1.6
+participates in type checking and in the runtime guard, and has no runtime adapter.
+
+Operations take the actions of the generated model that have a route from the
+sender to its peer, in the version and on the binding of the session, with their
+generated payload types. Actions exchanged with a Local Controller only, such as
+the 2.x PublishFirmware, are left out, and SEND is for a 2.1 JSON station. A
+session or an action that is a union is narrowed first. One guard, built on
+`authorizeAction` and the registries of the offer, holds the same rules at run
+time: an outgoing action it refuses is an `unsupported-action` failure and writes
+nothing, a handler for one is a `TypeError`, an incoming CALL is answered with
+the code of the authorization failure and an incoming SEND is not answered. An
+action that the session may receive and that has no handler is answered
+`NotImplemented`. The runtime validates the OCPP-J frame for the session's version
+and delegates payload interpretation to the typed API and registered handlers.
 
 ## More Information
 
