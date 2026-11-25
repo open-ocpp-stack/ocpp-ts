@@ -1,0 +1,132 @@
+// The actions a session exchanges with its peer: their types, and the guard
+// behind these types.
+import type { actionCatalog } from "../model/generated/actions.js";
+import type {
+  ActionName,
+  ActionRole,
+  Binding,
+  BindingFor,
+  CallAction,
+  ProtocolProfile,
+  RequestOf,
+  ResponseOf,
+  Role,
+  SendAction,
+  SendPayloadOf,
+  Version,
+} from "../model/index.js";
+import { authorizeAction } from "../validation/index.js";
+import type { AuthorizationErrorCode, ValidationExtensions } from "../validation/index.js";
+
+type SessionVersion = ProtocolProfile["version"];
+
+export type Peer<R extends Role> = R extends "station" ? "csms" : "station";
+
+export function peer(role: Role): Role {
+  return role === "station" ? "csms" : "station";
+}
+
+type Catalog = typeof actionCatalog;
+type RouteTo<R extends Role> = { readonly sender: R; readonly receiver: Peer<R> };
+type RoutesOf<V extends Version, A, Kind extends "CALL" | "SEND"> = A extends keyof Catalog[V]
+  ? Catalog[V][A] extends { readonly [K in Kind]: readonly (infer Route)[] }
+    ? Route
+    : never
+  : never;
+
+/**
+ * Actions that `R` sends to its peer in version `V` on binding `B`. Those it
+ * only sends to a Local Controller, such as PublishFirmware, are left out.
+ */
+export type SentAction<
+  V extends Version,
+  B extends Binding,
+  R extends Role,
+  Kind extends "CALL" | "SEND",
+> = V extends Version
+  ? B extends BindingFor<V>
+    ? R extends Role
+      ? {
+          [A in ActionName<V, B>]: [RouteTo<R>] extends [RoutesOf<V, A, Kind>] ? A : never;
+        }[ActionName<V, B>]
+      : never
+    : never
+  : never;
+
+export type HasUnion<T, Member = T> = T extends unknown
+  ? [Member] extends [T]
+    ? false
+    : true
+  : never;
+
+/**
+ * Refuses an action that is a union, whose payloads could be mixed. The whole
+ * set `All` passes here, so that the error on any other action lists the set:
+ * it is what `A` falls back to. Its payloads are `never`.
+ */
+export type OneAction<A, All> =
+  true extends HasUnion<A> ? ([All] extends [A] ? unknown : never) : unknown;
+
+type Single<A, T> = true extends HasUnion<A> ? never : T;
+
+/** Request of the CALL `A` of version `V`; `never` for a union of actions. */
+export type CallRequest<V extends Version, A> = Single<
+  A,
+  A extends CallAction<V, ActionRole> ? RequestOf<V, A> : never
+>;
+
+/** Response of the CALL `A` of version `V`; `never` for a union of actions. */
+export type CallResponse<V extends Version, A> = Single<
+  A,
+  A extends CallAction<V, ActionRole> ? ResponseOf<V, A> : never
+>;
+
+/**
+ * Handler of the CALL `A` of version `V`. A conditional type as a whole: its
+ * payloads are then known when the compiler checks the function it is given.
+ */
+export type CallHandler<V extends Version, A> = Single<
+  A,
+  A extends CallAction<V, ActionRole>
+    ? (request: RequestOf<V, A>) => ResponseOf<V, A> | Promise<ResponseOf<V, A>>
+    : never
+>;
+
+/** Payload of the SEND `A` of version `V`; `never` for a union of actions. */
+export type SendPayload<V extends Version, A> = Single<
+  A,
+  A extends SendAction<V> ? SendPayloadOf<V, A> : never
+>;
+
+/** What decides of the actions of a session. */
+export interface ActionScope {
+  readonly version: SessionVersion;
+  readonly binding: Binding;
+  readonly offer: { readonly extensions: ValidationExtensions<SessionVersion> };
+}
+
+/**
+ * The OCPP error code that refuses `action` from `sender` to its peer, or
+ * `undefined` when the session may exchange it. Never throws, whatever a plain
+ * JavaScript caller gives.
+ */
+export function refusalOf(
+  { version, binding, offer }: ActionScope,
+  frame: "call" | "send",
+  action: unknown,
+  sender: Role,
+): AuthorizationErrorCode<SessionVersion> | undefined {
+  // `authorizeAction` throws for what can only come from a programmer.
+  if (
+    typeof action !== "string" ||
+    (binding !== "json" && version !== "1.6") ||
+    (frame === "send" && version !== "2.1")
+  ) {
+    return "NotSupported";
+  }
+  const authorized = authorizeAction<SessionVersion>(
+    { version, binding, action, frame, sender, receiver: peer(sender) },
+    { extensions: offer.extensions },
+  );
+  return authorized.ok ? undefined : authorized.error.code;
+}

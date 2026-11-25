@@ -18,7 +18,16 @@ import { schemas as schemas12 } from "../src/validation/v12.js";
 import { schemas as schemas15 } from "../src/validation/v15.js";
 import { schemas as schemas16 } from "../src/validation/v16.js";
 import { schemas as schemas201 } from "../src/validation/v201.js";
-import { countingIds, offer16, offer201, offer21, openPeer, unwrap } from "./session-peer.js";
+import {
+  countingIds,
+  forgeries,
+  offer16,
+  offer201,
+  offer21,
+  openPeer,
+  untyped,
+  unwrap,
+} from "./session-peer.js";
 
 const boot = { chargePointVendor: "Example", chargePointModel: "A" };
 const accepted = { status: "Accepted", currentTime: "2026-01-01T00:00:00Z", interval: 60 } as const;
@@ -31,22 +40,6 @@ const vendorAction = (action = "VendorPing") =>
     response: { $schema: "http://json-schema.org/draft-04/schema#", type: "object" },
     routes: [{ sender: "csms", receiver: "station" }],
   });
-
-/** Calls `target` as plain JavaScript does, past the types. */
-const untyped = (target: unknown, ...values: readonly unknown[]): unknown =>
-  Reflect.apply(target as () => unknown, undefined, values);
-
-/** Values that look like `value` and are not it. */
-const forgeries = (value: object): readonly (readonly [string, unknown])[] => [
-  ["spread", { ...value }],
-  ["JSON copy", JSON.parse(JSON.stringify(value))],
-  ["Object.create", Object.create(value)],
-  ["proxy", new Proxy(value, {})],
-  ["frozen literal", Object.freeze({ version: "1.6", binding: "json", role: "station" })],
-  ["null", null],
-  ["string", "1.6"],
-  ["nothing", undefined],
-];
 
 describe("defineOffer", () => {
   it("gives a frozen value that only shows its profile", () => {

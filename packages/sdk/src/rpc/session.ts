@@ -1,18 +1,8 @@
-import { prototypeActions } from "../model/index.js";
 import type {
   ActionName,
   Binding,
   BindingFor,
-  BootNotification16Request,
-  BootNotification16Response,
-  BootNotification2xRequest,
-  BootNotification2xResponse,
-  NotifyPeriodicEventStream,
   ProtocolProfile,
-  Reset16Request,
-  Reset16Response,
-  Reset2xRequest,
-  Reset2xResponse,
   Result,
   Role,
   Version,
@@ -21,6 +11,17 @@ import type { ActionDescriptor, ValidationExtensions, Validator } from "../valid
 import { isObject, versionRules } from "../wire/frames.js";
 import { decodeFrame, encodeFrame } from "../wire/index.js";
 import type { EncodableFrame, OcppFrame, Payload } from "../wire/index.js";
+import { peer, refusalOf } from "./actions.js";
+import type {
+  CallHandler,
+  CallRequest,
+  CallResponse,
+  HasUnion,
+  OneAction,
+  Peer,
+  SendPayload,
+  SentAction,
+} from "./actions.js";
 import type { IdGenerator, Transport } from "./ports.js";
 
 type SessionVersion = ProtocolProfile["version"];
@@ -82,45 +83,24 @@ export type Session<
 
 export type NegotiatedSession = Session<Version, Binding, Role>;
 
-type CallAction<R extends Role> = (typeof prototypeActions)[R]["CALL"];
-type SendAction = (typeof prototypeActions)["station"]["SEND"];
-
-type Peer<R extends Role> = R extends "station" ? "csms" : "station";
-
-// Every version is named: one without a session has no payload here. Exported
-// for the type tests only, the entry points do not re-export them.
-export type CallRequest<
-  V extends Version,
-  A extends CallAction<Role>,
-> = A extends "BootNotification"
-  ? V extends "1.6"
-    ? BootNotification16Request
-    : V extends "2.0.1" | "2.1"
-      ? BootNotification2xRequest
-      : never
-  : V extends "1.6"
-    ? Reset16Request
-    : V extends "2.0.1" | "2.1"
-      ? Reset2xRequest<V>
-      : never;
-
-export type CallResponse<
-  V extends Version,
-  A extends CallAction<Role>,
-> = A extends "BootNotification"
-  ? V extends "1.6"
-    ? BootNotification16Response
-    : V extends "2.0.1" | "2.1"
-      ? BootNotification2xResponse
-      : never
-  : V extends "1.6"
-    ? Reset16Response
-    : V extends "2.0.1" | "2.1"
-      ? Reset2xResponse
-      : never;
-
-type HasUnion<T, Member = T> = T extends unknown ? ([Member] extends [T] ? false : true) : never;
 type Narrowed<S extends NegotiatedSession> = true extends HasUnion<S> ? never : S;
+
+/** The CALL actions that session `S` sends. */
+type OutgoingCall<S extends NegotiatedSession> = SentAction<
+  S["version"],
+  S["binding"],
+  S["role"],
+  "CALL"
+>;
+/** The CALL actions that session `S` receives. */
+type IncomingCall<S extends NegotiatedSession> = SentAction<
+  S["version"],
+  S["binding"],
+  Peer<S["role"]>,
+  "CALL"
+>;
+/** The only SEND actions: those of a 2.1 station over JSON. */
+type StreamAction = SentAction<"2.1", "json", "station", "SEND">;
 
 export type SendFailure =
   | { readonly kind: "unsupported-action" }
@@ -178,6 +158,8 @@ interface State {
   readonly listeners: Set<Listener>;
   readonly pending: Map<string, (result: Result<Payload, CallFailure>) => void>;
   readonly version: SessionVersion;
+  readonly binding: Binding;
+  readonly role: Role;
   readonly offer: OfferInternals;
   readonly ids: IdGenerator;
   /** The station of the connection, on both sides of it. */
@@ -231,20 +213,6 @@ async function write(
     messageType: frame[0],
     messageId: frame[1],
   });
-}
-
-function supports(session: NegotiatedSession, role: Role, type: "CALL" | "SEND", action: string) {
-  if (type === "CALL") return prototypeActions[role].CALL === action;
-  return (
-    session.version === "2.1" &&
-    session.binding === "json" &&
-    role === "station" &&
-    prototypeActions.station.SEND === action
-  );
-}
-
-function peer(role: Role): Role {
-  return role === "station" ? "csms" : "station";
 }
 
 // A CALLERROR refused only for a field limit (the 2.x description over
@@ -347,6 +315,11 @@ async function receive(session: NegotiatedSession, raw: string): Promise<void> {
 
   if (type === 5) return;
   const [, , action, payload] = frame;
+  const refusal = refusalOf(state, type === 2 ? "call" : "send", action, peer(state.role));
+  if (refusal !== undefined) {
+    if (type === 2) await write(state, [4, messageId, refusal, "", {}]);
+    return;
+  }
   // `decodeFrame` accepts a null payload (J16 Table 4, P4 §4.1.5); handlers do not.
   if (!isObject(payload)) {
     await refusePayload(
@@ -357,7 +330,7 @@ async function receive(session: NegotiatedSession, raw: string): Promise<void> {
     return;
   }
   const handler = state.handlers.get(action);
-  if (!handler || !supports(session, peer(session.role), type === 2 ? "CALL" : "SEND", action)) {
+  if (!handler) {
     if (type === 2) await write(state, [4, messageId, "NotImplemented", "", {}]);
     return;
   }
@@ -401,6 +374,8 @@ export function openSession<
     listeners: new Set(),
     pending: new Map(),
     version,
+    binding,
+    role,
     offer: offer as unknown as OfferInternals,
     ids,
     identity,
@@ -416,18 +391,15 @@ export function openSession<
   return session;
 }
 
-export function submit<
-  const S extends NegotiatedSession,
-  const A extends CallAction<NoInfer<S>["role"]>,
->(
+export function submit<const S extends NegotiatedSession, const A extends OutgoingCall<NoInfer<S>>>(
   session: S & Narrowed<S>,
-  action: A,
+  action: A & OneAction<A, OutgoingCall<NoInfer<S>>>,
   request: NoInfer<CallRequest<S["version"], A>>,
 ): Operation<CallResponse<S["version"], A>> {
   const state = stateFor(session);
   const messageId = state.ids.next();
   const outcome = new Promise<Result<Payload, CallFailure>>((resolve) => {
-    if (!supports(session, session.role, "CALL", action)) {
+    if (refusalOf(state, "call", action, state.role) !== undefined) {
       resolve({ ok: false, error: { kind: "unsupported-action" } });
       return;
     }
@@ -443,24 +415,21 @@ export function submit<
   return { messageId, outcome } as Operation<CallResponse<S["version"], A>>;
 }
 
-export function call<
-  const S extends NegotiatedSession,
-  const A extends CallAction<NoInfer<S>["role"]>,
->(
+export function call<const S extends NegotiatedSession, const A extends OutgoingCall<NoInfer<S>>>(
   session: S & Narrowed<S>,
-  action: A,
+  action: A & OneAction<A, OutgoingCall<NoInfer<S>>>,
   request: NoInfer<CallRequest<S["version"], A>>,
 ): Promise<Result<CallResponse<S["version"], A>, CallFailure>> {
   return submit<S, A>(session, action, request).outcome;
 }
 
-export async function send(
+export async function send<const A extends StreamAction>(
   session: Session<"2.1", "json", "station">,
-  action: SendAction,
-  request: NotifyPeriodicEventStream,
+  action: A & OneAction<A, StreamAction>,
+  request: NoInfer<SendPayload<"2.1", A>>,
 ): Promise<Result<WriteReceipt, SendFailure>> {
   const state = stateFor(session);
-  if (!supports(session, session.role, "SEND", action)) {
+  if (refusalOf(state, "send", action, state.role) !== undefined) {
     return { ok: false, error: { kind: "unsupported-action" } };
   }
   const messageId = state.ids.next();
@@ -474,12 +443,12 @@ export async function send(
 
 function register(
   session: NegotiatedSession,
-  type: "CALL" | "SEND",
+  frame: "call" | "send",
   action: string,
   handler: Handler,
 ): () => void {
   const state = stateFor(session);
-  if (!supports(session, peer(session.role), type, action)) {
+  if (refusalOf(state, frame, action, peer(state.role)) !== undefined) {
     throw new TypeError("Action cannot be received on this session");
   }
   if (state.handlers.has(action)) throw new Error("An action handler is already registered");
@@ -489,28 +458,21 @@ function register(
   };
 }
 
-export function onCall<
-  const S extends NegotiatedSession,
-  const A extends CallAction<Peer<NoInfer<S>["role"]>>,
->(
+export function onCall<const S extends NegotiatedSession, const A extends IncomingCall<NoInfer<S>>>(
   session: S & Narrowed<S>,
-  action: A,
-  handler: (
-    request: NoInfer<CallRequest<S["version"], A>>,
-  ) => NoInfer<CallResponse<S["version"], A> | Promise<CallResponse<S["version"], A>>>,
+  action: A & OneAction<A, IncomingCall<NoInfer<S>>>,
+  handler: NoInfer<CallHandler<S["version"], A>>,
 ): () => void {
-  return register(session, "CALL", action, (raw) =>
-    handler(raw as unknown as CallRequest<S["version"], A>),
-  );
+  return register(session, "call", action, (raw) => (handler as unknown as Handler)(raw));
 }
 
-export function onSend<Outcome extends void | Promise<void>>(
+export function onSend<const A extends StreamAction, Outcome extends void | Promise<void>>(
   session: Session<"2.1", "json", "csms">,
-  action: SendAction,
-  handler: (request: NotifyPeriodicEventStream) => Outcome,
+  action: A & OneAction<A, StreamAction>,
+  handler: (request: NoInfer<SendPayload<"2.1", A>>) => Outcome,
 ): () => void {
-  return register(session, "SEND", action, (raw) =>
-    handler(raw as unknown as NotifyPeriodicEventStream),
+  return register(session, "send", action, (raw) =>
+    handler(raw as unknown as SendPayload<"2.1", A>),
   );
 }
 
