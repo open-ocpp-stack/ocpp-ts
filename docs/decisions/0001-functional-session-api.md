@@ -9,7 +9,7 @@ date: 2026-11-22
 
 The [API design][api-design] calls for a functional API shared by tools that
 initiate exchanges and tools that observe OCPP traffic. Before handshake an
-`EndpointConfig` contains a role and offered profiles. After selection a
+`Endpoint` contains a role and offers. After selection a
 `Session<Version, Binding, Role>` represents a single immutable combination
 with a private identity. Runtime operations check the identity using
 SDK-owned state. `NegotiatedSession` is a discriminated union. Callers narrow
@@ -50,8 +50,8 @@ text and reports whether it is a valid OCPP-J frame for the negotiated
 version. It replaced the M0 `inspectWire` prototype in M1, and the session
 decodes incoming text with it.
 
-The memory transport requires both peers to select the same JSON profile and
-serializes exchanges across the two endpoints. SOAP 1.6 participates in
+The memory transport selects the first JSON offer of the station that the CSMS
+has too, as a `Result`, and serializes exchanges across the two endpoints. SOAP 1.6 participates in
 type checking and has no runtime adapter in M0. The package uses hand-authored
 types for the prototype's BootNotification, Reset and NotifyPeriodicEventStream
 shapes. Provenance tests check that each action has the expected sender and

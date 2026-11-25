@@ -13,7 +13,7 @@ side-effect free and portable across Node.js 22.13+, 24.x, 26.x and Bun 1.4.5. I
 | `/model/v201`        | OCPP 2.0.1 payload types and CALL maps, types only           |
 | `/model/v21`         | OCPP 2.1 payload types and CALL maps, types only             |
 | `/wire`              | Version-aware OCPP-J frame codec and passive inspector       |
-| `/rpc`               | Session operations, handlers, results, events and port types |
+| `/rpc`               | Offers, endpoints, session operations, events and port types |
 | `/testing`           | Virtual time and seeded ids, for deterministic tests         |
 | `/transports/memory` | In-process sessions for M0, and a link with injected faults  |
 | `/validation`        | Payload validator, action authorization, per-version codes   |
@@ -26,7 +26,8 @@ side-effect free and portable across Node.js 22.13+, 24.x, 26.x and Bun 1.4.5. I
 The [OCPP-J codec](ocpp-j-codec.md) owns frame decoding and encoding per OCPP
 version, and reports the response a refused frame is owed as data.
 Payload validation against the message schemas belongs to
-[`/validation`](validation.md). Network
+[`/validation`](validation.md). `/rpc` creates the validator of each offer from
+the schema set it is given, and imports none. Network
 transports own negotiation and I/O. Transport implementations depend on the
 RPC contract. SOAP transport and XML codecs need an opt-in installation
 boundary before delivery. Toolkit will provide application-facing helpers and

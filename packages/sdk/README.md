@@ -6,10 +6,24 @@ OCPP-J codec with passive inspection, a functional session API and an in-memory
 transport.
 
 ```ts
-import { call, connectMemory, onCall } from "@open-ocpp-stack/ocpp-ts";
+import {
+  call,
+  connectMemory,
+  createCsms,
+  createStation,
+  defineOffer,
+  onCall,
+} from "@open-ocpp-stack/ocpp-ts";
+import { schemas } from "@open-ocpp-stack/ocpp-ts/validation/v16";
 
-const protocol = { version: "1.6", binding: "json" } as const;
-const { station, csms } = connectMemory(protocol, protocol);
+const offer = defineOffer({ version: "1.6", binding: "json", schemas });
+const connection = connectMemory(
+  createStation({ offers: [offer] }),
+  createCsms({ offers: [offer] }),
+);
+if (!connection.ok) throw new Error("No common OCPP version");
+const { station, csms } = connection.value;
+
 onCall(csms, "BootNotification", () => ({
   status: "Accepted",
   currentTime: "2026-11-21T00:00:00Z",
@@ -22,6 +36,15 @@ const result = await call(station, "BootNotification", {
 });
 if (result.ok) console.log(result.value);
 ```
+
+An endpoint offers one or several of OCPP 1.6, 2.0.1 and 2.1 over JSON, in order
+of preference, each with its schema set and, if you need them, the registries of
+`./validation`. The connection takes the first offer of the station that the CSMS
+has too, and fails as a `no-common-offer` result without one. When the endpoints
+share several versions, narrow `session.version` before calling or handling an
+action. An endpoint can connect several times: each connection has its own pair of
+sessions. Message ids are random UUIDs, unless you give the endpoint an `ids`
+generator.
 
 ## OCPP 1.6 security messages
 
