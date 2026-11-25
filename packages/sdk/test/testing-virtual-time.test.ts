@@ -35,6 +35,36 @@ describe("virtual clock", () => {
     await expect(time.advance(ms)).rejects.toThrow(RangeError);
     expect(time.clock.now()).toBe(0);
   });
+
+  it("refuses an advance beyond the finite numbers", async () => {
+    const time = createVirtualTime();
+    let runs = 0;
+    time.scheduler.schedule(Infinity, () => {
+      runs += 1;
+    });
+    // Only the turn of the second one tells that it goes too far.
+    const first = time.advance(Number.MAX_VALUE);
+    const second = time.advance(Number.MAX_VALUE);
+    await first;
+    await expect(second).rejects.toThrow(RangeError);
+    expect(time.clock.now()).toBe(Number.MAX_VALUE);
+    await time.advance(0);
+    expect(runs).toBe(0);
+    expect(time.pending).toBe(1);
+  });
+
+  it("advances after an advance that went too far", async () => {
+    const time = createVirtualTime();
+    const ran: number[] = [];
+    await time.advance(Number.MAX_VALUE / 2);
+    const task = Number.MAX_VALUE / 4;
+    time.scheduler.schedule(task, () => ran.push(time.clock.now()));
+    await expect(time.advance(Number.MAX_VALUE)).rejects.toThrow(RangeError);
+    expect(time.clock.now()).toBe(Number.MAX_VALUE / 2);
+    expect(ran).toEqual([]);
+    await time.advance(task);
+    expect(ran).toEqual([Number.MAX_VALUE / 2 + task]);
+  });
 });
 
 describe("virtual scheduler", () => {
@@ -154,7 +184,7 @@ describe("virtual scheduler", () => {
   });
 });
 
-/** A chain of promise callbacks far longer than any fixed number of turns. */
+/** A chain of 5,000 promise callbacks: waiting for a few turns would not settle it. */
 async function longChain(): Promise<void> {
   for (let turn = 0; turn < 5_000; turn += 1) await Promise.resolve();
 }

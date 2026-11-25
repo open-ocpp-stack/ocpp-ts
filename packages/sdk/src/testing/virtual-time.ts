@@ -22,7 +22,9 @@ export interface VirtualTime {
    *
    * Concurrent calls run one after the other. Rejects with the error of a task
    * that throws: the time stays at that task, and the tasks left stay pending.
-   * Rejects with a `RangeError` when `ms` is not a finite number from 0.
+   * Rejects with a `RangeError` when `ms` is not a finite number from 0, or when
+   * the time would no longer be finite once the calls before it have run: the
+   * time does not move then.
    */
   advance(ms: number): Promise<void>;
   /** The number of tasks scheduled, neither run nor canceled. */
@@ -71,6 +73,7 @@ export function createVirtualTime(options: { readonly start?: Date } = {}): Virt
 
   const run = async (ms: number): Promise<void> => {
     const end = now + ms;
+    if (!Number.isFinite(end)) throw new RangeError("The time must remain a finite number");
     for (;;) {
       await settleMicrotasks();
       const task = nextDue(end);
