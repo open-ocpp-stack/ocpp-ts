@@ -176,6 +176,8 @@ describe("an operation that ends while one of its timers is being set", () => {
     await h.handOver();
     expect(operation.state).toBe("completed");
     expect(h.pending).toEqual([]);
+    // Its reply is remembered.
+    expect(h.reply("a").kind).toBe("duplicate");
   });
 
   it.each([

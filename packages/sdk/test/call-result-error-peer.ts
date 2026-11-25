@@ -40,8 +40,13 @@ export function open(
   role: Role,
   {
     write = async () => {},
+    scheduling = () => {},
     ...options
-  }: Options & { readonly write?: (frame: readonly unknown[]) => Promise<void> } = {},
+  }: Options & {
+    readonly write?: (frame: readonly unknown[]) => Promise<void>;
+    /** Runs while the timer of a delay is being set. */
+    readonly scheduling?: (delayMs: number) => void;
+  } = {},
 ) {
   const time = createVirtualTime({ start: new Date(at) });
   const written: (readonly unknown[])[] = [];
@@ -54,7 +59,16 @@ export function open(
       written.push(frame);
       return write(frame);
     },
-    { ...options, clock: time.clock, scheduler: time.scheduler },
+    {
+      ...options,
+      clock: time.clock,
+      scheduler: {
+        schedule(delayMs, task) {
+          scheduling(delayMs);
+          return time.scheduler.schedule(delayMs, task);
+        },
+      },
+    },
   );
   for (const type of eventTypes) onEvent(session, type, (event) => void all.push(event));
   const { action, request } = exchanges[role](version);

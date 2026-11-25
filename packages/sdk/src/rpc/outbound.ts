@@ -451,11 +451,14 @@ export function createOutbound<Context, Value, Failure>(
     });
     // Whether its write started.
     let used = false;
+    // A reply may come before, while the write deadline is being set.
+    let replied = false;
     const end = (
       state: OperationState,
       result: Result<T, E | OutboundFailure>,
       answered = false,
     ): void => {
+      replied ||= answered;
       dequeue(job);
       job.state = state;
       live.delete(job);
@@ -463,7 +466,7 @@ export function createOutbound<Context, Value, Failure>(
       ignoreErrors(() => signal?.removeEventListener("abort", abort));
       if (messageId !== undefined) {
         liveIds.delete(messageId);
-        if (used) history.record(messageId, record(answered));
+        if (used) history.record(messageId, record(replied));
       }
       resolve(result);
     };
@@ -477,7 +480,7 @@ export function createOutbound<Context, Value, Failure>(
       started() {
         on.started();
         used = true;
-        if (messageId !== undefined) history.record(messageId, record(false));
+        if (messageId !== undefined) history.record(messageId, record(replied));
       },
       written() {
         if (written) ignoreErrors(written);
