@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { call, onCall, onEvent, onSend } from "../src/index.js";
+import { call, onCall, onEvent, onSend, send } from "../src/index.js";
 import * as root from "../src/index.js";
 import * as wire from "../src/wire/index.js";
 import { openPeer } from "./session-peer.js";
@@ -294,5 +294,37 @@ describe("session encoding of values JSON would alter", () => {
     await station.receive([2, "reset-1", "Reset", { type: "Immediate" }]);
     expect(events).toEqual(["handler-error"]);
     expect(station.written).toEqual([[4, "reset-1", "InternalError", "", {}]]);
+  });
+});
+
+// `Transport.write` rejects only if the text was not handed over.
+describe("session over a transport that refuses a text", () => {
+  const cause = new Error("The peer is gone");
+  const refusing = <V extends "1.6" | "2.1">(version: V) => {
+    const { session } = openPeer(version, "station", () => Promise.reject(cause));
+    const frames: unknown[] = [];
+    onEvent(session, "frame", (event) => frames.push(event));
+    return { session, frames };
+  };
+
+  it("resolves a call as a transport failure carrying the cause", async () => {
+    const { session, frames } = refusing("1.6");
+    await expect(call(session, "BootNotification", legacyBoot)).resolves.toEqual({
+      ok: false,
+      error: { kind: "transport", cause },
+    });
+    expect(frames).toEqual([]);
+  });
+
+  it("resolves a send as a transport failure carrying the cause", async () => {
+    const { session, frames } = refusing("2.1");
+    const outcome = send(session, "NotifyPeriodicEventStream", {
+      id: 0,
+      pending: 0,
+      basetime: "2026-01-01T00:00:00Z",
+      data: [{ t: 0, v: "10" }],
+    });
+    await expect(outcome).resolves.toEqual({ ok: false, error: { kind: "transport", cause } });
+    expect(frames).toEqual([]);
   });
 });
