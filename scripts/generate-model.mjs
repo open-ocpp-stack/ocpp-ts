@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { readFile, writeFile } from "node:fs/promises";
-import { basename, join, resolve } from "node:path";
+import { spawn } from "node:child_process";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { emitPayloadTypes } from "./emit-payload-types.mjs";
 import { fingerprint, readJson, validateSources } from "./provenance.mjs";
@@ -47,6 +48,16 @@ const defaultFormatter = {
   args: ["fmt"],
   timeout: formatterTimeout,
 };
+// The time a killed formatter and its children have to release their streams.
+const releaseDelay = 500;
+// Of bytes, for each output stream. The modules are read back from files, so
+// the streams only carry a summary and diagnostics: all the modules together
+// take about 300 KB, which leaves room to quote each one in full.
+const outputBound = 2 ** 20;
+const interruptions = ["SIGINT", "SIGTERM", "SIGHUP"];
+// A leading blank line, which the formatter removes, tells a module it skipped
+// from one that is emitted as it is formatted.
+const unformatted = "\n";
 
 function rootTypeFor16(stem) {
   return stem.endsWith("Response") ? stem : `${stem}Request`;
@@ -149,21 +160,123 @@ function emitSchemaSet(version, entries, callActions, sendActions, rules) {
   ].join("\n");
 }
 
-function format(path, source, { command, args, timeout }) {
-  const result = spawnSync(command, [...args, `--stdin-filepath=${path}`], {
-    cwd: root,
-    input: source,
-    encoding: "utf8",
-    timeout,
-    // A child that traps SIGTERM would outlive the timeout.
-    killSignal: "SIGKILL",
+// Formats the files `paths` of `directory` in place. Rejects when the formatter fails, and
+// only once it has ended.
+//
+// The formatter leads a process group: killing `vp` alone would leave `oxfmt`
+// writing in `directory`. The group is not the terminal's, whose signals must
+// then be passed on. POSIX only: untested on Windows, which has no such group.
+function format(directory, paths, { command, args, timeout }) {
+  return new Promise((resolve, reject) => {
+    const modules = paths.join(", ");
+    const fail = (cause) => reject(new Error(`Formatter failed on ${modules}: ${cause}`));
+    let child;
+    try {
+      child = spawn(command, [...args, ...paths.map((path) => join(directory, path))], {
+        cwd: root,
+        detached: true,
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+    } catch (error) {
+      // Some failures to start are thrown, such as ENOTDIR and E2BIG.
+      fail(error);
+      return;
+    }
+    // Without a process there may be no streams either, and "error" tells why.
+    // Once there is one, "close" settles.
+    child.on("error", (error) => child.pid === undefined && fail(error));
+    if (child.pid === undefined) return;
+
+    let stopped;
+    let release;
+    const stop = (failure) => {
+      if (stopped) return;
+      stopped = new Error(`Formatter ${failure} on ${modules}`);
+      try {
+        // SIGKILL, since a formatter that traps SIGTERM would outlive the timeout.
+        process.kill(-child.pid, "SIGKILL");
+      } catch {
+        // The group has already ended: the only failure of kill(2) on a group of
+        // one's own, ESRCH, or EPERM on macOS when only zombies are left.
+      }
+      // "close" also waits for the children that hold the streams, as `oxfmt`
+      // does, to end. One that left the group is not waited for any longer.
+      release = setTimeout(() => {
+        child.stdout.destroy();
+        child.stderr.destroy();
+      }, releaseDelay);
+    };
+    // The timeout of `spawn` would be cleared by "exit", before "close".
+    const timer = setTimeout(() => stop(`timed out after ${timeout} ms`), timeout);
+    // Only while the formatter runs: at any other time a signal ends the
+    // generator at once, at worst leaving its temporary directory.
+    const interrupt = (signal) => stop(`interrupted by ${signal}`);
+    for (const signal of interruptions) process.once(signal, interrupt);
+
+    const kept = [];
+    for (const name of ["stdout", "stderr"]) {
+      let size = 0;
+      child[name].on("data", (chunk) => {
+        size += chunk.length;
+        if (size > outputBound) stop(`wrote more than ${outputBound} bytes to ${name}`);
+        else if (name === "stderr") kept.push(chunk);
+      });
+    }
+    child.on("close", (code, signal) => {
+      clearTimeout(timer);
+      clearTimeout(release);
+      for (const name of interruptions) process.off(name, interrupt);
+      if (stopped) reject(stopped);
+      else if (code === 0) resolve();
+      else {
+        // Only the repository paths mean something once `directory` is removed.
+        const reported = Buffer.concat(kept).toString().replaceAll(join(directory, "/"), "");
+        fail(reported || (signal ? `signal ${signal}` : `exit code ${code}`));
+      }
+    });
   });
-  assert(result.error?.code !== "ETIMEDOUT", `Formatter timed out after ${timeout} ms on ${path}`);
-  assert(
-    !result.error && result.status === 0,
-    `Formatter failed on ${path}: ${result.error ?? result.stderr}`,
-  );
-  return result.stdout;
+}
+
+// Reads a file that the formatter deleted as an empty one.
+async function readFormatted(file) {
+  try {
+    return await readFile(file, "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return "";
+    throw error;
+  }
+}
+
+// Formats all the modules with one process, in a directory out of reach of the
+// repository's ignore rules, which would skip them silently.
+async function formatModules(modules, formatter) {
+  const directory = await mkdtemp(join(tmpdir(), "ocpp-ts-generate-model-"));
+  const remove = () => rm(directory, { recursive: true, force: true });
+  let formatted;
+  try {
+    for (const [path, source] of modules) {
+      await mkdir(dirname(join(directory, path)), { recursive: true });
+      await writeFile(join(directory, path), unformatted + source);
+    }
+    await format(
+      directory,
+      modules.map(([path]) => path),
+      formatter,
+    );
+    formatted = await Promise.all(
+      modules.map(async ([path]) => [path, await readFormatted(join(directory, path))]),
+    );
+    // The formatter exits with 0 when it skips a file.
+    const faulty = formatted.filter(([, source]) => !source || source.startsWith(unformatted));
+    const names = faulty.map(([path]) => path).join(", ");
+    assert(faulty.length === 0, `Formatter left ${names} missing, empty or unformatted`);
+  } catch (error) {
+    // Which matters more than a failure to remove the directory.
+    await remove().catch(() => {});
+    throw error;
+  }
+  await remove();
+  return formatted;
 }
 
 // The archives a release declares as schema sources: its own archive, then
@@ -279,7 +392,7 @@ async function loadDivergences(directory, catalog) {
   return divergences;
 }
 
-async function generateVersionModules(directory, catalog, releases, formatter) {
+async function emitVersionModules(directory, catalog, releases) {
   const [vendored, derived, divergences] = await Promise.all([
     readJson(directory, vendoredManifest),
     readJson(directory, derivedManifest),
@@ -317,8 +430,8 @@ async function generateVersionModules(directory, catalog, releases, formatter) {
         rules.length > 0 ? [`// specificationDivergencesSha256: ${fingerprint(divergences)}`] : [],
       );
       return [
-        [target.output, format(target.output, types, formatter)],
-        [target.schemaSet, format(target.schemaSet, schemaSet, formatter)],
+        [target.output, types],
+        [target.schemaSet, schemaSet],
       ];
     }),
   ).then((outputs) => outputs.flat());
@@ -344,8 +457,8 @@ async function loadActionCatalog(directory) {
   return { catalog, inventory, directions };
 }
 
-function generateActionCatalog({ catalog, inventory, directions }, formatter) {
-  const source = [
+function emitActionCatalog({ catalog, inventory, directions }) {
+  return [
     ...header,
     `// inventorySha256: ${fingerprint(inventory)}`,
     `// directionRulesSha256: ${fingerprint(directions)}`,
@@ -356,7 +469,6 @@ function generateActionCatalog({ catalog, inventory, directions }, formatter) {
     )} as const;`,
     "",
   ].join("\n");
-  return format(output, source, formatter);
 }
 
 /** @returns {Promise<Record<string, string>>} Generated source by repository path. */
@@ -364,20 +476,17 @@ export async function generateModel(directory = root, { formatter = defaultForma
   const sourceManifest = await readJson(directory, sources);
   validateSources(sourceManifest);
   const actions = await loadActionCatalog(directory);
-  const versionModules = await generateVersionModules(
-    directory,
-    actions.catalog,
-    sourceManifest.releases,
-    formatter,
-  );
-  return Object.fromEntries([
-    [output, generateActionCatalog(actions, formatter)],
-    ...versionModules,
-  ]);
+  // Every module is emitted before they are formatted, which costs most.
+  const modules = [
+    [output, emitActionCatalog(actions)],
+    ...(await emitVersionModules(directory, actions.catalog, sourceManifest.releases)),
+  ];
+  return Object.fromEntries(await formatModules(modules, formatter));
 }
 
-export async function checkModel(directory = root) {
-  for (const [path, expected] of Object.entries(await generateModel(directory))) {
+/** Compares the generated files of `directory` with `model`, by default its own generation. */
+export async function checkModel(directory = root, model = generateModel(directory)) {
+  for (const [path, expected] of Object.entries(await model)) {
     const actual = await readFile(join(directory, path), "utf8").catch((error) => {
       if (error.code === "ENOENT") assert.fail(`${path} is missing. Regenerate it with --write.`);
       throw error;
