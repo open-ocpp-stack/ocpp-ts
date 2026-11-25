@@ -8,19 +8,19 @@
 // supplementArchiveSha256: 158b883e8ee712fd80fad3610b69fad355f7831d7a0ccdd996ce6b5452ce6859
 // schemaManifestSha256: 22e6baaa48fa3e5974a899bca61e40cb5370ce04eb4ac76abdb7d178ec236093
 
-export interface AuthorizeRequest {
+export type AuthorizeRequest = {
   readonly idTag: string;
-}
+};
 
-export interface AuthorizeResponse {
+export type AuthorizeResponse = {
   readonly idTagInfo: {
     readonly expiryDate?: string;
     readonly parentIdTag?: string;
     readonly status: "Accepted" | "Blocked" | "Expired" | "Invalid" | "ConcurrentTx";
   };
-}
+};
 
-export interface BootNotificationRequest {
+export type BootNotificationRequest = {
   readonly chargePointVendor: string;
   readonly chargePointModel: string;
   readonly chargePointSerialNumber?: string;
@@ -30,115 +30,115 @@ export interface BootNotificationRequest {
   readonly imsi?: string;
   readonly meterType?: string;
   readonly meterSerialNumber?: string;
-}
+};
 
-export interface BootNotificationResponse {
+export type BootNotificationResponse = {
   readonly status: "Accepted" | "Pending" | "Rejected";
   readonly currentTime: string;
   readonly interval: number;
-}
+};
 
-export interface CancelReservationRequest {
+export type CancelReservationRequest = {
   readonly reservationId: number;
-}
+};
 
-export interface CancelReservationResponse {
+export type CancelReservationResponse = {
   readonly status: "Accepted" | "Rejected";
-}
+};
 
-export interface CertificateHashDataType {
+export type CertificateHashDataType = {
   readonly hashAlgorithm: HashAlgorithmEnumType;
   readonly issuerNameHash: string;
   readonly issuerKeyHash: string;
   readonly serialNumber: string;
-}
+};
 
-export interface CertificateSignedRequest {
+export type CertificateSignedRequest = {
   readonly certificateChain: string;
-}
+};
 
-export interface CertificateSignedResponse {
+export type CertificateSignedResponse = {
   readonly status: CertificateSignedStatusEnumType;
-}
+};
 
 export type CertificateSignedStatusEnumType = "Accepted" | "Rejected";
 
 export type CertificateUseEnumType = "CentralSystemRootCertificate" | "ManufacturerRootCertificate";
 
-export interface ChangeAvailabilityRequest {
+export type ChangeAvailabilityRequest = {
   readonly connectorId: number;
   readonly type: "Inoperative" | "Operative";
-}
+};
 
-export interface ChangeAvailabilityResponse {
+export type ChangeAvailabilityResponse = {
   readonly status: "Accepted" | "Rejected" | "Scheduled";
-}
+};
 
-export interface ChangeConfigurationRequest {
+export type ChangeConfigurationRequest = {
   readonly key: string;
   readonly value: string;
-}
+};
 
-export interface ChangeConfigurationResponse {
+export type ChangeConfigurationResponse = {
   readonly status: "Accepted" | "Rejected" | "RebootRequired" | "NotSupported";
-}
+};
 
-export interface ClearCacheRequest {
+export type ClearCacheRequest = {
   readonly [key: string]: never;
-}
+};
 
-export interface ClearCacheResponse {
+export type ClearCacheResponse = {
   readonly status: "Accepted" | "Rejected";
-}
+};
 
-export interface ClearChargingProfileRequest {
+export type ClearChargingProfileRequest = {
   readonly id?: number;
   readonly connectorId?: number;
   readonly chargingProfilePurpose?: "ChargePointMaxProfile" | "TxDefaultProfile" | "TxProfile";
   readonly stackLevel?: number;
-}
+};
 
-export interface ClearChargingProfileResponse {
+export type ClearChargingProfileResponse = {
   readonly status: "Accepted" | "Unknown";
-}
+};
 
-export interface DataTransferRequest {
+export type DataTransferRequest = {
   readonly vendorId: string;
   readonly messageId?: string;
   readonly data?: string;
-}
+};
 
-export interface DataTransferResponse {
+export type DataTransferResponse = {
   readonly status: "Accepted" | "Rejected" | "UnknownMessageId" | "UnknownVendorId";
   readonly data?: string;
-}
+};
 
-export interface DeleteCertificateRequest {
+export type DeleteCertificateRequest = {
   readonly certificateHashData: CertificateHashDataType;
-}
+};
 
-export interface DeleteCertificateResponse {
+export type DeleteCertificateResponse = {
   readonly status: DeleteCertificateStatusEnumType;
-}
+};
 
 export type DeleteCertificateStatusEnumType = "Accepted" | "Failed" | "NotFound";
 
-export interface DiagnosticsStatusNotificationRequest {
+export type DiagnosticsStatusNotificationRequest = {
   readonly status: "Idle" | "Uploaded" | "UploadFailed" | "Uploading";
-}
+};
 
-export interface DiagnosticsStatusNotificationResponse {
+export type DiagnosticsStatusNotificationResponse = {
   readonly [key: string]: never;
-}
+};
 
-export interface ExtendedTriggerMessageRequest {
+export type ExtendedTriggerMessageRequest = {
   readonly requestedMessage: MessageTriggerEnumType;
   readonly connectorId?: number;
-}
+};
 
-export interface ExtendedTriggerMessageResponse {
+export type ExtendedTriggerMessageResponse = {
   readonly status: TriggerMessageStatusEnumType;
-}
+};
 
 export type FirmwareStatusEnumType =
   | "Downloaded"
@@ -156,7 +156,7 @@ export type FirmwareStatusEnumType =
   | "InvalidSignature"
   | "SignatureVerified";
 
-export interface FirmwareStatusNotificationRequest {
+export type FirmwareStatusNotificationRequest = {
   readonly status:
     | "Downloaded"
     | "DownloadFailed"
@@ -165,29 +165,29 @@ export interface FirmwareStatusNotificationRequest {
     | "InstallationFailed"
     | "Installing"
     | "Installed";
-}
+};
 
-export interface FirmwareStatusNotificationResponse {
+export type FirmwareStatusNotificationResponse = {
   readonly [key: string]: never;
-}
+};
 
-export interface FirmwareType {
+export type FirmwareType = {
   readonly location: string;
   readonly retrieveDateTime: string;
   readonly installDateTime?: string;
   readonly signingCertificate: string;
   readonly signature: string;
-}
+};
 
 export type GenericStatusEnumType = "Accepted" | "Rejected";
 
-export interface GetCompositeScheduleRequest {
+export type GetCompositeScheduleRequest = {
   readonly connectorId: number;
   readonly duration: number;
   readonly chargingRateUnit?: "A" | "W";
-}
+};
 
-export interface GetCompositeScheduleResponse {
+export type GetCompositeScheduleResponse = {
   readonly status: "Accepted" | "Rejected";
   readonly connectorId?: number;
   readonly scheduleStart?: string;
@@ -202,104 +202,104 @@ export interface GetCompositeScheduleResponse {
     }[];
     readonly minChargingRate?: number;
   };
-}
+};
 
-export interface GetConfigurationRequest {
+export type GetConfigurationRequest = {
   readonly key?: readonly string[];
-}
+};
 
-export interface GetConfigurationResponse {
+export type GetConfigurationResponse = {
   readonly configurationKey?: readonly {
     readonly key: string;
     readonly readonly: boolean;
     readonly value?: string;
   }[];
   readonly unknownKey?: readonly string[];
-}
+};
 
-export interface GetDiagnosticsRequest {
+export type GetDiagnosticsRequest = {
   readonly location: string;
   readonly retries?: number;
   readonly retryInterval?: number;
   readonly startTime?: string;
   readonly stopTime?: string;
-}
+};
 
-export interface GetDiagnosticsResponse {
+export type GetDiagnosticsResponse = {
   readonly fileName?: string;
-}
+};
 
-export interface GetInstalledCertificateIdsRequest {
+export type GetInstalledCertificateIdsRequest = {
   readonly certificateType: CertificateUseEnumType;
-}
+};
 
-export interface GetInstalledCertificateIdsResponse {
+export type GetInstalledCertificateIdsResponse = {
   readonly certificateHashData?: readonly CertificateHashDataType[];
   readonly status: GetInstalledCertificateStatusEnumType;
-}
+};
 
 export type GetInstalledCertificateStatusEnumType = "Accepted" | "NotFound";
 
-export interface GetLocalListVersionRequest {
+export type GetLocalListVersionRequest = {
   readonly [key: string]: never;
-}
+};
 
-export interface GetLocalListVersionResponse {
+export type GetLocalListVersionResponse = {
   readonly listVersion: number;
-}
+};
 
-export interface GetLogRequest {
+export type GetLogRequest = {
   readonly log: LogParametersType;
   readonly logType: LogEnumType;
   readonly requestId: number;
   readonly retries?: number;
   readonly retryInterval?: number;
-}
+};
 
-export interface GetLogResponse {
+export type GetLogResponse = {
   readonly status: LogStatusEnumType;
   readonly filename?: string;
-}
+};
 
 export type HashAlgorithmEnumType = "SHA256" | "SHA384" | "SHA512";
 
-export interface HeartbeatRequest {
+export type HeartbeatRequest = {
   readonly [key: string]: never;
-}
+};
 
-export interface HeartbeatResponse {
+export type HeartbeatResponse = {
   readonly currentTime: string;
-}
+};
 
-export interface InstallCertificateRequest {
+export type InstallCertificateRequest = {
   readonly certificateType: CertificateUseEnumType;
   readonly certificate: string;
-}
+};
 
-export interface InstallCertificateResponse {
+export type InstallCertificateResponse = {
   readonly status: InstallCertificateStatusEnumType;
-}
+};
 
 export type InstallCertificateStatusEnumType = "Accepted" | "Failed" | "Rejected";
 
 export type LogEnumType = "DiagnosticsLog" | "SecurityLog";
 
-export interface LogParametersType {
+export type LogParametersType = {
   readonly remoteLocation: string;
   readonly oldestTimestamp?: string;
   readonly latestTimestamp?: string;
-}
+};
 
 export type LogStatusEnumType = "Accepted" | "Rejected" | "AcceptedCanceled";
 
-export interface LogStatusNotificationRequest {
+export type LogStatusNotificationRequest = {
   readonly status: UploadLogStatusEnumType;
   readonly requestId?: number;
-}
+};
 
-export interface LogStatusNotificationResponse {
+export type LogStatusNotificationResponse = {
   readonly [key: string]: never;
-}
+};
 
 export type MessageTriggerEnumType =
   | "BootNotification"
@@ -310,7 +310,7 @@ export type MessageTriggerEnumType =
   | "SignChargePointCertificate"
   | "StatusNotification";
 
-export interface MeterValuesRequest {
+export type MeterValuesRequest = {
   readonly connectorId: number;
   readonly transactionId?: number;
   readonly meterValue: readonly {
@@ -382,13 +382,13 @@ export interface MeterValuesRequest {
         | "Percent";
     }[];
   }[];
-}
+};
 
-export interface MeterValuesResponse {
+export type MeterValuesResponse = {
   readonly [key: string]: never;
-}
+};
 
-export interface RemoteStartTransactionRequest {
+export type RemoteStartTransactionRequest = {
   readonly connectorId?: number;
   readonly idTag: string;
   readonly chargingProfile?: {
@@ -412,51 +412,51 @@ export interface RemoteStartTransactionRequest {
       readonly minChargingRate?: number;
     };
   };
-}
+};
 
-export interface RemoteStartTransactionResponse {
+export type RemoteStartTransactionResponse = {
   readonly status: "Accepted" | "Rejected";
-}
+};
 
-export interface RemoteStopTransactionRequest {
+export type RemoteStopTransactionRequest = {
   readonly transactionId: number;
-}
+};
 
-export interface RemoteStopTransactionResponse {
+export type RemoteStopTransactionResponse = {
   readonly status: "Accepted" | "Rejected";
-}
+};
 
-export interface ReserveNowRequest {
+export type ReserveNowRequest = {
   readonly connectorId: number;
   readonly expiryDate: string;
   readonly idTag: string;
   readonly parentIdTag?: string;
   readonly reservationId: number;
-}
+};
 
-export interface ReserveNowResponse {
+export type ReserveNowResponse = {
   readonly status: "Accepted" | "Faulted" | "Occupied" | "Rejected" | "Unavailable";
-}
+};
 
-export interface ResetRequest {
+export type ResetRequest = {
   readonly type: "Hard" | "Soft";
-}
+};
 
-export interface ResetResponse {
+export type ResetResponse = {
   readonly status: "Accepted" | "Rejected";
-}
+};
 
-export interface SecurityEventNotificationRequest {
+export type SecurityEventNotificationRequest = {
   readonly type: string;
   readonly timestamp: string;
   readonly techInfo?: string;
-}
+};
 
-export interface SecurityEventNotificationResponse {
+export type SecurityEventNotificationResponse = {
   readonly [key: string]: never;
-}
+};
 
-export interface SendLocalListRequest {
+export type SendLocalListRequest = {
   readonly listVersion: number;
   readonly localAuthorizationList?: readonly {
     readonly idTag: string;
@@ -467,13 +467,13 @@ export interface SendLocalListRequest {
     };
   }[];
   readonly updateType: "Differential" | "Full";
-}
+};
 
-export interface SendLocalListResponse {
+export type SendLocalListResponse = {
   readonly status: "Accepted" | "Failed" | "NotSupported" | "VersionMismatch";
-}
+};
 
-export interface SetChargingProfileRequest {
+export type SetChargingProfileRequest = {
   readonly connectorId: number;
   readonly csChargingProfiles: {
     readonly chargingProfileId: number;
@@ -496,58 +496,58 @@ export interface SetChargingProfileRequest {
       readonly minChargingRate?: number;
     };
   };
-}
+};
 
-export interface SetChargingProfileResponse {
+export type SetChargingProfileResponse = {
   readonly status: "Accepted" | "Rejected" | "NotSupported";
-}
+};
 
-export interface SignCertificateRequest {
+export type SignCertificateRequest = {
   readonly csr: string;
-}
+};
 
-export interface SignCertificateResponse {
+export type SignCertificateResponse = {
   readonly status: GenericStatusEnumType;
-}
+};
 
-export interface SignedFirmwareStatusNotificationRequest {
+export type SignedFirmwareStatusNotificationRequest = {
   readonly status: FirmwareStatusEnumType;
   readonly requestId?: number;
-}
+};
 
-export interface SignedFirmwareStatusNotificationResponse {
+export type SignedFirmwareStatusNotificationResponse = {
   readonly [key: string]: never;
-}
+};
 
-export interface SignedUpdateFirmwareRequest {
+export type SignedUpdateFirmwareRequest = {
   readonly retries?: number;
   readonly retryInterval?: number;
   readonly requestId: number;
   readonly firmware: FirmwareType;
-}
+};
 
-export interface SignedUpdateFirmwareResponse {
+export type SignedUpdateFirmwareResponse = {
   readonly status: UpdateFirmwareStatusEnumType;
-}
+};
 
-export interface StartTransactionRequest {
+export type StartTransactionRequest = {
   readonly connectorId: number;
   readonly idTag: string;
   readonly meterStart: number;
   readonly reservationId?: number;
   readonly timestamp: string;
-}
+};
 
-export interface StartTransactionResponse {
+export type StartTransactionResponse = {
   readonly idTagInfo: {
     readonly expiryDate?: string;
     readonly parentIdTag?: string;
     readonly status: "Accepted" | "Blocked" | "Expired" | "Invalid" | "ConcurrentTx";
   };
   readonly transactionId: number;
-}
+};
 
-export interface StatusNotificationRequest {
+export type StatusNotificationRequest = {
   readonly connectorId: number;
   readonly errorCode:
     | "ConnectorLockFailure"
@@ -580,13 +580,13 @@ export interface StatusNotificationRequest {
   readonly timestamp?: string;
   readonly vendorId?: string;
   readonly vendorErrorCode?: string;
-}
+};
 
-export interface StatusNotificationResponse {
+export type StatusNotificationResponse = {
   readonly [key: string]: never;
-}
+};
 
-export interface StopTransactionRequest {
+export type StopTransactionRequest = {
   readonly idTag?: string;
   readonly meterStop: number;
   readonly timestamp: string;
@@ -672,17 +672,17 @@ export interface StopTransactionRequest {
         | "Percent";
     }[];
   }[];
-}
+};
 
-export interface StopTransactionResponse {
+export type StopTransactionResponse = {
   readonly idTagInfo?: {
     readonly expiryDate?: string;
     readonly parentIdTag?: string;
     readonly status: "Accepted" | "Blocked" | "Expired" | "Invalid" | "ConcurrentTx";
   };
-}
+};
 
-export interface TriggerMessageRequest {
+export type TriggerMessageRequest = {
   readonly requestedMessage:
     | "BootNotification"
     | "DiagnosticsStatusNotification"
@@ -691,32 +691,32 @@ export interface TriggerMessageRequest {
     | "MeterValues"
     | "StatusNotification";
   readonly connectorId?: number;
-}
+};
 
-export interface TriggerMessageResponse {
+export type TriggerMessageResponse = {
   readonly status: "Accepted" | "Rejected" | "NotImplemented";
-}
+};
 
 export type TriggerMessageStatusEnumType = "Accepted" | "Rejected" | "NotImplemented";
 
-export interface UnlockConnectorRequest {
+export type UnlockConnectorRequest = {
   readonly connectorId: number;
-}
+};
 
-export interface UnlockConnectorResponse {
+export type UnlockConnectorResponse = {
   readonly status: "Unlocked" | "UnlockFailed" | "NotSupported";
-}
+};
 
-export interface UpdateFirmwareRequest {
+export type UpdateFirmwareRequest = {
   readonly location: string;
   readonly retries?: number;
   readonly retrieveDate: string;
   readonly retryInterval?: number;
-}
+};
 
-export interface UpdateFirmwareResponse {
+export type UpdateFirmwareResponse = {
   readonly [key: string]: never;
-}
+};
 
 export type UpdateFirmwareStatusEnumType =
   | "Accepted"

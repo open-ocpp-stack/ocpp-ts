@@ -78,11 +78,12 @@ metadata and Are the Types Wrong? checks the ESM resolution profile. Each
 external project compiles the public imports with NodeNext and Bundler
 resolution, under TypeScript 7 and TypeScript 6, and runs
 [the BootNotification example](../examples/boot-notification.ts).
-It also compiles payload types imported from the type-only version entry
-points, whose JavaScript modules are empty, and the types of `/wire`. It expects
-compile errors too: `interval` in a 1.5 BootNotification response, DataTransfer
-in 1.2, a SEND payload, a SEND frame and a CALLRESULTERROR frame in 2.0.1, and
-the assignment of a property of a wire observation.
+It also compiles payload types imported from the type-only version entry points,
+whose JavaScript modules are empty, and the types of `/wire`, whose frames take
+a generated payload as it is. It expects compile errors too: `interval` in a 1.5
+BootNotification response, DataTransfer in 1.2, a SEND payload, a SEND frame and
+a CALLRESULTERROR frame in 2.0.1, and the assignment of a property of a wire
+observation.
 
 Each project loads the five schema sets of `/validation` into a validator, one
 set per process. Their JSON imports must print no runtime warning. Every run

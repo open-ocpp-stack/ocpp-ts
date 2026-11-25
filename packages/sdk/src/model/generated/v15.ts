@@ -8,19 +8,19 @@
 // wsdlSha256 (OCPP 1.5/OCPP_ChargePointService_1.5_FINAL.wsdl.wsdl): aff848dad98d9216b348181db53c7fb8b1e76305473fa604726f897e92f9b6e5
 // derivedSchemaManifestSha256: eb25eed0553bf75a8565fe3918206d67c36ea1db38b797d0c992f6acebb9c844
 
-export interface AuthorizeRequest {
+export type AuthorizeRequest = {
   readonly idTag: string;
-}
+};
 
-export interface AuthorizeResponse {
+export type AuthorizeResponse = {
   readonly idTagInfo: {
     readonly status: "Accepted" | "Blocked" | "Expired" | "Invalid" | "ConcurrentTx";
     readonly expiryDate?: string;
     readonly parentIdTag?: string;
   };
-}
+};
 
-export interface BootNotificationRequest {
+export type BootNotificationRequest = {
   readonly chargePointVendor: string;
   readonly chargePointModel: string;
   readonly chargePointSerialNumber?: string;
@@ -30,117 +30,117 @@ export interface BootNotificationRequest {
   readonly imsi?: string;
   readonly meterType?: string;
   readonly meterSerialNumber?: string;
-}
+};
 
-export interface BootNotificationResponse {
+export type BootNotificationResponse = {
   readonly status: "Accepted" | "Rejected";
   readonly currentTime: string;
   readonly heartbeatInterval: number;
-}
+};
 
-export interface CancelReservationRequest {
+export type CancelReservationRequest = {
   readonly reservationId: number;
-}
+};
 
-export interface CancelReservationResponse {
+export type CancelReservationResponse = {
   readonly status: "Accepted" | "Rejected";
-}
+};
 
-export interface ChangeAvailabilityRequest {
+export type ChangeAvailabilityRequest = {
   readonly connectorId: number;
   readonly type: "Inoperative" | "Operative";
-}
+};
 
-export interface ChangeAvailabilityResponse {
+export type ChangeAvailabilityResponse = {
   readonly status: "Accepted" | "Rejected" | "Scheduled";
-}
+};
 
-export interface ChangeConfigurationRequest {
+export type ChangeConfigurationRequest = {
   readonly key: string;
   readonly value: string;
-}
+};
 
-export interface ChangeConfigurationResponse {
+export type ChangeConfigurationResponse = {
   readonly status: "Accepted" | "Rejected" | "NotSupported";
-}
+};
 
-export interface ClearCacheRequest {
+export type ClearCacheRequest = {
   readonly [key: string]: never;
-}
+};
 
-export interface ClearCacheResponse {
+export type ClearCacheResponse = {
   readonly status: "Accepted" | "Rejected";
-}
+};
 
-export interface DataTransferRequest {
+export type DataTransferRequest = {
   readonly vendorId: string;
   readonly messageId?: string;
   readonly data?: string;
-}
+};
 
-export interface DataTransferResponse {
+export type DataTransferResponse = {
   readonly status: "Accepted" | "Rejected" | "UnknownMessageId" | "UnknownVendorId";
   readonly data?: string;
-}
+};
 
-export interface DiagnosticsStatusNotificationRequest {
+export type DiagnosticsStatusNotificationRequest = {
   readonly status: "Uploaded" | "UploadFailed";
-}
+};
 
-export interface DiagnosticsStatusNotificationResponse {
+export type DiagnosticsStatusNotificationResponse = {
   readonly [key: string]: never;
-}
+};
 
-export interface FirmwareStatusNotificationRequest {
+export type FirmwareStatusNotificationRequest = {
   readonly status: "Downloaded" | "DownloadFailed" | "InstallationFailed" | "Installed";
-}
+};
 
-export interface FirmwareStatusNotificationResponse {
+export type FirmwareStatusNotificationResponse = {
   readonly [key: string]: never;
-}
+};
 
-export interface GetConfigurationRequest {
+export type GetConfigurationRequest = {
   readonly key?: readonly string[];
-}
+};
 
-export interface GetConfigurationResponse {
+export type GetConfigurationResponse = {
   readonly configurationKey?: readonly {
     readonly key: string;
     readonly readonly: boolean;
     readonly value?: string;
   }[];
   readonly unknownKey?: readonly string[];
-}
+};
 
-export interface GetDiagnosticsRequest {
+export type GetDiagnosticsRequest = {
   readonly location: string;
   readonly startTime?: string;
   readonly stopTime?: string;
   readonly retries?: number;
   readonly retryInterval?: number;
-}
+};
 
-export interface GetDiagnosticsResponse {
+export type GetDiagnosticsResponse = {
   readonly fileName?: string;
-}
+};
 
-export interface GetLocalListVersionRequest {
+export type GetLocalListVersionRequest = {
   readonly [key: string]: never;
-}
+};
 
-export interface GetLocalListVersionResponse {
+export type GetLocalListVersionResponse = {
   readonly listVersion: number;
-}
+};
 
-export interface HeartbeatRequest {
+export type HeartbeatRequest = {
   readonly [key: string]: never;
-}
+};
 
-export interface HeartbeatResponse {
+export type HeartbeatResponse = {
   readonly currentTime: string;
-}
+};
 
-export interface MeterValuesRequest {
+export type MeterValuesRequest = {
   readonly connectorId: number;
   readonly transactionId?: number;
   readonly values?: readonly {
@@ -187,50 +187,50 @@ export interface MeterValuesRequest {
         | "Celsius";
     }[];
   }[];
-}
+};
 
-export interface MeterValuesResponse {
+export type MeterValuesResponse = {
   readonly [key: string]: never;
-}
+};
 
-export interface RemoteStartTransactionRequest {
+export type RemoteStartTransactionRequest = {
   readonly idTag: string;
   readonly connectorId?: number;
-}
+};
 
-export interface RemoteStartTransactionResponse {
+export type RemoteStartTransactionResponse = {
   readonly status: "Accepted" | "Rejected";
-}
+};
 
-export interface RemoteStopTransactionRequest {
+export type RemoteStopTransactionRequest = {
   readonly transactionId: number;
-}
+};
 
-export interface RemoteStopTransactionResponse {
+export type RemoteStopTransactionResponse = {
   readonly status: "Accepted" | "Rejected";
-}
+};
 
-export interface ReserveNowRequest {
+export type ReserveNowRequest = {
   readonly connectorId: number;
   readonly expiryDate: string;
   readonly idTag: string;
   readonly parentIdTag?: string;
   readonly reservationId: number;
-}
+};
 
-export interface ReserveNowResponse {
+export type ReserveNowResponse = {
   readonly status: "Accepted" | "Faulted" | "Occupied" | "Rejected" | "Unavailable";
-}
+};
 
-export interface ResetRequest {
+export type ResetRequest = {
   readonly type: "Hard" | "Soft";
-}
+};
 
-export interface ResetResponse {
+export type ResetResponse = {
   readonly status: "Accepted" | "Rejected";
-}
+};
 
-export interface SendLocalListRequest {
+export type SendLocalListRequest = {
   readonly updateType: "Differential" | "Full";
   readonly listVersion: number;
   readonly localAuthorisationList?: readonly {
@@ -242,31 +242,31 @@ export interface SendLocalListRequest {
     };
   }[];
   readonly hash?: string;
-}
+};
 
-export interface SendLocalListResponse {
+export type SendLocalListResponse = {
   readonly status: "Accepted" | "Failed" | "HashError" | "NotSupported" | "VersionMismatch";
   readonly hash?: string;
-}
+};
 
-export interface StartTransactionRequest {
+export type StartTransactionRequest = {
   readonly connectorId: number;
   readonly idTag: string;
   readonly timestamp: string;
   readonly meterStart: number;
   readonly reservationId?: number;
-}
+};
 
-export interface StartTransactionResponse {
+export type StartTransactionResponse = {
   readonly transactionId: number;
   readonly idTagInfo: {
     readonly status: "Accepted" | "Blocked" | "Expired" | "Invalid" | "ConcurrentTx";
     readonly expiryDate?: string;
     readonly parentIdTag?: string;
   };
-}
+};
 
-export interface StatusNotificationRequest {
+export type StatusNotificationRequest = {
   readonly connectorId: number;
   readonly status: "Available" | "Occupied" | "Faulted" | "Unavailable" | "Reserved";
   readonly errorCode:
@@ -287,13 +287,13 @@ export interface StatusNotificationRequest {
   readonly timestamp?: string;
   readonly vendorId?: string;
   readonly vendorErrorCode?: string;
-}
+};
 
-export interface StatusNotificationResponse {
+export type StatusNotificationResponse = {
   readonly [key: string]: never;
-}
+};
 
-export interface StopTransactionRequest {
+export type StopTransactionRequest = {
   readonly transactionId: number;
   readonly idTag?: string;
   readonly timestamp: string;
@@ -344,34 +344,34 @@ export interface StopTransactionRequest {
       }[];
     }[];
   }[];
-}
+};
 
-export interface StopTransactionResponse {
+export type StopTransactionResponse = {
   readonly idTagInfo?: {
     readonly status: "Accepted" | "Blocked" | "Expired" | "Invalid" | "ConcurrentTx";
     readonly expiryDate?: string;
     readonly parentIdTag?: string;
   };
-}
+};
 
-export interface UnlockConnectorRequest {
+export type UnlockConnectorRequest = {
   readonly connectorId: number;
-}
+};
 
-export interface UnlockConnectorResponse {
+export type UnlockConnectorResponse = {
   readonly status: "Accepted" | "Rejected";
-}
+};
 
-export interface UpdateFirmwareRequest {
+export type UpdateFirmwareRequest = {
   readonly retrieveDate: string;
   readonly location: string;
   readonly retries?: number;
   readonly retryInterval?: number;
-}
+};
 
-export interface UpdateFirmwareResponse {
+export type UpdateFirmwareResponse = {
   readonly [key: string]: never;
-}
+};
 
 export interface CallRequests {
   Authorize: AuthorizeRequest;
