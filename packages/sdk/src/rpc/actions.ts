@@ -16,7 +16,11 @@ import type {
   Version,
 } from "../model/index.js";
 import { authorizeAction } from "../validation/index.js";
-import type { AuthorizationErrorCode, ValidationExtensions } from "../validation/index.js";
+import type {
+  ActionDescriptor,
+  AuthorizationErrorCode,
+  ValidationExtensions,
+} from "../validation/index.js";
 
 type SessionVersion = ProtocolProfile["version"];
 
@@ -69,27 +73,74 @@ export type OneAction<A, All> =
 
 type Single<A, T> = true extends HasUnion<A> ? never : T;
 
-/** Request of the CALL `A` of version `V`; `never` for a union of actions. */
-export type CallRequest<V extends Version, A> = Single<
+/** A vendor action as a session types it: its payload types are invariant. */
+interface VendorAction<Name extends string, Req, Res> {
+  readonly action: Name;
+  readonly payloads: (payloads: { request: Req; response: Res }) => {
+    request: Req;
+    response: Res;
+  };
+}
+
+// A name the type does not settle (a string, a template, a union) could be any
+// of its values, and a catalog action of the version is never a vendor one.
+type IsVendorName<V extends Version, Name extends string> = true extends
+  | HasUnion<Name>
+  | ({} extends Record<Name, 1> ? true : false)
+  | (Name extends ActionName<V> ? true : false)
+  ? false
+  : true;
+
+/** The vendor actions that descriptors `X` add to a session of version `V`. */
+export type VendorActions<
+  V extends Version,
+  X extends ActionDescriptor,
+  All extends ActionDescriptor = X,
+> =
+  X extends ActionDescriptor<infer Name, infer Req, infer Res>
+    ? IsVendorName<V, Name> extends true
+      ? // Two types for one name: only one of them can be registered.
+        true extends HasUnion<Extract<All, ActionDescriptor<Name>>>
+        ? never
+        : VendorAction<Name, Req, Res>
+      : never
+    : never;
+
+/** The names of vendor actions `Vendor`. */
+export type VendorName<Vendor> = Vendor extends VendorAction<infer Name, any, any> ? Name : never;
+
+/** Request of the CALL `A` of version `V` or of `Vendor`; `never` for a union of actions. */
+export type CallRequest<V extends Version, A, Vendor = never> = Single<
   A,
-  A extends CallAction<V, ActionRole> ? RequestOf<V, A> : never
+  A extends CallAction<V, ActionRole>
+    ? RequestOf<V, A>
+    : Vendor extends VendorAction<A & string, infer Req, any>
+      ? Req
+      : never
 >;
 
-/** Response of the CALL `A` of version `V`; `never` for a union of actions. */
-export type CallResponse<V extends Version, A> = Single<
+/** Response of the CALL `A` of version `V` or of `Vendor`; `never` for a union of actions. */
+export type CallResponse<V extends Version, A, Vendor = never> = Single<
   A,
-  A extends CallAction<V, ActionRole> ? ResponseOf<V, A> : never
+  A extends CallAction<V, ActionRole>
+    ? ResponseOf<V, A>
+    : Vendor extends VendorAction<A & string, any, infer Res>
+      ? Res
+      : never
 >;
 
 /**
- * Handler of the CALL `A` of version `V`. A conditional type as a whole: its
- * payloads are then known when the compiler checks the function it is given.
+ * Handler of the CALL `A` of version `V` or of `Vendor`. A conditional type as a
+ * whole: its payloads are then known when the compiler checks the function it
+ * is given.
  */
-export type CallHandler<V extends Version, A> = Single<
+export type CallHandler<V extends Version, A, Vendor = never> = Single<
   A,
   A extends CallAction<V, ActionRole>
     ? (request: RequestOf<V, A>) => ResponseOf<V, A> | Promise<ResponseOf<V, A>>
-    : never
+    : Vendor extends VendorAction<A & string, infer Req, infer Res>
+      ? (request: Req) => Res | Promise<Res>
+      : never
 >;
 
 /** Payload of the SEND `A` of version `V`; `never` for a union of actions. */

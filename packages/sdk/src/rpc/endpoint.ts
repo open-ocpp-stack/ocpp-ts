@@ -5,9 +5,10 @@ import { expect } from "../validation/extensions.js";
 import { createValidator } from "../validation/index.js";
 import type { ActionDescriptor, ValidatorOptions, VersionSchemas } from "../validation/index.js";
 import { isObject } from "../wire/frames.js";
+import type { VendorActions } from "./actions.js";
 import { systemClock, systemScheduler, uuidIds } from "./ports.js";
 import type { Clock, IdGenerator, Scheduler } from "./ports.js";
-import type { OfferInternals, SessionWith, VendorActions } from "./session.js";
+import type { OfferInternals, SessionWith } from "./session.js";
 
 type OfferVersion = JsonProfile["version"];
 

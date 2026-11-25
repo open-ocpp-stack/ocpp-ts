@@ -6,4 +6,6 @@ Sessions are negotiated. `defineOffer` defines a profile of OCPP 1.6, 2.0.1 or 2
 
 Sessions send and handle every action of their version, binding and role, with the generated payload types. Breaking: an incoming CALL that a session may not receive is answered with the code of `authorizeAction`, `NotSupported` for a known action, instead of `NotImplemented`. Breaking: the types refuse an action that is a union.
 
+Sessions also send and handle the vendor actions that `defineAction` registers in their offer, with their own payload types and schemas. Each side uses its own registry, and the `routes` decide of the direction at run time.
+
 Sessions check every payload with the validator of their offer, and a DataTransfer response with the keys of its request. Breaking: an invalid request is an `invalid-request` failure of `call`, `submit` and `send` and is not sent, an invalid incoming CALL is answered with the code of the validation failure, an invalid response of the peer is an `invalid-response` failure with that `failure`, and an invalid response of a handler is answered with `InternalError`. An exhaustive switch over the kinds of `CallFailure` or `SendFailure` needs a case for `invalid-request`.

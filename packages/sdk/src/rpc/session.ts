@@ -1,5 +1,4 @@
 import type {
-  ActionName,
   Binding,
   BindingFor,
   ProtocolProfile,
@@ -28,36 +27,12 @@ import type {
   Peer,
   SendPayload,
   SentAction,
+  VendorActions,
+  VendorName,
 } from "./actions.js";
 import type { IdGenerator, Transport } from "./ports.js";
 
 type SessionVersion = ProtocolProfile["version"];
-
-/** A vendor action as a session types it: its payload types are invariant. */
-interface VendorAction<Name extends string, Req, Res> {
-  readonly action: Name;
-  readonly payloads: (payloads: { request: Req; response: Res }) => {
-    request: Req;
-    response: Res;
-  };
-}
-
-// A name the type does not settle (a string, a template, a union) could be any
-// of its values, and a catalog action of the version is never a vendor one.
-type IsVendorName<V extends Version, Name extends string> = true extends
-  | HasUnion<Name>
-  | ({} extends Record<Name, 1> ? true : false)
-  | (Name extends ActionName<V> ? true : false)
-  ? false
-  : true;
-
-/** The vendor actions that descriptors `X` add to a session of version `V`. */
-export type VendorActions<V extends Version, X extends ActionDescriptor> =
-  X extends ActionDescriptor<infer Name, infer Req, infer Res>
-    ? IsVendorName<V, Name> extends true
-      ? VendorAction<Name, Req, Res>
-      : never
-    : never;
 
 // Contravariant: a session may forget vendor actions and never gains one.
 declare class SessionIdentity<in Vendor> {
@@ -92,20 +67,21 @@ export type NegotiatedSession = Session<Version, Binding, Role>;
 
 type Narrowed<S extends NegotiatedSession> = true extends HasUnion<S> ? never : S;
 
+/** The vendor actions that `S` carries, on JSON only. */
+type VendorOf<S> = S extends SessionIdentity<infer Vendor> & { readonly binding: "json" }
+  ? Vendor
+  : never;
+
+// The routes of a vendor action are not literal types: both directions take it,
+// and `authorizeAction` refuses the wrong one.
 /** The CALL actions that session `S` sends. */
-type OutgoingCall<S extends NegotiatedSession> = SentAction<
-  S["version"],
-  S["binding"],
-  S["role"],
-  "CALL"
->;
+type OutgoingCall<S extends NegotiatedSession> =
+  | SentAction<S["version"], S["binding"], S["role"], "CALL">
+  | VendorName<VendorOf<S>>;
 /** The CALL actions that session `S` receives. */
-type IncomingCall<S extends NegotiatedSession> = SentAction<
-  S["version"],
-  S["binding"],
-  Peer<S["role"]>,
-  "CALL"
->;
+type IncomingCall<S extends NegotiatedSession> =
+  | SentAction<S["version"], S["binding"], Peer<S["role"]>, "CALL">
+  | VendorName<VendorOf<S>>;
 /** The only SEND actions: those of a 2.1 station over JSON. */
 type StreamAction = SentAction<"2.1", "json", "station", "SEND">;
 
@@ -523,22 +499,22 @@ function exchange(
 export function submit<const S extends NegotiatedSession, const A extends OutgoingCall<NoInfer<S>>>(
   session: S & Narrowed<S>,
   action: A & OneAction<A, OutgoingCall<NoInfer<S>>>,
-  request: NoInfer<CallRequest<S["version"], A>>,
-): Operation<CallResponse<S["version"], A>> {
+  request: NoInfer<CallRequest<S["version"], A, VendorOf<S>>>,
+): Operation<CallResponse<S["version"], A, VendorOf<S>>> {
   const state = stateFor(session);
   const messageId = state.ids.next();
   const outcome = exchange(state, [2, messageId, action, request]);
 
   // The caller's action selects its response type after OCPP message ID correlation.
-  return { messageId, outcome } as Operation<CallResponse<S["version"], A>>;
+  return { messageId, outcome } as Operation<CallResponse<S["version"], A, VendorOf<S>>>;
 }
 
 /** The outcome of {@link submit}, which throws the same errors. */
 export function call<const S extends NegotiatedSession, const A extends OutgoingCall<NoInfer<S>>>(
   session: S & Narrowed<S>,
   action: A & OneAction<A, OutgoingCall<NoInfer<S>>>,
-  request: NoInfer<CallRequest<S["version"], A>>,
-): Promise<Result<CallResponse<S["version"], A>, CallFailure>> {
+  request: NoInfer<CallRequest<S["version"], A, VendorOf<S>>>,
+): Promise<Result<CallResponse<S["version"], A, VendorOf<S>>, CallFailure>> {
   return submit<S, A>(session, action, request).outcome;
 }
 
@@ -583,7 +559,7 @@ function register(
 export function onCall<const S extends NegotiatedSession, const A extends IncomingCall<NoInfer<S>>>(
   session: S & Narrowed<S>,
   action: A & OneAction<A, IncomingCall<NoInfer<S>>>,
-  handler: NoInfer<CallHandler<S["version"], A>>,
+  handler: NoInfer<CallHandler<S["version"], A, VendorOf<S>>>,
 ): () => void {
   return register(session, "call", action, (raw) => (handler as unknown as Handler)(raw));
 }

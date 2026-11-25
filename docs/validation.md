@@ -344,6 +344,15 @@ nothing.
   given to `defineAction<Name, Req, Res>`; it has no SEND schema.
   `authorizeAction(input, { extensions })` authorizes it along its `routes`,
   as CALL on JSON only.
+- A session takes the actions registered in its offer,
+  `defineOffer({ …, extensions: { actions } })`: `call`, `submit` and `onCall`
+  accept them with these payload types, and every payload is checked with their
+  schemas. The types need a literal name, registered once, and leave the
+  direction to the `routes`: on the wrong side, a call is an
+  `unsupported-action` failure and a registration a `TypeError`. Each side has
+  its own registry: a peer that has not registered the action answers
+  `NotImplemented`. A session typed without the fourth parameter of `Session`
+  does not see them.
 - DataTransfer and CustomData schemas run only once the normative schema
   passes, after the divergence rules. Their diagnostics carry the same categories and codes, at pointers
   prefixed with `/data` or with the `customData` object's pointer.

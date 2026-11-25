@@ -10,7 +10,8 @@ import type {
   SessionOf,
   Version,
 } from "../src/index.js";
-import type { SessionWith, VendorActions } from "../src/rpc/session.js";
+import type { VendorActions } from "../src/rpc/actions.js";
+import type { SessionWith } from "../src/rpc/session.js";
 import { defineAction } from "../src/validation/index.js";
 import type { ActionDescriptor, ValidationExtensions } from "../src/validation/index.js";
 import { schemas as schemas12 } from "../src/validation/v12.js";
