@@ -66,6 +66,7 @@ const accepted = { status: "Accepted" };
 const resetOf = (version: Version) => ({ type: version === "1.6" ? "Soft" : "Immediate" });
 const reset = (version: Version, id = "a-1") => [2, id, "Reset", resetOf(version)];
 const error = (code: string, id = "a-1") => [4, id, code, "", {}];
+const streamed = { id: 0, pending: 0, basetime: "2026-01-01T00:00:00Z", data: [{ t: 0, v: "1" }] };
 const longId = "x".repeat(37);
 const longText = "x".repeat(256);
 
@@ -90,7 +91,7 @@ describe.each(editions)("incoming messages on %s", (version) => {
   });
 
   it.each<[string, readonly unknown[]]>([
-    ["valid", [6, "a-1", stream, { id: 0, pending: 0, basetime: "x", data: [{ t: 0, v: "1" }] }]],
+    ["valid", [6, "a-1", stream, streamed]],
     ["invalid", [6, "a-1", stream, {}]],
     ["without a payload", [6, "a-1", stream, null]],
     ["with an array", [6, "a-1", stream, []]],
@@ -98,11 +99,15 @@ describe.each(editions)("incoming messages on %s", (version) => {
     ["without an action", [6, "a-1", "", {}]],
     ["short", [6, "a-1"]],
     ["without an id", [6, 1, stream, {}]],
-  ])("are not answered: a SEND %s", async (_, frame) => {
+  ])("are not answered: a SEND %s", async (name, frame) => {
     const { written, session, receive } = open(version, "csms");
-    if (version === "2.1") untyped(onSend, session, stream, () => Promise.reject(new Error("no")));
+    const received: unknown[] = [];
+    if (version === "2.1") {
+      untyped(onSend, session, stream, (payload: unknown) => void received.push(payload));
+    }
     await receive(frame);
     expect(written).toEqual([]);
+    expect(received).toEqual(version === "2.1" && name === "valid" ? [streamed] : []);
   });
 
   it.each<[string, unknown, object, readonly unknown[]]>([
@@ -407,6 +412,34 @@ describe("a validator that throws", () => {
   });
 });
 
+it.each<[string, readonly object[], () => unknown]>([
+  [
+    "throws",
+    [{ type: "handler-error", messageId: "a-1", action: stream }],
+    () => {
+      throw new Error("secret");
+    },
+  ],
+  [
+    "rejects",
+    [{ type: "handler-error", messageId: "a-1", action: stream }],
+    () => Promise.reject(new Error("secret")),
+  ],
+  ["gives a response", [], () => accepted],
+])("a SEND is not answered for a handler that %s", async (_, expected, handler) => {
+  const { session, written, events, faults, receive } = open("2.1", "csms");
+  const received: unknown[] = [];
+  untyped(onSend, session, stream, (payload: unknown) => {
+    received.push(payload);
+    return handler();
+  });
+  await receive([6, "a-1", stream, streamed]);
+  expect(received).toEqual([streamed]);
+  expect(written).toEqual([]);
+  expect(faults()).toEqual(expected);
+  expect(events).toHaveLength(1 + expected.length);
+});
+
 it("a SEND takes no id from the CALLs", async () => {
   const { session, written, receive } = open("2.1", "csms");
   const received: unknown[] = [];
@@ -414,10 +447,9 @@ it("a SEND takes no id from the CALLs", async () => {
     received.push(payload);
     return new Promise(() => {});
   });
-  const payload = { id: 0, pending: 0, basetime: "2026-01-01T00:00:00Z", data: [{ t: 0, v: "1" }] };
-  for (const _ of [1, 2]) await receive([6, "a-1", stream, payload]);
+  for (const _ of [1, 2]) await receive([6, "a-1", stream, streamed]);
   await receive([2, "a-1", "Heartbeat", {}]);
-  expect(received).toEqual([payload, payload]);
+  expect(received).toEqual([streamed, streamed]);
   expect(written).toEqual([error("NotSupported")]);
 });
 
