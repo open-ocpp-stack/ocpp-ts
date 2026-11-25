@@ -1,4 +1,6 @@
 import type { Result } from "../model/index.js";
+import { expect } from "../validation/extensions.js";
+import { isObject } from "../wire/frames.js";
 import type { History } from "./history.js";
 import type { OperationState, OutboundFailure } from "./operations.js";
 import type { IdGenerator, Scheduler } from "./ports.js";
@@ -8,7 +10,7 @@ import type { IdGenerator, Scheduler } from "./ports.js";
  * or of the CALL in flight. They apply to the CALLs, the SENDs and the replies
  * separately, so that no kind takes the room of another (implementation policy).
  */
-interface QueueLimits {
+export interface QueueLimits {
   /** 64 by default. */
   readonly maxMessages: number;
   /**
@@ -22,7 +24,7 @@ interface QueueLimits {
  * Deadlines in milliseconds. An omitted one takes the default; `null` and
  * `Infinity` set none.
  */
-interface Deadlines {
+export interface Deadlines {
   /** Until the write starts. 30 s by default. */
   readonly queueMs?: number | null | undefined;
   /** From the start of the write to its end. 10 s by default. */
@@ -190,9 +192,17 @@ interface SlotHolder<Context, Value, Failure> {
 
 const MAX_ID_COLLISIONS = 16;
 
-const defaultDeadlines = { queueMs: 30_000, writeMs: 10_000, responseMs: 30_000, totalMs: null };
+const defaultLimits: QueueLimits = { maxMessages: 64, maxBytes: 2 ** 20 };
 
-type ResolvedDeadlines = Readonly<Record<keyof Deadlines, number | null>>;
+const defaultDeadlines: ResolvedDeadlines = {
+  queueMs: 30_000,
+  writeMs: 10_000,
+  responseMs: 30_000,
+  totalMs: null,
+};
+
+/** Deadlines that were checked, each with a value. */
+export type ResolvedDeadlines = Readonly<Record<keyof Deadlines, number | null>>;
 
 function resolveDeadline(given: number | null | undefined, byDefault: number | null) {
   const deadlineMs = given === undefined ? byDefault : given;
@@ -203,10 +213,12 @@ function resolveDeadline(given: number | null | undefined, byDefault: number | n
   return deadlineMs;
 }
 
-function resolveDeadlines(
-  given: Deadlines | undefined,
-  byDefault: ResolvedDeadlines,
+/** Reads each deadline once. Throws a `TypeError` on what is not an object. */
+export function resolveDeadlines(
+  given?: Deadlines,
+  byDefault: ResolvedDeadlines = defaultDeadlines,
 ): ResolvedDeadlines {
+  expect(given === undefined || isObject(given), "The deadlines must be an object");
   return {
     queueMs: resolveDeadline(given?.queueMs, byDefault.queueMs),
     writeMs: resolveDeadline(given?.writeMs, byDefault.writeMs),
@@ -216,11 +228,40 @@ function resolveDeadlines(
 }
 
 function resolveLimit(given: number | undefined, byDefault: number): number {
-  const limit = given ?? byDefault;
+  const limit = given === undefined ? byDefault : given;
   if (!Number.isSafeInteger(limit) || limit < 0) {
     throw new RangeError("A queue limit must be a safe integer from 0");
   }
   return limit;
+}
+
+/** Reads each limit once. Throws a `TypeError` on what is not an object. */
+export function resolveLimits(given?: Partial<QueueLimits>): QueueLimits {
+  expect(given === undefined || isObject(given), "The limits must be an object");
+  return {
+    maxMessages: resolveLimit(given?.maxMessages, defaultLimits.maxMessages),
+    maxBytes: resolveLimit(given?.maxBytes, defaultLimits.maxBytes),
+  };
+}
+
+/** Reads each option once. Throws a `TypeError`, or a `RangeError` on a deadline. */
+export function resolveCallOptions(
+  given: CallOptions | undefined,
+  byDefault: ResolvedDeadlines,
+): { readonly signal: AbortSignal | undefined; readonly deadlines: ResolvedDeadlines } {
+  expect(given === undefined || isObject(given), "The options of a CALL must be an object");
+  const { signal, deadlines } = given ?? {};
+  // By its members: a signal may come from another realm.
+  expect(
+    signal === undefined ||
+      (isObject(signal) &&
+        typeof signal.aborted === "boolean" &&
+        [signal.addEventListener, signal.removeEventListener].every(
+          (method) => typeof method === "function",
+        )),
+    "The signal of a CALL must be an AbortSignal",
+  );
+  return { signal, deadlines: resolveDeadlines(deadlines, byDefault) };
 }
 
 const utf8 = new TextEncoder();
@@ -236,9 +277,8 @@ export function createOutbound<Context, Value, Failure>(
   options: OutboundOptions<Context>,
 ): Outbound<Context, Value, Failure> {
   const { write, scheduler, ids, history } = options;
-  const maxMessages = resolveLimit(options.limits?.maxMessages, 64);
-  const maxBytes = resolveLimit(options.limits?.maxBytes, 2 ** 20);
-  const defaults = resolveDeadlines(options.deadlines, defaultDeadlines);
+  const { maxMessages, maxBytes } = resolveLimits(options.limits);
+  const defaults = resolveDeadlines(options.deadlines);
 
   const direct = new Set<Job>();
   const calls: Backlog = { lane: new Set(), messages: 0, bytes: 0 };

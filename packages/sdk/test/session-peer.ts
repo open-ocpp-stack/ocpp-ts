@@ -3,6 +3,7 @@ import { createCsms, createStation, defineOffer } from "../src/index.js";
 import type {
   BindingFor,
   Clock,
+  Deadlines,
   IdGenerator,
   Result,
   Role,
@@ -12,6 +13,7 @@ import type {
   TransportListener,
 } from "../src/index.js";
 import { offerInternals } from "../src/rpc/endpoint.js";
+import { resolveDeadlines, resolveLimits } from "../src/rpc/outbound.js";
 import { systemClock } from "../src/rpc/ports.js";
 import { openSession } from "../src/rpc/session.js";
 import type { OfferInternals } from "../src/rpc/actions.js";
@@ -66,6 +68,7 @@ export function openPeer<
     readonly offer?: OfferInternals<V>;
     readonly clock?: Clock;
     readonly scheduler?: Scheduler;
+    readonly deadlines?: Deadlines;
   } = {},
 ) {
   let listener!: TransportListener;
@@ -83,6 +86,8 @@ export function openPeer<
     clock,
     scheduler,
     ids: countingIds(),
+    limits: resolveLimits(),
+    deadlines: resolveDeadlines(options.deadlines),
     identity: "station",
     transport: {
       write,

@@ -27,6 +27,7 @@ import { createHistory } from "./history.js";
 import type { Handler } from "./inbound.js";
 import { createJsonChannel } from "./json-channel.js";
 import type { CallFailure, Operation, SendFailure, WriteReceipt } from "./operations.js";
+import type { CallOptions, QueueLimits, ResolvedDeadlines } from "./outbound.js";
 import type { Clock, IdGenerator, Scheduler, Transport } from "./ports.js";
 
 type SessionVersion = ProtocolProfile["version"];
@@ -109,10 +110,13 @@ export function openSession<
   readonly clock: Clock;
   readonly scheduler: Scheduler;
   readonly ids: IdGenerator;
+  readonly limits: QueueLimits;
+  readonly deadlines: ResolvedDeadlines;
   readonly identity: string;
   readonly transport: Transport;
 }): Session<V, B, R> {
-  const { offer, binding, role, clock, scheduler, ids, identity, transport } = options;
+  const { offer, binding, role, clock, scheduler, ids, limits, deadlines } = options;
+  const { identity, transport } = options;
   const { version } = offer;
   const session = Object.freeze({ version, binding, role }) as unknown as Session<V, B, R>;
   const engine = createEngine({
@@ -122,6 +126,8 @@ export function openSession<
     clock,
     scheduler,
     history: createHistory(),
+    limits,
+    deadlines,
   });
   states.set(session, { engine, identity });
   return session;
@@ -131,15 +137,17 @@ export function openSession<
  * Sends a CALL. Its payload is encoded and checked before this returns: a later
  * change of `request` does not change the message.
  *
- * @throws TypeError when the session was not negotiated, or a schema of its
- * offer is malformed.
+ * @throws TypeError when the session was not negotiated, a schema of its offer is
+ * malformed or an option is not of its type, and RangeError when a deadline is
+ * not a number from 0, or null. Nothing is sent then.
  */
 export function submit<const S extends NegotiatedSession, const A extends OutgoingCall<NoInfer<S>>>(
   session: S & Narrowed<S>,
   action: A & OneAction<A, OutgoingCall<NoInfer<S>>>,
   request: NoInfer<CallRequest<S["version"], A, VendorOf<S>>>,
+  options?: CallOptions,
 ): Operation<CallResponse<S["version"], A, VendorOf<S>>> {
-  const operation: unknown = engineOf(session).submit(action, request);
+  const operation: unknown = engineOf(session).submit(action, request, options);
 
   // The caller's action selects its response type after OCPP message ID correlation.
   return operation as Operation<CallResponse<S["version"], A, VendorOf<S>>>;
@@ -150,8 +158,9 @@ export function call<const S extends NegotiatedSession, const A extends Outgoing
   session: S & Narrowed<S>,
   action: A & OneAction<A, OutgoingCall<NoInfer<S>>>,
   request: NoInfer<CallRequest<S["version"], A, VendorOf<S>>>,
+  options?: CallOptions,
 ): Promise<Result<CallResponse<S["version"], A, VendorOf<S>>, CallFailure>> {
-  return submit<S, A>(session, action, request).outcome;
+  return submit<S, A>(session, action, request, options).outcome;
 }
 
 export async function send<const A extends StreamAction>(

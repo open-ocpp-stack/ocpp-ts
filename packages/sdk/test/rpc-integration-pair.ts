@@ -9,7 +9,15 @@ import {
   onEvent,
   submit,
 } from "../src/index.js";
-import type { Result, Role, SessionEvent } from "../src/index.js";
+import type {
+  CallOptions,
+  Deadlines,
+  Operation,
+  QueueLimits,
+  Result,
+  Role,
+  SessionEvent,
+} from "../src/index.js";
 import { createSeededIds, createVirtualTime } from "../src/testing/index.js";
 import { connectMemory, createMemoryLink } from "../src/transports/memory.js";
 import type { MemoryFrame } from "../src/transports/memory.js";
@@ -104,8 +112,17 @@ const eventTypes = [
 
 type Outcome = Promise<Result<unknown, unknown>>;
 
+export interface Settings {
+  readonly limits?: Partial<QueueLimits>;
+  readonly deadlines?: Deadlines;
+}
+
 /** Both ends of a connection. Payloads have no static type here. */
-export function connect(version: Edition, seeds = { station: 1, csms: 2 }) {
+export function connect(
+  version: Edition,
+  seeds = { station: 1, csms: 2 },
+  settings: Partial<Record<Role, Settings>> = {},
+) {
   const time = createVirtualTime({ start: new Date(at) });
   const frames: MemoryFrame[] = [];
   const link = createMemoryLink({
@@ -120,6 +137,7 @@ export function connect(version: Edition, seeds = { station: 1, csms: 2 }) {
     clock: time.clock,
     scheduler: time.scheduler,
     ids: createSeededIds(seeds[role]),
+    ...settings[role],
   });
   const sessions = unwrap(
     connectMemory(createStation(options("station")), createCsms(options("csms")), { link }),
@@ -133,10 +151,10 @@ export function connect(version: Edition, seeds = { station: 1, csms: 2 }) {
     }
     return {
       session,
-      call: (action: string, request: unknown) =>
-        untyped(call, session, action, request) as Outcome,
-      submit: (action: string, request: unknown) =>
-        untyped(submit, session, action, request) as { messageId: string; outcome: Outcome },
+      call: (action: string, request: unknown, options?: CallOptions) =>
+        untyped(call, session, action, request, options) as Outcome,
+      submit: (action: string, request: unknown, options?: CallOptions) =>
+        untyped(submit, session, action, request, options) as Operation<unknown>,
       handle: (action: string, handler: (request: never) => unknown) =>
         untyped(onCall, session, action, handler),
       /** The events but those of the frames. */

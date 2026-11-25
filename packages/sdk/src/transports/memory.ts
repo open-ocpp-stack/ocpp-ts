@@ -69,17 +69,21 @@ export function connectMemory<const S extends Station, const C extends Csms>(
   if (!negotiated.ok) return negotiated;
 
   internals.claimed = true;
-  const open = (role: Role) =>
-    openSession({
+  const open = (role: Role) => {
+    const { clock, scheduler, ids, limits, deadlines } = endpoints[role];
+    return openSession({
       offer: negotiated.value[role],
       binding: "json",
       role,
-      clock: endpoints[role].clock,
-      scheduler: endpoints[role].scheduler,
-      ids: endpoints[role].ids,
+      clock,
+      scheduler,
+      ids,
+      limits,
+      deadlines,
       identity,
       transport: link[role],
     });
+  };
   const sessions: unknown = Object.freeze({ station: open("station"), csms: open("csms") });
   return { ok: true, value: sessions as MemorySessions<S, C> };
 }

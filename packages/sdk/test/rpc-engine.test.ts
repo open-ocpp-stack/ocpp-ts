@@ -8,6 +8,7 @@ import { createEngine } from "../src/rpc/engine.js";
 import type { CallHistory } from "../src/rpc/engine.js";
 import type { Channel, InboundMessage, OutboundMessage } from "../src/rpc/messages.js";
 import { createHistory } from "../src/rpc/history.js";
+import { resolveDeadlines, resolveLimits } from "../src/rpc/outbound.js";
 import { systemClock } from "../src/rpc/ports.js";
 import { createVirtualTime } from "../src/testing/index.js";
 import { countingIds, offer21, reported } from "./session-peer.js";
@@ -57,6 +58,8 @@ function open(
     clock: systemClock,
     scheduler: time.scheduler,
     history: options.history ?? createHistory(),
+    limits: resolveLimits(),
+    deadlines: resolveDeadlines(),
   });
   const events: ReturnType<typeof reported>[] = [];
   const off = engine.onEvent((event: SessionEvent) => void events.push(reported(event)));

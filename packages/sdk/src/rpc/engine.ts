@@ -10,8 +10,8 @@ import { check, createInbound, responseContext } from "./inbound.js";
 import type { Handler, PendingCall } from "./inbound.js";
 import type { Channel, OutboundMessage } from "./messages.js";
 import type { Operation, ReplyFailure, SendFailure, WriteReceipt } from "./operations.js";
-import { createOutbound } from "./outbound.js";
-import type { OutboundRecord } from "./outbound.js";
+import { createOutbound, resolveCallOptions } from "./outbound.js";
+import type { CallOptions, OutboundRecord, QueueLimits, ResolvedDeadlines } from "./outbound.js";
 import type { Clock, IdGenerator, Scheduler } from "./ports.js";
 
 type ActionMessage = Extract<OutboundMessage, { kind: "call" | "send" }>;
@@ -25,9 +25,10 @@ export interface Engine {
    * Sends a CALL. Its payload is encoded and checked before this returns.
    *
    * @throws TypeError when a schema of the offer is malformed, and an Error when
-   * the generator repeats the ids of the history. Also what a port throws.
+   * the generator repeats the ids of the history. Also what a port throws. On an
+   * invalid option, as `resolveCallOptions` does, before anything else.
    */
-  submit(action: string, payload: unknown): Operation<Payload>;
+  submit(action: string, payload: unknown, options?: CallOptions): Operation<Payload>;
   /** Sends a SEND. Rejects as {@link Engine.submit} throws. */
   send(action: string, payload: unknown): Promise<Result<WriteReceipt, SendFailure>>;
   /**
@@ -57,6 +58,8 @@ export function createEngine({
   clock,
   scheduler,
   history,
+  limits,
+  deadlines,
 }: {
   readonly scope: EngineScope;
   readonly channel: Channel;
@@ -65,6 +68,9 @@ export function createEngine({
   readonly scheduler: Scheduler;
   /** Shared by the connections to the same peer. */
   readonly history: CallHistory;
+  readonly limits: QueueLimits;
+  /** The defaults of the CALLs, and of the writes. */
+  readonly deadlines: ResolvedDeadlines;
 }): Engine {
   const { role, offer } = scope;
   const handlers = new Map<string, Handler>();
@@ -74,6 +80,8 @@ export function createEngine({
     scheduler,
     ids,
     history,
+    limits,
+    deadlines,
   });
 
   const written =
@@ -110,7 +118,10 @@ export function createEngine({
   }
 
   /** Not async: what a validator throws reaches the caller at once. */
-  function exchange(message: ActionMessage & { readonly kind: "call" }): Operation<Payload> {
+  function exchange(
+    message: ActionMessage & { readonly kind: "call" },
+    options: CallOptions,
+  ): Operation<Payload> {
     const { messageId, action } = message;
     if (refusalOf(scope, "call", action, role) !== undefined) {
       return refusedOperation(messageId, { kind: "unsupported-action" });
@@ -119,6 +130,7 @@ export function createEngine({
     if (!prepared.ok) return refusedOperation(messageId, prepared.error);
     const { raw, payload } = prepared.value;
     return outbound.submit({
+      ...options,
       messageId,
       raw,
       context: { action, context: responseContext(action, payload) },
@@ -140,8 +152,10 @@ export function createEngine({
   });
 
   return {
-    submit(action, payload) {
-      return exchange({ kind: "call", messageId: outbound.nextId(), action, payload });
+    submit(action, payload, given) {
+      // First: what throws takes no id.
+      const options = resolveCallOptions(given, deadlines);
+      return exchange({ kind: "call", messageId: outbound.nextId(), action, payload }, options);
     },
     async send(action, payload) {
       if (refusalOf(scope, "send", action, role) !== undefined) {

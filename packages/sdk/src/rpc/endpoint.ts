@@ -6,6 +6,8 @@ import { createValidator } from "../validation/index.js";
 import type { ActionDescriptor, ValidatorOptions, VersionSchemas } from "../validation/index.js";
 import { isObject } from "../wire/frames.js";
 import type { OfferInternals, VendorActions } from "./actions.js";
+import { resolveDeadlines, resolveLimits } from "./outbound.js";
+import type { Deadlines, QueueLimits, ResolvedDeadlines } from "./outbound.js";
 import { systemClock, systemScheduler, uuidIds } from "./ports.js";
 import type { Clock, IdGenerator, Scheduler } from "./ports.js";
 import type { SessionWith } from "./session.js";
@@ -86,6 +88,13 @@ interface EndpointOptions<O extends Offers> {
    * It must never give one twice. Default: random UUIDs.
    */
   readonly ids?: IdGenerator;
+  /** What may wait on each connection. Read once, as `deadlines`. */
+  readonly limits?: Partial<QueueLimits>;
+  /**
+   * Of the CALLs, unless one has its own. `writeMs` also bounds the SENDs and the
+   * replies, from their submission.
+   */
+  readonly deadlines?: Deadlines;
 }
 
 /** What an endpoint holds. */
@@ -94,6 +103,8 @@ export interface EndpointInternals {
   readonly clock: Clock;
   readonly scheduler: Scheduler;
   readonly ids: IdGenerator;
+  readonly limits: QueueLimits;
+  readonly deadlines: ResolvedDeadlines;
 }
 
 const offerVersions: readonly unknown[] = ["1.6", "2.0.1", "2.1"] satisfies OfferVersion[];
@@ -169,6 +180,8 @@ function createEndpoint<R extends Role, O extends Offers>(
     ids = uuidIds,
     clock = systemClock,
     scheduler = systemScheduler,
+    limits,
+    deadlines,
   } = options;
   expect(Array.isArray(offered), "The offers of an endpoint must be a list");
   const internals = Array.from(offered, offerInternals);
@@ -188,7 +201,12 @@ function createEndpoint<R extends Role, O extends Offers>(
     );
   }
   const endpoint = Object.freeze({ role });
-  endpoints[role].set(endpoint, { offers: Object.freeze(internals), ...given });
+  endpoints[role].set(endpoint, {
+    offers: Object.freeze(internals),
+    ...given,
+    limits: resolveLimits(limits),
+    deadlines: resolveDeadlines(deadlines),
+  });
   return endpoint as unknown as Endpoint<R, O>;
 }
 
@@ -196,7 +214,9 @@ function createEndpoint<R extends Role, O extends Offers>(
  * Creates a station from its offers.
  *
  * @throws TypeError when there is no offer, an offer was not created by
- * {@link defineOffer}, a version is offered twice or a port is malformed.
+ * {@link defineOffer}, a version is offered twice, or a port, the limits or the
+ * deadlines are malformed. RangeError when a limit is not a safe integer from 0,
+ * or a deadline is not a number from 0, or null.
  */
 export function createStation<const O extends Offers>(
   options: EndpointOptions<O>,
@@ -208,7 +228,9 @@ export function createStation<const O extends Offers>(
  * Creates a CSMS from its offers.
  *
  * @throws TypeError when there is no offer, an offer was not created by
- * {@link defineOffer}, a version is offered twice or a port is malformed.
+ * {@link defineOffer}, a version is offered twice, or a port, the limits or the
+ * deadlines are malformed. RangeError when a limit is not a safe integer from 0,
+ * or a deadline is not a number from 0, or null.
  */
 export function createCsms<const O extends Offers>(
   options: EndpointOptions<O>,
