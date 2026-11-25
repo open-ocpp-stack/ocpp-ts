@@ -50,7 +50,8 @@ success result" for the [specification divergences](#specification-divergences).
 - `createValidator({ version, schemas, extensions })` validates against one
   version's schemas. There is no version conversion and no lax mode: no option
   admits a payload that the schema of its action refuses. Profiles are left to
-  #24. An action of another version is `unknown-action`.
+  #24: since [ADR 0014](0014-opt-in-compatibility-profiles.md), sessions run them, and a
+  validator stays strict. An action of another version is `unknown-action`.
 - A failure is a diagnostic `{ pointer, keyword, category }` mapped to the
   version's RPC error code by a category table (`structure`, `occurrence`,
   `type`, `value`, `limit`, `unknown-action`, `wrong-frame`,
@@ -173,7 +174,8 @@ against the sources, the inventory and the derived schema it completes, and
 ### Strict, per-version validation with immutable registries passed by value
 
 - Good, because it is predictable and has no hidden state.
-- Bad, because tolerant peers need profiles (#24) that do not exist yet.
+- Bad, because tolerant peers need profiles (#24), which did not exist yet
+  ([ADR 0014](0014-opt-in-compatibility-profiles.md) adds them to sessions).
 
 ### Named rules with one level, whose warnings are on the success result
 

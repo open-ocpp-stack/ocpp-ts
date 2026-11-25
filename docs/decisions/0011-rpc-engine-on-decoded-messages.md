@@ -99,7 +99,8 @@ functional API only".
   ([#54](https://github.com/open-ocpp-stack/ocpp-ts/issues/54)).
 - **Over-long description**: P4 Table 7 says `string[255]`. The call settles as
   `invalid-response`. An opt-in tolerance belongs to
-  [#24](https://github.com/open-ocpp-stack/ocpp-ts/issues/24).
+  [#24](https://github.com/open-ocpp-stack/ocpp-ts/issues/24): since
+  [ADR 0014](0014-opt-in-compatibility-profiles.md) an offer may have a rule for it.
 - **Events**: each has a `sequence` in its session and an `at` from the clock of the
   endpoint. A clock that throws or gives no valid date does not stop the protocol: the
   system clock dates the event. `refused-frame`, `invalid-response` and `write-failure`

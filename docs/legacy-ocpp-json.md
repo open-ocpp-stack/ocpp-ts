@@ -448,7 +448,8 @@ is a choice of this project.
 - **1.5 MeterValue key.** The samples of a 1.5 meter value are under `value`, the
   XSD name (1.5 §7.27): `values[].value[].value`. The informative
   [GIR page](https://www.gir.fr/ocppjs/ocpp_1.5.shtml) writes `values`. Accepting
-  that spelling is tracked in #24.
+  that spelling is left to the application
+  ([strictness](validation.md#strictness)).
 - **`heartbeatInterval`.** The 1.2 and 1.5 `BootNotification` response keeps this
   name (1.2 §6.3, 1.5 §6.4). It is not renamed to the 1.6 `interval`.
 - **1.2 RemoteStartTransaction `connectorId`.** The specification lists it (1.2

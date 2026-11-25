@@ -1,13 +1,14 @@
 # Property tests
 
-Five test files check properties on random values with
+Six test files check properties on random values with
 [fast-check](https://fast-check.dev). They complement the deterministic tests
 and do not replace them. fast-check is a root development dependency only.
 
 A generator is never an oracle. The payloads are judged by comparing two
 validators, the frames by the rules of the [codec page](ocpp-j-codec.md),
-transcribed into the tests and not imported from the codec, and the sessions by a
-model that reads the texts on the links.
+transcribed into the tests and not imported from the codec, the sessions by a
+model that reads the texts on the links, and the compatibility rules by a session without
+rules and the validator of its offer.
 
 ## What they compare
 
@@ -76,6 +77,16 @@ scenarios of fixed seeds twice and requires the same events and texts.
 A memory link takes a text at once: a write that lasts is not met here, but in
 `packages/sdk/test/rpc-outbound.test.ts`.
 
+`packages/sdk/test/session-compatibility-properties.test.ts` (T68) gives the same random
+DataTransfer request to three sessions, for each OCPP-J version: without rules, in `audit` and
+in `apply`. The payloads lean towards those that a rule changes, and go 100,000 levels deep.
+`audit` must answer and hand over what the first session does. `apply` must hand over
+only what the validator accepts. A payload that the validator accepts goes through unchanged, with
+no event.
+One that it refuses is answered as by the first session, unless the rules make it valid: what
+is handed over is then what the event shows, and its `original` is what was received. A full run
+must meet each of these cases.
+
 ## Reproducibility
 
 The seed is fixed (97), and the run count is the only bound of a property:
@@ -88,6 +99,7 @@ The seed is fixed (97), and the run count is the only bound of a property:
 | Atypical frames, per version                                    | 5,000                    |
 | Each property of the seeded ids                                 | 1,000                    |
 | Uses of the sessions, per version                               | 2,000                    |
+| Requests with compatibility rules, per version                  | 500                      |
 
 | Variable                | Value                                                        |
 | ----------------------- | ------------------------------------------------------------ |
@@ -97,7 +109,7 @@ The seed is fixed (97), and the run count is the only bound of a property:
 
 A malformed value, or a path without its seed, fails the tests. With a path or a
 run count, the tests no longer require every schema, keyword, frame kind and
-transformation to be met, nor every outcome of the sessions.
+transformation to be met, nor every outcome of the sessions and of the rules.
 
 ## Reading and replaying a failure
 
@@ -150,7 +162,9 @@ deterministic test, then fix:
   change. Never widen one just to make a run pass;
 - codec wrong: a case in `wire-decode.test.ts` or `wire-encode.test.ts`;
 - session wrong: a scenario in `retained` (`session-properties.test.ts`), and a case in
-  `rpc-outbound.test.ts` or a `session-*.test.ts` file.
+  `rpc-outbound.test.ts` or a `session-*.test.ts` file;
+- compatibility rules wrong: a case in a `session-compatibility-*.test.ts` file or in
+  `compatibility-apply.test.ts`.
 
 The first one kept is `http://@:0.0.0.0`, in `uri-invalid-authority`.
 
@@ -178,6 +192,6 @@ The budget is 30 s for all these files together, in CI, under coverage and as th
 sum of their times. On 2026-11-25, with the defaults, the three files took 12.7 to
 27.4 s in 12 jobs (#132 to #134 and #138), and the first two alone took 14.7 to
 23.3 s in 4 jobs (#130 and #131). The sessions were not measured in CI yet: without coverage,
-they take about 2 s on a development machine. Compare several jobs before changing a
-number of runs. Fewer runs of the third file are not safe: at 2,000, two seeds left one of
+they take about 2 s on a development machine. Nor were the compatibility rules: they take
+about 1.3 s there. Compare several jobs before changing a number of runs. Fewer runs of the third file are not safe: at 2,000, two seeds left one of
 its cases unseen.

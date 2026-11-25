@@ -23,4 +23,5 @@ recommends. A decision that is replaced is not edited away: its status becomes
 | [0011](0011-rpc-engine-on-decoded-messages.md)                    | accepted                | An RPC engine on decoded messages                                   |
 | [0012](0012-outbound-scheduling-of-sessions.md)                   | accepted                | Outbound scheduling of sessions                                     |
 | [0013](0013-send-and-callresulterror.md)                          | accepted                | SEND and CALLRESULTERROR                                            |
+| [0014](0014-opt-in-compatibility-profiles.md)                     | accepted                | Opt-in compatibility profiles                                       |
 | [0015](0015-handlers-and-middleware.md)                           | accepted                | Handlers and middleware of the sessions                             |

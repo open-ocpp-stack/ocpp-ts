@@ -1,0 +1,284 @@
+---
+status: "accepted"
+date: 2026-11-25
+decision-makers: Julien Herr
+---
+
+# Opt-in compatibility profiles
+
+## Context and Problem Statement
+
+[ADR 0006](0006-strict-validation-and-extension-registries.md) validates payloads strictly and
+leaves relaxed modes to [#24](https://github.com/open-ocpp-stack/ocpp-ts/issues/24).
+[ADR 0005](0005-versioned-ocpp-j-codec.md) leaves it the description of a CALLERROR that is too
+long. Deployed stations deviate in known ways, such as a `null` in place of an absent optional
+property, or another name for a property. How does an application accept a deviation that it
+knows, without weakening what the session guarantees to it and to the others?
+
+## Decision Drivers
+
+- Strict is the default, and an offer without profiles behaves as before.
+- A handler, or the caller of `call`, never gets a payload that its public type excludes.
+- What is accepted is named, reviewed by the application, and reported with what was received.
+- Nothing that an unauthenticated peer says of itself relaxes a check.
+- No effect on the transport, TLS, authentication, the limits, or signed data that a rule can see.
+- A hostile payload costs the peer its answer, not the session.
+
+## Considered Options
+
+For what selects a profile:
+
+- Data on the offer
+- Matching on the vendor, the model and the firmware in the SDK
+- A global or validator-level tolerant mode
+- Middleware
+
+For when the rules run:
+
+- On a payload that strict validation refuses, with a second validation
+- On every payload, before validation
+
+For the payload that a handler or a caller gets:
+
+- A copy of the normalized payload
+- The normalized payload, frozen
+
+For what is reported:
+
+- One event with the original and the normalized payload
+- One event without payloads
+
+For signed data:
+
+- Rules are kept off `signedMeterValue`
+- Rules are kept off every signed element
+- Nothing is guarded
+
+## Decision Outcome
+
+Chosen options: "Data on the offer", "On a payload that strict validation refuses, with a second
+validation", "A copy of the normalized payload", "One event with the original and the normalized
+payload" and "Rules are kept off `signedMeterValue`".
+
+No clause of the pinned editions speaks of such rules. All of this record is implementation
+policy.
+
+### Profiles
+
+- A profile is plain data: an `id`, the versions it `appliesTo`, and a list of rules.
+  `defineCompatibilityProfile` checks it and returns a deeply frozen copy.
+- A rule has an `id`, one CALL action that every version of the profile has, one direction
+  (`incoming-request` or `incoming-response`), a `reason`, and one of three behaviors:
+  `remove-null-optional-property`, `rename-property` and `accept-long-error-description`. There
+  is no behavior for a length, a coercion, a default or an unknown property, and no function.
+- `defineOffer` takes `compatibility: { mode, profiles }`. The mode is `strict` (the default),
+  `audit` or `apply`. The options are read once and copied.
+- A malformed `compatibility` is a `TypeError` in every mode, `strict` included: a bad mode, a
+  `profiles` that is not a list, a malformed profile, one that does not list the version of the
+  offer, or two with the same `id`. An unknown property of `compatibility` itself is refused by
+  the types only.
+- Nothing else selects a profile: no peer data, no negotiation, no version other than that of the
+  session. Each side of a connection uses its own offer.
+- An offer has no role. A rule for a message that the role of the endpoint never receives is not
+  refused: it never runs.
+
+### When rules run
+
+- On a CALL that this side receives, and on a CALLRESULT that answers a CALL of this side. The
+  checks keep their order, and strict validation comes first. Rules run only when it refuses a
+  payload that is an object, the mode is `audit` or `apply`, and a rule exists for the action and
+  the direction.
+- Profiles run in the order of the offer, and rules in the order of each profile, each on what
+  the one before left. A rule changes all the objects that it matches, or none: a rename is
+  rejected when one of them already has the new name.
+- When a rule changed something, the result is validated again, by the same validator with the
+  same registries. In `apply`, a valid result takes the place of the payload. In every other case,
+  the outcome is the strict one, with the failure of the first validation. `audit` is always the
+  strict outcome.
+- **Depth guard.** No rule runs, and no event tells it, on a payload with an object or a list more
+  than 64 levels below it, the default `maxDepth` of the schema engine. Freezing and copying a
+  payload recurse, and the engine does not walk a property that the schema does not declare: a
+  payload nested 100,000 deep would otherwise lose its strict answer. The guard itself does not
+  recurse.
+- **Late CALLRESULT.** On 2.1 a late CALLRESULT is checked for the sake of its CALLRESULTERROR
+  ([ADR 0013](0013-send-and-callresulterror.md)). It is checked with the rules too, so that a
+  response that is accepted in time is not refused late. A reply that strict does not check runs
+  no rule.
+- **Never**: a SEND, a signed CALL, a CALLRESULTERROR, a duplicate or an unmatched reply, an
+  action that the peer may not send, a payload that is not an object, a frame that the codec
+  refuses (but for the next section), and everything that this side sends. A response that a
+  handler gives is checked strictly.
+
+### Over-long descriptions
+
+`accept-long-error-description`, on 2.0.1 and 2.1, replaces the limit that ADR 0005 left closed,
+for one action. It applies to a CALLERROR that has the id of the CALL of that action in flight and
+whose only defect is a description over 255 characters (P4 Table 7, `string[255]`). `refused-frame`
+is still emitted first. In `apply`, the CALL settles as `remote` with the full description. A
+CALLERROR with another defect, or that is late, duplicate or unmatched, is as in strict. OCPP 1.6
+sets no limit, so a profile that lists it cannot have the rule.
+
+### The event
+
+- One `compatibility` event at most for each message, and only when rules ran. It carries the mode,
+  the `verdict` on what the rules make of the message (in `audit`, what `apply` would do), the
+  strict `failure`, and the outcome of each rule: its profile, its id, and `applied`,
+  `would-apply`, `skipped` or `rejected`. All of it is deeply frozen.
+- It also carries the payload as received, `original`, and as the rules make it, `normalized`,
+  when they change it. `call-result-error` is the precedent for content of the peer in an event.
+  [#28](https://github.com/open-ocpp-stack/ocpp-ts/issues/28) owns redaction: until then, the
+  application redacts before it logs.
+- No raw text is kept or rewritten. The text of the frame stays with the transport or a
+  [wire inspector](../wire-inspection.md).
+- The event comes before `invalid-payload` and before the handler, and for a reply after the
+  settlement of the CALL and before `invalid-response`.
+- What the handler or the caller gets is a copy that it may change: no change reaches the event.
+
+### Integrity
+
+- `defineCompatibilityProfile` refuses a payload rule whose path goes through `signedMeterValue`,
+  and a rename from or to it, whatever the version. It is the property of a SampledValue that
+  carries a SignedMeterValueType (Datatypes §2.46 of P2-201, §2.92 of P2-21). Removing one that is `null` stays
+  allowed, since it signs nothing. A container above it may be renamed: what it holds is carried
+  over untouched.
+- **Limits of the rule.** Other signed elements are not guarded. Among them: `signature` and
+  `signingCertificate` of the 1.6 `SignedUpdateFirmware` and the 2.x `UpdateFirmware` requests, and
+  on 2.1 the ISO 15118-20 price schedules with their `signatureId` and `priceScheduleSignature`.
+  On 1.6, signed data is the `value` of a SampledValue whose `format` is `SignedData`, and a rule
+  that removes a `format: null` makes the value `Raw`, the default (1.6 Core §7.43), whatever the
+  station meant. The author of a rule answers for it.
+- A rule cannot weaken TLS or accept a certificate, an identity or a larger message: it has no
+  option for them. There is no TLS downgrade, and no CALL in place of a SEND that a peer does not
+  take.
+- A rule never translates between versions, and cannot name a vendor action. The payload of a
+  DataTransfer or a `customData` that a rule changes is checked by the registries of the offer.
+
+[RPC](../rpc.md#compatibility) describes the resulting behavior for applications.
+
+### Consequences
+
+- Good, because an offer without profiles, or in `strict`, behaves as before.
+- Good, because a payload that `apply` accepts is one that strict validation accepts: no rule
+  widens a type.
+- Good, because `audit` measures a peer without accepting anything.
+- Good, because a profile is reviewable data, and its `reason` travels with it.
+- Neutral, because a refused payload that a rule changes is validated twice, and copied.
+- Neutral, because a rule reads no schema: the second validation decides.
+- Bad, because the application maps its stations to offers by itself. A connection that takes an
+  offer takes its profiles, whatever the station.
+- Bad, because `original` and `normalized` are content of the peer, not redacted.
+- Bad, because the guard on `signedMeterValue` is a list of one name.
+- Bad, because a payload deeper than the guard is refused without a compatibility event.
+- Bad, because the rules run for 1.6, 2.0.1 and 2.1 sessions only. A profile for 1.2 or 1.5 can be
+  defined and nothing public runs it: no session has these versions, and the module that runs rules
+  is internal.
+
+Limits left to other issues:
+
+- [#28](https://github.com/open-ocpp-stack/ocpp-ts/issues/28): endpoint events and redaction.
+- [#26](https://github.com/open-ocpp-stack/ocpp-ts/issues/26) and
+  [#30](https://github.com/open-ocpp-stack/ocpp-ts/issues/30): TLS, certificates and XML safety
+  (T69).
+
+### Confirmation
+
+- `compatibility-profile.test.ts` covers what a profile refuses, with the signed meter values.
+  `compatibility-apply.test.ts` covers the rules on one payload, hostile ones included, and
+  `compatibility.types.ts` the types.
+- `session-compatibility.test.ts` covers the offer and the requests,
+  `session-compatibility-replies.test.ts` the responses and the long descriptions, and
+  `session-compatibility-strict.test.ts` that nothing else changes.
+- `session-compatibility-extensions.test.ts` covers registries and versions, and
+  `session-compatibility-safety.test.ts` signed data, what a station says of itself, the limits and
+  a GetConfiguration value that is too long.
+- `session-compatibility-properties.test.ts` compares the three modes on random payloads.
+- `session-events.types.ts` covers the event.
+
+## Pros and Cons of the Options
+
+### Data on the offer
+
+- Good, because the application authorizes a profile where it authorizes a version.
+- Good, because it can be tested, diffed and loaded from where the application trusts.
+- Bad, because the rules of an offer apply to all the stations that take it.
+
+### Matching on the vendor, the model and the firmware in the SDK
+
+- Good, because the application would write less.
+- Bad, because BootNotification is self-reported, and arrives on a session that is already open: a
+  peer would relax its own checks.
+- Bad, because the SDK would own a version range syntax and a policy for a station that changes.
+
+### A global or validator-level tolerant mode
+
+- Good, because one option covers every peer and every payload.
+- Bad, because it relaxes the standard for all, `createValidator` included, for a deviation that
+  nobody named. ADR 0006 rejects it.
+
+### Middleware
+
+- Good, because the placement is already there ([ADR 0015](0015-handlers-and-middleware.md)).
+- Bad, because middleware never sees a payload that is refused, and cannot change the request: a
+  strict check would have to be weakened for it.
+
+### On a payload that strict validation refuses, with a second validation
+
+- Good, because a payload that the standard accepts is never touched.
+- Good, because the first failure stays the answer when the rules do not help.
+- Bad, because a refused payload is validated twice.
+
+### On every payload, before validation
+
+- Good, because it is one pass.
+- Bad, because a `null` that the schema accepts, as in `data` of a 2.0.1 DataTransfer, would be
+  removed from a valid message.
+
+### A copy of the normalized payload
+
+- Good, because handlers get a payload that they may change, as in strict.
+- Good, because a handler cannot change what the event shows.
+- Bad, because it costs a copy.
+
+### The normalized payload, frozen
+
+- Good, because one object serves the event and the handler.
+- Bad, because a handler that changes its request would throw, only on the messages of a deviating
+  peer.
+
+### One event with the original and the normalized payload
+
+- Good, because the application sees what the deviation was and what was made of it.
+- Bad, because payloads hold personal data, and nothing redacts them yet.
+
+### One event without payloads
+
+- Good, because it can be logged as it is.
+- Bad, because the original of an accepted request would be lost to the application.
+
+### Rules are kept off `signedMeterValue`
+
+- Good, because signed metering data is the case that a rule on a meter value meets, and the check
+  is static.
+- Bad, because it covers one element only.
+
+### Rules are kept off every signed element
+
+- Good, because it would leave nothing to the author.
+- Bad, because the editions do not mark what a signature covers in a payload, so the list could not
+  be shown to be complete, and a wrong entry would forbid a harmless rule.
+
+### Nothing is guarded
+
+- Good, because the author decides.
+- Bad, because a rule could change signed metering data by accident.
+
+## More Information
+
+The editions are abbreviated as in the [OCPP-J codec](../ocpp-j-codec.md) page. This record takes
+over what [ADR 0006](0006-strict-validation-and-extension-registries.md) and ADR 0005 left to #24,
+and the limit of [ADR 0011](0011-rpc-engine-on-decoded-messages.md) on over-long descriptions. The
+[design proposal](../specification/design-proposals.md#compatibility-profiles) says what was not
+adopted.
+
+Revisit with #28 for the redaction of the payloads, with a session that serves another version, and
+with a deviation that no behavior covers.
