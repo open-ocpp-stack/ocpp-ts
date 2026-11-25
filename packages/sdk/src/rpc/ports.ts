@@ -63,25 +63,38 @@ export const systemClock: Clock = Object.freeze({
   date: () => new Date(),
 });
 
-/** Schedules on timers, with several in a row for a delay that one cannot take. */
-export function createTimerScheduler(host: TimerHost): Scheduler {
+/**
+ * Schedules on timers. A task never runs early by the clock given: a timer that
+ * fires before the delay has passed is followed by one for the rest, whether the
+ * runtime fired it early (Node.js does) or one timer could not take the
+ * whole delay.
+ */
+export function createTimerScheduler(host: TimerHost, clock: Pick<Clock, "now">): Scheduler {
   return Object.freeze({
     schedule(delayMs: number, task: () => void) {
+      const waitMs = normalizeDelay(delayMs);
+      const deadline = clock.now() + waitMs;
       let timer: unknown;
       const arm = (remainingMs: number): void => {
-        const waitMs = Math.min(remainingMs, LONGEST_TIMER_MS);
-        timer = host.setTimeout(() => {
-          if (remainingMs > waitMs) arm(remainingMs - waitMs);
-          else task();
-        }, waitMs);
+        // Runtimes truncate a fraction, which would take a second timer. Rounded
+        // up, the rest is at least 1 ms, however small the difference.
+        timer = host.setTimeout(
+          () => {
+            const now = clock.now();
+            if (now < deadline) arm(deadline - now);
+            else task();
+          },
+          Math.min(Math.ceil(remainingMs), LONGEST_TIMER_MS),
+        );
       };
-      // Runtimes truncate a fraction, which would end the delay early.
-      arm(Math.ceil(normalizeDelay(delayMs)));
+      // Not from the deadline: deadline - now may differ from the delay by a
+      // rounding error, which would round up to 1 ms more.
+      arm(waitMs);
       return () => host.clearTimeout(timer);
     },
   });
 }
 
-export const systemScheduler: Scheduler = createTimerScheduler(globalThis);
+export const systemScheduler: Scheduler = createTimerScheduler(globalThis, systemClock);
 
 export const uuidIds: IdGenerator = Object.freeze({ next: () => crypto.randomUUID() });
