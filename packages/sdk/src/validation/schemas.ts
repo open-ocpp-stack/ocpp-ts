@@ -40,14 +40,3 @@ export interface VersionSchemas<V extends Version> {
   /** Points where the specification and the WSDL disagree; only OCPP 1.2 and 1.5 have any. */
   readonly divergences?: readonly SpecificationDivergence[];
 }
-
-/** Freezes `value` and every object reachable from it, in place. */
-export function deepFreeze<T>(value: T): T {
-  if (typeof value === "object" && value !== null && !Object.isFrozen(value)) {
-    Object.freeze(value);
-    for (const child of Object.values(value)) {
-      deepFreeze(child);
-    }
-  }
-  return value;
-}

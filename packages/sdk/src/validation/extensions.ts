@@ -1,8 +1,8 @@
 // Extension registries: vendor actions, DataTransfer data and CustomData schemas.
 import type { SchemaCompiler, SchemaValidator } from "../json-schema/index.js";
+import { deepFreeze } from "../model/deep-freeze.js";
 import { actionCatalog } from "../model/index.js";
 import type { ActionRole, Version } from "../model/index.js";
-import { deepFreeze } from "./schemas.js";
 import type { JsonSchemaDocument } from "./schemas.js";
 
 /** A direction an extension action may travel in, as a CALL. */

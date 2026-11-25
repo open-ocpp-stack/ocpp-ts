@@ -1,6 +1,6 @@
 // Schema set entry point: the vendored OCPP 2.1 JSON schemas only.
+import { deepFreeze } from "../model/deep-freeze.js";
 import { schemas as generated } from "./generated/v21.js";
-import { deepFreeze } from "./schemas.js";
 import type { VersionSchemas } from "./schemas.js";
 
 /** The vendored OCPP 2.1 JSON schemas, deeply frozen. */

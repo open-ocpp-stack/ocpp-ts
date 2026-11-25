@@ -521,6 +521,7 @@ try {
     "wire/decode",
     "wire/encode",
     "wire/inspect",
+    "model/deep-freeze",
     "model/generated/actions",
     "model/generated/v12",
     "model/generated/v15",
