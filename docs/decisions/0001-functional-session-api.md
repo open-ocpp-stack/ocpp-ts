@@ -26,10 +26,15 @@ its code, description and details. Invalid session identity and invalid handler
 registration throw as programmer errors.
 
 OCPP 2.1 `send` resolves with a local write receipt containing `messageId` and
-`written` once the transport reports write completion. The memory transport
-completes the write once the link has taken the serialized frame, before the
-peer receives it and even if the link then loses it. A completed write has no
-remote acknowledgement or business result.
+`written` once the transport reports write completion. The promise that the
+memory transport returns for a write is fulfilled once the link has taken the
+serialized frame, before the peer receives it and even if the link then loses
+it. The session learns of it in a later microtask: the peer may receive the
+frame, and run its handler synchronously, before the sender's `outgoing` event
+and write receipt. Between two sessions, the sender's `outgoing` event of a CALL
+still comes before its `incoming` event for the reply, and the call settles
+after the peer's `outgoing` event of that reply. A completed write has no remote
+acknowledgement or business result.
 A queued message is still awaiting write completion. For CALL, the correlated
 response and its application status represent separate outcomes.
 
