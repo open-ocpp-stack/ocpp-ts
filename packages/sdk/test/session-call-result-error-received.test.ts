@@ -170,7 +170,7 @@ describe.each(roles)("on 2.1, a %s", (role) => {
     ]);
   });
 
-  it("knows a CALLRESULT whose write failed, which its peer may have", async () => {
+  it("knows a CALLRESULT from the start of its write, even one that the transport rejects", async () => {
     const x = open("2.1", role, { write: () => Promise.reject(new Error("gone")) });
     x.handle(() => response);
     await x.receive(incoming("a-1"));

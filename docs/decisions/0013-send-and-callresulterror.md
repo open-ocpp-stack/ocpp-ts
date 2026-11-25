@@ -131,11 +131,11 @@ implementation policy where these clauses do not say it.
 ### CALLRESULTERROR received
 
 - The session emits `call-result-error`, with the id, the code, the description and the details,
-  deeply frozen, and `action` when the id is that of a CALLRESULT that it gave. Each copy is
+  deeply frozen, and `action` when the id is that of a CALLRESULT that it remembers. Each copy is
   told.
-- A session remembers the last 256 CALLRESULTs that it gave, apart from the ids of its CALLs.
-  One enters when its write starts, since the peer may answer before the write has ended. One
-  that was refused as `queue-full` was not given.
+- A session remembers its last 256 CALLRESULTs, apart from the ids of its CALLs. One is
+  remembered from the start of its write, since the peer may answer before the write has ended,
+  even if the transport then rejects it. One that was refused as `queue-full` is not.
 - Nothing else happens: no answer, no settlement, not even of a CALL of this side with the same
   id, and nothing for the handler that gave the response.
 
@@ -170,7 +170,9 @@ implementation policy where these clauses do not say it.
 Limits left to other issues:
 
 - [#28](https://github.com/open-ocpp-stack/ocpp-ts/issues/28): the event is that of a session,
-  over the JSON binding only. The contract of the endpoint events is to wire it.
+  over the JSON binding only. The contract of the endpoint events is to wire it. This is
+  the first event to carry content of the peer (description, details), which #28 asks to redact by
+  default ("metadata-only, redacted"). No event carries the code of a CALLRESULTERROR sent.
 - [#29](https://github.com/open-ocpp-stack/ocpp-ts/issues/29): exchanges with other
   implementations (T76).
 

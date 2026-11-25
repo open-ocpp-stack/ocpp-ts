@@ -400,9 +400,9 @@ answer, nothing for the handler that gave the response, and nothing settles, eve
 flight with the same id (implementation policy: no clause that we found settles it). Each copy
 is told.
 
-- `action` is that of the CALLRESULT when its id is among the last 256 that the session gave,
-  and absent otherwise. A CALLRESULT is given from the start of its write. It is remembered by its
-  session only, apart from the ids of CALLs.
+- `action` is that of the CALLRESULT when its id is among the last 256 that the session
+  remembers, and absent otherwise. A CALLRESULT is remembered from the start of its write, even if
+  the transport then rejects it, by its session only, and apart from the ids of CALLs.
 - `details` are frozen, and all that they hold. Details that are nested too deep to be frozen
   give `receive-error` instead.
 - One that the codec refuses is a `refused-frame` and no more.
@@ -718,8 +718,10 @@ has these fields:
   `deadline` when none of them ended in time. A message can give several: one for each step
   that fails.
 - A `receive-error` is also for a scheduler that does not take the deadline of a handler.
-- No event carries a payload, the cause of a failure or an exception. Only `call-result-error`
-  carries a description and details: those of the peer.
+- No event carries a payload, the cause of a failure or an exception. `call-result-error` is the
+  first one to carry content of the peer, its description and its details, as they were received:
+  nothing is redacted yet ([#28][i28] asks for events that are redacted by default). No event
+  carries the code of a CALLRESULTERROR that the session sends.
 - The trace of an [invalid CALLRESULT](#invalid-responses) is the incoming `frame`, or
   `refused-frame` when the codec refuses it, then `invalid-response` or `late-response`, then the
   outgoing `frame` of type 5 if it is answered, or `write-failure`. A late one that the schema
