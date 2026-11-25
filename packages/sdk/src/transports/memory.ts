@@ -74,6 +74,7 @@ export function connectMemory<const S extends Station, const C extends Csms>(
       offer: negotiated.value[role],
       binding: "json",
       role,
+      clock: endpoints[role].clock,
       ids: endpoints[role].ids,
       identity,
       transport: link[role],

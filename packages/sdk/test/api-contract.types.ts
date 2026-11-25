@@ -222,6 +222,7 @@ function legacyOffers() {
   const connection = {
     role: "station",
     binding: "json",
+    clock: { now: () => 0, date: () => new Date(0) },
     ids: { next: () => "1" },
     identity: "station",
     transport: { write: async () => {}, subscribe: () => {}, close: () => {} },

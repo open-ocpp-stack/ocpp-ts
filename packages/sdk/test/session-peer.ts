@@ -2,13 +2,16 @@
 import { createCsms, createStation, defineOffer } from "../src/index.js";
 import type {
   BindingFor,
+  Clock,
   IdGenerator,
   Result,
   Role,
+  SessionEvent,
   Transport,
   TransportListener,
 } from "../src/index.js";
 import { offerInternals } from "../src/rpc/endpoint.js";
+import { systemClock } from "../src/rpc/ports.js";
 import { openSession } from "../src/rpc/session.js";
 import type { OfferInternals } from "../src/rpc/session.js";
 import { connectMemory } from "../src/transports/memory.js";
@@ -56,15 +59,23 @@ export function openPeer<
   version: V,
   role: R,
   write: Transport["write"],
-  options: { readonly binding?: B; readonly offer?: OfferInternals<V> } = {},
+  options: {
+    readonly binding?: B;
+    readonly offer?: OfferInternals<V>;
+    readonly clock?: Clock;
+  } = {},
 ) {
   let listener!: TransportListener;
-  const { binding = "json" as B, offer = internals[version] as unknown as OfferInternals<V> } =
-    options;
+  const {
+    binding = "json" as B,
+    offer = internals[version] as unknown as OfferInternals<V>,
+    clock = systemClock,
+  } = options;
   const session = openSession({
     offer,
     binding,
     role,
+    clock,
     ids: countingIds(),
     identity: "station",
     transport: {
@@ -76,6 +87,12 @@ export function openPeer<
     },
   });
   return { session, listener };
+}
+
+/** What an event reports, whatever its position and its time. */
+export function reported({ sequence, at, ...occurrence }: SessionEvent) {
+  void [sequence, at];
+  return occurrence;
 }
 
 /** Calls `target` as plain JavaScript does, past the types. */

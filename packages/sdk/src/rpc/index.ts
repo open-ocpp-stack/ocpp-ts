@@ -7,7 +7,7 @@ export type {
   Operation,
   SendFailure,
   Session,
-  SessionEvent,
   WriteReceipt,
 } from "./session.js";
+export type { SessionEvent } from "./events.js";
 export type { Clock, IdGenerator, Scheduler, Transport, TransportListener } from "./ports.js";

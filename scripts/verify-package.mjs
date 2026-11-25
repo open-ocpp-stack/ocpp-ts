@@ -644,6 +644,7 @@ try {
     "rpc/actions",
     "rpc/correlation",
     "rpc/endpoint",
+    "rpc/events",
     "rpc/json-channel",
     "rpc/messages",
     "rpc/ports",

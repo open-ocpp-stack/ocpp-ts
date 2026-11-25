@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { call, onCall, onEvent, onSend, send } from "../src/index.js";
 import * as root from "../src/index.js";
 import * as wire from "../src/wire/index.js";
-import { openPeer } from "./session-peer.js";
+import { openPeer, reported } from "./session-peer.js";
 
 type Role = "station" | "csms";
 
@@ -20,7 +20,7 @@ function peer<V extends "1.6" | "2.0.1" | "2.1", R extends Role>(version: V, rol
   });
   const invalid: unknown[] = [];
   onEvent(session, "invalid-payload", (event) => {
-    invalid.push({ ...event });
+    invalid.push(reported(event));
   });
   const receive = async (frame: unknown) => {
     listener.message(JSON.stringify(frame));
@@ -346,7 +346,7 @@ describe("session over a transport that refuses a text", () => {
     const { session, listener } = openPeer("1.6", "station", () => Promise.reject(cause));
     const events: unknown[] = [];
     onEvent(session, "frame", ({ direction }) => events.push(direction));
-    onEvent(session, "receive-error", (event) => events.push(event));
+    onEvent(session, "receive-error", (event) => events.push(reported(event)));
     onCall(session, "Reset", () => ({ status: "Accepted" }));
     listener.message(JSON.stringify([2, "reset-1", "Reset", payload]));
     await new Promise<void>((resolve) => setImmediate(resolve));

@@ -15,7 +15,7 @@ import type {
   Validator,
 } from "../validation/index.js";
 import { isObject, versionRules } from "../wire/frames.js";
-import type { OcppFrame, Payload } from "../wire/index.js";
+import type { Payload } from "../wire/index.js";
 import { peer, refusalOf } from "./actions.js";
 import type {
   CallHandler,
@@ -31,10 +31,12 @@ import type {
 } from "./actions.js";
 import { createCorrelation } from "./correlation.js";
 import type { Correlation } from "./correlation.js";
+import { createEvents } from "./events.js";
+import type { SessionEvent, SessionEvents } from "./events.js";
 import { createJsonChannel, messageTypes } from "./json-channel.js";
 import type { Channel } from "./json-channel.js";
 import type { InboundMessage, OutboundMessage, RefusedMessage } from "./messages.js";
-import type { IdGenerator, Transport } from "./ports.js";
+import type { Clock, IdGenerator, Transport } from "./ports.js";
 
 type SessionVersion = ProtocolProfile["version"];
 
@@ -121,23 +123,6 @@ export interface WriteReceipt {
   readonly written: true;
 }
 
-export type SessionEvent =
-  | {
-      readonly type: "frame";
-      readonly direction: "incoming" | "outgoing";
-      readonly messageType: OcppFrame[0];
-      readonly messageId: string;
-    }
-  | { readonly type: "handler-error"; readonly messageId: string; readonly action: string }
-  | {
-      readonly type: "invalid-payload";
-      readonly messageType: 2 | 6;
-      readonly messageId: string;
-      readonly action: string;
-    }
-  | { readonly type: "receive-error" };
-
-type Listener = (event: SessionEvent) => void;
 type Handler = (payload: Payload | null) => unknown;
 
 /** What an offer holds: validation and authorization share its registries. */
@@ -159,7 +144,7 @@ type ReplyResult = Result<Payload, ReplyFailure>;
 
 interface State {
   readonly handlers: Map<string, Handler>;
-  readonly listeners: Set<Listener>;
+  readonly events: SessionEvents;
   readonly channel: Channel;
   readonly correlation: Correlation<PendingCall, Payload, ReplyFailure>;
   readonly version: SessionVersion;
@@ -179,24 +164,12 @@ function stateFor(session: NegotiatedSession): State {
   return state;
 }
 
-function emit(state: State, event: SessionEvent): void {
-  const observation = Object.freeze(event);
-  const observers = [...state.listeners];
-  for (const listener of observers) {
-    try {
-      void Promise.resolve(listener(observation)).catch(() => {});
-    } catch {
-      // Observers cannot change the outcome of protocol processing.
-    }
-  }
-}
-
 function emitFrame(
   state: State,
   direction: "incoming" | "outgoing",
   { kind, messageId }: OutboundMessage,
 ): void {
-  emit(state, { type: "frame", direction, messageType: messageTypes[kind], messageId });
+  state.events.emit({ type: "frame", direction, messageType: messageTypes[kind], messageId });
 }
 
 /** Why `payload` is invalid. Throws when a schema of the offer is malformed. */
@@ -325,7 +298,7 @@ async function refusePayload(
   code: string | undefined,
 ): Promise<void> {
   const messageType = messageTypes[kind];
-  emit(state, { type: "invalid-payload", messageType, messageId, action });
+  state.events.emit({ type: "invalid-payload", messageType, messageId, action });
   if (kind === "call" && code !== undefined) await replyError(state, messageId, code);
 }
 
@@ -382,7 +355,7 @@ async function receive(state: State, message: InboundMessage): Promise<void> {
   try {
     failure = check(state, action, kind === "call" ? "request" : "send", payload);
   } catch {
-    emit(state, { type: "receive-error" });
+    state.events.emit({ type: "receive-error" });
     if (kind === "call") await replyError(state, messageId, "InternalError");
     return;
   }
@@ -411,7 +384,7 @@ async function receive(state: State, message: InboundMessage): Promise<void> {
     }
     raw = text;
   } catch {
-    emit(state, { type: "handler-error", messageId, action });
+    state.events.emit({ type: "handler-error", messageId, action });
     if (kind === "call") await replyError(state, messageId, "InternalError");
     return;
   }
@@ -427,17 +400,18 @@ export function openSession<
   readonly offer: OfferInternals<V>;
   readonly binding: B;
   readonly role: R;
+  readonly clock: Clock;
   readonly ids: IdGenerator;
   readonly identity: string;
   readonly transport: Transport;
 }): Session<V, B, R> {
-  const { offer, binding, role, ids, identity, transport } = options;
+  const { offer, binding, role, clock, ids, identity, transport } = options;
   const { version } = offer;
   const session = Object.freeze({ version, binding, role }) as unknown as Session<V, B, R>;
   const channel = createJsonChannel(transport, version);
   const state: State = {
     handlers: new Map(),
-    listeners: new Set(),
+    events: createEvents(clock),
     channel,
     correlation: createCorrelation({ write: (raw) => channel.write(raw) }),
     version,
@@ -450,7 +424,7 @@ export function openSession<
   states.set(session, state);
   channel.subscribe({
     message(message) {
-      void receive(state, message).catch(() => emit(state, { type: "receive-error" }));
+      void receive(state, message).catch(() => state.events.emit({ type: "receive-error" }));
     },
     closed() {},
   });
@@ -563,12 +537,7 @@ export function onEvent<E extends SessionEvent["type"]>(
   type: E,
   handler: (event: Extract<SessionEvent, { type: E }>) => void,
 ): () => void {
-  const { listeners } = stateFor(session);
-  const listener: Listener = (event) => {
+  return stateFor(session).events.on((event) => {
     if (event.type === type) return handler(event as Extract<SessionEvent, { type: E }>);
-  };
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
+  });
 }
