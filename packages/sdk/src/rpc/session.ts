@@ -306,13 +306,13 @@ function responseResult(
   }
 }
 
-type PayloadRefusal = Omit<Extract<SessionEvent, { type: "invalid-payload" }>, "type">;
+type IncomingAction = Omit<Extract<SessionEvent, { type: "invalid-payload" }>, "type">;
 
 // An unsigned CALL or SEND refused only for its payload (an array or a
 // scalar), with the action the decoder checked before the payload (row 7).
 function refusedPayload(
   decoded: Extract<ReturnType<typeof decodeFrame>, { ok: false }>,
-): PayloadRefusal | undefined {
+): IncomingAction | undefined {
   const { reason, messageType, messageId } = decoded.diagnostic;
   if (reason !== "invalid-payload" || messageId === undefined) return undefined;
   if (messageType !== 2 && messageType !== 6) return undefined;
@@ -322,11 +322,25 @@ function refusedPayload(
   return { messageType, messageId, action: frame[2] };
 }
 
+/** The code that refuses an incoming action, if any. Not async: it delays no handler. */
+function incomingRefusal(state: State, { messageType, action }: IncomingAction) {
+  return refusalOf(state, messageType === 2 ? "call" : "send", action, peer(state.role));
+}
+
+/** Answers a refused CALL; a refused SEND is dropped. */
+async function refuseAction(
+  state: State,
+  { messageType, messageId }: IncomingAction,
+  code: string,
+): Promise<void> {
+  if (messageType === 2) await write(state, [4, messageId, code, "", {}]);
+}
+
 // Typed handlers only ever see an object payload: a CALL or SEND carrying
 // anything else is reported, and a CALL is answered with its payload code.
 async function refusePayload(
   state: State,
-  refused: PayloadRefusal,
+  refused: IncomingAction,
   code: string | undefined,
 ): Promise<void> {
   emit(state, { type: "invalid-payload", ...refused });
@@ -348,8 +362,14 @@ async function receive(session: NegotiatedSession, raw: string): Promise<void> {
     }
     const refused = refusedPayload(decoded);
     if (refused) {
+      const state = stateFor(session);
+      const refusal = incomingRefusal(state, refused);
+      if (refusal !== undefined) {
+        await refuseAction(state, refused, refusal);
+        return;
+      }
       const code = response.kind === "call-error" ? response.code : undefined;
-      await refusePayload(stateFor(session), refused, code);
+      await refusePayload(state, refused, code);
       return;
     }
   }
@@ -376,18 +396,15 @@ async function receive(session: NegotiatedSession, raw: string): Promise<void> {
 
   if (type === 5) return;
   const [, , action, payload] = frame;
-  const refusal = refusalOf(state, type === 2 ? "call" : "send", action, peer(state.role));
+  const incoming = { messageType: frame[0], messageId, action };
+  const refusal = incomingRefusal(state, incoming);
   if (refusal !== undefined) {
-    if (type === 2) await write(state, [4, messageId, refusal, "", {}]);
+    await refuseAction(state, incoming, refusal);
     return;
   }
   // `decodeFrame` accepts a null payload (J16 Table 4, P4 §4.1.5); handlers do not.
   if (!isObject(payload)) {
-    await refusePayload(
-      state,
-      { messageType: frame[0], messageId, action },
-      versionRules[session.version].payloadCode,
-    );
+    await refusePayload(state, incoming, versionRules[session.version].payloadCode);
     return;
   }
   let failure: ValidationFailure<SessionVersion> | undefined;
@@ -399,7 +416,7 @@ async function receive(session: NegotiatedSession, raw: string): Promise<void> {
     return;
   }
   if (failure) {
-    await refusePayload(state, { messageType: frame[0], messageId, action }, failure.code);
+    await refusePayload(state, incoming, failure.code);
     return;
   }
   const handler = state.handlers.get(action);

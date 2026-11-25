@@ -63,7 +63,8 @@ session or an action that is a union is narrowed first. One guard, built on
 `authorizeAction` and the registries of the offer, holds the same rules at run
 time: an outgoing action it refuses is an `unsupported-action` failure and writes
 nothing, a handler for one is a `TypeError`, an incoming CALL is answered with
-the code of the authorization failure and an incoming SEND is not answered. An
+the code of the authorization failure and an incoming SEND is not answered, before
+their payload is looked at: neither gives an `invalid-payload` event. An
 action that the session may receive and that has no handler is answered
 `NotImplemented`. The runtime validates the OCPP-J frame for the session's version.
 

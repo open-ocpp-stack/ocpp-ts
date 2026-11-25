@@ -269,6 +269,66 @@ describe("actions without a route between a station and a CSMS", () => {
     expect(station.events).not.toContain("invalid-payload");
   });
 
+  // The decoder refuses these payloads before the session sees the action.
+  describe.each([
+    ["an array", []],
+    ["a string", "x"],
+    ["a number", 1],
+    ["a boolean", true],
+  ] as const)("before a payload that is %s", (_, payload) => {
+    it.each([
+      ["a whitepaper action over SOAP", "1.6", "station", "soap", "GetLog", "NotSupported"],
+      ["an unknown action", "1.6", "station", "json", "Nothing", "NotImplemented"],
+      ["an unknown action", "2.1", "csms", "json", "Nothing", "NotImplemented"],
+      ["the wrong direction", "1.6", "station", "json", "BootNotification", "NotSupported"],
+      ["the wrong direction", "2.0.1", "csms", "json", "Reset", "NotSupported"],
+      [
+        "a SEND action in a CALL",
+        "2.1",
+        "csms",
+        "json",
+        "NotifyPeriodicEventStream",
+        "NotSupported",
+      ],
+    ] as const)("refuses %s on %s at a %s over %s", async (...row) => {
+      const [, version, role, binding, action, code] = row;
+      const { written, events, receive } = peer(version, role, { binding });
+      await receive([2, "call-1", action, payload]);
+      expect(written).toEqual([[4, "call-1", code, "", {}]]);
+      // A frame that the decoder refuses gives no `frame` event.
+      expect(events).toEqual(["outgoing 4"]);
+    });
+
+    it.each([
+      ["an unknown action", "csms", "Nothing"],
+      ["a CALL action", "csms", "BootNotification"],
+      ["the wrong direction", "station", "NotifyPeriodicEventStream"],
+    ] as const)("drops a SEND of %s at a %s", async (_case, role, action) => {
+      const { written, events, receive } = peer("2.1", role);
+      await receive([6, "send-1", action, payload]);
+      expect(written).toEqual([]);
+      expect(events).toEqual([]);
+    });
+
+    it.each([
+      ["1.6", "FormationViolation"],
+      ["2.0.1", "ProtocolError"],
+      ["2.1", "ProtocolError"],
+    ] as const)("answers an authorized CALL on %s with %s", async (version, code) => {
+      const { written, events, receive } = peer(version, "station");
+      await receive([2, "call-1", "Reset", payload]);
+      expect(written).toEqual([[4, "call-1", code, "", {}]]);
+      expect(events).toEqual(["invalid-payload", "outgoing 4"]);
+    });
+
+    it("reports an authorized SEND", async () => {
+      const { written, events, receive } = peer("2.1", "csms");
+      await receive([6, "send-1", "NotifyPeriodicEventStream", payload]);
+      expect(written).toEqual([]);
+      expect(events).toEqual(["invalid-payload"]);
+    });
+  });
+
   it("refuses, without throwing, every message of a profile that does not exist", async () => {
     const soap = peer("2.1", "csms", { binding: "soap" });
     await expectUnsent(soap, "Reset");

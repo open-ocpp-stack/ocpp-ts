@@ -347,7 +347,8 @@ nothing.
 - A session takes the actions registered in its offer,
   `defineOffer({ …, extensions: { actions } })`: `call`, `submit` and `onCall`
   accept them with these payload types, and every payload is checked with their
-  schemas. The types need a literal name, registered once, and leave the
+  schemas. The payload of a vendor action is a JSON object: a session hands no
+  other value to a handler, even when the schema accepts one. The types need a literal name, registered once, and leave the
   direction to the `routes`: on the wrong side, a call is an
   `unsupported-action` failure and a registration a `TypeError`. Each side has
   its own registry: a peer that has not registered the action answers
