@@ -235,8 +235,8 @@ describe("the call queue", () => {
     bytes.outbound.close();
   });
 
-  it("does not bound a call that starts at once", async () => {
-    const h = harness({ limits: { maxMessages: 0, maxBytes: 0 } });
+  it("does not count a call that starts at once", async () => {
+    const h = harness({ limits: { maxMessages: 0, maxBytes: 1 } });
     expect(h.submit("a").state).toBe("writing");
     expect(h.submit("b").state).toBe("failed");
     h.reply("a");
@@ -274,13 +274,17 @@ describe("the write serializer", () => {
     h.reply("b");
   });
 
-  it("takes a direct message when the call queue is full", async () => {
-    const h = await inFlight({}, { limits: { maxMessages: 0, maxBytes: 0 } });
-    const reply = h.post("reply");
-    await h.handOver(1);
-    expect(reply.state).toBe("completed");
-    h.reply("a");
-  });
+  it.each([undefined, "s"])(
+    "does not make a direct message wait for the call in flight (id %s)",
+    async (messageId) => {
+      const h = await inFlight({}, { limits: { maxMessages: 0, maxBytes: 5 } });
+      const direct = h.post("12345", { messageId });
+      expect(direct.state).toBe("writing");
+      await h.handOver(1);
+      expect(direct.state).toBe("completed");
+      h.reply("a");
+    },
+  );
 
   it("goes on after a rejected direct message", async () => {
     const h = harness();
@@ -338,6 +342,119 @@ describe("the write serializer", () => {
     expect(await first.outcome).toEqual(unknown("canceled", { cause: "stop" }));
     await h.handOver(0);
     expect(h.raws()).toEqual(["1"]);
+  });
+});
+
+type Harness = ReturnType<typeof harness>;
+
+const senders = {
+  call: (h: Harness, raw: string) => h.submit(raw),
+  SEND: (h: Harness, raw: string) => h.post(raw, { messageId: raw }),
+  reply: (h: Harness, raw: string) => h.post(raw),
+};
+
+type Kind = keyof typeof senders;
+const kinds = Object.keys(senders) as Kind[];
+
+async function expectRefused({ state, outcome }: ReturnType<(typeof senders)[Kind]>) {
+  // First, since the outcome of a message taken would not settle.
+  expect(state).toBe("failed");
+  expect(await outcome).toEqual(failed({ kind: "queue-full" }));
+}
+
+/** A transport that takes "0" and nothing else until the test hands it over. */
+function blocked(limits: Options["limits"]) {
+  const h = harness({ limits });
+  expect(h.post("0", { writeMs: null }).state).toBe("writing");
+  return h;
+}
+
+describe.each(kinds)("the backlog of a %s", (kind) => {
+  const send = senders[kind];
+
+  it("takes as many messages as its bound, and no more", async () => {
+    const h = blocked({ maxMessages: 2 });
+    expect([send(h, "a").state, send(h, "b").state]).toEqual(["queued", "queued"]);
+    const refused = send(h, "c");
+    await expectRefused(refused);
+    h.outbound.close();
+    await h.handOver(0);
+    expect(h.raws()).toEqual(["0"]);
+  });
+
+  it("takes as many UTF-8 bytes as its bound, and no more", async () => {
+    const h = blocked({ maxBytes: 6 });
+    expect(send(h, "é€").state).toBe("queued");
+    await expectRefused(send(h, "é"));
+    expect(send(h, "a").state).toBe("queued");
+    await expectRefused(send(h, "b"));
+    h.outbound.close();
+  });
+
+  it("refuses a text larger than its bound, whether or not it would wait", async () => {
+    const h = harness({ limits: { maxBytes: 3 } });
+    await expectRefused(send(h, "€1"));
+    expect(h.raws()).toEqual([]);
+    expect(send(h, "€").state).toBe("writing");
+    await expectRefused(send(h, "€2"));
+    expect(send(h, "é3").state).toBe("queued");
+    h.outbound.close();
+  });
+
+  it.each(["write", "cancel", "deadline"])("has room again after a %s", async (end) => {
+    for (const limits of [{ maxMessages: 1 }, { maxBytes: 1 }]) {
+      const h = blocked(limits);
+      const waiting = send(h, "a");
+      expect(send(h, "b").state).toBe("failed");
+      if (end === "write") await h.handOver(0);
+      else if (end === "cancel") waiting.cancel();
+      else await h.time.advance(30_000);
+      expect(waiting.state).toBe({ write: "writing", cancel: "canceled", deadline: "failed" }[end]);
+      // What ended does not give its place back twice.
+      waiting.cancel();
+      expect([send(h, "c").state, send(h, "d").state]).toEqual(["queued", "failed"]);
+      h.outbound.close();
+    }
+  });
+
+  it("refuses nothing of another kind when it is full", () => {
+    for (const limits of [{ maxMessages: 1 }, { maxBytes: 1 }]) {
+      const h = blocked(limits);
+      expect([send(h, "a").state, send(h, "b").state]).toEqual(["queued", "failed"]);
+      const others = kinds.filter((other) => other !== kind);
+      const states = others.map((other, index) => senders[other](h, `${index}`).state);
+      expect(states).toEqual(["queued", "queued"]);
+      h.outbound.close();
+    }
+  });
+});
+
+describe("a message refused for want of room", () => {
+  it.each(["too large", "waiting"])("leaves nothing behind (a SEND %s)", async (why) => {
+    const h = blocked({ maxMessages: 0, maxBytes: 5 });
+    if (why === "too large") await h.handOver(0);
+    const { signal } = new AbortController();
+    const pending = h.time.pending;
+    const refused = h.post(why === "waiting" ? "s" : "123456", { messageId: "s", signal });
+    await expectRefused(refused);
+    expect(h.time.pending).toBe(pending);
+    expect(getEventListeners(signal, "abort")).toEqual([]);
+    expect(h.outbound.isUsed("s")).toBe(false);
+    if (why === "waiting") await h.handOver(0);
+    expect(h.post("again", { messageId: "s" }).state).toBe("writing");
+    expect(h.raws()).toEqual(["0", "again"]);
+    h.outbound.close();
+  });
+
+  it("bounds the replies to a peer that floods a blocked transport", () => {
+    const h = harness({ write: () => never });
+    const states = Array.from({ length: 1_000 }, (_, index) => h.post(`${index}`).state);
+    expect(states[0]).toBe("writing");
+    expect(states.slice(1, 65).every((state) => state === "queued")).toBe(true);
+    expect(states.slice(65).every((state) => state === "failed")).toBe(true);
+    // One deadline for the write in progress, one per waiting reply.
+    expect(h.time.pending).toBe(65);
+    h.outbound.close();
   });
 });
 

@@ -15,11 +15,18 @@ type OperationState =
   | "canceled"
   | "outcome-unknown";
 
-/** Bounds of the CALLs that wait for their turn. The CALL in flight is not counted. */
+/**
+ * Bounds of the messages that wait for their turn, not of the one being written
+ * or of the CALL in flight. They apply to the CALLs, the SENDs and the replies
+ * separately, so that no kind takes the room of another (implementation policy).
+ */
 interface QueueLimits {
   /** 64 by default. */
   readonly maxMessages: number;
-  /** Bytes of the frames in UTF-8. 1 MiB by default. */
+  /**
+   * Bytes of the frames in UTF-8. 1 MiB by default. A larger frame is refused
+   * even if it would not wait.
+   */
   readonly maxBytes: number;
 }
 
@@ -50,6 +57,7 @@ export interface CallOptions {
 /** Why an operation ended without a reply. */
 type OutboundFailure =
   // Not handed over to the peer.
+  /** Beyond the `QueueLimits`, on submission. */
   | { readonly kind: "queue-full" }
   | { readonly kind: "canceled"; readonly cause: unknown }
   | { readonly kind: "deadline"; readonly deadline: "queue" | "write" | "total" }
@@ -81,10 +89,13 @@ interface OutboundCall<Context> extends CallOptions {
   readonly context: Context;
 }
 
-/** A text that waits for no reply. */
+/** A text that waits for no reply: a SEND, or a reply to the peer. */
 export interface OutboundMessage {
   readonly raw: string;
-  /** The id of a SEND. A reply has the id of the peer's CALL, and none here. */
+  /**
+   * The id of a SEND. A reply has the id of the peer's CALL, and none here, which
+   * tells the bounds that apply to it.
+   */
   readonly messageId?: string | undefined;
   readonly signal?: AbortSignal | undefined;
   /** From the submission to the end of the write. The default `writeMs` if omitted. */
@@ -133,7 +144,10 @@ export interface Outbound<Context, Value, Failure> {
   submit(call: OutboundCall<Context>): OutboundOperation<Value, Failure> & {
     readonly messageId: string;
   };
-  /** Writes a reply or a SEND. Throws as `submit` does. */
+  /**
+   * Writes a reply or a SEND, in submission order. One there is no room for ends
+   * as `queue-full`, a reply too: the peer then gets none. Throws as `submit` does.
+   */
   post(message: OutboundMessage): OutboundOperation<void>;
   /**
    * Takes a CALLRESULT or a CALLERROR. `read` runs only for the CALL in flight,
@@ -154,12 +168,20 @@ export interface Outbound<Context, Value, Failure> {
 type DeadlineName = "queue" | "write" | "response" | "total";
 type UnknownFailure = Extract<OutboundFailure, { kind: "outcome-unknown" }>;
 
+/** The jobs of one kind that wait, counted apart from those of another kind. */
+interface Backlog {
+  /** The order of writing. The SENDs and the replies share one. */
+  readonly lane: Set<Job>;
+  messages: number;
+  bytes: number;
+}
+
 /** A text to write, and the operation that follows it. */
 interface Job {
   readonly raw: string;
   readonly bytes: number;
   /** Where it waits. */
-  readonly lane: Set<Job>;
+  readonly backlog: Backlog;
   readonly timers: Map<DeadlineName, () => void>;
   state: OperationState;
   started(): void;
@@ -227,13 +249,13 @@ export function createOutbound<Context, Value, Failure>(
   const maxBytes = resolveLimit(options.limits?.maxBytes, 2 ** 20);
   const defaults = resolveDeadlines(options.deadlines, defaultDeadlines);
 
-  // The jobs that wait, in order.
-  const calls = new Set<Job>();
   const direct = new Set<Job>();
+  const calls: Backlog = { lane: new Set(), messages: 0, bytes: 0 };
+  const sends: Backlog = { lane: direct, messages: 0, bytes: 0 };
+  const replies: Backlog = { lane: direct, messages: 0, bytes: 0 };
   // The jobs whose operation has not ended, and their ids.
   const live = new Set<Job>();
   const liveIds = new Set<string>();
-  let queuedBytes = 0;
   let writing = false;
   // The CALL in flight, which its operation may have given up on.
   let slot: SlotHolder<Context, Value, Failure> | undefined;
@@ -249,7 +271,10 @@ export function createOutbound<Context, Value, Failure>(
   };
 
   const dequeue = (job: Job): void => {
-    if (job.lane.delete(job)) queuedBytes -= job.bytes;
+    const { backlog, bytes } = job;
+    if (!backlog.lane.delete(job)) return;
+    backlog.messages -= 1;
+    backlog.bytes -= bytes;
   };
 
   const interrupt = (job: Job, notWritten: OutboundFailure, unknown: UnknownFailure): void => {
@@ -274,7 +299,7 @@ export function createOutbound<Context, Value, Failure>(
 
   const pump = (): void => {
     if (writing) return;
-    const [job] = direct.size > 0 || slot !== undefined ? direct : calls;
+    const [job] = direct.size > 0 || slot !== undefined ? direct : calls.lane;
     if (job === undefined) return;
     writing = true;
     dequeue(job);
@@ -308,7 +333,7 @@ export function createOutbound<Context, Value, Failure>(
 
   function createOperation<T, E>(
     message: Pick<OutboundMessage, "raw" | "messageId" | "signal">,
-    lane: Set<Job>,
+    backlog: Backlog,
     record: (answered: boolean) => OutboundRecord<Context>,
     on: Pick<Job, "started" | "written">,
   ) {
@@ -336,8 +361,8 @@ export function createOutbound<Context, Value, Failure>(
     };
     const job: Job = {
       raw,
-      bytes: lane === calls ? utf8.encode(raw).length : 0,
-      lane,
+      bytes: utf8.encode(raw).length,
+      backlog,
       timers: new Map(),
       state: "queued",
       ...on,
@@ -363,12 +388,15 @@ export function createOutbound<Context, Value, Failure>(
   ): void {
     if (closed !== undefined) return stop(job, "closed", closed.cause);
     if (signal?.aborted) return abort();
-    const waits = writing || slot !== undefined;
-    const isFull = calls.size >= maxMessages || queuedBytes + job.bytes > maxBytes;
-    if (job.lane === calls && waits && isFull) return job.fail({ kind: "queue-full" });
+    const { backlog, bytes } = job;
+    // Only a CALL waits for the CALL in flight.
+    const waits = writing || (backlog === calls && slot !== undefined);
+    const isFull = backlog.messages >= maxMessages || backlog.bytes + bytes > maxBytes;
+    if (bytes > maxBytes || (waits && isFull)) return job.fail({ kind: "queue-full" });
     if (messageId !== undefined) liveIds.add(messageId);
-    job.lane.add(job);
-    queuedBytes += job.bytes;
+    backlog.lane.add(job);
+    backlog.messages += 1;
+    backlog.bytes += bytes;
     signal?.addEventListener("abort", abort);
     armTimers();
     pump();
@@ -430,7 +458,8 @@ export function createOutbound<Context, Value, Failure>(
     post(message: OutboundMessage) {
       const writeMs = resolveDeadline(message.writeMs, defaults.writeMs);
       checkUnused(message.messageId);
-      const created = createOperation<void, never>(message, direct, () => ({ purpose: "send" }), {
+      const backlog = message.messageId === undefined ? replies : sends;
+      const created = createOperation<void, never>(message, backlog, () => ({ purpose: "send" }), {
         started() {},
         written() {
           if (live.has(job)) end("completed", { ok: true, value: undefined });
