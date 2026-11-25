@@ -131,6 +131,7 @@ describe("authorizeAction", () => {
         expect(codes["unknown-action"]).toBe(categoryCodes[version]["unknown-action"]);
         expect(codes).toEqual({
           "unknown-action": "NotImplemented",
+          "binding-not-supported": "NotSupported",
           "wrong-frame": "NotSupported",
           "direction-not-allowed": "NotSupported",
         });
@@ -322,6 +323,104 @@ describe("authorizeAction", () => {
             code: "NotSupported",
           },
         });
+      }
+    });
+  });
+
+  describe("bindings", () => {
+    const soap = (version: Version, action: string, sender: ActionRole, receiver: ActionRole) =>
+      authorizeUnchecked({ version, binding: "soap", action, frame: "call", sender, receiver });
+    // The Security Whitepaper covers OCPP 1.6-J only (§1.4, ADR 0007).
+    const jsonOnly = [
+      ["LogStatusNotification", "station", "csms"],
+      ["SecurityEventNotification", "station", "csms"],
+      ["SignCertificate", "station", "csms"],
+      ["SignedFirmwareStatusNotification", "station", "csms"],
+      ["CertificateSigned", "csms", "station"],
+      ["DeleteCertificate", "csms", "station"],
+      ["ExtendedTriggerMessage", "csms", "station"],
+      ["GetInstalledCertificateIds", "csms", "station"],
+      ["GetLog", "csms", "station"],
+      ["InstallCertificate", "csms", "station"],
+      ["SignedUpdateFirmware", "csms", "station"],
+    ] as const;
+
+    it.each(jsonOnly)("refuses %s on 1.6 SOAP in both directions", (action, sender, receiver) => {
+      const error = {
+        version: "1.6",
+        action,
+        frame: "call",
+        reason: "binding-not-supported",
+        code: "NotSupported",
+      };
+      expect(soap("1.6", action, sender, receiver)).toEqual({ ok: false, error });
+      expect(soap("1.6", action, receiver, sender)).toEqual({ ok: false, error });
+    });
+
+    it.each(jsonOnly)("allows %s on 1.6 JSON from its sender only", (action, sender, receiver) => {
+      for (const binding of ["json", undefined]) {
+        const input = { version: "1.6", binding, action, frame: "call" };
+        expect(authorizeUnchecked({ ...input, sender, receiver }).ok).toBe(true);
+        expect(authorizeUnchecked({ ...input, sender: receiver, receiver: sender })).toMatchObject({
+          error: { reason: "direction-not-allowed" },
+        });
+      }
+    });
+
+    it("allows every other action of 1.2, 1.5 and 1.6 on SOAP, along its JSON routes", () => {
+      const excluded: readonly string[] = jsonOnly.map(([action]) => action);
+      const counts: Record<string, number> = {};
+      for (const version of ["1.2", "1.5", "1.6"] as const) {
+        const shared = entries(version).filter(([action]) => !excluded.includes(action));
+        counts[version] = shared.length;
+        for (const [action] of shared) {
+          for (const [sender, receiver] of [
+            ["station", "csms"],
+            ["csms", "station"],
+          ] as const) {
+            expect(soap(version, action, sender, receiver), `${version} ${action}`).toEqual(
+              call(version, action, sender, receiver),
+            );
+          }
+        }
+      }
+      expect(counts).toEqual({ "1.2": 18, "1.5": 24, "1.6": 28 });
+    });
+
+    it("keeps the reverse direction and the unknown action refused on SOAP", () => {
+      expect(soap("1.6", "Reset", "station", "csms")).toMatchObject({
+        error: { reason: "direction-not-allowed", code: "NotSupported" },
+      });
+      for (const action of ["Unknown", "toString", "__proto__", "NotifyPeriodicEventStream"]) {
+        expect(soap("1.6", action, "station", "csms"), action).toMatchObject({
+          error: { reason: "unknown-action", code: "NotImplemented" },
+        });
+      }
+    });
+
+    it("throws a TypeError for a version without that binding, or an unknown binding", () => {
+      const reset = { action: "Reset", frame: "call", sender: "csms", receiver: "station" };
+      for (const version of ["2.0.1", "2.1"]) {
+        expect(() => authorizeUnchecked({ ...reset, version, binding: "soap" })).toThrow(
+          new TypeError(`OCPP ${version} has no "soap" binding`),
+        );
+        expect(authorizeUnchecked({ ...reset, version, binding: "json" }).ok).toBe(true);
+      }
+      for (const binding of [null, "SOAP", "xml", "toString", 1, {}]) {
+        expect(
+          () => authorizeUnchecked({ ...reset, version: "1.6", binding }),
+          String(binding),
+        ).toThrow(/^OCPP 1\.6 has no .* binding$/);
+      }
+    });
+
+    it("throws a TypeError for a SEND frame on SOAP", () => {
+      const heartbeat = { action: "Heartbeat", sender: "station", receiver: "csms" };
+      for (const version of versions) {
+        expect(
+          () => authorizeUnchecked({ ...heartbeat, version, binding: "soap", frame: "send" }),
+          version,
+        ).toThrow(TypeError);
       }
     });
   });

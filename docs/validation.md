@@ -8,11 +8,11 @@ CALL, a CALLRESULT or a SEND is the RPC layer's job (#19, #21).
 
 A receiver applies them in this order and stops at the first failure.
 
-| Order | Layer           | API                                      | Checks                                                          |
-| ----- | --------------- | ---------------------------------------- | --------------------------------------------------------------- |
-| 1     | Parse validity  | version-aware codec (#16)                | JSON text, frame shape, message type, message id                |
-| 2     | Authorization   | `authorizeAction(input)`                 | action known to the version, carried by this frame, this sender |
-| 3     | Schema validity | `createValidator(options).validate(...)` | payload against the version's JSON schema                       |
+| Order | Layer           | API                                      | Checks                                                                        |
+| ----- | --------------- | ---------------------------------------- | ----------------------------------------------------------------------------- |
+| 1     | Parse validity  | version-aware codec (#16)                | JSON text, frame shape, message type, message id                              |
+| 2     | Authorization   | `authorizeAction(input)`                 | action known to the version, on this binding, in this frame, from this sender |
+| 3     | Schema validity | `createValidator(options).validate(...)` | payload against the version's JSON schema                                     |
 
 The schemas of 1.6, 2.0.1 and 2.1 are the vendored OCA ones. Those of 1.2 and 1.5
 are derived by this project: see [OCPP 1.2 and 1.5 over JSON](legacy-ocpp-json.md).
@@ -29,7 +29,7 @@ its registration asks for it on OCPP 1.6, and the CustomData
 
 | Call                                    | Returns                              | Throws                                                                                                                                                                                                |
 | --------------------------------------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `authorizeAction(input, options?)`      | `Result<void, AuthorizationFailure>` | `TypeError`: non-string action, unknown version, frame or role, `send` before 2.1, a refused registered action                                                                                        |
+| `authorizeAction(input, options?)`      | `Result<void, AuthorizationFailure>` | `TypeError`: non-string action, unknown version, frame or role, a binding the version does not have, `send` before 2.1, a refused registered action                                                   |
 | `validator.validate(a, k, p, context?)` | `Result<void, ValidationFailure>`    | `TypeError`: non-string action, unknown kind, `send` before 2.1, malformed `context`                                                                                                                  |
 | `validator.safeParse(a, k, p)`          | `Result<payload, ValidationFailure>` | same as `validate`                                                                                                                                                                                    |
 | `validator.parse(a, k, p)`              | the payload, unchanged and typed     | same, plus `ValidationError` (carries `.failure`) when invalid                                                                                                                                        |
@@ -67,9 +67,12 @@ below applies to them.
 | `value`                 | `enum`, `maxLength`, `minimum`, `maximum`, `multipleOf` | `PropertyConstraintViolation`  | `PropertyConstraintViolation`   | not specified                                          |
 | `limit`                 | `maxDepth`, `maxIssues` (engine bounds)                 | `GenericError`                 | `GenericError`                  | not specified                                          |
 | `unknown-action`        | no schema / not in the catalog                          | `NotImplemented`               | `NotImplemented`                | not specified (« not known by receiver »)              |
+| `binding-not-supported` | known action that SOAP does not carry                   | `NotSupported`                 | not reported                    | not specified (« recognized but not supported »)       |
 | `wrong-frame`           | known action, no route of that frame                    | `NotSupported`                 | `NotSupported`                  | not specified (« recognized but not supported »)       |
 | `direction-not-allowed` | known route kind, not from this sender to this receiver | `NotSupported`                 | `NotSupported`                  | not specified (« recognized but not supported »)       |
 
+- `binding-not-supported` is an OCPP-J code like the others, for an action refused
+  on SOAP: which SOAP fault answers it is not decided here.
 - 1.6 keeps the misspellings `FormationViolation` and
   `OccurenceConstraintViolation` on the wire (1.6 errata sheet §5.1, §5.2).
 - 2.x tables also list `FormatViolation`, `RpcFrameworkError`,
@@ -106,6 +109,27 @@ ignore is decided by the RPC layer (#19, #21).
     carrying `FormatViolation` (or `InternalError` in the use case). These
     are examples, not a mapping: the validator returns the code of the
     Error codes table, and the « not specified » mappings stand.
+
+## Bindings
+
+`authorizeAction` takes the `binding` the frame travels on, `json` by default. The
+versions before 2.0 also have `soap`; `soap` with 2.0.1 or 2.1 does not compile and
+throws a `TypeError`.
+
+- 1.2 and 1.5 have the same actions on both bindings. 1.6 has 39 on JSON and 28 on
+  SOAP: the Security Whitepaper covers OCPP 1.6-J only (§1.4,
+  [ADR 0007](decisions/0007-ocpp-16-security-whitepaper-in-the-16-catalog.md)). Its 11
+  actions are refused on 1.6 SOAP as `binding-not-supported`, in both directions, and
+  `GetLog` from a CSMS still passes on 1.6 JSON.
+- Every action that SOAP carries has the same routes as on JSON. No SEND travels over
+  SOAP: no version with a SOAP binding has one.
+- A registered action is JSON-only (implementation policy): on SOAP it is refused as
+  `binding-not-supported`.
+- The types take the binding too, with the same default: `ActionName<"1.6", "soap">`,
+  `CallAction<"1.6", "csms", "soap">`, `SendAction<"2.1", "station", "json">`. A union of
+  versions or bindings gives the actions of all its valid pairs.
+- `actionCatalog` lists the JSON actions. Schema validity does not depend on the
+  binding: `createValidator` knows none, and checks JSON payloads.
 
 ## Strictness
 
@@ -319,7 +343,7 @@ nothing.
 - A registered action answers `safeParse` and `parse` with the payload types
   given to `defineAction<Name, Req, Res>`; it has no SEND schema.
   `authorizeAction(input, { extensions })` authorizes it along its `routes`,
-  as CALL only.
+  as CALL on JSON only.
 - DataTransfer and CustomData schemas run only once the normative schema
   passes, after the divergence rules. Their diagnostics carry the same categories and codes, at pointers
   prefixed with `/data` or with the `customData` object's pointer.

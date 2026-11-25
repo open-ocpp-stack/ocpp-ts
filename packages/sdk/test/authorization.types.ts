@@ -47,7 +47,10 @@ export const input: AuthorizationInput = {
 };
 
 export type Reasons = Expect<
-  Equal<AuthorizationReason, "unknown-action" | "wrong-frame" | "direction-not-allowed">
+  Equal<
+    AuthorizationReason,
+    "unknown-action" | "binding-not-supported" | "wrong-frame" | "direction-not-allowed"
+  >
 >;
 export type Codes16 = Expect<
   Equal<AuthorizationErrorCode<"1.6">, "NotImplemented" | "NotSupported">
@@ -159,7 +162,7 @@ authorizeAction({
   sender: "csms",
   receiver: "station",
 });
-// @ts-expect-error the reason is one of three
+// @ts-expect-error the reason is one of four
 export const badReason: AuthorizationReason = "not-allowed";
 // @ts-expect-error NotSupported is no schema validation code
 export const notSupported: ValidationErrorCode<"2.0.1"> = "NotSupported";
@@ -168,3 +171,49 @@ export const security: AuthorizationErrorCode<"2.1"> = "SecurityError";
 declare const failure: AuthorizationFailure<"2.0.1">;
 // @ts-expect-error the failure is read-only
 failure.reason = "wrong-frame";
+
+// The binding defaults to JSON, and only the versions before 2.0 have a SOAP one.
+export const soap16 = authorizeAction({
+  version: "1.6",
+  binding: "soap",
+  action: "BootNotification",
+  frame: "call",
+  sender: "station",
+  receiver: "csms",
+});
+export type Soap16 = Expect<Equal<typeof soap16, Result<void, AuthorizationFailure<"1.6">>>>;
+export const json21: AuthorizationInput<"2.1"> = {
+  version: "2.1",
+  binding: "json",
+  action: "Reset",
+  frame: "call",
+  sender: "csms",
+  receiver: "station",
+};
+export const soap201: AuthorizationInput<"2.0.1"> = {
+  version: "2.0.1",
+  // @ts-expect-error OCPP 2.0.1 has no SOAP binding
+  binding: "soap",
+  action: "Reset",
+  frame: "call",
+  sender: "csms",
+  receiver: "station",
+};
+authorizeAction({
+  version: "2.1",
+  // @ts-expect-error OCPP 2.1 has no SOAP binding
+  binding: "soap",
+  action: "Reset",
+  frame: "call",
+  sender: "csms",
+  receiver: "station",
+});
+authorizeAction({
+  version: "1.6",
+  // @ts-expect-error the binding is json or soap
+  binding: "xml",
+  action: "Reset",
+  frame: "call",
+  sender: "csms",
+  receiver: "station",
+});

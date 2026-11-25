@@ -790,6 +790,23 @@ describe("authorizeAction with extensions", () => {
     ).toMatchObject({ error: { reason: "wrong-frame" } });
   });
 
+  it("refuses a registered action on SOAP, whatever its direction", () => {
+    const input = { action: "HeartbeatPlus", frame: "call", binding: "soap" } as const;
+    for (const version of ["1.2", "1.5", "1.6"] as const) {
+      for (const [sender, receiver] of [
+        ["station", "csms"],
+        ["csms", "station"],
+      ] as const) {
+        expect(
+          authorizeAction({ version, ...input, sender, receiver }, { extensions }),
+        ).toMatchObject({ error: { reason: "binding-not-supported", code: "NotSupported" } });
+        expect(authorizeAction({ version, ...input, sender, receiver })).toMatchObject({
+          error: { reason: "unknown-action" },
+        });
+      }
+    }
+  });
+
   it("checks the descriptors without copying or freezing them", () => {
     const clone = vi.spyOn(globalThis, "structuredClone");
     try {
