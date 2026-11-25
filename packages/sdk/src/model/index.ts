@@ -1,5 +1,6 @@
 import { deepFreeze } from "./deep-freeze.js";
 import { actionCatalog as generatedActionCatalog } from "./generated/actions.js";
+import type { jsonOnlyActions } from "./generated/bindings.js";
 import type * as v12 from "./generated/v12.js";
 import type * as v15 from "./generated/v15.js";
 import type * as v16 from "./generated/v16.js";
@@ -64,41 +65,56 @@ type DirectionsOf<
     ? D
     : never
   : never;
+type JsonOnlyActions = typeof jsonOnlyActions;
+// Every string for a version without a SOAP binding: none of its actions is left.
+type ActionsNotOnSoap<V extends Version> = V extends keyof JsonOnlyActions
+  ? JsonOnlyActions[V][number]
+  : string;
+type ActionsOn<V extends Version, B extends Binding> = V extends Version
+  ? B extends "json"
+    ? keyof ActionCatalog[V] & string
+    : Exclude<keyof ActionCatalog[V] & string, ActionsNotOnSoap<V>>
+  : never;
 type ActionsWith<
   V extends Version,
   Kind extends "CALL" | "SEND",
   Sender extends ActionRole,
+  B extends Binding,
 > = V extends Version
   ? {
-      [A in ActionName<V>]: [
+      [A in ActionsOn<V, B>]: [
         Extract<DirectionsOf<V, A, Kind>, { readonly sender: Sender }>,
       ] extends [never]
         ? never
         : A;
-    }[ActionName<V>]
+    }[ActionsOn<V, B>]
   : never;
 
 /** Party that can send an OCPP-J message, including the OCPP 2.x Local Controller. */
 export type ActionRole = "station" | "csms" | "local-controller";
 
-/** Every JSON action of version `V`, whether it is sent as CALL or as SEND. */
-export type ActionName<V extends Version> = V extends Version
-  ? keyof ActionCatalog[V] & string
-  : never;
+/**
+ * Every action of version `V` on binding `B`, whether it is sent as CALL or as
+ * SEND. Unions of versions or bindings give the actions of every valid pair.
+ */
+export type ActionName<V extends Version, B extends BindingFor<V> = "json"> = ActionsOn<V, B>;
 
-/** Actions that `Sender` may initiate as a CALL in version `V`. */
-export type CallAction<V extends Version, Sender extends ActionRole> = ActionsWith<
-  V,
-  "CALL",
-  Sender
->;
+/** Actions that `Sender` may initiate as a CALL in version `V` on binding `B`. */
+export type CallAction<
+  V extends Version,
+  Sender extends ActionRole,
+  B extends BindingFor<V> = "json",
+> = ActionsWith<V, "CALL", Sender, B>;
 
-/** Actions that `Sender` may send as a SEND in version `V`; `never` before 2.1. */
-export type SendAction<V extends Version, Sender extends ActionRole = ActionRole> = ActionsWith<
-  V,
-  "SEND",
-  Sender
->;
+/**
+ * Actions that `Sender` may send as a SEND in version `V` on binding `B`;
+ * `never` before 2.1 and on SOAP.
+ */
+export type SendAction<
+  V extends Version,
+  Sender extends ActionRole = ActionRole,
+  B extends BindingFor<V> = "json",
+> = ActionsWith<V, "SEND", Sender, B>;
 
 /** Roles that may initiate action `A` in version `V`, as CALL or as SEND. */
 export type InitiatorOf<V extends Version, A extends ActionName<V>> = V extends Version

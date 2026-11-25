@@ -11,6 +11,8 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const generated = "packages/sdk/src/model/generated";
 const validationGenerated = "packages/sdk/src/validation/generated";
 const output = `${generated}/actions.ts`;
+// Named after no binding: what `model` and `rpc` reach has no SOAP or XML in its path.
+const bindingOutput = `${generated}/bindings.ts`;
 const vendoredManifest = "packages/sdk/schemas/manifest.json";
 const derivedManifest = "packages/sdk/derived-schemas/manifest.json";
 const sources = "packages/sdk/provenance/sources.json";
@@ -65,11 +67,11 @@ function rootTypeFor16(stem) {
 const kinds = ["CALL", "SEND"];
 const roles = ["station", "csms", "local-controller"];
 
-function selectBinding(bindings, version) {
+function selectBinding(bindings, version, name = "json") {
   const matches = bindings.filter(
-    (binding) => binding.version === version && binding.binding === "json",
+    (binding) => binding.version === version && binding.binding === name,
   );
-  assert.equal(matches.length, 1, `Expected one OCPP ${version}/json binding`);
+  assert.equal(matches.length, 1, `Expected one OCPP ${version}/${name} binding`);
   return matches[0];
 }
 
@@ -117,6 +119,17 @@ function buildCatalog(version, { types }, { rules }) {
       ),
     ]),
   );
+}
+
+// The actions of the JSON catalog that the SOAP binding of `version` does not have. The
+// catalog describes both bindings but for these, so any other difference is refused.
+function buildJsonOnlyActions(version, jsonCatalog, soapCatalog) {
+  for (const [action, routes] of Object.entries(soapCatalog)) {
+    const name = `${action} of OCPP ${version}/soap`;
+    assert.deepEqual(routes.SEND, [], `${name} is a SEND action`);
+    assert.deepEqual(routes, jsonCatalog[action], `${name} differs from its JSON routes`);
+  }
+  return Object.keys(jsonCatalog).filter((action) => !Object.hasOwn(soapCatalog, action));
 }
 
 // One static JSON import per schema, keyed by catalog action: a CALL action
@@ -444,25 +457,51 @@ async function loadActionCatalog(directory) {
   ]);
   assert.equal(inventory.formatVersion, 1);
   assert.equal(directions.formatVersion, 1);
-  const catalog = Object.fromEntries(
-    versions.map((version) => [
+  const catalogOf = (version, name) =>
+    buildCatalog(
       version,
-      buildCatalog(
-        version,
-        selectBinding(inventory.bindings, version),
-        selectBinding(directions.bindings, version),
-      ),
-    ]),
+      selectBinding(inventory.bindings, version, name),
+      selectBinding(directions.bindings, version, name),
+    );
+  const catalog = Object.fromEntries(
+    versions.map((version) => [version, catalogOf(version, "json")]),
   );
-  return { catalog, inventory, directions };
+  const jsonOnlyActions = Object.fromEntries(
+    versions
+      .filter((version) =>
+        inventory.bindings.some(
+          (binding) => binding.version === version && binding.binding === "soap",
+        ),
+      )
+      .map((version) => [
+        version,
+        buildJsonOnlyActions(version, catalog[version], catalogOf(version, "soap")),
+      ]),
+  );
+  return { catalog, jsonOnlyActions, inventory, directions };
 }
 
-function emitActionCatalog({ catalog, inventory, directions }) {
+function actionHeader({ inventory, directions }) {
   return [
     ...header,
     `// inventorySha256: ${fingerprint(inventory)}`,
     `// directionRulesSha256: ${fingerprint(directions)}`,
     "",
+  ];
+}
+
+function emitBindings(actions) {
+  return [
+    ...actionHeader(actions),
+    "// One key per version that has a SOAP binding, with the actions it has on JSON only.",
+    `export const jsonOnlyActions = ${JSON.stringify(actions.jsonOnlyActions)} as const;`,
+    "",
+  ].join("\n");
+}
+
+function emitActionCatalog({ catalog, ...actions }) {
+  return [
+    ...actionHeader(actions),
     `export const actionCatalog = ${JSON.stringify(catalog, null, 2).replace(
       /\{\s+"sender": ("[^"]+"),\s+"receiver": ("[^"]+")\s+\}/g,
       "{ sender: $1, receiver: $2 }",
@@ -479,6 +518,7 @@ export async function generateModel(directory = root, { formatter = defaultForma
   // Every module is emitted before they are formatted, which costs most.
   const modules = [
     [output, emitActionCatalog(actions)],
+    [bindingOutput, emitBindings(actions)],
     ...(await emitVersionModules(directory, actions.catalog, sourceManifest.releases)),
   ];
   return Object.fromEntries(await formatModules(modules, formatter));

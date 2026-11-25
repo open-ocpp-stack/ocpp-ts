@@ -63,7 +63,7 @@ test("the coverage has no other option", () => {
 // what scripts/generate-model.mjs writes.
 test("the folders left out of the coverage hold only generated files", () => {
   expect(tracked.filter(isGenerated)).toEqual([
-    ...["actions", "v12", "v15", "v16", "v201", "v21"].map(
+    ...["actions", "bindings", "v12", "v15", "v16", "v201", "v21"].map(
       (name) => "packages/sdk/src/model/generated/" + name + ".ts",
     ),
     ...["v12", "v15", "v16", "v201", "v21"].map(
