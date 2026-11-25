@@ -23,7 +23,7 @@ export interface CompiledRule {
  * What became of a rule on one payload. It names no value and no property of
  * the payload. `matches` counts the objects changed, or to change in audit.
  */
-export type RuleOutcome =
+type RuleOutcome =
   | {
       readonly rule: string;
       readonly status: "applied" | "would-apply";

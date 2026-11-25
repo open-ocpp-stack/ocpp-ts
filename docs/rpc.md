@@ -710,7 +710,7 @@ editions speaks of such rules: this section is implementation policy.
 
 ### Profiles in an offer
 
-`defineOffer` takes `compatibility: { mode, profiles }`. Both sides of a connection have their own.
+`defineOffer` takes `compatibility: { mode, profiles }`, a `CompatibilityOptions`. Both sides of a connection have their own.
 
 | `mode`            | What the rules do                                                                                                                    |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------ |

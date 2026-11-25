@@ -7,7 +7,8 @@ import type {
   CompatibilityRule,
 } from "../src/compatibility/index.js";
 import { defineOffer } from "../src/index.js";
-import type { Offer } from "../src/index.js";
+import type { CompatibilityOptions, Offer } from "../src/index.js";
+import type { CompatibilityOptions as RpcCompatibilityOptions } from "../src/rpc/index.js";
 import { schemas as schemas15 } from "../src/validation/v15.js";
 import { schemas as schemas201 } from "../src/validation/v201.js";
 import { schemas as schemas21 } from "../src/validation/v21.js";
@@ -41,12 +42,12 @@ export type Checks = [
   >,
   Expect<Equal<keyof CompatibilityProfile, "id" | "appliesTo" | "rules">>,
   Expect<Equal<keyof CompatibilityProfile["appliesTo"], "versions">>,
+  Expect<Equal<keyof CompatibilityOptions, "mode" | "profiles">>,
   Expect<
-    Equal<
-      keyof NonNullable<Parameters<typeof defineOffer>[0]["compatibility"]>,
-      "mode" | "profiles"
-    >
+    Equal<Parameters<typeof defineOffer>[0]["compatibility"], CompatibilityOptions | undefined>
   >,
+  // The root and `/rpc` export the same type.
+  Expect<Equal<RpcCompatibilityOptions, CompatibilityOptions>>,
 ];
 
 const nullRule = {
@@ -204,6 +205,12 @@ defineOffer({ ...on201Offer, compatibility: { profiles: [modern, general, legacy
 declare const mode: CompatibilityMode;
 declare const profiles: readonly CompatibilityProfile[];
 defineOffer({ ...on201Offer, compatibility: { mode, profiles } });
+const options: CompatibilityOptions = { mode, profiles };
+defineOffer({ ...on201Offer, compatibility: options });
+// @ts-expect-error The options are read-only.
+options.mode = "apply";
+// @ts-expect-error A mode without profiles.
+export const noProfiles: CompatibilityOptions = { mode };
 defineOffer({
   version: "2.1",
   binding: "json",

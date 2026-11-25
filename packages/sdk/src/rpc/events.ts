@@ -1,4 +1,3 @@
-import type { RuleOutcome } from "../compatibility/apply.js";
 import type { ProtocolProfile } from "../model/index.js";
 import type { ValidationFailure } from "../validation/index.js";
 import type { DiagnosticReason, OcppFrame, Payload } from "../wire/index.js";
@@ -14,6 +13,24 @@ export const messageTypes = Object.freeze({
   "result-error": 5,
   send: 6,
 } as const satisfies Record<OutboundMessage["kind"], OcppFrame[0]>);
+
+// Object type aliases that this module does not export: the declarations of a
+// consumer spell them out. They could name neither an interface nor an alias
+// that the entry point does not give.
+type RuleOfProfile = { readonly profile: string; readonly rule: string };
+
+/** `matches` counts the objects changed, or to change in audit. It is 1 for a CALLERROR. */
+type MatchedRule = RuleOfProfile & {
+  readonly status: "applied" | "would-apply";
+  readonly matches: number;
+};
+
+type SkippedRule = RuleOfProfile & { readonly status: "skipped"; readonly reason: "no-match" };
+
+type RejectedRule = RuleOfProfile & {
+  readonly status: "rejected";
+  readonly reason: "target-exists";
+};
 
 /** What happened, before its event is numbered and dated. */
 type Occurrence =
@@ -56,7 +73,7 @@ type Occurrence =
       /** Why strict validation refuses it. Absent for a CALLERROR. */
       readonly failure?: ValidationFailure<ProtocolProfile["version"]>;
       /** What became of each rule for the action and direction, in the order they ran. */
-      readonly rules: readonly ({ readonly profile: string } & RuleOutcome)[];
+      readonly rules: readonly (MatchedRule | SkippedRule | RejectedRule)[];
       /** The payload as received. Absent for a CALLERROR. */
       readonly original?: Payload;
       /**

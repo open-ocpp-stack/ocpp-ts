@@ -125,7 +125,10 @@ whose JavaScript modules are empty, and the types of `/wire`, whose frames take
 a generated payload as it is. It expects compile errors too: `interval` in a 1.5
 BootNotification response, DataTransfer in 1.2, a SEND payload, a SEND frame and
 a CALLRESULTERROR frame in 2.0.1, and the assignment of a property of a wire
-observation.
+observation. Each project emits its declarations. One file exports functions that
+spread a session event or read its compatibility rules, a compatibility profile and
+the options of an offer without writing their types: these must name only what the
+entry points export.
 
 Each project loads the five schema sets of `/validation` into a validator, one
 set per process. Their JSON imports must print no runtime warning. Every run
