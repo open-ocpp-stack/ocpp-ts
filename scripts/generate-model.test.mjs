@@ -665,6 +665,39 @@ test("reports the stderr of a formatter that fails, with repository paths", asyn
   );
 });
 
+// Code of 1 MiB, in half as many characters: the two-byte ones straddle any even boundary.
+const mebibyte = '"x" + "é".repeat(2 ** 19 - 1) + "y"';
+
+test("reports up to 1 MiB of stderr, decoded as a whole", async () => {
+  const formatter = fakeFormatter(`process.stderr.write(${mebibyte}); process.exitCode = 3;`);
+  await assert.rejects(generateModel(root, { formatter }), ({ message }) => {
+    const stderr = message.replace(`Formatter failed on ${emittedPaths}: `, "");
+    // Not `assert.equal`, which would print both.
+    assert(stderr === `x${"é".repeat(2 ** 19 - 1)}y`, `${stderr.length} characters`);
+    return true;
+  });
+});
+
+// It writes a little more than the bound and stays: without the bound, the test
+// reports the timeout rather than exhausting the memory.
+for (const stream of ["stdout", "stderr"]) {
+  test(`kills a formatter that writes more than 1 MiB to ${stream}`, async () => {
+    await withDirectory(async (pids) => {
+      const formatter = fakeFormatter(
+        `${neverReturn(pids)}
+        process.${stream}.write(${mebibyte} + "z");`,
+        5000,
+      );
+      await withoutLeftovers(() =>
+        assert.rejects(generateModel(root, { formatter }), {
+          message: `Formatter wrote more than 1048576 bytes to ${stream} on ${emittedPaths}`,
+        }),
+      );
+      await assertEnded(await startedPids(pids));
+    });
+  });
+}
+
 // `spawn` emits "error" for the first failure, and throws for the second.
 for (const [code, command] of [
   ["ENOENT", join(root, "no-such-formatter")],

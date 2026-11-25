@@ -50,6 +50,10 @@ const defaultFormatter = {
 };
 // The time a killed formatter and its children have to release their streams.
 const releaseDelay = 500;
+// Of bytes, for each output stream. The modules are read back from files, so
+// the streams only carry a summary and diagnostics: all the modules together
+// take about 300 KB, which leaves room to quote each one in full.
+const outputBound = 2 ** 20;
 const interruptions = ["SIGINT", "SIGTERM", "SIGHUP"];
 // A leading blank line, which the formatter removes, tells a module it skipped
 // from one that is emitted as it is formatted.
@@ -209,9 +213,15 @@ function format(directory, paths, { command, args, timeout }) {
     const interrupt = (signal) => stop(`interrupted by ${signal}`);
     for (const signal of interruptions) process.once(signal, interrupt);
 
-    let stderr = "";
-    child.stdout.resume();
-    child.stderr.setEncoding("utf8").on("data", (text) => (stderr += text));
+    const kept = [];
+    for (const name of ["stdout", "stderr"]) {
+      let size = 0;
+      child[name].on("data", (chunk) => {
+        size += chunk.length;
+        if (size > outputBound) stop(`wrote more than ${outputBound} bytes to ${name}`);
+        else if (name === "stderr") kept.push(chunk);
+      });
+    }
     child.on("close", (code, signal) => {
       clearTimeout(timer);
       clearTimeout(release);
@@ -220,7 +230,7 @@ function format(directory, paths, { command, args, timeout }) {
       else if (code === 0) resolve();
       else {
         // Only the repository paths mean something once `directory` is removed.
-        const reported = stderr.replaceAll(join(directory, "/"), "");
+        const reported = Buffer.concat(kept).toString().replaceAll(join(directory, "/"), "");
         fail(reported || (signal ? `signal ${signal}` : `exit code ${code}`));
       }
     });
