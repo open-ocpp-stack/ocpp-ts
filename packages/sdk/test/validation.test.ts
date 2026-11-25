@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { categoryCodes, keywordCategories } from "../src/validation/codes.js";
-import { ValidationError, createValidator } from "../src/validation/index.js";
+import { ValidationError, createValidator, defineAction } from "../src/validation/index.js";
 import type {
   ValidationFailure,
   ValidatorOptions,
@@ -110,6 +110,104 @@ describe("createValidator", () => {
         ],
       });
     }
+  });
+});
+
+// ADR 0004: the tolerance accepts a value that is only inexact because it was computed.
+describe("multipleOf through createValidator", () => {
+  const schedule = (limit: number, minChargingRate: number) => ({
+    chargingRateUnit: "W",
+    chargingSchedulePeriod: [{ startPeriod: 0, limit }],
+    minChargingRate,
+  });
+  const profile = (limit: number, minChargingRate: number) => ({
+    chargingProfileId: 1,
+    stackLevel: 0,
+    chargingProfilePurpose: "TxProfile",
+    chargingProfileKind: "Absolute",
+    chargingSchedule: schedule(limit, minChargingRate),
+  });
+  const validator = createValidator({ version: "1.6", schemas: v16 });
+  // Every place of the vendored schemas with a multipleOf, always 0.1.
+  const messages: readonly (readonly [
+    string,
+    "request" | "response",
+    string,
+    (limit: number, rate: number) => object,
+  ])[] = [
+    [
+      "SetChargingProfile",
+      "request",
+      "/csChargingProfiles/chargingSchedule",
+      (limit, rate) => ({
+        connectorId: 1,
+        csChargingProfiles: profile(limit, rate),
+      }),
+    ],
+    [
+      "RemoteStartTransaction",
+      "request",
+      "/chargingProfile/chargingSchedule",
+      (limit, rate) => ({ idTag: "TAG", chargingProfile: profile(limit, rate) }),
+    ],
+    [
+      "GetCompositeSchedule",
+      "response",
+      "/chargingSchedule",
+      (limit, rate) => ({
+        status: "Accepted",
+        chargingSchedule: schedule(limit, rate),
+      }),
+    ],
+  ];
+
+  describe.each(messages)("a 1.6 %s %s", (action, kind, schedulePath, payloadOf) => {
+    it("accepts tenths", () => {
+      expect(validator.validate(action, kind, payloadOf(44229.1, 6.5)).ok).toBe(true);
+    });
+
+    it("accepts a power computed in binary floating point", () => {
+      const power = 64.1 * 230 * 3;
+      expect(power).toBe(44228.99999999999);
+      const payload = payloadOf(power, power);
+      const result = validator.safeParse(action, kind, payload);
+      expect(result).toEqual({ ok: true, value: payload });
+    });
+
+    it.each([
+      ["limit", "/chargingSchedulePeriod/0/limit", payloadOf(44228.95, 6.5)],
+      ["minChargingRate", "/minChargingRate", payloadOf(44229, 6.55)],
+    ])("refuses a %s that is not a multiple of 0.1", (_property, path, payload) => {
+      const result = validator.validate(action, kind, payload);
+      expect(result.ok ? undefined : result.error).toMatchObject({
+        code: "PropertyConstraintViolation",
+        diagnostics: [
+          { keyword: "multipleOf", category: "value", instancePath: schedulePath + path },
+        ],
+      });
+    });
+  });
+
+  it("meets the saturation limit at about 5.6e7 in an extension schema with a divisor of 1e-7", () => {
+    const probeAction = defineAction({
+      action: "VendorProbe",
+      request: {
+        $schema: DRAFT_06,
+        type: "object",
+        properties: { value: { type: "number", multipleOf: 1e-7 } },
+      },
+      response: { $schema: DRAFT_06, type: "object" },
+      routes: [{ sender: "station", receiver: "csms" }],
+    });
+    const extended = createValidator({
+      version: "1.6",
+      schemas: v16,
+      extensions: { actions: [probeAction] },
+    });
+    const accepts = (value: number) => extended.validate("VendorProbe", "request", { value }).ok;
+    // Neither is a multiple; only the second one has a quotient above 2^49.
+    expect(accepts(10000000.00000005)).toBe(false);
+    expect(accepts(56294995.35000001)).toBe(true);
   });
 });
 
