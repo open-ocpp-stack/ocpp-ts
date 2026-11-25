@@ -81,13 +81,15 @@ versions of the profile have. `remove-null-optional-property` and
 `rename-property` change the property at their `path`: a JSON Pointer
 ([RFC 6901](https://www.rfc-editor.org/rfc/rfc6901)) in which the token `*`
 stands for every item of a list, as in `/values/*/values`. A path ends with a
-property name. Empty tokens, list indexes and `__proto__` are refused, and no
-path names a property called `*`. `accept-long-error-description` has no path
-and is for OCPP 2.0.1 and 2.1. The module that runs the rules on a payload is
-internal, and no session uses it yet. The rules run in the order of the profile,
-each on what the one before left, so the order decides between two rules that
-meet on one property. A rename is rejected, in all the items of its path, when one
-object it would change already has the new name.
+property name. The removal reads no schema: it takes away any `null` at its path,
+and the author of the rule states that the property is optional. Empty tokens,
+list indexes and `__proto__` are refused, and no path names a property called `*`.
+`accept-long-error-description` has no path and is for OCPP 2.0.1 and 2.1. The
+module that runs the rules on a payload is internal, and no session uses it yet.
+The rules run in the order of the profile, each on what the one before left, so
+the order decides between two rules that meet on one property. A rename is
+rejected, in all the items of its path, when one object it would change already
+has the new name.
 
 Architecture decisions are recorded as MADR in
 [`docs/decisions/`](decisions/README.md).

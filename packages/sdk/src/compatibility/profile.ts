@@ -34,8 +34,10 @@ interface PayloadRuleScope<Action extends string> extends RuleScope<Action> {
 }
 
 /**
- * Removes the property when its value is `null`. The validation that follows
- * refuses the payload when the property was not optional.
+ * Removes the property when its value is `null`. The rule reads no schema: its
+ * author states that the property is optional. It also removes a `null` that
+ * the schema accepts, as in `data` of a 2.0.1 `DataTransfer`. The validation
+ * that follows only refuses the payload when the property is required.
  */
 export interface RemoveNullOptionalPropertyRule<
   Action extends string = string,
@@ -43,7 +45,11 @@ export interface RemoveNullOptionalPropertyRule<
   readonly behavior: "remove-null-optional-property";
 }
 
-/** Renames the property, when no object it would change has a property `to`. */
+/**
+ * Renames the property, when no object it would change has a property `to`. It
+ * becomes the last one of its object, except that JavaScript puts a name like
+ * an array index, such as `0`, before the others.
+ */
 export interface RenamePropertyRule<
   Action extends string = string,
 > extends PayloadRuleScope<Action> {

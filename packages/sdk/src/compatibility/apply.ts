@@ -31,7 +31,10 @@ type RuleOutcome =
   | { readonly rule: string; readonly status: "rejected"; readonly reason: "target-exists" };
 
 export interface Normalization {
-  /** The payload as received, never changed. */
+  /**
+   * The payload as received. No rule changes it, but whoever changes in place
+   * what `normalized` shares with it changes both.
+   */
   readonly original: unknown;
   /**
    * The payload after the rules: `original` itself when none was applied, or
