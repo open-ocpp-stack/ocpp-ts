@@ -251,6 +251,10 @@ describe.each(drafts)("targeted %s cases", (draft) => {
     agrees({ type: "number", multipleOf }, [...NUMBERS, ...TENTHS, ...COMPUTED_TENTHS]);
   });
 
+  it.each([10, 5])("agrees on multipleOf %d of integers beyond 2^53", (multipleOf) => {
+    agrees({ type: "number", multipleOf }, [1e22, 1e23, -1e23, 2 ** 60, 2 ** 53, 20, 7]);
+  });
+
   it("agrees on integers, including those only the JSON number grammar distinguishes", () => {
     agrees({ type: "integer" }, [0, -0, 1.0, 1.5, 1e21, 2 ** 53, 5e-324, "1", null, true, [1]]);
   });
@@ -512,6 +516,45 @@ describe("explained formats", () => {
         explainedIds: ["date-time-fraction-rounding"],
       });
     }
+  });
+});
+
+describe("explained integers beyond 2^53", () => {
+  const entry = EXPLAINED.find(({ id }) => id === "multiple-of-engine-unsafe-integer");
+  const matches = (value: number, multipleOf: number) =>
+    entry?.matches({ instancePath: "", keyword: "multipleOf", params: { multipleOf }, value });
+
+  it.each(drafts)("are the decimal multiples that the engine refuses, under %s", (draft) => {
+    for (const [value, multipleOf] of [
+      [1e23, 10],
+      [1e23, 5],
+      [-1e23, 10],
+      // 1152921504606847000 in JSON, and 1152921504606846976 in binary.
+      [2 ** 60, 10],
+    ] as const) {
+      const found = compare({ type: "number", multipleOf }, draft, [value]);
+      expect({ value, multipleOf, ...found }).toEqual({
+        value,
+        multipleOf,
+        counts: { valid: 0, invalid: 1 },
+        verdicts: ["engine false, ajv true"],
+        failures: [],
+        explainedIds: ["multiple-of-engine-unsafe-integer"],
+      });
+    }
+  });
+
+  // Both validators agree on these values, or another entry explains them.
+  it.each([
+    ["a safe integer", 20, 10],
+    ["2^53 itself", 2 ** 53, 8],
+    ["a multiple in decimal and in binary", 2 ** 60, 8],
+    ["a multiple in neither", 2 ** 60, 7],
+    ["a multiple of a fraction", 1.8e307, 0.1],
+    ["a fraction", 450000.1, 0.1],
+  ] as const)("leave out %s: %d under %d", (_name, value, multipleOf) => {
+    expect(matches(value, multipleOf)).toBe(false);
+    expect(compare({ type: "number", multipleOf }, "draft-06", [value]).failures).toEqual([]);
   });
 });
 

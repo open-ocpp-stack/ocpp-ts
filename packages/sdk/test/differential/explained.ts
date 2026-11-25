@@ -92,6 +92,8 @@ const formatReproductions = (name: string, instances: readonly string[]) =>
   instances.map((instance) => ({ schema: { type: "string", format: name }, instance }));
 
 interface Division {
+  readonly value: number;
+  readonly divisor: number;
   /** Whether the value is a multiple in exact decimal arithmetic. */
   readonly exact: boolean;
   /** The binary quotient, and its distance to the nearest integer. */
@@ -106,7 +108,13 @@ const multiple =
     if (typeof value !== "number" || typeof divisor !== "number") return false;
     const quotient = value / divisor;
     const distance = Math.abs(quotient - Math.round(quotient));
-    return test({ exact: isDecimalMultiple(value, divisor), quotient, distance });
+    return test({
+      value,
+      divisor,
+      exact: isDecimalMultiple(value, divisor),
+      quotient,
+      distance,
+    });
   };
 
 const multipleReproductions = (instances: readonly number[]) =>
@@ -300,6 +308,22 @@ export const EXPLAINED: readonly Explained[] = [
     rule: "Ajv right. Known engine limit: a quotient that overflows to Infinity is refused.",
     matches: multiple(({ exact, quotient }) => exact && !Number.isFinite(quotient)),
     reproductions: multipleReproductions([Number.MAX_VALUE]),
+  },
+  {
+    id: "multiple-of-engine-unsafe-integer",
+    keyword: "multipleOf",
+    accepts: "ajv",
+    rule: "Ajv right. Known engine limit: integers are compared with % on their binary values, and beyond 2^53 the binary value may differ from the JSON text (1e23 is 99999999999999991611392).",
+    // Every double beyond 2^53 is an integer. The bound names the rule: up to
+    // 2^53, % and the exact test agree.
+    matches: multiple(
+      ({ exact, value, divisor }) =>
+        exact && Math.abs(value) > 2 ** 53 && Number.isInteger(divisor) && value % divisor !== 0,
+    ),
+    reproductions: [10, 5].map((multipleOf) => ({
+      schema: { type: "number", multipleOf },
+      instance: 1e23,
+    })),
   },
   {
     id: "multiple-of-ajv-overflow",
