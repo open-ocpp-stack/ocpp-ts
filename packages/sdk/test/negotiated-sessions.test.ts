@@ -446,7 +446,7 @@ describe("message ids", () => {
 });
 
 describe("the transport of a session", () => {
-  it.each(["1.6", "2.0.1", "2.1"] as const)("may end on %s without an effect", (version) => {
+  it.each(["1.6", "2.0.1", "2.1"] as const)("may end on %s, twice, without an event", (version) => {
     const { listener, session } = openPeer(version, "csms", async () => {});
     const events: string[] = [];
     for (const type of ["frame", "receive-error"] as const) {

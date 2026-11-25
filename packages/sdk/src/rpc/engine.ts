@@ -19,7 +19,11 @@ type ActionMessage = Extract<OutboundMessage, { kind: "call" | "send" }>;
 /** The ids that an endpoint gave to the messages it sends one peer. */
 export type CallHistory = History<OutboundRecord<PendingCall>>;
 
-/** The exchanges of one connection, whose payloads have no static type. */
+/**
+ * The exchanges of one connection, whose payloads have no static type. They end
+ * when the channel is closed: every operation settles, what is sent later fails
+ * as `closed`, and what the channel still brings is ignored.
+ */
 export interface Engine {
   /**
    * Sends a CALL. Its payload is encoded and checked before this returns.
@@ -138,17 +142,24 @@ export function createEngine({
     });
   }
 
+  const receive = createInbound({
+    scope,
+    handlers,
+    encode: (message) => channel.encode(message),
+    post,
+    settle: (messageId, read) => outbound.receive(messageId, read),
+    fits: (raw) => outbound.fits(raw),
+    emit: (occurrence) => events.emit(occurrence),
+  });
+  let ended = false;
   channel.subscribe({
-    message: createInbound({
-      scope,
-      handlers,
-      encode: (message) => channel.encode(message),
-      post,
-      settle: (messageId, read) => outbound.receive(messageId, read),
-      fits: (raw) => outbound.fits(raw),
-      emit: (occurrence) => events.emit(occurrence),
-    }),
-    closed() {},
+    message(message) {
+      if (!ended) receive(message);
+    },
+    closed(cause) {
+      ended = true;
+      outbound.close(cause);
+    },
   });
 
   return {

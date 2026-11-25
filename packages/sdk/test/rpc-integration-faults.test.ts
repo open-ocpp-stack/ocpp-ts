@@ -193,11 +193,11 @@ describe.each(cases)("on $version, a $to", ({ version, to, action, request, resp
     expect(sender.sent()).toHaveLength(1);
   });
 
-  it("gives its transport failures to its callers, and reports those of its replies", async () => {
+  it("gives its end to its callers, and reports the replies it does not hand over", async () => {
     const { time, link, receiver, sender } = open();
     const reply = deferred();
     receiver.handle(action, () => reply.promise);
-    const { messageId } = sender.submit(action, request);
+    const { messageId, outcome } = sender.submit(action, request);
     await time.advance(0);
     const cause = new Error("cable cut");
     link.disconnect(cause);
@@ -205,12 +205,13 @@ describe.each(cases)("on $version, a $to", ({ version, to, action, request, resp
     await time.advance(0);
     expect(receiver.faults()).toEqual([{ type: "write-failure", messageType: 3, messageId }]);
 
-    const next = sender.call(action, request);
-    // The CALL in flight holds the next one back until its response deadline.
-    await time.advance(30_000);
-    const result = await next;
-    expect(result).toEqual({ ok: false, error: { kind: "transport", cause: expect.any(Error) } });
-    expect((result as unknown as { error: { cause: Error } }).error.cause.cause).toBe(cause);
+    expect(time.pending).toBe(0);
+    expect(await outcome).toEqual({
+      ok: false,
+      error: { kind: "outcome-unknown", reason: "closed", cause },
+    });
+    const next = await sender.call(action, request);
+    expect(next).toEqual({ ok: false, error: { kind: "closed", cause } });
     expect([sender.sent().length, receiver.sent().length]).toEqual([1, 0]);
   });
 });

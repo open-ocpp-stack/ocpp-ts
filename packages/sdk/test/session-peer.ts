@@ -69,6 +69,8 @@ export function openPeer<
     readonly clock?: Clock;
     readonly scheduler?: Scheduler;
     readonly deadlines?: Deadlines;
+    /** Called with what the session subscribes, before `subscribe` returns. */
+    readonly onSubscribe?: (listener: TransportListener) => void;
   } = {},
 ) {
   let listener!: TransportListener;
@@ -93,6 +95,7 @@ export function openPeer<
       write,
       subscribe: (subscribed) => {
         listener = subscribed;
+        options.onSubscribe?.(subscribed);
       },
       close: () => {},
     },

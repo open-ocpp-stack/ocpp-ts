@@ -557,41 +557,53 @@ describe("a duplicate frame", () => {
 
 describe("a link that ends", () => {
   const cause = new Error("cable cut");
-  /** The failure of a write on it. */
-  const failure = { ok: false, error: { kind: "transport", cause: expect.any(Error) } };
-  const causeOf = (result: unknown): unknown =>
-    (result as { readonly error: { readonly cause: Error } }).error.cause.cause;
+  /** The failure of what its sessions send, once they were told. */
+  const closed = (given: unknown) => ({ ok: false, error: { kind: "closed", cause: given } });
 
   it("refuses the calls of both sides, with its cause", async () => {
     const { time, link, frames, handled, station, csms } = connected16();
     link.disconnect(cause);
     link.disconnect("too late");
+    await time.advance(0);
     const outcomes: unknown[] = [
       await call(station, "BootNotification", boot()),
       await call(csms, "Reset", reset),
     ];
+    expect(outcomes).toEqual([closed(cause), closed(cause)]);
+    expect([frames, handled, time.pending]).toEqual([[], [], 0]);
+  });
+
+  // The listeners of a link are called from a microtask: until then, a session
+  // cannot tell a write that will be rejected from another.
+  it("leaves the outcome of a call unknown when its sessions are told after it", async () => {
+    const { time, link, frames, handled, station, csms } = connected16();
+    link.disconnect(cause);
+    const settled = [
+      track(call(station, "BootNotification", boot())),
+      track(call(csms, "Reset", reset)),
+    ];
     await time.advance(0);
-    expect(outcomes).toEqual([failure, failure]);
-    expect(outcomes.map(causeOf)).toEqual([cause, cause]);
-    expect([frames, handled]).toEqual([[], []]);
+    const error = { kind: "outcome-unknown", reason: "closed", cause };
+    expect(settled).toEqual([[{ ok: false, error }], [{ ok: false, error }]]);
+    expect([frames, handled, time.pending]).toEqual([[], [], 0]);
   });
 
   it("refuses the SENDs of a station, with its cause", async () => {
     const { time, link, received, station } = connected21();
     link.disconnect(cause);
-    const result = await send(station, "NotifyPeriodicEventStream", stream());
-    expect(result).toEqual(failure);
-    expect(causeOf(result)).toBe(cause);
     await time.advance(0);
+    const result = await send(station, "NotifyPeriodicEventStream", stream());
+    expect(result).toEqual(closed(cause));
     expect(received).toEqual([]);
   });
 
   it("ends for the sessions too when either end is closed", async () => {
     for (const role of ["station", "csms"] as const) {
-      const { link, station, csms } = connected16();
+      const { time, link, station, csms } = connected16();
       link[role].close();
-      expect(await call(station, "BootNotification", boot())).toEqual(failure);
-      expect(await call(csms, "Reset", reset)).toEqual(failure);
+      await time.advance(0);
+      expect(await call(station, "BootNotification", boot())).toEqual(closed(undefined));
+      expect(await call(csms, "Reset", reset)).toEqual(closed(undefined));
     }
   });
 
@@ -702,7 +714,7 @@ describe("a new link between the same endpoints", () => {
 
     expect(await call(before.station, "BootNotification", boot())).toMatchObject({
       ok: false,
-      error: { kind: "transport", cause: { cause: { message: "gone" } } },
+      error: { kind: "closed", cause: { message: "gone" } },
     });
   });
 
