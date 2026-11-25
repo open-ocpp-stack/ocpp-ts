@@ -36,11 +36,12 @@ response and its application status represent separate outcomes.
 unsubscribe functions. `onEvent(session, name, listener)` exposes frame
 direction, type and correlation ID, handler error metadata, `invalid-payload`
 (message type, correlation ID and action of an incoming CALL or SEND whose
-payload is not a JSON object), and a payload-free `receive-error` when
-processing an incoming frame rejects. A handler only receives object
+payload is invalid), and a payload-free `receive-error` when
+processing an incoming frame rejects. A handler only receives valid
 payloads: a `null`, array or scalar CALL payload is answered with a CALLERROR
 carrying the version's payload code (`FormationViolation` for 1.6,
-`ProtocolError` for 2.x) and a SEND is not answered. An outgoing frame
+`ProtocolError` for 2.x), an object that the validator refuses with the code of
+its failure, and a SEND is not answered. An outgoing frame
 event follows local write completion. A reply write failure is observed at
 the receiver and does not trigger a second reply. The peer's pending call
 awaits a response in this prototype.
@@ -64,8 +65,23 @@ time: an outgoing action it refuses is an `unsupported-action` failure and write
 nothing, a handler for one is a `TypeError`, an incoming CALL is answered with
 the code of the authorization failure and an incoming SEND is not answered. An
 action that the session may receive and that has no handler is answered
-`NotImplemented`. The runtime validates the OCPP-J frame for the session's version
-and delegates payload interpretation to the typed API and registered handlers.
+`NotImplemented`. The runtime validates the OCPP-J frame for the session's version.
+
+The validator of the offer checks payloads at four boundaries: outgoing and incoming
+requests (CALL and SEND), outgoing and incoming responses. An outgoing payload is
+checked as its receiver will read it, on the decoded text of the encoded frame, so
+that a getter or a later mutation cannot separate the value checked from the one
+sent. An invalid outgoing request is an `invalid-request` failure with the
+`ValidationFailure`, and nothing is written. A response is checked with the action
+of its pending call, and a DataTransfer response with the `vendorId` and
+`messageId` of the request as it travelled: an invalid incoming one settles the call
+as `invalid-response`, an invalid outgoing one is a `handler-error` and an
+`InternalError` without details. Incoming messages are authorized, then validated,
+then given to their handler. When the validator throws, which a malformed schema
+causes, nothing passes: the exception reaches the caller of an outgoing request, the
+pending call settles as `invalid-response`, an incoming CALL is answered
+`InternalError` and an incoming SEND is dropped, both with a `receive-error`. The
+order of these checks and the answers to an exception are implementation policy.
 
 ## More Information
 

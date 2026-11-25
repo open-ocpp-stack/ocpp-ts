@@ -46,13 +46,19 @@ action. An endpoint can connect several times: each connection has its own pair 
 sessions. Message ids are random UUIDs, unless you give the endpoint an `ids`
 generator.
 
+A session checks every payload with the schemas and the registries of its offer. An
+invalid request is an `invalid-request` failure and is not sent, an invalid response
+of the peer is an `invalid-response` failure, and a handler gets valid requests only.
+When a handler returns an invalid response, the peer gets an `InternalError` and the
+session emits a `handler-error` event.
+
 ## OCPP 1.6 security messages
 
 For OCPP 1.6 JSON, the package types the 11 Security Whitepaper actions, and
 `./validation` with `./validation/v16` checks their payloads and directions.
 A session sends and handles them in their direction, over JSON only, and checks
-no payload against the schemas yet. Message support is not functional security
-support. PKI, certificate lifecycle, log upload and firmware signature checks
+their payloads against the schemas of its offer. Message support is not functional
+security support. PKI, certificate lifecycle, log upload and firmware signature checks
 stay with your application. [capabilities.json](provenance/capabilities.json)
 lists what the protocol allows; an action in it does not mean that a given
 station implements it.
