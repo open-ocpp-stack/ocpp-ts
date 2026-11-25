@@ -54,7 +54,8 @@ export type SessionWith<V extends Version, B extends Binding, R extends Role, Ve
 
 /**
  * A session, which only a negotiation creates. `X` are the vendor actions of the
- * local offer.
+ * local offer, which a session may forget and never gains. While `X` is generic,
+ * a session forgets all of them or none: not one part of a union.
  */
 export type Session<
   V extends Version,

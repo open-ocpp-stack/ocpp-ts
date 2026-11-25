@@ -222,6 +222,108 @@ function offers() {
   return [forgotten, gained, forged, copied, other];
 }
 
+// No generic parameter makes a session, an offer or an endpoint gain an action.
+type Station<X extends ActionDescriptor> = Session<"1.6", "json", "station", X>;
+type Offering<X extends ActionDescriptor> = Offer<"1.6", "json", X>;
+type EndpointOf<X extends ActionDescriptor> = Endpoint<"station", readonly [Offering<X>]>;
+declare const unnamed: Station<ActionDescriptor>;
+function genericSessions<
+  X extends ActionDescriptor,
+  Y extends ActionDescriptor,
+  Narrow extends X,
+  P extends Ping,
+>(generic: Station<X>, other: Station<Y>, pings: Station<P>) {
+  const same: Station<X> = generic;
+  const forgotten: PlainSession[] = [generic, pings];
+  // @ts-expect-error A session does not gain the actions of a generic registry.
+  const gained: Station<X> = plain;
+  // @ts-expect-error Nor when the registry extends a named descriptor.
+  const ping: Station<P> = plain;
+  // @ts-expect-error A named action does not become those of a generic registry.
+  const fromPing: Station<P> = pinging;
+  // @ts-expect-error Nor of any registry.
+  const anyFromPing: Station<X> = pinging;
+  // @ts-expect-error The actions of an unnamed registry do not become those of another.
+  const fromUnnamed: Station<X> = unnamed;
+  // @ts-expect-error The actions of a generic registry do not become those of another.
+  const retyped: Station<Y> = generic;
+  // @ts-expect-error In the other direction either.
+  const retypedBack: Station<X> = other;
+  // @ts-expect-error Nor of a narrower one.
+  const narrowed: Station<Narrow> = generic;
+  // @ts-expect-error Nor of a wider one.
+  const widened: Station<X> = null as unknown as Station<Narrow>;
+  // @ts-expect-error The registry may be empty: it has no named action to keep.
+  const named: Station<Ping> = pings;
+  return [
+    [same, forgotten, gained, ping, fromPing, anyFromPing, fromUnnamed],
+    [retyped, retypedBack, narrowed, widened, named],
+  ];
+}
+
+function genericOffers<
+  X extends ActionDescriptor,
+  Y extends ActionDescriptor,
+  Narrow extends X,
+  P extends Ping,
+>(generic: Offering<X>, pings: Offering<P>, unnamedOffer: Offering<ActionDescriptor>) {
+  const same: Offering<X> = generic;
+  const forgotten: Offer<"1.6">[] = [generic, pings];
+  // @ts-expect-error An offer does not gain the actions of a generic registry.
+  const gained: Offering<X> = offer16;
+  // @ts-expect-error Nor when the registry extends a named descriptor.
+  const ping: Offering<P> = offer16;
+  // @ts-expect-error A named action does not become those of a generic registry.
+  const fromPing: Offering<P> = vendor16;
+  // @ts-expect-error The actions of an unnamed registry do not become those of another.
+  const fromUnnamed: Offering<X> = unnamedOffer;
+  // @ts-expect-error The actions of a generic registry do not become those of another.
+  const retyped: Offering<Y> = generic;
+  // @ts-expect-error Nor of a narrower one.
+  const narrowed: Offering<Narrow> = generic;
+  return [same, forgotten, gained, ping, fromPing, fromUnnamed, retyped, narrowed];
+}
+
+function genericEndpoints<X extends ActionDescriptor, Y extends ActionDescriptor, P extends Ping>(
+  generic: EndpointOf<X>,
+  pings: EndpointOf<P>,
+  session: SessionOf<typeof plainStation>,
+) {
+  const forgotten: Endpoint<"station", readonly [Offer<"1.6">]>[] = [generic, pings];
+  // @ts-expect-error An endpoint does not gain the actions of a generic registry.
+  const gained: EndpointOf<X> = plainStation;
+  // @ts-expect-error Nor when the registry extends a named descriptor.
+  const ping: EndpointOf<P> = plainStation;
+  // @ts-expect-error The actions of a generic registry do not become those of another.
+  const retyped: EndpointOf<Y> = generic;
+  // @ts-expect-error The session of an endpoint does not gain them either.
+  const ofEndpoint: SessionOf<EndpointOf<X>> = session;
+  // @ts-expect-error Nor when the registry extends a named descriptor.
+  const ofPing: SessionOf<EndpointOf<P>> = session;
+  return [forgotten, gained, ping, retyped, ofEndpoint, ofPing];
+}
+declare const plainStation: Endpoint<"station", readonly [Offer<"1.6">]>;
+
+// A session that has a generic registry forgets all of it, or nothing.
+function partlyGeneric<X extends ActionDescriptor>(both: Station<X | Ping>) {
+  const forgotten: PlainSession = both;
+  // @ts-expect-error The compiler does not tell the generic part from a wider registry.
+  const part: Station<X> = both;
+  // @ts-expect-error A session does not gain the generic part of a registry.
+  const gained: Station<X | Ping> = pinging;
+  // @ts-expect-error Nor its named part.
+  const named: Station<X | Ping> = null as unknown as Station<X>;
+  return [forgotten, part, gained, named];
+}
+
+async function genericCalls<X extends ActionDescriptor>(generic: Station<X>) {
+  await call(generic, "Heartbeat", {});
+  // @ts-expect-error A registry that is not known has no action to call.
+  await call(generic, "VendorPing", { at: "now" });
+  // @ts-expect-error What tells a generic registry apart is not an action.
+  await call(generic, "registered", {});
+}
+
 // @ts-expect-error The profile of an offer is JSON.
 export type Soap = Offer<"1.6", "soap">;
 // @ts-expect-error OCPP 1.2 is not offered.
@@ -281,3 +383,4 @@ function endpoints(list: Offer<"1.6">[], anyStation: Endpoint<"station", readonl
 }
 
 void [single, several, unionOffer, disjoint, vendorActions, offers, definitions, endpoints];
+void [genericSessions, genericOffers, genericEndpoints, partlyGeneric, genericCalls];

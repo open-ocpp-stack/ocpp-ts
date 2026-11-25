@@ -91,12 +91,7 @@ type IsVendorName<V extends Version, Name extends string> = true extends
   ? false
   : true;
 
-/** The vendor actions that descriptors `X` add to a session of version `V`. */
-export type VendorActions<
-  V extends Version,
-  X extends ActionDescriptor,
-  All extends ActionDescriptor = X,
-> =
+type NamedVendor<V extends Version, X extends ActionDescriptor, All extends ActionDescriptor = X> =
   X extends ActionDescriptor<infer Name, infer Req, infer Res>
     ? IsVendorName<V, Name> extends true
       ? // Two types for one name: only one of them can be registered.
@@ -105,6 +100,24 @@ export type VendorActions<
         : VendorAction<Name, Req, Res>
       : never
     : never;
+
+// `never` once `X` is known. The compiler reads a conditional type it cannot
+// resolve as its constraint: `never` for a generic `NamedVendor`, which would let
+// a session gain any generic registry, but `unknown` here, which no session
+// accepts. The tuple prevents the distribution, whose constraint would be `never`
+// again; the function keeps apart two generic registries of which one extends the
+// other, which the comparison of conditional types would otherwise relate.
+type Unsettled<X extends ActionDescriptor> = [X, (registered: X) => void] extends [
+  ActionDescriptor,
+  unknown,
+]
+  ? never
+  : unknown;
+
+/** The vendor actions that descriptors `X` add to a session of version `V`. */
+export type VendorActions<V extends Version, X extends ActionDescriptor> =
+  | NamedVendor<V, X>
+  | Unsettled<X>;
 
 /** The names of vendor actions `Vendor`. */
 export type VendorName<Vendor> = Vendor extends VendorAction<infer Name, any, any> ? Name : never;

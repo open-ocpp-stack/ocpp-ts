@@ -20,7 +20,8 @@ declare class OfferIdentity<V extends OfferVersion, B extends "json", in Vendor>
 
 /**
  * A profile that an endpoint offers, with its schemas and registries. Only
- * {@link defineOffer} creates one. `X` are the vendor actions of the registries.
+ * {@link defineOffer} creates one. `X` are the vendor actions of the registries,
+ * forgotten and never gained, as in a session.
  */
 export type Offer<
   V extends OfferVersion,
