@@ -14,6 +14,8 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const generated = "packages/sdk/src/model/generated";
 const output = `${generated}/actions.ts`;
 const bindings = `${generated}/bindings.ts`;
+const profiles = `${generated}/feature-profiles.ts`;
+const featureProfiles = "normative/feature-profiles.json";
 const validation = "packages/sdk/src/validation/generated";
 const inputs = [
   "normative",
@@ -83,6 +85,7 @@ test("generates byte-identical output on repeated runs", async () => {
   assert.deepEqual(Object.keys(first).sort(), [
     output,
     bindings,
+    profiles,
     `${generated}/v12.ts`,
     `${generated}/v15.ts`,
     `${generated}/v16.ts`,
@@ -663,6 +666,91 @@ test("rejects a stale binding module", async () => {
   });
 });
 
+/** The actions per feature profile, read back from the module `source`. */
+function featureProfilesOf(source) {
+  const body = source.match(/export const featureProfiles = (\{[^]*\}) as const;/)[1];
+  return JSON.parse(body.replace(/(\w+):/g, '"$1":').replace(/,(?=\s*[}\]])/g, ""));
+}
+
+test("lists the actions of each 1.6 feature profile", async () => {
+  const { profiles: expected } = await readJson(root, featureProfiles);
+  const actual = featureProfilesOf((await sharedModel())[profiles]);
+  assert.equal(expected.length, 6);
+  assert.deepEqual(
+    Object.entries(actual),
+    expected.map(({ id, actions }) => [id, actions]),
+  );
+});
+
+test("records the inventory and feature profile digests in the feature profile module header", async () => {
+  const [inventory, file] = await Promise.all([
+    readJson(root, "normative/inventory.json"),
+    readJson(root, featureProfiles),
+  ]);
+  assert.equal(
+    (await sharedModel())[profiles].split("\n\n")[0],
+    [
+      "// This file is generated, do not edit.",
+      "// Regenerate with: node scripts/generate-model.mjs --write",
+      "// formatVersion: 1",
+      "// ocppVersion: 1.6",
+      `// inventorySha256: ${fingerprint(inventory)}`,
+      `// featureProfilesSha256: ${fingerprint(file)}`,
+    ].join("\n"),
+  );
+});
+
+test("moves an action to the feature profile that lists it", async () => {
+  await withCopy(async (directory) => {
+    await edit(directory, featureProfiles, ({ profiles: [core, firmware] }) => {
+      core.actions = core.actions.filter((action) => action !== "Reset");
+      firmware.actions = [...firmware.actions, "Reset"].sort();
+    });
+    const model = await generateModel(directory);
+    const { Core, FirmwareManagement } = featureProfilesOf(model[profiles]);
+    assert(!Core.includes("Reset"));
+    assert(FirmwareManagement.includes("Reset"));
+    await assert.rejects(checkModel(directory, model), /feature-profiles\.ts is stale/);
+  });
+});
+
+for (const [name, change, message] of [
+  [
+    "a core action without a feature profile",
+    ([core]) => core.actions.shift(),
+    /Action Authorize of OCPP 1\.6 has no feature profile/,
+  ],
+  [
+    "a core action in two feature profiles",
+    ([core, firmware]) => firmware.actions.unshift(core.actions[0]),
+    /Authorize is listed by feature profiles Core and FirmwareManagement/,
+  ],
+  [
+    "a Security Whitepaper action in a feature profile",
+    ([core]) => core.actions.push("GetLog"),
+    /GetLog of feature profile Core is not a specification action of OCPP 1\.6/,
+  ],
+]) {
+  test(`rejects ${name}`, async () => {
+    await withCopy(async (directory) => {
+      await edit(directory, featureProfiles, (file) => change(file.profiles));
+      await assert.rejects(generateModel(directory), message);
+    });
+  });
+}
+
+test("rejects a stale feature profile module", async () => {
+  await withCopy(async (directory) => {
+    const path = join(directory, profiles);
+    const committed = await readFile(path, "utf8");
+    await writeFile(path, committed.replace('"TriggerMessage"', '"TriggerMessages"'));
+    await assert.rejects(
+      checkModel(directory, await sharedModel()),
+      /feature-profiles\.ts is stale/,
+    );
+  });
+});
+
 /** A formatter that runs `code` in Node, with the paths it is given as `files`. */
 function fakeFormatter(code, timeout = 20_000) {
   const script = `const files = process.argv.slice(1); ${code}`;
@@ -745,6 +833,7 @@ async function withoutLeftovers(run) {
 const emittedPaths = [
   output,
   bindings,
+  profiles,
   ...["v12", "v15", "v16", "v201", "v21"].flatMap((folder) => [
     `${generated}/${folder}.ts`,
     `${validation}/${folder}.ts`,

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { emitPayloadTypes } from "./emit-payload-types.mjs";
-import { fingerprint, readJson, validateSources } from "./provenance.mjs";
+import { fingerprint, readJson, validateFeatureProfiles, validateSources } from "./provenance.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const generated = "packages/sdk/src/model/generated";
@@ -13,10 +13,12 @@ const validationGenerated = "packages/sdk/src/validation/generated";
 const output = `${generated}/actions.ts`;
 // Named after no binding: what `model` and `rpc` reach has no SOAP or XML in its path.
 const bindingOutput = `${generated}/bindings.ts`;
+const profileOutput = `${generated}/feature-profiles.ts`;
 const vendoredManifest = "packages/sdk/schemas/manifest.json";
 const derivedManifest = "packages/sdk/derived-schemas/manifest.json";
 const sources = "packages/sdk/provenance/sources.json";
 const divergenceRules = "normative/legacy-divergences.json";
+const featureProfiles = "normative/feature-profiles.json";
 const header = [
   "// This file is generated, do not edit.",
   "// Regenerate with: node scripts/generate-model.mjs --write",
@@ -510,6 +512,23 @@ function emitActionCatalog({ catalog, ...actions }) {
   ].join("\n");
 }
 
+// The validation checks that the profiles partition the core actions of the inventory.
+async function emitFeatureProfiles(directory, sourceManifest, inventory) {
+  const file = await readJson(directory, featureProfiles);
+  validateFeatureProfiles(file, { sources: sourceManifest, inventory });
+  const profiles = Object.fromEntries(file.profiles.map(({ id, actions }) => [id, actions]));
+  return [
+    ...header,
+    `// ocppVersion: ${file.version}`,
+    `// inventorySha256: ${fingerprint(inventory)}`,
+    `// featureProfilesSha256: ${fingerprint(file)}`,
+    "",
+    "// The actions per feature profile, in the order of section 9.1.29.",
+    `export const featureProfiles = ${JSON.stringify(profiles)} as const;`,
+    "",
+  ].join("\n");
+}
+
 /** @returns {Promise<Record<string, string>>} Generated source by repository path. */
 export async function generateModel(directory = root, { formatter = defaultFormatter } = {}) {
   const sourceManifest = await readJson(directory, sources);
@@ -519,6 +538,7 @@ export async function generateModel(directory = root, { formatter = defaultForma
   const modules = [
     [output, emitActionCatalog(actions)],
     [bindingOutput, emitBindings(actions)],
+    [profileOutput, await emitFeatureProfiles(directory, sourceManifest, actions.inventory)],
     ...(await emitVersionModules(directory, actions.catalog, sourceManifest.releases)),
   ];
   return Object.fromEntries(await formatModules(modules, formatter));
