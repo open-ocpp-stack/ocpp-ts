@@ -437,6 +437,7 @@ const consumerScripts = new Map([
 ]);
 const entryPoints = new Map([
   [".", "index"],
+  ["./compatibility", "compatibility/index"],
   ["./model", "model/index"],
   ["./model/v12", "model/v12"],
   ["./model/v15", "model/v15"],
@@ -641,6 +642,9 @@ try {
   ];
   const runtimeFiles = [
     ...entryPoints.values(),
+    "compatibility/apply",
+    "compatibility/path",
+    "compatibility/profile",
     "rpc/actions",
     "rpc/endpoint",
     "rpc/engine",

@@ -27,6 +27,7 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 - `rejectCall(code, description?, details?)`: a handler that returns it answers its CALL with a CALLERROR. The codes are those of the edition of the session. Its type is `Rejection`.
 - `onCalls` registers the handlers of several CALL actions, all or none, and returns a function that removes them.
 - `createStation` and `createCsms` take `middleware`, functions that run around the handler of each received CALL and SEND once it is authorized and validated, and the limits `handlers`. Their types are `Middleware`, `InboundOutcome` and `HandlerLimits`. [Sessions and RPC](docs/rpc.md#middleware) says what middleware can and cannot do, and refuses a station before boot acceptance as an example.
+- A `/compatibility` entry point with `defineCompatibilityProfile`, which checks and freezes an opt-in profile of named rules for the deviations of a peer: `remove-null-optional-property` and `rename-property` on a JSON Pointer path, and `accept-long-error-description` on OCPP 2.0.1 and 2.1. A rule concerns one CALL action that every version of the profile has, and one direction. No session uses profiles yet: everything stays strict.
 
 ### Changed
 

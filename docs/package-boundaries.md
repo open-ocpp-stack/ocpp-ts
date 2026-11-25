@@ -14,6 +14,7 @@ side-effect free and portable across Node.js 22.13+, 24.x, 26.x and Bun 1.4.5. I
 | `/model/v21`         | OCPP 2.1 payload types and CALL maps, types only             |
 | `/wire`              | Version-aware OCPP-J frame codec and passive inspector       |
 | `/rpc`               | Offers, endpoints, session operations, events and port types |
+| `/compatibility`     | Opt-in profiles of named rules for the deviations of a peer  |
 | `/testing`           | Virtual time and seeded ids, for deterministic tests         |
 | `/transports/memory` | In-process sessions, and a link with injected faults         |
 | `/validation`        | Payload validator, action authorization, per-version codes   |
@@ -73,6 +74,21 @@ The link imports no scheduler: it takes one for its delays, virtual or not. The
 comments on the function state its order and end. `connectMemory` opens its
 sessions over such a link, the one of its `link` option or one without faults.
 
+`/compatibility` gives `defineCompatibilityProfile`, which checks a profile and
+returns a frozen copy of it. A rule names one action and one direction
+(`incoming-request` or `incoming-response`) of the CALL actions that all the
+versions of the profile have. `remove-null-optional-property` and
+`rename-property` change the property at their `path`: a JSON Pointer
+([RFC 6901](https://www.rfc-editor.org/rfc/rfc6901)) in which the token `*`
+stands for every item of a list, as in `/values/*/values`. A path ends with a
+property name. Empty tokens, list indexes and `__proto__` are refused, and no
+path names a property called `*`. `accept-long-error-description` has no path
+and is for OCPP 2.0.1 and 2.1. The module that runs the rules on a payload is
+internal, and no session uses it yet. The rules run in the order of the profile,
+each on what the one before left. Two rules of one action and direction that read
+or write one path are both rejected, and so is a rename onto a property that
+exists, in all the items of its path.
+
 Architecture decisions are recorded as MADR in
 [`docs/decisions/`](decisions/README.md).
 
@@ -86,7 +102,7 @@ installation boundary.
 
 Bun uses the isolated linker with hoisting disabled to expose undeclared
 workspace dependencies. CI verifies the frozen installation. Knip checks
-unused dependencies and code with the seventeen public SDK entry points declared.
+unused dependencies and code with the eighteen public SDK entry points declared.
 The build uses TypeScript 7 to emit unbundled ESM and declarations, preserving
 the module boundaries and explicit export map. Vite+ runs checks and tests.
 The packed artifacts and external resolver tests verify this build. Revisit
