@@ -20,7 +20,7 @@ import type {
 } from "../src/index.js";
 import { createSeededIds, createVirtualTime } from "../src/testing/index.js";
 import { connectMemory, createMemoryLink } from "../src/transports/memory.js";
-import type { MemoryFrame } from "../src/transports/memory.js";
+import type { MemoryDelivery, MemoryFrame } from "../src/transports/memory.js";
 import { defineAction, defineDataTransfer } from "../src/validation/index.js";
 import { schemas as schemas16 } from "../src/validation/v16.js";
 import { schemas as schemas201 } from "../src/validation/v201.js";
@@ -122,6 +122,8 @@ export function connect(
   version: Edition,
   seeds = { station: 1, csms: 2 },
   settings: Partial<Record<Role, Settings>> = {},
+  /** Told of each frame, and what becomes of it. */
+  delivery: (frame: MemoryFrame) => MemoryDelivery = () => ({ kind: "deliver" }),
 ) {
   const time = createVirtualTime({ start: new Date(at) });
   const frames: MemoryFrame[] = [];
@@ -129,7 +131,7 @@ export function connect(
     scheduler: time.scheduler,
     intercept: (frame) => {
       frames.push(frame);
-      return { kind: "deliver" };
+      return delivery(frame);
     },
   });
   const options = (role: Role) => ({
