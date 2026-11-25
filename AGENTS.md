@@ -29,7 +29,8 @@ While iterating, run one test file with `mise exec -- bun run test <path>`
 fix formatting that `check` reports with `mise exec -- bun x vp fmt <files>`.
 
 Benchmark the JSON Schema engine by hand after a build (not in CI):
-`mise exec -- node scripts/benchmark-json-schema.mjs [runs]` (5 by default).
+`mise exec -- node scripts/benchmark-json-schema.mjs [runs]` (5 by default), and the
+`multipleOf` verdicts with `scripts/measure-multiple-of.mjs [runs]` (3 by default).
 
 Import boundaries are checked by `package:verify` only, not by `check` or `test`;
 check them alone with `mise exec -- node scripts/check-boundaries.mjs`.

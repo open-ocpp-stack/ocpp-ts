@@ -356,6 +356,14 @@ non-multiple through `createValidator` in the three 1.6 messages that use
 With the prototype, the differential test met no unexplained disagreement with
 Ajv either.
 
+`node scripts/measure-multiple-of.mjs`, run after a build, holds the prototype. It
+prints the four rows of refusals above, and times the engine against a copy that
+runs the prototype: one check through the engine, and the `SetChargingProfile`.
+Absolute times depend on the loop and the load: compare the two columns.
+Not in it: the seeded checks against the oracle, the two larger samples of
+ordinary values, the paired throughput runs, the function alone and the size of
+the files.
+
 ### `multipleOf` numeric limits (2026-11-25, [#146](https://github.com/open-ocpp-stack/ocpp-ts/issues/146))
 
 Outcome: the three limits stay for now, as defects and not as a choice.
