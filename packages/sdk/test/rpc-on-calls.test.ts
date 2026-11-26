@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { call, connectMemory, createCsms, createStation, defineOffer } from "../src/index.js";
-import { onCall, onCalls } from "../src/index.js";
+import { onCall, onCalls, onSend } from "../src/index.js";
 import type { HandlerContext } from "../src/index.js";
 import { defineAction } from "../src/validation/index.js";
 import { schemas } from "../src/validation/v16.js";
-import { at, error, openHandlers, sides, stream } from "./handler-peer.js";
+import { at, error, openHandlers, sides, stream, streamed } from "./handler-peer.js";
 import { watchRejections } from "./rpc-integration-pair.js";
 import { connect16, forgeries, offer16, unwrap, untyped } from "./session-peer.js";
 
@@ -315,4 +315,27 @@ it("takes the vendor actions that its peer sends", async () => {
     connectMemory(createStation({ offers: [offer16] }), createCsms({ offers: [offer] })),
   );
   expect(() => untyped(onCalls, plain.station, { VendorPing: () => ({}) })).toThrow(refused);
+});
+
+describe("onCall and onSend refuse", () => {
+  const handlers = [undefined, null, "handler", {}, 0];
+  const refusal = new TypeError("An action handler must be a function");
+
+  it.each(handlers)("a handler that is %s, and register nothing", async (handler) => {
+    const { session, add, answers } = open();
+    expect(() => untyped(onCall, session, "Heartbeat", handler)).toThrow(refusal);
+    expect(await answers()).toEqual(none);
+    untyped(onCall, session, "Heartbeat", heartbeat);
+    add({ StatusNotification: status });
+    expect(await answers()).toEqual([beat, {}]);
+  });
+
+  it.each(handlers)("a SEND handler that is %s, and register nothing", async (handler) => {
+    const { session, receive, handleSend } = openHandlers("2.1", "csms");
+    expect(() => untyped(onSend, session, stream, handler)).toThrow(refusal);
+    const received: unknown[] = [];
+    handleSend((payload: never) => void received.push(payload));
+    await receive([6, "a-1", stream, streamed]);
+    expect(received).toEqual([streamed]);
+  });
 });

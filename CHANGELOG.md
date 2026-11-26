@@ -7,6 +7,10 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+### Fixed
+
+- `onCall` and `onSend` throw a `TypeError` for a handler that is not a function, as `onCalls` does, and register nothing.
+
 ## [0.0.1-alpha.2] - 2026-11-26
 
 ### Added

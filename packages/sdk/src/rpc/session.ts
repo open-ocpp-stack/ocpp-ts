@@ -252,12 +252,25 @@ export async function callResultError(
   return engineOf(session).callResultError(messageId, code, description, details);
 }
 
-/** A handler, whose function tells this registration from any other. */
+/**
+ * A handler, whose function tells this registration from any other.
+ *
+ * @throws TypeError when the handler is not a function.
+ */
 function entry(action: string, handler: unknown): HandlerEntry {
+  expect(typeof handler === "function", "An action handler must be a function");
   const untyped = handler as Handler;
   return [action, (raw, context) => untyped(raw, context)];
 }
 
+/**
+ * Registers the handler of an action the peer may call.
+ *
+ * @returns Removes this handler, and no other.
+ * @throws TypeError when the session was not negotiated, the handler is not a
+ * function or the peer may not send the action, and an Error when it has a
+ * handler.
+ */
 export function onCall<const S extends NegotiatedSession, const A extends IncomingCall<NoInfer<S>>>(
   session: S & Narrowed<S>,
   action: A & OneAction<A, IncomingCall<NoInfer<S>>>,
@@ -288,17 +301,20 @@ export function onCalls<const S extends NegotiatedSession, Given extends CallHan
 ): () => void {
   const engine = engineOf(session);
   expect(isPlainObject(handlers), "Expected a plain object of action handlers");
-  const entries = Object.entries(handlers);
-  expect(
-    entries.every(([, handler]) => typeof handler === "function"),
-    "An action handler must be a function",
-  );
   return engine.register(
     "call",
-    entries.map(([action, handler]) => entry(action, handler)),
+    Object.entries(handlers).map(([action, handler]) => entry(action, handler)),
   );
 }
 
+/**
+ * Registers the handler of a SEND action.
+ *
+ * @returns Removes this handler, and no other.
+ * @throws TypeError when the session was not negotiated, the handler is not a
+ * function or the peer may not send the action, and an Error when it has a
+ * handler.
+ */
 export function onSend<const A extends StreamAction, Outcome extends void | Promise<void>>(
   session: Session<"2.1", "json", "csms">,
   action: A & OneAction<A, StreamAction>,
