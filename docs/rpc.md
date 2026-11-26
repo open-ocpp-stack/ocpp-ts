@@ -303,6 +303,9 @@ edition, and counts SENDs.
   station connects again, nothing of its ids is remembered. A generator that gives one of the ids remembered, or one in use on the connection,
   is asked again, up to 16 times. An id repeated after 256 others is not caught: it is sent, and a
   late reply to the first message with it may settle the new CALL.
+- That memory is one endpoint's. Endpoints in several processes or hosts that send for one station
+  identity, one after the other or side by side, share none of it: only their generators keep the
+  scope, so they must not repeat each other's ids either.
 - The id enters that memory when its write starts. If another connection took it meanwhile, the
   text is not written, and the operation ends as `transport`.
 - A reply settles only the CALL in flight with its id, on its connection. Any other CALLRESULT or
