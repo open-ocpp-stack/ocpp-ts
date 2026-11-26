@@ -7,6 +7,7 @@ import {
   callResultError,
   createCsms,
   createStation,
+  NotTransmittedError,
   onCall,
   onEvent,
   onSend,
@@ -679,6 +680,34 @@ describe("a write with an unknown outcome", () => {
     const result = await callResultError(station, operation.messageId, "FormatViolation");
     await time.advance(0);
     expect([result, refused]).toEqual([unknown, expected]);
+  });
+
+  // The contrast: a write the link refuses proves that nothing left.
+  describe("against an intercept that throws", () => {
+    const thrown = new Error("thrown by the script");
+    const throwing: Script = (frame) => {
+      if (frame.from === "station" && frame.index === 0) throw thrown;
+      return deliver;
+    };
+    /** The failure of a message whose write the link refused. */
+    const notTransmitted = {
+      ok: false,
+      error: { kind: "transport", cause: expect.any(NotTransmittedError) },
+    };
+
+    it("ends a call as not transmitted", async () => {
+      const { time, handled, station } = connected16(throwing);
+      const outcome = track(call(station, "BootNotification", boot()));
+      await time.advance(0);
+      expect([outcome, handled]).toEqual([[notTransmitted], []]);
+    });
+
+    it("ends a SEND as not transmitted", async () => {
+      const { time, received, station } = connected21(throwing);
+      const result = await send(station, "NotifyPeriodicEventStream", stream(1));
+      await time.advance(0);
+      expect([result, received]).toEqual([notTransmitted, []]);
+    });
   });
 });
 

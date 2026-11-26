@@ -216,7 +216,9 @@ The `intercept` of `createMemoryLink` (`/transports/memory`) returns one deliver
   never a `NotTransmittedError`, whose `cause` is the given `cause`. The message ends as
   `outcome-unknown`, `transport`, whether or not the peer got it.
 
-An `intercept` that throws, or returns a delivery the link does not know, refuses the write with a
+An `intercept` that throws, or returns a delivery the link does not know or cannot apply (a
+`delay` or `duplicate` with `ms` on a link without a scheduler, `copies` that is not an integer
+from 1, a `reject` whose `delivered` is not a boolean), refuses the write with a
 `NotTransmittedError`, and nothing arrives.
 
 A CALL whose handler on the peer awaits a CALL of its own can wait for this side, and this side
