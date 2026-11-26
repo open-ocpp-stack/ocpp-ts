@@ -22,6 +22,8 @@ import type {
   ValidationExtensions,
   Validator,
 } from "../validation/index.js";
+import type { RpcErrorCode } from "../wire/index.js";
+import type { Rejection } from "./rejection.js";
 
 type SessionVersion = ProtocolProfile["version"];
 
@@ -143,17 +145,23 @@ export type CallResponse<V extends Version, A, Vendor = never> = Single<
       : never
 >;
 
+/** What a handler of version `V` answers: a response, or a rejection of its edition. */
+type Answer<V extends Version, Res> =
+  | Res
+  | Rejection<RpcErrorCode<V & SessionVersion>>
+  | Promise<Res | Rejection<RpcErrorCode<V & SessionVersion>>>;
+
 /**
- * Handler of the CALL `A` of version `V` or of `Vendor`. A conditional type as a
- * whole: its payloads are then known when the compiler checks the function it
- * is given.
+ * Handler of the CALL `A` of version `V` or of `Vendor`, which also gets a
+ * `Context`. A conditional type as a whole: its payloads are then known when the
+ * compiler checks the function it is given.
  */
-export type CallHandler<V extends Version, A, Vendor = never> = Single<
+export type CallHandler<V extends Version, A, Vendor, Context> = Single<
   A,
   A extends CallAction<V, ActionRole>
-    ? (request: RequestOf<V, A>) => ResponseOf<V, A> | Promise<ResponseOf<V, A>>
+    ? (request: RequestOf<V, A>, context: Context) => Answer<V, ResponseOf<V, A>>
     : Vendor extends VendorAction<A & string, infer Req, infer Res>
-      ? (request: Req) => Res | Promise<Res>
+      ? (request: Req, context: Context) => Answer<V, Res>
       : never
 >;
 

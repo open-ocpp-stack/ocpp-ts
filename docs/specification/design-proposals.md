@@ -171,9 +171,8 @@ An optional object façade could delegate to the same engine.
 [ADR 0011](../decisions/0011-rpc-engine-on-decoded-messages.md) adopts neither a façade
 nor dynamic dispatch. Compare
 Result-first methods and a throwing convenience method with real consumers
-before adding either. Define one primary handler return contract, including
-how asynchronous results, ordinary application rejection and unexpected
-handler exceptions are reported. Consider functional helpers for result
+before adding either. [ADR 0015](../decisions/0015-handlers-and-middleware.md)
+defines what a handler returns and how its failures are reported. Consider functional helpers for result
 mapping only if consumer usage warrants them. See T14 and T77–T87.
 
 ## Transport, telemetry and Lab follow-ups
@@ -201,9 +200,11 @@ mapping only if consumer usage warrants them. See T14 and T77–T87.
   `security.identity.mismatch` and `compatibility.rule.applied`.
   Set message and byte budgets, choose drop-oldest or
   drop-newest semantics and count losses. Document ordered callback
-  delivery and handle async listener rejections. Scope typed middleware to
-  the action and stage with authenticated identity, correlation, trace
-  context and cancellation where available. For optional OpenTelemetry
+  delivery and handle async listener rejections. Sessions have
+  [middleware](../rpc.md#middleware) around their handlers, with the action, the
+  message id, the station identity and cancellation
+  ([ADR 0015](../decisions/0015-handlers-and-middleware.md)). Open: other stages,
+  middleware scoped to an action, authenticated identity and trace context. For optional OpenTelemetry
   adapters, leave exporter, propagation and sampling to the host and avoid
   station, message, URL or tenant metric labels. The
   [Trace mapping](../wire-inspection.md#open-ocpp-trace-v11-mapping) owns

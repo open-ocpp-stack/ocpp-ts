@@ -8,10 +8,11 @@ import { createEngine } from "../src/rpc/engine.js";
 import type { CallHistory } from "../src/rpc/engine.js";
 import type { Channel, InboundMessage, OutboundMessage } from "../src/rpc/messages.js";
 import { createHistory } from "../src/rpc/history.js";
+import type { Handling } from "../src/rpc/inbound.js";
 import { resolveDeadlines, resolveLimits } from "../src/rpc/outbound.js";
 import { systemClock } from "../src/rpc/ports.js";
 import { createVirtualTime } from "../src/testing/index.js";
-import { countingIds, offer21, reported } from "./session-peer.js";
+import { countingIds, handling, offer21, reported } from "./session-peer.js";
 
 const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
 const stream = "NotifyPeriodicEventStream";
@@ -28,6 +29,7 @@ function open(
     readonly ids?: IdGenerator;
     readonly history?: CallHistory;
     readonly scheduler?: Scheduler;
+    readonly handling?: Handling;
   } = {},
 ) {
   const time = createVirtualTime();
@@ -61,6 +63,7 @@ function open(
     history: options.history ?? createHistory(),
     limits: resolveLimits(),
     deadlines: resolveDeadlines(),
+    handling: options.handling ?? handling,
   });
   const events: ReturnType<typeof reported>[] = [];
   const off = engine.onEvent((event: SessionEvent) => void events.push(reported(event)));
@@ -133,14 +136,14 @@ describe("an engine over any channel", () => {
   it("answers the CALLs of its peer, with a handler, without, or refused", async () => {
     const { engine, written, receive } = open("station");
     const handler = vi.fn(() => accepted);
-    const unregister = engine.register("call", "Reset", handler);
+    const unregister = engine.register("call", [["Reset", handler]]);
     const incoming = { kind: "call", messageId: "a-1", action: "Reset", payload: soon } as const;
     await receive(incoming);
     unregister();
     await receive(incoming);
     const due = { kind: "error", messageId: "-1", code: "RpcFrameworkError" } as const;
     await receive({ kind: "refused", reason: "invalid-json", message: "no text", due });
-    expect(handler.mock.calls).toEqual([[soon]]);
+    expect(handler.mock.calls).toEqual([[soon, expect.objectContaining({ messageId: "a-1" })]]);
     const error = { kind: "error", description: "", details: {} };
     expect(written).toEqual([
       { kind: "result", messageId: "a-1", payload: accepted },
@@ -161,9 +164,9 @@ describe("an engine over any channel", () => {
 
     const csms = open("csms");
     const handler = vi.fn();
-    csms.engine.register("send", stream, handler);
+    csms.engine.register("send", [[stream, handler]]);
     await csms.receive(message);
-    expect(handler.mock.calls).toEqual([[streamed]]);
+    expect(handler.mock.calls).toEqual([[streamed, expect.objectContaining({ messageId: "1" })]]);
     expect(csms.written).toEqual([]);
   });
 
@@ -202,12 +205,14 @@ describe("an engine over any channel", () => {
       ["send", "Reset"],
     ] as const;
     for (const [kind, action] of actions) {
-      expect(() => engine.register(kind, action, () => accepted)).toThrow(TypeError);
+      expect(() => engine.register(kind, [[action, () => accepted]])).toThrow(TypeError);
     }
-    const unregister = engine.register("call", "Reset", () => ({ status: "Rejected" }));
-    expect(() => engine.register("call", "Reset", () => accepted)).toThrow("already registered");
+    const unregister = engine.register("call", [["Reset", () => ({ status: "Rejected" })]]);
+    expect(() => engine.register("call", [["Reset", () => accepted]])).toThrow(
+      "already registered",
+    );
     unregister();
-    engine.register("call", "Reset", () => accepted);
+    engine.register("call", [["Reset", () => accepted]]);
     // Removes its own handler only.
     unregister();
     await receive({ kind: "call", messageId: "a-1", action: "Reset", payload: soon });
@@ -220,6 +225,19 @@ describe("an engine over any channel", () => {
     off();
     await engine.send(stream, streamed);
     expect(events).toEqual([]);
+  });
+
+  it("encodes no refusal of a CALL whose event ends the connection", async () => {
+    const encoded: OutboundMessage[] = [];
+    const rawOf = (message: OutboundMessage) => `<text ${encoded.push(message)}>`;
+    const { engine, events, close, receive } = open("station", { rawOf });
+    const call = { kind: "call", messageId: "a-1", action: "Nothing", payload: {} } as const;
+    await receive(call);
+    expect(encoded).toMatchObject([{ kind: "error", messageId: "a-1" }]);
+    engine.onEvent(close);
+    await receive({ ...call, messageId: "a-2" });
+    expect(encoded).toHaveLength(1);
+    expect(events.at(-1)).toEqual(frame("incoming", 2, "a-2"));
   });
 });
 
@@ -410,11 +428,11 @@ describe("a response that is not handed over", () => {
     const rawOf = (message: OutboundMessage) =>
       message.kind === "result" ? "x".repeat(bytes) : "<error>";
     const { engine, written, events, receive } = open("station", { rawOf });
-    engine.register("call", "Reset", () => accepted);
+    engine.register("call", [["Reset", () => accepted]]);
     await receive(incoming("a-1"));
     const tooLarge = kind === "error";
     expect(written).toMatchObject([{ kind, ...(tooLarge && { code: "InternalError" }) }]);
-    const fault = { type: "handler-error", messageId: "a-1", action: "Reset" };
+    const fault = { type: "handler-error", reason: "response", messageId: "a-1", action: "Reset" };
     expect(events.slice(1)).toEqual([
       ...(tooLarge ? [fault] : []),
       frame("outgoing", tooLarge ? 4 : 3, "a-1"),
@@ -425,11 +443,11 @@ describe("a response that is not handed over", () => {
     const { engine, written, events, receive } = open("station", {
       rawOf: () => "x".repeat(2 ** 20 + 1),
     });
-    engine.register("call", "Reset", () => accepted);
+    engine.register("call", [["Reset", () => accepted]]);
     await receive(incoming("a-1"));
     expect(written).toEqual([]);
     expect(events.slice(1)).toEqual([
-      { type: "handler-error", messageId: "a-1", action: "Reset" },
+      { type: "handler-error", reason: "response", messageId: "a-1", action: "Reset" },
       writeFailure("a-1"),
     ]);
   });
@@ -475,8 +493,12 @@ describe("a response that is not handed over", () => {
         throw cause;
       },
     };
-    const { engine, written, events, receive } = open("station", { scheduler });
-    engine.register("call", "Reset", () => accepted);
+    const { engine, written, events, receive } = open("station", {
+      scheduler,
+      // A handler without a timer: only the writes have one.
+      handling: { ...handling, limits: { ...handling.limits, deadlineMs: null } },
+    });
+    engine.register("call", [["Reset", () => accepted]]);
     await receive(incoming("a-1"));
     await receive(unknownAction("a-2"));
     expect(written).toEqual([]);
@@ -511,11 +533,14 @@ it("the engine reaches no session, no binding and nothing of its consumers", () 
       "engine",
       "events",
       "history",
+      "in-flight",
       "inbound",
       "messages",
+      "middleware",
       "operations",
       "outbound",
       "ports",
+      "rejection",
     ].map((name) => `rpc/${name}.ts`),
   );
   const layers = new Set([...reached].map((path) => path.split("/")[0]));

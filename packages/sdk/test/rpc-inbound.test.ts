@@ -5,13 +5,17 @@ import { offerInternals } from "../src/rpc/endpoint.js";
 import { createInbound } from "../src/rpc/inbound.js";
 import type { OfferInternals } from "../src/rpc/actions.js";
 import { schemas as schemas21 } from "../src/validation/v21.js";
-import { offer21, openPeer, reported, untyped } from "./session-peer.js";
+import { systemClock } from "../src/rpc/ports.js";
+import { createVirtualTime } from "../src/testing/index.js";
+import { handling, offer21, openPeer, reported, untyped } from "./session-peer.js";
 
 type Version = "1.6" | "2.0.1" | "2.1";
 const editions = ["1.6", "2.0.1", "2.1"] as const;
 const modern = ["2.0.1", "2.1"] as const;
 const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
 const stream = "NotifyPeriodicEventStream";
+
+const ports = { clock: systemClock, scheduler: createVirtualTime().scheduler, handling };
 
 const unhandled: unknown[] = [];
 const probe = (reason: unknown) => void unhandled.push(reason);
@@ -29,6 +33,7 @@ const types = [
   "invalid-payload",
   "invalid-response",
   "late-response",
+  "overload",
   "receive-error",
   "refused-frame",
   "write-failure",
@@ -357,13 +362,14 @@ describe.each(editions)("incoming messages on %s", (version) => {
         return proxy;
       },
     ],
-  ])("get InternalError from a handler that %s, and free their id", async (_, handler) => {
+  ])("get InternalError from a handler that %s, and free their id", async (how, handler) => {
     const { written, handle, faults, receive } = open(version);
     handle(handler);
     await receive(reset(version));
     await receive(reset(version));
     expect(written).toEqual([1, 2].map(() => error("InternalError")));
-    const fault = { type: "handler-error", messageId: "a-1", action: "Reset" };
+    const reason = how.startsWith("gives") ? "response" : "exception";
+    const fault = { type: "handler-error", reason, messageId: "a-1", action: "Reset" };
     expect(faults()).toEqual([fault, fault]);
   });
 
@@ -491,14 +497,14 @@ describe("a validator that throws", () => {
 it.each<[string, readonly object[], () => unknown]>([
   [
     "throws",
-    [{ type: "handler-error", messageId: "a-1", action: stream }],
+    [{ type: "handler-error", reason: "exception", messageId: "a-1", action: stream }],
     () => {
       throw new Error("secret");
     },
   ],
   [
     "rejects",
-    [{ type: "handler-error", messageId: "a-1", action: stream }],
+    [{ type: "handler-error", reason: "exception", messageId: "a-1", action: stream }],
     () => Promise.reject(new Error("secret")),
   ],
   ["gives a response", [], () => accepted],
@@ -537,7 +543,7 @@ it("a CALL whose handling fails frees its id", async () => {
     handled += 1;
     throw new Error("handler failure");
   };
-  const receive = createInbound({
+  const { receive } = createInbound({
     scope: {
       version: "2.1",
       binding: "json",
@@ -552,10 +558,12 @@ it("a CALL whose handling fails frees its id", async () => {
     },
     settle: () => ({ kind: "unmatched" }),
     fits: () => true,
+    ended: () => false,
     emit: (occurrence) => {
       if (occurrence.type === "handler-error") throw new Error("emit failure");
       events.push(occurrence.type);
     },
+    ...ports,
   });
   for (const _ of [1, 2]) {
     receive({ kind: "call", messageId: "a-1", action: "Reset", payload: resetOf("2.1") });
@@ -567,7 +575,7 @@ it("a CALL whose handling fails frees its id", async () => {
 
 it("a reply that cannot be encoded is a receive error", async () => {
   const events: unknown[] = [];
-  const receive = createInbound({
+  const { receive } = createInbound({
     scope: {
       version: "2.1",
       binding: "json",
@@ -579,7 +587,9 @@ it("a reply that cannot be encoded is a receive error", async () => {
     post: async () => ({ ok: true, value: undefined }),
     settle: () => ({ kind: "unmatched" }),
     fits: () => true,
+    ended: () => false,
     emit: (occurrence) => events.push(occurrence),
+    ...ports,
   });
   receive({ kind: "call", messageId: "a-1", action: "Nothing", payload: {} });
   await turn();

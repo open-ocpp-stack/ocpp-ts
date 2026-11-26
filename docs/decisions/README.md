@@ -22,3 +22,4 @@ recommends. A decision that is replaced is not edited away: its status becomes
 | [0010](0010-self-contained-coverage-gate.md)                      | accepted                | Gate coverage inside CI, without an external service                |
 | [0011](0011-rpc-engine-on-decoded-messages.md)                    | accepted                | An RPC engine on decoded messages                                   |
 | [0012](0012-outbound-scheduling-of-sessions.md)                   | accepted                | Outbound scheduling of sessions                                     |
+| [0015](0015-handlers-and-middleware.md)                           | accepted                | Handlers and middleware of the sessions                             |

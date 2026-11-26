@@ -182,8 +182,8 @@ describe.each(["station", "csms"] as const)("a %s whose connection ended", (role
     x.receive(incoming("handled"));
     for (const id of ["b", "c"]) x.receive([2, id, "Nothing", {}]);
     await x.settle();
-    // The response of the canceled CALL, and what each of the others waits for.
-    expect(x.time.pending).toBe(1 + 3 + sends.length + 2);
+    // The response of the canceled CALL, what each of the others waits for, and the handler.
+    expect(x.time.pending).toBe(1 + 3 + sends.length + 2 + 1);
     x.close();
     expect(x.time.pending).toBe(0);
     expect(getEventListeners(signal, "abort")).toEqual([]);
@@ -198,7 +198,6 @@ describe.each(["station", "csms"] as const)("a %s whose connection ended", (role
     expect(x.events.filter(({ type }) => type !== "frame")).toEqual([
       writeFailure("b", 4),
       writeFailure("c", 4),
-      writeFailure("handled"),
     ]);
     // Nothing but the first CALL and the text that had the transport.
     expect(x.writes).toHaveLength(2);
@@ -260,14 +259,10 @@ describe.each(["station", "csms"] as const)("a %s whose connection ended", (role
     given!.resolve(accepted);
     await x.settle();
     const faults = () => x.events.filter(({ type }) => type !== "frame");
-    expect(faults()).toEqual([writeFailure("a")]);
-    // A handler that fails is still reported as one.
+    expect(faults()).toEqual([]);
     refused!.reject(new Error("no"));
     await x.settle();
-    expect(faults().slice(1)).toEqual([
-      { type: "handler-error", messageId: "b", action: "DataTransfer" },
-      writeFailure("b", 4),
-    ]);
+    expect(faults()).toEqual([]);
     expect([x.writes, x.time.pending]).toEqual([[], 0]);
   });
 });
@@ -313,7 +308,7 @@ describe.each(["station", "csms"] as const)("a connection of a %s that ends", (r
     x.listen(({ type }) => type === "frame" && x.close());
     x.receive(incoming("a"));
     await x.settle();
-    expect(x.events.map(({ type }) => type)).toEqual(["frame", "write-failure"]);
+    expect(x.events.map(({ type }) => type)).toEqual(["frame"]);
     expect([x.writes, x.time.pending]).toEqual([[], 0]);
   });
 

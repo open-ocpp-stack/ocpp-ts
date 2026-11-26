@@ -99,13 +99,14 @@ describe.each(cases)("on $version, a $to", ({ version, to, action, request, resp
     ],
     ["rejects", async () => Promise.reject(new Error("secret"))],
     ["gives an invalid response", () => ({ status: "secret" })],
-  ])("answers InternalError, and no more, for a handler that %s", async (_, handler) => {
+  ])("answers InternalError, and no more, for a handler that %s", async (how, handler) => {
     const { receiver, sender } = open();
     receiver.handle(action, handler);
     const { messageId, outcome } = sender.submit(action, request);
     expect(await outcome).toEqual(remote("InternalError"));
     expect(receiver.sent()).toEqual([error("InternalError", messageId)]);
-    expect(receiver.faults()).toEqual([{ type: "handler-error", messageId, action }]);
+    const reason = how.startsWith("gives") ? "response" : "exception";
+    expect(receiver.faults()).toEqual([{ type: "handler-error", reason, messageId, action }]);
     expect(sender.faults()).toEqual([]);
   });
 
@@ -193,17 +194,18 @@ describe.each(cases)("on $version, a $to", ({ version, to, action, request, resp
     expect(sender.sent()).toHaveLength(1);
   });
 
-  it("gives its end to its callers, and reports the replies it does not hand over", async () => {
+  it("gives its end to its callers, and makes no reply of the handlers it aborted", async () => {
     const { time, link, receiver, sender } = open();
     const reply = deferred();
     receiver.handle(action, () => reply.promise);
-    const { messageId, outcome } = sender.submit(action, request);
+    const { outcome } = sender.submit(action, request);
     await time.advance(0);
     const cause = new Error("cable cut");
     link.disconnect(cause);
     reply.resolve(response);
     await time.advance(0);
-    expect(receiver.faults()).toEqual([{ type: "write-failure", messageType: 3, messageId }]);
+    // Its handler was aborted: there is no reply to hand over.
+    expect(receiver.faults()).toEqual([]);
 
     expect(time.pending).toBe(0);
     expect(await outcome).toEqual({

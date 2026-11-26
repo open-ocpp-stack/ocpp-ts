@@ -6,7 +6,9 @@ import type {
   Role,
   Version,
 } from "../model/index.js";
+import { expect } from "../validation/extensions.js";
 import type { ActionDescriptor } from "../validation/index.js";
+import { isObject } from "../wire/frames.js";
 import type {
   CallHandler,
   CallRequest,
@@ -21,9 +23,10 @@ import type {
   VendorName,
 } from "./actions.js";
 import { createEngine } from "./engine.js";
-import type { CallHistory, Engine } from "./engine.js";
+import type { CallHistory, Engine, HandlerEntry } from "./engine.js";
 import type { SessionEvent } from "./events.js";
-import type { Handler } from "./inbound.js";
+import type { HandlerContext, Middleware } from "./handlers.js";
+import type { Handler, Handling } from "./inbound.js";
 import { createJsonChannel } from "./json-channel.js";
 import type { CallFailure, Operation, SendFailure, WriteReceipt } from "./operations.js";
 import type { CallOptions, QueueLimits, ResolvedDeadlines } from "./outbound.js";
@@ -83,6 +86,22 @@ type IncomingCall<S extends NegotiatedSession> =
 /** The only SEND actions: those of a 2.1 station over JSON. */
 type StreamAction = SentAction<"2.1", "json", "station", "SEND">;
 
+/** Handlers of CALLs that session `S` receives. */
+type CallHandlers<S extends NegotiatedSession> = {
+  readonly [A in IncomingCall<S>]?: CallHandler<S["version"], A, VendorOf<S>, HandlerContext<S, A>>;
+};
+
+type KeyOf<T> = T extends unknown ? keyof T : never;
+
+/**
+ * Refuses the keys of `Given`, a union or not, that are not in `All`: a literal
+ * has no other key by itself, but a variable may. `unknown`, and not an object
+ * without keys, lets the compiler refuse what shares no key with the handlers.
+ */
+type NoOtherKey<Given, All> = [KeyOf<Given>] extends [All]
+  ? unknown
+  : { readonly [K in Exclude<KeyOf<Given>, All>]: never };
+
 interface State {
   readonly engine: Engine;
   /** The station of the connection, on both sides of it. */
@@ -108,6 +127,8 @@ export function openSession<
   readonly role: R;
   readonly clock: Clock;
   readonly scheduler: Scheduler;
+  readonly middleware: readonly Middleware[];
+  readonly handlers: Handling["limits"];
   readonly ids: IdGenerator;
   readonly limits: QueueLimits;
   readonly deadlines: ResolvedDeadlines;
@@ -116,7 +137,7 @@ export function openSession<
   readonly transport: Transport;
 }): Session<V, B, R> {
   const { offer, binding, role, clock, scheduler, ids, limits, deadlines } = options;
-  const { history, identity, transport } = options;
+  const { history, identity, transport, middleware, handlers } = options;
   const { version } = offer;
   const session = Object.freeze({ version, binding, role }) as unknown as Session<V, B, R>;
   const engine = createEngine({
@@ -128,6 +149,13 @@ export function openSession<
     history,
     limits,
     deadlines,
+    handling: {
+      session,
+      connection: Object.freeze({ identity }),
+      // Their contexts are those of this session.
+      middleware: middleware as unknown as Handling["middleware"],
+      limits: handlers,
+    },
   });
   states.set(session, { engine, identity });
   return session;
@@ -171,22 +199,62 @@ export async function send<const A extends StreamAction>(
   return engineOf(session).send(action, request);
 }
 
+/** A handler, whose function tells this registration from any other. */
+function entry(action: string, handler: unknown): HandlerEntry {
+  const untyped = handler as Handler;
+  return [action, (raw, context) => untyped(raw, context)];
+}
+
 export function onCall<const S extends NegotiatedSession, const A extends IncomingCall<NoInfer<S>>>(
   session: S & Narrowed<S>,
   action: A & OneAction<A, IncomingCall<NoInfer<S>>>,
-  handler: NoInfer<CallHandler<S["version"], A, VendorOf<S>>>,
+  handler: NoInfer<CallHandler<S["version"], A, VendorOf<S>, HandlerContext<S, A>>>,
 ): () => void {
-  return engineOf(session).register("call", action, (raw) => (handler as unknown as Handler)(raw));
+  return engineOf(session).register("call", [entry(action, handler)]);
+}
+
+/** Whether no method of `value` is inherited from a class. */
+function isPlainObject(value: unknown): boolean {
+  if (!isObject(value)) return false;
+  const prototype: unknown = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+/**
+ * Registers a handler for each action of a map, or none of them. The map is read
+ * once, before anything is registered.
+ *
+ * @returns Removes these handlers, and no other.
+ * @throws TypeError when the session was not negotiated, the map is not a
+ * plain object, a handler is not a function or the peer may not send an action,
+ * and an Error when one has a handler.
+ */
+export function onCalls<const S extends NegotiatedSession, Given extends CallHandlers<S>>(
+  session: S & Narrowed<S>,
+  handlers: Given & NoOtherKey<Given, IncomingCall<NoInfer<S>>>,
+): () => void {
+  const engine = engineOf(session);
+  expect(isPlainObject(handlers), "Expected a plain object of action handlers");
+  const entries = Object.entries(handlers);
+  expect(
+    entries.every(([, handler]) => typeof handler === "function"),
+    "An action handler must be a function",
+  );
+  return engine.register(
+    "call",
+    entries.map(([action, handler]) => entry(action, handler)),
+  );
 }
 
 export function onSend<const A extends StreamAction, Outcome extends void | Promise<void>>(
   session: Session<"2.1", "json", "csms">,
   action: A & OneAction<A, StreamAction>,
-  handler: (request: NoInfer<SendPayload<"2.1", A>>) => Outcome,
+  handler: (
+    request: NoInfer<SendPayload<"2.1", A>>,
+    context: NoInfer<HandlerContext<Session<"2.1", "json", "csms">, A>>,
+  ) => Outcome,
 ): () => void {
-  return engineOf(session).register("send", action, (raw) =>
-    handler(raw as unknown as SendPayload<"2.1", A>),
-  );
+  return engineOf(session).register("send", [entry(action, handler)]);
 }
 
 export function onEvent<E extends SessionEvent["type"]>(

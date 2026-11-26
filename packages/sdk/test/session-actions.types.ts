@@ -8,13 +8,16 @@ import type {
   CallAction,
   CallFailure,
   Endpoint,
+  HandlerContext,
   NegotiatedSession,
   Offer,
   Operation,
   ProtocolProfile,
+  Rejection,
   RequestOf,
   Result,
   Role,
+  RpcErrorCode,
   SendAction,
   SendFailure,
   SendPayloadOf,
@@ -209,7 +212,13 @@ export type UnionOfActions = Expect<
 
 // The operations have those payloads.
 type Outcome<T> = Promise<Result<T, CallFailure>>;
-type HandlerOf<Req, Res> = (request: Req) => Res | Promise<Res>;
+type HandlerOf<S extends NegotiatedSession, A extends string, Req, Res> = (
+  request: Req,
+  context: HandlerContext<S, A>,
+) =>
+  | Res
+  | Rejection<RpcErrorCode<S["version"]>>
+  | Promise<Res | Rejection<RpcErrorCode<S["version"]>>>;
 export type OperationTypes = [
   Expect<Equal<Parameters<typeof call<typeof station16J, "Authorize">>[2], v16.AuthorizeRequest>>,
   Expect<
@@ -230,7 +239,12 @@ export type OperationTypes = [
   Expect<
     Equal<
       Parameters<typeof onCall<typeof csms16J, "SignCertificate">>[2],
-      HandlerOf<v16.SignCertificateRequest, v16.SignCertificateResponse>
+      HandlerOf<
+        typeof csms16J,
+        "SignCertificate",
+        v16.SignCertificateRequest,
+        v16.SignCertificateResponse
+      >
     >
   >,
   Expect<
@@ -248,7 +262,7 @@ export type OperationTypes = [
   Expect<
     Equal<
       Parameters<typeof onCall<typeof station201J, "Reset">>[2],
-      HandlerOf<v201.ResetRequest, v201.ResetResponse>
+      HandlerOf<typeof station201J, "Reset", v201.ResetRequest, v201.ResetResponse>
     >
   >,
   Expect<
@@ -266,7 +280,12 @@ export type OperationTypes = [
   Expect<
     Equal<
       Parameters<typeof onCall<typeof csms21J, "TransactionEvent">>[2],
-      HandlerOf<v21.TransactionEventRequest, v21.TransactionEventResponse>
+      HandlerOf<
+        typeof csms21J,
+        "TransactionEvent",
+        v21.TransactionEventRequest,
+        v21.TransactionEventResponse
+      >
     >
   >,
   Expect<

@@ -72,7 +72,8 @@ export function connectMemory<const S extends Station, const C extends Csms>(
 
   internals.claimed = true;
   const open = (role: Role) => {
-    const { clock, scheduler, ids, limits, deadlines, historyOf } = endpoints[role];
+    const { clock, scheduler, ids, limits, deadlines, historyOf, middleware, handlers } =
+      endpoints[role];
     return openSession({
       offer: negotiated.value[role],
       binding: "json",
@@ -83,6 +84,8 @@ export function connectMemory<const S extends Station, const C extends Csms>(
       limits,
       deadlines,
       history: historyOf(identity),
+      middleware,
+      handlers,
       identity,
       transport: link[role],
     });

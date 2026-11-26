@@ -1,6 +1,15 @@
 export { createCsms, createStation, defineOffer } from "./endpoint.js";
 export type { Endpoint, NegotiationFailure, Offer, SessionOf } from "./endpoint.js";
-export { call, onCall, onEvent, onSend, send, submit } from "./session.js";
+export type {
+  ConnectionContext,
+  HandlerContext,
+  HandlerLimits,
+  InboundOutcome,
+  Middleware,
+} from "./handlers.js";
+export { rejectCall } from "./rejection.js";
+export type { Rejection } from "./rejection.js";
+export { call, onCall, onCalls, onEvent, onSend, send, submit } from "./session.js";
 export type { NegotiatedSession, Session } from "./session.js";
 export type {
   CallFailure,

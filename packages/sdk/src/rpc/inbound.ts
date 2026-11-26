@@ -1,17 +1,59 @@
 // What a session makes of the messages it receives.
+import { deepFreeze } from "../model/deep-freeze.js";
 import type { Result } from "../model/index.js";
 import type { PayloadKind, ValidationContext, ValidationFailure } from "../validation/index.js";
 import { isObject, versionRules } from "../wire/frames.js";
 import type { Payload } from "../wire/index.js";
 import { peer, refusalOf } from "./actions.js";
 import type { ActionScope, EngineScope, OfferInternals } from "./actions.js";
-import { messageTypes } from "./events.js";
+import { messageTypes, timestamp } from "./events.js";
 import type { SessionEvents } from "./events.js";
+import { createInFlight } from "./in-flight.js";
 import type { Channel, InboundMessage, OutboundMessage, RefusedMessage } from "./messages.js";
+import { compose } from "./middleware.js";
 import type { ReplyFailure } from "./operations.js";
 import type { Outbound } from "./outbound.js";
+import type { Clock, Scheduler } from "./ports.js";
+import { isRejection, rejectCall } from "./rejection.js";
+import type { Rejection } from "./rejection.js";
 
-export type Handler = (payload: Payload) => unknown;
+/** What is known of the peer on a connection. Frozen. */
+export interface ConnectionContext {
+  /** The station of the connection, on both sides of it. */
+  readonly identity: string;
+}
+
+/** What the handling of a message comes to. */
+export type InboundOutcome =
+  | { readonly kind: "response"; readonly payload: Payload }
+  | Rejection
+  /** A SEND was handled. */
+  | { readonly kind: "none" };
+
+/** As `HandlerContext`, whose session and action have their types. */
+interface MessageContext {
+  readonly session: object;
+  readonly messageId: string;
+  readonly action: string;
+  readonly connection: ConnectionContext;
+  readonly signal: AbortSignal;
+  readonly receivedAt: string;
+}
+
+/** What the messages of a session are handled with. */
+export interface Handling {
+  readonly session: object;
+  /** Frozen. */
+  readonly connection: ConnectionContext;
+  /** Run around the handler, the first one outermost. */
+  readonly middleware: readonly ((
+    context: MessageContext,
+    next: () => Promise<InboundOutcome>,
+  ) => unknown)[];
+  readonly limits: { readonly maxInFlight: number; readonly deadlineMs: number | null };
+}
+
+export type Handler = (payload: Payload, context: MessageContext) => unknown;
 type Failure = ValidationFailure<ActionScope["version"]>;
 
 /** A CALL in flight. */
@@ -27,13 +69,42 @@ type ActionMessage = Extract<OutboundMessage, { kind: "call" | "send" }>;
 type IncomingAction = Pick<ActionMessage, "kind" | "messageId" | "action">;
 type ReplyMessage = Exclude<OutboundMessage, ActionMessage>;
 
-/** What a CALL is answered with. */
-type HandlerOutcome =
-  | { readonly kind: "result"; readonly payload: unknown }
-  | Omit<Extract<OutboundMessage, { kind: "error" }>, "messageId">;
+type AnswerMessage = Extract<ReplyMessage, { kind: "result" | "error" }>;
+
+/** What a CALL is answered with, once it is checked. */
+interface Answer {
+  readonly message: AnswerMessage;
+  readonly raw: string;
+  /** The payload, or the details of an error, as the receiver reads it. */
+  readonly payload: unknown;
+}
 
 const errorOutcome = (code: string) =>
   ({ kind: "error", code, description: "", details: {} }) as const;
+
+/** The outcome of what threw or was refused. Every middleware may hold it. */
+const failed = rejectCall("InternalError", "", Object.freeze({}));
+const handled = Object.freeze({ kind: "none" } as const);
+
+/** May throw: `outcome` is what an application gave. */
+function replyTo(messageId: string, outcome: InboundOutcome): AnswerMessage | undefined {
+  if (isRejection(outcome)) {
+    const { code, description, details } = outcome;
+    return { kind: "error", messageId, code, description, details };
+  }
+  const { kind, payload } = outcome as Extract<InboundOutcome, { kind: "response" }>;
+  return kind === "response" && isObject(payload)
+    ? { kind: "result", messageId, payload }
+    : undefined;
+}
+
+/** The outcome that `answer` is, which no one can change. */
+function outcomeOf({ message, payload }: Answer): InboundOutcome {
+  const given = deepFreeze(payload) as Payload;
+  return message.kind === "result"
+    ? Object.freeze({ kind: "response", payload: given })
+    : rejectCall(message.code as Rejection["code"], message.description, given);
+}
 
 /** Why `payload` is invalid. Throws when a schema of the offer is malformed. */
 export function check(
@@ -73,7 +144,6 @@ function refusedPayload({
     : undefined;
 }
 
-/** Gives what takes the messages of the channel, which never throws. */
 export function createInbound({
   scope,
   handlers,
@@ -82,6 +152,10 @@ export function createInbound({
   settle,
   fits,
   emit,
+  ended,
+  clock,
+  scheduler,
+  handling,
 }: {
   readonly scope: EngineScope;
   readonly handlers: ReadonlyMap<string, Handler>;
@@ -93,20 +167,43 @@ export function createInbound({
   /** As `Outbound.fits`. */
   readonly fits: (raw: string) => boolean;
   readonly emit: SessionEvents["emit"];
-}): (message: InboundMessage) => void {
+  /** Whether the connection has ended, which `abort` may be yet to follow. */
+  readonly ended: () => boolean;
+  readonly clock: Clock;
+  readonly scheduler: Scheduler;
+  readonly handling: Handling;
+}): {
+  /** Takes the messages of the channel. Never throws. */
+  readonly receive: (message: InboundMessage) => void;
+  /** Ends the messages in flight, without a word, and handles none afterwards. */
+  readonly abort: (cause?: unknown) => void;
+} {
   const { version, offer, role } = scope;
-  /** The ids of the CALLs whose handler has not been answered for yet. */
-  const handling = new Set<string>();
+  const { session, connection, middleware, limits } = handling;
+  const inFlight = createInFlight({ scheduler, ...limits });
 
+  /** For a message that the end may have given up unseen: one that is not in flight. */
+  const tell: typeof emit = (occurrence) => {
+    if (!ended()) emit(occurrence);
+  };
+
+  /** Never rejects. */
+  function start(task: () => Promise<void>): void {
+    void task().catch(() => tell({ type: "receive-error" }));
+  }
+
+  /** Not after the end. A reply handed over before it still tells its failure. */
   async function write(message: ReplyMessage, raw: string): Promise<void> {
+    if (ended()) return;
     const written = await post(message, raw);
     if (written.ok) return;
     const { kind, messageId } = message;
     emit({ type: "write-failure", messageType: messageTypes[kind], messageId });
   }
 
-  /** Rejects when the reply cannot be encoded. */
+  /** Rejects when the reply cannot be encoded. Makes none after the end. */
   async function reply(message: ReplyMessage): Promise<void> {
+    if (ended()) return;
     const encoded = encode(message);
     if (!encoded.ok) throw encoded.error;
     await write(message, encoded.value.raw);
@@ -116,7 +213,7 @@ export function createInbound({
   function refusalCode({ kind, messageId, action }: IncomingAction): string | undefined {
     // A CALLERROR covers it (J16, P4-201 and P4-21 §4.2.3), and no code is
     // assigned to it: GenericError is an implementation policy.
-    if (kind === "call" && handling.has(messageId)) return "GenericError";
+    if (kind === "call" && inFlight.hasCall(messageId)) return "GenericError";
     return refusalOf(scope, kind, action, peer(role));
   }
 
@@ -129,7 +226,7 @@ export function createInbound({
   // anything else is reported, and a CALL is answered with its payload code.
   async function refusePayload(incoming: IncomingAction, code: string): Promise<void> {
     const { kind, messageId, action } = incoming;
-    emit({ type: "invalid-payload", messageType: messageTypes[kind], messageId, action });
+    tell({ type: "invalid-payload", messageType: messageTypes[kind], messageId, action });
     await refuse(incoming, code);
   }
 
@@ -191,70 +288,120 @@ export function createInbound({
     else if (due) await reply({ description: "", details: {}, ...due });
   }
 
-  /** The only place that runs a handler, and at once. */
-  async function invoke(
+  /**
+   * What a CALL is answered with for `outcome`. Undefined when it is neither a
+   * rejection that its edition admits nor a valid response, or does not fit.
+   */
+  function read(
     { messageId, action }: IncomingAction,
-    handler: Handler,
-    payload: Payload,
-  ): Promise<HandlerOutcome> {
-    try {
-      return { kind: "result", payload: await handler(payload) };
-    } catch {
-      emit({ type: "handler-error", messageId, action });
-      return errorOutcome("InternalError");
-    }
-  }
-
-  /** The text of the response of a handler, which must be valid. */
-  function encodeResponse(
-    response: Extract<ReplyMessage, { kind: "result" }>,
-    action: string,
+    outcome: InboundOutcome,
     context: ValidationContext | undefined,
-  ): string | undefined {
+  ): Answer | undefined {
     try {
-      // In the try too: reading what a handler gave may throw (a revoked proxy).
-      const encoded = isObject(response.payload) ? encode(response) : undefined;
-      if (
-        encoded?.ok &&
-        fits(encoded.value.raw) &&
-        !check(offer, action, "response", encoded.value.payload, context)
-      ) {
-        return encoded.value.raw;
+      // In the try too: reading what an application gave may throw (a revoked proxy).
+      const message = replyTo(messageId, outcome);
+      if (!message) return undefined;
+      const encoded = encode(message);
+      if (!encoded.ok) return undefined;
+      const { raw, payload } = encoded.value;
+      if (!fits(raw)) return undefined;
+      if (message.kind === "result" && check(offer, action, "response", payload, context)) {
+        return undefined;
       }
+      return { message, raw, payload };
     } catch {
-      // A response that cannot be checked is not sent.
+      // What cannot be checked is not sent.
+      return undefined;
     }
-    emit({ type: "handler-error", messageId: response.messageId, action });
-    return undefined;
   }
 
-  async function handle(
+  /** The only place that runs a handler, and at once when nothing is around it. */
+  async function run(
     incoming: IncomingAction,
-    handler: Handler,
     payload: Payload,
-  ): Promise<void> {
+    entry: { readonly signal: AbortSignal; readonly active: boolean },
+  ): Promise<Answer | undefined> {
     const { kind, messageId, action } = incoming;
+    const { signal } = entry;
+    const receivedAt = timestamp(clock);
+    // The clock may have ended the message.
+    if (!entry.active) return undefined;
+    const context = Object.freeze({ session, messageId, action, connection, signal, receivedAt });
     // Before the handler, which may change its request.
-    const context = responseContext(action, payload);
-    if (kind === "send") {
-      await invoke(incoming, handler, payload);
-      return;
+    const request = responseContext(action, payload);
+    /** The outcomes that were checked, with the text that was. */
+    const answers = new Map<InboundOutcome, Answer>();
+    const report = (reason: "exception" | "response" | "middleware") =>
+      emit({ type: "handler-error", reason, messageId, action });
+
+    const outcome = await compose<MessageContext, InboundOutcome>(middleware, {
+      context,
+      active: () => entry.active,
+      async innermost() {
+        let answered: InboundOutcome = rejectCall("NotSupported");
+        const handler = handlers.get(action);
+        if (handler) {
+          const given = await handler(payload, context);
+          if (kind === "send") return handled;
+          answered = isRejection(given) ? given : { kind: "response", payload: given as Payload };
+        }
+        // Without middleware nothing else checks it, nor sees it afterwards.
+        if (kind === "call" && middleware.length === 0 && entry.active) {
+          const answer = read(incoming, answered, request);
+          if (answer) answers.set(answered, answer);
+          // Reading it may have ended the message.
+          else if (entry.active) report("response");
+        }
+        return answered;
+      },
+      check(given) {
+        if (kind === "send") return isRejection(given) ? given : handled;
+        const answer = read(incoming, given as InboundOutcome, request);
+        if (!answer) return undefined;
+        const checked = outcomeOf(answer);
+        answers.set(checked, answer);
+        return checked;
+      },
+      refusal: failed,
+      report,
+    });
+    return answers.get(outcome);
+  }
+
+  async function handle(incoming: IncomingAction, payload: Payload): Promise<void> {
+    const { kind, messageId, action } = incoming;
+    const admission = inFlight.admit({
+      ...(kind === "call" && { callId: messageId }),
+      expired: () =>
+        start(async () => {
+          // What ends the connection may run the deadlines that it cancels.
+          if (ended()) return;
+          emit({ type: "handler-error", reason: "deadline", messageId, action });
+          await refuse(incoming, "InternalError");
+        }),
+    });
+    if (admission.kind === "closed") return;
+    if (admission.kind === "full") {
+      emit({ type: "overload", messageType: messageTypes[kind], messageId, action });
+      // No code is assigned to it either: GenericError is an implementation policy.
+      return refuse(incoming, "GenericError");
     }
-    let answer: ReplyMessage;
-    let raw: string | undefined;
-    handling.add(messageId);
+    if (admission.kind === "failed") {
+      emit({ type: "receive-error" });
+      return refuse(incoming, "InternalError");
+    }
+    const { entry } = admission;
+    let answer: Answer | undefined;
+    let due: boolean;
     try {
-      answer = { ...(await invoke(incoming, handler, payload)), messageId };
-      if (answer.kind === "result") raw = encodeResponse(answer, action, context);
+      answer = await run(incoming, payload, entry);
     } finally {
       // Free again before the reply, which its receiver may answer at once.
-      handling.delete(messageId);
+      due = entry.settle();
     }
-    if (raw !== undefined) await write(answer, raw);
-    else
-      await reply(
-        answer.kind === "error" ? answer : { ...errorOutcome("InternalError"), messageId },
-      );
+    if (!due) return;
+    if (answer) await write(answer.message, answer.raw);
+    else await refuse(incoming, "InternalError");
   }
 
   async function receiveAction(message: ActionMessage): Promise<void> {
@@ -267,14 +414,13 @@ export function createInbound({
     try {
       failure = check(offer, action, kind === "call" ? "request" : "send", payload);
     } catch {
-      emit({ type: "receive-error" });
+      tell({ type: "receive-error" });
       return refuse(message, "InternalError");
     }
     if (failure) return refusePayload(message, failure.code);
-    const handler = handlers.get(action);
     // Recognized, and not supported: a known action is never NotImplemented.
-    if (!handler) return refuse(message, "NotSupported");
-    return handle(message, handler, payload as Payload);
+    if (middleware.length === 0 && !handlers.has(action)) return refuse(message, "NotSupported");
+    return handle(message, payload as Payload);
   }
 
   async function receive(message: InboundMessage): Promise<void> {
@@ -291,7 +437,8 @@ export function createInbound({
     }
   }
 
-  return (message) => {
-    void receive(message).catch(() => emit({ type: "receive-error" }));
+  return {
+    receive: (message) => start(() => receive(message)),
+    abort: (cause) => inFlight.abortAll(cause),
   };
 }
