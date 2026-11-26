@@ -298,6 +298,62 @@ describe("memory link programmer errors", () => {
   });
 });
 
+describe("memory link rejections", () => {
+  /** The error of a write that leaves its outcome unknown. */
+  async function unknownOutcome(write: Promise<void>): Promise<Error> {
+    const error = await failure(write);
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(NotTransmittedError);
+    expect(error).toMatchObject({
+      message: "The memory link left the outcome of the write unknown",
+    });
+    return error as Error;
+  }
+
+  it.each([
+    [true, ["0 csms a", "0 csms b"]],
+    [false, ["0 csms b"]],
+  ])("rejects the write without proof, delivered: %s", async (delivered, expected) => {
+    const cause = new Error("connection reset");
+    const { link, events, settle } = setup(({ index }) =>
+      index === 0 ? { kind: "reject", delivered, cause } : { kind: "deliver" },
+    );
+    expect((await unknownOutcome(link.station.write("a"))).cause).toBe(cause);
+    await link.station.write("b");
+    await settle();
+    expect(events).toEqual(expected);
+  });
+
+  it("wraps a NotTransmittedError given as its cause", async () => {
+    const cause = new NotTransmittedError("given by the script");
+    const { link } = setup(() => ({ kind: "reject", delivered: true, cause }));
+    expect((await unknownOutcome(link.station.write("a"))).cause).toBe(cause);
+  });
+
+  it("refuses a rejection that does not say whether it delivered", async () => {
+    const delivery = { kind: "reject" } as unknown as MemoryDelivery;
+    const { link, events, settle } = setup(() => delivery);
+    const error = await refusal(link.station.write("a"));
+    expect(error).toBeInstanceOf(TypeError);
+    expect(error).toMatchObject({
+      message: "A rejection must say whether the frame was delivered",
+    });
+    await settle();
+    expect(events).toEqual([]);
+  });
+
+  it("refuses the write once the intercept disconnected the link", async () => {
+    const cause = new Error("cable cut");
+    const { link, events, settle } = setup(() => {
+      link.disconnect(cause);
+      return { kind: "reject", delivered: true };
+    });
+    expect(await refusal(link.station.write("a"))).toBe(cause);
+    await settle();
+    expect(events).toEqual(["0 station closed: cable cut", "0 csms closed: cable cut"]);
+  });
+});
+
 describe("memory link disconnection", () => {
   it("rejects writes at once, with the cause of the disconnection", async () => {
     const frames: MemoryFrame[] = [];

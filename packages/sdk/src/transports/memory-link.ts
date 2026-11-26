@@ -22,7 +22,12 @@ export type MemoryDelivery =
    * Delivers the frame, and `copies` more of it (1 by default, an integer from
    * 1) right after it, or `ms` milliseconds later.
    */
-  | { readonly kind: "duplicate"; readonly copies?: number; readonly ms?: number };
+  | { readonly kind: "duplicate"; readonly copies?: number; readonly ms?: number }
+  /**
+   * Delivers the frame or not, then rejects its write without proof that nothing
+   * left: with an `Error` whose `cause` is `cause`, never a `NotTransmittedError`.
+   */
+  | { readonly kind: "reject"; readonly delivered: boolean; readonly cause?: unknown };
 
 /** One connection between a station and a CSMS, in memory. */
 export interface MemoryLink {
@@ -111,8 +116,9 @@ function createInbox(ended: () => End | undefined): Inbox {
  * Subscribing again replaces the listener. An error thrown by a listener is not
  * caught: the runtime reports it as uncaught, and later frames still arrive.
  *
- * A write that rejects delivers nothing, and proves it: it rejects with a
- * `NotTransmittedError`, so a session fails its message as not written. Once
+ * A write that the link refuses delivers nothing, and proves it: it rejects with
+ * a `NotTransmittedError`, so a session fails its message as not written. Only
+ * a `reject` delivery leaves the outcome of a write unknown. Once
  * the link has ended, by `disconnect` or the `close` of either transport, writes
  * reject with one whose `cause` is the first one given. Frames not
  * delivered yet are discarded, their tasks are canceled, and each side is told
@@ -124,7 +130,8 @@ function createInbox(ended: () => End | undefined): Inbox {
  * per write, synchronously and in write order. Without it, every frame is
  * delivered. The write rejects with a `NotTransmittedError` whose `cause` is
  * the error it throws, or a `RangeError` when the number of copies is not an
- * integer from 1. A script cannot leave the outcome of a write unknown.
+ * integer from 1, or a `TypeError` when a `reject` does not say whether it
+ * delivered.
  */
 export function createMemoryLink(
   options: {
@@ -187,6 +194,12 @@ export function createMemoryLink(
         if (ms === undefined) repeat();
         return;
       }
+      case "reject":
+        if (typeof delivery.delivered !== "boolean") {
+          throw new TypeError("A rejection must say whether the frame was delivered");
+        }
+        if (delivery.delivered) inbox.arrive(raw);
+        return;
       default:
         throw new TypeError("Unknown memory delivery");
     }
@@ -215,6 +228,12 @@ export function createMemoryLink(
           deliver(inboxes[to], raw, delivery);
         } catch (error) {
           throw refuse(error);
+        }
+        // Outside the refusals: this error must not prove that nothing left.
+        if (delivery.kind === "reject") {
+          throw new Error("The memory link left the outcome of the write unknown", {
+            cause: delivery.cause,
+          });
         }
       },
       subscribe: inboxes[from].subscribe,

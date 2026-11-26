@@ -204,7 +204,22 @@ copy of the package throws one the session does not recognize: the message then 
 `outcome-unknown`, the safe side. This holds for CALLs, SENDs and replies; a refused reply gives a `write-failure` event either
 way. That a failed write leaves the outcome unknown is an implementation policy: no clause that we
 found says what a refused write means. The memory link proves every write it refuses: it never
-delivers part of one.
+delivers part of one. Only a `reject` delivery leaves the outcome unknown.
+
+The `intercept` of `createMemoryLink` (`/transports/memory`) returns one delivery per write:
+
+- `deliver`: the frame arrives.
+- `drop`: the frame is lost, and its write resolves.
+- `delay`: the frame arrives `ms` milliseconds later, on the scheduler of the link.
+- `duplicate`: the frame arrives, then `copies` more of it, at once or `ms` milliseconds later.
+- `reject`: the frame arrives if `delivered` is `true`, then the write rejects with an `Error`,
+  never a `NotTransmittedError`, whose `cause` is the given `cause`. The message ends as
+  `outcome-unknown`, `transport`, whether or not the peer got it.
+
+An `intercept` that throws, or returns a delivery the link does not know or cannot apply (a
+`delay` or `duplicate` with `ms` on a link without a scheduler, `copies` that is not an integer
+from 1, a `reject` whose `delivered` is not a boolean), refuses the write with a
+`NotTransmittedError`, and nothing arrives.
 
 A CALL whose handler on the peer awaits a CALL of its own can wait for this side, and this side
 for the peer, when other CALLs are ahead. Their deadlines end it, or that of the

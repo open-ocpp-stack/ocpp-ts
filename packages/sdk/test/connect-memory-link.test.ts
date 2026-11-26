@@ -4,8 +4,10 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   call,
+  callResultError,
   createCsms,
   createStation,
+  NotTransmittedError,
   onCall,
   onEvent,
   onSend,
@@ -625,6 +627,87 @@ describe("a link that ends", () => {
     streaming.link.disconnect(cause);
     await streaming.time.advance(LONG_MS);
     expect(streaming.received).toEqual([]);
+  });
+});
+
+describe("a write with an unknown outcome", () => {
+  const cause = new Error("connection reset");
+  const reject = (delivered: boolean): MemoryDelivery => ({ kind: "reject", delivered, cause });
+  /** The failure of a message whose write rejected without proof. */
+  const unknown = {
+    ok: false,
+    error: {
+      kind: "outcome-unknown",
+      reason: "transport",
+      cause: expect.objectContaining({ cause }),
+    },
+  };
+
+  it.each([
+    [true, ["csms A"]],
+    [false, []],
+  ])("ends a call as outcome-unknown, delivered: %s", async (delivered, expected) => {
+    const { time, handled, station } = connected16(faulty("station", 0, reject(delivered)));
+    const outcome = track(call(station, "BootNotification", boot()));
+    await time.advance(0);
+    expect([outcome, handled]).toEqual([[unknown], expected]);
+  });
+
+  it.each([
+    [true, [1]],
+    [false, []],
+  ])("ends a SEND as outcome-unknown, delivered: %s", async (delivered, expected) => {
+    const { time, received, station } = connected21(faulty("station", 0, reject(delivered)));
+    expect(await send(station, "NotifyPeriodicEventStream", stream(1))).toEqual(unknown);
+    await time.advance(0);
+    expect(received).toEqual(expected);
+  });
+
+  it.each([
+    [true, ["FormatViolation"]],
+    [false, []],
+  ])("ends a CALLRESULTERROR as outcome-unknown, delivered: %s", async (delivered, expected) => {
+    // The station writes the Heartbeat, then the CALLRESULTERROR.
+    const { time, link } = scripted(faulty("station", 1, reject(delivered)));
+    const endpoints = endpoints21(time);
+    const { station, csms } = unwrap(connectMemory(endpoints.station, endpoints.csms, { link }));
+    onCall(csms, "Heartbeat", () => ({ currentTime: "2026-01-01T00:00:00Z" }));
+    const refused: string[] = [];
+    onEvent(csms, "call-result-error", ({ code }) => void refused.push(code));
+    const operation = submit(station, "Heartbeat", {});
+    await time.advance(0);
+    expect(await operation.outcome).toMatchObject({ ok: true });
+    const result = await callResultError(station, operation.messageId, "FormatViolation");
+    await time.advance(0);
+    expect([result, refused]).toEqual([unknown, expected]);
+  });
+
+  // The contrast: a write the link refuses proves that nothing left.
+  describe("against an intercept that throws", () => {
+    const thrown = new Error("thrown by the script");
+    const throwing: Script = (frame) => {
+      if (frame.from === "station" && frame.index === 0) throw thrown;
+      return deliver;
+    };
+    /** The failure of a message whose write the link refused. */
+    const notTransmitted = {
+      ok: false,
+      error: { kind: "transport", cause: expect.any(NotTransmittedError) },
+    };
+
+    it("ends a call as not transmitted", async () => {
+      const { time, handled, station } = connected16(throwing);
+      const outcome = track(call(station, "BootNotification", boot()));
+      await time.advance(0);
+      expect([outcome, handled]).toEqual([[notTransmitted], []]);
+    });
+
+    it("ends a SEND as not transmitted", async () => {
+      const { time, received, station } = connected21(throwing);
+      const result = await send(station, "NotifyPeriodicEventStream", stream(1));
+      await time.advance(0);
+      expect([result, received]).toEqual([notTransmitted, []]);
+    });
   });
 });
 
