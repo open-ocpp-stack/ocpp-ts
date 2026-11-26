@@ -12,7 +12,7 @@ import type {
   AuthorizationOptions,
   CustomDataDescriptor,
   DataTransferDescriptor,
-  JsonDataTransferDescriptor,
+  EncodedDataTransferDescriptor,
   ValidationExtensions,
   Validator,
   VersionSchemas,
@@ -152,16 +152,16 @@ type Registry<V extends Version, K extends "customData" | "dataTransfer"> = Excl
 type Transfers = readonly DataTransferDescriptor[];
 // Where `dataEncoding` is refused, and where it is accepted.
 type PlainTransfers = readonly (DataTransferDescriptor & { readonly dataEncoding?: undefined })[];
-type JsonTransfers = readonly (DataTransferDescriptor | JsonDataTransferDescriptor)[];
+type EncodedTransfers = readonly (DataTransferDescriptor | EncodedDataTransferDescriptor)[];
 type Customs = readonly CustomDataDescriptor[];
 export type Transfer15 = Expect<Equal<Registry<"1.5", "dataTransfer">, PlainTransfers>>;
-export type Transfer16 = Expect<Equal<Registry<"1.6", "dataTransfer">, JsonTransfers>>;
+export type Transfer16 = Expect<Equal<Registry<"1.6", "dataTransfer">, EncodedTransfers>>;
 export type Transfer2x = Expect<Equal<Registry<"2.0.1" | "2.1", "dataTransfer">, PlainTransfers>>;
 export type Custom1x = Expect<Equal<Registry<"1.2" | "1.5" | "1.6", "customData">, never>>;
 export type Custom201 = Expect<Equal<Registry<"2.0.1", "customData">, Customs>>;
 export type Custom21 = Expect<Equal<Registry<"2.1", "customData">, Customs>>;
 // Without a known version, every registry some version has is accepted.
-export type AnyTransfer = Expect<Equal<Registry<Version, "dataTransfer">, JsonTransfers>>;
+export type AnyTransfer = Expect<Equal<Registry<Version, "dataTransfer">, EncodedTransfers>>;
 export type AnyCustom = Expect<Equal<Registry<Version, "customData">, Customs>>;
 
 // A generic version takes the registry: the refusal on 1.2 is a TypeError at creation.
@@ -321,8 +321,10 @@ export const defaultOptions12 = (options: AuthorizationOptions) =>
   authorizeAction({ version: "1.2", ...boot }, options);
 
 // A version that may be 1.2 takes the registry, and so does an untyped one.
-export type UnionTransfer = Expect<Equal<Registry<"1.2" | "1.6", "dataTransfer">, JsonTransfers>>;
-export type UntypedTransfer = Expect<Equal<Registry<any, "dataTransfer">, JsonTransfers>>;
+export type UnionTransfer = Expect<
+  Equal<Registry<"1.2" | "1.6", "dataTransfer">, EncodedTransfers>
+>;
+export type UntypedTransfer = Expect<Equal<Registry<any, "dataTransfer">, EncodedTransfers>>;
 export const unionTransfer = (
   version: "1.2" | "1.6",
   schemas: VersionSchemas<"1.2" | "1.6">,
@@ -413,7 +415,7 @@ const encoded = defineDataTransfer<Level>({
   dataEncoding: "json",
   request: schema,
 });
-export type Encoded = Expect<Equal<typeof encoded, JsonDataTransferDescriptor<Level>>>;
+export type Encoded = Expect<Equal<typeof encoded, EncodedDataTransferDescriptor<Level>>>;
 export type NotEncoded = Expect<Equal<typeof transfer, DataTransferDescriptor>>;
 export const encodedIsTransfer: DataTransferDescriptor<Level> = encoded;
 const validator16 = createValidator({

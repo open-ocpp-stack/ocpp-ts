@@ -83,7 +83,7 @@ export type {
   CustomDataDescriptor,
   DataTransferDescriptor,
   ExtensionRoute,
-  JsonDataTransferDescriptor,
+  EncodedDataTransferDescriptor,
   ValidationContext,
   ValidationExtensions,
 } from "./extensions.js";

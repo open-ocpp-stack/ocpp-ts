@@ -52,7 +52,7 @@ export interface DataTransferDescriptor<Data = unknown, ResponseData = unknown> 
  * the payload keeps the text. `data` that is not JSON fails with the keyword
  * `dataEncoding`.
  */
-export interface JsonDataTransferDescriptor<
+export interface EncodedDataTransferDescriptor<
   Data = unknown,
   ResponseData = unknown,
 > extends DataTransferDescriptor<Data, ResponseData> {
@@ -83,8 +83,8 @@ type DataTransferRegistry<V extends Version> = ([unknown] extends [V] ? Version 
   ? never
   : ([unknown] extends [V] ? Version : V) extends PlainDataVersion
     ? readonly PlainDataTransferDescriptor[]
-    : readonly (DataTransferDescriptor | JsonDataTransferDescriptor)[];
-type AnyDataTransferDescriptor = PlainDataTransferDescriptor | JsonDataTransferDescriptor;
+    : readonly (DataTransferDescriptor | EncodedDataTransferDescriptor)[];
+type AnyDataTransferDescriptor = PlainDataTransferDescriptor | EncodedDataTransferDescriptor;
 
 /**
  * Extension registries of one validator. Every schema must declare `$schema`
@@ -100,7 +100,7 @@ export interface ValidationExtensions<
   /**
    * Refused when the version is exactly 1.2. The type takes it when the version
    * is not known, generic or one of several: `createValidator` then throws on 1.2.
-   * A {@link JsonDataTransferDescriptor} is refused likewise on every version but 1.6.
+   * An {@link EncodedDataTransferDescriptor} is refused likewise on every version but 1.6.
    */
   readonly dataTransfer?: DataTransferRegistry<V>;
   readonly customData?: V extends CustomDataVersion ? readonly CustomDataDescriptor[] : never;
@@ -198,8 +198,8 @@ export function defineAction<const Name extends string, Req = unknown, Res = unk
  * a validator decode `data` before its schema applies, on OCPP 1.6 only.
  */
 export function defineDataTransfer<Data = unknown, ResponseData = unknown>(
-  descriptor: Omit<JsonDataTransferDescriptor<Data, ResponseData>, "~types">,
-): JsonDataTransferDescriptor<Data, ResponseData>;
+  descriptor: Omit<EncodedDataTransferDescriptor<Data, ResponseData>, "~types">,
+): EncodedDataTransferDescriptor<Data, ResponseData>;
 export function defineDataTransfer<Data = unknown, ResponseData = unknown>(
   descriptor: Omit<DataTransferDescriptor<Data, ResponseData>, "~types"> & {
     readonly dataEncoding?: undefined;
