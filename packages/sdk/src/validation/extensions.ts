@@ -493,14 +493,32 @@ export function decodeJsonData(
  */
 export type PropertyLookup = (diagnostic: object) => string | undefined;
 
-/** Key of the {@link PropertyLookup} of a validator; not in its public type. */
+/**
+ * Key of an internal option of `createValidator`, not in its public type: a
+ * function that receives the {@link PropertyLookup} of the validator. The
+ * validator itself carries no lookup, so no holder of it and of an event finds
+ * the name a peer chose.
+ */
 export const PROPERTY_LOOKUP = Symbol("propertyLookup");
 
-const NO_PROPERTY: PropertyLookup = () => undefined;
+/** The internal option that {@link PROPERTY_LOOKUP} names. */
+export interface PropertyLookupSink {
+  readonly [PROPERTY_LOOKUP]?: (lookup: PropertyLookup) => void;
+}
 
-/** The lookup of a validator, or one that finds no property when it has none. */
-export const propertyLookupOf = (validator: object): PropertyLookup =>
-  (validator as { readonly [PROPERTY_LOOKUP]?: PropertyLookup })[PROPERTY_LOOKUP] ?? NO_PROPERTY;
+/**
+ * `options` with a {@link PROPERTY_LOOKUP} sink, and the lookup of the
+ * validator `createValidator` then creates from them; until then, it finds none.
+ */
+export function withPropertyLookup<O extends object>(
+  options: O,
+): readonly [O & PropertyLookupSink, PropertyLookup] {
+  let received: PropertyLookup = () => undefined;
+  const sink = (lookup: PropertyLookup) => {
+    received = lookup;
+  };
+  return [{ ...options, [PROPERTY_LOOKUP]: sink }, (diagnostic) => received(diagnostic)];
+}
 
 /**
  * Copies of `diagnostics`, each with the property `lookup` finds for it, if any:

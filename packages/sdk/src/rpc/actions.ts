@@ -22,6 +22,7 @@ import type {
   ValidationExtensions,
   Validator,
 } from "../validation/index.js";
+import type { PropertyLookup } from "../validation/extensions.js";
 import type { RpcErrorCode } from "../wire/index.js";
 import type { OfferCompatibility } from "./compatibility.js";
 import type { CapturedContent } from "./events.js";
@@ -177,6 +178,8 @@ export type SendPayload<V extends Version, A> = Single<
 export interface OfferInternals<V extends SessionVersion = SessionVersion> {
   readonly version: V;
   readonly validator: Validator<V>;
+  /** The property each structural diagnostic of `validator` names; never public. */
+  readonly propertyOf: PropertyLookup;
   /** Deeply frozen. */
   readonly extensions: ValidationExtensions<V>;
   /** Absent in strict. */

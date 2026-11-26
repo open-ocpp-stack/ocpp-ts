@@ -98,6 +98,7 @@ describe("the compatibility of an offer", () => {
       expect(Reflect.ownKeys(internalsOf("1.6", compatibility as Compatibility))).toEqual([
         "version",
         "validator",
+        "propertyOf",
         "extensions",
       ]);
     }
@@ -567,7 +568,7 @@ describe("no rule runs", () => {
         payload: payload as never,
         // What strict validation says of the null messageId of `wide`.
         failure: { diagnostics: [{ instancePath: "/messageId", keyword: "type" }] } as never,
-        diagnostics: [{ instancePath: "/messageId", keyword: "type" }],
+        propertyOf: () => undefined,
       },
       () => true,
     );
@@ -593,6 +594,17 @@ describe("no rule runs", () => {
     const data = Object.setPrototypeOf({ a: 1 }, inherited) as object;
     expect(review(wide(data))?.report.verdict).toBe("accepted");
   });
+});
+
+it("names no property of a refused payload that no rule selects", async () => {
+  const propertyOf = vi.fn(() => undefined);
+  const peer = open({ ...bootOffer("apply", iccid), propertyOf });
+  peer.handle("Authorize", { idTagInfo: { status: "Accepted" } });
+  await peer.receive("Authorize", { idTag: 7 });
+  expect(peer.written).toEqual([error("TypeConstraintViolation")]);
+  expect(propertyOf).not.toHaveBeenCalled();
+  await peer.receive("BootNotification", { ...nullBoot, extra: 1 });
+  expect(propertyOf).toHaveBeenCalled();
 });
 
 it("rules that throw leave a request refused as in strict", async () => {

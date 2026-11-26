@@ -58,6 +58,7 @@ import type {
   DecodedData,
   ExtensionIssue,
   PropertyLookup,
+  PropertyLookupSink,
   ValidationContext,
   ValidationExtensions,
 } from "./extensions.js";
@@ -573,17 +574,11 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
     return payload;
   }
 
-  // The overloads only narrow the payload type; one implementation serves them all.
-  // The lookup is not in the public type. A symbol key: `Object.keys` and JSON
-  // skip it, and a spread of the validator keeps it.
+  // Given to the internal sink only: the validator does not carry it.
   const lookup: PropertyLookup = (found) => properties.get(found);
-  return Object.freeze({
-    version,
-    validate,
-    safeParse,
-    parse,
-    [PROPERTY_LOOKUP]: lookup,
-  }) as unknown as Validator<V, X>;
+  (options as PropertyLookupSink)[PROPERTY_LOOKUP]?.(lookup);
+  // The overloads only narrow the payload type; one implementation serves them all.
+  return Object.freeze({ version, validate, safeParse, parse }) as Validator<V, X>;
 }
 
 /** A malformed context is a programmer error, whatever the action. */

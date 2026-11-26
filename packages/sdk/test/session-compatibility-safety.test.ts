@@ -8,7 +8,7 @@ import type { CompatibilityMode } from "../src/compatibility/index.js";
 import { createCsms, createStation, call, defineOffer, onCall } from "../src/index.js";
 import type { Result } from "../src/index.js";
 import { connectMemory } from "../src/transports/memory.js";
-import { propertyLookupOf, withNamedProperties } from "../src/validation/extensions.js";
+import { withNamedProperties, withPropertyLookup } from "../src/validation/extensions.js";
 import { createValidator } from "../src/validation/index.js";
 import { schemas as schemas16 } from "../src/validation/v16.js";
 import { schemas as schemas201 } from "../src/validation/v201.js";
@@ -100,7 +100,7 @@ describe("a rule runs only where strict validation finds the payload wrong", () 
       ["rename", "skipped"],
     ]);
     const diagnostics = event?.failure?.diagnostics ?? [];
-    expect(diagnostics.map((found) => Object.keys(found))).toEqual([
+    expect(diagnostics.map((found) => Reflect.ownKeys(found))).toEqual([
       ["instancePath", "keyword", "category", "code"],
     ]);
     expect(JSON.stringify(event?.failure)).not.toContain('"Data"');
@@ -296,11 +296,11 @@ describe("the limits of the schema engine hold for a normalized payload", () => 
     })),
   });
   const given = profile("2.0.1", [rename("/ReportData", "reportData", "NotifyReport")]);
-  const strict = createValidator({ version: "2.0.1", schemas: schemas201 });
+  const [options, lookup] = withPropertyLookup({ version: "2.0.1", schemas: schemas201 } as const);
+  const strict = createValidator(options);
   const normalize = (payload: object) => {
     const result = strict.validate("NotifyReport", "request", payload);
     const rules = compileRules(given, "2.0.1")("NotifyReport", "incoming-request");
-    const lookup = propertyLookupOf(strict);
     const diagnostics = result.ok ? [] : withNamedProperties(lookup, result.error.diagnostics);
     return applyRules(rules, payload, "apply", diagnostics).normalized;
   };

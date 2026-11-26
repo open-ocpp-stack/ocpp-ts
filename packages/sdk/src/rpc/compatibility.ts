@@ -1,7 +1,6 @@
 // The compatibility of an offer: which rules run on a refused payload, and what
 // they make of it.
 import { applyRules, compileRules } from "../compatibility/apply.js";
-import type { Diagnostic } from "../compatibility/apply.js";
 import { defineCompatibilityProfile } from "../compatibility/index.js";
 import type {
   CompatibilityDirection,
@@ -11,7 +10,8 @@ import type {
 import { DEFAULT_MAX_DEPTH } from "../json-schema/index.js";
 import { deepFreeze } from "../model/deep-freeze.js";
 import type { ProtocolProfile } from "../model/index.js";
-import { expect } from "../validation/extensions.js";
+import { expect, withNamedProperties } from "../validation/extensions.js";
+import type { PropertyLookup } from "../validation/extensions.js";
 import type { ValidationFailure } from "../validation/index.js";
 import { isObject } from "../wire/frames.js";
 import type { Payload } from "../wire/index.js";
@@ -54,8 +54,11 @@ export interface OfferCompatibility {
       readonly direction: CompatibilityDirection;
       readonly payload: Payload;
       readonly failure: ValidationFailure<SessionVersion>;
-      /** Those of `failure`, with the property each structural one names. */
-      readonly diagnostics: readonly Diagnostic[];
+      /**
+       * The property each structural diagnostic of `failure` names; read only
+       * when a rule is selected.
+       */
+      readonly propertyOf: PropertyLookup;
     },
     /** Whether strict validation accepts this payload. Must not throw. */
     accepts: (payload: unknown) => boolean,
@@ -179,7 +182,7 @@ export function compileCompatibility(
   if (mode === "strict") return undefined;
 
   return {
-    review({ action, direction, payload, failure, diagnostics }, accepts) {
+    review({ action, direction, payload, failure, propertyOf }, accepts) {
       const selected = compiled
         .map(({ id, select }) => ({ profile: id, rules: select(action, direction) }))
         .filter(({ rules }) => rules.length > 0);
@@ -194,7 +197,7 @@ export function compileCompatibility(
         selected.flatMap(({ rules: own }) => own),
         payload,
         mode,
-        diagnostics,
+        withNamedProperties(propertyOf, failure.diagnostics),
       );
       const rules = outcomes.map((outcome, index) => ({
         profile: profiles[index] as string,

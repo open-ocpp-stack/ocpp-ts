@@ -1,7 +1,6 @@
 // What a session makes of the messages it receives.
 import { deepFreeze } from "../model/deep-freeze.js";
 import type { Result } from "../model/index.js";
-import { propertyLookupOf, withNamedProperties } from "../validation/extensions.js";
 import type { PayloadKind, ValidationContext, ValidationFailure } from "../validation/index.js";
 import { isObject, versionRules } from "../wire/frames.js";
 import type { Payload } from "../wire/index.js";
@@ -295,10 +294,9 @@ export function createInbound({
       }
     };
     try {
-      const lookup = propertyLookupOf(offer.validator);
-      const diagnostics = withNamedProperties(lookup, failure.diagnostics);
+      const { propertyOf } = offer;
       return offer.compatibility?.review(
-        { action, direction, payload, failure, diagnostics },
+        { action, direction, payload, failure, propertyOf },
         accepts,
       );
     } catch {
