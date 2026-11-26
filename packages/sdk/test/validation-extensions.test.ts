@@ -287,15 +287,26 @@ describe("DataTransfer registry", () => {
     // OCPP 1.6 core §4.3: an UnknownVendorId response SHALL not carry data, and
     // data is part of the vendor agreement only with Accepted or Rejected.
     for (const version of ["1.5", "1.6", "2.0.1", "2.1"] as const) {
-      it(`requires response data only with Accepted or Rejected in ${version}`, () => {
+      it(`requires response data only with Accepted or Rejected, and checks any carried, in ${version}`, () => {
         const validator = validatorOf(version, { dataTransfer: [strict] });
         const keys = { dataTransfer: { vendorId: "acme" } };
-        const response = (status: string) =>
-          validator.validate("DataTransfer", "response", { status }, keys);
+        const response = (status: string, data?: unknown) =>
+          validator.validate(
+            "DataTransfer",
+            "response",
+            { status, ...(data !== undefined && { data }) },
+            keys,
+          );
         expect(response("UnknownVendorId")).toEqual({ ok: true, value: undefined });
         expect(response("UnknownMessageId")).toEqual({ ok: true, value: undefined });
         expect(pointers(response("Accepted"))).toEqual(["required "]);
         expect(pointers(response("Rejected"))).toEqual(["required "]);
+        // A data such a response does carry still goes to the response schema.
+        const legacy = version === "1.5" || version === "1.6";
+        const invalid = legacy ? "x" : { level: "x" };
+        const diagnostic = legacy ? "type /data" : "type /data/level";
+        expect(pointers(response("UnknownVendorId", invalid))).toEqual([diagnostic]);
+        expect(pointers(response("UnknownMessageId", invalid))).toEqual([diagnostic]);
       });
     }
 
