@@ -596,10 +596,12 @@ The slot is free while the handler may still run. If it stayed taken, 16 handler
 never end would have the session refuse everything for good. JavaScript cannot stop a
 handler that ignores its signal: it is overdue until its promise settles.
 
-**Overdue handlers.** At `maxOverdue` overdue handlers, a new CALL is answered
-`GenericError` and a new SEND is dropped, as above the bound, and the session emits
-`overload` with the `bound` `overdue`. Once one of them ends, messages are handled again.
-Without this second bound, handlers that never end would pile up, 16 more for each
+**Overdue handlers.** While at least `maxOverdue` handlers are overdue, a new CALL is
+answered `GenericError` and a new SEND is dropped, as above the bound, and the session
+emits `overload` with the `bound` `overdue`. Messages are handled again once fewer than
+`maxOverdue` are overdue. The messages admitted before may still pass their deadline: up to
+`maxOverdue + maxInFlight - 1` handlers can be overdue, 79 with the defaults, and as many run
+at most in a session, overdue or not. Without this second bound, handlers that never end would pile up, 16 more for each
 deadline with the defaults, about 1,920 an hour. It bounds what the endpoint keeps; it
 does not stop the handlers. A handler that starts long work should stop it when its
 signal aborts.

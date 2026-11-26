@@ -47,8 +47,11 @@ export interface HandlerLimits {
   readonly maxInFlight?: number | undefined;
   /**
    * The handlers past their deadline that have not ended yet, at least 1.
-   * JavaScript cannot stop them: at this bound, the session refuses new CALLs
-   * and SENDs as at `maxInFlight`, until one ends. Default: 64.
+   * JavaScript cannot stop them: while at least this many are overdue, the
+   * session refuses new CALLs and SENDs as at `maxInFlight`. The messages
+   * admitted before may still pass their deadline: up to
+   * `maxOverdue + maxInFlight - 1` handlers can be overdue, and as many run at
+   * most in a session, overdue or not. Default: 64.
    */
   readonly maxOverdue?: number | undefined;
   /**

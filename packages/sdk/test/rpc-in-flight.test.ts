@@ -162,6 +162,23 @@ describe("deadline of a message in flight", () => {
     expect(first.settle()).toBe(false);
   });
 
+  it("lets the messages admitted below the bound pass it, then refuses until fewer are overdue", async () => {
+    const { time, admit, enter, inFlight } = open({ maxInFlight: 2, maxOverdue: 2 });
+    const first = enter("first");
+    await time.advance(1000);
+    // One overdue, below the bound: two more are admitted, and expire.
+    const [second, third] = [enter("second"), enter("third")];
+    await time.advance(1000);
+    expect(inFlight.size).toBe(0);
+    // maxOverdue + maxInFlight - 1 overdue.
+    expect(admit("fourth")).toEqual({ kind: "full", bound: "overdue" });
+    first.settle();
+    expect(admit("fourth")).toEqual({ kind: "full", bound: "overdue" });
+    second.settle();
+    expect(admit("fourth").kind).toBe("admitted");
+    third.settle();
+  });
+
   it("gives each message its own deadline", async () => {
     const { time, expired, enter } = open({});
     const first = enter("first");

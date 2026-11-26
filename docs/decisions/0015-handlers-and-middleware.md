@@ -107,10 +107,11 @@ functions, fixed when the endpoint is created". All of them are implementation p
   free, the signal aborts, and the CALL is answered `InternalError`. What comes later is
   ignored.
 - **Overdue handlers**: JavaScript cannot stop a handler, and one that ignores its signal
-  keeps running past its deadline. Such a handler is overdue until its promise settles. At
-  64 overdue handlers for a session, by default, a new CALL or SEND is refused as above the
-  bound, with an `overload` event whose `bound` is `overdue` (`in-flight` for the first
-  bound). This keeps what the endpoint holds bounded; it does not end the handlers. An
+  keeps running past its deadline. Such a handler is overdue until its promise settles.
+  While at least 64 handlers of a session are overdue, by default, a new CALL or SEND is
+  refused as above the bound, with an `overload` event whose `bound` is `overdue`
+  (`in-flight` for the first bound). The messages admitted before may still pass their
+  deadline: up to `maxOverdue + maxInFlight - 1` handlers can be overdue, 79 by default. This keeps what the endpoint holds bounded; it does not end the handlers. An
   implementation policy, as the first bound.
 - **End of the connection**: every message in flight ends, without an answer or an event. Its
   slot, its id and its timer are free, and its signal aborts with the cause of the end. What
@@ -137,7 +138,7 @@ resulting behavior.
 - Neutral, because a message that is refused before the middleware keeps its own code: an
   invalid payload is not `SecurityError`, even before boot acceptance.
 - Good, because the handlers that ignore their signal no longer pile up without bound: with
-  the defaults, at most 16 in flight and 64 overdue. Without the second bound, 16 more could
+  the defaults, at most 79 run in a session, in flight or overdue. Without the second bound, 16 more could
   start for each deadline, about 1,920 an hour.
 - Bad, because once 64 handlers never end, the session refuses everything, as one without a
   deadline does at its first bound. Closing the session instead was not chosen: its
