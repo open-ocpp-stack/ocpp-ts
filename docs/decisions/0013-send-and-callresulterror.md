@@ -142,7 +142,7 @@ implementation policy where these clauses do not say it.
 
 ### CALLRESULTERROR given by the application
 
-- `rejectResult(session, messageId, code, description?, details?)` answers with a
+- `callResultError(session, messageId, code, description?, details?)` answers with a
   CALLRESULTERROR a CALLRESULT that is valid but that the application cannot process, as in
   P2-21 I08. It takes a 2.1 session over JSON, of either role, and a code of the RPC Framework
   Error Codes table of 2.1: other sessions and codes do not compile. At runtime, another
@@ -238,8 +238,8 @@ Limits left to other issues:
 - `session-call-result-error-received.test.ts` covers the event, its correlation, its capture,
   and peers that answer every CALLRESULTERROR, with `session-events.types.ts` for the types.
 - `rpc-inbound.test.ts` covers the rule with what the codec refuses.
-- `session-reject-result.test.ts` covers `rejectResult`: what it answers, what it refuses, its
-  content, its lane and its deadline, with `reject-result.types.ts` for the types.
+- `session-call-result-error-write.test.ts` covers `callResultError`: what it answers, what it refuses, its
+  content, its lane and its deadline, with `call-result-error.types.ts` for the types.
 
 ## Pros and Cons of the Options
 
@@ -276,7 +276,7 @@ Limits left to other issues:
 
 ### A function that refuses a correlated response afterwards
 
-- Good, because it is one function beside `send` and `rejectCall`, called where the response is
+- Good, because it is one function beside `send` and `callError`, called where the response is
   read.
 - Bad, because the session must remember which CALLRESULTs it may still refuse.
 

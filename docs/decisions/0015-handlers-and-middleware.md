@@ -83,12 +83,12 @@ ended", "Checked again, unless it is the frozen outcome of `next`", "Over the mi
 and the handler, and it frees the slot", "A CALLERROR `GenericError`" and "A list of
 functions, fixed when the endpoint is created". All of them are implementation policy.
 
-- **Rejection**: `rejectCall` gives a frozen value, branded at run time and in the types.
+- **CallError**: `callError` gives a frozen value, branded at run time and in the types.
   The handler returns it. An object of the same shape is not one, so that a vendor
   response cannot become an error. A code of another edition does not compile where
-  `rejectCall` is returned, and gives `InternalError` at run time. The compiler does not see
+  `callError` is returned, and gives `InternalError` at run time. The compiler does not see
   one that comes from a variable or a function beside an empty response, nor a copy that
-  keeps the type of a rejection. A rejection that is thrown is an exception.
+  keeps the type of a call error. A call error that is thrown is an exception.
 - **Order**: the id, the authorization, the payload and the bound come first, then the
   middleware, then the lookup of the handler and the handler, then the check of what they
   give. Without middleware, an action without a handler is `NotSupported` before the bound.
@@ -119,7 +119,7 @@ functions, fixed when the endpoint is created". All of them are implementation p
   comes later is ignored, as after the deadline. The scheduler of
   [ADR 0012](0012-outbound-scheduling-of-sessions.md) ends first, so that what a listener of
   a signal sends is `closed`. A message that is not in flight yet is given up.
-- **Failures**: a step that throws, or gives what is refused, becomes a rejection
+- **Failures**: a step that throws, or gives what is refused, becomes a call error
   `InternalError` for the step outside, with a `handler-error` event whose `reason` tells
   which. No event carries a payload, a description or an exception.
 - **Registration**: an endpoint takes its middleware and its limits when it is created, and
@@ -160,8 +160,8 @@ resulting behavior.
 
 ### Confirmation
 
-- `reject-call.test.ts` and `rpc-handlers.test.ts` cover the context and the rejections, and
-  `reject-call.types.ts` and `handler-context.types.ts` their types.
+- `call-error.test.ts` and `rpc-handlers.test.ts` cover the context and the call errors, and
+  `call-error.types.ts` and `handler-context.types.ts` their types.
 - `rpc-in-flight.test.ts` and `rpc-handler-limits.test.ts` cover the bound, the deadline and
   the faulty schedulers.
 - `rpc-handler-end.test.ts` covers the end of the connection.

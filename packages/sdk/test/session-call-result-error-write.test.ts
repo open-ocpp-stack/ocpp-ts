@@ -1,7 +1,7 @@
 // The CALLRESULTERROR that the application gives a CALLRESULT it cannot process
 // (P2-21 I08 Error Handling), on 2.1 only (P4-21 §4.2.3).
 import { describe, expect, it } from "vite-plus/test";
-import { onEvent, rejectResult } from "../src/index.js";
+import { onEvent, callResultError } from "../src/index.js";
 import type { SessionEvent } from "../src/index.js";
 import type { CallHistory } from "../src/rpc/engine.js";
 import { createHistory } from "../src/rpc/history.js";
@@ -12,8 +12,8 @@ import { authorize } from "./samples/refuse-result.js";
 
 watchRejections();
 
-const reject = (session: unknown, ...rest: readonly unknown[]) =>
-  untyped(rejectResult, session, ...rest) as Promise<unknown>;
+const answerError = (session: unknown, ...rest: readonly unknown[]) =>
+  untyped(callResultError, session, ...rest) as Promise<unknown>;
 const receipt = (messageId = "1") => ({ ok: true, value: { messageId, written: true } });
 const notCorrelated = { ok: false, error: { kind: "not-correlated" } };
 
@@ -31,14 +31,16 @@ describe.each(roles)("on 2.1, a %s", (role) => {
 
   it("answers the CALLRESULT of its CALL with the code given", async () => {
     const x = await completed();
-    await expect(reject(x.session, "1", "FormatViolation")).resolves.toEqual(receipt());
+    await expect(answerError(x.session, "1", "FormatViolation")).resolves.toEqual(receipt());
     expect(x.written.slice(1)).toEqual([[5, "1", "FormatViolation", "", {}]]);
     expect(x.trace().slice(-1)).toEqual(["outgoing 5"]);
   });
 
   it("gives the description and details given", async () => {
     const x = await completed();
-    const sent = reject(x.session, "1", "InternalError", "Tariff not parsed", { at: "/tariff" });
+    const sent = answerError(x.session, "1", "InternalError", "Tariff not parsed", {
+      at: "/tariff",
+    });
     await expect(sent).resolves.toEqual(receipt());
     expect(x.written[1]).toEqual([5, "1", "InternalError", "Tariff not parsed", { at: "/tariff" }]);
   });
@@ -46,11 +48,11 @@ describe.each(roles)("on 2.1, a %s", (role) => {
   it("answers once", async () => {
     const x = await completed();
     const both = [
-      reject(x.session, "1", "FormatViolation"),
-      reject(x.session, "1", "GenericError"),
+      answerError(x.session, "1", "FormatViolation"),
+      answerError(x.session, "1", "GenericError"),
     ];
     await expect(Promise.all(both)).resolves.toEqual([receipt(), notCorrelated]);
-    await expect(reject(x.session, "1", "GenericError")).resolves.toEqual(notCorrelated);
+    await expect(answerError(x.session, "1", "GenericError")).resolves.toEqual(notCorrelated);
     expect(x.sent(5)).toEqual([[5, "1", "FormatViolation", "", {}]]);
   });
 
@@ -62,20 +64,20 @@ describe.each(roles)("on 2.1, a %s", (role) => {
       await expect(outcome).resolves.toEqual({ ok: true, value: response });
     }
     for (let id = 1; id <= 256; id += 1) await settle(id);
-    await expect(reject(x.session, "1", "FormatViolation")).resolves.toEqual(receipt("1"));
+    await expect(answerError(x.session, "1", "FormatViolation")).resolves.toEqual(receipt("1"));
     // The CALL answered leaves room: none of the others is forgotten yet.
     await settle(257);
-    await expect(reject(x.session, "2", "FormatViolation")).resolves.toEqual(receipt("2"));
+    await expect(answerError(x.session, "2", "FormatViolation")).resolves.toEqual(receipt("2"));
     await settle(258);
     await settle(259);
-    await expect(reject(x.session, "3", "FormatViolation")).resolves.toEqual(notCorrelated);
-    await expect(reject(x.session, "4", "FormatViolation")).resolves.toEqual(receipt("4"));
+    await expect(answerError(x.session, "3", "FormatViolation")).resolves.toEqual(notCorrelated);
+    await expect(answerError(x.session, "4", "FormatViolation")).resolves.toEqual(receipt("4"));
   });
 
   it("answers no id that it never sent", async () => {
     const x = await completed();
-    await expect(reject(x.session, "2", "FormatViolation")).resolves.toEqual(notCorrelated);
-    await expect(reject(x.session, 1, "FormatViolation")).resolves.toEqual(notCorrelated);
+    await expect(answerError(x.session, "2", "FormatViolation")).resolves.toEqual(notCorrelated);
+    await expect(answerError(x.session, 1, "FormatViolation")).resolves.toEqual(notCorrelated);
     expect(x.sent(5)).toEqual([]);
   });
 
@@ -83,12 +85,12 @@ describe.each(roles)("on 2.1, a %s", (role) => {
     const x = open("2.1", role);
     const operation = x.submit();
     await x.receive();
-    await expect(reject(x.session, "1", "FormatViolation")).resolves.toEqual(notCorrelated);
+    await expect(answerError(x.session, "1", "FormatViolation")).resolves.toEqual(notCorrelated);
     expect(operation.state).toBe("awaiting-response");
     // Nor is the CALL counted as answered.
     await x.receive([3, "1", response]);
     await expect(operation.outcome).resolves.toEqual({ ok: true, value: response });
-    await expect(reject(x.session, "1", "FormatViolation")).resolves.toEqual(receipt());
+    await expect(answerError(x.session, "1", "FormatViolation")).resolves.toEqual(receipt());
   });
 
   it.each([
@@ -100,7 +102,7 @@ describe.each(roles)("on 2.1, a %s", (role) => {
     await x.receive(frame);
     await expect(outcome).resolves.toMatchObject({ ok: false });
     const before = x.sent(5).length;
-    await expect(reject(x.session, "1", "FormatViolation")).resolves.toEqual(notCorrelated);
+    await expect(answerError(x.session, "1", "FormatViolation")).resolves.toEqual(notCorrelated);
     expect(x.sent(5)).toHaveLength(before);
   });
 
@@ -111,7 +113,7 @@ describe.each(roles)("on 2.1, a %s", (role) => {
     await x.time.advance(1000);
     await x.receive([3, "1", response]);
     expect(late.state).toBe("outcome-unknown");
-    await expect(reject(x.session, "1", "FormatViolation")).resolves.toEqual(notCorrelated);
+    await expect(answerError(x.session, "1", "FormatViolation")).resolves.toEqual(notCorrelated);
     expect(x.sent(5)).toEqual([]);
   });
 
@@ -120,16 +122,18 @@ describe.each(roles)("on 2.1, a %s", (role) => {
     const history: CallHistory = createHistory();
     const x = await completed({ history });
     const other = open("2.1", role, { history });
-    await expect(reject(other.session, "1", "FormatViolation")).resolves.toEqual(notCorrelated);
+    await expect(answerError(other.session, "1", "FormatViolation")).resolves.toEqual(
+      notCorrelated,
+    );
     expect(other.written).toEqual([]);
-    await expect(reject(x.session, "1", "FormatViolation")).resolves.toEqual(receipt());
+    await expect(answerError(x.session, "1", "FormatViolation")).resolves.toEqual(receipt());
     expect(x.sent(5)).toEqual([[5, "1", "FormatViolation", "", {}]]);
   });
 
   it("writes nothing once the connection has ended", async () => {
     const x = await completed();
     x.listener.closed(new Error("gone"));
-    await expect(reject(x.session, "1", "FormatViolation")).resolves.toEqual({
+    await expect(answerError(x.session, "1", "FormatViolation")).resolves.toEqual({
       ok: false,
       error: { kind: "closed", cause: expect.any(Error) },
     });
@@ -143,13 +147,13 @@ describe.each(roles)("on 2.1, a %s", (role) => {
     ["a code of 1.6", ["OccurenceConstraintViolation", "", {}]],
   ])("answers InternalError for %s, as a handler", async (_, given) => {
     const x = await completed();
-    await expect(reject(x.session, "1", ...given)).resolves.toEqual(receipt());
+    await expect(answerError(x.session, "1", ...given)).resolves.toEqual(receipt());
     expect(x.sent(5)).toEqual([[5, "1", "InternalError", "", {}]]);
   });
 
   it("answers InternalError for an error larger than its queue takes", async () => {
     const x = await completed({ limits: { maxBytes: 64 } });
-    await expect(reject(x.session, "1", "FormatViolation", "x".repeat(64))).resolves.toEqual(
+    await expect(answerError(x.session, "1", "FormatViolation", "x".repeat(64))).resolves.toEqual(
       receipt(),
     );
     expect(x.sent(5)).toEqual([[5, "1", "InternalError", "", {}]]);
@@ -157,7 +161,7 @@ describe.each(roles)("on 2.1, a %s", (role) => {
 
   it("allows 255 characters of description", async () => {
     const x = await completed();
-    await expect(reject(x.session, "1", "FormatViolation", "x".repeat(255))).resolves.toEqual(
+    await expect(answerError(x.session, "1", "FormatViolation", "x".repeat(255))).resolves.toEqual(
       receipt(),
     );
     expect(x.sent(5)).toEqual([[5, "1", "FormatViolation", "x".repeat(255), {}]]);
@@ -172,7 +176,7 @@ describe.each(roles)("on 2.1, a %s", (role) => {
     await x.receive([2, "p", peer.action, peer.request]);
     expect(x.written.at(-1)?.[0]).toBe(3);
     let settled = false;
-    const sent = reject(x.session, "1", "FormatViolation").then((result) => {
+    const sent = answerError(x.session, "1", "FormatViolation").then((result) => {
       settled = true;
       return result;
     });
@@ -190,7 +194,7 @@ describe.each(roles)("on 2.1, a %s", (role) => {
     });
     const events: SessionEvent[] = [];
     onEvent(x.session, "write-failure", (event) => void events.push(event));
-    const sent = reject(x.session, "1", "FormatViolation");
+    const sent = answerError(x.session, "1", "FormatViolation");
     await x.receive();
     await x.time.advance(500);
     await expect(sent).resolves.toEqual({
@@ -202,9 +206,9 @@ describe.each(roles)("on 2.1, a %s", (role) => {
   });
 
   it("rejects a session that no negotiation gave", async () => {
-    await expect(reject({ version: "2.1", binding: "json", role }, "1", "Nope")).rejects.toThrow(
-      TypeError,
-    );
+    await expect(
+      answerError({ version: "2.1", binding: "json", role }, "1", "Nope"),
+    ).rejects.toThrow(TypeError);
   });
 });
 
@@ -216,7 +220,7 @@ describe.each(everywhere.filter(({ answers }) => !answers))(
       const outcome = x.call();
       await x.receive([3, "1", exchanges[role](version).response]);
       await expect(outcome).resolves.toMatchObject({ ok: true });
-      await expect(reject(x.session, "1", "FormatViolation")).resolves.toEqual({
+      await expect(answerError(x.session, "1", "FormatViolation")).resolves.toEqual({
         ok: false,
         error: { kind: "unsupported-version" },
       });

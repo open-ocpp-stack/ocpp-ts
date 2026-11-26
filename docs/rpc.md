@@ -102,7 +102,7 @@ errors throw ([ADR 0001](decisions/0001-functional-session-api.md)).
 | `submit`                      | At once, the [operation](#states-of-an-operation) `{ messageId, state, outcome, cancel }`. `outcome` is a promise of a `Result` and never rejects. | `TypeError`: the session was not negotiated, a schema of its offer is malformed, or an option is not of its type. `RangeError`: a deadline. `Error`: `ids` gave 16 ids in a row that are used. What a port or the signal throws.            | Never                          |
 | `call`                        | The `outcome` of `submit`.                                                                                                                         | As `submit`, and at once: not through the promise.                                                                                                                                                                                          | Never                          |
 | `send`                        | A promise of a `Result` with the receipt `{ messageId, written: true }`.                                                                           | Never                                                                                                                                                                                                                                       | With what `submit` would throw |
-| `rejectResult`                | As `send` ([refusing a valid response](#refusing-a-valid-response)).                                                                               | Never                                                                                                                                                                                                                                       | As `send`                      |
+| `callResultError`             | As `send` ([refusing a valid response](#refusing-a-valid-response)).                                                                               | Never                                                                                                                                                                                                                                       | As `send`                      |
 | `onCall`                      | A function that removes the handler.                                                                                                               | `TypeError`: not negotiated, or the peer may not send the action. `Error`: it already has a handler.                                                                                                                                        | Not a promise                  |
 | `onSend`                      | As `onCall`.                                                                                                                                       | As `onCall`.                                                                                                                                                                                                                                | Not a promise                  |
 | `onEvent`                     | A function that removes the listener.                                                                                                              | `TypeError`: not negotiated.                                                                                                                                                                                                                | Not a promise                  |
@@ -279,7 +279,7 @@ written, and not the CALL in flight.
 - CALLs, SENDs and replies are counted apart, so no kind takes the room of another, and at most
   three times the limits wait.
 - A CALL or a SEND beyond them is refused at once, as `queue-full`. Nothing is kept of it.
-- A response or a [rejection](#rejections) that is larger than `maxBytes` is answered
+- A response or a [call error](#call-errors) that is larger than `maxBytes` is answered
   `InternalError`, with a `handler-error` event.
 - A reply beyond them is not sent: the peer gets none, and the session emits `write-failure`.
 - What a listener of outgoing `frame` events sends waits, and is bounded, until the text of the
@@ -373,7 +373,7 @@ fails one is dropped:
 6. fewer messages than the [bound](#limits) are being handled, and fewer handlers than
    `maxOverdue` are overdue;
 7. its middleware and its handler end, without throwing, before the [deadline](#limits);
-8. what they give is a [rejection](#rejections) that the edition admits, or a response that is
+8. what they give is a [call error](#call-errors) that the edition admits, or a response that is
    an object and is valid as its receiver reads it. Either can be encoded, and is not larger
    than `maxBytes`.
 
@@ -401,7 +401,7 @@ payload that its public type admits.
 | A validator that throws on the payload of a CALL                                                            | `InternalError`                | `InternalError`                | `InternalError`                                 | Implementation policy.                                                                                                                                                                                                                                                                                      |
 | A handler that throws or rejects, or a response that is invalid, too large or cannot be encoded             | `InternalError`                | `InternalError`                | `InternalError`                                 | J16 Table 7 and P4 §4.3: "An internal error occurred and the receiver was not able to process the requested Action successfully". An invalid or too large response: implementation policy.                                                                                                                  |
 | CALL above the bound of the messages being handled, or of the overdue handlers                              | `GenericError`                 | `GenericError`                 | `GenericError`                                  | Implementation policy: [limits](#limits).                                                                                                                                                                                                                                                                   |
-| CALL whose handler returns a rejection                                                                      | its code                       | its code                       | its code                                        | The application. A code that the edition does not have, or a content that cannot be encoded or is too large, gives `InternalError`: implementation policy ([rejections](#rejections)).                                                                                                                      |
+| CALL whose handler returns a call error                                                                     | its code                       | its code                       | its code                                        | The application. A code that the edition does not have, or a content that cannot be encoded or is too large, gives `InternalError`: implementation policy ([call errors](#call-errors)).                                                                                                                    |
 | Middleware that throws or rejects, or that gives an outcome that is invalid, too large or cannot be encoded | `InternalError`                | `InternalError`                | `InternalError`                                 | As a handler.                                                                                                                                                                                                                                                                                               |
 | CALL that is not handled before its deadline                                                                | `InternalError`                | `InternalError`                | `InternalError`                                 | Implementation policy: [limits](#limits).                                                                                                                                                                                                                                                                   |
 | CALLRESULT that is the first reply to a CALL, with a wrong number of elements                               | none                           | none                           | CALLRESULTERROR `RpcFrameworkError`             | 2.1: P2-21 FR.06, "SHALL respond with a RPC Framework: CALLRESULTERROR"; code by its description in P4-21 §4.3. 1.6 and 2.0.1 define no CALLRESULTERROR: implementation policy.                                                                                                                             |
@@ -414,7 +414,7 @@ payload that its public type admits.
 | CALLERROR or CALLRESULTERROR, refused or not                                                                | none                           | none                           | none                                            | Implementation policy: an error is never answered with an error.                                                                                                                                                                                                                                            |
 
 - An answer is a CALLERROR unless the table says otherwise. Its description is empty
-  and its details are `{}`, except those of a rejection: nothing of the failure, of the
+  and its details are `{}`, except those of a call error: nothing of the failure, of the
   payload or of the exception travels.
 - A 5-element CALL is an ordinary refusal when its id or its action is malformed, when
   its action does not end with `-Signed`, and on 1.6, which defines no signed message.
@@ -452,18 +452,18 @@ records why.
 - A CALL that waits may be written before the CALLRESULTERROR, since the settled CALL frees its
   place first.
 - A valid response that the application fails to process is refused with
-  [`rejectResult`](#refusing-a-valid-response).
+  [`callResultError`](#refusing-a-valid-response).
 
 ### Refusing a valid response
 
-On 2.1, `rejectResult(session, messageId, code, description?, details?)` answers with a
+On 2.1, `callResultError(session, messageId, code, description?, details?)` answers with a
 CALLRESULTERROR a CALLRESULT that is valid but that the application cannot process. P2-21 I08
 is such a case: a station that "fails to parse tariff (for whatever reason)" of an
 AuthorizeResponse "will respond with an RPC Framework CALLRESULTERROR(FormatViolation or
 InternalError)". The id comes from `submit`:
 
 ```ts
-import { rejectResult, submit } from "@open-ocpp-stack/ocpp-ts";
+import { callResultError, submit } from "@open-ocpp-stack/ocpp-ts";
 import type { Session } from "@open-ocpp-stack/ocpp-ts";
 
 /**
@@ -480,7 +480,7 @@ export async function authorize(
   if (!outcome.ok) return false;
   const { idTokenInfo, tariff } = outcome.value;
   if (tariff && !canApply(tariff)) {
-    await rejectResult(session, operation.messageId, "FormatViolation", "Tariff not supported");
+    await callResultError(session, operation.messageId, "FormatViolation", "Tariff not supported");
     return false;
   }
   return idTokenInfo.status === "Accepted";
@@ -506,7 +506,7 @@ export async function authorize(
   `outcome-unknown`.
 - An error that the codec refuses (a description over 255 characters, a code of no table at
   runtime, details that are not an object) or larger than `maxBytes` is written as
-  `InternalError`, empty, as the [rejection](#rejections) of a handler is. The receipt does not
+  `InternalError`, empty, as the [call error](#call-errors) of a handler is. The receipt does not
   tell it.
 - It rejects as `send` does, on a session that no negotiation gave.
 
@@ -561,7 +561,7 @@ CALLRESULT that follows is a `duplicate`.
 ## Handlers
 
 A handler gets the payload and a context. The handler of a CALL returns a response or a
-rejection, or a promise of one. What the handler of a SEND returns is dropped.
+call error, or a promise of one. What the handler of a SEND returns is dropped.
 
 ### Context
 
@@ -582,30 +582,30 @@ one message.
 - `receivedAt`: the time of the message, in ISO 8601 and UTC, by the same rule as the
   `at` of an [event](#events). It is read once the message is admitted.
 
-### Rejections
+### Call errors
 
-`rejectCall(code, description?, details?)` gives a rejection. The handler that returns
+`callError(code, description?, details?)` gives a call error. The handler that returns
 it has the CALL answered with a CALLERROR of that code, description and details. The
 description is empty and the details are `{}` by default.
 
 - The codes are those of the edition: `FormationViolation` and
   `OccurenceConstraintViolation` exist on 1.6 only, for example. A code of another
-  edition does not compile in the handler of a session that returns `rejectCall(…)`.
+  edition does not compile in the handler of a session that returns `callError(…)`.
   Where the response has no required property, as that of StatusNotification, a
-  rejection of another edition that comes from a variable or a function may compile
+  call error of another edition that comes from a variable or a function may compile
   beside `{}`, and is answered `InternalError`.
-- `rejectCall` never throws. What it carries is read and checked when the CALL is
+- `callError` never throws. What it carries is read and checked when the CALL is
   answered. A code of another edition, a description of more than 255 characters on
   2.0.1 and 2.1 (P4 Table 7), details that are not a JSON object, or a text larger than
   [`maxBytes`](#bounds) give `InternalError` and a `handler-error` event.
-- An object with the fields of a rejection is not one, nor is a copy or a proxy of one.
+- An object with the fields of a call error is not one, nor is a copy or a proxy of one.
   It is checked as a response, even where it compiles: `structuredClone` and
   `Object.assign` keep the type of what they copy. A copy for an empty response gives
   `InternalError` and a `handler-error` event.
-- A rejection that is thrown is an exception like any other: the peer gets
+- A call error that is thrown is an exception like any other: the peer gets
   `InternalError`.
 - Nothing of an exception travels: not its message, not its cause. Only what
-  `rejectCall` is given does, so give it nothing that the peer must not read.
+  `callError` is given does, so give it nothing that the peer must not read.
 
 ### Several handlers at once
 
@@ -702,7 +702,7 @@ promise of an outcome:
 | Outcome                         | Meaning                                        |
 | ------------------------------- | ---------------------------------------------- |
 | `{ kind: "response", payload }` | The CALL is answered with this payload.        |
-| A rejection of `rejectCall`     | The CALL is answered with this error.          |
+| A call error of `callError`     | The CALL is answered with this error.          |
 | `{ kind: "none" }`              | What `next` gives for a SEND that was handled. |
 
 ### Placement
@@ -712,7 +712,7 @@ bound, and around the lookup of the handler. So:
 
 - a message that is refused before step 7 never reaches it;
 - an action that the session may receive and that has no handler does reach it. The
-  innermost step then gives the rejection `NotSupported`, and middleware can answer
+  innermost step then gives the call error `NotSupported`, and middleware can answer
   before it;
 - the handler is the one registered when the innermost step runs.
 
@@ -723,20 +723,20 @@ The placement is implementation policy.
 `next()` runs what is inside: the next middleware, or the handler. It takes no argument.
 
 - A middleware that does not call it answers alone: the handler does not run.
-- It never rejects. What throws inside gives a rejection `InternalError`, and one
+- It never rejects. What throws inside gives a call error `InternalError`, and one
   `handler-error` event.
 - It runs once. Called again, or after its middleware has ended, it throws a `TypeError`
   at once. Called in a `then` that the middleware put on the promise it returns, it can
   still run the handler: the answer waits for it, and stays that of the middleware.
 - A middleware ends only once what it called has ended too. One that does not await
   `next()` can therefore neither answer before the handler has ended nor free its slot.
-- After the deadline it runs nothing, and gives a rejection `InternalError`.
+- After the deadline it runs nothing, and gives a call error `InternalError`.
 
 ### Outcomes
 
 The outcome of each step is checked before the one outside sees it. For a CALL, it must
-be a rejection of the edition that can be encoded, or a response that is valid for the
-action, and not be larger than `maxBytes`. Anything else becomes a rejection `InternalError`, with a `handler-error` event.
+be a call error of the edition that can be encoded, or a response that is valid for the
+action, and not be larger than `maxBytes`. Anything else becomes a call error `InternalError`, with a `handler-error` event.
 What `next()` gives is the payload as its receiver reads it, deeply frozen. A middleware
 that returns it as it is has it accepted without a second check. One that returns
 another outcome has it checked: an outcome kept from another message too.
@@ -744,7 +744,7 @@ another outcome has it checked: an outcome kept from another message too.
 Middleware may turn the `InternalError` of a handler into another outcome. The event of
 the failure was already emitted.
 
-On a SEND nothing is answered, whatever the outcome. `next()` gives a rejection when the
+On a SEND nothing is answered, whatever the outcome. `next()` gives a call error when the
 SEND has no handler or its handler throws. A middleware that does not call `next` drops
 the SEND.
 
@@ -767,7 +767,7 @@ listed below, and the example only covers the triggered messages, through its `t
 parameter.
 
 ```ts
-import { rejectCall } from "@open-ocpp-stack/ocpp-ts";
+import { callError } from "@open-ocpp-stack/ocpp-ts";
 import type { HandlerContext, Middleware } from "@open-ocpp-stack/ocpp-ts";
 
 /**
@@ -794,7 +794,7 @@ export function refuseBeforeBoot(
     const status = statuses.get(connection.identity);
     if (status === "Accepted") return next();
     if (status === "Pending" && triggered(context)) return next();
-    return rejectCall("SecurityError");
+    return callError("SecurityError");
   };
 }
 ```

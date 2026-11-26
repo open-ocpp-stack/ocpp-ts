@@ -12,7 +12,7 @@ import type { Handler, Handling, PendingCall } from "./inbound.js";
 import type { Channel, OutboundMessage } from "./messages.js";
 import type {
   Operation,
-  RejectResultFailure,
+  CallResultErrorFailure,
   ReplyFailure,
   SendFailure,
   WriteReceipt,
@@ -63,12 +63,12 @@ export interface Engine {
    * replaced by InternalError, as the reply of a handler is. Rejects as
    * {@link Engine.send} does.
    */
-  rejectResult(
+  callResultError(
     messageId: unknown,
     code: unknown,
     description: unknown,
     details: unknown,
-  ): Promise<Result<WriteReceipt, RejectResultFailure>>;
+  ): Promise<Result<WriteReceipt, CallResultErrorFailure>>;
   /**
    * Registers all the handlers, of one action each, or none.
    *
@@ -245,7 +245,7 @@ export function createEngine({
       const posted = await post(message, prepared.value.raw, options);
       return posted.ok ? { ok: true, value: { messageId, written: true } } : posted;
     },
-    async rejectResult(messageId, code, description, details) {
+    async callResultError(messageId, code, description, details) {
       if (!versionRules[scope.version].callResultError) {
         return { ok: false, error: { kind: "unsupported-version" } };
       }

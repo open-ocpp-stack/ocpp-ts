@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { CompatibilityMode } from "../src/compatibility/index.js";
-import { onCall, onEvent, onSend, rejectCall, send, submit } from "../src/index.js";
+import { onCall, onEvent, onSend, callError, send, submit } from "../src/index.js";
 import type {
   CapturedContent,
   Middleware,
@@ -100,7 +100,7 @@ function openPlayed(version: Edition, role: Role, compatibility?: Compatibility)
     throws: () => {
       throw new Error("handler");
     },
-    rejects: () => rejectCall("SecurityError", "no", { why: 1 }),
+    rejects: () => callError("SecurityError", "no", { why: 1 }),
     // A rule of the responses would make it valid.
     deviates: () => ({ State: "Accepted" }),
   };

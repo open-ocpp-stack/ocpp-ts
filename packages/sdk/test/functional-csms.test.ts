@@ -9,7 +9,7 @@ import {
   createStation,
   onCall,
   onCalls,
-  rejectCall,
+  callError,
 } from "../src/index.js";
 import type { Session } from "../src/index.js";
 import { at } from "./handler-peer.js";
@@ -37,7 +37,7 @@ const serve16 = (session: Session<"1.6", "json", "csms">, backend: Backend) =>
       idTagInfo: { status: backend.knows(idTag) ? "Accepted" : "Invalid" },
     }),
     StatusNotification: ({ errorCode }) =>
-      errorCode === "NoError" ? {} : rejectCall("GenericError", "Faults are not handled"),
+      errorCode === "NoError" ? {} : callError("GenericError", "Faults are not handled"),
   });
 
 const serve21 = (session: Session<"2.1", "json", "csms">, backend: Backend) =>

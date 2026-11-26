@@ -531,6 +531,7 @@ it("the engine reaches no session, no binding and nothing of its consumers", () 
   expect(inLayer("rpc").sort()).toEqual(
     [
       "actions",
+      "call-error",
       "compatibility",
       "engine",
       "events",
@@ -542,7 +543,6 @@ it("the engine reaches no session, no binding and nothing of its consumers", () 
       "operations",
       "outbound",
       "ports",
-      "rejection",
     ].map((name) => `rpc/${name}.ts`),
   );
   const layers = new Set([...reached].map((path) => path.split("/")[0]));

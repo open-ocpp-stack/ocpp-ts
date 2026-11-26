@@ -6,7 +6,7 @@ import {
   defineOffer,
   onCall,
   onEvent,
-  rejectCall,
+  callError,
 } from "../src/index.js";
 import type { CapturedContent, Role } from "../src/index.js";
 import { offerInternals } from "../src/rpc/endpoint.js";
@@ -157,7 +157,7 @@ describe.each(roles)("on 2.1, a %s", (role) => {
     const x = open("2.1", role);
     // No handler: NotSupported.
     await x.receive(incoming("a-1"));
-    x.handle(() => rejectCall("InternalError"));
+    x.handle(() => callError("InternalError"));
     await x.receive(incoming("a-2"));
     await x.receive(...["a-1", "a-2", "other"].map(resultError));
     expect(x.written).toEqual([

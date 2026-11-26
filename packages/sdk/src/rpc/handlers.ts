@@ -33,7 +33,7 @@ export interface HandlerContext<
  * it the handler does not run. Either way the outcome is checked as that of a
  * handler, and that of a SEND is dropped.
  *
- * `next` never rejects: what throws inside gives a rejection. It throws a
+ * `next` never rejects: what throws inside gives a call error. It throws a
  * `TypeError` when it is called again, or once its middleware has ended.
  */
 export type Middleware = (

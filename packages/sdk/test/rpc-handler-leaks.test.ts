@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { onEvent, rejectCall } from "../src/index.js";
+import { onEvent, callError } from "../src/index.js";
 import type { InboundOutcome } from "../src/index.js";
 import { error, openHandlers, sides, stream, streamed } from "./handler-peer.js";
 import { watchRejections } from "./rpc-integration-pair.js";
@@ -71,7 +71,7 @@ describe.each(sides)("the deadlines of 1,000 messages on %s at a %s", (version, 
   it.each<[string, (response: object) => unknown, string | undefined]>([
     ["are answered", (response) => response, undefined],
     ["are answered later", async (response) => response, undefined],
-    ["are rejected", () => rejectCall("SecurityError"), "SecurityError"],
+    ["are rejected", () => callError("SecurityError"), "SecurityError"],
     ["have an invalid response", () => ({ wrong: 1 }), "InternalError"],
     ["have a handler that throws", () => Promise.reject(new Error("handler")), "InternalError"],
   ])("are canceled when they %s", async (_, run, code) => {

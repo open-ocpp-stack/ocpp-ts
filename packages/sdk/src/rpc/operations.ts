@@ -49,8 +49,8 @@ export type SendFailure =
   | { readonly kind: "invalid-payload"; readonly failure: ValidationFailure<SessionVersion> }
   | OutboundFailure;
 
-/** Why `rejectResult` wrote no CALLRESULTERROR, or may not have. */
-export type RejectResultFailure =
+/** Why `callResultError` wrote no CALLRESULTERROR, or may not have. */
+export type CallResultErrorFailure =
   /** The edition of the session has no CALLRESULTERROR (2.1 only). */
   | { readonly kind: "unsupported-version" }
   /**

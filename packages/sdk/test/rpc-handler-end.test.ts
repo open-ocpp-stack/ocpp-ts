@@ -6,7 +6,7 @@ import {
   onCall,
   onEvent,
   onSend,
-  rejectCall,
+  callError,
   send,
   submit,
 } from "../src/index.js";
@@ -192,7 +192,7 @@ describe.each(places)("over %s, on %s at a %s, a connection that ends", (name, v
   it.each<[string, (signal: AbortSignal) => unknown]>([
     ["throws what its signal says", (signal) => Promise.reject(signal.reason as Error)],
     ["answers", () => accepted],
-    ["rejects the CALL", () => rejectCall("SecurityError")],
+    ["rejects the CALL", () => callError("SecurityError")],
     ["gives an invalid response", () => ({ wrong: 1 })],
   ])("ignores a handler that %s once it is aborted", async (_, after) => {
     const x = open(name, version, role);
@@ -211,7 +211,7 @@ describe.each(places)("over %s, on %s at a %s, a connection that ends", (name, v
   it.each<[string, Middleware]>([
     ["throws", () => Promise.reject(new Error("middleware"))],
     ["answers", () => ({ kind: "response", payload: accepted })],
-    ["rejects the CALL", () => rejectCall("SecurityError")],
+    ["rejects the CALL", () => callError("SecurityError")],
     ["gives what no outcome is", () => 1],
     ["runs its handler", (__, next) => next()],
     [
@@ -258,7 +258,7 @@ describe.each(places)("over %s, on %s at a %s, a connection that ends", (name, v
     await x.endNow(cause);
     x.runs[0]!.resolve(accepted);
     await x.time.advance(60_000);
-    expect(seen).toMatchObject([{ kind: "rejection", code: "InternalError" }]);
+    expect(seen).toMatchObject([{ kind: "call-error", code: "InternalError" }]);
     expect([x.written(), x.said(), x.time.pending]).toEqual([[], [], 0]);
   });
 
@@ -524,7 +524,7 @@ describe.each(sides)("a connection that ends on %s at a %s", (version, role) => 
     ["that is written", () => accepted, [], []],
     ["that a promise gives", () => Promise.resolve(accepted), [], []],
     ["that went through middleware", () => accepted, [pass], []],
-    ["that is a rejection", () => rejectCall("SecurityError"), [], []],
+    ["that is a call error", () => callError("SecurityError"), [], []],
     ["that is refused", () => ({ wrong: 1 }), [], ["handler-error"]],
   ])(
     "as the deadline of an answer %s is canceled writes nothing",

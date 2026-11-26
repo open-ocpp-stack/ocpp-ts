@@ -32,7 +32,7 @@ import { createJsonChannel } from "./json-channel.js";
 import type {
   CallFailure,
   Operation,
-  RejectResultFailure,
+  CallResultErrorFailure,
   SendFailure,
   WriteReceipt,
 } from "./operations.js";
@@ -240,14 +240,14 @@ export async function send<const A extends StreamAction>(
  * @param description Empty by default.
  * @param details Empty by default.
  */
-export async function rejectResult(
+export async function callResultError(
   session: Session<"2.1", "json", Role>,
   messageId: string,
   code: RpcErrorCode<"2.1">,
   description = "",
   details: Payload = {},
-): Promise<Result<WriteReceipt, RejectResultFailure>> {
-  return engineOf(session).rejectResult(messageId, code, description, details);
+): Promise<Result<WriteReceipt, CallResultErrorFailure>> {
+  return engineOf(session).callResultError(messageId, code, description, details);
 }
 
 /** A handler, whose function tells this registration from any other. */
