@@ -1,7 +1,7 @@
 // Endpoints and their offers: what each side brings to a negotiation.
 import { deepFreeze } from "../model/deep-freeze.js";
 import type { JsonProfile, Result, Role, Version } from "../model/index.js";
-import { expect } from "../validation/extensions.js";
+import { expect, withPropertyLookup } from "../validation/extensions.js";
 import { createValidator } from "../validation/index.js";
 import type { ActionDescriptor, ValidatorOptions, VersionSchemas } from "../validation/index.js";
 import { isObject } from "../wire/frames.js";
@@ -232,16 +232,16 @@ export function defineOffer<const V extends OfferVersion, X extends ActionDescri
     `Expected the OCPP ${version} schemas`,
   );
   const extensions = snapshot(options.extensions);
-  const validator = createValidator<OfferVersion>({
-    version,
-    schemas,
-    extensions,
-  } as unknown as ValidatorOptions<OfferVersion, never>);
+  const [validatorOptions, propertyOf] = withPropertyLookup({ version, schemas, extensions });
+  const validator = createValidator<OfferVersion>(
+    validatorOptions as unknown as ValidatorOptions<OfferVersion, never>,
+  );
   const compatibility = given === undefined ? undefined : createCompatibility(given, version);
   const offer = Object.freeze({ version, binding });
   offers.set(offer, {
     version,
     validator,
+    propertyOf,
     extensions,
     ...(compatibility && { compatibility }),
     ...(capture && { capture }),

@@ -8,6 +8,7 @@ import type { CompatibilityMode } from "../src/compatibility/index.js";
 import { createCsms, createStation, call, defineOffer, onCall } from "../src/index.js";
 import type { Result } from "../src/index.js";
 import { connectMemory } from "../src/transports/memory.js";
+import { withNamedProperties, withPropertyLookup } from "../src/validation/extensions.js";
 import { createValidator } from "../src/validation/index.js";
 import { schemas as schemas16 } from "../src/validation/v16.js";
 import { schemas as schemas201 } from "../src/validation/v201.js";
@@ -79,6 +80,30 @@ describe("a rule runs only where strict validation finds the payload wrong", () 
       },
     ]);
     expect(peer.captured[0]?.normalized).toEqual({ vendorId: "Acme", data: null });
+  });
+
+  it("renames only the property too many, and its event names none", async () => {
+    const { rename: renameData } = rulesOf("incoming-request", "DataTransfer");
+    const renames = [
+      renameData("/Data", "data", "DataTransfer", "data"),
+      renameData("/messageId", "messageID"),
+    ];
+    const peer = open(
+      internalsOf("2.0.1", { mode: "apply", profiles: [profile("2.0.1", renames)] }),
+    );
+    const handled = peer.handle("DataTransfer", { status: "Accepted" });
+    await peer.receive("DataTransfer", { vendorId: "Acme", Data: "x", messageId: "m" });
+    expect(handled).toEqual([{ vendorId: "Acme", messageId: "m", data: "x" }]);
+    const [event] = peer.events;
+    expect(event?.rules.map(({ rule, status }) => [rule, status])).toEqual([
+      ["data", "applied"],
+      ["rename", "skipped"],
+    ]);
+    const diagnostics = event?.failure?.diagnostics ?? [];
+    expect(diagnostics.map((found) => Reflect.ownKeys(found))).toEqual([
+      ["instancePath", "keyword", "category", "code"],
+    ]);
+    expect(JSON.stringify(event?.failure)).not.toContain('"Data"');
   });
 
   it("keeps a valid null when another property is wrong", async () => {
@@ -271,12 +296,13 @@ describe("the limits of the schema engine hold for a normalized payload", () => 
     })),
   });
   const given = profile("2.0.1", [rename("/ReportData", "reportData", "NotifyReport")]);
-  const strict = createValidator({ version: "2.0.1", schemas: schemas201 });
+  const [options, lookup] = withPropertyLookup({ version: "2.0.1", schemas: schemas201 } as const);
+  const strict = createValidator(options);
   const normalize = (payload: object) => {
     const result = strict.validate("NotifyReport", "request", payload);
     const rules = compileRules(given, "2.0.1")("NotifyReport", "incoming-request");
-    return applyRules(rules, payload, "apply", result.ok ? [] : result.error.diagnostics)
-      .normalized;
+    const diagnostics = result.ok ? [] : withNamedProperties(lookup, result.error.diagnostics);
+    return applyRules(rules, payload, "apply", diagnostics).normalized;
   };
 
   it.each([

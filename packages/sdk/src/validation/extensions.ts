@@ -1,5 +1,5 @@
 // Extension registries: vendor actions, DataTransfer data and CustomData schemas.
-import type { SchemaCompiler, SchemaValidator } from "../json-schema/index.js";
+import type { SchemaCompiler, SchemaIssue, SchemaValidator } from "../json-schema/index.js";
 import { deepFreeze } from "../model/deep-freeze.js";
 import { actionCatalog } from "../model/index.js";
 import type { ActionRole, Version } from "../model/index.js";
@@ -384,11 +384,27 @@ export function compileExtensions(
   return Object.freeze({ actions, dataTransfer, customData });
 }
 
-/** Where and which rule; the engine's params are never copied. */
+/** Where and which rule; of the engine's params, only the name below is copied. */
 export interface ExtensionIssue {
   readonly instancePath: string;
   readonly keyword: string;
+  /**
+   * The property a `required` issue misses or an `additionalProperties` one has
+   * too many. Internal: the peer chooses the second, and no diagnostic shows it.
+   */
+  readonly property?: string;
 }
+
+/** The name of the property a structural issue of the engine is about. */
+const propertyOf = ({ keyword, params }: SchemaIssue): string | undefined => {
+  const name =
+    keyword === "required"
+      ? params["missingProperty"]
+      : keyword === "additionalProperties"
+        ? params["additionalProperty"]
+        : undefined;
+  return typeof name === "string" ? name : undefined;
+};
 
 const escapePointer = (key: string) => key.replaceAll("~", "~0").replaceAll("/", "~1");
 
@@ -401,10 +417,14 @@ export function issuesAt(
   const result = validator(instance);
   return result.ok
     ? []
-    : result.error.map((issue) => ({
-        instancePath: prefix + issue.instancePath,
-        keyword: issue.keyword,
-      }));
+    : result.error.map((issue) => {
+        const property = propertyOf(issue);
+        return {
+          instancePath: prefix + issue.instancePath,
+          keyword: issue.keyword,
+          ...(property !== undefined && { property }),
+        };
+      });
 }
 
 /**
@@ -466,6 +486,53 @@ export function decodeJsonData(
     ? { issues, decoded: { decodedData: value } }
     : { issues: [{ instancePath: beyond, keyword: "maxDepth" }] };
 }
+
+/**
+ * The {@link ExtensionIssue.property} of a diagnostic of one validator, which
+ * keeps it off the diagnostic itself. Undefined for a copy of a diagnostic.
+ */
+export type PropertyLookup = (diagnostic: object) => string | undefined;
+
+/**
+ * Key of an internal option of `createValidator`, not in its public type: a
+ * function that receives the {@link PropertyLookup} of the validator. The
+ * validator itself carries no lookup, so no holder of it and of an event finds
+ * the name a peer chose.
+ */
+export const PROPERTY_LOOKUP = Symbol("propertyLookup");
+
+/** The internal option that {@link PROPERTY_LOOKUP} names. */
+export interface PropertyLookupSink {
+  readonly [PROPERTY_LOOKUP]?: (lookup: PropertyLookup) => void;
+}
+
+/**
+ * `options` with a {@link PROPERTY_LOOKUP} sink, and the lookup of the
+ * validator `createValidator` then creates from them; until then, it finds none.
+ */
+export function withPropertyLookup<O extends object>(
+  options: O,
+): readonly [O & PropertyLookupSink, PropertyLookup] {
+  let received: PropertyLookup = () => undefined;
+  const sink = (lookup: PropertyLookup) => {
+    received = lookup;
+  };
+  return [{ ...options, [PROPERTY_LOOKUP]: sink }, (diagnostic) => received(diagnostic)];
+}
+
+/**
+ * Copies of `diagnostics`, each with the property `lookup` finds for it, if any:
+ * the one a `required` diagnostic misses or an `additionalProperties` one has
+ * too many.
+ */
+export const withNamedProperties = <T extends object>(
+  lookup: PropertyLookup,
+  diagnostics: readonly T[],
+) =>
+  diagnostics.map((diagnostic): T & { readonly property?: string } => {
+    const property = lookup(diagnostic);
+    return { ...diagnostic, ...(property !== undefined && { property }) };
+  });
 
 /** The engine's issue for dropped issues: one `maxIssues` issue at the root. */
 export const MAX_ISSUES_ISSUE: ExtensionIssue = Object.freeze({

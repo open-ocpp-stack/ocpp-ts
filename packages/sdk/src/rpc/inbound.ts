@@ -294,7 +294,11 @@ export function createInbound({
       }
     };
     try {
-      return offer.compatibility?.review({ action, direction, payload, failure }, accepts);
+      const { propertyOf } = offer;
+      return offer.compatibility?.review(
+        { action, direction, payload, failure, propertyOf },
+        accepts,
+      );
     } catch {
       return undefined;
     }

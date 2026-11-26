@@ -49,6 +49,7 @@ import {
   customDataIssues,
   dataTransferKey,
   decodeJsonData,
+  PROPERTY_LOOKUP,
   issuesAt,
 } from "./extensions.js";
 import type {
@@ -56,6 +57,8 @@ import type {
   CheckedData,
   DecodedData,
   ExtensionIssue,
+  PropertyLookup,
+  PropertyLookupSink,
   ValidationContext,
   ValidationExtensions,
 } from "./extensions.js";
@@ -388,20 +391,27 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
           ? "occurrence"
           : categoryOf(keyword);
 
+  // The property an issue names, for the compatibility rules: the peer chooses
+  // an extra one, so the diagnostic does not carry it.
+  const properties = new WeakMap<object, string>();
+
   // Field by field: the engine's params may carry payload values.
   const diagnostic = ({
     instancePath,
     keyword,
     rule,
+    property,
   }: Issue): ValidationDiagnostic<V> & DivergenceDiagnostic => {
     const category = categorize(keyword);
-    return {
+    const found = {
       instancePath,
       keyword,
       category,
       code: codes[category],
       ...(rule !== undefined && { rule: rule.id }),
     };
+    if (property !== undefined) properties.set(found, property);
+    return found;
   };
 
   const warning = ({ instancePath, keyword, rule }: BrokenRule): SpecificationDivergenceWarning => {
@@ -493,7 +503,11 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
         (kind === "request" || isDataAgreed(message.status))
       ) {
         // The engine's `required` diagnostic: at the object missing the property.
-        dropped = appendWithin(issues, [{ instancePath: "", keyword: "required" }], maxIssues);
+        dropped = appendWithin(
+          issues,
+          [{ instancePath: "", keyword: "required", property: "data" }],
+          maxIssues,
+        );
       }
     }
     if (!dropped && extensions.customData.size > 0) {
@@ -560,6 +574,9 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
     return payload;
   }
 
+  // Given to the internal sink only: the validator does not carry it.
+  const lookup: PropertyLookup = (found) => properties.get(found);
+  (options as PropertyLookupSink)[PROPERTY_LOOKUP]?.(lookup);
   // The overloads only narrow the payload type; one implementation serves them all.
   return Object.freeze({ version, validate, safeParse, parse }) as Validator<V, X>;
 }

@@ -10,7 +10,8 @@ import type {
 import { DEFAULT_MAX_DEPTH } from "../json-schema/index.js";
 import { deepFreeze } from "../model/deep-freeze.js";
 import type { ProtocolProfile } from "../model/index.js";
-import { expect } from "../validation/extensions.js";
+import { expect, withNamedProperties } from "../validation/extensions.js";
+import type { PropertyLookup } from "../validation/extensions.js";
 import type { ValidationFailure } from "../validation/index.js";
 import { isObject } from "../wire/frames.js";
 import type { Payload } from "../wire/index.js";
@@ -53,6 +54,11 @@ export interface OfferCompatibility {
       readonly direction: CompatibilityDirection;
       readonly payload: Payload;
       readonly failure: ValidationFailure<SessionVersion>;
+      /**
+       * The property each structural diagnostic of `failure` names; read only
+       * when a rule is selected.
+       */
+      readonly propertyOf: PropertyLookup;
     },
     /** Whether strict validation accepts this payload. Must not throw. */
     accepts: (payload: unknown) => boolean,
@@ -176,7 +182,7 @@ export function compileCompatibility(
   if (mode === "strict") return undefined;
 
   return {
-    review({ action, direction, payload, failure }, accepts) {
+    review({ action, direction, payload, failure, propertyOf }, accepts) {
       const selected = compiled
         .map(({ id, select }) => ({ profile: id, rules: select(action, direction) }))
         .filter(({ rules }) => rules.length > 0);
@@ -191,7 +197,7 @@ export function compileCompatibility(
         selected.flatMap(({ rules: own }) => own),
         payload,
         mode,
-        failure.diagnostics,
+        withNamedProperties(propertyOf, failure.diagnostics),
       );
       const rules = outcomes.map((outcome, index) => ({
         profile: profiles[index] as string,

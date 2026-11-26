@@ -943,10 +943,12 @@ verdict `too-many-matches` and no rule. The limit in bytes of the texts received
 belongs to the transport (issues #39 and #29).
 
 A rule matches only where strict validation finds the payload wrong: a diagnostic at or under the
-property, or, for `rename-property`, one at its object that says a property is missing or one too
-many (the engine names neither). A `null` that the schema accepts, such as `data` of a 2.0.1
-`DataTransfer`, stays when a rule removes a `messageId: null` beside it. The diagnostics name the
-payload as received: a rule after a rename finds none in what was renamed.
+property, or, for `rename-property`, one at its object that says the property is one too many or
+its new name is missing. A rename leaves alone a property beside the one that diagnostic is about.
+The session reads that name internally: it is in no diagnostic, so in no event either. A `null`
+that the schema accepts, such as `data` of a 2.0.1 `DataTransfer`, stays when a rule removes a
+`messageId: null` beside it. The diagnostics name the payload as received: a rule after a rename
+finds none in what was renamed, except a new name still missing.
 
 When a rule changed something, the result is validated once more, by the validator of the offer with
 its registries. If it is valid, `apply` hands it over. If it is not, or that validation throws, the

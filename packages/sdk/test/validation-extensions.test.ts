@@ -5,7 +5,12 @@ import { createSchemaCompiler } from "../src/json-schema/index.js";
 import type { SchemaValidator } from "../src/json-schema/index.js";
 import type { Version } from "../src/model/index.js";
 import { categoryCodes } from "../src/validation/codes.js";
-import { compileExtensions, customDataIssues } from "../src/validation/extensions.js";
+import {
+  compileExtensions,
+  customDataIssues,
+  withNamedProperties,
+  withPropertyLookup,
+} from "../src/validation/extensions.js";
 import {
   ValidationError,
   authorizeAction,
@@ -48,6 +53,16 @@ const validatorOf = (
     extensions: extensions as ValidationExtensions,
     ...(limits === undefined ? {} : { limits }),
   });
+
+/** A validator as `validatorOf` builds it, and the lookup its internal sink receives. */
+const lookingUp = (version: Version, extensions: object) => {
+  const [options, lookup] = withPropertyLookup({
+    version,
+    schemas: sets[version] as VersionSchemas<Version>,
+    extensions: extensions as ValidationExtensions,
+  });
+  return [createValidator(options), lookup] as const;
+};
 
 const failureOf = (result: { ok: boolean; error?: unknown }): ValidationFailure<Version> => {
   if (result.ok) {
@@ -236,7 +251,7 @@ describe("DataTransfer registry", () => {
 
     for (const version of ["1.6", "2.0.1"] as const) {
       it(`refuses a request and a response without data in ${version}`, () => {
-        const validator = validatorOf(version, { dataTransfer: [strict] });
+        const [validator, lookup] = lookingUp(version, { dataTransfer: [strict] });
         const request = validator.validate("DataTransfer", "request", { vendorId: "acme" });
         // The engine's `required` diagnostic at the root, as for a normative field.
         expect(failureOf(request).diagnostics).toEqual([
@@ -246,6 +261,10 @@ describe("DataTransfer registry", () => {
             category: "occurrence",
             code: occurrence[version],
           },
+        ]);
+        // Internal only: the compatibility rules learn which property is missing.
+        expect(withNamedProperties(lookup, failureOf(request).diagnostics)).toEqual([
+          expect.objectContaining({ keyword: "required", property: "data" }),
         ]);
         const keys = { dataTransfer: { vendorId: "acme" } };
         const response = validator.validate(
@@ -911,6 +930,44 @@ describe("registry independence", () => {
       expect(Object.isFrozen(value)).toBe(true);
     }
     expect(Object.isFrozen(validatorOf("2.0.1", { dataTransfer: [transfer] }))).toBe(true);
+  });
+
+  it("names the missing and the extra property internally, never in a diagnostic", () => {
+    const [validator, lookup] = lookingUp("2.0.1", {});
+    const { diagnostics } = failureOf(validator.validate("Reset", "request", { kind: "Hard" }));
+    // Own keys, symbols and non-enumerables included.
+    expect(diagnostics.map((found) => Reflect.ownKeys(found))).toEqual([
+      ["instancePath", "keyword", "category", "code"],
+      ["instancePath", "keyword", "category", "code"],
+    ]);
+    expect(
+      withNamedProperties(lookup, diagnostics).map(({ keyword, property }) => [keyword, property]),
+    ).toEqual([
+      ["required", "type"],
+      ["additionalProperties", "kind"],
+    ]);
+    // A copy, such as the one an event carries, names none; nor does another validator.
+    expect(withNamedProperties(lookup, structuredClone(diagnostics))).toEqual(diagnostics);
+    const [, other] = lookingUp("2.0.1", {});
+    expect(withNamedProperties(other, diagnostics)).toEqual(diagnostics);
+    // The validator carries no lookup: its holder cannot name a property either.
+    expect(Reflect.ownKeys(validator)).toEqual(["version", "validate", "safeParse", "parse"]);
+    expect(Reflect.ownKeys(validatorOf("2.0.1", {}))).toEqual(Reflect.ownKeys(validator));
+  });
+
+  it("finds no property until a validator is created from the options", () => {
+    const [options, lookup] = withPropertyLookup({
+      version: "2.0.1" as Version,
+      schemas: sets["2.0.1"] as VersionSchemas<Version>,
+      extensions: {} as ValidationExtensions,
+    });
+    const [first] = failureOf(
+      validatorOf("2.0.1", {}).validate("Reset", "request", { kind: "Hard" }),
+    ).diagnostics;
+    expect(lookup(first!)).toBeUndefined();
+    const validator = createValidator(options);
+    const [own] = failureOf(validator.validate("Reset", "request", { kind: "Hard" })).diagnostics;
+    expect(lookup(own!)).toBe("type");
   });
 
   it("keeps no module-level state in src/validation", () => {
