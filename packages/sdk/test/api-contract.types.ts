@@ -112,7 +112,7 @@ async function contract() {
   await call(createStation({ offers: [offer16] }), "BootNotification", legacyBoot);
   // @ts-expect-error A structural object cannot manufacture a negotiated session.
   await call({ version: "1.6", binding: "json", role: "station" }, "BootNotification", legacyBoot);
-  // @ts-expect-error Copying the public metadata cannot copy the session identity.
+  // @ts-expect-error Copying the public metadata cannot copy the session brand.
   await call({ ...json16 }, "BootNotification", legacyBoot);
   // @ts-expect-error Session metadata is immutable.
   json16.role = "station";

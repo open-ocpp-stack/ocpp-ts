@@ -70,10 +70,10 @@ schedules the [deadlines](rpc.md#deadlines) of its calls and writes and those of
 [handlers](rpc.md#limits) on the scheduler of its endpoint.
 
 So that a project which emits declarations can export an inferred offer, endpoint,
-session or event, `/rpc` also exports the types they are made of: `OfferIdentity`,
-`EndpointIdentity`, `SessionIdentity`, `Offers` and `EventBase`, and
+session or event, `/rpc` also exports the types they are made of: `OfferBrand`,
+`EndpointBrand`, `SessionBrand`, `Offers` and `EventBase`, and
 `/transports/memory` exports `MemorySessions`, the sessions of `connectMemory`.
-The three identity types are types only, with no value: only `defineOffer`,
+The three brand types are types only, with no value: only `defineOffer`,
 `createStation`, `createCsms` and a negotiation give an object of their type.
 A response type of an action is named by its `/model/vXX` entry point: a project
 that exports an inferred `call` result imports it.

@@ -2,10 +2,10 @@ export type { CompatibilityOptions } from "./compatibility.js";
 export { createCsms, createStation, defineOffer } from "./endpoint.js";
 export type {
   Endpoint,
-  EndpointIdentity,
+  EndpointBrand,
   NegotiationFailure,
   Offer,
-  OfferIdentity,
+  OfferBrand,
   Offers,
   SessionOf,
 } from "./endpoint.js";
@@ -19,7 +19,7 @@ export type {
 export { rejectCall } from "./rejection.js";
 export type { Rejection } from "./rejection.js";
 export { call, onCall, onCalls, onEvent, onSend, rejectResult, send, submit } from "./session.js";
-export type { NegotiatedSession, Session, SessionIdentity } from "./session.js";
+export type { NegotiatedSession, Session, SessionBrand } from "./session.js";
 export type {
   CallFailure,
   Operation,

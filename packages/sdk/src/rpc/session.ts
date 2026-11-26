@@ -46,13 +46,13 @@ type SessionVersion = ProtocolProfile["version"];
  * Part of what a {@link Session} is, named so that declarations can spell an
  * inferred session. A type only: it has no value.
  */
-export declare class SessionIdentity<Vendor> {
-  private readonly identity: (vendor: Vendor) => void;
+export declare class SessionBrand<Vendor> {
+  private readonly brand: (vendor: Vendor) => void;
 }
 
 type SessionFor<P extends ProtocolProfile, R extends Role, Vendor> = P extends ProtocolProfile
   ? R extends Role
-    ? P & SessionIdentity<Vendor> & { readonly role: R }
+    ? P & SessionBrand<Vendor> & { readonly role: R }
     : never
   : never;
 
@@ -80,7 +80,7 @@ export type NegotiatedSession = Session<Version, Binding, Role>;
 type Narrowed<S extends NegotiatedSession> = true extends HasUnion<S> ? never : S;
 
 /** The vendor actions that `S` carries, on JSON only. */
-type VendorOf<S> = S extends SessionIdentity<infer Vendor> & { readonly binding: "json" }
+type VendorOf<S> = S extends SessionBrand<infer Vendor> & { readonly binding: "json" }
   ? Vendor
   : never;
 
