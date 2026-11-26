@@ -276,6 +276,114 @@ const wireInspectionResult = {
   connection: { id: "A" },
   errors: [],
 };
+// Run by each consumer: virtual time settles a long promise chain before the
+// next task on this runtime, and then lets the process end.
+const testingControls = [
+  'import { createSeededIds, createVirtualTime } from "@open-ocpp-stack/ocpp-ts/testing";',
+  'const time = createVirtualTime({ start: new Date("2026-01-01T00:00:00Z") });',
+  "const ran = [];",
+  "const schedule = (delayMs, name) => time.scheduler.schedule(delayMs, async () => {",
+  "  ran.push(name);",
+  "  for (let turn = 0; turn < 5000; turn += 1) await null;",
+  '  ran.push(name + " settled at " + time.clock.now());',
+  "});",
+  'schedule(86_400_000, "second");',
+  'schedule(10, "first");',
+  "await time.advance(86_400_000);",
+  "const ids = createSeededIds(0);",
+  "console.log(JSON.stringify({ ran, date: time.clock.date(), id: ids.next() }));",
+  "",
+].join("\n");
+const testingControlsResult = {
+  ran: ["first", "first settled at 10", "second", "second settled at 86400000"],
+  date: "2026-01-02T00:00:00.000Z",
+  id: "e220a839-7b1d-4daf-ae78-9e6aa1b965f4",
+};
+// Run by each consumer: frames, injected faults and the end of a memory link,
+// on virtual time, across the public entry points.
+const memoryLink = [
+  'import { createVirtualTime } from "@open-ocpp-stack/ocpp-ts/testing";',
+  'import { createMemoryLink } from "@open-ocpp-stack/ocpp-ts/transports/memory";',
+  "const time = createVirtualTime();",
+  "const faults = [",
+  '  { kind: "delay", ms: 10 },',
+  '  { kind: "drop" },',
+  '  { kind: "duplicate" },',
+  '  { kind: "delay", ms: 60_000 },',
+  "];",
+  "const link = createMemoryLink({",
+  "  scheduler: time.scheduler,",
+  '  intercept: ({ from, index }) => (from === "station" && faults[index]) || { kind: "deliver" },',
+  "});",
+  "const events = [];",
+  "const listen = (side) => link[side].subscribe({",
+  '  message: (raw) => events.push([time.clock.now(), side, raw].join(" ")),',
+  '  closed: (cause) => events.push([time.clock.now(), side, "closed", cause.message].join(" ")),',
+  "});",
+  'await link.csms.write("kept");',
+  'listen("station");',
+  'listen("csms");',
+  'for (const raw of ["late", "lost", "twice", "never"]) await link.station.write(raw);',
+  "await time.advance(10);",
+  'link.disconnect(new Error("cable cut"));',
+  "const { pending } = time;",
+  "await time.advance(60_000);",
+  'const refused = await link.csms.write("refused").catch(({ message }) => message);',
+  "console.log(JSON.stringify({ events, pending, connected: link.connected, refused }));",
+  "",
+].join("\n");
+const memoryLinkResult = {
+  events: [
+    "0 station kept",
+    "0 csms twice",
+    "0 csms twice",
+    "10 csms late",
+    "10 station closed cable cut",
+    "10 csms closed cable cut",
+  ],
+  pending: 0,
+  connected: false,
+  refused: "The link is disconnected",
+};
+// Run by each consumer: the errors that listeners throw are uncaught, and hold
+// back neither the later frame nor the end told to the other side. Its
+// recorder would hide the errors of any other script run in the same process.
+const memoryLinkErrors = [
+  'import { createVirtualTime } from "@open-ocpp-stack/ocpp-ts/testing";',
+  'import { createMemoryLink } from "@open-ocpp-stack/ocpp-ts/transports/memory";',
+  "const time = createVirtualTime();",
+  "const link = createMemoryLink();",
+  "const events = [];",
+  'process.on("uncaughtException", ({ message }) => events.push("uncaught " + message));',
+  "const listen = (side) => link[side].subscribe({",
+  "  message: (raw) => {",
+  '    events.push([side, raw].join(" "));',
+  '    if (raw === "bad") throw new Error("message failed");',
+  "  },",
+  "  closed: (cause) => {",
+  '    events.push([side, "closed", cause.message].join(" "));',
+  '    if (side === "station") throw new Error("closed failed");',
+  "  },",
+  "});",
+  'listen("station");',
+  'listen("csms");',
+  'await Promise.all(["bad", "good"].map((raw) => link.csms.write(raw)));',
+  "await time.advance(0);",
+  'link.disconnect(new Error("cable cut"));',
+  "await time.advance(0);",
+  "console.log(JSON.stringify(events));",
+  "",
+].join("\n");
+const memoryLinkErrorsResult = [
+  "station bad",
+  "uncaught message failed",
+  "station good",
+  "station closed cable cut",
+  "uncaught closed failed",
+  "csms closed cable cut",
+];
+// A script whose process has not ended by itself by then fails.
+const consumerScriptTimeoutMs = 60_000;
 // Each script runs alone, in its own process: a schema set is loaded alone.
 const consumerScripts = new Map([
   // heartbeatInterval is optional in OCPP 1.2 and required in OCPP 1.5.
@@ -323,6 +431,9 @@ const consumerScripts = new Map([
   ],
   ["wire-codec", { source: wireCodec, expected: wireCodecResult }],
   ["wire-inspection", { source: wireInspection, expected: wireInspectionResult }],
+  ["testing-controls", { source: testingControls, expected: testingControlsResult }],
+  ["memory-link", { source: memoryLink, expected: memoryLinkResult }],
+  ["memory-link-errors", { source: memoryLinkErrors, expected: memoryLinkErrorsResult }],
 ]);
 const entryPoints = new Map([
   [".", "index"],
@@ -333,6 +444,7 @@ const entryPoints = new Map([
   ["./model/v201", "model/v201"],
   ["./model/v21", "model/v21"],
   ["./rpc", "rpc/index"],
+  ["./testing", "testing/index"],
   ["./wire", "wire/index"],
   ["./transports/memory", "transports/memory"],
   ["./validation", "validation/index"],
@@ -451,8 +563,18 @@ function verifyConsumer(directory, archive, runtime, node = process.execPath) {
   assert.equal(response.interval, 60);
   const results = [...consumerScripts].map(([script, { expected }]) => {
     const file = script + ".mjs";
-    const ran = spawnSync(executable, [file], { cwd: directory, env, encoding: "utf8" });
-    assert.equal(ran.status, 0, file + " failed\n" + ran.stderr);
+    const ran = spawnSync(executable, [file], {
+      cwd: directory,
+      env,
+      encoding: "utf8",
+      timeout: consumerScriptTimeoutMs,
+    });
+    assert(
+      ran.error?.code !== "ETIMEDOUT",
+      [file, "did not end within", consumerScriptTimeoutMs, "ms on", runtime].join(" "),
+    );
+    const cause = ran.error?.message ?? ran.signal ?? "exit code " + ran.status;
+    assert.equal(ran.status, 0, file + " failed: " + cause + "\n" + ran.stderr);
     assert.equal(ran.stderr, "", file + " must print no warning");
     const result = JSON.parse(ran.stdout);
     assert.deepEqual(result, expected, file);
@@ -519,7 +641,11 @@ try {
   ];
   const runtimeFiles = [
     ...entryPoints.values(),
+    "rpc/ports",
     "rpc/session",
+    "testing/seeded-ids",
+    "testing/virtual-time",
+    "transports/memory-link",
     "wire/frames",
     "wire/decode",
     "wire/encode",

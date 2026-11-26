@@ -8,3 +8,4 @@ export type {
   SessionEvent,
   WriteReceipt,
 } from "./session.js";
+export type { Clock, IdGenerator, Scheduler, Transport, TransportListener } from "./ports.js";

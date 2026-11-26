@@ -11,6 +11,9 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 
 - Opt-in JSON decoding of the OCPP 1.6 DataTransfer `data`: `defineDataTransfer({ …, dataEncoding: "json" })` validates the decoded value against the request or response schema of its `vendorId` and `messageId`, and a success of `validate` or `safeParse` returns it as `decodedData`. The payload keeps the received text. A text that is not JSON fails at `/data` with the keyword `dataEncoding` and the code `PropertyConstraintViolation`, and `maxDepth` bounds the whole decoded value. Other versions refuse the option, in the types and with a `TypeError`. Registrations without it give the same results as before.
 - `defineDataTransfer` takes `required: { request?: boolean, response?: boolean }` to ask for `data` in one direction only; `true` still stands for both. Any other value, an object that is not a plain object included, throws a `TypeError`.
+- `/rpc` exports the types of the ports that sessions will use: `Clock` (monotonic time and wall clock), `Scheduler`, `IdGenerator`, `Transport` and `TransportListener`. No session uses them yet.
+- A `/testing` entry point for deterministic tests without sleeps or patched globals: `createVirtualTime`, a clock and a scheduler that move only with `advance` and settle promise chains between tasks, and `createSeededIds`, reproducible ids shaped like UUID v4.
+- `/transports/memory` exports `createMemoryLink`, a pair of `Transport` ends in memory, with its types `MemoryLink`, `MemoryFrame` and `MemoryDelivery`. A script decides for each frame whether it is delivered, lost, delayed on a `Scheduler` or duplicated, and `disconnect` ends both sides with a cause. No session uses it yet: `connectMemory` is unchanged.
 
 ### Changed
 

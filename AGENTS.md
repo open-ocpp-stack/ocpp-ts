@@ -42,9 +42,9 @@ exact tarball allowlist) and `docs/package-boundaries.md` updated together.
 
 ## Layout
 
-`packages/sdk/src/`: `wire` (OCPP-J codec), `rpc` (session), `model`
-(generated types, action maps), `validation`, `transports/memory`; each is a
-public entry point in `packages/sdk/package.json` `exports`. `json-schema` is
+`packages/sdk/src/`: `wire` (OCPP-J codec), `rpc` (session, ports), `testing`
+(virtual time, seeded ids), `model` (generated types, action maps),
+`validation`, `transports/memory`; each is a public entry point in `packages/sdk/package.json` `exports`. `json-schema` is
 internal and not exported. See [validation](docs/validation.md) for the payload
 checks and their error codes, and [wire inspection](docs/wire-inspection.md) for
 passive relays.

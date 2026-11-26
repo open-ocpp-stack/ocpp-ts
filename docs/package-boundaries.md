@@ -13,8 +13,9 @@ side-effect free and portable across Node.js 22.13+, 24.x, 26.x and Bun 1.4.5. I
 | `/model/v201`        | OCPP 2.0.1 payload types and CALL maps, types only           |
 | `/model/v21`         | OCPP 2.1 payload types and CALL maps, types only             |
 | `/wire`              | Version-aware OCPP-J frame codec and passive inspector       |
-| `/rpc`               | Session operations, handlers, results and events             |
-| `/transports/memory` | In-process negotiation and exchange for M0                   |
+| `/rpc`               | Session operations, handlers, results, events and port types |
+| `/testing`           | Virtual time and seeded ids, for deterministic tests         |
+| `/transports/memory` | In-process sessions for M0, and a link with injected faults  |
 | `/validation`        | Payload validator, action authorization, per-version codes   |
 | `/validation/v12`    | OCPP 1.2 derived JSON schemas, keyed by action, frozen       |
 | `/validation/v15`    | OCPP 1.5 derived JSON schemas, keyed by action, frozen       |
@@ -54,6 +55,19 @@ engine ships in `dist/json-schema/` without an export.
 [Validation](validation.md) describes the checks, their order and the error
 codes per version.
 
+`/rpc` exports the types of its ports: `Clock`, `Scheduler`, `IdGenerator`, and
+`Transport` with its `TransportListener`. Their defaults on the runtime
+(`performance.now()`, `new Date()`, `setTimeout` and `crypto.randomUUID()`) are
+internal. `/testing` controls the same ports for tests: `createVirtualTime` and
+`createSeededIds`. It patches no global, and the comments on their types state
+what `advance` waits for and what it does not. No session uses the ports yet.
+
+`/transports/memory` also gives `createMemoryLink`: two `Transport` ends in
+memory, whose frames a script may lose, delay or duplicate, and which end once.
+The link imports no scheduler: it takes one for its delays, virtual or not. The
+comments on the function state its order and end. `connectMemory` and its
+sessions do not use it yet.
+
 Architecture decisions are recorded as MADR in
 [`docs/decisions/`](decisions/README.md).
 
@@ -67,7 +81,7 @@ installation boundary.
 
 Bun uses the isolated linker with hoisting disabled to expose undeclared
 workspace dependencies. CI verifies the frozen installation. Knip checks
-unused dependencies and code with the sixteen public SDK entry points declared.
+unused dependencies and code with the seventeen public SDK entry points declared.
 The build uses TypeScript 7 to emit unbundled ESM and declarations, preserving
 the module boundaries and explicit export map. Vite+ runs checks and tests.
 The packed artifacts and external resolver tests verify this build. Revisit
@@ -101,6 +115,16 @@ Two more processes run `/wire` in each project:
 - The inspector observes a text that decoding then encoding would rewrite, and a
   text that is not JSON. Raw capture must keep both unchanged, observations must
   be frozen, and the default capture must hold no raw text.
+
+One process per project runs `/testing`. It moves the virtual time by a day over
+two tasks, and checks their order, that a long promise chain settles between
+them, the wall-clock date and the first id of a seed. Another one runs a memory link
+on virtual time: a frame kept until its subscription, a delay, a loss, a
+duplicate, and an end that cancels a delay. A third one throws from the
+listeners of a memory link: the runtime must report each error as uncaught, the
+later frame must still arrive, and the other side must still be told the end.
+
+Each of these processes must end by itself within 60 seconds.
 
 The tarball must hold exactly the allowlisted files. The allowlist takes both
 schema directories from their manifests. Whatever the manifests list, no packed
