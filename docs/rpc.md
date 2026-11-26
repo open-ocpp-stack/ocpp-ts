@@ -269,11 +269,12 @@ the implementation: "Implementations are free to choose this timeout interval", 
 - An operation that ends while the scheduler sets one of its deadlines leaves none behind,
   except the response deadline of a canceled CALL. What the cancel function of a scheduler
   throws or rejects is ignored.
-- The write of a text starts once its write deadline is set. A text that ends while the
+- The write of a CALL starts once its write deadline is set. A CALL that ends while the
   scheduler sets it is not written: it ends as one that waited, `canceled` or `closed`, and its
-  id stays free. When the scheduler throws
-  there, the text ends as `transport`, not handed over, and the next one starts. Until then, a
-  reply to that CALL is `unmatched` (implementation policy).
+  id stays free. When the scheduler throws there, the CALL ends as `transport`, not handed over,
+  and the next text starts. Until then, a reply to that CALL is `unmatched` (implementation
+  policy). A SEND or a reply has its write deadline set when it is submitted: when the scheduler
+  throws there, the submission throws and nothing is kept of it.
 
 ### Cancellation
 
@@ -304,8 +305,9 @@ written, and not the CALL in flight.
 - A reply beyond them is not sent: the peer gets none, and the session emits `write-failure`.
 - What a listener of outgoing `frame` events sends waits, and is bounded, until the text of the
   event has given its turn.
-- So does what a scheduler sends while a CALL that would start at once sets its deadlines: with a
-  bound of 0, it is refused and the CALL is written.
+- What a scheduler sends while a CALL that would start at once sets its deadlines is counted
+  as waiting: with a bound of 0, it is refused and the CALL is written. With room, a SEND or a
+  reply is written before that CALL, like any of them ahead of the CALLs that wait.
 
 ### Message ids and late replies
 

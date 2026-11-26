@@ -558,8 +558,9 @@ export function createOutbound<Context, Value, Failure>(
     if (signal?.aborted) return job.fail({ kind: "canceled", cause: signal.reason });
     const { backlog, bytes } = job;
     // Behind the SENDs and the replies, even if nothing is written yet. Only a CALL
-    // waits behind the CALLs, and for the one in flight. Anything waits behind a
-    // CALL taken and not yet started, as from a scheduler setting its deadlines.
+    // waits behind the CALLs, and for the one in flight. Anything submitted while a
+    // CALL taken and not yet started sets its deadlines counts as waiting, for the
+    // bound only: a SEND or a reply is still written before that CALL.
     const waits =
       writing ||
       direct.size > 0 ||

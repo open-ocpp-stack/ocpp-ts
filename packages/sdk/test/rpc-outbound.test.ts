@@ -1352,6 +1352,22 @@ describe("a bound of 0 on what a scheduler sends while it sets a deadline", () =
       h.outbound.close();
     },
   );
+
+  // With room, the SEND goes ahead of the call like any SEND ahead of waiting CALLs.
+  it("writes a SEND before that call when one may wait", async () => {
+    const h = harness({ limits: { maxMessages: 1 } });
+    let behind: ReturnType<(typeof senders)[Kind]> | undefined;
+    h.faults.schedule = () => {
+      behind = senders.SEND(h, "behind");
+    };
+    const call = h.submit("ahead");
+    expect(behind!.state).toBe("writing");
+    expect(call.state).toBe("queued");
+    await h.handOver(0);
+    expect(call.state).toBe("writing");
+    expect(h.raws()).toEqual(["behind", "ahead"]);
+    h.outbound.close();
+  });
 });
 
 describe("a text whose operation ends as its write starts", () => {
