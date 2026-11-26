@@ -24,11 +24,16 @@ export type OutboundFailure =
   | { readonly kind: "canceled"; readonly cause: unknown }
   | { readonly kind: "deadline"; readonly deadline: "queue" | "write" | "total" }
   | { readonly kind: "closed"; readonly cause: unknown }
+  /**
+   * Not written: the message could not be encoded, its id was taken, or the
+   * transport proved with a `NotTransmittedError` that the text did not leave.
+   */
   | { readonly kind: "transport"; readonly cause: unknown }
   // The write had started: the peer may have received the message and acted on it.
   | {
       readonly kind: "outcome-unknown";
-      readonly reason: "canceled" | "closed";
+      /** `transport`: the write failed without a `NotTransmittedError`. */
+      readonly reason: "canceled" | "closed" | "transport";
       readonly cause: unknown;
     }
   | {

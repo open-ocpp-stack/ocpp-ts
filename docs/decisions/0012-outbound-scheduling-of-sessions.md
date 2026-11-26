@@ -46,10 +46,16 @@ For a text beyond the bounds:
 - Refused at once as `queue-full`
 - A submission that waits for room
 
+For a write that the transport refuses:
+
+- Unknown unless the transport proves it did not leave
+- Always not handed over
+
 ## Decision Outcome
 
 Chosen options: "One for all editions", "Kept until its reply or its response deadline",
-"Never sent again" and "Refused at once as `queue-full`".
+"Never sent again", "Refused at once as `queue-full`" and "Unknown unless the transport proves
+it did not leave". The last one replaced "Always not handed over" after a review of #157.
 
 ### What the editions say
 
@@ -88,8 +94,9 @@ Everything below that these clauses do not say is implementation policy.
 - CALLs start in submission order. Those of the peer, the replies to them and SENDs do not
   wait for them.
 - The place of the CALL in flight is free when its reply arrives, whatever it is read as, when
-  its response deadline elapses, or when the transport rejects its write, since nothing was
-  sent then.
+  its response deadline elapses, or when the transport proves that its write did not leave
+  (`NotTransmittedError`), since nothing was sent then. Another failure of the write keeps it,
+  as a cancellation does.
 - A cancellation does not free it, nor does a write or a total deadline: the peer has neither
   answered nor timed out. A late reply frees it, and so does the response deadline, which
   keeps running. Without a response deadline (`null`), only a reply or the end of the
@@ -131,8 +138,16 @@ submits more CALLs at once, and wants them all sent after timeouts, raises `queu
 ### What an outcome says
 
 - `canceled`, `deadline`, `closed`, `queue-full` and `transport`: not handed over to the peer.
+  `transport` is a message that cannot be encoded, an id another connection took, or a write that
+  the transport rejects, or throws, with a `NotTransmittedError`.
+- A write that the transport rejects otherwise is `outcome-unknown`, `transport`. A first version
+  took every rejected write as not handed over. A review of #157 found that a real transport may
+  fail after it has sent all or part of the text, and that the session must then not claim that
+  the peer did not act, on a remote start for instance. Only the transport knows whether a text
+  left, so it proves it with the exported `NotTransmittedError`, and anything else leaves the
+  outcome unknown (implementation policy). The memory link proves every write it refuses.
 - `outcome-unknown`: the write had started, and no reply settled the CALL. Its reasons are
-  `canceled`, `closed`, `write-deadline`, `response-deadline` and `total-deadline`. The peer may
+  `canceled`, `closed`, `transport`, `write-deadline`, `response-deadline` and `total-deadline`. The peer may
   have received the message and acted on it, or still act. No message of OCPP-J takes a CALL
   back, so a cancellation or a deadline never claims that the peer did not act.
 - A session never sends a message again, whatever its action and its outcome. No retry helper
@@ -249,6 +264,18 @@ Limits left to other issues:
 
 - Good, because it is simpler for a burst.
 - Bad, because the callers that wait are another queue, without a bound.
+
+### Unknown unless the transport proves it did not leave
+
+- Good, because a failure never says that the peer did not act when a transport that failed
+  midway may have sent the text.
+- Bad, because a transport that knows nothing was sent has to say so with `NotTransmittedError`,
+  and a CALL keeps its place until its response deadline otherwise.
+
+### Always not handed over
+
+- Good, because the next CALL starts at once.
+- Bad, because it claims that the peer did not act on a text a real transport may have sent.
 
 ## More Information
 

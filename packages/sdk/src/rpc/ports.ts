@@ -33,9 +33,22 @@ export interface TransportListener {
   closed(cause?: unknown): void;
 }
 
+/**
+ * What a transport rejects a write with, or throws, when it knows that no part
+ * of the text left: the peer cannot have it. Give the reason as `cause`.
+ */
+export class NotTransmittedError extends Error {
+  override readonly name = "NotTransmittedError";
+}
+
 /** One connection to a peer, which carries texts. */
 export interface Transport {
-  /** Hands a text over. Rejects only if the text was not handed over. */
+  /**
+   * Hands a text over, and resolves once the transport has taken it. A write
+   * that fails may have sent all or part of the text: a session then does not
+   * know the outcome (`outcome-unknown`), unless the write rejects, or throws, a
+   * {@link NotTransmittedError}, which proves that the peer cannot have the text.
+   */
   write(raw: string): Promise<void>;
   /** Sets the listener of the connection. */
   subscribe(listener: TransportListener): void;

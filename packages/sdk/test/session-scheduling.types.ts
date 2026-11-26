@@ -246,6 +246,7 @@ function failureOf(failure: CallFailure): unknown {
       switch (failure.reason) {
         case "canceled":
         case "closed":
+        case "transport":
           return failure.cause;
         case "write-deadline":
         case "response-deadline":

@@ -21,4 +21,5 @@ export type {
 } from "./operations.js";
 export type { CallOptions, Deadlines, QueueLimits, SendOptions } from "./outbound.js";
 export type { SessionEvent } from "./events.js";
+export { NotTransmittedError } from "./ports.js";
 export type { Clock, IdGenerator, Scheduler, Transport, TransportListener } from "./ports.js";

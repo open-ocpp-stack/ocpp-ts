@@ -7,7 +7,9 @@ import type {
   Transport,
   TransportListener,
 } from "../src/rpc/index.js";
+import { NotTransmittedError as RootNotTransmittedError } from "../src/index.js";
 import type { Clock as RootClock } from "../src/index.js";
+import { NotTransmittedError } from "../src/rpc/index.js";
 
 // What an application writes against the ports.
 const clock: Clock = { now: () => 0, date: () => new Date(0) };
@@ -25,6 +27,12 @@ const transport: Transport = {
 };
 transport.subscribe(listener);
 const rootClock: RootClock = clock;
+// A transport that proves that a text did not leave.
+const proof = new NotTransmittedError("The link is down", { cause: new Error("cut") });
+const proofError: Error = proof;
+const proofName: "NotTransmittedError" = proof.name;
+const rootProof: NotTransmittedError = new RootNotTransmittedError();
+const refusing: Transport = { ...transport, write: () => Promise.reject(proof) };
 
 const time: VirtualTime = createVirtualTime();
 const virtualClock: Clock = time.clock;
@@ -47,6 +55,10 @@ const numericIds: IdGenerator = { next: () => 1 };
 const syncWrite: Transport = { ...transport, write: () => {} };
 // @ts-expect-error a listener is told of the end of the connection
 const deafListener: TransportListener = { message: () => {} };
+// @ts-expect-error the message of a proof is a string
+const numericProof = new NotTransmittedError(404);
+// @ts-expect-error the name of a proof is read only
+proof.name = "Error";
 // @ts-expect-error a transport carries text
 void transport.write(new Uint8Array());
 // @ts-expect-error the start is a Date
@@ -69,5 +81,17 @@ export const positive = [
   advanced,
   pending,
   seeded,
+  proofError,
+  proofName,
+  rootProof,
+  refusing,
 ];
-export const negative = [noDate, dateNow, noCancel, numericIds, syncWrite, deafListener];
+export const negative = [
+  noDate,
+  dateNow,
+  noCancel,
+  numericIds,
+  syncWrite,
+  deafListener,
+  numericProof,
+];

@@ -58,7 +58,8 @@ engine ships in `dist/json-schema/` without an export.
 codes per version.
 
 `/rpc` exports the types of its ports: `Clock`, `Scheduler`, `IdGenerator`, and
-`Transport` with its `TransportListener`. Their defaults on the runtime
+`Transport` with its `TransportListener`, and `NotTransmittedError`, with which a
+transport proves that a write it refuses did not leave. Their defaults on the runtime
 (`performance.now()`, `new Date()`, `setTimeout` and `crypto.randomUUID()`) are
 internal. `/testing` controls the same ports for tests: `createVirtualTime` and
 `createSeededIds`. It patches no global, and the comments on their types state

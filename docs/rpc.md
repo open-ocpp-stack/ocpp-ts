@@ -119,20 +119,20 @@ errors throw ([ADR 0001](decisions/0001-functional-session-api.md)).
 
 ### Failure kinds
 
-| `error.kind`         | Of             | Meaning                                                                                                                                                                                                                             | The peer may have it |
-| -------------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
-| `unsupported-action` | `call`, `send` | The session may not send this action: version, binding, role or frame.                                                                                                                                                              | No                   |
-| `invalid-request`    | `call`, `send` | The payload, as it would travel, is invalid. `failure` is the validation failure.                                                                                                                                                   | No                   |
-| `queue-full`         | `call`, `send` | There is no room for the text, or it is larger than `maxBytes` ([bounds](#bounds)).                                                                                                                                                 | No                   |
-| `canceled`           | `call`, `send` | It was canceled before its write started. `cause` is the reason given.                                                                                                                                                              | No                   |
-| `deadline`           | `call`, `send` | A deadline elapsed before its write started. `deadline` says which: `queue` or `total` of a CALL, `write` of a SEND.                                                                                                                | No                   |
-| `closed`             | `call`, `send` | The connection ended before its write started, or had ended. `cause` is that of the transport.                                                                                                                                      | No                   |
-| `transport`          | `call`, `send` | The message cannot be encoded, the transport refused its text, or another connection took its id. `cause` says why.                                                                                                                 | No                   |
-| `outcome-unknown`    | `call`, `send` | Its write had started, and nothing settled it. `reason` says what ended it: `canceled` or `closed`, with a `cause`, `write-deadline`, `response-deadline` or `total-deadline`. Of a SEND: `canceled`, `closed` or `write-deadline`. | Perhaps              |
-| `invalid-response`   | `call`         | The reply is refused. `message` says why. `failure` is there when the response is an object that the validator refuses.                                                                                                             | Yes                  |
-| `remote`             | `call`         | The peer answered with a CALLERROR: `code`, `description` and `details`. The code is any string.                                                                                                                                    | Yes                  |
+| `error.kind`         | Of             | Meaning                                                                                                                                                                                                                                                                                             | The peer may have it |
+| -------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| `unsupported-action` | `call`, `send` | The session may not send this action: version, binding, role or frame.                                                                                                                                                                                                                              | No                   |
+| `invalid-request`    | `call`, `send` | The payload, as it would travel, is invalid. `failure` is the validation failure.                                                                                                                                                                                                                   | No                   |
+| `queue-full`         | `call`, `send` | There is no room for the text, or it is larger than `maxBytes` ([bounds](#bounds)).                                                                                                                                                                                                                 | No                   |
+| `canceled`           | `call`, `send` | It was canceled before its write started. `cause` is the reason given.                                                                                                                                                                                                                              | No                   |
+| `deadline`           | `call`, `send` | A deadline elapsed before its write started. `deadline` says which: `queue` or `total` of a CALL, `write` of a SEND.                                                                                                                                                                                | No                   |
+| `closed`             | `call`, `send` | The connection ended before its write started, or had ended. `cause` is that of the transport.                                                                                                                                                                                                      | No                   |
+| `transport`          | `call`, `send` | The message cannot be encoded, the transport proved with a `NotTransmittedError` that its text did not leave, or another connection took its id. `cause` says why.                                                                                                                                  | No                   |
+| `outcome-unknown`    | `call`, `send` | Its write had started, and nothing settled it. `reason` says what ended it: `canceled`, `closed` or `transport` (a write that failed without a proof), with a `cause`, `write-deadline`, `response-deadline` or `total-deadline`. Of a SEND: `canceled`, `closed`, `transport` or `write-deadline`. | Perhaps              |
+| `invalid-response`   | `call`         | The reply is refused. `message` says why. `failure` is there when the response is an object that the validator refuses.                                                                                                                                                                             | Yes                  |
+| `remote`             | `call`         | The peer answered with a CALLERROR: `code`, `description` and `details`. The code is any string.                                                                                                                                                                                                    | Yes                  |
 
-The type `SendFailure` also has the reasons that only a CALL can have. "No" means that the transport was not handed the text, or rejected it. After
+The type `SendFailure` also has the reasons that only a CALL can have. "No" means that the transport was not handed the text, or proved that it did not leave. After
 `outcome-unknown`, the peer may have received the message and acted on it, or may still do so.
 A cancellation or a deadline never says that it did not. The session never sends a message
 again, whatever its action. No clause that we found forbids a retry, and P4 §4.1.4 and J16E §3.1
@@ -163,7 +163,20 @@ cited, this section is implementation policy.
   cross each other" (J16 and P4 §4.1.1), and "The sender MAY send a SEND message at any time"
   (P4-21 §4.2.4).
 - The next CALL starts when the reply to the CALL in flight arrives, when its response deadline
-  elapses, or when the transport rejects its write.
+  elapses, or when the transport proves that its write did not leave. Another failure of the write
+  keeps the place, as a cancellation does: the peer may have the CALL.
+
+### Writes the transport refuses
+
+A `Transport` may fail a write after it has sent all or part of the text. So a write that rejects,
+or throws, ends its message as `outcome-unknown`, `transport`, with the error as `cause`: the peer
+may have acted on it, a remote start for instance. Only a write that rejects or throws a
+`NotTransmittedError`, exported by `/rpc`, ends it as `transport`, not handed over. A transport
+throws one only when it knows that no part of the text left, such as on a connection already
+closed. This holds for CALLs, SENDs and replies; a refused reply gives a `write-failure` event either
+way. That a failed write leaves the outcome unknown is an implementation policy: no clause that we
+found says what a refused write means. The memory link proves every write it refuses: it never
+delivers part of one.
 
 A CALL whose handler on the peer awaits a CALL of its own can wait for this side, and this side
 for the peer, when other CALLs are ahead. Their deadlines end it, or that of the
