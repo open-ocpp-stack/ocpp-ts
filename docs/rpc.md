@@ -727,7 +727,8 @@ new SEND, as above the bound, and emits `overload` with the `bound`
 `orphaned-per-identity`. While at least `maxOrphaned` are left of the endpoint, every
 session of the endpoint does the same, with the `bound` `orphaned`. A handler that ends
 frees its place at once. The connection itself is not refused, and other identities are
-not affected by the bound of one. Handlers that never end keep their place for good: the
+not affected by the bound of one identity; the bound of the endpoint is shared by all of
+them. Handlers that never end keep their place for good: the
 identity, or the endpoint, refuses what it would handle until it is created again.
 
 Without these bounds, a station that reconnects in a loop would start each session with
@@ -735,8 +736,15 @@ fresh per-session bounds, and add up to 79 handlers that never end each time. Th
 are reached only by handlers that outlive a connection, and the handlers running when a
 connection ends are all counted, even past a bound. The default per identity is that of
 `maxOverdue`: an identity keeps at most as many orphaned handlers as one of its sessions
-may keep overdue. The default of the endpoint is 64 times that, room for 64 identities at
-their bound. Both are implementation policy.
+may keep overdue. The default of the endpoint is 64 times that. Both are implementation
+policy.
+
+Since a connection that ends adds all its handlers, an identity can pass its bound: one
+below it (63 with the defaults) reaches 142 when a session with 79 handlers ends. With
+that worst case, the default of the endpoint holds 28 identities, not 64. An identity can
+also hold several sessions at once, and each adds its own up to 79 when it ends: 52
+sessions of one identity that end together reach the bound of the endpoint, which then
+refuses for every identity.
 
 **A faulty scheduler.** When it throws instead of taking the deadline, the handler does
 not run: the session emits `receive-error` and answers the CALL `InternalError`, which is a

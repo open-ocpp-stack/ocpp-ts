@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import type { Scheduler } from "../src/rpc/index.js";
 import { createInFlight } from "../src/rpc/in-flight.js";
+import { createOrphans, type Orphans } from "../src/rpc/orphans.js";
 import { createVirtualTime } from "../src/testing/index.js";
 import { watchUncaught } from "./rpc-integration-pair.js";
 
@@ -21,6 +22,7 @@ function open(options: {
   readonly maxOverdue?: number;
   readonly deadlineMs?: number | null;
   readonly scheduler?: Scheduler;
+  readonly orphans?: Orphans;
 }) {
   const time = createVirtualTime();
   const expired: string[] = [];
@@ -275,6 +277,25 @@ describe("scheduler that fails", () => {
     expect(admit("first", "1")).toEqual({ kind: "closed" });
     expect(canceled).toBe(1);
     expect(inFlight.size).toBe(0);
+  });
+
+  it.each([
+    ["returns", () => () => {}],
+    ["throws", failing],
+  ])("counts no orphan when the scheduler ends the registry and %s", (_, then) => {
+    const orphans = createOrphans({ maxOrphanedPerIdentity: 1, maxOrphaned: 1 })("CS-1");
+    const { inFlight, admit } = open({
+      orphans,
+      scheduler: {
+        schedule() {
+          inFlight.abortAll();
+          return then();
+        },
+      },
+    });
+    expect(admit("first", "1")).toEqual({ kind: "closed" });
+    // No handler ran: none outlived the registry.
+    expect(orphans.full()).toBeUndefined();
   });
 
   it("holds the bound while the scheduler has another message admitted", () => {

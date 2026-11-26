@@ -151,6 +151,9 @@ resulting behavior.
   those of its identity and of the endpoint (#178).
 - Bad, because once 64 handlers of an identity never end, every later connection of that
   identity refuses what it would handle, until the endpoint is created again.
+- Bad, because the bound of the endpoint is shared: an identity can pass its own bound by up
+  to 79 per session that ends, and hold several sessions at once, so one identity can reach
+  the bound of the endpoint alone and have it refuse for every identity.
 - Bad, because once 64 handlers never end, the session refuses everything, as one without a
   deadline does at its first bound. Closing the session instead was not chosen: its
   lifecycle is #27.

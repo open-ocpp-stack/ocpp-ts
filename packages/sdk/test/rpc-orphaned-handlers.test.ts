@@ -1,13 +1,14 @@
 // The handlers that outlive their connection, across the reconnections of a station.
 import { describe, expect, it } from "vite-plus/test";
-import { call, createCsms, createStation, onCall, onEvent } from "../src/index.js";
+import { call, createCsms, createStation, onCall, onEvent, onSend, send } from "../src/index.js";
 import type { HandlerLimits, SessionEvent } from "../src/index.js";
 import { createVirtualTime } from "../src/testing/index.js";
 import { createOrphans } from "../src/rpc/orphans.js";
 import { connectMemory, createMemoryLink } from "../src/transports/memory.js";
 import { deferred, watchRejections } from "./rpc-integration-pair.js";
 import type { Deferred } from "./rpc-integration-pair.js";
-import { offer16, unwrap } from "./session-peer.js";
+import { stream, streamed } from "./handler-peer.js";
+import { offer16, offer21, untyped, unwrap } from "./session-peer.js";
 
 watchRejections();
 
@@ -15,11 +16,11 @@ const heartbeat = { currentTime: "2026-01-01T00:00:00Z" } as const;
 const refused = { ok: false, error: expect.objectContaining({ code: "GenericError" }) };
 
 /** A CSMS whose Heartbeat handlers never end unless the test ends them. */
-function csmsWith(handlers: HandlerLimits) {
+function csmsWith(handlers: HandlerLimits, offer: typeof offer16 | typeof offer21 = offer16) {
   const time = createVirtualTime();
   const ports = { clock: time.clock, scheduler: time.scheduler };
-  const station = createStation({ offers: [offer16], ...ports });
-  const csms = createCsms({ offers: [offer16], ...ports, handlers });
+  const station = createStation({ offers: [offer], ...ports });
+  const csms = createCsms({ offers: [offer], ...ports, handlers });
   /** The handlers that started, by station identity. */
   const runs: { readonly identity: string; readonly run: Deferred; ended: boolean }[] = [];
   const overloads: Extract<SessionEvent, { type: "overload" }>[] = [];
@@ -38,7 +39,8 @@ function csmsWith(handlers: HandlerLimits) {
   async function visit(identity: string, ms = 0) {
     const link = createMemoryLink({ scheduler: time.scheduler });
     const sessions = unwrap(connectMemory(station, csms, { link, identity }));
-    onCall(sessions.csms, "Heartbeat", async () => {
+    // Heartbeat has the same shapes in 1.6 and 2.1.
+    untyped(onCall, sessions.csms, "Heartbeat", async () => {
       const started = { identity, run: deferred(), ended: false };
       runs.push(started);
       await started.run.promise;
@@ -46,14 +48,28 @@ function csmsWith(handlers: HandlerLimits) {
       return heartbeat;
     });
     onEvent(sessions.csms, "overload", (event) => void overloads.push(event));
-    const reply = call(sessions.station, "Heartbeat", {});
+    const reply = untyped(call, sessions.station, "Heartbeat", {}) as ReturnType<typeof call>;
     await time.advance(ms);
     link.disconnect();
     await time.advance(0);
     return reply;
   }
 
-  return { time, runs, overloads, live, end, visit };
+  /** The SENDs that a handler took. */
+  let streams = 0;
+  /** Connects `identity` on 2.1, sends a SEND, then disconnects. */
+  async function stream21(identity: string) {
+    const link = createMemoryLink({ scheduler: time.scheduler });
+    const sessions = unwrap(connectMemory(station, csms, { link, identity }));
+    untyped(onSend, sessions.csms, stream, () => void streams++);
+    onEvent(sessions.csms, "overload", (event) => void overloads.push(event));
+    await untyped(send, sessions.station, stream, streamed);
+    await time.advance(0);
+    link.disconnect();
+    await time.advance(0);
+  }
+
+  return { time, runs, overloads, live, end, visit, stream21, streams: () => streams };
 }
 
 describe("the handlers that outlive their connection", () => {
@@ -75,6 +91,22 @@ describe("the handlers that outlive their connection", () => {
     await csms.visit("one");
     expect(await csms.visit("one")).toEqual(refused);
     expect(csms.live()).toBe(1);
+  });
+
+  it("drops the SENDs of a new connection", async () => {
+    const csms = csmsWith({ maxOrphanedPerIdentity: 1, deadlineMs: null }, offer21);
+    await csms.stream21("one");
+    expect(csms.streams()).toBe(1);
+    await csms.visit("one");
+    await csms.stream21("one");
+    expect(csms.streams()).toBe(1);
+    expect(csms.overloads).toEqual([
+      expect.objectContaining({
+        messageType: 6,
+        action: "NotifyPeriodicEventStream",
+        bound: "orphaned-per-identity",
+      }),
+    ]);
   });
 
   it("frees a slot when a handler finally ends", async () => {

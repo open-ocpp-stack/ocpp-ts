@@ -157,6 +157,8 @@ export function createInFlight({
         };
       }
       cancelDeadline(held);
+      // Orphaned by a scheduler that ended the registry: no handler runs.
+      held.release?.();
       return { kind: closed ? "closed" : "failed" };
     },
     hasCall: (messageId) => calls.has(messageId),
