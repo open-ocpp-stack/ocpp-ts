@@ -158,6 +158,22 @@ function refusedPayload({
     : undefined;
 }
 
+/**
+ * Tells of the rules that ran on a message, with `send`. Its payloads are left
+ * out of the event, for the capture of the offer: frozen and bounded already.
+ */
+function tellRules(
+  send: SessionEvents["emit"],
+  message: { readonly messageType: 2 | 3 | 4; readonly messageId: string; readonly action: string },
+  { original, normalized, ...report }: CompatibilityReport,
+): void {
+  send(
+    { type: "compatibility", ...message, ...report },
+    // A CALLERROR has no payload.
+    original && (() => ({ original, ...(normalized && { normalized }) })),
+  );
+}
+
 export function createInbound({
   scope,
   handlers,
@@ -204,8 +220,8 @@ export function createInbound({
   const results = createHistory<string>();
 
   /** For a message that the end may have given up unseen: one that is not in flight. */
-  const tell: typeof emit = (occurrence) => {
-    if (!ended()) emit(occurrence);
+  const tell: typeof emit = (occurrence, content) => {
+    if (!ended()) emit(occurrence, content);
   };
 
   /** Never rejects. */
@@ -350,7 +366,7 @@ export function createInbound({
         const reading = read(match.context);
         const { action } = match.context;
         if (reading.report) {
-          tell({ type: "compatibility", messageType: 3, messageId, action, ...reading.report });
+          tellRules(tell, { messageType: 3, messageId, action }, reading.report);
         }
         ({ refusal } = reading);
       }
@@ -358,8 +374,7 @@ export function createInbound({
       const { action, reading } = settled;
       const { result, report } = reading;
       if (report) {
-        const messageType = messageTypes[kind];
-        emit({ type: "compatibility", messageType, messageId, action, ...report });
+        tellRules(emit, { messageType: messageTypes[kind], messageId, action }, report);
       }
       if (!result.ok && result.error.kind === "invalid-response") {
         emit({ type: "invalid-response", messageId, action });
@@ -531,7 +546,7 @@ export function createInbound({
         ? review(action, "request", payload as Payload, failure)
         : undefined;
     if (reviewed) {
-      tell({ type: "compatibility", messageType: 2, messageId, action, ...reviewed.report });
+      tellRules(tell, { messageType: 2, messageId, action }, reviewed.report);
     }
     const accepted = reviewed?.accepted;
     if (accepted) {

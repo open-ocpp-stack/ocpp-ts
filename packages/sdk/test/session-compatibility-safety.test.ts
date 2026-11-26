@@ -75,7 +75,7 @@ describe("a rename above a signed meter value carries it over as received", () =
     expect(handled).toEqual([normalized]);
     const items = (payload: unknown) =>
       (payload as typeof normalized).meterValue.flatMap(({ sampledValue }) => sampledValue);
-    const texts = [handled[0], peer.events[0]?.normalized].flatMap((payload) =>
+    const texts = [handled[0], peer.captured[0]?.normalized].flatMap((payload) =>
       items(payload).map((item) => JSON.stringify(item)),
     );
     expect(new Set(texts)).toEqual(new Set([JSON.stringify(sampled)]));
@@ -145,7 +145,7 @@ describe("a GetConfiguration value of 1.6 that is too long", () => {
       Result<Json, { kind: string; failure?: { diagnostics: unknown } }>
     >;
     await peer.receiveText(JSON.stringify([3, "1", response]));
-    return { outcome: await outcome, events: peer.events };
+    return { outcome: await outcome, events: peer.events, captured: peer.captured };
   }
 
   const tooLong = {
@@ -189,10 +189,10 @@ describe("a GetConfiguration value of 1.6 that is too long", () => {
     [2049, "refused"],
   ] as const)("is checked once renamed: %i characters are %s", async (length, verdict) => {
     const names = { value: "Value", readonly: "Readonly" };
-    const { outcome, events } = await answered("apply", responseOf(length, names));
+    const { outcome, events, captured } = await answered("apply", responseOf(length, names));
     expect(outcome.ok).toBe(verdict === "accepted");
     expect(events.map((event) => event.verdict)).toEqual([verdict]);
-    expect(events[0]?.normalized).toEqual(responseOf(length));
+    expect(captured[0]?.normalized).toEqual(responseOf(length));
   });
 
   it.each([720, 2049])("is not sent by a station either: %i characters", async (length) => {

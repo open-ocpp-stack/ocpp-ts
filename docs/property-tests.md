@@ -84,7 +84,8 @@ in `apply`. The payloads lean towards those that a rule changes, and go 100,000 
 only what the validator accepts. A payload that the validator accepts goes through unchanged, with
 no event.
 One that it refuses is answered as by the first session, unless the rules make it valid: what
-is handed over is then what the event shows, and its `original` is what was received. A full run
+is handed over is then what the capture of the offer gets as `normalized`, and its `original` is
+what was received. A full run
 must meet each of these cases.
 
 ## Reproducibility

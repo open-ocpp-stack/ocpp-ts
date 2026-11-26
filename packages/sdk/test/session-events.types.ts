@@ -127,8 +127,6 @@ export type CompatibilityKeys = Expect<
     | "verdict"
     | "failure"
     | "rules"
-    | "original"
-    | "normalized"
     | "sequence"
     | "at"
   >
@@ -143,7 +141,7 @@ export type CompatibilityStates = Expect<
     }
   >
 >;
-onEvent(session, "compatibility", ({ rules, failure, original, normalized }) => {
+onEvent(session, "compatibility", ({ rules, failure }) => {
   for (const rule of rules) {
     const names: readonly string[] = [rule.profile, rule.rule];
     if (rule.status === "skipped") {
@@ -162,14 +160,9 @@ onEvent(session, "compatibility", ({ rules, failure, original, normalized }) => 
   }
   const code: string | undefined = failure?.code;
   const version: "1.6" | "2.0.1" | "2.1" | undefined = failure?.version;
-  const value: unknown = original?.["iccid"] ?? normalized?.["iccid"];
-  void [code, version, value];
+  void [code, version];
   // @ts-expect-error A CALLERROR has no failure.
   void failure.code;
-  // @ts-expect-error A CALLERROR has no payload.
-  void original["iccid"];
-  // @ts-expect-error No rule may have changed the payload.
-  void normalized["iccid"];
   // @ts-expect-error The outcomes are read-only.
   rules.pop();
 });
@@ -185,9 +178,11 @@ onEvent(session, "compatibility", ({ messageType, messageId }) => {
 onEvent(session, "compatibility", (event) => {
   // @ts-expect-error Strict runs no rule.
   const strict: "strict" = event.mode;
-  // @ts-expect-error The payload of the peer has no known type.
-  const vendor: string | undefined = event.original?.["chargePointVendor"];
-  void [strict, vendor];
+  void strict;
+  // @ts-expect-error The payload as received is captured, never told.
+  void event.original;
+  // @ts-expect-error What the rules make of it is captured, never told.
+  void event.normalized;
 });
 // @ts-expect-error No event has this type.
 onEvent(session, "frame-refused", () => {});
@@ -205,6 +200,19 @@ onEvent(session, "overload", (event) => {
 // What the peer sent with an event: only the capture of an offer gets it.
 export type SameCapture = Expect<Equal<CapturedContent, RpcCapturedContent>>;
 const capture = (content: CapturedContent) => {
+  // @ts-expect-error Each type captures its own content.
+  void content.description;
+  if (content.type === "compatibility") {
+    const same: EventOf<"compatibility"> = content.event;
+    const value: unknown = content.original["iccid"] ?? content.normalized?.["iccid"];
+    void [same, value];
+    // @ts-expect-error The payload of the peer has no known type.
+    const vendor: string = content.original["chargePointVendor"];
+    void vendor;
+    // @ts-expect-error No rule may have changed the payload.
+    void content.normalized["iccid"];
+    return;
+  }
   const { event } = content;
   const same: EventOf<"call-result-error"> = event;
   const description: string = content.description;

@@ -4,7 +4,14 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { CompatibilityMode } from "../src/compatibility/index.js";
 import { onCall, onEvent, onSend, rejectCall, send, submit } from "../src/index.js";
-import type { Middleware, Operation, Result, Role, SessionEvent } from "../src/index.js";
+import type {
+  CapturedContent,
+  Middleware,
+  Operation,
+  Result,
+  Role,
+  SessionEvent,
+} from "../src/index.js";
 import type { OfferInternals } from "../src/rpc/actions.js";
 import type { OfferCompatibility } from "../src/rpc/compatibility.js";
 import { createSeededIds, createVirtualTime } from "../src/testing/index.js";
@@ -504,8 +511,10 @@ describe("what a session sends is checked as in strict", () => {
   ) {
     const written: string[] = [];
     const events: SessionEvent[] = [];
+    const captured: CapturedContent[] = [];
+    const capture = (content: CapturedContent) => void captured.push(content);
     const { session, listener } = openPeer(version, role, async (raw) => void written.push(raw), {
-      offer: offer as never,
+      offer: { ...offer, capture } as never,
       middleware,
     });
     for (const type of eventTypes) {
@@ -517,7 +526,7 @@ describe("what a session sends is checked as in strict", () => {
       listener.message(raw);
       await turn();
     };
-    return { session, written, events, receive };
+    return { session, written, events, captured, receive };
   }
 
   it.each(everywhere)("a CALL, on a $version $role", async ({ version, role }) => {
@@ -556,7 +565,7 @@ describe("what a session sends is checked as in strict", () => {
   });
 
   it.each(everywhere)("in its own text, on a $version $role", async ({ version, role }) => {
-    const { session, written, events, receive } = open(version, role, applied(version));
+    const { session, written, events, captured, receive } = open(version, role, applied(version));
     const request = { data: "d", vendorId: "v" };
     const operation = untyped(submit, session, "DataTransfer", request) as Operation<unknown>;
     await turn();
@@ -572,11 +581,11 @@ describe("what a session sends is checked as in strict", () => {
     expect(written.slice(1)).toEqual([`[3,"a-1",${JSON.stringify(response)}]`]);
     expect(events.map(({ type }) => type)).toEqual(["compatibility"]);
     // As received, whatever the rules made of it.
-    expect(events).toMatchObject([
+    expect(captured).toMatchObject([
       { original: { messageID: "m" }, normalized: { messageId: "m" } },
     ]);
-    const [event] = events;
-    expect(JSON.stringify(event?.type === "compatibility" && event.original)).toBe(received);
+    const [content] = captured;
+    expect(JSON.stringify(content?.type === "compatibility" && content.original)).toBe(received);
   });
 });
 

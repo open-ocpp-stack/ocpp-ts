@@ -25,11 +25,15 @@ export interface CompatibilityOptions {
   readonly profiles: readonly CompatibilityProfile[];
 }
 
-/** What the event of a message says of the rules. Deeply frozen. */
+/**
+ * What the event of a message says of the rules, and the payloads that only the
+ * capture gets: the payload as received, absent for a CALLERROR, and what the rules
+ * make of it, absent when none changes it. Deeply frozen.
+ */
 export type CompatibilityReport = Pick<
   Extract<SessionEvent, { type: "compatibility" }>,
-  "mode" | "verdict" | "failure" | "rules" | "original" | "normalized"
->;
+  "mode" | "verdict" | "failure" | "rules"
+> & { readonly original?: Payload; readonly normalized?: Payload };
 
 interface Review {
   readonly report: CompatibilityReport;

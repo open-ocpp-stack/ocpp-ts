@@ -59,7 +59,7 @@ type Occurrence =
   /**
    * Compatibility rules ran on a message that strict validation refuses. What it
    * holds is frozen, and all that they hold. The payloads are those of the peer:
-   * redact them before logging.
+   * only the capture of the offer gets them.
    */
   | {
       readonly type: "compatibility";
@@ -74,13 +74,6 @@ type Occurrence =
       readonly failure?: ValidationFailure<ProtocolProfile["version"]>;
       /** What became of each rule for the action and direction, in the order they ran. */
       readonly rules: readonly (MatchedRule | SkippedRule | RejectedRule)[];
-      /** The payload as received. Absent for a CALLERROR. */
-      readonly original?: Payload;
-      /**
-       * What the rules make of the payload, in audit too. Absent when no rule changes
-       * it, and for a CALLERROR.
-       */
-      readonly normalized?: Payload;
     }
   /**
    * A CALLRESULT or a CALLERROR was received that settles nothing: the first reply
@@ -159,15 +152,26 @@ export type SessionEvent = EventBase & Occurrence;
  * capture of an offer, right after the event. What it holds is frozen, and all
  * that they hold.
  */
-export type CapturedContent = {
-  readonly type: "call-result-error";
-  readonly event: Extract<SessionEvent, { readonly type: "call-result-error" }>;
-  readonly description: string;
-  readonly details: Payload;
-};
+export type CapturedContent =
+  | {
+      readonly type: "call-result-error";
+      readonly event: Extract<SessionEvent, { readonly type: "call-result-error" }>;
+      readonly description: string;
+      readonly details: Payload;
+    }
+  /** Of a CALL or a CALLRESULT: a CALLERROR has no payload to capture. */
+  | {
+      readonly type: "compatibility";
+      readonly event: Extract<SessionEvent, { readonly type: "compatibility" }>;
+      /** The payload as received. */
+      readonly original: Payload;
+      /** What the rules make of it, in audit too. Absent when no rule changes it. */
+      readonly normalized?: Payload;
+    };
 
 /** What an event leaves out, before it is captured. */
-type Content = Omit<CapturedContent, "type" | "event">;
+type Content = WithoutEvent<CapturedContent>;
+type WithoutEvent<C> = C extends unknown ? Omit<C, "type" | "event"> : never;
 
 /** The events of one session. */
 export interface SessionEvents {

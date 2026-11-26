@@ -83,8 +83,8 @@ they do.
 
 **Accepted**: a strict default, `audit` and `apply`; named rules with a reason, on one action and
 direction, that the application puts in an offer; `defineCompatibilityProfile`; validation of the
-normalized payload before typed dispatch; the `compatibility` event, which keeps the original and
-the normalized payload and the outcome of each rule; the safeguards on signed meter
+normalized payload before typed dispatch; the `compatibility` event, which tells the outcome of each
+rule, and the opt-in `capture` of the offer, which keeps the original and the normalized payload; the safeguards on signed meter
 values and on the limits.
 
 **Not adopted**, and left to the application:
