@@ -83,7 +83,7 @@ The validator of the offer checks payloads at four boundaries: outgoing and inco
 requests (CALL and SEND), outgoing and incoming responses. An outgoing payload is
 checked as its receiver will read it, on the decoded text of the encoded frame, so
 that a getter or a later mutation cannot separate the value checked from the one
-sent. An invalid outgoing request is an `invalid-request` failure with the
+sent. An invalid outgoing request is an `invalid-payload` failure with the
 `ValidationFailure`, and nothing is written. A response is checked with the action
 of its pending call, and a DataTransfer response with the `vendorId` and
 `messageId` of the request as it travelled: an invalid incoming one settles the call

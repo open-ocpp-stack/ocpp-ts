@@ -32,7 +32,8 @@ import { createJsonChannel } from "./json-channel.js";
 import type {
   CallFailure,
   Operation,
-  RejectResultFailure,
+  CallResultErrorFailure,
+  CallResultErrorReceipt,
   SendFailure,
   WriteReceipt,
 } from "./operations.js";
@@ -46,13 +47,13 @@ type SessionVersion = ProtocolProfile["version"];
  * Part of what a {@link Session} is, named so that declarations can spell an
  * inferred session. A type only: it has no value.
  */
-export declare class SessionIdentity<Vendor> {
-  private readonly identity: (vendor: Vendor) => void;
+export declare class SessionBrand<Vendor> {
+  private readonly brand: (vendor: Vendor) => void;
 }
 
 type SessionFor<P extends ProtocolProfile, R extends Role, Vendor> = P extends ProtocolProfile
   ? R extends Role
-    ? P & SessionIdentity<Vendor> & { readonly role: R }
+    ? P & SessionBrand<Vendor> & { readonly role: R }
     : never
   : never;
 
@@ -80,7 +81,7 @@ export type NegotiatedSession = Session<Version, Binding, Role>;
 type Narrowed<S extends NegotiatedSession> = true extends HasUnion<S> ? never : S;
 
 /** The vendor actions that `S` carries, on JSON only. */
-type VendorOf<S> = S extends SessionIdentity<infer Vendor> & { readonly binding: "json" }
+type VendorOf<S> = S extends SessionBrand<infer Vendor> & { readonly binding: "json" }
   ? Vendor
   : never;
 
@@ -231,7 +232,8 @@ export async function send<const A extends StreamAction>(
  *
  * An error that the codec refuses (a description beyond 255 characters, P4-21
  * §4.2.3) or larger than the queue takes is replaced by InternalError, without
- * description or details, as the reply of a handler is.
+ * description or details, as the reply of a handler is. Its receipt then says
+ * `replaced`.
  *
  * Rejects as {@link send} does: on a session that no negotiation gave, and on a
  * port that throws.
@@ -240,14 +242,14 @@ export async function send<const A extends StreamAction>(
  * @param description Empty by default.
  * @param details Empty by default.
  */
-export async function rejectResult(
+export async function callResultError(
   session: Session<"2.1", "json", Role>,
   messageId: string,
   code: RpcErrorCode<"2.1">,
   description = "",
   details: Payload = {},
-): Promise<Result<WriteReceipt, RejectResultFailure>> {
-  return engineOf(session).rejectResult(messageId, code, description, details);
+): Promise<Result<CallResultErrorReceipt, CallResultErrorFailure>> {
+  return engineOf(session).callResultError(messageId, code, description, details);
 }
 
 /** A handler, whose function tells this registration from any other. */

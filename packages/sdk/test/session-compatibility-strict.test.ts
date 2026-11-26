@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { CompatibilityMode } from "../src/compatibility/index.js";
-import { onCall, onEvent, onSend, rejectCall, send, submit } from "../src/index.js";
+import { onCall, onEvent, onSend, callError, send, submit } from "../src/index.js";
 import type {
   CapturedContent,
   Middleware,
@@ -100,7 +100,7 @@ function openPlayed(version: Edition, role: Role, compatibility?: Compatibility)
     throws: () => {
       throw new Error("handler");
     },
-    rejects: () => rejectCall("SecurityError", "no", { why: 1 }),
+    rejects: () => callError("SecurityError", "no", { why: 1 }),
     // A rule of the responses would make it valid.
     deviates: () => ({ State: "Accepted" }),
   };
@@ -427,7 +427,7 @@ describe.each(everywhere)("the traffic of a $version $role", ({ version, role })
     });
     expect([...new Set(kinds)].sort()).toEqual([
       "canceled",
-      "invalid-request",
+      "invalid-payload",
       "invalid-response",
       "ok",
       "outcome-unknown",
@@ -539,7 +539,7 @@ describe("what a session sends is checked as in strict", () => {
       const operation = untyped(submit, session, "DataTransfer", request) as Operation<unknown>;
       await expect(operation.outcome).resolves.toMatchObject({
         ok: false,
-        error: { kind: "invalid-request", failure: { action: "DataTransfer", kind: "request" } },
+        error: { kind: "invalid-payload", failure: { action: "DataTransfer", kind: "request" } },
       });
     }
     expect(written).toEqual([]);
@@ -631,7 +631,7 @@ describe("a SEND is checked as in strict", () => {
     const outcome = untyped(send, session, "NotifyPeriodicEventStream", invalid);
     await expect(outcome).resolves.toMatchObject({
       ok: false,
-      error: { kind: role === "station" ? "invalid-request" : "unsupported-action" },
+      error: { kind: role === "station" ? "invalid-payload" : "unsupported-action" },
     });
     expect(written).toEqual([]);
     if (role === "station") {

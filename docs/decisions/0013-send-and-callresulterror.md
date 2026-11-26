@@ -142,7 +142,7 @@ implementation policy where these clauses do not say it.
 
 ### CALLRESULTERROR given by the application
 
-- `rejectResult(session, messageId, code, description?, details?)` answers with a
+- `callResultError(session, messageId, code, description?, details?)` answers with a
   CALLRESULTERROR a CALLRESULT that is valid but that the application cannot process, as in
   P2-21 I08. It takes a 2.1 session over JSON, of either role, and a code of the RPC Framework
   Error Codes table of 2.1: other sessions and codes do not compile. At runtime, another
@@ -156,12 +156,13 @@ implementation policy where these clauses do not say it.
   CALLRESULTs, from their settlement and before any listener runs, per connection like the
   rest.
 - **Written as a reply.** It takes the lane, the bounds and the write deadline of the replies:
-  the receipt is that of `send`, and says nothing of the peer. A closed session, a full queue
-  or a write deadline are the failures of a write, as `Result` values.
+  the receipt is that of `send`, with `replaced`, and says nothing of the peer. A closed
+  session, a full queue or a write deadline are the failures of a write, as `Result` values.
 - **Content.** The description and the details are the caller's, empty by default. An error
   that the codec refuses (a description over 255 characters, P4-21 Table 7) or that is larger
   than the queue takes is replaced by `InternalError` without content, as the response of a
-  handler is ([ADR 0012](0012-outbound-scheduling-of-sessions.md)). The receipt does not tell that it was replaced.
+  handler is ([ADR 0012](0012-outbound-scheduling-of-sessions.md)). Its receipt tells it with
+  `replaced`, so that the application knows the peer got none of what it gave.
 - **Why a function.** A hook would run inside the settlement, delay the result of every CALL,
   and need a handler per action and a deadline of its own. The function keeps the functional
   API: the application refuses what it read when it has read it. The review of #159 preferred
@@ -238,8 +239,9 @@ Limits left to other issues:
 - `session-call-result-error-received.test.ts` covers the event, its correlation, its capture,
   and peers that answer every CALLRESULTERROR, with `session-events.types.ts` for the types.
 - `rpc-inbound.test.ts` covers the rule with what the codec refuses.
-- `session-reject-result.test.ts` covers `rejectResult`: what it answers, what it refuses, its
-  content, its lane and its deadline, with `reject-result.types.ts` for the types.
+- `session-call-result-error-write.test.ts` covers `callResultError`: what it answers, what it
+  refuses, its content, its lane and its deadline, with `call-result-error.types.ts` for the
+  types.
 
 ## Pros and Cons of the Options
 
@@ -276,7 +278,7 @@ Limits left to other issues:
 
 ### A function that refuses a correlated response afterwards
 
-- Good, because it is one function beside `send` and `rejectCall`, called where the response is
+- Good, because it is one function beside `send` and `callError`, called where the response is
   read.
 - Bad, because the session must remember which CALLRESULTs it may still refuse.
 

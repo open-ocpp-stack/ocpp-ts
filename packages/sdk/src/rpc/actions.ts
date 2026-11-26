@@ -25,7 +25,7 @@ import type {
 import type { RpcErrorCode } from "../wire/index.js";
 import type { OfferCompatibility } from "./compatibility.js";
 import type { CapturedContent } from "./events.js";
-import type { Rejection } from "./rejection.js";
+import type { CallError } from "./call-error.js";
 
 type SessionVersion = ProtocolProfile["version"];
 
@@ -147,11 +147,11 @@ export type CallResponse<V extends Version, A, Vendor = never> = Single<
       : never
 >;
 
-/** What a handler of version `V` answers: a response, or a rejection of its edition. */
+/** What a handler of version `V` answers: a response, or a call error of its edition. */
 type Answer<V extends Version, Res> =
   | Res
-  | Rejection<RpcErrorCode<V & SessionVersion>>
-  | Promise<Res | Rejection<RpcErrorCode<V & SessionVersion>>>;
+  | CallError<RpcErrorCode<V & SessionVersion>>
+  | Promise<Res | CallError<RpcErrorCode<V & SessionVersion>>>;
 
 /**
  * Handler of the CALL `A` of version `V` or of `Vendor`, which also gets a

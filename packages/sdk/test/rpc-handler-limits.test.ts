@@ -5,7 +5,7 @@ import {
   createStation,
   onCall,
   onEvent,
-  rejectCall,
+  callError,
 } from "../src/index.js";
 import type {
   Clock,
@@ -72,7 +72,7 @@ describe.each(sides)("the deadline of a handler on %s at a %s", (version, role) 
   it.each<[string, (run: Deferred, response: object) => void]>([
     ["a late response", (run, response) => run.resolve(response)],
     ["a late invalid response", (run) => run.resolve([])],
-    ["a late rejection of the CALL", (run) => run.resolve(rejectCall("SecurityError"))],
+    ["a late call error of the CALL", (run) => run.resolve(callError("SecurityError"))],
     ["a late error", (run) => run.reject(new Error("late"))],
   ])("makes nothing of %s, even while the id is in use again", async (_, end) => {
     const { receive, frame, time, written, faults, runs, action, response } = held(version, role);
@@ -697,12 +697,12 @@ it("a message refused for the bound runs no middleware", async () => {
 
 describe.each(sides)("an answer on %s at a %s", (version, role) => {
   const accepted = { status: "Accepted", data: "é".repeat(200) };
-  const rejection = rejectCall("SecurityError", "é".repeat(50), { why: "é".repeat(200) });
-  const { code, description, details } = rejection;
+  const refusal = callError("SecurityError", "é".repeat(50), { why: "é".repeat(200) });
+  const { code, description, details } = refusal;
   /** Its text is larger than that of a bare InternalError. */
   const answers = {
     response: [accepted, [3, "a-1", accepted]],
-    rejection: [rejection, [4, "a-1", code, description, details]],
+    "call-error": [refusal, [4, "a-1", code, description, details]],
   } as const;
   const bytesOf = (frame: unknown) => new TextEncoder().encode(JSON.stringify(frame)).length;
   const incoming = [2, "a-1", "DataTransfer", { vendorId: "Limits" }];
@@ -720,8 +720,8 @@ describe.each(sides)("an answer on %s at a %s", (version, role) => {
   }
 
   const shortCircuit = (given: unknown) => async () =>
-    given === rejection ? rejection : { kind: "response", payload: given };
-  describe.each(["response", "rejection"] as const)("that is a %s", (kind) => {
+    given === refusal ? refusal : { kind: "response", payload: given };
+  describe.each(["response", "call-error"] as const)("that is a %s", (kind) => {
     const [given, frame] = answers[kind];
     it.each([
       ["of a handler", "response", []],

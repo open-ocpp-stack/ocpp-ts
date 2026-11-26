@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import { connectMemory, createCsms, createStation, defineOffer, rejectCall } from "../src/index.js";
-import type { Clock, HandlerContext, Rejection } from "../src/index.js";
+import { connectMemory, createCsms, createStation, defineOffer, callError } from "../src/index.js";
+import type { Clock, HandlerContext, CallError } from "../src/index.js";
 import { call, onCall } from "../src/index.js";
 import { defineAction } from "../src/validation/index.js";
 import { schemas } from "../src/validation/v16.js";
@@ -24,9 +24,9 @@ const long = "x".repeat(256);
 const codes = { "1.6": "FormationViolation", "2.0.1": "FormatViolation", "2.1": "FormatViolation" };
 const foreign = { "1.6": "FormatViolation", "2.0.1": "FormationViolation", "2.1": "FormationViolation" }; // prettier-ignore
 
-/** `rejectCall` past its types. */
-const reject = (...values: readonly unknown[]) =>
-  Reflect.apply(rejectCall, undefined, values) as Rejection;
+/** `callError` past its types. */
+const anyCallError = (...values: readonly unknown[]) =>
+  Reflect.apply(callError, undefined, values) as CallError;
 
 describe.each(sides)("the context of a handler on %s at a %s", (version, role) => {
   it("is frozen, and tells the message, its session and its connection", async () => {
@@ -111,19 +111,19 @@ describe.each(sides)("a CALL rejected by its handler on %s at a %s", (version, r
     return opened;
   };
 
-  it.each<[string, (rejection: Rejection) => unknown]>([
-    ["at once", (rejection) => rejection],
-    ["later", async (rejection) => rejection],
+  it.each<[string, (refusal: CallError) => unknown]>([
+    ["at once", (refusal) => refusal],
+    ["later", async (refusal) => refusal],
   ])("is answered %s with the code, description and details given", async (_, how) => {
     const details = { at: 1, deep: ["a"] };
-    for (const rejection of [
-      rejectCall("SecurityError", "Not booted", details),
-      reject(codes[version], "", {}),
-      rejectCall("NotSupported"),
+    for (const refusal of [
+      callError("SecurityError", "Not booted", details),
+      anyCallError(codes[version], "", {}),
+      callError("NotSupported"),
     ]) {
-      const { written, faults } = await answer(() => how(rejection));
-      const { code, description } = rejection;
-      expect(written()).toEqual([error(code, "a-1", description, { ...rejection.details })]);
+      const { written, faults } = await answer(() => how(refusal));
+      const { code, description } = refusal;
+      expect(written()).toEqual([error(code, "a-1", description, { ...refusal.details })]);
       expect(faults).toEqual([]);
     }
   });
@@ -131,24 +131,24 @@ describe.each(sides)("a CALL rejected by its handler on %s at a %s", (version, r
   const cycle: Record<string, unknown> = {};
   cycle["self"] = cycle;
   it.each<[string, () => unknown]>([
-    ["a code of another edition", () => reject(foreign[version], secret)],
-    ["no code at all", () => reject(undefined, secret)],
-    ["a description that is no text", () => reject("GenericError", 1)],
-    ["details that are an array", () => reject("GenericError", "", [])],
-    ["details that are null", () => reject("GenericError", "", null)],
-    ["details with a cycle", () => reject("GenericError", secret, cycle)],
-    ["details with a bigint", () => reject("GenericError", secret, { a: 1n })],
+    ["a code of another edition", () => anyCallError(foreign[version], secret)],
+    ["no code at all", () => anyCallError(undefined, secret)],
+    ["a description that is no text", () => anyCallError("GenericError", 1)],
+    ["details that are an array", () => anyCallError("GenericError", "", [])],
+    ["details that are null", () => anyCallError("GenericError", "", null)],
+    ["details with a cycle", () => anyCallError("GenericError", secret, cycle)],
+    ["details with a bigint", () => anyCallError("GenericError", secret, { a: 1n })],
     [
       "details that throw",
       () =>
-        reject("GenericError", secret, {
+        anyCallError("GenericError", secret, {
           toJSON() {
             throw new Error(secret);
           },
         }),
     ],
-    ["a forged rejection", () => ({ ...rejectCall("SecurityError", secret) })],
-    ["a proxy of a rejection", () => new Proxy(rejectCall("SecurityError", secret), {})],
+    ["a forged call error", () => ({ ...callError("SecurityError", secret) })],
+    ["a proxy of a call error", () => new Proxy(callError("SecurityError", secret), {})],
   ])("gets InternalError, empty, for %s", async (_, handler) => {
     const { written, raws, faults, action } = await answer(handler);
     expect(written()).toEqual([error("InternalError")]);
@@ -158,12 +158,12 @@ describe.each(sides)("a CALL rejected by its handler on %s at a %s", (version, r
 
   it.each<[string, () => unknown]>([
     [
-      "a thrown rejection",
+      "a thrown call error",
       () => {
-        throw rejectCall("SecurityError", secret, { secret });
+        throw callError("SecurityError", secret, { secret });
       },
     ],
-    ["a rejected rejection", () => Promise.reject(rejectCall("SecurityError", secret))],
+    ["a rejected call error", () => Promise.reject(callError("SecurityError", secret))],
     [
       "an error",
       () => {
@@ -180,7 +180,7 @@ describe.each(sides)("a CALL rejected by its handler on %s at a %s", (version, r
 
   // P4-201 and P4-21 Table 7 `string[255]`; J16 §4.2.3 sets no length.
   it("may have a long description on 1.6 only", async () => {
-    const { written, faults, action } = await answer(() => rejectCall("GenericError", long));
+    const { written, faults, action } = await answer(() => callError("GenericError", long));
     expect(written()).toEqual([
       version === "1.6" ? error("GenericError", "a-1", long) : error("InternalError"),
     ]);
@@ -194,14 +194,14 @@ describe.each(sides)("a CALL rejected by its handler on %s at a %s", (version, r
         return ++reads;
       },
     };
-    const { written } = await answer(() => reject("GenericError", "", details));
+    const { written } = await answer(() => anyCallError("GenericError", "", details));
     expect(written()).toEqual([error("GenericError", "a-1", "", { n: 1 })]);
   });
 });
 
 it.each(editions)("details that JSON changes do not reject a CALL on %s", async (version) => {
   const opened = openHandlers(version, "station");
-  opened.handle(() => reject("GenericError", "", { a: undefined }));
+  opened.handle(() => anyCallError("GenericError", "", { a: undefined }));
   await opened.receive(opened.frame());
   expect(opened.written()).toEqual([error("InternalError")]);
   expect(opened.faults).toEqual([fault("response", "Reset")]);
@@ -219,20 +219,20 @@ describe.each(editions)("a CALL whose response is empty on %s", (version) => {
     await opened.receive([2, "a-1", "StatusNotification", payload]);
     return opened;
   };
-  const rejection = rejectCall("SecurityError", secret, { secret });
+  const refusal = callError("SecurityError", secret, { secret });
 
-  it("takes an empty object and a rejection", async () => {
+  it("takes an empty object and a call error", async () => {
     expect((await answer({})).written()).toEqual([[3, "a-1", {}]]);
-    const { written, faults } = await answer(rejection);
+    const { written, faults } = await answer(refusal);
     expect(written()).toEqual([error("SecurityError", "a-1", secret, { secret })]);
     expect(faults).toEqual([]);
   });
 
   it.each<[string, unknown]>([
-    ["a copy of a rejection", { ...rejection }],
-    ["a structured clone of a rejection", structuredClone(rejection)],
-    ["a rejection assigned to an object", Object.assign({}, rejection)],
-    ["a rejection of another edition", reject(foreign[version], secret)],
+    ["a copy of a call error", { ...refusal }],
+    ["a structured clone of a call error", structuredClone(refusal)],
+    ["a call error assigned to an object", Object.assign({}, refusal)],
+    ["a call error of another edition", anyCallError(foreign[version], secret)],
     ["a number", 1],
     ["a date", new Date(0)],
   ])("gets InternalError, and never an empty response, for %s", async (_, value) => {
@@ -245,7 +245,7 @@ describe.each(editions)("a CALL whose response is empty on %s", (version) => {
   });
 });
 
-it("a vendor response that looks like a rejection is a response", async () => {
+it("a vendor response that looks like a call error is a response", async () => {
   const any = { $schema: "http://json-schema.org/draft-04/schema#", type: "object" } as const;
   const action = defineAction({
     action: "VendorPing",
@@ -262,14 +262,14 @@ it("a vendor response that looks like a rejection is a response", async () => {
   const { station, csms } = unwrap(
     connectMemory(createStation({ offers: [offer] }), createCsms({ offers: [offer] })),
   );
-  const forged = { kind: "rejection", code: "SecurityError", description: "", details: {} };
+  const forged = { kind: "call-error", code: "SecurityError", description: "", details: {} };
   onCall(station, "VendorPing", () => ({ ...forged }));
   await expect(call(csms, "VendorPing", {})).resolves.toEqual({ ok: true, value: forged });
 });
 
-it("drops what the handler of a SEND gives, rejections included", async () => {
+it("drops what the handler of a SEND gives, call errors included", async () => {
   const { handleSend, receive, raws, faults } = openHandlers("2.1", "csms");
-  handleSend(() => rejectCall("SecurityError"));
+  handleSend(() => callError("SecurityError"));
   await receive([6, "s-1", stream, streamed]);
   expect([raws, faults]).toEqual([[], []]);
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { defineOffer, rejectCall } from "../src/index.js";
+import { defineOffer, callError } from "../src/index.js";
 import type { HandlerContext, InboundOutcome, Middleware } from "../src/index.js";
 import { offerInternals } from "../src/rpc/endpoint.js";
 import { defineDataTransfer } from "../src/validation/index.js";
@@ -67,7 +67,7 @@ describe.each(sides)("middleware on %s at a %s", (version, role) => {
   });
 
   it("answers before the handler, and for an action without one", async () => {
-    const guard: Layer = async () => rejectCall("SecurityError", "Not booted", { at: 1 });
+    const guard: Layer = async () => callError("SecurityError", "Not booted", { at: 1 });
     let handled = 0;
     const { receive, frame, handle, written, faults } = open(guard, pass);
     const answer = error("SecurityError", "a-1", "Not booted", { at: 1 });
@@ -95,7 +95,7 @@ describe.each(sides)("middleware on %s at a %s", (version, role) => {
     gate.resolve(undefined);
     await time.advance(0);
     expect(written()).toEqual([error("NotSupported"), error("NotSupported", "a-2")]);
-    expect(seen).toMatchObject([1, 2].map(() => ({ kind: "rejection", code: "NotSupported" })));
+    expect(seen).toMatchObject([1, 2].map(() => ({ kind: "call-error", code: "NotSupported" })));
   });
 
   it("sees frozen outcomes as they are written, and may answer others", async () => {
@@ -109,7 +109,7 @@ describe.each(sides)("middleware on %s at a %s", (version, role) => {
       },
       async (_, next) => {
         seen.push(await next());
-        return rejectCall("GenericError", "changed", { deep: { n: 1 } });
+        return callError("GenericError", "changed", { deep: { n: 1 } });
       },
     );
     handle(() => ({
@@ -122,8 +122,8 @@ describe.each(sides)("middleware on %s at a %s", (version, role) => {
     await receive(frame());
     const [inner, outer] = seen as [InboundOutcome, InboundOutcome];
     expect(inner).toEqual({ kind: "response", payload: response });
-    expect(outer).toMatchObject({ kind: "rejection", details: { deep: { n: 1 } } });
-    if (inner.kind !== "response" || outer.kind !== "rejection") throw new Error("Unexpected");
+    expect(outer).toMatchObject({ kind: "call-error", details: { deep: { n: 1 } } });
+    if (inner.kind !== "response" || outer.kind !== "call-error") throw new Error("Unexpected");
     expect(
       [inner, inner.payload, outer, outer.details, outer.details["deep"]].map(Object.isFrozen),
     ).toEqual([true, true, true, true, true]);
@@ -151,8 +151,8 @@ describe.each(sides)("middleware on %s at a %s", (version, role) => {
     ["a payload alone", async () => valid],
     ["an invalid response", async () => ({ kind: "response", payload: { wrong: secret } })],
     ["an array", async () => ({ kind: "response", payload: [] })],
-    ["a forged rejection", async () => ({ ...rejectCall("SecurityError", secret) })],
-    ["a rejection that is not encodable", async () => rejectCall("SecurityError", 1 as never)],
+    ["a forged call error", async () => ({ ...callError("SecurityError", secret) })],
+    ["a call error that is not encodable", async () => callError("SecurityError", 1 as never)],
     [
       "an exception",
       async () => {
@@ -208,7 +208,7 @@ describe.each(sides)("middleware on %s at a %s", (version, role) => {
       },
     ],
     ["gives an invalid response", "response", () => ({ wrong: secret })],
-    ["gives a forged rejection", "response", () => ({ ...rejectCall("SecurityError") })],
+    ["gives a forged call error", "response", () => ({ ...callError("SecurityError") })],
   ])("sees InternalError when the handler %s, and may replace it", async (_, reason, handler) => {
     let replaced = false;
     const seen: InboundOutcome[] = [];
@@ -227,7 +227,7 @@ describe.each(sides)("middleware on %s at a %s", (version, role) => {
     expect(raws.join()).not.toContain(secret);
     expect(faults).toEqual([fault(reason, action), fault(reason, action)]);
     const [first] = seen;
-    if (first?.kind !== "rejection") throw new Error("Unexpected");
+    if (first?.kind !== "call-error") throw new Error("Unexpected");
     expect([first.code, first.description, first.details]).toEqual(["InternalError", "", {}]);
     expect(Object.isFrozen(first.details)).toBe(true);
   });
@@ -239,7 +239,7 @@ describe.each(sides)("middleware on %s at a %s", (version, role) => {
     const { receive, frame, handle, time, written, faults, action } = open(async (_, next) => {
       await gate.promise;
       outcomes.push(await next());
-      return rejectCall("SecurityError");
+      return callError("SecurityError");
     });
     handle(() => void handled++);
     await receive(frame());
@@ -247,7 +247,7 @@ describe.each(sides)("middleware on %s at a %s", (version, role) => {
     gate.resolve(undefined);
     await time.advance(0);
     expect(written()).toEqual([error("InternalError")]);
-    expect(outcomes).toMatchObject([{ kind: "rejection", code: "InternalError" }]);
+    expect(outcomes).toMatchObject([{ kind: "call-error", code: "InternalError" }]);
     expect([handled, faults]).toEqual([0, [fault("deadline", action)]]);
   });
 
@@ -255,7 +255,7 @@ describe.each(sides)("middleware on %s at a %s", (version, role) => {
     const run = deferred();
     const { receive, frame, handle, time, written, response } = open((_, next) => {
       void next();
-      return rejectCall("SecurityError");
+      return callError("SecurityError");
     });
     handle(() => run.promise);
     await receive(frame());
@@ -269,7 +269,7 @@ describe.each(sides)("middleware on %s at a %s", (version, role) => {
 
 it.each<[string, Layer, readonly object[], unknown]>([
   ["its own outcome", pass, [], { kind: "none" }],
-  ["a rejection", async () => rejectCall("SecurityError"), [], { code: "SecurityError" }],
+  ["a call error", async () => callError("SecurityError"), [], { code: "SecurityError" }],
   ["a response", async () => ({ kind: "response", payload: {} }), [], { kind: "none" }],
   ["nothing", async () => undefined, [], { kind: "none" }],
   [
@@ -398,7 +398,7 @@ describe("the outcomes that sessions share", () => {
       throw new Error(secret);
     };
     const [first, second] = [await observed(fail), await observed(fail)];
-    if (first.kind !== "rejection") throw new Error("Unexpected");
+    if (first.kind !== "call-error") throw new Error("Unexpected");
     expect(second).toBe(first);
     expect([first, first.details].map(Object.isFrozen)).toEqual([true, true]);
   });

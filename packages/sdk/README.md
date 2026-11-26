@@ -47,7 +47,7 @@ sessions. Message ids are random UUIDs, unless you give the endpoint an `ids`
 generator.
 
 A session checks every payload with the schemas and the registries of its offer. An
-invalid request is an `invalid-request` failure and is not sent, an invalid response
+invalid request is an `invalid-payload` failure and is not sent, an invalid response
 of the peer is an `invalid-response` failure, and a handler gets valid requests only.
 When a handler returns an invalid response, the peer gets an `InternalError` and the
 session emits a `handler-error` event.

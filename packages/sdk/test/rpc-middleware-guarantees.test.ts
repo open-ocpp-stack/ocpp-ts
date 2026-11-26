@@ -7,7 +7,7 @@ import {
   createStation,
   onCall,
   onEvent,
-  rejectCall,
+  callError,
 } from "../src/index.js";
 import type { HandlerContext, InboundOutcome, Middleware, SessionEvent } from "../src/index.js";
 import { offerInternals } from "../src/rpc/endpoint.js";
@@ -66,7 +66,7 @@ describe.each(sides)("authorization and validation on %s at a %s", (version, rol
       middleware: [
         async () => {
           ran += 1;
-          return rejectCall("SecurityError");
+          return callError("SecurityError");
         },
       ],
     });
@@ -104,7 +104,7 @@ const runaways: readonly (readonly [string, Layer, () => unknown])[] = [
     "ends before the handler it runs",
     (_, next) => {
       void next();
-      return rejectCall("SecurityError");
+      return callError("SecurityError");
     },
     never,
   ],
@@ -264,7 +264,7 @@ it("the list of an endpoint changed after its creation changes nothing", async (
   const list = [layer("a"), layer("b")];
   const csms = createCsms({ offers: [offer16], middleware: list });
   list.reverse().push(layer("c"));
-  list[0] = async () => rejectCall("SecurityError");
+  list[0] = async () => callError("SecurityError");
   const sessions = unwrap(connectMemory(createStation({ offers: [offer16] }), csms));
   list.length = 0;
   onCall(sessions.csms, "Heartbeat", () => ({ currentTime: at }));
@@ -311,7 +311,7 @@ describe.each(sides)("event listeners on %s at a %s", (version, role) => {
       },
     ],
     ["reject", () => Promise.reject(new Error("listener"))],
-    ["give a rejection of the CALL", () => rejectCall("SecurityError")],
+    ["give a call error of the CALL", () => callError("SecurityError")],
     ["give an outcome", async () => ({ kind: "response", payload: {} })],
     ["never end", never],
   ])("that %s change no answer, as middleware does", async (_, listener) => {
@@ -344,7 +344,7 @@ describe.each(sides)("event listeners on %s at a %s", (version, role) => {
     expect(alone.answers).toHaveLength(5);
     expect(observed.answers).toEqual(alone.answers);
     expect(observed.heard).toBeGreaterThan(5);
-    const changed = await run(true, [async () => rejectCall("SecurityError")]);
+    const changed = await run(true, [async () => callError("SecurityError")]);
     expect(changed.answers).toContainEqual(error("SecurityError"));
   });
 });
@@ -400,7 +400,7 @@ it("the sessions of one endpoint share neither ids, nor the bound, nor the deadl
 
 describe("a secret", () => {
   const secret = "s3cr3t-of-the-application";
-  const rejection = () => rejectCall("SecurityError", secret, { secret });
+  const refusal = () => callError("SecurityError", secret, { secret });
   const types = [
     "frame",
     "handler-error",
@@ -425,15 +425,15 @@ describe("a secret", () => {
       },
     ],
     [
-      "a thrown rejection",
+      "a thrown call error",
       () => {
-        throw rejection();
+        throw refusal();
       },
     ],
     ["a promise that rejects", () => Promise.reject(new Error(secret))],
-    ["a forged rejection", () => ({ ...rejection() })],
+    ["a forged call error", () => ({ ...refusal() })],
     ["an invalid response", () => ({ kind: "response", payload: { [secret]: secret }, secret })],
-    ["a rejection of no edition", () => rejectCall(secret as "SecurityError", secret)],
+    ["a call error of no edition", () => callError(secret as "SecurityError", secret)],
     [
       "an object that cannot be read",
       () => ({
@@ -494,7 +494,7 @@ describe("a secret", () => {
     });
 
     it("is found by the same search when it is answered on purpose", async () => {
-      const give = where === "handler" ? rejection : async () => rejection();
+      const give = where === "handler" ? refusal : async () => refusal();
       const { raws, events } = await run(["1.6", "csms"], give, where);
       expect(raws.join()).toContain(secret);
       expect(JSON.stringify(events)).not.toContain(secret);

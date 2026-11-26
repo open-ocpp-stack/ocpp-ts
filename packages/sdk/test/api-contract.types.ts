@@ -112,7 +112,7 @@ async function contract() {
   await call(createStation({ offers: [offer16] }), "BootNotification", legacyBoot);
   // @ts-expect-error A structural object cannot manufacture a negotiated session.
   await call({ version: "1.6", binding: "json", role: "station" }, "BootNotification", legacyBoot);
-  // @ts-expect-error Copying the public metadata cannot copy the session identity.
+  // @ts-expect-error Copying the public metadata cannot copy the session brand.
   await call({ ...json16 }, "BootNotification", legacyBoot);
   // @ts-expect-error Session metadata is immutable.
   json16.role = "station";
@@ -157,16 +157,20 @@ async function callResults() {
     // @ts-expect-error A response that is not an object has no validation failure.
     const always: FailureCode = result.error.failure.code;
     void [message, code, always];
-  } else if (result.error.kind === "invalid-request") {
+  } else if (result.error.kind === "invalid-payload") {
     const { version, kind, code }: ValidationFailure<"1.6" | "2.0.1" | "2.1"> =
       result.error.failure;
     void [version, kind, code];
   }
   // @ts-expect-error CallFailure has no such kind.
-  const unknown: CallFailure = { kind: "invalid-payload", message: "" };
-  void unknown;
-  // @ts-expect-error An invalid request says why.
-  const unexplained: CallFailure = { kind: "invalid-request" };
+  const unknown: CallFailure = { kind: "not-a-kind", message: "" };
+  // @ts-expect-error The kind was renamed invalid-payload.
+  const renamed: CallFailure = { kind: "invalid-request", failure: undefined as never };
+  // @ts-expect-error The kind was renamed invalid-payload.
+  const renamedSend: SendFailure = { kind: "invalid-request", failure: undefined as never };
+  void [unknown, renamed, renamedSend];
+  // @ts-expect-error An invalid payload says why.
+  const unexplained: CallFailure = { kind: "invalid-payload" };
   // @ts-expect-error A SEND has no response.
   const answered: SendFailure = { kind: "invalid-response", message: "" };
   void [unexplained, answered];
@@ -177,7 +181,7 @@ async function sendResults(
   stream: SendPayloadOf<"2.1", "NotifyPeriodicEventStream">,
 ) {
   const result = await send(station, "NotifyPeriodicEventStream", stream);
-  if (!result.ok && result.error.kind === "invalid-request") {
+  if (!result.ok && result.error.kind === "invalid-payload") {
     const code: FailureCode = result.error.failure.code;
     void code;
   }

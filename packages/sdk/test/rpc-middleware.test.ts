@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { createInFlight } from "../src/rpc/in-flight.js";
 import { compose } from "../src/rpc/middleware.js";
-import { isRejection, rejectCall } from "../src/rpc/rejection.js";
-import type { Rejection } from "../src/rpc/rejection.js";
+import { isCallError, callError } from "../src/rpc/call-error.js";
+import type { CallError } from "../src/rpc/call-error.js";
 import { createVirtualTime } from "../src/testing/index.js";
 
 const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -17,12 +17,12 @@ afterEach(async () => {
   expect(unhandled.splice(0)).toEqual([]);
 });
 
-type Outcome = { readonly kind: "response"; readonly payload: object } | Rejection;
+type Outcome = { readonly kind: "response"; readonly payload: object } | CallError;
 type Next = () => Promise<Outcome>;
 type Layer = (context: string, next: Next) => unknown;
 
 const response = (payload: object): Outcome => ({ kind: "response", payload });
-const refusal = rejectCall("InternalError");
+const refusal = callError("InternalError");
 const pass: Layer = (_, next) => next();
 const never = () => new Promise<never>(() => {});
 const failing = (): never => {
@@ -52,7 +52,7 @@ function open(
       innermost: innermost as () => Outcome,
       check(outcome) {
         checked.push(outcome);
-        if (isRejection(outcome)) return outcome;
+        if (isCallError(outcome)) return outcome;
         const { kind, payload } = outcome as { kind: unknown; payload: unknown };
         if (kind !== "response" || typeof payload !== "object") return undefined;
         // As its receiver reads it.
@@ -121,7 +121,7 @@ describe("order of the layers", () => {
 
   it("runs nothing inside a layer that does not call next", async () => {
     let runs = 0;
-    const refused = rejectCall("SecurityError");
+    const refused = callError("SecurityError");
     const { run, reports } = open([pass, async () => refused, () => runs++], () => runs++);
     expect(await run()).toBe(refused);
     expect(runs).toBe(0);
@@ -177,7 +177,7 @@ describe("outcome of a layer", () => {
   it("is refused when it is none", async () => {
     const { proxy, revoke } = Proxy.revocable({}, {});
     revoke();
-    const forged = { kind: "rejection", code: "SecurityError", description: "", details: {} };
+    const forged = { kind: "call-error", code: "SecurityError", description: "", details: {} };
     for (const outcome of [undefined, null, "text", {}, forged, proxy, { kind: "none" }]) {
       const swallowed: Outcome[] = [];
       const { run, reports } = open([
@@ -210,7 +210,7 @@ describe("outcome of a layer", () => {
   });
 
   it("may replace the refusal of a step inside, which was reported", async () => {
-    const recovered = rejectCall("GenericError");
+    const recovered = callError("GenericError");
     const { run, reports } = open(
       [async (_, next) => ((await next()) === refusal ? recovered : undefined)],
       failing,

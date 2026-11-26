@@ -1,4 +1,4 @@
-import { rejectCall } from "../../src/index.js";
+import { callError } from "../../src/index.js";
 import type { HandlerContext, Middleware } from "../../src/index.js";
 
 /**
@@ -25,6 +25,6 @@ export function refuseBeforeBoot(
     const status = statuses.get(connection.identity);
     if (status === "Accepted") return next();
     if (status === "Pending" && triggered(context)) return next();
-    return rejectCall("SecurityError");
+    return callError("SecurityError");
   };
 }

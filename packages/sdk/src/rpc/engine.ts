@@ -12,7 +12,8 @@ import type { Handler, Handling, PendingCall } from "./inbound.js";
 import type { Channel, OutboundMessage } from "./messages.js";
 import type {
   Operation,
-  RejectResultFailure,
+  CallResultErrorFailure,
+  CallResultErrorReceipt,
   ReplyFailure,
   SendFailure,
   WriteReceipt,
@@ -60,15 +61,15 @@ export interface Engine {
   /**
    * Answers with a CALLRESULTERROR the CALLRESULT that gave the value of a CALL of
    * this connection, once. An error that cannot be encoded or does not fit is
-   * replaced by InternalError, as the reply of a handler is. Rejects as
-   * {@link Engine.send} does.
+   * replaced by InternalError, as the reply of a handler is, and its receipt says
+   * `replaced`. Rejects as {@link Engine.send} does.
    */
-  rejectResult(
+  callResultError(
     messageId: unknown,
     code: unknown,
     description: unknown,
     details: unknown,
-  ): Promise<Result<WriteReceipt, RejectResultFailure>>;
+  ): Promise<Result<CallResultErrorReceipt, CallResultErrorFailure>>;
   /**
    * Registers all the handlers, of one action each, or none.
    *
@@ -153,7 +154,7 @@ export function createEngine({
     if (!encoded.ok) return { ok: false, error: { kind: "transport", cause: encoded.error } };
     const kind = message.kind === "call" ? "request" : "send";
     const failure = check(offer, message.action, kind, encoded.value.payload);
-    return failure ? { ok: false, error: { kind: "invalid-request", failure } } : encoded;
+    return failure ? { ok: false, error: { kind: "invalid-payload", failure } } : encoded;
   }
 
   /** Writes a message that waits for no reply, in its turn. */
@@ -245,7 +246,7 @@ export function createEngine({
       const posted = await post(message, prepared.value.raw, options);
       return posted.ok ? { ok: true, value: { messageId, written: true } } : posted;
     },
-    async rejectResult(messageId, code, description, details) {
+    async callResultError(messageId, code, description, details) {
       if (!versionRules[scope.version].callResultError) {
         return { ok: false, error: { kind: "unsupported-version" } };
       }
@@ -260,7 +261,9 @@ export function createEngine({
       if (!sent.ok) return { ok: false, error: { kind: "transport", cause: sent.error } };
       // Only its kind and its id are read: those of both.
       const posted = await post(fallback, sent.value.raw);
-      return posted.ok ? { ok: true, value: { messageId: id, written: true } } : posted;
+      return posted.ok
+        ? { ok: true, value: { messageId: id, written: true, replaced: !fits } }
+        : posted;
     },
     register(frame, entries) {
       if (entries.some(([action]) => refusalOf(scope, frame, action, peer(role)) !== undefined)) {

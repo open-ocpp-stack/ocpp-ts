@@ -1,4 +1,4 @@
-import { rejectResult, submit } from "../../src/index.js";
+import { callResultError, submit } from "../../src/index.js";
 import type { Session } from "../../src/index.js";
 
 /**
@@ -15,7 +15,7 @@ export async function authorize(
   if (!outcome.ok) return false;
   const { idTokenInfo, tariff } = outcome.value;
   if (tariff && !canApply(tariff)) {
-    await rejectResult(session, operation.messageId, "FormatViolation", "Tariff not supported");
+    await callResultError(session, operation.messageId, "FormatViolation", "Tariff not supported");
     return false;
   }
   return idTokenInfo.status === "Accepted";

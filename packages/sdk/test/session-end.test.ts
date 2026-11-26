@@ -108,7 +108,7 @@ describe.each(["station", "csms"] as const)("a %s whose connection ended", (role
       (refused as Operation<unknown>[]).map(({ outcome }) => outcome),
     );
     expect(outcomes).toMatchObject([
-      failed({ kind: "invalid-request" }),
+      failed({ kind: "invalid-payload" }),
       failed({ kind: "unsupported-action" }),
     ]);
     expect(() => x.submit({ deadlines: { totalMs: -1 } })).toThrow(RangeError);

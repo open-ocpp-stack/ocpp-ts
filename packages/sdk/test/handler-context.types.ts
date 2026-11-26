@@ -1,5 +1,5 @@
 // What a handler gets and answers. Compiled by `check`, not run.
-import { call, createCsms, onCall, onSend, rejectCall } from "../src/index.js";
+import { call, createCsms, onCall, onSend, callError } from "../src/index.js";
 import type {
   Binding,
   CallAction,
@@ -10,7 +10,7 @@ import type {
   Middleware,
   NegotiatedSession,
   ProtocolProfile,
-  Rejection,
+  CallError,
   RequestOf,
   ResponseOf,
   Role,
@@ -69,20 +69,20 @@ onSend(csms21, "NotifyPeriodicEventStream", async ({ id }, { action, session }) 
   void [id, name];
 });
 
-onCall(csms16, "Heartbeat", () => rejectCall("SecurityError", "Not booted", { since: 1 }));
-onCall(csms16, "Heartbeat", async () => rejectCall("FormationViolation"));
+onCall(csms16, "Heartbeat", () => callError("SecurityError", "Not booted", { since: 1 }));
+onCall(csms16, "Heartbeat", async () => callError("FormationViolation"));
 onCall(csms21, "Heartbeat", (_, { action }) =>
-  action === "Heartbeat" ? rejectCall("FormatViolation") : { currentTime: "" },
+  action === "Heartbeat" ? callError("FormatViolation") : { currentTime: "" },
 );
 // @ts-expect-error A code of 2.x only.
-onCall(csms16, "Heartbeat", () => rejectCall("FormatViolation"));
+onCall(csms16, "Heartbeat", () => callError("FormatViolation"));
 // @ts-expect-error A code of 1.6 only, where every property of the response is optional.
-onCall(csms21, "StatusNotification", async () => rejectCall("FormationViolation"));
+onCall(csms21, "StatusNotification", async () => callError("FormationViolation"));
 // @ts-expect-error A SEND has no answer.
-onSend(csms21, "NotifyPeriodicEventStream", () => rejectCall("GenericError"));
+onSend(csms21, "NotifyPeriodicEventStream", () => callError("GenericError"));
 
 const guard: Middleware = async ({ action }, next) =>
-  action === "BootNotification" ? next() : rejectCall("SecurityError");
+  action === "BootNotification" ? next() : callError("SecurityError");
 const limits: HandlerLimits = { maxInFlight: 1, deadlineMs: null };
 createCsms({ offers: [offer16], middleware: [guard], handlers: limits });
 createCsms({ offers: [offer16], middleware: [], handlers: { deadlineMs: Infinity } });
@@ -93,11 +93,11 @@ createCsms({ offers: [offer16], middleware: [async () => {}] });
 // @ts-expect-error `next` takes nothing: a middleware does not change the request.
 const changing: Middleware = (_, next) => next({});
 const outcome: InboundOutcome = { kind: "response", payload: {} };
-const rejection: InboundOutcome = rejectCall("GenericError") satisfies Rejection;
+const refused: InboundOutcome = callError("GenericError") satisfies CallError;
 const none: InboundOutcome = { kind: "none" };
-// @ts-expect-error An object of the same shape is no rejection.
-const forged: InboundOutcome = { kind: "rejection", code: "GenericError", description: "", details: {} }; // prettier-ignore
-void [changing, outcome, rejection, none, forged];
+// @ts-expect-error An object of the same shape is no call error.
+const forged: InboundOutcome = { kind: "call-error", code: "GenericError", description: "", details: {} }; // prettier-ignore
+void [changing, outcome, refused, none, forged];
 
 // Every action that each side of each edition receives.
 type Edition = "1.6" | "2.0.1" | "2.1";
@@ -127,8 +127,8 @@ type Signatures<V extends Edition> = {
         context: Ctx<V, R, A>,
       ) =>
         | ResponseOf<V, A>
-        | Rejection<RpcErrorCode<V>>
-        | Promise<ResponseOf<V, A> | Rejection<RpcErrorCode<V>>>
+        | CallError<RpcErrorCode<V>>
+        | Promise<ResponseOf<V, A> | CallError<RpcErrorCode<V>>>
     >;
   };
 };
@@ -138,10 +138,10 @@ type Foreign<V extends Edition> = Exclude<
 >;
 /** What is the answer of no CALL, each tried alone and as a promise. */
 interface Wrong<V extends Edition> {
-  readonly foreign: Rejection<Foreign<V>>;
-  readonly anyCode: Rejection;
+  readonly foreign: CallError<Foreign<V>>;
+  readonly anyCode: CallError;
   readonly literal: {
-    kind: "rejection";
+    kind: "call-error";
     code: "GenericError";
     description: string;
     details: object;
@@ -155,7 +155,7 @@ interface Wrong<V extends Edition> {
   readonly text: string;
   readonly list: never[];
   readonly handler: () => object;
-  readonly nested: Promise<Promise<Rejection<"GenericError">>>;
+  readonly nested: Promise<Promise<CallError<"GenericError">>>;
 }
 type Refusals<V extends Edition> = {
   [R in Role]: {
@@ -173,7 +173,7 @@ type Refusals<V extends Edition> = {
 type Rejects<V extends Edition> = {
   [R in Role]: {
     [A in Received<V, R>]: {
-      [C in RpcErrorCode<V>]: Promise<Rejection<C>> | Rejection<C> extends Answers<V, A>
+      [C in RpcErrorCode<V>]: Promise<CallError<C>> | CallError<C> extends Answers<V, A>
         ? never
         : C;
     }[RpcErrorCode<V>] extends never
@@ -243,69 +243,67 @@ export type ReadOnly = [
 ];
 
 // Codes: those of the edition, with its spelling.
-onCall(csms16, "Heartbeat", () => rejectCall("OccurenceConstraintViolation"));
-onCall(station201, "Reset", () => rejectCall("OccurrenceConstraintViolation"));
-onCall(station21, "Reset", async () => rejectCall("RpcFrameworkError"));
+onCall(csms16, "Heartbeat", () => callError("OccurenceConstraintViolation"));
+onCall(station201, "Reset", () => callError("OccurrenceConstraintViolation"));
+onCall(station21, "Reset", async () => callError("RpcFrameworkError"));
 // @ts-expect-error The spelling of 2.x.
-onCall(csms16, "Heartbeat", () => rejectCall("OccurrenceConstraintViolation"));
+onCall(csms16, "Heartbeat", () => callError("OccurrenceConstraintViolation"));
 // @ts-expect-error The spelling of 1.6.
-onCall(station21, "Reset", async () => rejectCall("OccurenceConstraintViolation"));
+onCall(station21, "Reset", async () => callError("OccurenceConstraintViolation"));
 // @ts-expect-error A code of 2.x only.
-onCall(station16, "Reset", async () => rejectCall("RpcFrameworkError"));
+onCall(station16, "Reset", async () => callError("RpcFrameworkError"));
 // @ts-expect-error A code of 1.6 only.
-onCall(csms201, "Heartbeat", () => rejectCall("FormationViolation"));
+onCall(csms201, "Heartbeat", () => callError("FormationViolation"));
 declare const someCode: "GenericError" | "FormatViolation";
 // @ts-expect-error One of the two codes is of 2.x only.
-onCall(csms16, "Heartbeat", () => rejectCall(someCode));
+onCall(csms16, "Heartbeat", () => callError(someCode));
 // @ts-expect-error A text is any code.
-onCall(csms16, "Heartbeat", () => rejectCall("GenericError" as string));
+onCall(csms16, "Heartbeat", () => callError("GenericError" as string));
 // In a branch, beside a response that is empty or whose properties are all
-// optional, of which a rejection is a subtype.
+// optional, of which a call error is a subtype.
 onCall(csms16, "StatusNotification", (_, { signal }) =>
-  signal.aborted ? rejectCall("FormationViolation") : {},
+  signal.aborted ? callError("FormationViolation") : {},
 );
 onCall(csms21, "StatusNotification", async (_, { signal }) => {
-  if (signal.aborted) return rejectCall("FormatViolation", "Too late", { since: 1 });
+  if (signal.aborted) return callError("FormatViolation", "Too late", { since: 1 });
   return {};
 });
 // @ts-expect-error A code of 2.x only.
-onCall(csms16, "StatusNotification", (_, { signal }) => (signal.aborted ? rejectCall("FormatViolation") : {})); // prettier-ignore
+onCall(csms16, "StatusNotification", (_, { signal }) => (signal.aborted ? callError("FormatViolation") : {})); // prettier-ignore
 // @ts-expect-error Nor in a promise.
-onCall(csms16, "StatusNotification", async (_, { signal }) => (signal.aborted ? rejectCall("FormatViolation") : {})); // prettier-ignore
+onCall(csms16, "StatusNotification", async (_, { signal }) => (signal.aborted ? callError("FormatViolation") : {})); // prettier-ignore
 onCall(csms16, "StatusNotification", (_, { signal }) => {
   // @ts-expect-error Nor in a statement.
-  if (signal.aborted) return rejectCall("FormatViolation");
+  if (signal.aborted) return callError("FormatViolation");
   return {};
 });
 onCall(csms16, "StatusNotification", async (_, { signal }) => {
   // @ts-expect-error Nor in one of an asynchronous handler.
-  if (signal.aborted) return rejectCall("FormatViolation");
+  if (signal.aborted) return callError("FormatViolation");
   return {};
 });
 // @ts-expect-error A code of 1.6 only.
-onCall(csms21, "StatusNotification", (_, { signal }) => (signal.aborted ? rejectCall("FormationViolation") : {})); // prettier-ignore
+onCall(csms21, "StatusNotification", (_, { signal }) => (signal.aborted ? callError("FormationViolation") : {})); // prettier-ignore
 // @ts-expect-error Nor in a promise.
-onCall(csms21, "StatusNotification", async (_, { signal }) => (signal.aborted ? rejectCall("FormationViolation") : {})); // prettier-ignore
+onCall(csms21, "StatusNotification", async (_, { signal }) => (signal.aborted ? callError("FormationViolation") : {})); // prettier-ignore
 onCall(csms21, "StatusNotification", (_, { signal }) => {
   // @ts-expect-error Nor in a statement.
-  if (signal.aborted) return rejectCall("FormationViolation");
+  if (signal.aborted) return callError("FormationViolation");
   return {};
 });
 onCall(csms21, "StatusNotification", async (_, { signal }) => {
   // @ts-expect-error Nor in one of an asynchronous handler.
-  if (signal.aborted) return rejectCall("FormationViolation");
+  if (signal.aborted) return callError("FormationViolation");
   return {};
 });
 onCall(csms16, "StatusNotification", (_, { signal }) => {
   // @ts-expect-error One of the two codes is of 2.x only.
-  if (signal.aborted) return rejectCall(someCode);
+  if (signal.aborted) return callError(someCode);
   return {};
 });
 declare const codes16: RpcErrorCode<"1.6">;
-onCall(csms16, "StatusNotification", (_, { signal }) =>
-  signal.aborted ? rejectCall(codes16) : {},
-);
-const refusal = (): Rejection<RpcErrorCode<"1.6">> => rejectCall("GenericError");
+onCall(csms16, "StatusNotification", (_, { signal }) => (signal.aborted ? callError(codes16) : {}));
+const refusal = (): CallError<RpcErrorCode<"1.6">> => callError("GenericError");
 onCall(csms16, "StatusNotification", (_, { signal }) => (signal.aborted ? refusal() : {}));
 // @ts-expect-error A helper whose codes are of 1.6.
 onCall(csms21, "StatusNotification", () => refusal());
@@ -321,11 +319,11 @@ onCall(csms21, "StatusNotification", async () => ({ customData: { vendorId: "a" 
 onCall(csms16, "Heartbeat", () => ({ currentTime: "", more: 1 }));
 onCall(csms21, "StatusNotification", () => ({ customData: { vendorId: "a" }, kind: "none" }));
 onCall(csms21, "StatusNotification", () => ({}) as object);
-// A copy of a rejection passes for one, or for an empty response. Beside an empty
-// response so do, in a branch, a rejection of another edition that rejectCall did
+// A copy of a call error passes for one, or for an empty response. Beside an empty
+// response so do, in a branch, a call error of another edition that callError did
 // not give on the spot, a number and a date. The session checks each as what it
-// is, a payload or a rejection, and the peer gets InternalError.
-const kept = rejectCall("FormationViolation");
+// is, a payload or a call error, and the peer gets InternalError.
+const kept = callError("FormationViolation");
 onCall(csms16, "StatusNotification", (_, { signal }) => (signal.aborted ? { ...kept } : {}));
 onCall(csms21, "StatusNotification", (_, { signal }) => (signal.aborted ? { ...kept } : {}));
 onCall(csms16, "StatusNotification", () => structuredClone(kept));
@@ -355,12 +353,12 @@ onCall(csms16, "StatusNotification", async () => {});
 onCall(csms21, "StatusNotification", () => {});
 // @ts-expect-error The empty response of 1.6 has no property.
 onCall(csms16, "StatusNotification", () => ({ status: "Accepted" }));
-// @ts-expect-error A rejection that rejectCall did not give.
-onCall(csms16, "StatusNotification", () => ({ kind: "rejection", code: "GenericError", description: "", details: {} })); // prettier-ignore
+// @ts-expect-error A call error that callError did not give.
+onCall(csms16, "StatusNotification", () => ({ kind: "call-error", code: "GenericError", description: "", details: {} })); // prettier-ignore
 // @ts-expect-error Nor does it pass where each property is optional.
-onCall(csms21, "StatusNotification", async () => ({ kind: "rejection", code: "GenericError", description: "", details: {} })); // prettier-ignore
-// @ts-expect-error A copy of a rejection.
-onCall(csms21, "StatusNotification", () => ({ ...rejectCall("GenericError") }));
+onCall(csms21, "StatusNotification", async () => ({ kind: "call-error", code: "GenericError", description: "", details: {} })); // prettier-ignore
+// @ts-expect-error A copy of a call error.
+onCall(csms21, "StatusNotification", () => ({ ...callError("GenericError") }));
 // @ts-expect-error A code is no answer by itself.
 onCall(csms16, "Heartbeat", () => "SecurityError");
 // @ts-expect-error The request is read as that of the action.
@@ -379,17 +377,17 @@ declare const vendor: Session<
 onCall(vendor, "VendorPing", ({ at }, { action, session }) => {
   same<typeof action, "VendorPing">(true);
   void call(session, "VendorPing", { at });
-  return at === "" ? rejectCall("FormationViolation") : { status: "Alive" };
+  return at === "" ? callError("FormationViolation") : { status: "Alive" };
 });
 // @ts-expect-error A code of 2.x only.
-onCall(vendor, "VendorPing", () => rejectCall("FormatViolation"));
+onCall(vendor, "VendorPing", () => callError("FormatViolation"));
 // @ts-expect-error An outcome is no response.
 onCall(vendor, "VendorPing", () => outcome);
 // @ts-expect-error It forgets to return.
 onCall(vendor, "VendorPing", () => {});
 // A response that is not declared is `unknown`: it takes anything, which only the
 // schema of the action checks.
-onCall(vendor, "VendorRaw", () => rejectCall("FormatViolation"));
+onCall(vendor, "VendorRaw", () => callError("FormatViolation"));
 onCall(vendor, "VendorRaw", () => outcome);
 onCall(vendor, "VendorRaw", () => {});
 
@@ -403,8 +401,8 @@ onSend(csms21, "NotifyPeriodicEventStream", () => undefined);
 onSend(csms21, "NotifyPeriodicEventStream", () => ({}));
 // @ts-expect-error Not even later.
 onSend(csms21, "NotifyPeriodicEventStream", async () => ({ status: "Accepted" }));
-// @ts-expect-error Nor a rejection in a promise.
-onSend(csms21, "NotifyPeriodicEventStream", async () => rejectCall("GenericError"));
+// @ts-expect-error Nor a call error in a promise.
+onSend(csms21, "NotifyPeriodicEventStream", async () => callError("GenericError"));
 // @ts-expect-error Nor an outcome.
 onSend(csms21, "NotifyPeriodicEventStream", () => none);
 
@@ -412,7 +410,7 @@ onSend(csms21, "NotifyPeriodicEventStream", () => none);
 const reading: Middleware = async (context, next) => {
   const { session } = context;
   const given = await next();
-  if (given.kind === "rejection") same<typeof given.code, Rejection["code"]>(true);
+  if (given.kind === "call-error") same<typeof given.code, CallError["code"]>(true);
   // @ts-expect-error A response has no code.
   else void given.code;
   // @ts-expect-error An outcome is read-only.
@@ -442,9 +440,9 @@ const halfway: Middleware = async ({ action }, next) => {
   if (action === "Heartbeat") return next();
 };
 // @ts-expect-error Its outcome is a promise.
-const synchronous: Middleware = () => rejectCall("SecurityError");
-// @ts-expect-error A rejection that rejectCall did not give.
-const literal: Middleware = async () => ({ kind: "rejection", code: "SecurityError", description: "", details: {} }); // prettier-ignore
+const synchronous: Middleware = () => callError("SecurityError");
+// @ts-expect-error A call error that callError did not give.
+const literal: Middleware = async () => ({ kind: "call-error", code: "SecurityError", description: "", details: {} }); // prettier-ignore
 // @ts-expect-error A response is not an outcome.
 const bare: Middleware = async () => ({ currentTime: "" });
 // @ts-expect-error A response has a payload.

@@ -116,7 +116,7 @@ Everything below that these clauses do not say is implementation policy.
 - CALLs, SENDs and replies that wait are bounded apart, each by the same `QueueLimits`: 64
   messages and 1 MiB of UTF-8 by default. So at most three times the limits wait on a
   connection, and no kind takes the room of another.
-- A text larger than `maxBytes` is refused even if nothing waits. A response or a rejection
+- A text larger than `maxBytes` is refused even if nothing waits. A response or a call error
   of a handler that is larger becomes a CALLERROR `InternalError` with a `handler-error` event, as
   an invalid one.
 - A reply that is not handed over (no room, deadline, transport, end of the connection while it

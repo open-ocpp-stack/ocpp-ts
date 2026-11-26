@@ -17,8 +17,8 @@ import { compose } from "./middleware.js";
 import type { ReplyFailure } from "./operations.js";
 import type { Outbound } from "./outbound.js";
 import type { Clock, Scheduler } from "./ports.js";
-import { isRejection, rejectCall } from "./rejection.js";
-import type { Rejection } from "./rejection.js";
+import { isCallError, callError } from "./call-error.js";
+import type { CallError } from "./call-error.js";
 
 /** What is known of the peer on a connection. Frozen. */
 export interface ConnectionContext {
@@ -29,7 +29,7 @@ export interface ConnectionContext {
 /** What the handling of a message comes to. */
 export type InboundOutcome =
   | { readonly kind: "response"; readonly payload: Payload }
-  | Rejection
+  | CallError
   /** A SEND was handled. */
   | { readonly kind: "none" };
 
@@ -99,12 +99,12 @@ const errorOutcome = (code: string) =>
   ({ kind: "error", code, description: "", details: {} }) as const;
 
 /** The outcome of what threw or was refused. Every middleware may hold it. */
-const failed = rejectCall("InternalError", "", Object.freeze({}));
+const failed = callError("InternalError", "", Object.freeze({}));
 const handled = Object.freeze({ kind: "none" } as const);
 
 /** May throw: `outcome` is what an application gave. */
 function replyTo(messageId: string, outcome: InboundOutcome): AnswerMessage | undefined {
-  if (isRejection(outcome)) {
+  if (isCallError(outcome)) {
     const { code, description, details } = outcome;
     return { kind: "error", messageId, code, description, details };
   }
@@ -119,7 +119,7 @@ function outcomeOf({ message, payload }: Answer): InboundOutcome {
   const given = deepFreeze(payload) as Payload;
   return message.kind === "result"
     ? Object.freeze({ kind: "response", payload: given })
-    : rejectCall(message.code as Rejection["code"], message.description, given);
+    : callError(message.code as CallError["code"], message.description, given);
 }
 
 /** Why `payload` is invalid. Throws when a schema of the offer is malformed. */
@@ -416,7 +416,7 @@ export function createInbound({
 
   /**
    * What a CALL is answered with for `outcome`. Undefined when it is neither a
-   * rejection that its edition admits nor a valid response, or does not fit.
+   * call error that its edition admits nor a valid response, or does not fit.
    */
   function read(
     { messageId, action }: IncomingAction,
@@ -464,12 +464,12 @@ export function createInbound({
       context,
       active: () => entry.active,
       async innermost() {
-        let answered: InboundOutcome = rejectCall("NotSupported");
+        let answered: InboundOutcome = callError("NotSupported");
         const handler = handlers.get(action);
         if (handler) {
           const given = await handler(payload, context);
           if (kind === "send") return handled;
-          answered = isRejection(given) ? given : { kind: "response", payload: given as Payload };
+          answered = isCallError(given) ? given : { kind: "response", payload: given as Payload };
         }
         // Without middleware nothing else checks it, nor sees it afterwards.
         if (kind === "call" && middleware.length === 0 && entry.active) {
@@ -481,7 +481,7 @@ export function createInbound({
         return answered;
       },
       check(given) {
-        if (kind === "send") return isRejection(given) ? given : handled;
+        if (kind === "send") return isCallError(given) ? given : handled;
         const answer = read(incoming, given as InboundOutcome, request);
         if (!answer) return undefined;
         const checked = outcomeOf(answer);

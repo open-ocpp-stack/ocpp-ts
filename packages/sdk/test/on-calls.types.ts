@@ -1,5 +1,5 @@
 // The handlers that onCalls takes. Compiled by `check`, not run.
-import { call, onCalls, rejectCall } from "../src/index.js";
+import { call, onCalls, callError } from "../src/index.js";
 import type {
   HandlerContext,
   InboundOutcome,
@@ -48,7 +48,7 @@ onCalls(csms16, {
   },
   Authorize({ idTag }, { action }) {
     const name: "Authorize" = action;
-    return idTag === name ? rejectCall("OccurenceConstraintViolation") : { idTagInfo: { status: "Blocked" } }; // prettier-ignore
+    return idTag === name ? callError("OccurenceConstraintViolation") : { idTagInfo: { status: "Blocked" } }; // prettier-ignore
   },
   Heartbeat: () => ({ currentTime: "" }),
   StatusNotification: () => ({}),
@@ -65,7 +65,7 @@ onCalls(csms201, {
     currentTime: vendorName + action,
     interval: 0,
   }),
-  NotifyReport: (_, { signal }) => (signal.aborted ? rejectCall("RpcFrameworkError") : {}),
+  NotifyReport: (_, { signal }) => (signal.aborted ? callError("RpcFrameworkError") : {}),
 });
 onCalls(station201, {
   Reset: async ({ evseId }) => ({ status: evseId ? "Rejected" : "Accepted" }),
@@ -126,7 +126,7 @@ const either = [right, extra][0]!;
 const wide: Record<string, typeof beat> = { Nothing: beat };
 onCalls(csms16, right);
 onCalls(csms16, maybe);
-onCalls(csms16, { ...right, ...(negotiated.version === "1.6" && { Authorize: () => rejectCall("SecurityError") }) }); // prettier-ignore
+onCalls(csms16, { ...right, ...(negotiated.version === "1.6" && { Authorize: () => callError("SecurityError") }) }); // prettier-ignore
 // @ts-expect-error One of its keys is no action.
 onCalls(csms16, extra);
 // @ts-expect-error Nor in a copy.
@@ -179,52 +179,52 @@ onCalls(csms16, { BootNotification: () => ({ status: "Accepted" }) });
 // @ts-expect-error A CALL has a response.
 onCalls(csms16, { Heartbeat: () => {} });
 // @ts-expect-error A code of 2.x only.
-onCalls(csms16, { StatusNotification: () => rejectCall("FormatViolation") });
+onCalls(csms16, { StatusNotification: () => callError("FormatViolation") });
 // @ts-expect-error A code of 1.6 only.
-onCalls(csms21, { StatusNotification: async () => rejectCall("FormationViolation") });
+onCalls(csms21, { StatusNotification: async () => callError("FormationViolation") });
 // In a branch, beside a response that is empty or whose properties are optional.
 onCalls(csms16, {
-  StatusNotification: (_, { signal }) => (signal.aborted ? rejectCall("FormationViolation") : {}),
+  StatusNotification: (_, { signal }) => (signal.aborted ? callError("FormationViolation") : {}),
 });
 onCalls(csms21, {
   StatusNotification: async (_, { signal }) => {
-    if (signal.aborted) return rejectCall("FormatViolation");
+    if (signal.aborted) return callError("FormatViolation");
     return {};
   },
 });
 // @ts-expect-error A code of 2.x only.
-onCalls(csms16, { StatusNotification: (_, { signal }) => (signal.aborted ? rejectCall("FormatViolation") : {}) }); // prettier-ignore
+onCalls(csms16, { StatusNotification: (_, { signal }) => (signal.aborted ? callError("FormatViolation") : {}) }); // prettier-ignore
 // @ts-expect-error Nor in a promise.
-onCalls(csms16, { StatusNotification: async (_, { signal }) => (signal.aborted ? rejectCall("FormatViolation") : {}) }); // prettier-ignore
+onCalls(csms16, { StatusNotification: async (_, { signal }) => (signal.aborted ? callError("FormatViolation") : {}) }); // prettier-ignore
 onCalls(csms16, {
   StatusNotification: (_, { signal }) => {
     // @ts-expect-error Nor in a statement.
-    if (signal.aborted) return rejectCall("FormatViolation");
+    if (signal.aborted) return callError("FormatViolation");
     return {};
   },
 });
 onCalls(csms16, {
   StatusNotification: async (_, { signal }) => {
     // @ts-expect-error Nor in one of an asynchronous handler.
-    if (signal.aborted) return rejectCall("FormatViolation");
+    if (signal.aborted) return callError("FormatViolation");
     return {};
   },
 });
 // @ts-expect-error A code of 1.6 only.
-onCalls(csms21, { StatusNotification: (_, { signal }) => (signal.aborted ? rejectCall("FormationViolation") : {}) }); // prettier-ignore
+onCalls(csms21, { StatusNotification: (_, { signal }) => (signal.aborted ? callError("FormationViolation") : {}) }); // prettier-ignore
 // @ts-expect-error Nor in a promise.
-onCalls(csms21, { StatusNotification: async (_, { signal }) => (signal.aborted ? rejectCall("FormationViolation") : {}) }); // prettier-ignore
+onCalls(csms21, { StatusNotification: async (_, { signal }) => (signal.aborted ? callError("FormationViolation") : {}) }); // prettier-ignore
 onCalls(csms21, {
   StatusNotification: (_, { signal }) => {
     // @ts-expect-error Nor in a statement.
-    if (signal.aborted) return rejectCall("FormationViolation");
+    if (signal.aborted) return callError("FormationViolation");
     return {};
   },
 });
 onCalls(csms21, {
   StatusNotification: async (_, { signal }) => {
     // @ts-expect-error Nor in one of an asynchronous handler.
-    if (signal.aborted) return rejectCall("FormationViolation");
+    if (signal.aborted) return callError("FormationViolation");
     return {};
   },
 });

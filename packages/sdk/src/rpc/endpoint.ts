@@ -26,10 +26,10 @@ type OfferVersion = JsonProfile["version"];
  * offer. A type only: it has no value, and no object but those of
  * {@link defineOffer} has its type.
  */
-export declare class OfferIdentity<V extends OfferVersion, B extends "json", Vendor> {
+export declare class OfferBrand<V extends OfferVersion, B extends "json", Vendor> {
   readonly version: V;
   readonly binding: B;
-  private readonly identity: (vendor: Vendor) => void;
+  private readonly brand: (vendor: Vendor) => void;
 }
 
 /**
@@ -41,7 +41,7 @@ export type Offer<
   V extends OfferVersion,
   B extends "json" = "json",
   X extends ActionDescriptor = never,
-> = V extends OfferVersion ? OfferIdentity<V, B, VendorActions<V, X>> : never;
+> = V extends OfferVersion ? OfferBrand<V, B, VendorActions<V, X>> : never;
 
 /** At least one offer, whatever its vendor actions. */
 export type Offers = readonly [Offer<OfferVersion>, ...Offer<OfferVersion>[]];
@@ -51,9 +51,9 @@ export type Offers = readonly [Offer<OfferVersion>, ...Offer<OfferVersion>[]];
  * endpoint. A type only: it has no value, and no object but those of
  * {@link createStation} and {@link createCsms} has its type.
  */
-export declare class EndpointIdentity<R extends Role, O> {
+export declare class EndpointBrand<R extends Role, O> {
   readonly role: R;
-  private readonly identity: O;
+  private readonly brand: O;
 }
 
 /**
@@ -61,15 +61,15 @@ export declare class EndpointIdentity<R extends Role, O> {
  * {@link createStation} and {@link createCsms} create one.
  */
 export type Endpoint<R extends Role, O extends Offers> = R extends Role
-  ? EndpointIdentity<R, O>
+  ? EndpointBrand<R, O>
   : never;
 
 type OfferSession<R extends Role, O> =
-  O extends OfferIdentity<infer V, infer B, infer Vendor> ? SessionWith<V, B, R, Vendor> : never;
+  O extends OfferBrand<infer V, infer B, infer Vendor> ? SessionWith<V, B, R, Vendor> : never;
 
 /** The sessions that endpoint `E` can have: one per offer. */
 export type SessionOf<E extends Endpoint<Role, Offers>> =
-  E extends EndpointIdentity<infer R, infer O extends Offers> ? OfferSession<R, O[number]> : never;
+  E extends EndpointBrand<infer R, infer O extends Offers> ? OfferSession<R, O[number]> : never;
 
 /** Why a negotiation gave no session. */
 export interface NegotiationFailure {
@@ -251,7 +251,7 @@ export function defineOffer<const V extends OfferVersion, X extends ActionDescri
 
 /** What `offer` holds. Throws a `TypeError` unless `defineOffer` created it. */
 export function offerInternals<V extends OfferVersion>(
-  offer: OfferIdentity<V, "json", never>,
+  offer: OfferBrand<V, "json", never>,
 ): OfferInternals<V> {
   const internals = offers.get(offer);
   expect(internals !== undefined, "Expected an offer that defineOffer created");

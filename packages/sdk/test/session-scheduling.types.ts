@@ -232,7 +232,7 @@ function failureOf(failure: CallFailure): unknown {
     case "unsupported-action":
     case "queue-full":
       return failure.kind;
-    case "invalid-request":
+    case "invalid-payload":
       return failure.failure;
     case "canceled":
     case "closed":

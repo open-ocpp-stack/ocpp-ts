@@ -18,7 +18,7 @@ import type {
   NegotiatedSession,
   Offer,
   Operation,
-  Rejection,
+  CallError,
   Result,
   RpcErrorCode,
   Session,
@@ -91,8 +91,8 @@ export type OperationTypes = [
         context: HandlerContext<typeof vendor21, "VendorPing">,
       ) =>
         | PingResponse
-        | Rejection<RpcErrorCode<"2.1">>
-        | Promise<PingResponse | Rejection<RpcErrorCode<"2.1">>>
+        | CallError<RpcErrorCode<"2.1">>
+        | Promise<PingResponse | CallError<RpcErrorCode<"2.1">>>
     >
   >,
   Expect<

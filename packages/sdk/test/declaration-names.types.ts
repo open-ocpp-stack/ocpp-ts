@@ -2,13 +2,13 @@
 // endpoints, sessions and events. Positive and negative type tests.
 import { connectMemory, createCsms, createStation, defineOffer } from "../src/index.js";
 import type {
-  EndpointIdentity,
+  EndpointBrand,
   EventBase,
   Offer,
-  OfferIdentity,
+  OfferBrand,
   Offers,
   SessionEvent,
-  SessionIdentity,
+  SessionBrand,
 } from "../src/index.js";
 import * as sdk from "../src/index.js";
 import type { MemorySessions } from "../src/transports/memory.js";
@@ -24,10 +24,10 @@ const csms = createCsms({ offers: [offer] });
 const connected = connectMemory(station, csms);
 if (!connected.ok) throw new Error("No session");
 
-export type OfferNamed = Expect<Equal<typeof offer, OfferIdentity<"1.6", "json", never>>>;
-export type OfferAlias = Expect<Equal<Offer<"1.6">, OfferIdentity<"1.6", "json", never>>>;
+export type OfferNamed = Expect<Equal<typeof offer, OfferBrand<"1.6", "json", never>>>;
+export type OfferAlias = Expect<Equal<Offer<"1.6">, OfferBrand<"1.6", "json", never>>>;
 export type StationNamed = Expect<
-  Equal<typeof station, EndpointIdentity<"station", readonly [Offer<"1.6">]>>
+  Equal<typeof station, EndpointBrand<"station", readonly [Offer<"1.6">]>>
 >;
 export type SessionsNamed = Expect<
   Equal<typeof connected.value, MemorySessions<typeof station, typeof csms>>
@@ -35,27 +35,34 @@ export type SessionsNamed = Expect<
 export type EventHasBase = Expect<SessionEvent extends EventBase ? true : false>;
 
 export const offers: Offers = [offer];
-export const sessionIdentity: SessionIdentity<never> = connected.value.station;
+export const sessionBrand: SessionBrand<never> = connected.value.station;
 export const base: EventBase = { sequence: 1, at: "1970-01-01T00:00:00.000Z" };
 
 // @ts-expect-error an offer only comes from defineOffer
-export const forgedOffer: OfferIdentity<"1.6", "json", never> = { version: "1.6", binding: "json" };
+export const forgedOffer: OfferBrand<"1.6", "json", never> = { version: "1.6", binding: "json" };
 // @ts-expect-error an endpoint only comes from createStation or createCsms
-export const forgedStation: EndpointIdentity<"station", readonly [Offer<"1.6">]> = {
+export const forgedStation: EndpointBrand<"station", readonly [Offer<"1.6">]> = {
   role: "station",
 };
 // @ts-expect-error a CSMS is not a station
-export const wrongRole: EndpointIdentity<"station", readonly [Offer<"1.6">]> = csms;
+export const wrongRole: EndpointBrand<"station", readonly [Offer<"1.6">]> = csms;
 // @ts-expect-error at least one offer
 export const noOffer: Offers = [];
 // @ts-expect-error an event has a time
 export const noTime: EventBase = { sequence: 1 };
 // @ts-expect-error a session is not any object
-export const forgedSession: SessionIdentity<never> = {};
-// The identity types have no value: the entry point exports none under their names.
-// @ts-expect-error an offer identity is a type, with no value to test against
-export const offerTested = offer instanceof sdk.OfferIdentity;
-// @ts-expect-error an endpoint identity is a type, with no constructor
-export const builtStation = new sdk.EndpointIdentity();
-// @ts-expect-error a session identity is a type, not a value
-export const sessionValue = sdk.SessionIdentity;
+export const forgedSession: SessionBrand<never> = {};
+// The brand types have no value: the entry point exports none under their names.
+// @ts-expect-error an offer brand is a type, with no value to test against
+export const offerTested = offer instanceof sdk.OfferBrand;
+// @ts-expect-error an endpoint brand is a type, with no constructor
+export const builtStation = new sdk.EndpointBrand();
+// @ts-expect-error a session brand is a type, not a value
+export const sessionValue = sdk.SessionBrand;
+// The brand types were named after an identity, which in OCPP is the station's.
+// @ts-expect-error OfferIdentity is now OfferBrand
+export type OldOffer = import("../src/rpc/index.js").OfferIdentity<"1.6", "json", never>;
+// @ts-expect-error EndpointIdentity is now EndpointBrand
+export type OldEndpoint = import("../src/rpc/index.js").EndpointIdentity<"station", Offers>;
+// @ts-expect-error SessionIdentity is now SessionBrand
+export type OldSession = import("../src/rpc/index.js").SessionIdentity<never>;

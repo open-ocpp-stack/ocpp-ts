@@ -46,11 +46,11 @@ type SessionVersion = ProtocolProfile["version"];
 export type SendFailure =
   | { readonly kind: "unsupported-action" }
   /** The payload, as it would travel, is invalid: nothing is written. */
-  | { readonly kind: "invalid-request"; readonly failure: ValidationFailure<SessionVersion> }
+  | { readonly kind: "invalid-payload"; readonly failure: ValidationFailure<SessionVersion> }
   | OutboundFailure;
 
-/** Why `rejectResult` wrote no CALLRESULTERROR, or may not have. */
-export type RejectResultFailure =
+/** Why `callResultError` wrote no CALLRESULTERROR, or may not have. */
+export type CallResultErrorFailure =
   /** The edition of the session has no CALLRESULTERROR (2.1 only). */
   | { readonly kind: "unsupported-version" }
   /**
@@ -90,4 +90,9 @@ export interface Operation<T> {
 export interface WriteReceipt {
   readonly messageId: string;
   readonly written: true;
+}
+
+/** What `callResultError` wrote: `replaced` when InternalError took the place of the error given. */
+export interface CallResultErrorReceipt extends WriteReceipt {
+  readonly replaced: boolean;
 }
