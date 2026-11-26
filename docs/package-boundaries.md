@@ -91,12 +91,12 @@ versions of the profile have. `remove-null-optional-property` and
 `rename-property` change the property at their `path`: a JSON Pointer
 ([RFC 6901](https://www.rfc-editor.org/rfc/rfc6901)) in which the token `*`
 stands for every item of a list, as in `/values/*/values`. A path starts
-and ends with a property name. The removal reads no schema: it takes away any
-`null` at its path, and the author of the rule states that the property is
-optional. Empty tokens, list indexes and `__proto__` are refused, and no path names
+and ends with a property name. A rule changes a property only where strict
+validation found the payload wrong: see [when rules run](rpc.md#when-rules-run). Empty tokens, list indexes and `__proto__` are refused, and no path names
 a property called `*`. The new name of a rename follows the same rule, and is not
 escaped.
-A path never goes through `signedMeterValue`, and a rename is neither from nor to it.
+No path, and no new path of a rename, is on, above or into signed data: see
+[integrity](rpc.md#integrity).
 `accept-long-error-description` has no path and is for OCPP 2.0.1 and 2.1. The
 module that runs the rules on a payload is internal. Sessions use it, with the
 profiles of the `compatibility` of their [offer](rpc.md#compatibility), and nothing

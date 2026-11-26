@@ -54,13 +54,15 @@ For signed data:
 
 - Rules are kept off `signedMeterValue`
 - Rules are kept off every signed element
+- Rules are kept off an inventory of signed data, checked against the schemas
 - Nothing is guarded
 
 ## Decision Outcome
 
 Chosen options: "Data on the offer", "On a payload that strict validation refuses, with a second
 validation", "A copy of the normalized payload", "An event without payloads, and an opt-in capture
-of them on the offer" and "Rules are kept off `signedMeterValue`".
+of them on the offer" and "Rules are kept off an inventory of signed data, checked against the
+schemas". The review of #167 found the first guard, on `signedMeterValue` alone, too narrow.
 
 No clause of the pinned editions speaks of such rules. All of this record is implementation
 policy.
@@ -69,6 +71,8 @@ policy.
 
 - A profile is plain data: an `id`, the versions it `appliesTo`, and a list of rules.
   `defineCompatibilityProfile` checks it and returns a deeply frozen copy.
+- A profile is for OCPP 1.6, 2.0.1 or 2.1, the versions that a session has. One for 1.2 or 1.5 is
+  a `TypeError`, and its type is refused: their rules wait for M4.
 - A rule has an `id`, one CALL action that every version of the profile has, one direction
   (`incoming-request` or `incoming-response`), a `reason`, and one of three behaviors:
   `remove-null-optional-property`, `rename-property` and `accept-long-error-description`. There
@@ -81,6 +85,15 @@ policy.
   the types only.
 - Nothing else selects a profile: no peer data, no negotiation, no version other than that of the
   session. Each side of a connection uses its own offer.
+- A connection may replace the `compatibility` of the offer of a side, for itself alone:
+  `connectMemory` takes `compatibility: { station?, csms? }`, each a `CompatibilityOptions` with the
+  same defaults, `strict` included, and checked as that of the offer against the version negotiated,
+  before the sessions open. The validator, the registries and the capture stay those of the offer.
+  A CSMS serving stations of several kinds selects their profiles per authenticated connection on
+  one endpoint (review of #167). The M3 transports keep this selection open: a call that opens one
+  side, such as accepting a WebSocket connection, takes a bare `CompatibilityOptions`. With several
+  common versions, the application gives profiles for the version that the connection negotiates,
+  which M3 knows from the subprotocol before the session opens.
 - An offer has no role. A rule for a message that the role of the endpoint never receives is not
   refused: it never runs.
 
@@ -93,6 +106,16 @@ policy.
 - Profiles run in the order of the offer, and rules in the order of each profile, each on what
   the one before left. A rule changes all the objects that it matches, or none: a rename is
   rejected when one of them already has the new name.
+- **Only where strict validation points.** A rule matches an object only where a diagnostic of the
+  strict failure is at or under its property, or, for a rename, where one at the object says that
+  it misses a property or has one too many (`required`, `additionalProperties`: the engine reports
+  them at the object, without the name). So `remove-null-optional-property` keeps a `null` that the
+  schema accepts, such as `data` of a 2.0.1 `DataTransfer`, beside a `messageId: null` that it
+  removes. The second validation alone did not prevent that: the result was valid, with a property
+  less. The review of #167 found it, and this replaces "rules rely on the second validation". Two
+  limits remain: a rename at an object that misses or has another property, and a rule after a
+  rename, which finds no diagnostic in what was renamed, since the diagnostics name the payload as
+  received.
 - When a rule changed something, the result is validated again, by the same validator with the
   same registries. In `apply`, a valid result takes the place of the payload. In every other case,
   the outcome is the strict one, with the failure of the first validation. `audit` is always the
@@ -105,6 +128,16 @@ policy.
   number is implementation policy. A review copies the payload synchronously, the session does not
   limit the text it receives, and a refused text would otherwise cost many times its strict check.
   The guard itself does not recurse, and stops at either limit.
+- **Bounds of the rules.** There is no global budget, but two bounds, both implementation policy.
+  `defineCompatibilityProfile` refuses a profile of more than 64 rules, a programmer error like any
+  other malformed profile. The rules of one message, over all the profiles of the offer, change at
+  most 256 objects: each rule counts the objects it would change before it changes any, a rejected
+  rule (`target-exists`) counts none, and a rule that would go beyond stops them all. Nothing is
+  applied, the message gets its strict outcome, in `apply` as in `audit`, and the event has the
+  verdict `too-many-matches`, no rule outcome, and the capture no `normalized`. The rules run only
+  where strict validation points, and it reports 100 issues at most, so it takes rules at several
+  levels above them to go beyond. A limit in bytes of the texts received is the transport's: see
+  issues #39 and #29.
 - **Late CALLRESULT.** On 2.1 a late CALLRESULT is checked for the sake of its CALLRESULTERROR
   ([ADR 0013](0013-send-and-callresulterror.md)). It is checked with the rules too, so that a
   response that is accepted in time is not refused late. A reply that strict does not check runs
@@ -149,17 +182,26 @@ sets no limit, so a profile that lists it cannot have the rule.
 
 ### Integrity
 
-- `defineCompatibilityProfile` refuses a payload rule whose path goes through `signedMeterValue`,
-  and a rename from or to it, whatever the version. It is the property of a SampledValue that
-  carries a SignedMeterValueType (Datatypes §2.46 of P2-201, §2.92 of P2-21). Removing one that is `null` stays
-  allowed, since it signs nothing. A container above it may be renamed: what it holds is carried
-  over untouched.
-- **Limits of the rule.** Other signed elements are not guarded. Among them: `signature` and
-  `signingCertificate` of the 1.6 `SignedUpdateFirmware` and the 2.x `UpdateFirmware` requests, and
-  on 2.1 the ISO 15118-20 price schedules with their `signatureId` and `priceScheduleSignature`.
-  On 1.6, signed data is the `value` of a SampledValue whose `format` is `SignedData`, and a rule
-  that removes a `format: null` makes the value `Raw`, the default (1.6 Core §7.43), whatever the
-  station meant. The author of a rule answers for it.
+- `defineCompatibilityProfile` refuses a payload rule that would change signed data or what holds
+  it, in any version of the profile, request and response alike. A rename is checked at the path
+  it leaves and at the one it makes. In doubt, the rule is refused. The inventory
+  (`src/compatibility/protected.ts`) holds, by version and action:
+  - on, above and into: `signature` and `signingCertificate` of the firmware of the 1.6
+    `SignedUpdateFirmware` and the 2.x `UpdateFirmware` requests, the `signedMeterValue` of a
+    SampledValue in 2.x `MeterValues` and `TransactionEvent` (Datatypes §2.46 of P2-201, §2.92 of
+    P2-21), a `null` one included, and on 2.1 the `signatureId` of a charging schedule and the
+    `priceScheduleSignature` of a charging profile (ISO 15118-20 price schedules);
+  - on, above and into: the `value` and the `format` of a SampledValue in 1.5 and 1.6
+    `MeterValues` and `StopTransaction`. The value is signed when the format is `SignedData`,
+    which only the payload tells, so both are kept off whatever the format; a removed
+    `format: null` would make the value `Raw`, the default (1.6 Core §7.43). A rule on the list or
+    on what holds it is refused too, such as the rename of `values` to `value` that the GIR 1.5
+    page needs: it moves signed SampledValues. The 1.5 entries wait for the rules of M4, which
+    need a design that keeps signed content through a rename of its container;
+  - in every version and action, a path through a name with `signature`, `signed` or `signing`, in
+    any case: a floor for what no schema declares, such as vendor data.
+- A test walks the schemas of every version. It fails when a property whose name looks signed, or a
+  `format` that may be `SignedData`, is not covered, and when an entry is no longer in the schemas.
 - A rule cannot weaken TLS or accept a certificate, an identity or a larger message: it has no
   option for them. There is no TLS downgrade, and no CALL in place of a SEND that a peer does not
   take.
@@ -176,18 +218,26 @@ sets no limit, so a profile that lists it cannot have the rule.
 - Good, because `audit` measures a peer without accepting anything.
 - Good, because a profile is reviewable data, and its `reason` travels with it.
 - Neutral, because a refused payload that a rule changes is validated twice, and copied.
-- Neutral, because a rule reads no schema: the second validation decides.
-- Bad, because the application maps its stations to offers by itself. A connection that takes an
-  offer takes its profiles, whatever the station.
+- Good, because a rule changes only what strict validation finds wrong: a valid property stays.
+- Neutral, because a rule reads no schema itself: the diagnostics place it, and the second
+  validation decides whether the result is valid.
+- Bad, because a rule after a rename finds no diagnostic in what was renamed.
+- Bad, because the application maps its stations to profiles by itself: by offer, or per
+  connection. A connection without its own takes the profiles of its offer, whatever the station.
+- Neutral, because the compatibility of a connection is compiled when it opens, where that of an
+  offer is compiled once.
 - Good, because an application that only listens to events never holds a payload of the peer.
 - Bad, because what the capture gets is content of the peer, not redacted, and one capture serves
   every session of the offer: the application tells them apart by the event it gets.
-- Bad, because the guard on `signedMeterValue` is a list of one name.
+- Good, because the inventory of signed data is checked against the schemas: a schema that gains a
+  signed property fails a test until the inventory has it.
+- Bad, because the inventory refuses harmless rules too: a rename of `MeterValue` to `meterValue`
+  on 2.x, a removal of a `null` `signedMeterValue`, a vendor property whose name has `signed`.
 - Bad, because a payload deeper or larger than the guard allows is refused without a compatibility
   event.
-- Bad, because the rules run for 1.6, 2.0.1 and 2.1 sessions only. A profile for 1.2 or 1.5 can be
-  defined and nothing public runs it: no session has these versions, and the module that runs rules
-  is internal.
+- Bad, because there are no rules for 1.2 and 1.5 before M4: no session has these versions, so
+  `defineCompatibilityProfile` refuses them rather than define a profile that nothing runs. The GIR
+  1.5 spelling `values` stays refused until then.
 
 Limits left to other issues:
 
@@ -209,6 +259,8 @@ Limits left to other issues:
   `session-compatibility-safety.test.ts` signed data, what a station says of itself, the limits and
   a GetConfiguration value that is too long.
 - `session-compatibility-properties.test.ts` compares the three modes on random payloads.
+- `session-compatibility-connections.test.ts` covers the compatibility of a connection, and
+  `compatibility.types.ts` its type.
 - `session-events.types.ts` covers the event and its capture.
 
 ## Pros and Cons of the Options
@@ -297,6 +349,13 @@ Limits left to other issues:
 - Good, because it would leave nothing to the author.
 - Bad, because the editions do not mark what a signature covers in a payload, so the list could not
   be shown to be complete, and a wrong entry would forbid a harmless rule.
+
+### Rules are kept off an inventory of signed data, checked against the schemas
+
+- Good, because a test ties the inventory to the schemas, and a name floor covers what they do not
+  declare.
+- Bad, because it refuses some harmless rules: in doubt, it refuses. A rule above the 1.5 and 1.6
+  SampledValues is one, which the GIR 1.5 spelling needs.
 
 ### Nothing is guarded
 

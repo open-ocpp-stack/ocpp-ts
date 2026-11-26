@@ -6,7 +6,7 @@ import type {
   CompatibilityProfile,
   CompatibilityRule,
 } from "../src/compatibility/index.js";
-import { defineOffer } from "../src/index.js";
+import { connectMemory, createCsms, createStation, defineOffer } from "../src/index.js";
 import type { CompatibilityOptions, Offer } from "../src/index.js";
 import type { CompatibilityOptions as RpcCompatibilityOptions } from "../src/rpc/index.js";
 import { schemas as schemas15 } from "../src/validation/v15.js";
@@ -60,10 +60,10 @@ const nullRule = {
 } as const;
 const renameRule = {
   id: "rename",
-  action: "MeterValues",
-  direction: "incoming-request",
+  action: "GetConfiguration",
+  direction: "incoming-response",
   behavior: "rename-property",
-  path: "/values/*/values",
+  path: "/configurationKey/*/Value",
   to: "value",
   reason: "r",
 } as const;
@@ -85,22 +85,33 @@ export const modernVersions: CompatibilityProfile<"2.0.1" | "2.1"> = modern;
 export const general: CompatibilityProfile = modern;
 const legacy = defineCompatibilityProfile({
   id: "p",
-  appliesTo: { versions: ["1.5"] },
+  appliesTo: { versions: ["1.6"] },
   rules: [renameRule],
 });
-export const legacyVersion: CompatibilityProfile<"1.5"> = legacy;
+export const legacyVersion: CompatibilityProfile<"1.6"> = legacy;
 export const generalLegacy: CompatibilityProfile = legacy;
 // The expected type of the result does not change what is accepted.
-export const annotated: CompatibilityProfile<"1.5"> = defineCompatibilityProfile({
+export const annotated: CompatibilityProfile<"1.6"> = defineCompatibilityProfile({
   id: "p",
-  appliesTo: { versions: ["1.5"] },
+  appliesTo: { versions: ["1.6"] },
   rules: [renameRule],
 });
 export const annotatedGeneral: CompatibilityProfile = defineCompatibilityProfile({
   id: "p",
-  appliesTo: { versions: ["1.5"] },
+  appliesTo: { versions: ["1.6"] },
   rules: [renameRule],
 });
+// Rules for OCPP 1.2 and 1.5 wait for M4: no session has these versions.
+// @ts-expect-error No profile is for OCPP 1.5.
+export type Legacy15 = CompatibilityProfile<"1.5">;
+// @ts-expect-error Nor for OCPP 1.2.
+export type Legacy12 = CompatibilityProfile<"1.2">;
+// @ts-expect-error OCPP 1.5 has no session, so no profile.
+defineCompatibilityProfile({ id: "p", appliesTo: { versions: ["1.5"] }, rules: [nullRule] });
+// @ts-expect-error Nor does OCPP 1.2.
+defineCompatibilityProfile({ id: "p", appliesTo: { versions: ["1.2"] }, rules: [nullRule] });
+// @ts-expect-error Not even beside a version that has sessions.
+defineCompatibilityProfile({ id: "p", appliesTo: { versions: ["1.6", "1.5"] }, rules: [nullRule] });
 // @ts-expect-error A profile of other versions is not one of 1.6.
 export const wrongVersion: CompatibilityProfile<"1.6"> = modern;
 // @ts-expect-error A profile is read-only.
@@ -136,13 +147,13 @@ defineCompatibilityProfile(general);
 // @ts-expect-error Not exported: Extract gives the rule of one behaviour.
 export type Hidden = import("../src/compatibility/index.js").RenamePropertyRule;
 
-const on15 = <const R>(rule: R) =>
-  ({ id: "p", appliesTo: { versions: ["1.5"] }, rules: [rule] }) as const;
+const on16 = <const R>(rule: R) =>
+  ({ id: "p", appliesTo: { versions: ["1.6"] }, rules: [rule] }) as const;
 const on201 = <const R>(rule: R) =>
   ({ id: "p", appliesTo: { versions: ["2.0.1"] }, rules: [rule] }) as const;
 
 defineCompatibilityProfile(on201(nullRule));
-defineCompatibilityProfile(on15(renameRule));
+defineCompatibilityProfile(on16(renameRule));
 // @ts-expect-error No version.
 defineCompatibilityProfile({ id: "p", appliesTo: { versions: [] }, rules: [nullRule] });
 // @ts-expect-error Not a version.
@@ -178,11 +189,11 @@ defineCompatibilityProfile(on201({ ...nullRule, behavior: "drop" }));
 // @ts-expect-error Not a JSON Pointer.
 defineCompatibilityProfile(on201({ ...nullRule, path: "$.statusInfo" }));
 // @ts-expect-error A rename without its name.
-defineCompatibilityProfile(on15({ ...nullRule, behavior: "rename-property" }));
+defineCompatibilityProfile(on16({ ...nullRule, behavior: "rename-property" }));
 // @ts-expect-error Long descriptions are a CALLERROR matter, which answers a CALL.
 defineCompatibilityProfile(on201({ ...longRule, direction: "incoming-request" }));
 // @ts-expect-error Long descriptions are refused from 2.0.1 on only.
-defineCompatibilityProfile(on15(longRule));
+defineCompatibilityProfile(on16(longRule));
 defineCompatibilityProfile({
   id: "p",
   appliesTo: { versions: ["1.6", "2.0.1"] },
@@ -253,3 +264,26 @@ defineCompatibilityProfile({
 });
 // @ts-expect-error OCPP 1.5 has no session, with a profile either.
 defineOffer({ version: "1.5", binding: "json", schemas: schemas15, compatibility: { profiles } });
+
+// The compatibility of one connection replaces that of the offer of a side.
+const station201 = createStation({ offers: [defineOffer(on201Offer)] });
+const csms201 = createCsms({ offers: [offered] });
+connectMemory(station201, csms201, { compatibility: { csms: { mode: "audit", profiles } } });
+connectMemory(station201, csms201, { compatibility: { station: options, csms: options } });
+connectMemory(station201, csms201, { compatibility: {} });
+// A profile of another version is refused when the connection opens, as in an offer.
+connectMemory(station201, csms201, { compatibility: { csms: { profiles: [legacy] } } });
+connectMemory(station201, csms201, {
+  // @ts-expect-error A connection has a station and a CSMS, nothing else.
+  compatibility: { server: { profiles } },
+});
+connectMemory(station201, csms201, {
+  // @ts-expect-error Not a mode.
+  compatibility: { csms: { mode: "lenient", profiles } },
+});
+connectMemory(station201, csms201, {
+  // @ts-expect-error The capture stays that of the offer.
+  compatibility: { csms: { profiles, capture: () => undefined } },
+});
+// @ts-expect-error Profiles, not one.
+connectMemory(station201, csms201, { compatibility: { csms: { profiles: modern } } });

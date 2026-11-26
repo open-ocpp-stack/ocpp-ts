@@ -111,8 +111,42 @@ export function isBeyondLimits(payload: Payload): boolean {
   return false;
 }
 
+/** Compatibility options read once and checked, for no version yet. */
+export interface CheckedCompatibility {
+  readonly mode: CompatibilityMode;
+  readonly profiles: readonly CompatibilityProfile[];
+}
+
 /**
- * Undefined in strict, where no rule runs.
+ * Reads `options` once and checks all that does not depend on a version.
+ * `owner` names what the options are of, in the messages.
+ *
+ * @throws TypeError when the options or one of the profiles is malformed, or
+ * two profiles have the same id.
+ */
+export function checkCompatibility(options: unknown, owner = "an offer"): CheckedCompatibility {
+  expect(isObject(options), `The compatibility of ${owner} must be an object`);
+  const { mode = "strict", profiles } = options as { mode?: CompatibilityMode; profiles: unknown };
+  expect(
+    modes.includes(mode),
+    `The compatibility mode must be one of ${modes.map((known) => JSON.stringify(known)).join(", ")}`,
+  );
+  expect(Array.isArray(profiles), "The compatibility profiles must be a list");
+  // Each once, before its id and its rules are read.
+  const defined: CompatibilityProfile[] = Array.from(profiles as readonly unknown[], (given) =>
+    defineCompatibilityProfile(given as never),
+  );
+  const ids = new Set<string>();
+  for (const { id } of defined) {
+    expect(!ids.has(id), `Compatibility profile ${JSON.stringify(id)} is given twice`);
+    ids.add(id);
+  }
+  return { mode, profiles: defined };
+}
+
+/**
+ * Undefined in strict, where no rule runs. `owner` names what the options are
+ * of, in the messages.
  *
  * @throws TypeError when the options or one of the profiles is malformed, a
  * profile does not list `version`, or two have the same id.
@@ -120,25 +154,25 @@ export function isBeyondLimits(payload: Payload): boolean {
 export function createCompatibility(
   options: unknown,
   version: SessionVersion,
+  owner = "an offer",
 ): OfferCompatibility | undefined {
-  expect(isObject(options), "The compatibility of an offer must be an object");
-  const { mode = "strict", profiles } = options as { mode?: CompatibilityMode; profiles: unknown };
-  expect(
-    modes.includes(mode),
-    `The compatibility mode must be one of ${modes.map((known) => JSON.stringify(known)).join(", ")}`,
-  );
-  expect(Array.isArray(profiles), "The compatibility profiles must be a list");
-  const compiled = Array.from(profiles as readonly unknown[], (given) => {
-    // Once, before its id and its rules are read.
-    const profile: CompatibilityProfile = defineCompatibilityProfile(given as never);
+  return compileCompatibility(checkCompatibility(options, owner), version);
+}
+
+/**
+ * The compatibility of `checked` for a session of `version`. Undefined in
+ * strict, where no rule runs.
+ *
+ * @throws TypeError when a profile does not list `version`.
+ */
+export function compileCompatibility(
+  { mode, profiles }: CheckedCompatibility,
+  version: SessionVersion,
+): OfferCompatibility | undefined {
+  const compiled = profiles.map((profile) => {
     const { id, rules } = profile;
     return { id, rules, select: compileRules(profile, version) };
   });
-  const ids = new Set<string>();
-  for (const { id } of compiled) {
-    expect(!ids.has(id), `Compatibility profile ${JSON.stringify(id)} is given twice`);
-    ids.add(id);
-  }
   if (mode === "strict") return undefined;
 
   return {
@@ -147,14 +181,28 @@ export function createCompatibility(
         .map(({ id, select }) => ({ profile: id, rules: select(action, direction) }))
         .filter(({ rules }) => rules.length > 0);
       if (selected.length === 0 || isBeyondLimits(payload)) return undefined;
-      let candidate: unknown = payload;
-      const rules = selected.flatMap(({ profile, rules: own }) => {
-        const { normalized, outcomes } = applyRules(own, candidate, mode);
-        candidate = normalized;
-        return outcomes.map((outcome) => ({ profile, ...outcome }));
-      });
+      // One run, so that the bound of the matches is that of the message.
+      const profiles = selected.flatMap(({ profile, rules: own }) => own.map(() => profile));
+      const {
+        normalized: candidate,
+        outcomes,
+        tooManyMatches,
+      } = applyRules(
+        selected.flatMap(({ rules: own }) => own),
+        payload,
+        mode,
+        failure.diagnostics,
+      );
+      const rules = outcomes.map((outcome, index) => ({
+        profile: profiles[index] as string,
+        ...outcome,
+      }));
       const changed = candidate !== payload;
-      const verdict = changed && accepts(candidate) ? "accepted" : "refused";
+      const verdict = tooManyMatches
+        ? "too-many-matches"
+        : changed && accepts(candidate)
+          ? "accepted"
+          : "refused";
       const normalized = candidate as Payload;
       return {
         report: deepFreeze({

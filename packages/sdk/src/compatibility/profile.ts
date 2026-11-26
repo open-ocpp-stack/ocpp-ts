@@ -1,7 +1,8 @@
 import { deepFreeze } from "../model/deep-freeze.js";
 import { actionCatalog } from "../model/index.js";
-import type { ActionRole, CallAction, Version } from "../model/index.js";
+import type { ActionRole, CallAction, ProtocolProfile, Version } from "../model/index.js";
 import { isPropertyName, parsePath } from "./path.js";
+import { isProtected } from "./protected.js";
 
 /**
  * What a session does with the rules of its offer, on a payload that strict
@@ -33,16 +34,17 @@ type PayloadRuleScope<Action extends string> = RuleScope<Action> & {
    * `*` stands for every item of a list. A name matches own properties of
    * objects only. The first and the last token are names. An empty token, a list
    * index (only digits, or `-`), `__proto__` and a pointer to the whole payload
-   * are refused. So is a pointer into a `signedMeterValue`, whose data is signed.
+   * are refused. So is a pointer on, above or into signed data: see
+   * {@link defineCompatibilityProfile}.
    */
   readonly path: `/${string}`;
 };
 
 /**
- * Removes the property when its value is `null`. The rule reads no schema: its
- * author states that the property is optional. It also removes a `null` that
- * the schema accepts, as in `data` of a 2.0.1 `DataTransfer`. The validation
- * that follows only refuses the payload when the property is required.
+ * Removes the property when its value is `null` and strict validation reported a
+ * diagnostic at it. A `null` that the schema accepts, as in `data` of a 2.0.1
+ * `DataTransfer`, stays. The validation that follows refuses the payload when
+ * the property is required.
  */
 type RemoveNullOptionalPropertyRule<Action extends string = string> = PayloadRuleScope<Action> & {
   readonly behavior: "remove-null-optional-property";
@@ -50,15 +52,17 @@ type RemoveNullOptionalPropertyRule<Action extends string = string> = PayloadRul
 
 /**
  * Renames the property, when no object it would change has a property `to`. It
- * becomes the last one of its object.
+ * becomes the last one of its object. Only where strict validation reported a
+ * diagnostic at or under the property, or a missing property or one too many
+ * at its object.
  */
 type RenamePropertyRule<Action extends string = string> = PayloadRuleScope<Action> & {
   readonly behavior: "rename-property";
   /**
    * The new name, as it is in the payload: neither a path nor escaped. What no
    * path can name is refused: an empty name, only digits, `-`, `*`, `__proto__`.
-   * Neither the path nor the new name may be that of a `signedMeterValue`.
-   * One that is under the property keeps its content.
+   * The new path, like the path, stays off signed data. One that is under the
+   * property keeps its content.
    */
   readonly to: string;
 };
@@ -82,11 +86,17 @@ export type CompatibilityRule<Action extends string = string> =
   | AcceptLongErrorDescriptionRule<Action>;
 
 /**
+ * The versions of a profile: those a session has. Rules for OCPP 1.2 and 1.5
+ * wait for a session of these versions (M4).
+ */
+type ProfileVersion = ProtocolProfile["version"];
+
+/**
  * The rules an application accepts for a kind of peer. The application chooses
  * the profile: nothing a peer says of itself selects one.
  */
 export interface CompatibilityProfile<
-  V extends Version = Version,
+  V extends ProfileVersion = ProfileVersion,
   Rule extends CompatibilityRule = CompatibilityRule,
 > {
   readonly id: string;
@@ -123,6 +133,7 @@ const behaviors: Readonly<Record<CompatibilityRule["behavior"], readonly string[
   "rename-property": ["path", "to"],
   "accept-long-error-description": [],
 };
+const profileVersions: readonly unknown[] = ["1.6", "2.0.1", "2.1"] satisfies ProfileVersion[];
 const longDescriptionVersions: readonly unknown[] = [
   "2.0.1",
   "2.1",
@@ -133,11 +144,10 @@ const directions: readonly unknown[] = [
 ] satisfies CompatibilityDirection[];
 
 /**
- * The property of a SampledValue that carries signed data, from OCPP 2.0.1 on
- * (Part 2, SignedMeterValueType). No clause speaks of rules: keeping them off it
- * is implementation policy, whatever the version and the action.
+ * The rules of a profile. Implementation policy: a profile names the deviations
+ * of a kind of peer, a few at a time, and each rule walks the payload.
  */
-const SIGNED = "signedMeterValue";
+const MAX_RULES = 64;
 
 const quote = (value: unknown) => JSON.stringify(value);
 
@@ -171,6 +181,10 @@ function checkVersions(label: string, versions: readonly unknown[]): void {
     expect(
       typeof version === "string" && Object.hasOwn(actionCatalog, version),
       `${label} versions has ${quote(version)}, which is not an OCPP version`,
+    );
+    expect(
+      profileVersions.includes(version),
+      `${label} versions has ${quote(version)}: compatibility rules are for OCPP 1.6, 2.0.1 and 2.1`,
     );
     expect(!versions.includes(version, index + 1), `${label} lists ${quote(version)} twice`);
   }
@@ -222,9 +236,14 @@ function checkRule(rule: Fields, index: number, versions: readonly Version[]): v
     `${label} path must be a JSON Pointer that starts and ends with a property name, with * for every item of a list`,
   );
   const renames = behavior === "rename-property";
+  // A rename changes the path it leaves and the one it makes.
+  const changed = [[...parsed.parents, parsed.property]];
+  if (renames && typeof to === "string") changed.push([...parsed.parents, to]);
   expect(
-    !parsed.parents.includes(SIGNED) && !(renames && [parsed.property, to].includes(SIGNED)),
-    `${label} must not change a ${SIGNED}, whose data is signed`,
+    versions.every((version) =>
+      changed.every((steps) => !isProtected(version, action as string, steps)),
+    ),
+    `${label} must not change signed data or what holds it`,
   );
   if (renames) {
     expect(
@@ -239,13 +258,18 @@ function checkRule(rule: Fields, index: number, versions: readonly Version[]): v
  *
  * @throws TypeError when the profile is not plain data of the shape of
  * {@link CompatibilityProfile}, with no other property, or when it has no
- * version, no rule, a version or a rule id twice, an action that is not a CALL
- * action of each version, a malformed path, a new name that no path can name or
- * that the property already has, a change in a `signedMeterValue` or a rename
- * from or to one, or `accept-long-error-description` on a request or before
- * OCPP 2.0.1.
+ * version, OCPP 1.2 or 1.5 (no session has them: their rules wait for M4), no
+ * rule, a version or a rule id twice, an action that is not a CALL action of
+ * each version, a malformed path, a new name that no path can name or that the
+ * property already has, or `accept-long-error-description` on a request or
+ * before OCPP 2.0.1, or more than 64 rules. Also when a payload rule would
+ * change signed data or what holds it, in a version of the profile: a path or a
+ * new path on, above or into a signed property of the schemas
+ * (`signedMeterValue`, the `signature` and `signingCertificate` of a firmware,
+ * `signatureId`, `priceScheduleSignature`) or the `value` or `format` of a 1.6
+ * SampledValue, or through any name with `signature`, `signed` or `signing`.
  */
-export function defineCompatibilityProfile<const V extends Version>(
+export function defineCompatibilityProfile<const V extends ProfileVersion>(
   profile: CompatibilityProfile<V, RuleFor<NoInfer<V>>>,
 ): CompatibilityProfile<V, RuleFor<V>> {
   let copy: unknown;
@@ -269,6 +293,7 @@ export function defineCompatibilityProfile<const V extends Version>(
     fieldsOf(`Compatibility rule at index ${index}`, rule),
   );
   expect(rules.length > 0, `${label} rules must be a non-empty list of rules`);
+  expect(rules.length <= MAX_RULES, `${label} rules must be a list of at most ${MAX_RULES} rules`);
   const ids = new Set<unknown>();
   for (const [index, rule] of rules.entries()) {
     checkRule(rule, index, versions);

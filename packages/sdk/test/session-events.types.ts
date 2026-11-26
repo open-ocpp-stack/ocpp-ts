@@ -137,10 +137,19 @@ export type CompatibilityStates = Expect<
     {
       readonly messageType: 2 | 3 | 4;
       readonly mode: "audit" | "apply";
-      readonly verdict: "accepted" | "refused";
+      readonly verdict: "accepted" | "refused" | "too-many-matches";
     }
   >
 >;
+onEvent(session, "compatibility", ({ verdict, rules }) => {
+  if (verdict === "too-many-matches") {
+    const none: number = rules.length;
+    void none;
+  }
+  // @ts-expect-error A verdict is accepted, refused or too-many-matches.
+  const other: typeof verdict = "budget";
+  void other;
+});
 onEvent(session, "compatibility", ({ rules, failure }) => {
   for (const rule of rules) {
     const names: readonly string[] = [rule.profile, rule.rule];

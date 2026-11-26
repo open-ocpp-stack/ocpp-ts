@@ -859,11 +859,12 @@ editions speaks of such rules: this section is implementation policy.
 | `apply`           | A payload that the rules make valid takes the place of the refused one. Otherwise the outcome is that of `strict`, with its failure. |
 
 `defineCompatibilityProfile` of `/compatibility` checks a profile and gives a frozen copy of it. A
-rule concerns one CALL action, that every version of the profile has, and one direction:
+profile is for 1.6, 2.0.1 or 2.1. A rule concerns one CALL action, that every version of the
+profile has, and one direction:
 
 | `behavior`                      | Direction                               | What it changes                                                                                                                                                              |
 | ------------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `remove-null-optional-property` | `incoming-request`, `incoming-response` | Takes away the property at `path` when its value is `null`. It reads no schema: its author states that the property is optional.                                             |
+| `remove-null-optional-property` | `incoming-request`, `incoming-response` | Takes away the property at `path` when its value is `null` and strict validation finds it wrong there.                                                                       |
 | `rename-property`               | `incoming-request`, `incoming-response` | Renames the property at `path` to `to`. It is rejected, for all the objects of the path, when one of them already has `to`. The property becomes the last one of its object. |
 | `accept-long-error-description` | `incoming-response`, 2.0.1 and 2.1      | Nothing in a payload: see [long descriptions](#over-long-descriptions).                                                                                                      |
 
@@ -878,6 +879,25 @@ rule concerns one CALL action, that every version of the profile has, and one di
 - The profiles run in the order of the offer, and the rules in the order of each profile, each on
   what the one before left. Two rules that meet on one property depend on that order.
 - A rule for a direction or an action that the endpoint never receives is accepted, and never runs.
+
+### Profiles of a connection
+
+A CSMS that serves stations of several kinds on one endpoint selects their profiles per
+connection, once it has authenticated the station. `connectMemory` takes `compatibility`, by side:
+what replaces the `compatibility` of the offer that the side negotiated, for this connection alone:
+`compatibility: { csms: { mode: "apply", profiles: [vendorA] } }` beside the `identity` of the
+station.
+
+- It replaces the whole option: its profiles, and its mode, `strict` by default and not that of
+  the offer. A side without it keeps that of its offer, and an offer without `compatibility`
+  takes one this way too.
+- It is checked as that of an offer, and a `TypeError` leaves the link free: a property other than
+  `station` and `csms`, a mode, a list or a profile is refused before negotiation, and a profile
+  that does not list the version negotiated after it, before the sessions open. With several
+  common versions, the application gives profiles for the version that the connection will
+  negotiate.
+- The validator, the registries and the `capture` stay those of the offer: the capture gets the
+  events of every connection of the offer.
 
 ### When rules run
 
@@ -894,6 +914,20 @@ steps and their order do not change. They run only when:
 
 A deeper or larger payload gets its strict answer, without a `compatibility` event. Both limits are
 implementation policy, and bound what a refused payload costs.
+
+Two more bounds, implementation policy too. A profile holds at most 64 rules: `defineCompatibilityProfile`
+throws a `TypeError` beyond. The rules of one message, those of all the profiles of the offer, change
+at most 256 objects. Each rule counts the objects it would change before it changes any, and a rule
+rejected for `target-exists` counts none. One that would go beyond stops them all: nothing is
+applied, the message gets its strict answer, in `apply` as in `audit`, and the `compatibility`
+event has the verdict `too-many-matches` and no rule. The limit in bytes of the texts received
+belongs to the transport (issues #39 and #29).
+
+A rule matches only where strict validation finds the payload wrong: a diagnostic at or under the
+property, or, for `rename-property`, one at its object that says a property is missing or one too
+many (the engine names neither). A `null` that the schema accepts, such as `data` of a 2.0.1
+`DataTransfer`, stays when a rule removes a `messageId: null` beside it. The diagnostics name the
+payload as received: a rule after a rename finds none in what was renamed.
 
 When a rule changed something, the result is validated once more, by the validator of the offer with
 its registries. If it is valid, `apply` hands it over. If it is not, or that validation throws, the
@@ -919,35 +953,47 @@ answer and the failure are those of the first one.
   them. No CALL replaces a SEND that a peer refuses.
 - The version. A rule never translates between versions.
 - The text of a frame: nothing rewrites it.
-- What a `signedMeterValue` holds: see [integrity](#integrity).
+- Signed data, and what holds it: see [integrity](#integrity).
 
 ### Integrity
 
-A path through `signedMeterValue` and a rename from or to it are refused when the profile is
-defined. A container above it may be renamed: what it holds is carried over untouched. Removing a
-`signedMeterValue` that is `null` is allowed.
+`defineCompatibilityProfile` refuses a payload rule that would change signed data or what holds it,
+in any version of the profile. A rename is checked at the path it leaves and at the one it makes.
+In doubt, the rule is refused. The inventory, by version and action, comes from the schemas, and a
+test fails when a schema has a signed property that it misses:
 
-Nothing else that is signed is guarded: the author of a rule answers for it. Among others, that is
-the `signature` and the `signingCertificate` of the 1.6 `SignedUpdateFirmware` and the 2.x
-`UpdateFirmware` requests, the ISO 15118-20 price schedules of 2.1, with `signatureId` and
-`priceScheduleSignature`, and on 1.6 the `value` of a SampledValue whose `format` is
-`SignedData`. A rule that removes a `format: null` there makes the value `Raw`, the default (1.6
-Core §7.43), whatever the station meant.
+| Versions   | Actions                                                                                                                      | Signed data                                                                          | Refused                             |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ----------------------------------- |
+| 1.6        | `SignedUpdateFirmware`                                                                                                       | `/firmware/signature`, `/firmware/signingCertificate`                                | on, above and into                  |
+| 2.0.1, 2.1 | `UpdateFirmware`                                                                                                             | `/firmware/signature`, `/firmware/signingCertificate`                                | on, above and into                  |
+| 2.0.1, 2.1 | `MeterValues`, `TransactionEvent`                                                                                            | `/meterValue/*/sampledValue/*/signedMeterValue`                                      | on, above and into, `null` included |
+| 2.1        | `NotifyChargingLimit`, `NotifyEVChargingSchedule`, `ReportChargingProfiles`, `RequestStartTransaction`, `SetChargingProfile` | `signatureId` of a charging schedule, `priceScheduleSignature` of a charging profile | on, above and into                  |
+| 1.5, 1.6   | `MeterValues`, `StopTransaction`                                                                                             | `value` and `format` of a SampledValue                                               | on, above and into                  |
+| all        | all                                                                                                                          | any property whose name has `signature`, `signed` or `signing`, in any case          | on and into                         |
+
+- On 1.5 and 1.6, the `value` of a SampledValue is signed when its `format` is `SignedData`, which
+  only the payload tells. Rules are checked before any payload, so both are kept off whatever the
+  format: a removed `format: null` would make the value `Raw`, the default (1.6 Core §7.43).
+- A rename of a list that holds signed data is refused, since it makes a path above it: of
+  `MeterValue` to `meterValue` in 1.6, 2.0.1 or 2.1, or of `values` to `value`, the spelling of the GIR
+  1.5 page.
+- No profile is for 1.5 yet ([left to the product](#left-to-the-product)): its row waits for the
+  rules of M4.
 
 ### The compatibility event
 
 One `compatibility` [event](#events) at most for each message, and only when at least one rule
 ran. Its content is deeply frozen.
 
-| Field         | Content                                                                                                                                                                                                                                                                                           |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `messageType` | 2 (CALL), 3 (CALLRESULT) or 4 (CALLERROR).                                                                                                                                                                                                                                                        |
-| `messageId`   | That of the message.                                                                                                                                                                                                                                                                              |
-| `action`      | That of the CALL, also for a reply.                                                                                                                                                                                                                                                               |
-| `mode`        | `audit` or `apply`.                                                                                                                                                                                                                                                                               |
-| `verdict`     | `accepted` when what the rules make of the message is valid, else `refused`. In `audit` it is what `apply` would do. It says nothing of the handler: an accepted CALL can still be refused, above the [bound](#limits) for example.                                                               |
-| `failure`     | Why strict validation refuses it. Absent for a CALLERROR.                                                                                                                                                                                                                                         |
-| `rules`       | One entry for each rule that ran, in order: `profile`, `rule` and its `status`: `applied`, `would-apply`, `skipped` or `rejected`. For the first two, `matches` counts the objects that it changed or would change. For `skipped`, `reason` is `no-match`. For `rejected`, it is `target-exists`. |
+| Field         | Content                                                                                                                                                                                                                                                                                                                              |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `messageType` | 2 (CALL), 3 (CALLRESULT) or 4 (CALLERROR).                                                                                                                                                                                                                                                                                           |
+| `messageId`   | That of the message.                                                                                                                                                                                                                                                                                                                 |
+| `action`      | That of the CALL, also for a reply.                                                                                                                                                                                                                                                                                                  |
+| `mode`        | `audit` or `apply`.                                                                                                                                                                                                                                                                                                                  |
+| `verdict`     | `accepted` when what the rules make of the message is valid, else `refused`. In `audit` it is what `apply` would do. It says nothing of the handler: an accepted CALL can still be refused, above the [bound](#limits) for example. `too-many-matches` when the rules would change more than 256 objects: none is applied.           |
+| `failure`     | Why strict validation refuses it. Absent for a CALLERROR.                                                                                                                                                                                                                                                                            |
+| `rules`       | Empty for `too-many-matches`. Else one entry for each rule that ran, in order: `profile`, `rule` and its `status`: `applied`, `would-apply`, `skipped` or `rejected`. For the first two, `matches` counts the objects that it changed or would change. For `skipped`, `reason` is `no-match`. For `rejected`, it is `target-exists`. |
 
 The event carries no payload. The [capture](#captured-content) of the offer gets the payload as
 received, `original`, and as the rules make it, `normalized`, in `audit` too, when a rule changes
@@ -1043,10 +1089,11 @@ The package has no rule for these, and the application keeps them:
 - **coercions**, such as a number written as a string, and **default** values;
 - **unknown properties**: dropping those that the schema forbids;
 - **vendor actions** and the payloads of **SENDs**;
-- **OCPP 1.2 and 1.5**: no session serves them ([validation](validation.md#strictness));
+- **OCPP 1.2 and 1.5**: no session serves them ([validation](validation.md#strictness)), and
+  `defineCompatibilityProfile` refuses a profile for them. Their rules wait for M4;
 - **matching a peer to a profile**, by its vendor, model, firmware, tenant or identity: the
-  application gives the offers to its endpoint. The package reads no field of BootNotification for
-  it;
+  application gives the offers to its endpoint, or [profiles to a connection](#profiles-of-a-connection).
+  The package reads no field of BootNotification for it;
 - **manifests** of profiles, and their trust and loading;
 - **forwarding**: a normalized payload is not written back to a frame;
 - **translation** between versions.

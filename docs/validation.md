@@ -142,11 +142,12 @@ throws a `TypeError`.
   coercion and no property the schema forbids. `createValidator` takes no
   compatibility profile: only sessions run
   [their rules](rpc.md#compatibility), on 1.6, 2.0.1 and 2.1.
-- `defineCompatibilityProfile` accepts a profile for 1.5, such as one that renames
-  the `values` of the GIR page to `value` (`/values/*/values`, `to: "value"`). Nothing
-  runs it: `defineOffer` takes no 1.5, no session negotiates 1.5, and no function that
-  the package exports runs rules outside a session. The same holds for 1.2. An
-  application renames the property itself before it calls a 1.5 validator.
+- `defineCompatibilityProfile` refuses a profile for OCPP 1.2 or 1.5: no session
+  negotiates them, and no function that the package exports runs rules outside a
+  session. Their rules wait for M4. The rename of the `values` of the GIR 1.5 page
+  to `value` needs a design of its own besides: it moves signed SampledValues
+  ([integrity](rpc.md#integrity)). An application renames the property itself
+  before it calls a 1.5 validator.
 - [`multipleOf`](#multipleof) is the exception: it has a deliberate tolerance and three
   numeric limits.
 

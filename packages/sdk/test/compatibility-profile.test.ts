@@ -10,13 +10,13 @@ const nullRule = {
   reason: "Documented vendor deviation",
 } as const;
 const renameRule = {
-  id: "meter-values-spelling",
-  action: "MeterValues",
-  direction: "incoming-request",
+  id: "configuration-spelling",
+  action: "GetConfiguration",
+  direction: "incoming-response",
   behavior: "rename-property",
-  path: "/values/*/values",
+  path: "/configurationKey/*/Value",
   to: "value",
-  reason: "The GIR 1.5 page writes values",
+  reason: "A firmware writes Value",
 } as const;
 const longRule = {
   id: "long-description",
@@ -33,7 +33,7 @@ describe("defineCompatibilityProfile", () => {
   it("returns a deeply frozen copy that later changes to its source do not reach", () => {
     const source = {
       id: "p",
-      appliesTo: { versions: ["1.5"] as ["1.5"] },
+      appliesTo: { versions: ["1.6"] as ["1.6"] },
       rules: [{ ...renameRule }] as [typeof renameRule, ...(typeof renameRule)[]],
     };
     const profile = defineCompatibilityProfile(source);
@@ -145,6 +145,19 @@ describe("defineCompatibilityProfile", () => {
     expect(() => define([nullRule], versions)).toThrow(TypeError);
   });
 
+  // Rules for OCPP 1.2 and 1.5 wait for M4: no session has these versions.
+  it.each([[["1.2"]], [["1.5"]], [["1.6", "1.5"]], [["1.2", "2.0.1"]]])(
+    "refuses a version without sessions, in %j",
+    (versions) => {
+      const legacy = versions.find((version) => version === "1.2" || version === "1.5");
+      expect(() => define([nullRule], versions)).toThrow(
+        new TypeError(
+          `Compatibility profile "p" appliesTo versions has "${legacy}": compatibility rules are for OCPP 1.6, 2.0.1 and 2.1`,
+        ),
+      );
+    },
+  );
+
   it.each([
     ["no list, but what reads like one", { length: 1, 0: nullRule }, "non-empty list of rules"],
     ["an empty list", [], "non-empty list of rules"],
@@ -164,6 +177,16 @@ describe("defineCompatibilityProfile", () => {
   ])("refuses rules with %s", (_label, rules, message) => {
     expect(() => define(rules)).toThrow(message);
     expect(() => define(rules)).toThrow(TypeError);
+  });
+
+  it("takes 64 rules, and refuses 65", () => {
+    const rules = (count: number) =>
+      Array.from({ length: count }, (_, index) => ({ ...nullRule, id: `r${index}` }));
+    expect(define(rules(64)).rules).toHaveLength(64);
+    expect(() => define(rules(65))).toThrow(TypeError);
+    expect(() => define(rules(65))).toThrow(
+      'Compatibility profile "p" rules must be a list of at most 64 rules',
+    );
   });
 
   it("refuses an action that one of the versions does not have", () => {
@@ -225,13 +248,13 @@ describe("defineCompatibilityProfile", () => {
   });
 
   it.each(["a/b", "a~b", "~2", "/a", "*a", "-1", "a1", "meter start"])("renames to %j", (to) => {
-    expect(define([{ ...renameRule, to }], ["1.5"]).rules[0]).toMatchObject({ to });
+    expect(define([{ ...renameRule, to }], ["1.6"]).rules[0]).toMatchObject({ to });
   });
 
-  it.each([undefined, 7, "", "__proto__", "values", "0", "12", "-", "*"])(
+  it.each([undefined, 7, "", "__proto__", "Value", "0", "12", "-", "*"])(
     "refuses to rename to %j",
     (to) => {
-      expect(() => define([{ ...renameRule, to }], ["1.5"])).toThrow(/ to must be/);
+      expect(() => define([{ ...renameRule, to }], ["1.6"])).toThrow(/ to must be/);
     },
   );
 
@@ -241,6 +264,8 @@ describe("defineCompatibilityProfile", () => {
     const renameAt = (path: string, to: string) => ({ ...nullAt(path), ...rename, to });
     const rename = { behavior: "rename-property" };
 
+    // The removal of a null one, a rename above one and a name that holds one were
+    // taken before the inventory of signed data (compatibility-protected.test.ts).
     it.each([
       ["a removal in one", nullAt(`${at}/signedMeterValue/publicKey`)],
       ["a removal deeper in one", nullAt(`${at}/signedMeterValue/customData/*/note`)],
@@ -249,24 +274,29 @@ describe("defineCompatibilityProfile", () => {
       ["a rename in one", renameAt(`${at}/signedMeterValue/method`, "signingMethod")],
       ["a rename of one", renameAt(`${at}/signedMeterValue`, "signed")],
       ["a rename to one", renameAt(`${at}/signed`, "signedMeterValue")],
+      ["the removal of a null one", nullAt(`${at}/signedMeterValue`)],
+      ["a name that only holds its own", nullAt(`${at}/signedMeterValues/x`)],
     ])("by refusing %s", (_label, rule) => {
-      for (const version of ["1.2", "1.5", "1.6", "2.0.1", "2.1"]) {
+      for (const version of ["1.6", "2.0.1", "2.1"]) {
         for (const direction of ["incoming-request", "incoming-response"]) {
           const attempt = () => define([{ ...rule, direction }], [version]);
           expect(attempt).toThrow(TypeError);
           expect(attempt).toThrow(
-            'Compatibility rule "null-status-info" must not change a signedMeterValue',
+            'Compatibility rule "null-status-info" must not change signed data or what holds it',
           );
         }
       }
     });
 
-    it.each([
-      ["the removal of a null one", nullAt(`${at}/signedMeterValue`)],
-      ["a rename above one", renameAt("/meterValue/*/sampledValues", "sampledValue")],
-      ["a rename beside one", renameAt(`${at}/Value`, "value")],
-      ["a name that only holds its own", nullAt(`${at}/signedMeterValues/x`)],
-    ])("and takes %s", (_label, rule) => {
+    it("by refusing a rename above one, in 1.6 as in 2.0.1 and 2.1", () => {
+      const rule = renameAt("/meterValue/*/sampledValues", "sampledValue");
+      for (const version of ["1.6", "2.0.1", "2.1"]) {
+        expect(() => define([rule], [version])).toThrow("must not change signed data");
+      }
+    });
+
+    it("and takes a rename beside one", () => {
+      const rule = renameAt(`${at}/Value`, "value");
       expect(define([rule]).rules).toEqual([rule]);
     });
   });

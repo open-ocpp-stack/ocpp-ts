@@ -68,11 +68,18 @@ type Occurrence =
       readonly messageId: string;
       readonly action: string;
       readonly mode: "audit" | "apply";
-      /** Whether what the rules make of the message is valid. In audit: what apply would do. */
-      readonly verdict: "accepted" | "refused";
+      /**
+       * Whether what the rules make of the message is valid. In audit: what apply
+       * would do. `too-many-matches`: the rules would change more than 256 objects,
+       * so none is applied, `rules` is empty, and the message is handled as in strict.
+       */
+      readonly verdict: "accepted" | "refused" | "too-many-matches";
       /** Why strict validation refuses it. Absent for a CALLERROR. */
       readonly failure?: ValidationFailure<ProtocolProfile["version"]>;
-      /** What became of each rule for the action and direction, in the order they ran. */
+      /**
+       * What became of each rule for the action and direction, in the order they
+       * ran. Empty for `too-many-matches`.
+       */
       readonly rules: readonly (MatchedRule | SkippedRule | RejectedRule)[];
     }
   /**
