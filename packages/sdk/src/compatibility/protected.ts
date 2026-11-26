@@ -114,3 +114,27 @@ export function isProtected(version: Version, action: string, steps: readonly Pa
   ];
   return paths.some((path) => overlaps(tokensOf(path), steps));
 }
+
+/**
+ * Whether `value` holds, at any depth, a property with `signature`, `signed` or
+ * `signing` in its name: the floor of {@link isProtected}, for what a rename
+ * would move when a message is received. The paths of the inventory are checked
+ * before any message, but not what the schemas leave open, such as `customData`.
+ * Names only: a value is never read as signed data.
+ */
+export function holdsSignedName(value: unknown): boolean {
+  // A stack, not recursion: the depth of a payload does not matter.
+  const stack = [value];
+  while (stack.length > 0) {
+    const node = stack.pop();
+    if (Array.isArray(node)) {
+      for (const item of node) stack.push(item);
+    } else if (typeof node === "object" && node !== null) {
+      for (const [key, child] of Object.entries(node)) {
+        if (SIGNED_NAME.test(key)) return true;
+        stack.push(child);
+      }
+    }
+  }
+  return false;
+}

@@ -808,6 +808,62 @@ describe("Integrity by design", () => {
       expect(handled[0]?.[subtree]).toStrictEqual(payload[subtree]);
     },
   );
+
+  describe.each(["2.0.1", "2.1"] as const)(
+    "a rename of a container that the inventory does not know, in %s",
+    (version) => {
+      /** A BootNotification whose station is misspelled `chargePoint`, with `customData`. */
+      async function receive(customData: Json) {
+        const rule = ruleOf(
+          "BootNotification",
+          "incoming-request",
+          "/chargePoint",
+          "chargingStation",
+        );
+        const compatibility = { mode: "apply", profiles: [profileOf(version, [rule])] };
+        const x = connection(version, { offers: { csms: offerOf(version, { compatibility }) } });
+        const handled: Json[] = [];
+        untyped(onCall, x.csms, "BootNotification", (value: Json) => {
+          handled.push(value);
+          return { status: "Accepted", currentTime: at, interval: 60 };
+        });
+        const chargePoint = { model: "A", vendorName: "Example", customData };
+        await x.write("station", [
+          2,
+          "moved-1",
+          "BootNotification",
+          { reason: "PowerUp", chargePoint },
+        ]);
+        const [event] = x.told("csms").filter(({ type }) => type === "compatibility");
+        return { handled, event, answers: x.writtenBy("csms") };
+      }
+
+      it("refuses it when the customData it would move holds signed-looking data", async () => {
+        const { handled, event, answers } = await receive({
+          vendorId: "com.example",
+          vendor: { signedBlob: signature },
+        });
+        expect(handled).toEqual([]);
+        expect(answers).toEqual([[ERROR, "moved-1", expect.any(String), expect.any(String), {}]]);
+        expect(event).toMatchObject({
+          verdict: "refused",
+          rules: [{ status: "rejected", reason: "signed-data" }],
+        });
+      });
+
+      it("applies it to a customData without such data", async () => {
+        const customData = { vendorId: "com.example", vendor: { blob: signature } };
+        const { handled, event } = await receive(customData);
+        expect(event).toMatchObject({ verdict: "accepted", rules: [{ status: "applied" }] });
+        expect(handled).toEqual([
+          {
+            reason: "PowerUp",
+            chargingStation: { model: "A", vendorName: "Example", customData },
+          },
+        ]);
+      });
+    },
+  );
 });
 
 const RESULT = 3;
