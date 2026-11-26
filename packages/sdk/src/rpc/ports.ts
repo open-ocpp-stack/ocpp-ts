@@ -10,8 +10,8 @@ export interface Clock {
 export interface Scheduler {
   /**
    * Runs `task` once after `delayMs` milliseconds, and never synchronously. A
-   * negative delay counts as 0 and an infinite one never ends. Throws a
-   * `RangeError` on `NaN`.
+   * negative delay counts as 0. A task with an infinite delay never runs, and
+   * does not keep the process alive. Throws a `RangeError` on `NaN`.
    *
    * @returns Cancels the task. Further calls, and calls once the task has run,
    * do nothing.
@@ -106,6 +106,8 @@ export function createTimerScheduler(host: TimerHost, clock: Pick<Clock, "now">)
   return Object.freeze({
     schedule(delayMs: number, task: () => void) {
       const waitMs = normalizeDelay(delayMs);
+      // A timer would never run the task, and would keep the process alive.
+      if (waitMs === Infinity) return () => {};
       const deadline = clock.now() + waitMs;
       let timer: unknown;
       const arm = (remainingMs: number): void => {

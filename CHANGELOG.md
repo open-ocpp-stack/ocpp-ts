@@ -10,6 +10,7 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 ### Fixed
 
 - `onCall` and `onSend` throw a `TypeError` for a handler that is not a function, as `onCalls` does, and register nothing.
+- `createTimerScheduler` and `systemScheduler` arm no timer for a task with an infinite delay. The task never runs, as before, and no longer keeps the process alive.
 
 ## [0.0.1-alpha.2] - 2026-11-26
 
