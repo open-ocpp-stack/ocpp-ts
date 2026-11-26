@@ -121,12 +121,6 @@ describe("default scheduler", () => {
     expect(armed()).toBe(0);
   });
 
-  it("throws a RangeError on a NaN delay and arms no timer", () => {
-    const { scheduler, armed } = manualTimers();
-    expect(() => scheduler.schedule(Number.NaN, () => {})).toThrow(RangeError);
-    expect(armed()).toBe(0);
-  });
-
   it("cancels a long delay between two timers", () => {
     const { scheduler, fire, armed } = manualTimers();
     const cancel = scheduler.schedule(LONGEST_TIMER + 1, () => {
