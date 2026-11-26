@@ -1047,6 +1047,107 @@ describe("Privacy by default", () => {
   );
 
   it.each(editions)(
+    "keeps the payloads out of the events of apply mode and of refused calls of %s",
+    async (version) => {
+      const { action, request, response } = exchanges(version).station;
+      const legacy = version === "1.6";
+      // The rename moves a value of the peer, which then reaches the handler.
+      const renamed = (model: string) =>
+        legacy
+          ? { chargePointVendor: canary, chargePointModelX: model }
+          : { reason: "PowerUp", chargingStation: { vendorName: canary, modelX: model } };
+      const compatibility = {
+        mode: "apply",
+        profiles: [
+          profileOf(version, [
+            ruleOf(action, "incoming-request", legacy ? "/iccid" : "/customData", undefined, "n"),
+            ruleOf(
+              action,
+              "incoming-request",
+              legacy ? "/chargePointModelX" : "/chargingStation/modelX",
+              legacy ? "chargePointModel" : "model",
+            ),
+          ]),
+        ],
+      };
+      const x = connection(version, { offers: { csms: offerOf(version, { compatibility }) } });
+      const handled: unknown[] = [];
+      untyped(onCall, x.csms, action, (value: unknown) => {
+        handled.push(value);
+        return response;
+      });
+      await x.write("station", [2, "renamed", action, renamed(canary)]);
+      // Too long once renamed: refused, with the failure of strict validation.
+      await x.write("station", [2, "too-long", action, renamed(canary.repeat(3))]);
+      const withNull = legacy
+        ? { ...request, chargePointVendor: canary, iccid: null }
+        : {
+            reason: "PowerUp",
+            chargingStation: { model: "A", vendorName: canary },
+            customData: null,
+          };
+      await x.write("station", [2, "null", action, withNull]);
+      expect(handled).toHaveLength(2);
+      expect(JSON.stringify(handled[0])).toContain(canary);
+      const told = x.events.map(({ event }) => event);
+      const compatibilities = told.filter(({ type }) => type === "compatibility");
+      expect(compatibilities).toEqual([
+        expect.objectContaining({ mode: "apply", verdict: "accepted", failure: expect.anything() }),
+        expect.objectContaining({ mode: "apply", verdict: "refused", failure: expect.anything() }),
+        expect.objectContaining({ mode: "apply", verdict: "accepted", failure: expect.anything() }),
+      ]);
+      // `r` is the rename, `n` the removal of a null.
+      expect(compatibilities[0]).toMatchObject({
+        rules: expect.arrayContaining([expect.objectContaining({ rule: "r", status: "applied" })]),
+      });
+      expect(compatibilities[2]).toMatchObject({
+        rules: expect.arrayContaining([expect.objectContaining({ rule: "n", status: "applied" })]),
+      });
+      // Refused before a frame is written, and so told of to nobody: the
+      // failure goes to the caller alone.
+      const refusals = [
+        await untyped(call, x.csms, "DataTransfer", { vendorId: canary.repeat(30) }),
+        await (
+          untyped(submit, x.station, "DataTransfer", { vendorId: canary.repeat(30) }) as {
+            outcome: Promise<unknown>;
+          }
+        ).outcome,
+        ...(version === "2.1"
+          ? [
+              await untyped(send, x.station, "NotifyPeriodicEventStream", {
+                ...stream,
+                pending: canary,
+              }),
+            ]
+          : []),
+      ];
+      for (const refusal of refusals) {
+        expect(refusal).toMatchObject({
+          ok: false,
+          error: { kind: "invalid-payload", failure: { diagnostics: expect.anything() } },
+        });
+      }
+      expect(x.events.map(({ event }) => event)).toEqual(told);
+      const observations: unknown[] = [];
+      const inspector = createWireInspector({
+        onObservation: (observation) => void observations.push(observation),
+        now: () => new Date(at),
+      });
+      for (const { from, text } of x.frames) {
+        inspector.observe(text, {
+          direction: from === "station" ? "station-to-csms" : "csms-to-station",
+          version,
+        });
+      }
+      expect(observations).toHaveLength(x.frames.length);
+      const leaks = [...told, ...observations]
+        .map((value) => JSON.stringify(value))
+        .filter((text) => text.includes(canary));
+      expect(leaks).toEqual([]);
+    },
+  );
+
+  it.each(editions)(
     "gives what the peer sends to the capture of an offer of %s",
     async (version) => {
       const captured: CapturedContent[] = [];
