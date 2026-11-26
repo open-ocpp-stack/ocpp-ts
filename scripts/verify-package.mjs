@@ -100,6 +100,45 @@ const wireTypes = [
   "});",
   "",
 ].join("\n");
+// Compiled by each consumer, which emits declarations: the inferred types of
+// these exports name only what the entry points give.
+const declarationTypes = [
+  'import { createCsms, createStation, defineOffer, onEvent } from "@open-ocpp-stack/ocpp-ts/rpc";',
+  "import type {",
+  "  CompatibilityOptions, Endpoint, NegotiatedSession, Offer, SessionEvent,",
+  '} from "@open-ocpp-stack/ocpp-ts/rpc";',
+  'import { defineCompatibilityProfile } from "@open-ocpp-stack/ocpp-ts/compatibility";',
+  'import { schemas } from "@open-ocpp-stack/ocpp-ts/validation/v16";',
+  'type CompatibilityEvent = Extract<SessionEvent, { type: "compatibility" }>;',
+  "type OfferOptions = Parameters<typeof defineOffer>[0];",
+  "export const tagged = (event: SessionEvent, station: string) => ({ ...event, station });",
+  "export const taggedCompatibility = (event: CompatibilityEvent) => ({ ...event });",
+  "export const rulesOf = (event: CompatibilityEvent) => event.rules;",
+  "export const firstRule = ({ rules }: CompatibilityEvent) => rules[0];",
+  "export const appliedRules = ({ rules }: CompatibilityEvent) =>",
+  '  rules.filter(({ status }) => status === "applied");',
+  "export const failureOf = ({ failure, original }: CompatibilityEvent) => ({ failure, original });",
+  "export const profile = defineCompatibilityProfile({",
+  '  id: "example",',
+  '  appliesTo: { versions: ["1.6"] },',
+  "  rules: [{",
+  '    id: "null-iccid", action: "BootNotification", direction: "incoming-request",',
+  '    path: "/iccid", behavior: "remove-null-optional-property", reason: "Documented",',
+  "  }],",
+  "});",
+  'export const options = { mode: "audit", profiles: [profile] } satisfies CompatibilityOptions;',
+  "export const offer = defineOffer({",
+  '  version: "1.6", binding: "json", schemas, compatibility: options,',
+  "});",
+  "export const copiedOptions = (given: OfferOptions) => ({ ...given });",
+  "export const compatibilityOf = (given: OfferOptions) => given.compatibility;",
+  'export const station: Endpoint<"station", readonly [Offer<"1.6">]> =',
+  "  createStation({ offers: [offer] });",
+  'export const csms: Endpoint<"csms", readonly [Offer<"1.6">]> = createCsms({ offers: [offer] });',
+  "export const observe = (session: NegotiatedSession) =>",
+  '  onEvent(session, "compatibility", () => {});',
+  "",
+].join("\n");
 // Run by each consumer: the JSON imports of a schema set load without any
 // runtime warning, and the validator uses them.
 const schemaSet = [
@@ -437,6 +476,7 @@ const consumerScripts = new Map([
 ]);
 const entryPoints = new Map([
   [".", "index"],
+  ["./compatibility", "compatibility/index"],
   ["./model", "model/index"],
   ["./model/v12", "model/v12"],
   ["./model/v15", "model/v15"],
@@ -492,6 +532,7 @@ function verifyConsumer(directory, archive, runtime, node = process.execPath) {
   );
   writeFileSync(join(directory, "payload-types.ts"), payloadTypes);
   writeFileSync(join(directory, "wire-types.ts"), wireTypes);
+  writeFileSync(join(directory, "declaration-types.ts"), declarationTypes);
   for (const [script, { source }] of consumerScripts) {
     writeFileSync(join(directory, script + ".mjs"), source);
   }
@@ -541,9 +582,10 @@ function verifyConsumer(directory, archive, runtime, node = process.execPath) {
         module: "NodeNext",
         verbatimModuleSyntax: true,
         types: [],
+        declaration: true,
         outDir: "compiled",
       },
-      files: ["boot-notification.ts", "payload-types.ts", "wire-types.ts"],
+      files: ["boot-notification.ts", "declaration-types.ts", "payload-types.ts", "wire-types.ts"],
     }),
   );
   run(node, [tsc, "-p", "."], directory, env);
@@ -641,7 +683,11 @@ try {
   ];
   const runtimeFiles = [
     ...entryPoints.values(),
+    "compatibility/apply",
+    "compatibility/path",
+    "compatibility/profile",
     "rpc/actions",
+    "rpc/compatibility",
     "rpc/endpoint",
     "rpc/engine",
     "rpc/events",

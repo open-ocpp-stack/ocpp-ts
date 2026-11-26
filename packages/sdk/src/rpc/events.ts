@@ -1,3 +1,5 @@
+import type { ProtocolProfile } from "../model/index.js";
+import type { ValidationFailure } from "../validation/index.js";
 import type { DiagnosticReason, OcppFrame, Payload } from "../wire/index.js";
 import type { OutboundMessage } from "./messages.js";
 import { systemClock } from "./ports.js";
@@ -11,6 +13,24 @@ export const messageTypes = Object.freeze({
   "result-error": 5,
   send: 6,
 } as const satisfies Record<OutboundMessage["kind"], OcppFrame[0]>);
+
+// Object type aliases that this module does not export: the declarations of a
+// consumer spell them out. They could name neither an interface nor an alias
+// that the entry point does not give.
+type RuleOfProfile = { readonly profile: string; readonly rule: string };
+
+/** `matches` counts the objects changed, or to change in audit. It is 1 for a CALLERROR. */
+type MatchedRule = RuleOfProfile & {
+  readonly status: "applied" | "would-apply";
+  readonly matches: number;
+};
+
+type SkippedRule = RuleOfProfile & { readonly status: "skipped"; readonly reason: "no-match" };
+
+type RejectedRule = RuleOfProfile & {
+  readonly status: "rejected";
+  readonly reason: "target-exists";
+};
 
 /** What happened, before its event is numbered and dated. */
 type Occurrence =
@@ -35,6 +55,32 @@ type Occurrence =
       readonly messageType: 2 | 6;
       readonly messageId: string;
       readonly action: string;
+    }
+  /**
+   * Compatibility rules ran on a message that strict validation refuses. What it
+   * holds is frozen, and all that they hold. The payloads are those of the peer:
+   * redact them before logging.
+   */
+  | {
+      readonly type: "compatibility";
+      /** That of the message: a CALL received, or the reply to a CALL sent. */
+      readonly messageType: 2 | 3 | 4;
+      readonly messageId: string;
+      readonly action: string;
+      readonly mode: "audit" | "apply";
+      /** Whether what the rules make of the message is valid. In audit: what apply would do. */
+      readonly verdict: "accepted" | "refused";
+      /** Why strict validation refuses it. Absent for a CALLERROR. */
+      readonly failure?: ValidationFailure<ProtocolProfile["version"]>;
+      /** What became of each rule for the action and direction, in the order they ran. */
+      readonly rules: readonly (MatchedRule | SkippedRule | RejectedRule)[];
+      /** The payload as received. Absent for a CALLERROR. */
+      readonly original?: Payload;
+      /**
+       * What the rules make of the payload, in audit too. Absent when no rule changes
+       * it, and for a CALLERROR.
+       */
+      readonly normalized?: Payload;
     }
   /**
    * A CALLRESULT or a CALLERROR was received that settles nothing: the first reply

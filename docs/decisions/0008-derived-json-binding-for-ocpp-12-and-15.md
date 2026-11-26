@@ -120,7 +120,9 @@ of that file. It fails if a later WSDL pin declares the property.
 
 JSON keys are the XSD names. A 1.5 MeterValues request therefore nests
 `values[].value[].value`, where the GIR page nests `values[].values[].value`.
-Accepting the GIR spelling would be an opt-in compatibility profile (#24).
+Accepting the GIR spelling is left to the application: since
+[ADR 0014](0014-opt-in-compatibility-profiles.md), a compatibility profile can define the
+rename, and no session of 1.5 runs it.
 
 ### Frames
 

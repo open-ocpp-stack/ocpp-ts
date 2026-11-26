@@ -530,6 +530,7 @@ it("the engine reaches no session, no binding and nothing of its consumers", () 
   expect(inLayer("rpc").sort()).toEqual(
     [
       "actions",
+      "compatibility",
       "engine",
       "events",
       "history",
@@ -544,5 +545,12 @@ it("the engine reaches no session, no binding and nothing of its consumers", () 
     ].map((name) => `rpc/${name}.ts`),
   );
   const layers = new Set([...reached].map((path) => path.split("/")[0]));
-  expect([...layers].sort()).toEqual(["json-schema", "model", "rpc", "validation", "wire"]);
+  expect([...layers].sort()).toEqual([
+    "compatibility",
+    "json-schema",
+    "model",
+    "rpc",
+    "validation",
+    "wire",
+  ]);
 });

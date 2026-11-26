@@ -41,6 +41,8 @@ export interface RefusedMessage {
   readonly messageId?: string;
   /** The action of a CALL or a SEND refused for its payload. */
   readonly action?: string;
+  /** The CALLERROR that this is, when only the length of its description refuses it. */
+  readonly longError?: Omit<ErrorMessage<"error">, "kind" | "messageId">;
   /**
    * The reply that the peer is owed. Nothing is owed without it. A CALLRESULTERROR
    * is owed only for the reply to a CALL, which the binding cannot tell.

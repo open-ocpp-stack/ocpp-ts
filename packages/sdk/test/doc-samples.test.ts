@@ -31,8 +31,11 @@ const samples: readonly {
   },
   {
     doc: "docs/rpc.md",
-    fixtures: ["rpc.ts", "refuse-before-boot.ts"],
-    run: () => import("./samples/rpc.js"),
+    fixtures: ["rpc.ts", "refuse-before-boot.ts", "compatibility.ts"],
+    run: async () => {
+      await import("./samples/rpc.js");
+      await import("./samples/compatibility.js");
+    },
   },
   {
     doc: "docs/validation.md",

@@ -16,6 +16,7 @@ import type {
   TransportListener,
 } from "../src/index.js";
 import { offerInternals } from "../src/rpc/endpoint.js";
+import type { CallHistory } from "../src/rpc/engine.js";
 import { createHistory } from "../src/rpc/history.js";
 import { resolveDeadlines, resolveLimits } from "../src/rpc/outbound.js";
 import { systemClock } from "../src/rpc/ports.js";
@@ -79,6 +80,10 @@ export function openPeer<
     readonly onSubscribe?: (listener: TransportListener) => void;
     readonly middleware?: readonly Middleware[];
     readonly handlers?: HandlerLimits;
+    /** Default: its own. */
+    readonly history?: CallHistory;
+    /** Default: those of `countingIds`. */
+    readonly ids?: IdGenerator;
   } = {},
 ) {
   let listener!: TransportListener;
@@ -99,10 +104,10 @@ export function openPeer<
     scheduler,
     middleware,
     handlers: { maxInFlight, deadlineMs },
-    ids: countingIds(),
+    ids: options.ids ?? countingIds(),
     limits: resolveLimits(options.limits),
     deadlines: resolveDeadlines(options.deadlines),
-    history: createHistory(),
+    history: options.history ?? createHistory(),
     identity: "station",
     transport: {
       write,

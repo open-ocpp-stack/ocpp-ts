@@ -139,7 +139,14 @@ throws a `TypeError`.
 - No version conversion: a 2.0.1 validator knows no 2.1 action, and
   `authorizeAction` refuses an action of another version as `unknown-action`.
 - No lenient admission: a payload is checked as received, with no type
-  coercion and no property the schema forbids. Compatibility profiles are #24.
+  coercion and no property the schema forbids. `createValidator` takes no
+  compatibility profile: only sessions run
+  [their rules](rpc.md#compatibility), on 1.6, 2.0.1 and 2.1.
+- `defineCompatibilityProfile` accepts a profile for 1.5, such as one that renames
+  the `values` of the GIR page to `value` (`/values/*/values`, `to: "value"`). Nothing
+  runs it: `defineOffer` takes no 1.5, no session negotiates 1.5, and no function that
+  the package exports runs rules outside a session. The same holds for 1.2. An
+  application renames the property itself before it calls a 1.5 validator.
 - [`multipleOf`](#multipleof) is the exception: it has a deliberate tolerance and three
   numeric limits.
 

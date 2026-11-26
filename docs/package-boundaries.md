@@ -14,6 +14,7 @@ side-effect free and portable across Node.js 22.13+, 24.x, 26.x and Bun 1.4.5. I
 | `/model/v21`         | OCPP 2.1 payload types and CALL maps, types only             |
 | `/wire`              | Version-aware OCPP-J frame codec and passive inspector       |
 | `/rpc`               | Offers, endpoints, session operations, events and port types |
+| `/compatibility`     | Opt-in profiles of named rules for the deviations of a peer  |
 | `/testing`           | Virtual time and seeded ids, for deterministic tests         |
 | `/transports/memory` | In-process sessions, and a link with injected faults         |
 | `/validation`        | Payload validator, action authorization, per-version codes   |
@@ -73,6 +74,28 @@ The link imports no scheduler: it takes one for its delays, virtual or not. The
 comments on the function state its order and end. `connectMemory` opens its
 sessions over such a link, the one of its `link` option or one without faults.
 
+`/compatibility` gives `defineCompatibilityProfile`, which checks a profile and
+returns a frozen copy of it. A rule names one action and one direction
+(`incoming-request` or `incoming-response`) of the CALL actions that all the
+versions of the profile have. `remove-null-optional-property` and
+`rename-property` change the property at their `path`: a JSON Pointer
+([RFC 6901](https://www.rfc-editor.org/rfc/rfc6901)) in which the token `*`
+stands for every item of a list, as in `/values/*/values`. A path starts
+and ends with a property name. The removal reads no schema: it takes away any
+`null` at its path, and the author of the rule states that the property is
+optional. Empty tokens, list indexes and `__proto__` are refused, and no path names
+a property called `*`. The new name of a rename follows the same rule, and is not
+escaped.
+A path never goes through `signedMeterValue`, and a rename is neither from nor to it.
+`accept-long-error-description` has no path and is for OCPP 2.0.1 and 2.1. The
+module that runs the rules on a payload is internal. Sessions use it, with the
+profiles of the `compatibility` of their [offer](rpc.md#compatibility), and nothing
+that the package exports runs rules otherwise. The
+rules run in the order of the profile, each on what the one before left, so
+the order decides between two rules that meet on one property. A rename is
+rejected, in all the items of its path, when one object it would change already
+has the new name.
+
 Architecture decisions are recorded as MADR in
 [`docs/decisions/`](decisions/README.md).
 
@@ -86,7 +109,7 @@ installation boundary.
 
 Bun uses the isolated linker with hoisting disabled to expose undeclared
 workspace dependencies. CI verifies the frozen installation. Knip checks
-unused dependencies and code with the seventeen public SDK entry points declared.
+unused dependencies and code with the eighteen public SDK entry points declared.
 The build uses TypeScript 7 to emit unbundled ESM and declarations, preserving
 the module boundaries and explicit export map. Vite+ runs checks and tests.
 The packed artifacts and external resolver tests verify this build. Revisit
@@ -102,7 +125,10 @@ whose JavaScript modules are empty, and the types of `/wire`, whose frames take
 a generated payload as it is. It expects compile errors too: `interval` in a 1.5
 BootNotification response, DataTransfer in 1.2, a SEND payload, a SEND frame and
 a CALLRESULTERROR frame in 2.0.1, and the assignment of a property of a wire
-observation.
+observation. Each project emits its declarations. One file exports functions that
+spread a session event or read its compatibility rules, a compatibility profile and
+the options of an offer without writing their types: these must name only what the
+entry points export.
 
 Each project loads the five schema sets of `/validation` into a validator, one
 set per process. Their JSON imports must print no runtime warning. Every run

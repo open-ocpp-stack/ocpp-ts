@@ -78,9 +78,9 @@ limits) the codec exists to settle, and the package is pre-1.0.
   even for a field limit only (a 2.x description over 255 characters, P4 Table 7
   `string[255]`; 1.6 sets no limit). When its message id is that of a pending
   call, the call settles as an `invalid-response` failure and the session emits
-  `refused-frame` and `invalid-response`. Accepting the description would be an
-  opt-in compatibility rule
-  ([#24](https://github.com/open-ocpp-stack/ocpp-ts/issues/24)).
+  `refused-frame` and `invalid-response`. Since
+  [ADR 0014](0014-opt-in-compatibility-profiles.md), an offer may accept the
+  description with the opt-in rule `accept-long-error-description`.
 - Good, because the session sends the response that `decodeFrame` reports a
   refused frame is owed, and nothing when none is. Two exceptions: a malformed
   signed CALL stays ignored, as above

@@ -6,6 +6,7 @@ import { isObject, versionRules } from "../wire/frames.js";
 import type { Payload } from "../wire/index.js";
 import { peer, refusalOf } from "./actions.js";
 import type { ActionScope, EngineScope, OfferInternals } from "./actions.js";
+import type { CompatibilityReport } from "./compatibility.js";
 import { messageTypes, timestamp } from "./events.js";
 import type { SessionEvents } from "./events.js";
 import { createHistory } from "./history.js";
@@ -73,6 +74,8 @@ interface Reading {
   readonly result: ReplyResult;
   /** The code that refuses it. Absent of what is never answered. */
   readonly refusal?: string | undefined;
+  /** Absent when no compatibility rule ran. */
+  readonly report?: CompatibilityReport | undefined;
 }
 
 type ActionMessage = Extract<OutboundMessage, { kind: "call" | "send" }>;
@@ -245,6 +248,41 @@ export function createInbound({
     await refuse(incoming, code);
   }
 
+  /**
+   * What the compatibility rules make of a payload refused with `failure`. Must not
+   * throw: without it, the strict refusal stands.
+   */
+  function review(
+    action: string,
+    kind: "request" | "response",
+    payload: Payload,
+    failure: Failure,
+    context?: ValidationContext,
+  ) {
+    const direction = kind === "response" ? "incoming-response" : "incoming-request";
+    const accepts = (candidate: unknown) => {
+      try {
+        return check(offer, action, kind, candidate, context) === undefined;
+      } catch {
+        return false;
+      }
+    };
+    try {
+      return offer.compatibility?.review({ action, direction, payload, failure }, accepts);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** The same of a CALLERROR whose description is too long. */
+  function reviewLongError(action: string) {
+    try {
+      return offer.compatibility?.reviewLongError(action);
+    } catch {
+      return undefined;
+    }
+  }
+
   /** The result of a call, from the payload of its CALLRESULT. */
   function readResult({ action, context }: PendingCall, payload: unknown): Reading {
     if (!isObject(payload)) {
@@ -252,16 +290,31 @@ export function createInbound({
     }
     try {
       const failure = check(offer, action, "response", payload, context);
-      return failure
-        ? invalidResponse(`CALLRESULT payload is invalid: ${failure.code}`, failure.code, failure)
-        : { result: { ok: true, value: payload as Payload } };
+      if (!failure) return { result: { ok: true, value: payload as Payload } };
+      const { accepted, report } =
+        review(action, "response", payload as Payload, failure, context) ?? {};
+      if (accepted) return { result: { ok: true, value: accepted }, report };
+      const { code } = failure;
+      const refused = invalidResponse(`CALLRESULT payload is invalid: ${code}`, code, failure);
+      return { ...refused, report };
     } catch {
       return invalidResponse("CALLRESULT payload could not be checked", "InternalError");
     }
   }
 
+  /** The result of a call of `action`, from a reply that the channel refuses. */
+  function readRefused({ message, due, longError }: RefusedMessage, action: string): Reading {
+    const refusal = due?.kind === "result-error" ? due.code : undefined;
+    const refused = invalidResponse(message, refusal);
+    if (!longError) return refused;
+    const { accepted, report } = reviewLongError(action) ?? {};
+    const error = { kind: "remote", ...longError } as const;
+    return accepted ? { result: { ok: false, error }, report } : { ...refused, report };
+  }
+
   /**
-   * Settles the CALL in flight, if it has this id. `read` must not throw.
+   * Settles the CALL in flight, if it has this id. `read` must not throw, and runs
+   * before the settlement: what it reports is told afterwards.
    *
    * Answers a refused CALLRESULT (P2-21 FR.06, "SHALL respond with a RPC Framework:
    * CALLRESULTERROR") when it is the first reply to a CALL that is remembered: at
@@ -288,13 +341,28 @@ export function createInbound({
         ...(match.kind !== "unmatched" && { action: match.context.action }),
         reply: match.kind,
       });
-      // The schemas of this connection are not those of a CALL of another edition.
-      if (callResultError && match.kind === "late" && match.context.version === version) {
-        ({ refusal } = read(match.context));
+      // An error is never answered, and the schemas of this connection are not
+      // those of a CALL of another edition.
+      if (
+        kind === "result" &&
+        callResultError &&
+        match.kind === "late" &&
+        match.context.version === version
+      ) {
+        const reading = read(match.context);
+        const { action } = match.context;
+        if (reading.report) {
+          tell({ type: "compatibility", messageType: 3, messageId, action, ...reading.report });
+        }
+        ({ refusal } = reading);
       }
     } else if (settled) {
       const { action, reading } = settled;
-      const { result } = reading;
+      const { result, report } = reading;
+      if (report) {
+        const messageType = messageTypes[kind];
+        emit({ type: "compatibility", messageType, messageId, action, ...report });
+      }
       if (!result.ok && result.error.kind === "invalid-response") {
         emit({ type: "invalid-response", messageId, action });
       }
@@ -315,8 +383,7 @@ export function createInbound({
     // A reply whose id no CALL can have is a refused frame, and no more.
     const isReply = refused === "result" || refused === "error";
     if (isReply && messageId !== undefined && reason !== "invalid-message-id") {
-      const refusal = due?.kind === "result-error" ? due.code : undefined;
-      return receiveReply(refused, messageId, () => invalidResponse(message.message, refusal));
+      return receiveReply(refused, messageId, ({ action }) => readRefused(message, action));
     }
     const incoming = refusedPayload(message);
     const refusal = incoming && refusalCode(incoming);
@@ -448,7 +515,7 @@ export function createInbound({
   }
 
   async function receiveAction(message: ActionMessage): Promise<void> {
-    const { kind, action, payload } = message;
+    const { kind, messageId, action, payload } = message;
     const refusal = refusalCode(message);
     if (refusal !== undefined) return refuse(message, refusal);
     // The channel accepts a null payload (J16 Table 4, P4 §4.1.5); handlers do not.
@@ -460,10 +527,24 @@ export function createInbound({
       tell({ type: "receive-error" });
       return refuse(message, "InternalError");
     }
-    if (failure) return refusePayload(message, failure.code);
+    const reviewed =
+      failure && kind === "call"
+        ? review(action, "request", payload as Payload, failure)
+        : undefined;
+    if (reviewed) {
+      tell({ type: "compatibility", messageType: 2, messageId, action, ...reviewed.report });
+    }
+    const accepted = reviewed?.accepted;
+    if (accepted) {
+      // A listener of the event may have had a CALL of the same id admitted.
+      const reused = refusalCode(message);
+      if (reused !== undefined) return refuse(message, reused);
+    } else if (failure) {
+      return refusePayload(message, failure.code);
+    }
     // Recognized, and not supported: a known action is never NotImplemented.
     if (middleware.length === 0 && !handlers.has(action)) return refuse(message, "NotSupported");
-    return handle(message, payload as Payload);
+    return handle(message, accepted ?? (payload as Payload));
   }
 
   async function receive(message: InboundMessage): Promise<void> {

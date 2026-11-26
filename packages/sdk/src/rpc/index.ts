@@ -1,3 +1,4 @@
+export type { CompatibilityOptions } from "./compatibility.js";
 export { createCsms, createStation, defineOffer } from "./endpoint.js";
 export type { Endpoint, NegotiationFailure, Offer, SessionOf } from "./endpoint.js";
 export type {
