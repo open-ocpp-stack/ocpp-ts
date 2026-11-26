@@ -84,8 +84,30 @@ headings of the last three columns of the 1.6 §3.3 table are mixed up in Editio
   Reservation cover all the functions that come from 1.5 (1.6 §3.3).
 - The whitepaper defines security profiles, not feature profiles: the actions it
   adds to 1.6 have none, shown as `—`.
-- `SupportedFeatureProfiles` is a 1.6 configuration key. The SDK does not read or
-  interpret it today.
+- `SupportedFeatureProfiles` is a 1.6 configuration key. No session reads it.
+
+The `model` entry point has the 1.6 grouping: `featureProfiles16` lists the actions of
+each `FeatureProfile16`, and `featureProfileOf16(action)` gives the profile of an action,
+or `undefined` for the whitepaper actions, the vendor actions and any other name. Both
+are about 1.6 only: `featureProfileOf16` takes 1.6 action names and does not know the
+version of the caller, so an action of another version that has the same name, such as
+`Authorize` in 1.5 or 2.1, gets the 1.6 profile. Check the version before calling it.
+
+`parseSupportedFeatureProfiles(value)` gives the `profiles` that the value of the key
+names, the `unknown` items and the `duplicates`:
+
+- The value is a comma separated list ("CSL", 1.6 §9.1.29 and §2.3). Identifiers
+  match in any case: the value is a `CiString500Type` (1.6 §7.29), which "is case
+  insensitive" (1.6 §7.19).
+- Implementation policy, where the text is silent: white space around an item and
+  empty items are ignored, so an empty value names no profile. `profiles` and
+  `duplicates` have each profile once, in the case of 1.6 §9.1.29. `unknown` has
+  every other item as the value writes it, repeated or not.
+- The result only informs. It has the profiles that the value names and no other:
+  "Implementation of the Core profile is required" (1.6 §3.3), but `Core` is not
+  added to a value that does not name it. A session accepts and refuses the same
+  actions whatever the value, and a listed profile does not prove that its actions
+  are supported.
 
 The tables of the actions, the verdicts and the fields that differ group their
 rows by profile, in this order. The actions without a profile come last. The
