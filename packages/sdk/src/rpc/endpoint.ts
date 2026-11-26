@@ -303,14 +303,9 @@ export function offerOfConnection(
 ): OfferInternals {
   if (checked === undefined) return offer;
   const compatibility = compileCompatibility(checked, offer.version);
-  const { version, validator, extensions, capture } = offer;
-  return {
-    version,
-    validator,
-    extensions,
-    ...(compatibility && { compatibility }),
-    ...(capture && { capture }),
-  };
+  // All but the compatibility of the offer, whatever it holds.
+  const { compatibility: _replaced, ...kept } = offer;
+  return { ...kept, ...(compatibility && { compatibility }) };
 }
 
 const ports = { ids: ["next"], clock: ["now", "date"], scheduler: ["schedule"] } as const;
