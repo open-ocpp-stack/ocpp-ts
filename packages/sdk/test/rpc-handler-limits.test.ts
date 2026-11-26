@@ -256,6 +256,32 @@ it("a SEND is dropped for the bound of the overdue handlers", async () => {
   expect([raws, faults.length]).toEqual([[], 2]);
 });
 
+it("a middleware held past the deadline counts as overdue until it ends", async () => {
+  const blocked = deferred();
+  let ran = 0;
+  const { receive, frame, time, written, faults, runs } = held("2.1", "csms", {
+    handlers: { maxInFlight: 1, maxOverdue: 1 },
+    middleware: [
+      async (_: never, next) => {
+        ran += 1;
+        if (ran === 1) await blocked.promise;
+        return next();
+      },
+    ],
+  });
+  await receive(frame());
+  await time.advance(30_000);
+  expect([written(), runs.length]).toEqual([[error("InternalError")], 0]);
+  await receive(frame("a-2"));
+  expect(ran).toBe(1);
+  expect(written().at(-1)).toEqual(error("GenericError", "a-2"));
+  expect(faults.at(-1)).toEqual(overload(2, "Heartbeat", "a-2", "overdue"));
+  blocked.reject(new Error("late"));
+  await time.advance(0);
+  await receive(frame("a-3"));
+  expect([ran, runs.length]).toEqual([2, 1]);
+});
+
 describe("a faulty scheduler", () => {
   /** Of the handlers. The other timers are those of the writes. */
   const deadlineMs = 30_000;
