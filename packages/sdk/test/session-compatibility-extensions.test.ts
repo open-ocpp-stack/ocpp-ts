@@ -409,12 +409,10 @@ describe("the messages of another version", () => {
 
   it.each(
     editions.flatMap((version) =>
-      [...editions, "1.5" as const]
-        .filter((other) => other !== version)
-        .map((other) => ({ version, other })),
+      editions.filter((other) => other !== version).map((other) => ({ version, other })),
     ),
   )("have no rule: a profile for $other is refused by an offer of $version", (pair) => {
-    const given = profile(pair.other as Edition, [
+    const given = profile(pair.other, [
       rulesOf("incoming-request", "BootNotification").removeNull("/reason"),
     ]);
     for (const mode of ["strict", "audit", "apply"] as const) {

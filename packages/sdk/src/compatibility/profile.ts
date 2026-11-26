@@ -1,6 +1,6 @@
 import { deepFreeze } from "../model/deep-freeze.js";
 import { actionCatalog } from "../model/index.js";
-import type { ActionRole, CallAction, Version } from "../model/index.js";
+import type { ActionRole, CallAction, ProtocolProfile, Version } from "../model/index.js";
 import { isPropertyName, parsePath } from "./path.js";
 import { isProtected } from "./protected.js";
 
@@ -86,11 +86,17 @@ export type CompatibilityRule<Action extends string = string> =
   | AcceptLongErrorDescriptionRule<Action>;
 
 /**
+ * The versions of a profile: those a session has. Rules for OCPP 1.2 and 1.5
+ * wait for a session of these versions (M4).
+ */
+type ProfileVersion = ProtocolProfile["version"];
+
+/**
  * The rules an application accepts for a kind of peer. The application chooses
  * the profile: nothing a peer says of itself selects one.
  */
 export interface CompatibilityProfile<
-  V extends Version = Version,
+  V extends ProfileVersion = ProfileVersion,
   Rule extends CompatibilityRule = CompatibilityRule,
 > {
   readonly id: string;
@@ -127,6 +133,7 @@ const behaviors: Readonly<Record<CompatibilityRule["behavior"], readonly string[
   "rename-property": ["path", "to"],
   "accept-long-error-description": [],
 };
+const profileVersions: readonly unknown[] = ["1.6", "2.0.1", "2.1"] satisfies ProfileVersion[];
 const longDescriptionVersions: readonly unknown[] = [
   "2.0.1",
   "2.1",
@@ -174,6 +181,10 @@ function checkVersions(label: string, versions: readonly unknown[]): void {
     expect(
       typeof version === "string" && Object.hasOwn(actionCatalog, version),
       `${label} versions has ${quote(version)}, which is not an OCPP version`,
+    );
+    expect(
+      profileVersions.includes(version),
+      `${label} versions has ${quote(version)}: compatibility rules are for OCPP 1.6, 2.0.1 and 2.1`,
     );
     expect(!versions.includes(version, index + 1), `${label} lists ${quote(version)} twice`);
   }
@@ -247,17 +258,18 @@ function checkRule(rule: Fields, index: number, versions: readonly Version[]): v
  *
  * @throws TypeError when the profile is not plain data of the shape of
  * {@link CompatibilityProfile}, with no other property, or when it has no
- * version, no rule, a version or a rule id twice, an action that is not a CALL
- * action of each version, a malformed path, a new name that no path can name or
- * that the property already has, or `accept-long-error-description` on a
- * request or before OCPP 2.0.1, or more than 64 rules. Also when a payload rule would change signed
- * data or what holds it, in a version of the profile: a path or a new path on,
- * above or into a signed property of the schemas (`signedMeterValue`, the
- * `signature` and `signingCertificate` of a firmware, `signatureId`,
- * `priceScheduleSignature`) or the `value` or `format` of a 1.5 or 1.6
+ * version, OCPP 1.2 or 1.5 (no session has them: their rules wait for M4), no
+ * rule, a version or a rule id twice, an action that is not a CALL action of
+ * each version, a malformed path, a new name that no path can name or that the
+ * property already has, or `accept-long-error-description` on a request or
+ * before OCPP 2.0.1, or more than 64 rules. Also when a payload rule would
+ * change signed data or what holds it, in a version of the profile: a path or a
+ * new path on, above or into a signed property of the schemas
+ * (`signedMeterValue`, the `signature` and `signingCertificate` of a firmware,
+ * `signatureId`, `priceScheduleSignature`) or the `value` or `format` of a 1.6
  * SampledValue, or through any name with `signature`, `signed` or `signing`.
  */
-export function defineCompatibilityProfile<const V extends Version>(
+export function defineCompatibilityProfile<const V extends ProfileVersion>(
   profile: CompatibilityProfile<V, RuleFor<NoInfer<V>>>,
 ): CompatibilityProfile<V, RuleFor<V>> {
   let copy: unknown;

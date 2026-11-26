@@ -71,6 +71,8 @@ policy.
 
 - A profile is plain data: an `id`, the versions it `appliesTo`, and a list of rules.
   `defineCompatibilityProfile` checks it and returns a deeply frozen copy.
+- A profile is for OCPP 1.6, 2.0.1 or 2.1, the versions that a session has. One for 1.2 or 1.5 is
+  a `TypeError`, and its type is refused: their rules wait for M4.
 - A rule has an `id`, one CALL action that every version of the profile has, one direction
   (`incoming-request` or `incoming-response`), a `reason`, and one of three behaviors:
   `remove-null-optional-property`, `rename-property` and `accept-long-error-description`. There
@@ -185,8 +187,8 @@ sets no limit, so a profile that lists it cannot have the rule.
     which only the payload tells, so both are kept off whatever the format; a removed
     `format: null` would make the value `Raw`, the default (1.6 Core §7.43). A rule on the list or
     on what holds it is refused too, such as the rename of `values` to `value` that the GIR 1.5
-    page needs: it moves signed SampledValues. Rules for 1.2 and 1.5 wait for a design that keeps
-    signed content through a rename of its container;
+    page needs: it moves signed SampledValues. The 1.5 entries wait for the rules of M4, which
+    need a design that keeps signed content through a rename of its container;
   - in every version and action, a path through a name with `signature`, `signed` or `signing`, in
     any case: a floor for what no schema declares, such as vendor data.
 - A test walks the schemas of every version. It fails when a property whose name looks signed, or a
@@ -222,9 +224,9 @@ sets no limit, so a profile that lists it cannot have the rule.
   on 2.x, a removal of a `null` `signedMeterValue`, a vendor property whose name has `signed`.
 - Bad, because a payload deeper or larger than the guard allows is refused without a compatibility
   event.
-- Bad, because the rules run for 1.6, 2.0.1 and 2.1 sessions only. A profile for 1.2 or 1.5 can be
-  defined and nothing public runs it: no session has these versions, and the module that runs rules
-  is internal.
+- Bad, because there are no rules for 1.2 and 1.5 before M4: no session has these versions, so
+  `defineCompatibilityProfile` refuses them rather than define a profile that nothing runs. The GIR
+  1.5 spelling `values` stays refused until then.
 
 Limits left to other issues:
 

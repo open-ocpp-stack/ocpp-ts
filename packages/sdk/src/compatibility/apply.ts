@@ -1,5 +1,4 @@
 // Internal: selects the payload rules of a message and runs them.
-import type { Version } from "../model/index.js";
 import { parsePath } from "./path.js";
 import type { RulePath } from "./path.js";
 import { defineCompatibilityProfile } from "./profile.js";
@@ -76,7 +75,10 @@ const compileRule = (rule: PayloadRule): CompiledRule => ({
  *
  * @throws TypeError when the profile is malformed or does not list `version`.
  */
-export function compileRules(profile: CompatibilityProfile, version: Version): RuleSelector {
+export function compileRules(
+  profile: CompatibilityProfile,
+  version: CompatibilityProfile["appliesTo"]["versions"][number],
+): RuleSelector {
   const { id, appliesTo, rules } = defineCompatibilityProfile(profile as never) as typeof profile;
   if (!appliesTo.versions.includes(version)) {
     throw new TypeError(

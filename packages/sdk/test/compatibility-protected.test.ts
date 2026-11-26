@@ -3,7 +3,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { defineCompatibilityProfile } from "../src/compatibility/index.js";
-import { PROTECTED_PATHS, SAMPLED_VALUES } from "../src/compatibility/protected.js";
+import { parsePath } from "../src/compatibility/path.js";
+import type { RulePath } from "../src/compatibility/path.js";
+import { PROTECTED_PATHS, SAMPLED_VALUES, isProtected } from "../src/compatibility/protected.js";
 import type { Version } from "../src/model/index.js";
 import { schemas as v12 } from "../src/validation/v12.js";
 import { schemas as v15 } from "../src/validation/v15.js";
@@ -127,9 +129,24 @@ const rule = (action: string, path: string, to?: string) => ({
     ? { behavior: "remove-null-optional-property", path }
     : { behavior: "rename-property", path, to }),
 });
-const define = (version: Version, ...rules: object[]) =>
-  defineCompatibilityProfile({ id: "p", appliesTo: { versions: [version] }, rules } as never);
 const refusal = 'Compatibility rule "r" must not change signed data or what holds it';
+// No profile is for OCPP 1.2 or 1.5 (their rules wait for M4): their inventory
+// is checked on the guard that defineCompatibilityProfile runs, with the paths
+// that a rule changes.
+const guarded = (version: Version, rules: readonly object[]) => {
+  for (const { action, path, to } of rules as readonly { [key: string]: string }[]) {
+    const { parents, property } = parsePath(path) as RulePath;
+    const changed = [[...parents, property], ...(to === undefined ? [] : [[...parents, to]])];
+    if (changed.some((steps) => isProtected(version, action as string, steps))) {
+      throw new TypeError(refusal);
+    }
+  }
+  return { rules };
+};
+const define = (version: Version, ...rules: object[]) =>
+  version === "1.2" || version === "1.5"
+    ? guarded(version, rules)
+    : defineCompatibilityProfile({ id: "p", appliesTo: { versions: [version] }, rules } as never);
 
 describe("defineCompatibilityProfile keeps rules off signed data", () => {
   const entries = (Object.keys(sets) as Version[]).flatMap((version) =>

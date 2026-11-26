@@ -859,7 +859,8 @@ editions speaks of such rules: this section is implementation policy.
 | `apply`           | A payload that the rules make valid takes the place of the refused one. Otherwise the outcome is that of `strict`, with its failure. |
 
 `defineCompatibilityProfile` of `/compatibility` checks a profile and gives a frozen copy of it. A
-rule concerns one CALL action, that every version of the profile has, and one direction:
+profile is for 1.6, 2.0.1 or 2.1. A rule concerns one CALL action, that every version of the
+profile has, and one direction:
 
 | `behavior`                      | Direction                               | What it changes                                                                                                                                                              |
 | ------------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -957,6 +958,8 @@ test fails when a schema has a signed property that it misses:
 - A rename of a list that holds signed data is refused, since it makes a path above it: of
   `MeterValue` to `meterValue` in 1.6, 2.0.1 or 2.1, or of `values` to `value`, the spelling of the GIR
   1.5 page.
+- No profile is for 1.5 yet ([left to the product](#left-to-the-product)): its row waits for the
+  rules of M4.
 
 ### The compatibility event
 
@@ -1067,7 +1070,8 @@ The package has no rule for these, and the application keeps them:
 - **coercions**, such as a number written as a string, and **default** values;
 - **unknown properties**: dropping those that the schema forbids;
 - **vendor actions** and the payloads of **SENDs**;
-- **OCPP 1.2 and 1.5**: no session serves them ([validation](validation.md#strictness));
+- **OCPP 1.2 and 1.5**: no session serves them ([validation](validation.md#strictness)), and
+  `defineCompatibilityProfile` refuses a profile for them. Their rules wait for M4;
 - **matching a peer to a profile**, by its vendor, model, firmware, tenant or identity: the
   application gives the offers to its endpoint. The package reads no field of BootNotification for
   it;

@@ -7,25 +7,30 @@ import { defineCompatibilityProfile } from "../src/compatibility/index.js";
 import { createValidator } from "../src/validation/index.js";
 import { schemas as v16 } from "../src/validation/v16.js";
 import { schemas as v201 } from "../src/validation/v201.js";
+import { untyped } from "./session-peer.js";
 
 // The key in a 1.5 `MeterValue` is `value`, the name of the XSD element. The GIR
-// 1.5 page spells it `values` (issue #24). A rename of it moves the SampledValues,
-// signed ones among them: rules for 1.2 and 1.5 wait for a design that keeps
-// signed content through a rename of its list.
+// 1.5 page spells it `values` (issue #24). No session has OCPP 1.5, so no profile
+// does either: rules for 1.2 and 1.5 wait for M4, and a design that keeps signed
+// content through a rename of its list, since this one moves SampledValues.
 describe("the GIR 1.5 rename of values to value", () => {
   const rename = { behavior: "rename-property", to: "value", reason: "GIR 1.5 page" } as const;
 
   it.each([
     ["MeterValues", "/values/*/values"],
     ["StopTransaction", "/transactionData/*/values/*/values"],
-  ] as const)("is refused in %s, above signed data", (action, path) => {
+  ] as const)("is refused in %s, for its version", (action, path) => {
     const define = () =>
-      defineCompatibilityProfile({
+      untyped(defineCompatibilityProfile, {
         id: "gir-meter-values",
         appliesTo: { versions: ["1.5"] },
         rules: [{ ...rename, id: "r", action, direction: "incoming-request", path }],
       });
-    expect(define).toThrow('Compatibility rule "r" must not change signed data or what holds it');
+    expect(define).toThrow(
+      new TypeError(
+        'Compatibility profile "gir-meter-values" appliesTo versions has "1.5": compatibility rules are for OCPP 1.6, 2.0.1 and 2.1',
+      ),
+    );
   });
 });
 

@@ -33,7 +33,7 @@ describe("defineCompatibilityProfile", () => {
   it("returns a deeply frozen copy that later changes to its source do not reach", () => {
     const source = {
       id: "p",
-      appliesTo: { versions: ["1.5"] as ["1.5"] },
+      appliesTo: { versions: ["1.6"] as ["1.6"] },
       rules: [{ ...renameRule }] as [typeof renameRule, ...(typeof renameRule)[]],
     };
     const profile = defineCompatibilityProfile(source);
@@ -145,6 +145,19 @@ describe("defineCompatibilityProfile", () => {
     expect(() => define([nullRule], versions)).toThrow(TypeError);
   });
 
+  // Rules for OCPP 1.2 and 1.5 wait for M4: no session has these versions.
+  it.each([[["1.2"]], [["1.5"]], [["1.6", "1.5"]], [["1.2", "2.0.1"]]])(
+    "refuses a version without sessions, in %j",
+    (versions) => {
+      const legacy = versions.find((version) => version === "1.2" || version === "1.5");
+      expect(() => define([nullRule], versions)).toThrow(
+        new TypeError(
+          `Compatibility profile "p" appliesTo versions has "${legacy}": compatibility rules are for OCPP 1.6, 2.0.1 and 2.1`,
+        ),
+      );
+    },
+  );
+
   it.each([
     ["no list, but what reads like one", { length: 1, 0: nullRule }, "non-empty list of rules"],
     ["an empty list", [], "non-empty list of rules"],
@@ -235,13 +248,13 @@ describe("defineCompatibilityProfile", () => {
   });
 
   it.each(["a/b", "a~b", "~2", "/a", "*a", "-1", "a1", "meter start"])("renames to %j", (to) => {
-    expect(define([{ ...renameRule, to }], ["1.5"]).rules[0]).toMatchObject({ to });
+    expect(define([{ ...renameRule, to }], ["1.6"]).rules[0]).toMatchObject({ to });
   });
 
   it.each([undefined, 7, "", "__proto__", "Value", "0", "12", "-", "*"])(
     "refuses to rename to %j",
     (to) => {
-      expect(() => define([{ ...renameRule, to }], ["1.5"])).toThrow(/ to must be/);
+      expect(() => define([{ ...renameRule, to }], ["1.6"])).toThrow(/ to must be/);
     },
   );
 
@@ -264,7 +277,7 @@ describe("defineCompatibilityProfile", () => {
       ["the removal of a null one", nullAt(`${at}/signedMeterValue`)],
       ["a name that only holds its own", nullAt(`${at}/signedMeterValues/x`)],
     ])("by refusing %s", (_label, rule) => {
-      for (const version of ["1.2", "1.5", "1.6", "2.0.1", "2.1"]) {
+      for (const version of ["1.6", "2.0.1", "2.1"]) {
         for (const direction of ["incoming-request", "incoming-response"]) {
           const attempt = () => define([{ ...rule, direction }], [version]);
           expect(attempt).toThrow(TypeError);
