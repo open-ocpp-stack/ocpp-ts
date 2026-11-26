@@ -955,6 +955,21 @@ describe("registry independence", () => {
     expect(Reflect.ownKeys(validatorOf("2.0.1", {}))).toEqual(Reflect.ownKeys(validator));
   });
 
+  it("finds no property until a validator is created from the options", () => {
+    const [options, lookup] = withPropertyLookup({
+      version: "2.0.1" as Version,
+      schemas: sets["2.0.1"] as VersionSchemas<Version>,
+      extensions: {} as ValidationExtensions,
+    });
+    const [first] = failureOf(
+      validatorOf("2.0.1", {}).validate("Reset", "request", { kind: "Hard" }),
+    ).diagnostics;
+    expect(lookup(first!)).toBeUndefined();
+    const validator = createValidator(options);
+    const [own] = failureOf(validator.validate("Reset", "request", { kind: "Hard" })).diagnostics;
+    expect(lookup(own!)).toBe("type");
+  });
+
   it("keeps no module-level state in src/validation", () => {
     const folder = new URL("../src/validation/", import.meta.url);
     const files = readdirSync(folder, { recursive: true, encoding: "utf8" }).filter((file) =>
