@@ -46,6 +46,12 @@ export interface HandlerLimits {
   /** The CALLs and SENDs handled at a time, at least 1. Default: 16. */
   readonly maxInFlight?: number | undefined;
   /**
+   * The handlers past their deadline that have not ended yet, at least 1.
+   * JavaScript cannot stop them: at this bound, the session refuses new CALLs
+   * and SENDs as at `maxInFlight`, until one ends. Default: 64.
+   */
+  readonly maxOverdue?: number | undefined;
+  /**
    * Milliseconds to handle a message, more than 0. `null` or `Infinity` for no
    * deadline. Default: 30000.
    */
@@ -55,19 +61,24 @@ export interface HandlerLimits {
 /** A frozen copy of the limits, each read once. */
 export function limitsOf(given: HandlerLimits | undefined): {
   readonly maxInFlight: number;
+  readonly maxOverdue: number;
   readonly deadlineMs: number | null;
 } {
   expect(given === undefined || isObject(given), "The limits of handlers must be an object");
-  const { maxInFlight = 16, deadlineMs = 30_000 } = given ?? {};
+  const { maxInFlight = 16, maxOverdue = 64, deadlineMs = 30_000 } = given ?? {};
   expect(
     Number.isInteger(maxInFlight) && maxInFlight >= 1,
     "The handlers in flight must be an integer of at least 1",
   );
   expect(
+    Number.isInteger(maxOverdue) && maxOverdue >= 1,
+    "The overdue handlers must be an integer of at least 1",
+  );
+  expect(
     deadlineMs === null || (typeof deadlineMs === "number" && deadlineMs > 0),
     "The deadline of handlers must be null or a number above 0",
   );
-  return Object.freeze({ maxInFlight, deadlineMs });
+  return Object.freeze({ maxInFlight, maxOverdue, deadlineMs });
 }
 
 /** A frozen copy of the list. */

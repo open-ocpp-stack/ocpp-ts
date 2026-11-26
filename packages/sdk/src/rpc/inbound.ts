@@ -52,7 +52,11 @@ export interface Handling {
     context: MessageContext,
     next: () => Promise<InboundOutcome>,
   ) => unknown)[];
-  readonly limits: { readonly maxInFlight: number; readonly deadlineMs: number | null };
+  readonly limits: {
+    readonly maxInFlight: number;
+    readonly maxOverdue: number;
+    readonly deadlineMs: number | null;
+  };
 }
 
 export type Handler = (payload: Payload, context: MessageContext) => unknown;
@@ -492,7 +496,8 @@ export function createInbound({
     });
     if (admission.kind === "closed") return;
     if (admission.kind === "full") {
-      emit({ type: "overload", messageType: messageTypes[kind], messageId, action });
+      const { bound } = admission;
+      emit({ type: "overload", messageType: messageTypes[kind], messageId, action, bound });
       // No code is assigned to it either: GenericError is an implementation policy.
       return refuse(incoming, "GenericError");
     }

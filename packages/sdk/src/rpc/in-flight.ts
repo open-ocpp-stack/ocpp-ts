@@ -8,7 +8,8 @@ interface InFlightEntry {
   /** Whether the message is still in flight. */
   readonly active: boolean;
   /**
-   * Frees the slot and the id of the message.
+   * Frees the slot and the id of the message. Called when its handler has
+   * ended, past its deadline too: it is then overdue no more.
    *
    * @returns Whether the message was in flight: false from the second call on,
    * after the deadline and after the abort. Nothing may come of it then.
@@ -18,8 +19,11 @@ interface InFlightEntry {
 
 type Admission =
   | { readonly kind: "admitted"; readonly entry: InFlightEntry }
-  /** The bound is reached. */
-  | { readonly kind: "full" }
+  /**
+   * A bound is reached: of the messages in flight, or of those past their
+   * deadline whose handler has not ended.
+   */
+  | { readonly kind: "full"; readonly bound: "in-flight" | "overdue" }
   /** The registry was aborted. */
   | { readonly kind: "closed" }
   /** The scheduler did not take the deadline. */
@@ -69,14 +73,18 @@ function abort({ controller }: Held, reason: unknown): void {
 export function createInFlight({
   scheduler,
   maxInFlight,
+  maxOverdue,
   deadlineMs,
 }: {
   readonly scheduler: Scheduler;
   readonly maxInFlight: number;
+  readonly maxOverdue: number;
   readonly deadlineMs: number | null;
 }): InFlight {
   const messages = new Set<Held>();
   const calls = new Set<string>();
+  /** Past their deadline, until their handler ends: JavaScript cannot stop it. */
+  const overdue = new Set<Held>();
   let closed = false;
 
   return {
@@ -85,19 +93,27 @@ export function createInFlight({
     },
     admit({ callId, expired }) {
       if (closed) return { kind: "closed" };
-      if (messages.size >= maxInFlight) return { kind: "full" };
+      if (messages.size >= maxInFlight) return { kind: "full", bound: "in-flight" };
+      if (overdue.size >= maxOverdue) return { kind: "full", bound: "overdue" };
       const held: Held = { controller: new AbortController() };
       const { signal } = held.controller;
-      const settle = (): boolean => {
+      const free = (): boolean => {
         if (!messages.delete(held)) return false;
         if (callId !== undefined) calls.delete(callId);
         cancelDeadline(held);
         return true;
       };
+      const settle = (): boolean => {
+        overdue.delete(held);
+        return free();
+      };
       let scheduling = true;
       const expire = (): void => {
-        // While it is being scheduled, the message is not admitted yet.
-        if (!settle() || scheduling) return;
+        // While it is being scheduled, the message is not admitted yet: no
+        // handler runs.
+        if (!free() || scheduling) return;
+        // Before the abort, whose listeners may end the registry.
+        overdue.add(held);
         abort(held, new DOMException("The message was not handled in time", "TimeoutError"));
         // A listener of the signal may have ended the registry.
         if (!closed) expired();
@@ -110,7 +126,7 @@ export function createInFlight({
           held.cancel = scheduler.schedule(deadlineMs, expire);
         }
       } catch {
-        settle();
+        free();
       }
       scheduling = false;
       if (messages.has(held)) {
@@ -134,6 +150,7 @@ export function createInFlight({
       const ended = [...messages];
       // Complete before any listener runs.
       messages.clear();
+      overdue.clear();
       calls.clear();
       for (const held of ended) cancelDeadline(held);
       for (const held of ended) abort(held, cause);

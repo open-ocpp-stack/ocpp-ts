@@ -22,8 +22,12 @@ watchRejections();
 const pass = (_: never, next: () => Promise<InboundOutcome>) => next();
 const none: HandlerLimits = { deadlineMs: null };
 const send = (id = "a-1") => [6, id, stream, streamed] as const;
-const overload = (messageType: 2 | 6, action: string, messageId = "a-1") =>
-  ({ type: "overload", messageType, messageId, action }) as const;
+const overload = (
+  messageType: 2 | 6,
+  action: string,
+  messageId = "a-1",
+  bound: "in-flight" | "overdue" = "in-flight",
+) => ({ type: "overload", messageType, messageId, action, bound }) as const;
 
 /** A peer whose handler runs until it is told to end. */
 function held(...options: Parameters<typeof openHandlers>) {
@@ -186,6 +190,63 @@ it("SENDs and CALLs share the bound, and no id", async () => {
   // The end of the SEND has not freed the id of the CALL.
   await receive(frame());
   expect(written().slice(1)).toEqual([error("GenericError")]);
+});
+
+describe.each(sides)("the bound of the overdue handlers on %s at a %s", (version, role) => {
+  it.each<[string, number, number, HandlerLimits]>([
+    ["by default", 16, 64, {}],
+    ["as configured", 1, 2, { maxInFlight: 1, maxOverdue: 2 }],
+  ])(
+    "refuses the CALL that is one too many, %s, until one ends",
+    async (_, maxInFlight, maxOverdue, handlers) => {
+      const { receive, frame, time, written, faults, runs, action, response } = held(
+        version,
+        role,
+        { handlers },
+      );
+      const overloads = () => faults.filter(({ type }) => type === "overload");
+      let n = 0;
+      // Up to one below the bound, then one more is still admitted.
+      while (n < maxOverdue - 1) {
+        const batch = Math.min(maxInFlight, maxOverdue - 1 - n);
+        for (let k = 0; k < batch; k++) await receive(frame(`c-${n++}`));
+        await time.advance(30_000);
+      }
+      await receive(frame(`c-${n++}`));
+      expect(runs).toHaveLength(maxOverdue);
+      await time.advance(30_000);
+      expect(written()).toHaveLength(maxOverdue);
+      const last = `c-${n}`;
+      await receive(frame(last));
+      expect(runs).toHaveLength(maxOverdue);
+      expect(written().at(-1)).toEqual(error("GenericError", last));
+      expect(overloads()).toEqual([overload(2, action, last, "overdue")]);
+      // A late end frees its place, and says nothing.
+      runs[0]!.resolve(response);
+      await time.advance(0);
+      await receive(frame(last));
+      expect(runs).toHaveLength(maxOverdue + 1);
+      expect(written()).toHaveLength(maxOverdue + 1);
+      expect(overloads()).toHaveLength(1);
+    },
+  );
+});
+
+it("a SEND is dropped for the bound of the overdue handlers", async () => {
+  const { handleSend, handler, receive, time, raws, faults, runs } = held("2.1", "csms", {
+    handlers: { maxInFlight: 1, maxOverdue: 1 },
+  });
+  handleSend(handler);
+  await receive(send());
+  await time.advance(30_000);
+  await receive(send("a-2"));
+  expect(runs).toHaveLength(1);
+  expect(faults).toEqual([fault("deadline", stream), overload(6, stream, "a-2", "overdue")]);
+  runs[0]!.reject(new Error("late"));
+  await time.advance(0);
+  await receive(send("a-3"));
+  expect(runs).toHaveLength(2);
+  expect([raws, faults.length]).toEqual([[], 2]);
 });
 
 describe("a faulty scheduler", () => {
@@ -457,15 +518,18 @@ describe.each(["station", "csms"] as const)("the limits of a %s", (role: Role) =
     [{}, { maxInFlight: 16, deadlineMs: 30_000 }],
     [{ handlers: undefined }, { maxInFlight: 16, deadlineMs: 30_000 }],
     [
-      { handlers: { maxInFlight: undefined, deadlineMs: undefined } },
+      { handlers: { maxInFlight: undefined, maxOverdue: undefined, deadlineMs: undefined } },
       { maxInFlight: 16, deadlineMs: 30_000 },
     ],
-    [{ handlers: { maxInFlight: 1, deadlineMs: 0.5 } }, { maxInFlight: 1, deadlineMs: 0.5 }],
+    [
+      { handlers: { maxInFlight: 1, maxOverdue: 1, deadlineMs: 0.5 } },
+      { maxInFlight: 1, maxOverdue: 1, deadlineMs: 0.5 },
+    ],
     [{ handlers: { deadlineMs: null } }, { maxInFlight: 16, deadlineMs: null }],
     [{ handlers: { deadlineMs: Infinity } }, { maxInFlight: 16, deadlineMs: Infinity }],
   ])("are %o", (options, expected) => {
     const { handlers } = internals(options as object);
-    expect(handlers).toEqual(expected);
+    expect(handlers).toEqual({ maxOverdue: 64, ...(expected as object) });
     expect(Object.isFrozen(handlers)).toBe(true);
   });
 
@@ -473,6 +537,9 @@ describe.each(["station", "csms"] as const)("the limits of a %s", (role: Role) =
     ...[null, 1, [], "16"].map((handlers) => ({ handlers })),
     ...[0, -1, 1.5, Infinity, Number.NaN, "1", null].map((maxInFlight) => ({
       handlers: { maxInFlight },
+    })),
+    ...[0, -1, 1.5, Infinity, Number.NaN, "1", null].map((maxOverdue) => ({
+      handlers: { maxOverdue },
     })),
     ...[0, -1, Number.NaN, -Infinity, "1", true].map((deadlineMs) => ({
       handlers: { deadlineMs },

@@ -111,12 +111,17 @@ type Occurrence =
       /** Frozen, and all that they hold. */
       readonly details: Payload;
     }
-  /** A message was refused for the bound of those in flight. */
+  /** A message was refused for a bound of the handlers. */
   | {
       readonly type: "overload";
       readonly messageType: 2 | 6;
       readonly messageId: string;
       readonly action: string;
+      /**
+       * `in-flight` for the messages being handled, `overdue` for the handlers
+       * past their deadline that have not ended yet.
+       */
+      readonly bound: "in-flight" | "overdue";
     }
   /** A message could not be processed, or its reply could not be encoded. */
   | { readonly type: "receive-error" }

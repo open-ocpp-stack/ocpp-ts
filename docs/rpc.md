@@ -361,7 +361,8 @@ fails one is dropped:
    ([compatibility](#compatibility), never for a SEND);
 5. it has a handler. When the endpoint has [middleware](#middleware), the handler is looked up
    in step 7 instead;
-6. fewer messages than the [bound](#limits) are being handled;
+6. fewer messages than the [bound](#limits) are being handled, and fewer handlers than
+   `maxOverdue` are overdue;
 7. its middleware and its handler end, without throwing, before the [deadline](#limits);
 8. what they give is a [rejection](#rejections) that the edition admits, or a response that is
    an object and is valid as its receiver reads it. Either can be encoded, and is not larger
@@ -390,7 +391,7 @@ payload that its public type admits.
 | CALL of a known action that has no handler                                                                  | `NotSupported`                 | `NotSupported`                 | `NotSupported`                                  | "Requested Action is recognized but not supported by the receiver" (J16 Table 7, P4 §4.3). Another reading is possible: the note of P2-21 I07.FR.01 says "Or "NotImplemented" if the message has not been implemented". A vendor action counts as known once it is registered in the offer.                 |
 | A validator that throws on the payload of a CALL                                                            | `InternalError`                | `InternalError`                | `InternalError`                                 | Implementation policy.                                                                                                                                                                                                                                                                                      |
 | A handler that throws or rejects, or a response that is invalid, too large or cannot be encoded             | `InternalError`                | `InternalError`                | `InternalError`                                 | J16 Table 7 and P4 §4.3: "An internal error occurred and the receiver was not able to process the requested Action successfully". An invalid or too large response: implementation policy.                                                                                                                  |
-| CALL above the bound of the messages being handled                                                          | `GenericError`                 | `GenericError`                 | `GenericError`                                  | Implementation policy: [limits](#limits).                                                                                                                                                                                                                                                                   |
+| CALL above the bound of the messages being handled, or of the overdue handlers                              | `GenericError`                 | `GenericError`                 | `GenericError`                                  | Implementation policy: [limits](#limits).                                                                                                                                                                                                                                                                   |
 | CALL whose handler returns a rejection                                                                      | its code                       | its code                       | its code                                        | The application. A code that the edition does not have, or a content that cannot be encoded or is too large, gives `InternalError`: implementation policy ([rejections](#rejections)).                                                                                                                      |
 | Middleware that throws or rejects, or that gives an outcome that is invalid, too large or cannot be encoded | `InternalError`                | `InternalError`                | `InternalError`                                 | As a handler.                                                                                                                                                                                                                                                                                               |
 | CALL that is not handled before its deadline                                                                | `InternalError`                | `InternalError`                | `InternalError`                                 | Implementation policy: [limits](#limits).                                                                                                                                                                                                                                                                   |
@@ -551,19 +552,22 @@ each session.
 
 ### Limits
 
-`createStation` and `createCsms` take `handlers: { maxInFlight, deadlineMs }`. They
-bound the messages that the endpoint handles, middleware included. Both defaults are
+`createStation` and `createCsms` take `handlers: { maxInFlight, maxOverdue, deadlineMs }`.
+They bound the messages that the endpoint handles, middleware included. The defaults are
 implementation policy.
 
 - `maxInFlight`: the CALLs and the SENDs handled at a time, together, in each session.
   An integer of at least 1, 16 by default.
+- `maxOverdue`: the handlers past their deadline that have not ended yet, in each session.
+  An integer of at least 1, 64 by default.
 - `deadlineMs`: the milliseconds to handle a message, more than 0, 30,000 by default.
   `null` or `Infinity` is no deadline.
 
 A value out of these ranges is a `TypeError` at the creation of the endpoint.
 
 **Above the bound.** The CALL is answered `GenericError` and the SEND is dropped.
-Neither the handler nor the middleware runs, and the session emits `overload`. No clause
+Neither the handler nor the middleware runs, and the session emits `overload` with the
+`bound` `in-flight`. No clause
 gives a code to this case. The code is implementation policy: `GenericError` is for "Any
 other error not covered by the previous ones" (J16 §4.2.3 Table 7), or "Any other error
 not covered by the more specific error codes in this table" (P4-201 and P4-21 §4.3).
@@ -589,9 +593,16 @@ defaults, the `InternalError` may reach a caller that has already given up, as a
 deadline of the callers.
 
 The slot is free while the handler may still run. If it stayed taken, 16 handlers that
-never end would have the session refuse everything for good. The cost is that handlers
-that ignore their signal pile up, 16 for each deadline at most with the defaults. A
-handler that starts long work should stop it when its signal aborts.
+never end would have the session refuse everything for good. JavaScript cannot stop a
+handler that ignores its signal: it is overdue until its promise settles.
+
+**Overdue handlers.** At `maxOverdue` overdue handlers, a new CALL is answered
+`GenericError` and a new SEND is dropped, as above the bound, and the session emits
+`overload` with the `bound` `overdue`. Once one of them ends, messages are handled again.
+Without this second bound, handlers that never end would pile up, 16 more for each
+deadline with the defaults, about 1,920 an hour. It bounds what the endpoint keeps; it
+does not stop the handlers. A handler that starts long work should stop it when its
+signal aborts.
 
 With `deadlineMs: null`, a handler that never ends keeps its slot and its id until its
 connection ends.
@@ -980,7 +991,7 @@ has these fields:
 | `call-result-error` | `messageId`, `action?`, `code`, `description`, `details`                                                 | The peer sent a [CALLRESULTERROR](#received-callresulterror). `code` is any string.                                                                                                                                                                                                                                                                                                                                 |
 | `handler-error`     | `messageId`, `action`, `reason`                                                                          | A message was admitted and not handled as it should be. `reason` says why, as below.                                                                                                                                                                                                                                                                                                                                |
 | `late-response`     | `messageType`, `messageId`, `action?`, `reply`                                                           | A CALLRESULT or a CALLERROR settles nothing: `late`, `duplicate` or `unmatched`, which has no `action`. Refused ones with a usable id too.                                                                                                                                                                                                                                                                          |
-| `overload`          | `messageType`, `messageId`, `action`                                                                     | A CALL or a SEND was refused for the [bound](#limits) of the messages being handled.                                                                                                                                                                                                                                                                                                                                |
+| `overload`          | `messageType`, `messageId`, `action`, `bound`                                                            | A CALL or a SEND was refused for a [bound](#limits): `bound` is `in-flight` for the messages being handled, `overdue` for the handlers past their deadline that have not ended.                                                                                                                                                                                                                                     |
 | `write-failure`     | `messageType`, `messageId`                                                                               | A reply, CALLRESULTERROR included, was not handed over, or perhaps not: refused by the transport, no room, a deadline, a scheduler that throws, or the end of the connection before it was written. It is not tried again. After a write that had started, the peer may be left without it, and an outgoing `frame` event may still follow if the write ends late. Replies only: a CALL or a SEND has its `Result`. |
 | `receive-error`     | none                                                                                                     | An incoming message could not be processed: the validator threw, a reply could not be encoded, or the details of a CALLRESULTERROR are nested too deep.                                                                                                                                                                                                                                                             |
 

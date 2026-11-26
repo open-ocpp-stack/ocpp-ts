@@ -464,6 +464,10 @@ void [third, narrow];
 const chain: readonly Middleware[] = [guard, reading];
 createCsms({ offers: [offer16], middleware: chain, handlers: {} });
 createCsms({ offers: [offer16], handlers: { maxInFlight: undefined, deadlineMs: undefined } });
+createCsms({ offers: [offer16], handlers: { maxOverdue: 8 } });
+createCsms({ offers: [offer16], handlers: { maxOverdue: undefined } });
+// @ts-expect-error A bound of overdue handlers is a number.
+createCsms({ offers: [offer16], handlers: { maxOverdue: null } });
 // @ts-expect-error Middleware is a list.
 createCsms({ offers: [offer16], middleware: guard });
 // @ts-expect-error A list of functions.
@@ -485,6 +489,10 @@ limits.maxInFlight = 2;
 export type Limits = Expect<
   Equal<
     HandlerLimits,
-    { readonly maxInFlight?: number | undefined; readonly deadlineMs?: number | null | undefined }
+    {
+      readonly maxInFlight?: number | undefined;
+      readonly maxOverdue?: number | undefined;
+      readonly deadlineMs?: number | null | undefined;
+    }
   >
 >;
