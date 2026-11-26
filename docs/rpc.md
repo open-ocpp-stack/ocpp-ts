@@ -102,6 +102,7 @@ errors throw ([ADR 0001](decisions/0001-functional-session-api.md)).
 | `submit`                      | At once, the [operation](#states-of-an-operation) `{ messageId, state, outcome, cancel }`. `outcome` is a promise of a `Result` and never rejects. | `TypeError`: the session was not negotiated, a schema of its offer is malformed, or an option is not of its type. `RangeError`: a deadline. `Error`: `ids` gave 16 ids in a row that are used. What a port or the signal throws.            | Never                          |
 | `call`                        | The `outcome` of `submit`.                                                                                                                         | As `submit`, and at once: not through the promise.                                                                                                                                                                                          | Never                          |
 | `send`                        | A promise of a `Result` with the receipt `{ messageId, written: true }`.                                                                           | Never                                                                                                                                                                                                                                       | With what `submit` would throw |
+| `rejectResult`                | As `send` ([refusing a valid response](#refusing-a-valid-response)).                                                                               | Never                                                                                                                                                                                                                                       | As `send`                      |
 | `onCall`                      | A function that removes the handler.                                                                                                               | `TypeError`: not negotiated, or the peer may not send the action. `Error`: it already has a handler.                                                                                                                                        | Not a promise                  |
 | `onSend`                      | As `onCall`.                                                                                                                                       | As `onCall`.                                                                                                                                                                                                                                | Not a promise                  |
 | `onEvent`                     | A function that removes the listener.                                                                                                              | `TypeError`: not negotiated.                                                                                                                                                                                                                | Not a promise                  |
@@ -450,7 +451,61 @@ records why.
   remembered, whatever the peer does.
 - A CALL that waits may be written before the CALLRESULTERROR, since the settled CALL frees its
   place first.
-- The application cannot send a CALLRESULTERROR for a valid response that it fails to process.
+- A valid response that the application fails to process is refused with
+  [`rejectResult`](#refusing-a-valid-response).
+
+### Refusing a valid response
+
+On 2.1, `rejectResult(session, messageId, code, description?, details?)` answers with a
+CALLRESULTERROR a CALLRESULT that is valid but that the application cannot process. P2-21 I08
+is such a case: a station that "fails to parse tariff (for whatever reason)" of an
+AuthorizeResponse "will respond with an RPC Framework CALLRESULTERROR(FormatViolation or
+InternalError)". The id comes from `submit`:
+
+```ts
+import { rejectResult, submit } from "@open-ocpp-stack/ocpp-ts";
+import type { Session } from "@open-ocpp-stack/ocpp-ts";
+
+/**
+ * Authorizes `idToken` from a station, and refuses a tariff that it cannot apply,
+ * which then allows no charging (P2-21 I08).
+ */
+export async function authorize(
+  session: Session<"2.1", "json", "station">,
+  idToken: string,
+  canApply: (tariff: object) => boolean,
+): Promise<boolean> {
+  const operation = submit(session, "Authorize", { idToken: { idToken, type: "ISO14443" } });
+  const outcome = await operation.outcome;
+  if (!outcome.ok) return false;
+  const { idTokenInfo, tariff } = outcome.value;
+  if (tariff && !canApply(tariff)) {
+    await rejectResult(session, operation.messageId, "FormatViolation", "Tariff not supported");
+    return false;
+  }
+  return idTokenInfo.status === "Accepted";
+}
+```
+
+- It takes a 2.1 session over JSON, of either role, and a code of the RPC Framework Error Codes
+  table of 2.1 (P4-21 §4.2.3: the code "MUST contain a string from" it). Other sessions and
+  codes do not compile.
+- It resolves to the receipt of [`send`](#functions), `{ messageId, written: true }`: the
+  transport took the text, and nothing is known of the peer. The CALL keeps its outcome.
+- The id must be that of a CALL of this session whose CALLRESULT gave the caller its value, among
+  the last 256. Anything else is `not-correlated`: an id that the session never sent, that of
+  another connection, a CALL still awaiting its reply, or one that got a CALLERROR, an invalid
+  CALLRESULT (already answered) or a late one. Once by CALL, even when the first write failed
+  (implementation policy).
+- Another edition, at runtime, is `unsupported-version`, and nothing is written.
+- It is written as a reply: in the lane, bounds and write deadline of the replies. Its other
+  failures are those of a SEND: `closed`, `queue-full`, `deadline`, `canceled`, `transport` and
+  `outcome-unknown`.
+- An error that the codec refuses (a description over 255 characters, a code of no table at
+  runtime, details that are not an object) or larger than `maxBytes` is written as
+  `InternalError`, empty, as the [rejection](#rejections) of a handler is. The receipt does not
+  tell it.
+- It rejects as `send` does, on a session that no negotiation gave.
 
 ### Received CALLRESULTERROR
 

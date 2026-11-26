@@ -1,5 +1,6 @@
 // Assembles what one session is made of, whatever its binding and its actions.
 import type { Result } from "../model/index.js";
+import { versionRules } from "../wire/frames.js";
 import type { Payload } from "../wire/index.js";
 import { peer, refusalOf } from "./actions.js";
 import type { EngineScope } from "./actions.js";
@@ -9,7 +10,13 @@ import type { History } from "./history.js";
 import { check, createInbound, responseContext } from "./inbound.js";
 import type { Handler, Handling, PendingCall } from "./inbound.js";
 import type { Channel, OutboundMessage } from "./messages.js";
-import type { Operation, ReplyFailure, SendFailure, WriteReceipt } from "./operations.js";
+import type {
+  Operation,
+  RejectResultFailure,
+  ReplyFailure,
+  SendFailure,
+  WriteReceipt,
+} from "./operations.js";
 import { createOutbound, resolveCallOptions, resolveSendOptions } from "./outbound.js";
 import type {
   CallOptions,
@@ -51,6 +58,18 @@ export interface Engine {
     options?: SendOptions,
   ): Promise<Result<WriteReceipt, SendFailure>>;
   /**
+   * Answers with a CALLRESULTERROR the CALLRESULT that gave the value of a CALL of
+   * this connection, once. An error that cannot be encoded or does not fit is
+   * replaced by InternalError, as the reply of a handler is. Rejects as
+   * {@link Engine.send} does.
+   */
+  rejectResult(
+    messageId: unknown,
+    code: unknown,
+    description: unknown,
+    details: unknown,
+  ): Promise<Result<WriteReceipt, RejectResultFailure>>;
+  /**
    * Registers all the handlers, of one action each, or none.
    *
    * @returns Removes them, and no other.
@@ -60,6 +79,9 @@ export interface Engine {
   register(frame: ActionMessage["kind"], entries: readonly HandlerEntry[]): () => void;
   readonly onEvent: SessionEvents["on"];
 }
+
+/** What replaces an error that cannot be encoded or does not fit, as for a handler. */
+const replacement = { code: "InternalError", description: "", details: {} } as const;
 
 /** An operation that never reached the scheduler. */
 function refusedOperation(messageId: string, error: SendFailure): Operation<Payload> {
@@ -222,6 +244,23 @@ export function createEngine({
       if (!prepared.ok) return prepared;
       const posted = await post(message, prepared.value.raw, options);
       return posted.ok ? { ok: true, value: { messageId, written: true } } : posted;
+    },
+    async rejectResult(messageId, code, description, details) {
+      if (!versionRules[scope.version].callResultError) {
+        return { ok: false, error: { kind: "unsupported-version" } };
+      }
+      // Before anything that waits: a second call finds it claimed.
+      if (!inbound.claimResult(messageId)) return { ok: false, error: { kind: "not-correlated" } };
+      const id = messageId as string;
+      const given = { kind: "result-error", messageId: id, code, description, details };
+      const encoded = channel.encode(given as OutboundMessage);
+      const fits = encoded.ok && outbound.fits(encoded.value.raw);
+      const fallback = { kind: "result-error", messageId: id, ...replacement } as const;
+      const sent = fits ? encoded : channel.encode(fallback);
+      if (!sent.ok) return { ok: false, error: { kind: "transport", cause: sent.error } };
+      // Only its kind and its id are read: those of both.
+      const posted = await post(fallback, sent.value.raw);
+      return posted.ok ? { ok: true, value: { messageId: id, written: true } } : posted;
     },
     register(frame, entries) {
       if (entries.some(([action]) => refusalOf(scope, frame, action, peer(role)) !== undefined)) {

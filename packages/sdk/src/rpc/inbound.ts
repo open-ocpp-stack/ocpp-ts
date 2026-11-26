@@ -211,6 +211,11 @@ export function createInbound({
   readonly receive: (message: InboundMessage) => void;
   /** Ends the messages in flight, without a word, and handles none afterwards. */
   readonly abort: (cause?: unknown) => void;
+  /**
+   * Whether `messageId` is that of a CALL of this connection whose CALLRESULT gave
+   * the caller its value, and not yet claimed. Claims it: true once at most.
+   */
+  readonly claimResult: (messageId: unknown) => boolean;
 } {
   const { version, offer, role } = scope;
   const { session, connection, middleware, limits } = handling;
@@ -218,6 +223,8 @@ export function createInbound({
   const inFlight = createInFlight({ scheduler, ...limits });
   /** The actions of the CALLRESULTs given to the peer, by the ids of its CALLs. */
   const results = createHistory<string>();
+  /** The ids of the CALLs settled with a value, true until the application refuses it. */
+  const values = createHistory<boolean>();
 
   /** For a message that the end may have given up unseen: one that is not in flight. */
   const tell: typeof emit = (occurrence, content) => {
@@ -373,6 +380,8 @@ export function createInbound({
     } else if (settled) {
       const { action, reading } = settled;
       const { result, report } = reading;
+      // Before any listener, which may refuse it at once.
+      if (result.ok) values.record(messageId, true);
       if (report) {
         tellRules(emit, { messageType: messageTypes[kind], messageId, action }, report);
       }
@@ -586,5 +595,11 @@ export function createInbound({
   return {
     receive: (message) => start(() => receive(message)),
     abort: (cause) => inFlight.abortAll(cause),
+    claimResult(messageId) {
+      const id = messageId as string;
+      if (values.get(id) !== true) return false;
+      values.record(id, false);
+      return true;
+    },
   };
 }
