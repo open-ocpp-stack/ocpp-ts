@@ -64,14 +64,19 @@ endpoints call each other, and a 2.1 station sends, over up to two memory links 
 once and any number of successive ones, under one identity. Replies come from the
 handlers, or from a peer that answers early, late, twice, on another connection or
 to nobody. Texts are lost, delayed, duplicated or refused. CALLs are canceled, aborted
-or time out, and links end. `packages/sdk/test/session-scenarios.ts` checks, after
+or time out, and links end. Most scenarios also draw low handler bounds (in flight,
+past their deadline, outlived their connection, per identity and in all) and a handler
+deadline. `packages/sdk/test/session-scenarios.ts` checks, after
 each burst of actions and once everything has ended: one outcome per operation, which
 does not change and which its state and the texts agree with; a success is the first
 reply, on its connection, to its own request; one CALL in flight per connection and
 direction, in submission order; no id and no CALL, SEND or CALLRESULT text used twice; nothing carried to
-another connection; and exactly the timers the model needs. The numbers of
+another connection; and exactly the timers the model needs. A handler runs only below
+every bound, a message is refused only at the bound that its `overload` event names, a
+handler expires at its deadline unless it or its connection ended first, and each reply
+answers a CALL that its session refused or whose handler ended or expired. The numbers of
 the events of a session increase, and each text handed over has its event. A full run must
-meet each outcome the scenarios can give. The scenarios worth keeping are the
+meet each outcome the scenarios can give, each bound and the handler deadline. The scenarios worth keeping are the
 `retained` ones of the same file, played from each side. Another test plays the
 scenarios of fixed seeds twice and requires the same events and texts.
 A memory link takes a text at once: a write that lasts is not met here, but in

@@ -12,8 +12,8 @@ import {
 } from "./property-settings.js";
 import { editions, peerOf, watchRejections } from "./rpc-integration-pair.js";
 import type { Edition } from "./rpc-integration-pair.js";
-import { play, scenarios } from "./session-scenarios.js";
-import type { Action, Scenario } from "./session-scenarios.js";
+import { UNBOUNDED, play, scenarios } from "./session-scenarios.js";
+import type { Action, HandlerLimits, Scenario } from "./session-scenarios.js";
 
 vi.setConfig({ testTimeout: PROPERTY_TEST_TIMEOUT });
 
@@ -45,6 +45,11 @@ const expected = [
   "connections at once",
   "an id taken by the other connection",
   "a CALL submitted by a listener",
+  "overload",
+  ...["in-flight", "overdue", "orphaned-per-identity", "orphaned"].map(
+    (bound) => `overload ${bound}`,
+  ),
+  "handler-deadline",
 ];
 
 it.each(editions)("hold whatever happens on OCPP %s", async (version) => {
@@ -133,6 +138,8 @@ interface Retained {
   readonly outcomes: readonly string[];
   readonly met?: readonly string[];
   readonly stutter?: boolean;
+  /** Of both endpoints, unbounded otherwise. */
+  readonly handlers?: Partial<HandlerLimits>;
 }
 
 const retained: Readonly<Record<string, Retained>> = {
@@ -219,10 +226,44 @@ const retained: Readonly<Record<string, Retained>> = {
     ],
     outcomes: ["outcome-unknown total-deadline", "deadline queue", "success", "queue-full"],
   },
+  "a CALL refused while the handlers in flight are at their bound": {
+    handlers: { maxInFlight: 1 },
+    // The first handler outlives the response deadline of its CALL.
+    does: (x) => [[x.submit({ responseMs: 5 })], [x.submit()], [x.answer]],
+    outcomes: ["outcome-unknown response-deadline", "remote"],
+    met: ["overload in-flight", "a reply that is late"],
+  },
+  "a handler past its deadline": {
+    handlers: { deadlineMs: 5 },
+    // Its end afterwards writes nothing.
+    does: (x) => [[x.submit()], [x.answer]],
+    outcomes: ["remote"],
+    met: ["handler-deadline"],
+  },
+  "a CALL refused while the handlers past their deadline are at their bound": {
+    handlers: { deadlineMs: 5, maxOverdue: 1 },
+    does: (x) => [[x.submit()], [x.submit()], [x.answer]],
+    outcomes: ["remote", "remote"],
+    met: ["handler-deadline", "overload overdue"],
+  },
+  "a handler that outlived its connection holds back the next one": {
+    handlers: { maxOrphanedPerIdentity: 1 },
+    does: (x) => [
+      [x.submit()],
+      [x.disconnect],
+      [x.connect, x.submit()],
+      [x.answer],
+      [x.submit()],
+      [x.answer],
+    ],
+    outcomes: ["outcome-unknown closed", "remote", "success"],
+    met: ["overload orphaned-per-identity", "a connection after another"],
+  },
 };
 
-const scenarioOf = (side: Role, { does, stutter = false }: Retained): Scenario => ({
+const scenarioOf = (side: Role, { does, stutter = false, handlers }: Retained): Scenario => ({
   stutter,
+  handlers: { ...UNBOUNDED, ...handlers },
   bursts: does(actionsOf(side)).map((actions) => ({ actions, thenMs: 5 })),
   elapse: true,
 });

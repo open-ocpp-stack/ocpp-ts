@@ -55,9 +55,28 @@ export type Action =
   /** Another connection of the same endpoints, under the same identity. */
   | { readonly kind: "connect" };
 
+/** The handler options of both endpoints. */
+export interface HandlerLimits {
+  readonly maxInFlight: number;
+  readonly maxOverdue: number;
+  readonly maxOrphanedPerIdentity: number;
+  readonly maxOrphaned: number;
+  readonly deadlineMs: number | null;
+}
+
+/** Where what ends a handler is the scenario, and nothing refuses one. */
+export const UNBOUNDED: HandlerLimits = {
+  maxInFlight: 1_000,
+  maxOverdue: 1_000,
+  maxOrphanedPerIdentity: 1_000,
+  maxOrphaned: 1_000,
+  deadlineMs: null,
+};
+
 export interface Scenario {
   /** Whether the id generators give every id twice. */
   readonly stutter: boolean;
+  readonly handlers: HandlerLimits;
   /** The actions of a burst happen at once. Then the time advances, by 0 ms or more. */
   readonly bursts: readonly { readonly actions: readonly Action[]; readonly thenMs: number }[];
   /** Whether every deadline elapses before the last disconnection, or after it. */
@@ -141,6 +160,21 @@ const action: fc.Arbitrary<Action> = fc.oneof(
   { weight: 1, arbitrary: fc.constant({ kind: "connect" as const }) },
 );
 
+// Bounds low enough to be reached, and deadlines on both sides of those of the CALLs.
+const handlerLimits: fc.Arbitrary<HandlerLimits> = fc.oneof(
+  { weight: 1, arbitrary: fc.constant(UNBOUNDED) },
+  {
+    weight: 2,
+    arbitrary: fc.record({
+      maxInFlight: fc.constantFrom(1, 2, 3, 1_000),
+      maxOverdue: fc.constantFrom(1, 2, 1_000),
+      maxOrphanedPerIdentity: fc.constantFrom(1, 2, 1_000),
+      maxOrphaned: fc.constantFrom(1, 3, 1_000),
+      deadlineMs: fc.constantFrom(null, 5, 20, 60),
+    }),
+  },
+);
+
 export const scenarios: fc.Arbitrary<Scenario> = fc.record({
   stutter: fc.boolean(),
   bursts: fc.array(
@@ -152,6 +186,8 @@ export const scenarios: fc.Arbitrary<Scenario> = fc.record({
     { maxLength: 12, size: "large" },
   ),
   elapse: fc.boolean(),
+  // Last, which leaves the rest as the seeds drew it before.
+  handlers: handlerLimits,
 });
 
 const MAX_OPEN = 2;
@@ -190,6 +226,36 @@ interface Submitted {
   };
   settled?: { readonly result: Result<unknown, Failed>; readonly at: number };
 }
+/** A CALL or a SEND whose handler ran. */
+interface Handled {
+  /** The side whose handler it is. */
+  readonly side: Role;
+  readonly connection: Connection;
+  readonly type: number;
+  readonly messageId: string;
+  readonly at: number;
+  readonly signal: AbortSignal;
+  /** Its handler ended. `quiet` as for `Connection.ended`. */
+  ended?: { readonly at: number; readonly quiet: number; readonly how: "result" | "error" };
+  /** Its deadline. */
+  expired?: number;
+  replied: boolean;
+}
+
+/** A CALL or a SEND that reached a session, until the session runs its handler or refuses it. */
+interface Arriving {
+  readonly side: Role;
+  readonly connection: Connection;
+  readonly type: number;
+  readonly messageId: string;
+  bound?: Bound;
+  handled?: Handled;
+  replied: boolean;
+}
+
+const bounds = ["in-flight", "overdue", "orphaned-per-identity", "orphaned"] as const;
+type Bound = (typeof bounds)[number];
+
 interface Failed {
   readonly kind: string;
   readonly reason?: string;
@@ -201,7 +267,8 @@ interface Connection {
   readonly name: string;
   readonly link: MemoryLink;
   readonly sessions: Readonly<Record<Role, object>>;
-  ended?: { readonly burst: number; readonly at: number };
+  /** `quiet`: the microtasks settled since the start, then. */
+  ended?: { readonly burst: number; readonly at: number; readonly quiet: number };
   /** The messages that reach a side, unless the connection ends first. */
   readonly arrivals: {
     readonly to: Role;
@@ -275,8 +342,7 @@ export async function play(version: Edition, scenario: Scenario, seeds = { stati
     ids: generators[role],
     limits,
     deadlines: defaults,
-    // What ends a handler here is the scenario, and nothing refuses one.
-    handlers: { deadlineMs: null, maxInFlight: 1_000 },
+    handlers: scenario.handlers,
   });
   const endpoints = {
     station: createStation(options("station")),
@@ -290,8 +356,18 @@ export async function play(version: Edition, scenario: Scenario, seeds = { stati
     csms: [],
   };
   const chats = { station: 0, csms: 0 };
-  const handling: { readonly caller: Role; readonly marker: string; readonly answer: Deferred }[] =
-    [];
+  const handling: {
+    readonly caller: Role;
+    readonly marker: string;
+    readonly answer: Deferred;
+    readonly handled: Handled;
+  }[] = [];
+  const handled: Handled[] = [];
+  /** The refused CALLs and SENDs. */
+  const refusals: Arriving[] = [];
+  let arriving: Arriving | undefined;
+  /** How many times the microtasks settled: a handler that ended before has settled. */
+  let quiet = 0;
   // Of the CALLs and the SENDs of each endpoint, over its connections.
   const usedIds = { station: new Set<string>(), csms: new Set<string>() };
   const usedTexts = new Set<string>();
@@ -328,6 +404,191 @@ export async function play(version: Edition, scenario: Scenario, seeds = { stati
       (one) => one.kind === "call" && one.connection === connection && one.side === from,
     );
 
+  // A session runs a handler, or refuses its message, as soon as the message
+  // arrives; a handler that ended frees its place some microtasks later. `lower`
+  // counts the handlers that surely hold one, `upper` those that may.
+  type Count = "lower" | "upper";
+  const holds = (one: Handled, count: Count): boolean =>
+    one.ended === undefined || (count === "upper" && one.ended.quiet === quiet);
+  /** The session was told of the end of its connection, which orphans its handlers. */
+  const isAborted = ({ ended }: Connection, count: Count): boolean =>
+    ended !== undefined && (count === "upper" || ended.quiet < quiet);
+  const handledBy = (connection: Connection, by: Role) =>
+    handled.filter((one) => one.connection === connection && one.side === by);
+  // Every connection has the same identity.
+  function countOf(bound: Bound, connection: Connection, by: Role, count: Count): number {
+    const held =
+      bound === "in-flight" || bound === "overdue"
+        ? handledBy(connection, by).filter(
+            ({ expired }) => (expired === undefined) === (bound === "in-flight"),
+          )
+        : handled.filter((one) => one.side === by && isAborted(one.connection, count));
+    return held.filter((one) => holds(one, count)).length;
+  }
+  const limitOf = (bound: Bound): number => {
+    const { maxInFlight, maxOverdue, maxOrphanedPerIdentity, maxOrphaned } = scenario.handlers;
+    const limits: Record<Bound, number> = {
+      "in-flight": maxInFlight,
+      overdue: maxOverdue,
+      "orphaned-per-identity": maxOrphanedPerIdentity,
+      orphaned: maxOrphaned,
+    };
+    return limits[bound];
+  };
+  const observe = (what: () => void): void => {
+    try {
+      what();
+    } catch (error) {
+      violation ??= error;
+    }
+  };
+
+  function arrive(connection: Connection, by: Role, type: number, messageId: string): void {
+    resolveArrival();
+    if (type === 2 || type === 6)
+      arriving = { side: by, connection, type, messageId, replied: false };
+  }
+
+  /** Once the session ran the handler of what arrived, or refused it. */
+  function resolveArrival(): void {
+    const given = arriving;
+    arriving = undefined;
+    if (given === undefined || given.handled !== undefined) return;
+    refusals.push(given);
+    if (given.bound !== undefined) return;
+    const { connection, side: by, messageId } = given;
+    const twin = handledBy(connection, by).some(
+      (one) =>
+        one.type === 2 &&
+        one.messageId === messageId &&
+        one.expired === undefined &&
+        holds(one, "upper"),
+    );
+    must(given.type === 2 && twin, "refused for nothing:", given.type, messageId);
+  }
+
+  function isArriving(connection: Connection, by: Role, messageId: string): boolean {
+    return (
+      arriving?.connection === connection &&
+      arriving.side === by &&
+      arriving.messageId === messageId &&
+      arriving.bound === undefined &&
+      arriving.handled === undefined
+    );
+  }
+
+  function run(
+    connection: Connection,
+    by: Role,
+    type: number,
+    { messageId, signal }: { readonly messageId: string; readonly signal: AbortSignal },
+  ): Handled {
+    const one: Handled = {
+      side: by,
+      connection,
+      type,
+      messageId,
+      at: now(),
+      signal,
+      replied: false,
+    };
+    observe(() => {
+      must(isArriving(connection, by, messageId), "a handler of nothing that arrived:", messageId);
+      arriving!.handled = one;
+      for (const bound of bounds) {
+        const count = countOf(bound, connection, by, "lower");
+        must(count < limitOf(bound), `beyond the handler bound ${bound}:`, messageId, count);
+      }
+      const twin = handledBy(connection, by).some(
+        (other) =>
+          type === 2 &&
+          other.type === 2 &&
+          other.messageId === messageId &&
+          other.expired === undefined &&
+          holds(other, "lower"),
+      );
+      must(!twin, "two handlers of one id:", messageId);
+    });
+    handled.push(one);
+    return one;
+  }
+
+  function overloaded(
+    connection: Connection,
+    by: Role,
+    { messageType, messageId, bound }: { messageType: number; messageId: string; bound: Bound },
+  ): void {
+    must(isArriving(connection, by, messageId), "an overload of nothing that arrived:", messageId);
+    must(arriving!.type === messageType, "an overload of another type:", messageId);
+    arriving!.bound = bound;
+    met.add("overload");
+    met.add(`overload ${bound}`);
+    for (const before of bounds.slice(0, bounds.indexOf(bound))) {
+      const count = countOf(before, connection, by, "lower");
+      must(count < limitOf(before), `refused for ${bound} at the bound ${before}:`, messageId);
+    }
+    const count = countOf(bound, connection, by, "upper");
+    must(count >= limitOf(bound), `refused below the handler bound ${bound}:`, messageId, count);
+  }
+
+  function expire(connection: Connection, by: Role, messageId: string): void {
+    const one = handledBy(connection, by).find(
+      (other) =>
+        other.messageId === messageId && other.expired === undefined && other.ended === undefined,
+    );
+    must(one !== undefined, "a deadline of no running handler:", messageId);
+    const { deadlineMs } = scenario.handlers;
+    must(
+      deadlineMs !== null && now() === one.at + deadlineMs,
+      "a handler deadline out of time:",
+      messageId,
+    );
+    must(one.signal.aborted, "a handler deadline that aborts nothing:", messageId);
+    one.expired = now();
+    met.add("handler-deadline");
+  }
+
+  /** What a reply of `from` answers: a CALL that it refused, or whose handler ran. */
+  function checkAnswer(connection: Connection, from: Role, raw: string): void {
+    const [type, messageId, code] = JSON.parse(raw) as readonly [number, string, unknown];
+    const refusal = refusals.find(
+      (one) =>
+        one.connection === connection &&
+        one.side === from &&
+        one.type === 2 &&
+        one.messageId === messageId &&
+        !one.replied,
+    );
+    if (type === 4 && code === "GenericError" && refusal) {
+      refusal.replied = true;
+      return;
+    }
+    const one = handledBy(connection, from).find(
+      ({ type: of, messageId: id, replied, expired, ended }) =>
+        of === 2 &&
+        id === messageId &&
+        !replied &&
+        (type === 3
+          ? expired === undefined && ended?.how === "result"
+          : code === "InternalError" && (expired !== undefined || ended?.how === "error")),
+    );
+    must(one !== undefined, "a reply that answers nothing:", raw);
+    one.replied = true;
+  }
+
+  /** At rest: every handler past its deadline has expired. */
+  function checkHandlers(): void {
+    resolveArrival();
+    const { deadlineMs } = scenario.handlers;
+    if (deadlineMs === null) return;
+    for (const one of handled) {
+      if (one.expired !== undefined) continue;
+      const due = one.at + deadlineMs;
+      const end = Math.min(one.ended?.at ?? Infinity, one.connection.ended?.at ?? Infinity);
+      must(due > now() || end < due, "no handler deadline:", one.messageId, due);
+    }
+  }
+
   function checkRequest(connection: Connection, from: Role, raw: string, refused: boolean): void {
     const { type, messageId, marker } = read(raw);
     const origin = submitted.get(marker);
@@ -359,12 +620,14 @@ export async function play(version: Edition, scenario: Scenario, seeds = { stati
     );
     must(type === 3 || type === 4, "an unexpected text:", raw);
     must(before.length < calls.length, "more replies than CALLs:", raw);
+    checkAnswer(connection, from, raw);
   }
 
   // Thrown later: a session takes what the transport throws as a refused write.
   let violation: unknown;
   const checkText = (connection: Connection, from: Role, raw: string, refused: boolean): void => {
     try {
+      resolveArrival();
       const { type } = read(raw);
       // Every refusal with an error is the same text. Their number is checked.
       must(type === 4 || !usedTexts.has(raw), "written twice:", raw);
@@ -436,6 +699,13 @@ export async function play(version: Edition, scenario: Scenario, seeds = { stati
           // It throws in an observer: the numbers are checked later.
           sequence[role] = event.sequence > sequence[role] ? event.sequence : NaN;
           if (event.type === "late-response") met.add(`a reply that is ${event.reply}`);
+          if (event.type === "frame" && event.direction === "incoming") {
+            observe(() => arrive(connection, role, event.messageType, event.messageId));
+          }
+          if (event.type === "overload") observe(() => overloaded(connection, role, event));
+          if (event.type === "handler-error" && event.reason === "deadline") {
+            observe(() => expire(connection, role, event.messageId));
+          }
           if (event.type === "frame" && event.direction === "outgoing") {
             const { messageType, messageId } = event;
             reportedOutgoing.push({ from: role, type: messageType, messageId });
@@ -443,13 +713,28 @@ export async function play(version: Edition, scenario: Scenario, seeds = { stati
           }
         });
       }
-      untyped(onCall, sessions[role], "DataTransfer", ({ data }: { readonly data: string }) => {
-        const answer = deferred();
-        handling.push({ caller: peerOf[role], marker: data, answer });
-        return answer.promise;
-      });
+      untyped(
+        onCall,
+        sessions[role],
+        "DataTransfer",
+        ({ data }: { readonly data: string }, context: Parameters<typeof run>[3]) => {
+          const answer = deferred();
+          const one = run(connection, role, 2, context);
+          handling.push({ caller: peerOf[role], marker: data, answer, handled: one });
+          return answer.promise;
+        },
+      );
     }
-    if (version === "2.1") untyped(onSend, csms, "NotifyPeriodicEventStream", () => {});
+    if (version === "2.1") {
+      untyped(
+        onSend,
+        csms,
+        "NotifyPeriodicEventStream",
+        (_: unknown, context: Parameters<typeof run>[3]) => {
+          run(connection, "csms", 6, context).ended = { at: now(), quiet, how: "result" };
+        },
+      );
+    }
   }
 
   const connectionOn = (back: number) => connections[connections.length - 1 - back];
@@ -566,6 +851,7 @@ export async function play(version: Edition, scenario: Scenario, seeds = { stati
         const one = reached[given.which % Math.max(reached.length, 1)];
         if (!one) return;
         handling.splice(handling.indexOf(one), 1);
+        one.handled.ended = { at: now(), quiet, how: given.how };
         if (given.how === "result") one.answer.resolve(response(one.marker));
         else one.answer.reject(new Error("the handler failed"));
         return;
@@ -587,7 +873,7 @@ export async function play(version: Edition, scenario: Scenario, seeds = { stati
       case "disconnect": {
         const connection = connectionOn(given.on);
         if (!connection || connection.ended) return;
-        connection.ended = { burst, at: now() };
+        connection.ended = { burst, at: now(), quiet };
         connection.link.disconnect("cut");
         return;
       }
@@ -719,12 +1005,19 @@ export async function play(version: Edition, scenario: Scenario, seeds = { stati
         // Even canceled: it holds back the next CALL until then.
         if (one.kind === "call" && isInFlight(one) && responseMs !== null) pending += 1;
       }
+      // At rest, a handler that ended has settled.
+      if (scenario.handlers.deadlineMs !== null) {
+        const running = ({ expired, ended }: Handled) =>
+          expired === undefined && ended === undefined;
+        pending += handled.filter((one) => one.connection === connection && running(one)).length;
+      }
     }
     return pending;
   }
 
   function check(): void {
     if (violation !== undefined) throw violation;
+    checkHandlers();
     for (const one of submitted.values()) checkOutcome(one);
     for (const { sequence, name } of connections) {
       must(!Number.isNaN(sequence.station + sequence.csms), "event numbers of", name);
@@ -735,6 +1028,7 @@ export async function play(version: Edition, scenario: Scenario, seeds = { stati
 
   async function settle(ms: number): Promise<void> {
     await time.advance(ms);
+    quiet += 1;
     check();
   }
 
@@ -748,13 +1042,16 @@ export async function play(version: Edition, scenario: Scenario, seeds = { stati
   burst += 1;
   if (scenario.elapse) await settle(FOREVER);
   for (const connection of open()) {
-    connection.ended = { burst, at: now() };
+    connection.ended = { burst, at: now(), quiet };
     connection.link.disconnect("cut");
   }
   await settle(0);
   must(time.pending === 0, "timers left:", time.pending);
   const texts = usedTexts.size;
-  for (const { answer, marker } of handling) answer.resolve(response(marker));
+  for (const { answer, marker, handled: one } of handling) {
+    one.ended = { at: now(), quiet, how: "result" };
+    answer.resolve(response(marker));
+  }
   // Checks every outcome and every state again.
   await settle(FOREVER);
   must(usedTexts.size === texts, "written after the disconnection");
