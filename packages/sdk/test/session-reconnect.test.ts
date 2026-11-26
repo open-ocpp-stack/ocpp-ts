@@ -238,6 +238,35 @@ describe.each(
     expect(x.time.pending).toBe(0);
   });
 
+  // The generator must not repeat an id: the history only catches a repeat within its 256 ids.
+  it.each([
+    [255, "b"],
+    [256, "a"],
+  ] as const)("after %i other ids, sends a repeated id as %s", async (count, expected) => {
+    const others = Array.from({ length: count }, (_, index) => `other-${index}`);
+    const x = reconnecting(version, side, scriptedIds("a", ...others, "a", "b"));
+    const before = x.connect();
+    const first = before.submit("first");
+    await x.settle();
+    await before.receive("a", "first");
+    expect(await first.outcome).toEqual(replied("first"));
+    await before.disconnect();
+    const after = x.connect();
+    for (const id of others) {
+      const operation = after.submit(id);
+      await x.settle();
+      await after.receive(id, id);
+      expect(await operation.outcome).toEqual(replied(id));
+    }
+    const repeated = after.submit("again");
+    await x.settle();
+    expect(repeated.messageId).toBe(expected);
+    expect(idsOf(after.texts()).at(-1)).toBe(expected);
+    await after.receive(expected, "again");
+    expect(await repeated.outcome).toEqual(replied("again"));
+    await after.disconnect();
+  });
+
   // The history remembers 256 ids.
   it.each([
     [255, "late"],
@@ -400,4 +429,73 @@ it.each(editions)("gives the two endpoints of a link the same id on %s", async (
   const outcomes = await Promise.all(operations.map(({ outcome }) => outcome));
   expect(outcomes).toEqual([replied("csms"), replied("station")]);
   expect(time.pending).toBe(0);
+});
+
+// An endpoint keeps the histories of its connected identities, and of the last 1,024 disconnected.
+describe("the histories of a CSMS", () => {
+  /**
+   * Has a connection of `first` send "a" and end, `open` other connections of it
+   * last, from before or from after that end, then `count` other identities
+   * connect and disconnect. Gives the id of a CALL on a new connection of `first`.
+   */
+  async function idAfter(count: number, open: "none" | "before" | "after" = "none") {
+    const x = reconnecting("2.0.1", "csms", scriptedIds("a", "a", "b"));
+    const first = x.connect("first");
+    if (open === "before") x.connect("first");
+    const old = first.submit("old");
+    await x.settle();
+    await first.receive("a", "old");
+    expect(await old.outcome).toEqual(replied("old"));
+    await first.disconnect();
+    if (open === "after") x.connect("first");
+    for (let index = 0; index < count; index += 1) {
+      await x.connect(`other-${index}`).disconnect();
+    }
+    const again = x.connect("first");
+    const operation = again.submit("new");
+    await x.settle();
+    await again.receive(operation.messageId, "new");
+    expect(await operation.outcome).toEqual(replied("new"));
+    return operation.messageId;
+  }
+
+  it.each([
+    [1024, "b"],
+    [1025, "a"],
+  ] as const)("of %i disconnected identities, gives the first one %s", async (count, id) => {
+    expect(await idAfter(count - 1)).toBe(id);
+  });
+
+  it("keeps the history of an identity while one of its connections lasts", async () => {
+    expect(await idAfter(1025, "before")).toBe("b");
+  });
+
+  it("keeps the history of an identity that connected again", async () => {
+    expect(await idAfter(1025, "after")).toBe("b");
+  });
+
+  it("evicts by last disconnection, not by first", async () => {
+    const ids = scriptedIds("a");
+    const x = reconnecting("2.0.1", "csms", ids);
+    /** Has a new connection of `identity` send a CALL, end it, and gives its id. */
+    async function idOf(identity: string, ...script: string[]) {
+      ids.script.splice(0, ids.script.length, ...script);
+      const connection = x.connect(identity);
+      const operation = connection.submit("data");
+      await x.settle();
+      await connection.receive(operation.messageId, "data");
+      expect(await operation.outcome).toEqual(replied("data"));
+      await connection.disconnect();
+      return operation.messageId;
+    }
+    expect(await idOf("A", "a")).toBe("a");
+    expect(await idOf("B", "a")).toBe("a");
+    await x.connect("A").disconnect();
+    for (let index = 0; index < 1023; index += 1) {
+      await x.connect(`other-${index}`).disconnect();
+    }
+    // A first: the disconnection of B would push A out.
+    expect(await idOf("A", "a", "b")).toBe("b");
+    expect(await idOf("B", "a", "b")).toBe("a");
+  });
 });

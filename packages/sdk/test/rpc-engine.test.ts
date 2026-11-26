@@ -191,7 +191,8 @@ describe("an engine over any channel", () => {
 
   it("gives the cause of a channel that does not write", async () => {
     const { engine } = open("station", { write: () => Promise.reject(new Error("gone")) });
-    const failure = { ok: false, error: { kind: "transport", cause: new Error("gone") } };
+    const error = { kind: "outcome-unknown", reason: "transport", cause: new Error("gone") };
+    const failure = { ok: false, error };
     await expect(engine.send(stream, streamed)).resolves.toEqual(failure);
     await expect(engine.submit("Heartbeat", {}).outcome).resolves.toEqual(failure);
   });
@@ -306,7 +307,7 @@ describe("the operations of an engine", () => {
       ok: false,
       error: { kind: "outcome-unknown", reason: "write-deadline" },
     });
-    await time.advance(20_000);
+    await time.advance(50_000);
     await expect(queued.outcome).resolves.toEqual({
       ok: false,
       error: { kind: "deadline", deadline: "queue" },

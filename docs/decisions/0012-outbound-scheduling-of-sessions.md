@@ -46,10 +46,23 @@ For a text beyond the bounds:
 - Refused at once as `queue-full`
 - A submission that waits for room
 
+For a write that the transport refuses:
+
+- Unknown unless the transport proves it did not leave
+- Always not handed over
+
+For the histories of the station identities:
+
+- Those of the connected identities and of the last 1,024 disconnected
+- One for each identity, as long as the endpoint
+
 ## Decision Outcome
 
 Chosen options: "One for all editions", "Kept until its reply or its response deadline",
-"Never sent again" and "Refused at once as `queue-full`".
+"Never sent again", "Refused at once as `queue-full`", "Unknown unless the transport proves
+it did not leave" and "Those of the connected identities and of the last 1,024 disconnected".
+"Unknown unless the transport proves it did not leave" replaced "Always not handed over" after a
+review of #157.
 
 ### What the editions say
 
@@ -88,8 +101,9 @@ Everything below that these clauses do not say is implementation policy.
 - CALLs start in submission order. Those of the peer, the replies to them and SENDs do not
   wait for them.
 - The place of the CALL in flight is free when its reply arrives, whatever it is read as, when
-  its response deadline elapses, or when the transport rejects its write, since nothing was
-  sent then.
+  its response deadline elapses, or when the transport proves that its write did not leave
+  (`NotTransmittedError`), since nothing was sent then. Another failure of the write keeps it,
+  as a cancellation does.
 - A cancellation does not free it, nor does a write or a total deadline: the peer has neither
   answered nor timed out. A late reply frees it, and so does the response deadline, which
   keeps running. Without a response deadline (`null`), only a reply or the end of the
@@ -118,19 +132,29 @@ Everything below that these clauses do not say is implementation policy.
 
 ### Deadlines
 
-`queueMs` 30 s, `writeMs` 10 s, `responseMs` 30 s and `totalMs` none, by default. The editions
+`queueMs` 60 s, `writeMs` 10 s, `responseMs` 30 s and `totalMs` none, by default. The editions
 leave the delay free. `writeMs` also bounds a SEND and a reply, from their submission. The
 response deadline starts when the write has ended.
 
-The default `queueMs` equals the default `responseMs`. So a CALL submitted together with one
-that is never answered ends by its queue deadline just before its turn. An application that
-submits several CALLs at once, and wants them sent after a timeout, raises `queueMs`.
+The default `queueMs` is twice the default `responseMs`. So a CALL submitted together with one
+that is never answered is still sent once the first one times out, instead of ending by its queue
+deadline at the same instant. A first version had 30 s for both, which a review of #157 found
+unhelpful: the second CALL could expire before it had a chance to be written. An application that
+submits more CALLs at once, and wants them all sent after timeouts, raises `queueMs`.
 
 ### What an outcome says
 
 - `canceled`, `deadline`, `closed`, `queue-full` and `transport`: not handed over to the peer.
+  `transport` is a message that cannot be encoded, an id another connection took, or a write that
+  the transport rejects, or throws, with a `NotTransmittedError`.
+- A write that the transport rejects otherwise is `outcome-unknown`, `transport`. A first version
+  took every rejected write as not handed over. A review of #157 found that a real transport may
+  fail after it has sent all or part of the text, and that the session must then not claim that
+  the peer did not act, on a remote start for instance. Only the transport knows whether a text
+  left, so it proves it with the exported `NotTransmittedError`, and anything else leaves the
+  outcome unknown (implementation policy). The memory link proves every write it refuses.
 - `outcome-unknown`: the write had started, and no reply settled the CALL. Its reasons are
-  `canceled`, `closed`, `write-deadline`, `response-deadline` and `total-deadline`. The peer may
+  `canceled`, `closed`, `transport`, `write-deadline`, `response-deadline` and `total-deadline`. The peer may
   have received the message and acted on it, or still act. No message of OCPP-J takes a CALL
   back, so a cancellation or a deadline never claims that the peer did not act.
 - A session never sends a message again, whatever its action and its outcome. No retry helper
@@ -142,8 +166,20 @@ submits several CALLs at once, and wants them sent after a timeout, raises `queu
 
 - The scope is that of J16E §3.1 and P4 §4.1.4, for 1.6 too, and it counts SENDs.
 - An endpoint remembers the last 256 ids that it gave, for each station identity, over
-  successive and overlapping connections. An id enters when its write starts. A history lasts as
-  long as its endpoint: there is one for each identity that ever connected.
+  successive and overlapping connections. An id enters when its write starts. An endpoint keeps
+  the histories of the identities with a connection, and of the last 1,024 that disconnected
+  (implementation policy, after the review of #157: a history per identity that ever connected
+  grew with the number of stations). An identity that connects again leaves the disconnected
+  ones. Beyond 1,024, the identity disconnected first is evicted, and its ids are forgotten: when
+  it connects again, its history starts empty, a repeat of one of its ids is not caught, and a
+  reply to one of them is `unmatched`.
+- The generator carries the rule: it must not give an id twice in that scope. The history is
+  not a proof of uniqueness. It catches a repeat within its 256 ids, and an id repeated after
+  256 others is sent; a late reply to the first message with that id may then settle the new
+  CALL. Stated on `IdGenerator` after the review of #157, which asked for an explicit contract
+  rather than a longer history. The default random version 4 UUIDs make a repeat improbable,
+  not impossible. The seeded ids of `/testing` are for tests only: two generators with one seed
+  give the same ids.
 - A new id is one that is neither in use on the connection nor remembered. After 16 tries, a
   generator that only gives such ids is a programmer error: `submit` throws.
 - The id is checked again when its write starts. If another connection took it meanwhile, the
@@ -171,14 +207,18 @@ written or awaited a reply is `outcome-unknown`, and no timer stays. Two edges:
 - Good, because what waits is bounded, and the end of a connection settles everything.
 - Good, because a failure says whether the peer may have acted.
 - Good, because a late or a duplicate reply is seen and settles nothing.
-- Neutral, because a memory of 256 ids does not enforce "all message IDs previously used". The
-  default random UUIDs do not depend on it. It is there for a faulty generator.
+- Neutral, because a memory of 256 ids does not enforce "all message IDs previously used": the
+  generator does, by contract. The default random UUIDs do not depend on the memory. It catches
+  a faulty generator that repeats a recent id, not an older one.
 - Neutral, because the reply to an id that the history forgot is `unmatched`, and not `late`.
 - Bad, because one slow CALL delays the others of its connection, on 1.6 too.
 - Bad, because an application that cancels a CALL waits up to `responseMs` for the next one.
 - Bad, because handlers that await a CALL of their own, on both sides, can wait for each other
   when other CALLs are ahead. Their deadlines end it.
-- Bad, because an endpoint with many identities keeps a history for each. Nothing evicts them.
+- Neutral, because an endpoint keeps a history for each connected identity, and for 1,024
+  disconnected ones: at most about 1,024 × 256 ids beyond those of its connections.
+- Bad, because a station that reconnects after 1,024 others have disconnected starts with an
+  empty history: only the generator then keeps its ids apart.
 - Bad, because a process that restarts forgets the ids it gave: a generator that repeats itself
   across restarts is not caught.
 
@@ -247,6 +287,30 @@ Limits left to other issues:
 
 - Good, because it is simpler for a burst.
 - Bad, because the callers that wait are another queue, without a bound.
+
+### Unknown unless the transport proves it did not leave
+
+- Good, because a failure never says that the peer did not act when a transport that failed
+  midway may have sent the text.
+- Bad, because a transport that knows nothing was sent has to say so with `NotTransmittedError`,
+  and a CALL keeps its place until its response deadline otherwise.
+
+### Always not handed over
+
+- Good, because the next CALL starts at once.
+- Bad, because it claims that the peer did not act on a text a real transport may have sent.
+
+### Those of the connected identities and of the last 1,024 disconnected
+
+- Good, because the memory of an endpoint no longer grows with every station it has seen.
+- Good, because a station that reconnects soon keeps its history.
+- Bad, because a station that reconnects after 1,024 others have disconnected starts again
+  with an empty history.
+
+### One for each identity, as long as the endpoint
+
+- Good, because a station keeps its history however long it stays away.
+- Bad, because the memory grows with the number of stations ever seen, without a bound.
 
 ## More Information
 

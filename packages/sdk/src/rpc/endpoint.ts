@@ -20,7 +20,12 @@ import type { SessionWith } from "./session.js";
 
 type OfferVersion = JsonProfile["version"];
 
-declare class OfferIdentity<V extends OfferVersion, B extends "json", Vendor> {
+/**
+ * What an {@link Offer} is, named so that declarations can spell an inferred
+ * offer. A type only: it has no value, and no object but those of
+ * {@link defineOffer} has its type.
+ */
+export declare class OfferIdentity<V extends OfferVersion, B extends "json", Vendor> {
   readonly version: V;
   readonly binding: B;
   private readonly identity: (vendor: Vendor) => void;
@@ -40,7 +45,12 @@ export type Offer<
 /** At least one offer, whatever its vendor actions. */
 export type Offers = readonly [Offer<OfferVersion>, ...Offer<OfferVersion>[]];
 
-declare class EndpointIdentity<R extends Role, O> {
+/**
+ * What an {@link Endpoint} is, named so that declarations can spell an inferred
+ * endpoint. A type only: it has no value, and no object but those of
+ * {@link createStation} and {@link createCsms} has its type.
+ */
+export declare class EndpointIdentity<R extends Role, O> {
   readonly role: R;
   private readonly identity: O;
 }
@@ -97,7 +107,7 @@ interface EndpointOptions<O extends Offers> {
   readonly scheduler?: Scheduler;
   /**
    * Gives the ids of the messages the endpoint sends, over all its connections.
-   * It must never give one twice. Default: random UUIDs.
+   * It must not repeat one, as {@link IdGenerator} says. Default: random UUIDs.
    */
   readonly ids?: IdGenerator;
   /** What may wait on each connection. Read once, as `deadlines`. */
@@ -125,17 +135,44 @@ export interface EndpointInternals {
   readonly handlers: ReturnType<typeof limitsOf>;
   /**
    * The ids that the endpoint gave on its connections of one station identity,
-   * successive or overlapping. Kept as long as the endpoint.
+   * successive or overlapping, for a new connection: `release` tells, once, that
+   * it has ended. A history is kept while one of its connections lasts, then until
+   * {@link RETAINED_IDENTITIES} identities more recently disconnected push it out.
    */
-  readonly historyOf: (identity: string) => CallHistory;
+  readonly historyOf: (identity: string) => {
+    readonly history: CallHistory;
+    readonly release: () => void;
+  };
 }
+
+/** How many disconnected station identities an endpoint keeps the history of. */
+const RETAINED_IDENTITIES = 1024;
 
 function createHistories(): EndpointInternals["historyOf"] {
   const histories = new Map<string, CallHistory>();
+  // How many connections each connected identity has.
+  const connections = new Map<string, { count: number }>();
+  // From the oldest to the newest disconnection.
+  const disconnected = new Set<string>();
   return (identity) => {
     const history: CallHistory = histories.get(identity) ?? createHistory();
     histories.set(identity, history);
-    return history;
+    disconnected.delete(identity);
+    const connected = connections.get(identity) ?? { count: 0 };
+    connected.count += 1;
+    connections.set(identity, connected);
+    const release = () => {
+      connected.count -= 1;
+      if (connected.count > 0) return;
+      connections.delete(identity);
+      disconnected.add(identity);
+      for (const oldest of disconnected) {
+        if (disconnected.size <= RETAINED_IDENTITIES) break;
+        disconnected.delete(oldest);
+        histories.delete(oldest);
+      }
+    };
+    return { history, release };
   };
 }
 

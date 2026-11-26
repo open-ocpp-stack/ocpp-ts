@@ -101,9 +101,12 @@ const wireTypes = [
   "",
 ].join("\n");
 // Compiled by each consumer, which emits declarations: the inferred types of
-// these exports name only what the entry points give.
+// these exports name only what the entry points give, and none is elided to
+// `any`. Inferred are an offer, endpoints, the sessions of a memory connection,
+// events returned whole and the options of an endpoint.
 const declarationTypes = [
   'import { createCsms, createStation, defineOffer, onEvent } from "@open-ocpp-stack/ocpp-ts/rpc";',
+  'import { connectMemory } from "@open-ocpp-stack/ocpp-ts/transports/memory";',
   "import type {",
   "  CompatibilityOptions, Endpoint, NegotiatedSession, Offer, SessionEvent,",
   '} from "@open-ocpp-stack/ocpp-ts/rpc";',
@@ -137,6 +140,13 @@ const declarationTypes = [
   'export const csms: Endpoint<"csms", readonly [Offer<"1.6">]> = createCsms({ offers: [offer] });',
   "export const observe = (session: NegotiatedSession) =>",
   '  onEvent(session, "compatibility", () => {});',
+  "export const sameEvent = (event: SessionEvent) => event;",
+  'export const frameEvent = (event: SessionEvent) => (event.type === "frame" ? event : undefined);',
+  "export const inferredStation = createStation({ offers: [offer] });",
+  "export const inferredCsms = createCsms({ offers: [offer] });",
+  "export const connection = connectMemory(inferredStation, inferredCsms);",
+  "export const stationSession = connection.ok ? connection.value.station : undefined;",
+  "export const copiedEndpointOptions = (given: Parameters<typeof createCsms>[0]) => ({ ...given });",
   "",
 ].join("\n");
 // Run by each consumer: the JSON imports of a schema set load without any
@@ -589,7 +599,20 @@ function verifyConsumer(directory, archive, runtime, node = process.execPath) {
     }),
   );
   run(node, [tsc, "-p", "."], directory, env);
-  run(node, [tsc6, "-p", ".", "--noEmit"], directory, env);
+  run(
+    node,
+    [tsc6, "-p", ".", "--emitDeclarationOnly", "--outDir", "declarations6"],
+    directory,
+    env,
+  );
+  // A type that a declaration cannot name is elided to `any` without an error.
+  for (const output of ["compiled", "declarations6"]) {
+    for (const file of readdirSync(join(directory, output))) {
+      if (!file.endsWith(".d.ts")) continue;
+      const declarations = readFileSync(join(directory, output, file), "utf8");
+      assert(!declarations.includes("/*elided*/"), output + "/" + file + " elides a type");
+    }
+  }
   for (const compiler of [tsc, tsc6]) {
     run(
       node,

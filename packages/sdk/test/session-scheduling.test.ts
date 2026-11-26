@@ -361,15 +361,22 @@ describe.each(editions)("the deadlines of an endpoint of OCPP %s", (version) => 
     expect(await operations[1]!.outcome).toEqual(replied("b"));
   });
 
-  it("are 30 s for the wait and 30 s for the reply by default", async () => {
+  it("are 60 s for the wait and 30 s for the reply by default", async () => {
     const x = exchange(version);
-    const operations = ["a", "b"].map((data) => x.submit(data));
+    const operations = ["a", "b", "c"].map((data) => x.submit(data));
     await x.time.advance(29_999);
-    expect(operations.map(({ state }) => state)).toEqual(["awaiting-response", "queued"]);
+    expect(operations.map(({ state }) => state)).toEqual(["awaiting-response", "queued", "queued"]);
     await x.time.advance(1);
     expect(await operations[0]!.outcome).toEqual(unknown("response-deadline"));
+    // The second CALL was still waiting when the first one timed out.
     await x.settle();
-    expect(operations[1]!.state).not.toBe("queued");
+    expect(operations.map(({ state }) => state).slice(1)).toEqual(["awaiting-response", "queued"]);
+    expect(x.handled).toEqual(["a", "b"]);
+    await x.time.advance(29_999);
+    expect(operations[2]!.state).toBe("queued");
+    await x.time.advance(1);
+    expect(await operations[2]!.outcome).toEqual(expired("queue"));
+    expect(await operations[1]!.outcome).toEqual(unknown("response-deadline"));
   });
 });
 

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { createHistory } from "../src/rpc/history.js";
 import { createOutbound } from "../src/rpc/outbound.js";
+import { NotTransmittedError } from "../src/rpc/index.js";
 import type {
   CallOptions,
   OutboundText,
@@ -173,19 +174,48 @@ describe("a call", () => {
     h.reply("b");
   });
 
-  it("fails with the cause of a rejected write, and frees the slot", async () => {
+  it("does not know the outcome of a rejected write, and keeps the slot until it times out", async () => {
     const h = harness();
     const first = h.submit("a");
     const second = h.submit("b");
     await h.refuse(0, "gone");
-    expect(first.state).toBe("failed");
-    expect(await first.outcome).toEqual(failed({ kind: "transport", cause: "gone" }));
+    expect(first.state).toBe("outcome-unknown");
+    expect(await first.outcome).toEqual(unknown("transport", { cause: "gone" }));
+    // The peer may have the CALL: the next one waits for its reply or its deadline.
+    await h.time.advance(29_999);
+    expect(second.state).toBe("queued");
+    await h.time.advance(1);
+    expect(second.state).toBe("writing");
+    expect(h.raws()).toEqual(["a", "b"]);
+    h.reply("b");
+  });
+
+  it("takes a late reply to a rejected write without settling the next call", async () => {
+    const h = harness();
+    h.submit("a");
+    const second = h.submit("b");
+    await h.refuse(0, "gone");
+    expect(h.reply("a").kind).toBe("late");
     expect(second.state).toBe("writing");
     h.reply("b");
   });
 
-  it("fails when the transport throws instead of rejecting", async () => {
-    const error = new Error("thrown");
+  it("fails a write that the transport proves not transmitted, and frees the slot", async () => {
+    const h = harness();
+    const first = h.submit("a");
+    const second = h.submit("b");
+    const cause = new NotTransmittedError("refused", { cause: "gone" });
+    await h.refuse(0, cause);
+    expect(first.state).toBe("failed");
+    expect(await first.outcome).toEqual(failed({ kind: "transport", cause }));
+    expect(second.state).toBe("writing");
+    h.reply("b");
+  });
+
+  it.each([
+    ["does not know the outcome", new Error("thrown"), "outcome-unknown"],
+    ["fails", new NotTransmittedError("thrown"), "failed"],
+  ])("%s when the transport throws instead of rejecting", async (_, error, state) => {
     const h = harness({
       write: () => {
         throw error;
@@ -193,7 +223,13 @@ describe("a call", () => {
     });
     const operation = h.submit("a");
     await h.time.advance(0);
-    expect(await operation.outcome).toEqual(failed({ kind: "transport", cause: error }));
+    expect(operation.state).toBe(state);
+    expect(await operation.outcome).toEqual(
+      state === "failed"
+        ? failed({ kind: "transport", cause: error })
+        : unknown("transport", { cause: error }),
+    );
+    h.outbound.close();
   });
 });
 
@@ -304,13 +340,18 @@ describe("the write serializer", () => {
     },
   );
 
-  it("goes on after a rejected direct message", async () => {
+  it.each([
+    ["does not know the outcome of", "gone", "outcome-unknown"],
+    ["fails", new NotTransmittedError("gone"), "failed"],
+  ])("%s a rejected direct message, and goes on", async (_, cause, state) => {
     const h = harness();
     const first = h.post("1");
     const second = h.post("2");
-    await h.refuse(0, "gone");
-    expect(first.state).toBe("failed");
-    expect(await first.outcome).toEqual(failed({ kind: "transport", cause: "gone" }));
+    await h.refuse(0, cause);
+    expect(first.state).toBe(state);
+    expect(await first.outcome).toEqual(
+      state === "failed" ? failed({ kind: "transport", cause }) : unknown("transport", { cause }),
+    );
     await h.handOver(1);
     expect(second.state).toBe("completed");
   });
@@ -435,7 +476,7 @@ describe.each(kinds)("the backlog of a %s", (kind) => {
       expect(send(h, "b").state).toBe("failed");
       if (end === "write") await h.handOver(0);
       else if (end === "cancel") waiting.cancel();
-      else await h.time.advance(30_000);
+      else await h.time.advance(60_000);
       expect(waiting.state).toBe({ write: "writing", cancel: "canceled", deadline: "failed" }[end]);
       // What ended does not give its place back twice.
       waiting.cancel();
@@ -489,7 +530,7 @@ describe("deadlines", () => {
   it("fails a call that waited too long, without writing it", async () => {
     const h = await inFlight({ deadlines: { responseMs: null } });
     const waiting = h.submit("b");
-    await h.time.advance(29_999);
+    await h.time.advance(59_999);
     expect(waiting.state).toBe("queued");
     await h.time.advance(1);
     expect(waiting.state).toBe("failed");
@@ -513,7 +554,7 @@ describe("deadlines", () => {
     h.submit("a");
     const call = h.submit("b");
     const reply = h.post("reply");
-    await h.time.advance(30_000);
+    await h.time.advance(60_000);
     expect(await call.outcome).toEqual(failed({ kind: "deadline", deadline: "queue" }));
     expect(await reply.outcome).toEqual(failed({ kind: "deadline", deadline: "write" }));
   });
@@ -601,18 +642,24 @@ describe("cancellation", () => {
     expect(h.raws()).toEqual(["a"]);
   });
 
-  it("does not claim that the peer dropped a call being written", async () => {
-    const h = harness();
-    const operation = h.submit("a");
-    operation.cancel("changed");
-    expect(operation.state).toBe("outcome-unknown");
-    expect(await operation.outcome).toEqual(unknown("canceled", { cause: "changed" }));
-    await h.refuse(0, "gone");
-    expect(operation.state).toBe("outcome-unknown");
-    // Not handed over: the peer owes no answer, and the slot is free.
-    expect(h.submit("b").state).toBe("writing");
-    h.reply("b");
-  });
+  it.each([
+    ["keeps", "gone", "queued"],
+    ["frees", new NotTransmittedError("gone"), "writing"],
+  ])(
+    "does not claim that the peer dropped a call being written, and %s the slot on a refusal",
+    async (_, cause, next) => {
+      const h = harness();
+      const operation = h.submit("a");
+      operation.cancel("changed");
+      expect(operation.state).toBe("outcome-unknown");
+      expect(await operation.outcome).toEqual(unknown("canceled", { cause: "changed" }));
+      await h.refuse(0, cause);
+      expect(operation.state).toBe("outcome-unknown");
+      // Only a proof says that the peer owes no answer.
+      expect(h.submit("b").state).toBe(next);
+      h.outbound.close();
+    },
+  );
 
   it.each(["reply", "response deadline"])("keeps the slot until the %s", async (end) => {
     const h = await inFlight();
@@ -858,7 +905,7 @@ describe("a scheduler or a signal that throws", () => {
     expect(await queued!.outcome).toEqual(unknown("closed", { cause: "cut" }));
     expect(await send.outcome).toEqual(closed);
     await h.handOver(1);
-    await h.time.advance(30_000);
+    await h.time.advance(60_000);
   });
 
   it.each<[string, () => void]>([
@@ -1061,9 +1108,13 @@ describe("a written text", () => {
     expect(texts).toEqual(["1"]);
   });
 
-  it.each(["reject", "throw"])("is not told when the transport refuses it (%s)", async (how) => {
+  it.each([
+    ["reject", new Error("gone")],
+    ["throw", new Error("gone")],
+    ["reject", new NotTransmittedError("gone")],
+    ["throw", new NotTransmittedError("gone")],
+  ])("is not told when the transport refuses it (%s %o)", async (how, cause) => {
     const { texts, as } = writtenTexts();
-    const cause = new Error("gone");
     const h = harness({
       write: () => {
         if (how === "throw") throw cause;
@@ -1072,13 +1123,16 @@ describe("a written text", () => {
     });
     const refused = [h.submit("a", as("a")), h.post("1", as("1"))];
     refused.push(h.post("send", { messageId: "s", ...as("s") }));
-    for (const { outcome } of refused) {
-      expect(await outcome).toEqual(failed({ kind: "transport", cause }));
-    }
+    const expected =
+      cause instanceof NotTransmittedError
+        ? failed({ kind: "transport", cause })
+        : unknown("transport", { cause });
+    for (const { outcome } of refused) expect(await outcome).toEqual(expected);
     const canceled = h.submit("b", as("b"));
     canceled.cancel();
     await h.time.advance(0);
     expect(texts).toEqual([]);
+    h.outbound.close();
   });
 
   it.each(kinds)("is as any other when its callback throws (%s)", async (kind) => {

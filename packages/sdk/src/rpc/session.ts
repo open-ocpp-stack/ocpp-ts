@@ -35,7 +35,11 @@ import type { Clock, IdGenerator, Scheduler, Transport } from "./ports.js";
 type SessionVersion = ProtocolProfile["version"];
 
 // Contravariant: a session may forget vendor actions and never gains one.
-declare class SessionIdentity<Vendor> {
+/**
+ * Part of what a {@link Session} is, named so that declarations can spell an
+ * inferred session. A type only: it has no value.
+ */
+export declare class SessionIdentity<Vendor> {
   private readonly identity: (vendor: Vendor) => void;
 }
 
@@ -133,11 +137,13 @@ export function openSession<
   readonly limits: QueueLimits;
   readonly deadlines: ResolvedDeadlines;
   readonly history: CallHistory;
+  /** Called once, when the session ends. */
+  readonly ended?: () => void;
   readonly identity: string;
   readonly transport: Transport;
 }): Session<V, B, R> {
   const { offer, binding, role, clock, scheduler, ids, limits, deadlines } = options;
-  const { history, identity, transport, middleware, handlers } = options;
+  const { history, ended, identity, transport, middleware, handlers } = options;
   const { version } = offer;
   const session = Object.freeze({ version, binding, role }) as unknown as Session<V, B, R>;
   const engine = createEngine({
@@ -147,6 +153,7 @@ export function openSession<
     clock,
     scheduler,
     history,
+    ...(ended && { ended }),
     limits,
     deadlines,
     handling: {

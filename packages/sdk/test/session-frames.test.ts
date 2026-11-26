@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { call, onCall, onEvent, onSend, send } from "../src/index.js";
+import { call, NotTransmittedError, onCall, onEvent, onSend, send } from "../src/index.js";
 import * as root from "../src/index.js";
 import * as wire from "../src/wire/index.js";
 import { openPeer, reported } from "./session-peer.js";
@@ -311,34 +311,43 @@ describe("session encoding of values JSON would alter", () => {
   });
 });
 
-// `Transport.write` rejects only if the text was not handed over.
+// A `Transport.write` that rejects may have sent the text, unless it proves otherwise.
 describe("session over a transport that refuses a text", () => {
   const cause = new Error("The peer is gone");
-  const refusing = <V extends "1.6" | "2.1">(version: V) => {
-    const { session } = openPeer(version, "station", () => Promise.reject(cause));
+  const proof = new NotTransmittedError("Not sent", { cause });
+  const refusing = <V extends "1.6" | "2.1">(version: V, error: unknown) => {
+    const { session } = openPeer(version, "station", () => Promise.reject(error));
     const frames: unknown[] = [];
     onEvent(session, "frame", (event) => frames.push(event));
     return { session, frames };
   };
+  const refusals = [
+    [
+      "does not know the outcome of",
+      cause,
+      { kind: "outcome-unknown", reason: "transport", cause },
+    ],
+    ["fails", proof, { kind: "transport", cause: proof }],
+  ] as const;
 
-  it("resolves a call as a transport failure carrying the cause", async () => {
-    const { session, frames } = refusing("1.6");
+  it.each(refusals)("%s a call whose write is refused", async (_, error, expected) => {
+    const { session, frames } = refusing("1.6", error);
     await expect(call(session, "BootNotification", legacyBoot)).resolves.toEqual({
       ok: false,
-      error: { kind: "transport", cause },
+      error: expected,
     });
     expect(frames).toEqual([]);
   });
 
-  it("resolves a send as a transport failure carrying the cause", async () => {
-    const { session, frames } = refusing("2.1");
+  it.each(refusals)("%s a send whose write is refused", async (_, error, expected) => {
+    const { session, frames } = refusing("2.1", error);
     const outcome = send(session, "NotifyPeriodicEventStream", {
       id: 0,
       pending: 0,
       basetime: "2026-01-01T00:00:00Z",
       data: [{ t: 0, v: "10" }],
     });
-    await expect(outcome).resolves.toEqual({ ok: false, error: { kind: "transport", cause } });
+    await expect(outcome).resolves.toEqual({ ok: false, error: expected });
     expect(frames).toEqual([]);
   });
 

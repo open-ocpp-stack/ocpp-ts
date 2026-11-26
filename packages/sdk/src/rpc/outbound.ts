@@ -3,6 +3,7 @@ import { expect } from "../validation/extensions.js";
 import { isObject } from "../wire/frames.js";
 import type { History } from "./history.js";
 import type { OperationState, OutboundFailure } from "./operations.js";
+import { NotTransmittedError } from "./ports.js";
 import type { IdGenerator, Scheduler } from "./ports.js";
 
 /**
@@ -25,7 +26,7 @@ export interface QueueLimits {
  * `Infinity` set none.
  */
 export interface Deadlines {
-  /** Until the write starts. 30 s by default. */
+  /** Until the write starts. 60 s by default. */
   readonly queueMs?: number | null | undefined;
   /**
    * To the end of the write. 10 s by default. From its start for a CALL, and from
@@ -114,7 +115,7 @@ type ReplyMatch<Context> =
   | { readonly kind: "unmatched" };
 
 export interface OutboundOptions<Context> {
-  /** Hands a text over, as `Transport.write` does. */
+  /** Hands a text over, as `Transport.write` does, and fails as it does. */
   readonly write: (raw: string) => Promise<void>;
   readonly scheduler: Scheduler;
   readonly ids: IdGenerator;
@@ -136,8 +137,10 @@ export interface OutboundOptions<Context> {
  * that wait for no reply go ahead of the waiting CALLs.
  *
  * The CALL in flight gives its place to the next one when its reply arrives,
- * when its response deadline elapses or when the transport rejects its write.
- * Canceling it does not: the peer has neither answered nor timed out.
+ * when its response deadline elapses or when the transport proves that its
+ * write did not leave ({@link NotTransmittedError}). Canceling it does not, nor
+ * does another failure of its write: the peer may have the CALL, and has
+ * neither answered nor timed out.
  */
 export interface Outbound<Context, Value, Failure> {
   /**
@@ -194,6 +197,8 @@ interface Job {
   isTaken(): boolean;
   started(): void;
   written(): void;
+  /** The write failed, and the peer may have the text: as {@link written}, untold. */
+  unconfirmed(): void;
   /** Ends the operation, which has not ended, with a failure. */
   fail(failure: OutboundFailure): void;
 }
@@ -206,12 +211,17 @@ interface SlotHolder<Context, Value, Failure> {
   reply(result: Result<Value, Failure>): void;
 }
 
+/** Why a write did not start: the transport never had the text. */
+class NotStarted {
+  constructor(readonly cause: unknown) {}
+}
+
 const MAX_ID_COLLISIONS = 16;
 
 const defaultLimits: QueueLimits = { maxMessages: 64, maxBytes: 2 ** 20 };
 
 const defaultDeadlines: ResolvedDeadlines = {
-  queueMs: 30_000,
+  queueMs: 60_000,
   writeMs: 10_000,
   responseMs: 30_000,
   totalMs: null,
@@ -385,10 +395,17 @@ export function createOutbound<Context, Value, Failure>(
     slot = undefined;
   };
 
-  /** The write of a job. The transport may call back, or throw, before it returns. */
+  /**
+   * The write of a job. The transport may call back, or throw, before it returns.
+   * Rejects with a {@link NotStarted} when the transport did not get the text.
+   */
   const handOver = (job: Job): Promise<void> => {
     try {
       job.started();
+    } catch (cause) {
+      return Promise.reject(new NotStarted(cause));
+    }
+    try {
       return Promise.resolve(write(job.raw));
     } catch (cause) {
       return Promise.reject(cause);
@@ -407,10 +424,19 @@ export function createOutbound<Context, Value, Failure>(
         writing = false;
         pump();
       },
-      (cause: unknown) => {
-        // Not handed over: the peer owes no answer.
-        if (live.has(job)) job.fail({ kind: "transport", cause });
-        if (slot?.job === job) release(slot);
+      (error: unknown) => {
+        if (error instanceof NotStarted || error instanceof NotTransmittedError) {
+          // Not handed over: the peer owes no answer.
+          const cause = error instanceof NotStarted ? error.cause : error;
+          if (live.has(job)) job.fail({ kind: "transport", cause });
+          if (slot?.job === job) release(slot);
+        } else {
+          // Perhaps handed over, in part or whole (implementation policy).
+          if (live.has(job)) {
+            job.fail({ kind: "outcome-unknown", reason: "transport", cause: error });
+          }
+          job.unconfirmed();
+        }
         writing = false;
         pump();
       },
@@ -486,6 +512,7 @@ export function createOutbound<Context, Value, Failure>(
         if (written) ignoreErrors(written);
         on.written();
       },
+      unconfirmed: () => on.written(),
       fail: (error) => end(failedState(error), { ok: false, error }),
     };
     const abort = (): void => stop(job, "canceled", signal?.reason);

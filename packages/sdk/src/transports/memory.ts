@@ -13,7 +13,7 @@ type Station = Endpoint<"station", Offers>;
 type Csms = Endpoint<"csms", Offers>;
 
 /** Both ends of a connection, on the versions that both endpoints offer. */
-interface MemorySessions<S extends Station, C extends Csms> {
+export interface MemorySessions<S extends Station, C extends Csms> {
   readonly station: Extract<SessionOf<S>, { readonly version: SessionOf<C>["version"] }>;
   readonly csms: Extract<SessionOf<C>, { readonly version: SessionOf<S>["version"] }>;
 }
@@ -74,6 +74,7 @@ export function connectMemory<const S extends Station, const C extends Csms>(
   const open = (role: Role) => {
     const { clock, scheduler, ids, limits, deadlines, historyOf, middleware, handlers } =
       endpoints[role];
+    const { history, release } = historyOf(identity);
     return openSession({
       offer: negotiated.value[role],
       binding: "json",
@@ -83,7 +84,8 @@ export function connectMemory<const S extends Station, const C extends Csms>(
       ids,
       limits,
       deadlines,
-      history: historyOf(identity),
+      history,
+      ended: release,
       middleware,
       handlers,
       identity,

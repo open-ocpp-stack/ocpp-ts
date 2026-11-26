@@ -140,7 +140,8 @@ type Occurrence =
       readonly messageId: string;
     };
 
-interface EventBase {
+/** What every {@link SessionEvent} has. */
+export interface EventBase {
   /** Position of the event among all those of its session, from 1. */
   readonly sequence: number;
   /** Time of the event by the clock of the endpoint, in ISO 8601 and UTC. */
