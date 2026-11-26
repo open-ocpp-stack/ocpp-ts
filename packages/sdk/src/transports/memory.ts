@@ -74,6 +74,7 @@ export function connectMemory<const S extends Station, const C extends Csms>(
   const open = (role: Role) => {
     const { clock, scheduler, ids, limits, deadlines, historyOf, middleware, handlers } =
       endpoints[role];
+    const { history, release } = historyOf(identity);
     return openSession({
       offer: negotiated.value[role],
       binding: "json",
@@ -83,7 +84,8 @@ export function connectMemory<const S extends Station, const C extends Csms>(
       ids,
       limits,
       deadlines,
-      history: historyOf(identity),
+      history,
+      ended: release,
       middleware,
       handlers,
       identity,

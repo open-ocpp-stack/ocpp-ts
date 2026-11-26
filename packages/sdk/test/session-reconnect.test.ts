@@ -430,3 +430,47 @@ it.each(editions)("gives the two endpoints of a link the same id on %s", async (
   expect(outcomes).toEqual([replied("csms"), replied("station")]);
   expect(time.pending).toBe(0);
 });
+
+// An endpoint keeps the histories of its connected identities, and of the last 1,024 disconnected.
+describe("the histories of a CSMS", () => {
+  /**
+   * Has a connection of `first` send "a" and end, `open` other connections of it
+   * last, from before or from after that end, then `count` other identities
+   * connect and disconnect. Gives the id of a CALL on a new connection of `first`.
+   */
+  async function idAfter(count: number, open: "none" | "before" | "after" = "none") {
+    const x = reconnecting("2.0.1", "csms", scriptedIds("a", "a", "b"));
+    const first = x.connect("first");
+    if (open === "before") x.connect("first");
+    const old = first.submit("old");
+    await x.settle();
+    await first.receive("a", "old");
+    expect(await old.outcome).toEqual(replied("old"));
+    await first.disconnect();
+    if (open === "after") x.connect("first");
+    for (let index = 0; index < count; index += 1) {
+      await x.connect(`other-${index}`).disconnect();
+    }
+    const again = x.connect("first");
+    const operation = again.submit("new");
+    await x.settle();
+    await again.receive(operation.messageId, "new");
+    expect(await operation.outcome).toEqual(replied("new"));
+    return operation.messageId;
+  }
+
+  it.each([
+    [1024, "b"],
+    [1025, "a"],
+  ] as const)("of %i disconnected identities, gives the first one %s", async (count, id) => {
+    expect(await idAfter(count - 1)).toBe(id);
+  });
+
+  it("keeps the history of an identity while one of its connections lasts", async () => {
+    expect(await idAfter(1025, "before")).toBe("b");
+  });
+
+  it("keeps the history of an identity that connected again", async () => {
+    expect(await idAfter(1025, "after")).toBe("b");
+  });
+});

@@ -125,17 +125,44 @@ export interface EndpointInternals {
   readonly handlers: ReturnType<typeof limitsOf>;
   /**
    * The ids that the endpoint gave on its connections of one station identity,
-   * successive or overlapping. Kept as long as the endpoint.
+   * successive or overlapping, for a new connection: `release` tells, once, that
+   * it has ended. A history is kept while one of its connections lasts, then until
+   * {@link RETAINED_IDENTITIES} identities more recently disconnected push it out.
    */
-  readonly historyOf: (identity: string) => CallHistory;
+  readonly historyOf: (identity: string) => {
+    readonly history: CallHistory;
+    readonly release: () => void;
+  };
 }
+
+/** How many disconnected station identities an endpoint keeps the history of. */
+const RETAINED_IDENTITIES = 1024;
 
 function createHistories(): EndpointInternals["historyOf"] {
   const histories = new Map<string, CallHistory>();
+  // How many connections each connected identity has.
+  const connections = new Map<string, { count: number }>();
+  // From the oldest to the newest disconnection.
+  const disconnected = new Set<string>();
   return (identity) => {
     const history: CallHistory = histories.get(identity) ?? createHistory();
     histories.set(identity, history);
-    return history;
+    disconnected.delete(identity);
+    const connected = connections.get(identity) ?? { count: 0 };
+    connected.count += 1;
+    connections.set(identity, connected);
+    const release = () => {
+      connected.count -= 1;
+      if (connected.count > 0) return;
+      connections.delete(identity);
+      disconnected.add(identity);
+      for (const oldest of disconnected) {
+        if (disconnected.size <= RETAINED_IDENTITIES) break;
+        disconnected.delete(oldest);
+        histories.delete(oldest);
+      }
+    };
+    return { history, release };
   };
 }
 

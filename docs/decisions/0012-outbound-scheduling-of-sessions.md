@@ -51,6 +51,11 @@ For a write that the transport refuses:
 - Unknown unless the transport proves it did not leave
 - Always not handed over
 
+For the histories of the station identities:
+
+- Those of the connected identities and of the last 1,024 disconnected
+- One for each identity, as long as the endpoint
+
 ## Decision Outcome
 
 Chosen options: "One for all editions", "Kept until its reply or its response deadline",
@@ -159,8 +164,13 @@ submits more CALLs at once, and wants them all sent after timeouts, raises `queu
 
 - The scope is that of J16E §3.1 and P4 §4.1.4, for 1.6 too, and it counts SENDs.
 - An endpoint remembers the last 256 ids that it gave, for each station identity, over
-  successive and overlapping connections. An id enters when its write starts. A history lasts as
-  long as its endpoint: there is one for each identity that ever connected.
+  successive and overlapping connections. An id enters when its write starts. An endpoint keeps
+  the histories of the identities with a connection, and of the last 1,024 that disconnected
+  (implementation policy, after the review of #157: a history per identity that ever connected
+  grew with the number of stations). An identity that connects again leaves the disconnected
+  ones. Beyond 1,024, the identity disconnected first is evicted, and its ids are forgotten: when
+  it connects again, its history starts empty, a repeat of one of its ids is not caught, and a
+  reply to one of them is `unmatched`.
 - The generator carries the rule: it must not give an id twice in that scope. The history is
   not a proof of uniqueness. It catches a repeat within its 256 ids, and an id repeated after
   256 others is sent; a late reply to the first message with that id may then settle the new
@@ -203,7 +213,10 @@ written or awaited a reply is `outcome-unknown`, and no timer stays. Two edges:
 - Bad, because an application that cancels a CALL waits up to `responseMs` for the next one.
 - Bad, because handlers that await a CALL of their own, on both sides, can wait for each other
   when other CALLs are ahead. Their deadlines end it.
-- Bad, because an endpoint with many identities keeps a history for each. Nothing evicts them.
+- Neutral, because an endpoint keeps a history for each connected identity, and for 1,024
+  disconnected ones: at most about 1,024 × 256 ids beyond those of its connections.
+- Bad, because a station that reconnects after 1,024 others have disconnected starts with an
+  empty history: only the generator then keeps its ids apart.
 - Bad, because a process that restarts forgets the ids it gave: a generator that repeats itself
   across restarts is not caught.
 
@@ -284,6 +297,18 @@ Limits left to other issues:
 
 - Good, because the next CALL starts at once.
 - Bad, because it claims that the peer did not act on a text a real transport may have sent.
+
+### Those of the connected identities and of the last 1,024 disconnected
+
+- Good, because the memory of an endpoint no longer grows with every station it has seen.
+- Good, because a station that reconnects soon keeps its history.
+- Bad, because a station that reconnects after 1,024 others have disconnected starts again
+  with an empty history.
+
+### One for each identity, as long as the endpoint
+
+- Good, because a station keeps its history however long it stays away.
+- Bad, because the memory grows with the number of stations ever seen, without a bound.
 
 ## More Information
 

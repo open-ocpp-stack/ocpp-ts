@@ -133,11 +133,13 @@ export function openSession<
   readonly limits: QueueLimits;
   readonly deadlines: ResolvedDeadlines;
   readonly history: CallHistory;
+  /** Called once, when the session ends. */
+  readonly ended?: () => void;
   readonly identity: string;
   readonly transport: Transport;
 }): Session<V, B, R> {
   const { offer, binding, role, clock, scheduler, ids, limits, deadlines } = options;
-  const { history, identity, transport, middleware, handlers } = options;
+  const { history, ended, identity, transport, middleware, handlers } = options;
   const { version } = offer;
   const session = Object.freeze({ version, binding, role }) as unknown as Session<V, B, R>;
   const engine = createEngine({
@@ -147,6 +149,7 @@ export function openSession<
     clock,
     scheduler,
     history,
+    ...(ended && { ended }),
     limits,
     deadlines,
     handling: {

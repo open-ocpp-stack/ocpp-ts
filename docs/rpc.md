@@ -270,10 +270,12 @@ edition, and counts SENDs.
   make a repeat improbable, not impossible. `createSeededIds` of `/testing` is for tests only: two
   generators with one seed give the same ids.
 - An endpoint also remembers the last 256 ids it gave for each station identity, over successive
-  and overlapping connections, as long as the endpoint itself. A generator that gives one of them,
-  or one in use on the connection, is asked again, up to 16 times. An id repeated after 256 others
-  is not caught: it is sent, and a late reply to the first message with it may settle the new
-  CALL.
+  and overlapping connections. It keeps the memories of the identities with a connection, and of
+  the last 1,024 that disconnected. Beyond, it forgets the identity disconnected first: when that
+  station connects again, nothing of its ids is remembered, and a reply to one of them is
+  `unmatched`. A generator that gives one of the ids remembered, or one in use on the connection,
+  is asked again, up to 16 times. An id repeated after 256 others is not caught: it is sent, and a
+  late reply to the first message with it may settle the new CALL.
 - The id enters that memory when its write starts. If another connection took it meanwhile, the
   text is not written, and the operation ends as `transport`.
 - A reply settles only the CALL in flight with its id, on its connection. Any other CALLRESULT or

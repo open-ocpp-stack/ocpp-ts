@@ -30,8 +30,10 @@ export interface Scheduler {
  *
  * An endpoint only catches a repeat of the last 256 ids it gave to the identity,
  * and asks again then. An id repeated after 256 others is sent, and a late reply
- * to the first message with it may then settle the new CALL (docs/rpc.md,
- * "Message ids and late replies").
+ * to the first message with it may then settle the new CALL. Beyond 1,024
+ * disconnected identities, it forgets those of the identity disconnected first,
+ * which then starts again with nothing remembered (docs/rpc.md, "Message ids and
+ * late replies").
  *
  * The default gives random version 4 UUIDs (`crypto.randomUUID()`): a repeat is
  * improbable, not excluded. `createSeededIds` of `/testing` is for tests only.

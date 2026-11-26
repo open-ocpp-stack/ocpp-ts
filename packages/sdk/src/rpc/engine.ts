@@ -79,6 +79,7 @@ export function createEngine({
   clock,
   scheduler,
   history,
+  ended: onEnd,
   limits,
   deadlines,
   handling,
@@ -90,6 +91,8 @@ export function createEngine({
   readonly scheduler: Scheduler;
   /** Shared by the connections to the same peer. */
   readonly history: CallHistory;
+  /** Called once, when the channel is closed. */
+  readonly ended?: () => void;
   readonly limits: QueueLimits;
   /** The defaults of the CALLs, and of the writes. */
   readonly deadlines: ResolvedDeadlines;
@@ -197,6 +200,7 @@ export function createEngine({
       // First: what a listener of an aborted signal sends is closed too.
       outbound.close(cause);
       inbound.abort(cause);
+      onEnd?.();
     },
   });
 
