@@ -68,6 +68,38 @@ describe("signed meter values", () => {
   });
 });
 
+describe("a rule runs only where strict validation finds the payload wrong", () => {
+  const { removeNull: removeNullData } = rulesOf("incoming-request", "DataTransfer");
+  const rules = [removeNullData("/data", undefined, "data"), removeNullData("/messageId")];
+
+  it.each(modes.slice(1))("keeps a valid null beside a wrong one, in %s", async (mode) => {
+    const peer = open(internalsOf("2.0.1", { mode, profiles: [profile("2.0.1", rules)] }));
+    const handled = peer.handle("DataTransfer", { status: "Accepted" });
+    await peer.receive("DataTransfer", { vendorId: "Acme", data: null, messageId: null });
+    expect(handled).toEqual(mode === "apply" ? [{ vendorId: "Acme", data: null }] : []);
+    expect(peer.events[0]?.rules).toEqual([
+      { profile: "test-profile", rule: "data", status: "skipped", reason: "no-match" },
+      {
+        profile: "test-profile",
+        rule: "null",
+        status: mode === "apply" ? "applied" : "would-apply",
+        matches: 1,
+      },
+    ]);
+    expect(peer.captured[0]?.normalized).toEqual({ vendorId: "Acme", data: null });
+  });
+
+  it("keeps a valid null when another property is wrong", async () => {
+    const peer = open(internalsOf("2.0.1", { mode: "apply", profiles: [profile("2.0.1", rules)] }));
+    const handled = peer.handle("DataTransfer", { status: "Accepted" });
+    await peer.receive("DataTransfer", { vendorId: "Acme", data: null, messageId: 7 });
+    expect(handled).toEqual([]);
+    expect(peer.events[0]?.verdict).toBe("refused");
+    expect(peer.events[0]?.rules.map(({ status }) => status)).toEqual(["skipped", "skipped"]);
+    expect(peer.captured[0]?.normalized).toBeUndefined();
+  });
+});
+
 // OCPP 1.6 edition 2 §7.29: `value` is a CiString500Type, a maxLength of 500 in its schema.
 describe("a GetConfiguration value of 1.6 that is too long", () => {
   const { rename: renameReply, removeNull: removeNullReply } = rulesOf(
@@ -240,9 +272,13 @@ describe("the limits of the schema engine hold for a normalized payload", () => 
     [key]: Array.from({ length: count }, () => ({ timestamp: at, sampledValue: [{ value: 1 }] })),
   });
   const given = profile("1.6", [rename("/MeterValue", "meterValue")]);
-  const normalize = (payload: object) =>
-    applyRules(compileRules(given, "1.6")("MeterValues", "incoming-request"), payload, "apply")
+  const strict = createValidator({ version: "1.6", schemas: schemas16 });
+  const normalize = (payload: object) => {
+    const result = strict.validate("MeterValues", "request", payload);
+    const rules = compileRules(given, "1.6")("MeterValues", "incoming-request");
+    return applyRules(rules, payload, "apply", result.ok ? [] : result.error.diagnostics)
       .normalized;
+  };
 
   it.each([
     [{ maxDepth: 2 }, 1, [["/meterValue/0/sampledValue", "maxDepth"]]],

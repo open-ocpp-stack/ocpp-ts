@@ -83,6 +83,40 @@ export function compileRules(profile: CompatibilityProfile, version: Version): R
   return (action, direction) => groups.get(key(action, direction)) ?? NO_RULES;
 }
 
+/** Where strict validation found the payload wrong: one of its diagnostics. */
+export interface Diagnostic {
+  /** RFC 6901 JSON Pointer to the node. */
+  readonly instancePath: string;
+  readonly keyword: string;
+}
+
+/**
+ * The diagnostics of a payload, indexed: the nodes at or above a diagnostic, and
+ * the objects that miss a property or have one too many.
+ */
+interface Flags {
+  readonly reached: ReadonlySet<string>;
+  readonly structure: ReadonlySet<string>;
+}
+
+// The engine reports these at the object, with no name of the property.
+const STRUCTURE = ["additionalProperties", "required"];
+
+function flagsOf(diagnostics: readonly Diagnostic[]): Flags {
+  const reached = new Set<string>();
+  const structure = new Set<string>();
+  for (const { instancePath, keyword } of diagnostics) {
+    if (STRUCTURE.includes(keyword)) structure.add(instancePath);
+    for (let end = instancePath.length; end > 0; end = instancePath.lastIndexOf("/", end - 1)) {
+      reached.add(instancePath.slice(0, end));
+    }
+  }
+  return { reached, structure };
+}
+
+/** RFC 6901 §3: `~` and `/` are escaped in a token, `~` first. */
+const escape = (key: string | number) => String(key).replaceAll("~", "~0").replaceAll("/", "~1");
+
 type Container = Record<string | number, unknown>;
 
 /** A value on the way to a property, and the copy that replaces it once it changes. */
@@ -134,16 +168,37 @@ function replace(site: Site, value: Container): void {
   }
 }
 
+const pointerOf = (site: Site): string =>
+  site.parent === undefined ? "" : `${pointerOf(site.parent)}/${escape(site.key)}`;
+
+/**
+ * Whether strict validation found the property of this object wrong: a
+ * diagnostic at or under it, or, for a rename, a property missing from the
+ * object or one too many in it.
+ */
+function isFlagged(site: Site, rule: CompiledRule, flags: Flags): boolean {
+  const holder = pointerOf(site);
+  return (
+    flags.reached.has(`${holder}/${escape(rule.path.property)}`) ||
+    (rule.to !== undefined && flags.structure.has(holder))
+  );
+}
+
 /** Runs one rule on `payload`, which it does not change. */
-function run(rule: CompiledRule, payload: unknown): { payload: unknown; outcome: RuleOutcome } {
+function run(
+  rule: CompiledRule,
+  payload: unknown,
+  flags: Flags,
+): { payload: unknown; outcome: RuleOutcome } {
   const { id, path, to } = rule;
   const { property } = path;
   const root: Site = { value: payload, parent: undefined, key: "" };
   const matching = sitesOf(root, path).filter(
-    ({ value }) =>
-      isObject(value) &&
-      Object.hasOwn(value, property) &&
-      (to !== undefined || value[property] === null),
+    (site) =>
+      isObject(site.value) &&
+      Object.hasOwn(site.value, property) &&
+      (to !== undefined || site.value[property] === null) &&
+      isFlagged(site, rule, flags),
   );
   if (matching.length === 0) {
     return { payload, outcome: { rule: id, status: "skipped", reason: "no-match" } };
@@ -167,15 +222,22 @@ function run(rule: CompiledRule, payload: unknown): { payload: unknown; outcome:
  * before left. Nothing is changed in place. A rule changes all the objects it
  * matches, or none. Audit runs the same rules, and records `would-apply` for those
  * that change the payload: its caller must not use `normalized` as the payload.
+ *
+ * A rule matches only where `diagnostics`, those of the strict validation of
+ * `payload`, find it wrong: at or under the property, or, for a rename, at its
+ * object for a missing property or one too many. A rule that follows a rename
+ * finds no diagnostic in what it renamed, since they name the payload as received.
  */
 export function applyRules(
   rules: readonly CompiledRule[],
   payload: unknown,
   mode: Exclude<CompatibilityMode, "strict">,
+  diagnostics: readonly Diagnostic[],
 ): Normalization {
+  const flags = flagsOf(diagnostics);
   let normalized = payload;
   const outcomes = rules.map((rule): RuleOutcome => {
-    const result = run(rule, normalized);
+    const result = run(rule, normalized, flags);
     normalized = result.payload;
     return mode === "audit" && result.outcome.status === "applied"
       ? { ...result.outcome, status: "would-apply" }

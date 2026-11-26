@@ -863,7 +863,7 @@ rule concerns one CALL action, that every version of the profile has, and one di
 
 | `behavior`                      | Direction                               | What it changes                                                                                                                                                              |
 | ------------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `remove-null-optional-property` | `incoming-request`, `incoming-response` | Takes away the property at `path` when its value is `null`. It reads no schema: its author states that the property is optional.                                             |
+| `remove-null-optional-property` | `incoming-request`, `incoming-response` | Takes away the property at `path` when its value is `null` and strict validation finds it wrong there.                                                                       |
 | `rename-property`               | `incoming-request`, `incoming-response` | Renames the property at `path` to `to`. It is rejected, for all the objects of the path, when one of them already has `to`. The property becomes the last one of its object. |
 | `accept-long-error-description` | `incoming-response`, 2.0.1 and 2.1      | Nothing in a payload: see [long descriptions](#over-long-descriptions).                                                                                                      |
 
@@ -894,6 +894,12 @@ steps and their order do not change. They run only when:
 
 A deeper or larger payload gets its strict answer, without a `compatibility` event. Both limits are
 implementation policy, and bound what a refused payload costs.
+
+A rule matches only where strict validation finds the payload wrong: a diagnostic at or under the
+property, or, for `rename-property`, one at its object that says a property is missing or one too
+many (the engine names neither). A `null` that the schema accepts, such as `data` of a 2.0.1
+`DataTransfer`, stays when a rule removes a `messageId: null` beside it. The diagnostics name the
+payload as received: a rule after a rename finds none in what was renamed.
 
 When a rule changed something, the result is validated once more, by the validator of the offer with
 its registries. If it is valid, `apply` hands it over. If it is not, or that validation throws, the

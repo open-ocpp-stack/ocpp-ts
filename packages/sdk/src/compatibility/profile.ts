@@ -41,10 +41,10 @@ type PayloadRuleScope<Action extends string> = RuleScope<Action> & {
 };
 
 /**
- * Removes the property when its value is `null`. The rule reads no schema: its
- * author states that the property is optional. It also removes a `null` that
- * the schema accepts, as in `data` of a 2.0.1 `DataTransfer`. The validation
- * that follows only refuses the payload when the property is required.
+ * Removes the property when its value is `null` and strict validation reported a
+ * diagnostic at it. A `null` that the schema accepts, as in `data` of a 2.0.1
+ * `DataTransfer`, stays. The validation that follows refuses the payload when
+ * the property is required.
  */
 type RemoveNullOptionalPropertyRule<Action extends string = string> = PayloadRuleScope<Action> & {
   readonly behavior: "remove-null-optional-property";
@@ -52,7 +52,9 @@ type RemoveNullOptionalPropertyRule<Action extends string = string> = PayloadRul
 
 /**
  * Renames the property, when no object it would change has a property `to`. It
- * becomes the last one of its object.
+ * becomes the last one of its object. Only where strict validation reported a
+ * diagnostic at or under the property, or a missing property or one too many
+ * at its object.
  */
 type RenamePropertyRule<Action extends string = string> = PayloadRuleScope<Action> & {
   readonly behavior: "rename-property";

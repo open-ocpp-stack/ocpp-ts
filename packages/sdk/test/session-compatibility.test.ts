@@ -565,7 +565,8 @@ describe("no rule runs", () => {
         action: "DataTransfer",
         direction: "incoming-request",
         payload: payload as never,
-        failure: {} as never,
+        // What strict validation says of the null messageId of `wide`.
+        failure: { diagnostics: [{ instancePath: "/messageId", keyword: "type" }] } as never,
       },
       () => true,
     );

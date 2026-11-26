@@ -95,6 +95,16 @@ policy.
 - Profiles run in the order of the offer, and rules in the order of each profile, each on what
   the one before left. A rule changes all the objects that it matches, or none: a rename is
   rejected when one of them already has the new name.
+- **Only where strict validation points.** A rule matches an object only where a diagnostic of the
+  strict failure is at or under its property, or, for a rename, where one at the object says that
+  it misses a property or has one too many (`required`, `additionalProperties`: the engine reports
+  them at the object, without the name). So `remove-null-optional-property` keeps a `null` that the
+  schema accepts, such as `data` of a 2.0.1 `DataTransfer`, beside a `messageId: null` that it
+  removes. The second validation alone did not prevent that: the result was valid, with a property
+  less. The review of #167 found it, and this replaces "rules rely on the second validation". Two
+  limits remain: a rename at an object that misses or has another property, and a rule after a
+  rename, which finds no diagnostic in what was renamed, since the diagnostics name the payload as
+  received.
 - When a rule changed something, the result is validated again, by the same validator with the
   same registries. In `apply`, a valid result takes the place of the payload. In every other case,
   the outcome is the strict one, with the failure of the first validation. `audit` is always the
@@ -186,8 +196,10 @@ sets no limit, so a profile that lists it cannot have the rule.
 - Good, because `audit` measures a peer without accepting anything.
 - Good, because a profile is reviewable data, and its `reason` travels with it.
 - Neutral, because a refused payload that a rule changes is validated twice, and copied.
-- Neutral, because a rule reads no schema: the second validation decides whether the result is
-  valid.
+- Good, because a rule changes only what strict validation finds wrong: a valid property stays.
+- Neutral, because a rule reads no schema itself: the diagnostics place it, and the second
+  validation decides whether the result is valid.
+- Bad, because a rule after a rename finds no diagnostic in what was renamed.
 - Bad, because the application maps its stations to offers by itself. A connection that takes an
   offer takes its profiles, whatever the station.
 - Good, because an application that only listens to events never holds a payload of the peer.

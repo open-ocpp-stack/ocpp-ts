@@ -91,9 +91,8 @@ versions of the profile have. `remove-null-optional-property` and
 `rename-property` change the property at their `path`: a JSON Pointer
 ([RFC 6901](https://www.rfc-editor.org/rfc/rfc6901)) in which the token `*`
 stands for every item of a list, as in `/values/*/values`. A path starts
-and ends with a property name. The removal reads no schema: it takes away any
-`null` at its path, and the author of the rule states that the property is
-optional. Empty tokens, list indexes and `__proto__` are refused, and no path names
+and ends with a property name. A rule changes a property only where strict
+validation found the payload wrong: see [when rules run](rpc.md#when-rules-run). Empty tokens, list indexes and `__proto__` are refused, and no path names
 a property called `*`. The new name of a rename follows the same rule, and is not
 escaped.
 No path, and no new path of a rename, is on, above or into signed data: see

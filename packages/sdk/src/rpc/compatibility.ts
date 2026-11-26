@@ -149,7 +149,7 @@ export function createCompatibility(
       if (selected.length === 0 || isBeyondLimits(payload)) return undefined;
       let candidate: unknown = payload;
       const rules = selected.flatMap(({ profile, rules: own }) => {
-        const { normalized, outcomes } = applyRules(own, candidate, mode);
+        const { normalized, outcomes } = applyRules(own, candidate, mode, failure.diagnostics);
         candidate = normalized;
         return outcomes.map((outcome) => ({ profile, ...outcome }));
       });
