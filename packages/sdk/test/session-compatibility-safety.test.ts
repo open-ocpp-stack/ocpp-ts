@@ -20,78 +20,44 @@ const modern = ["2.0.1", "2.1"] as const;
 const at = "2026-01-01T00:00:00Z";
 const { rename, removeNull } = rulesOf("incoming-request", "MeterValues");
 
-describe("a rename above a signed meter value carries it over as received", () => {
-  // Spacing, escapes and trailing zeros are in the text, so a copy that
-  // normalized one would show.
-  const signedMeterValue = {
-    signedMeterData: "T0NNRnx7IkZWIjoiMS4wIn0= \u0000é🔌",
-    signingMethod: "",
-    encodingMethod: " OCMF ",
-    publicKey: "MFYwEAYHKoZIzj0CAQ==\r\n",
-    customData: { vendorId: "v", SignedMeterValue: null, n: [1e-7, null, {}] },
-  };
-  const sampled = { signedMeterValue, value: 1.5 };
-
+describe("signed meter values", () => {
+  // Before the inventory of signed data, these rules were taken, and the
+  // signed values carried over as received.
   it.each(
-    modern.flatMap((version) => [
-      {
-        version,
-        action: "MeterValues",
-        received: { evseId: 1, MeterValue: [{ timestamp: at, SampledValue: [sampled, sampled] }] },
-        normalized: {
-          evseId: 1,
-          meterValue: [{ timestamp: at, sampledValue: [sampled, sampled] }],
+    modern.flatMap((version) =>
+      ["MeterValues", "TransactionEvent"].flatMap((action) => [
+        { version, action, rule: rename("/MeterValue", "meterValue", action, "list") },
+        {
+          version,
+          action,
+          rule: rename("/meterValue/*/SampledValue", "sampledValue", action, "items"),
         },
-      },
-      {
-        version,
-        action: "TransactionEvent",
-        received: {
-          eventType: "Ended",
-          timestamp: at,
-          triggerReason: "StopAuthorized",
-          seqNo: 1,
-          transactionInfo: { transactionId: "t-1" },
-          MeterValue: [{ timestamp: at, SampledValue: [sampled] }],
+        {
+          version,
+          action,
+          rule: removeNull("/meterValue/*/sampledValue/*/signedMeterValue", action),
         },
-        normalized: {
-          eventType: "Ended",
-          timestamp: at,
-          triggerReason: "StopAuthorized",
-          seqNo: 1,
-          transactionInfo: { transactionId: "t-1" },
-          meterValue: [{ timestamp: at, sampledValue: [sampled] }],
-        },
-      },
-    ]),
-  )("in $action of $version", async ({ version, action, received, normalized }) => {
-    const rules = [
-      rename("/MeterValue", "meterValue", action, "list"),
-      rename("/meterValue/*/SampledValue", "sampledValue", action, "items"),
-    ];
-    const peer = open(internalsOf(version, { mode: "apply", profiles: [profile(version, rules)] }));
-    const handled = peer.handle(action, {});
-    await peer.receive(action, received);
-    expect(handled).toEqual([normalized]);
-    const items = (payload: unknown) =>
-      (payload as typeof normalized).meterValue.flatMap(({ sampledValue }) => sampledValue);
-    const texts = [handled[0], peer.captured[0]?.normalized].flatMap((payload) =>
-      items(payload).map((item) => JSON.stringify(item)),
+      ]),
+    ),
+  )("of $action in $version keep the rule $rule.path off them", ({ version, rule }) => {
+    expect(() => profile(version, [rule])).toThrow(
+      `Compatibility rule "${rule.id}" must not change signed data or what holds it`,
     );
-    expect(new Set(texts)).toEqual(new Set([JSON.stringify(sampled)]));
   });
 
-  it.each([
-    ["value", { Format: "SignedData" }, rename("/meterValue/*/sampledValue/*/Format", "format")],
-    ["list", { format: "SignedData" }, rename("/meterValue/*/SampledValue", "sampledValue")],
-  ])("in MeterValues of 1.6, whose %s is signed", async (where, format, rule) => {
+  it("of MeterValues in 1.6 keep a rule off their format", () => {
+    const rule = rename("/meterValue/*/sampledValue/*/Format", "format");
+    expect(() => profile("1.6", [rule])).toThrow("must not change signed data");
+  });
+
+  it("of MeterValues in 1.6 are carried over as received by a rename of their list", async () => {
     const value = "00AfaF 0x1E+07\u0000 01.50";
-    const list = where === "list" ? "SampledValue" : "sampledValue";
+    const rule = rename("/meterValue/*/SampledValue", "sampledValue");
     const peer = open(internalsOf("1.6", { mode: "apply", profiles: [profile("1.6", [rule])] }));
     const handled = peer.handle("MeterValues", {});
     await peer.receive("MeterValues", {
       connectorId: 1,
-      meterValue: [{ timestamp: at, [list]: [{ value, ...format }] }],
+      meterValue: [{ timestamp: at, SampledValue: [{ value, format: "SignedData" }] }],
     });
     expect(handled).toEqual([
       {
@@ -99,20 +65,6 @@ describe("a rename above a signed meter value carries it over as received", () =
         meterValue: [{ timestamp: at, sampledValue: [{ value, format: "SignedData" }] }],
       },
     ]);
-  });
-
-  it.each(modern)("and a null one that a rule of %s removes signs nothing", async (version) => {
-    const rule = removeNull("/meterValue/*/sampledValue/*/signedMeterValue");
-    const peer = open(
-      internalsOf(version, { mode: "apply", profiles: [profile(version, [rule])] }),
-    );
-    const handled = peer.handle("MeterValues", {});
-    const payload = (...sampledValue: object[]) => ({
-      evseId: 1,
-      meterValue: [{ timestamp: at, sampledValue }],
-    });
-    await peer.receive("MeterValues", payload({ value: 1, signedMeterValue: null }, sampled));
-    expect(handled).toEqual([payload({ value: 1 }, sampled)]);
   });
 });
 

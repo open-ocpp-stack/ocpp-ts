@@ -2,7 +2,7 @@
 "@open-ocpp-stack/ocpp-ts": minor
 ---
 
-A new `/compatibility` entry point exports `defineCompatibilityProfile`, which checks and freezes an opt-in profile of named rules for the deviations of a peer: `remove-null-optional-property` and `rename-property` on a JSON Pointer path, and `accept-long-error-description` on OCPP 2.0.1 and 2.1. A rule concerns one CALL action that every version of the profile has, and one direction. A rule cannot change a `signedMeterValue`.
+A new `/compatibility` entry point exports `defineCompatibilityProfile`, which checks and freezes an opt-in profile of named rules for the deviations of a peer: `remove-null-optional-property` and `rename-property` on a JSON Pointer path, and `accept-long-error-description` on OCPP 2.0.1 and 2.1. A rule concerns one CALL action that every version of the profile has, and one direction. A rule cannot change signed data or what holds it: an inventory of signed properties per version and action, checked against the schemas, and any name with `signature`, `signed` or `signing`.
 
 `defineOffer` takes `compatibility`: profiles, and a mode, `strict` by default. Their rules run on an incoming payload of a CALL, or of a CALLRESULT to a CALL sent, that strict validation refuses. `audit` refuses it as before, and `apply` hands over what the rules make of it, if strict validation accepts that. A `compatibility` event has the failure of strict validation and the outcome of each rule; the `capture` of the offer gets the original and the normalized payload. `/rpc` exports the type `CompatibilityOptions`. Offers without `compatibility` do not change.
 

@@ -10,13 +10,13 @@ const nullRule = {
   reason: "Documented vendor deviation",
 } as const;
 const renameRule = {
-  id: "meter-values-spelling",
-  action: "MeterValues",
-  direction: "incoming-request",
+  id: "configuration-spelling",
+  action: "GetConfiguration",
+  direction: "incoming-response",
   behavior: "rename-property",
-  path: "/values/*/values",
+  path: "/configurationKey/*/Value",
   to: "value",
-  reason: "The GIR 1.5 page writes values",
+  reason: "A firmware writes Value",
 } as const;
 const longRule = {
   id: "long-description",
@@ -228,7 +228,7 @@ describe("defineCompatibilityProfile", () => {
     expect(define([{ ...renameRule, to }], ["1.5"]).rules[0]).toMatchObject({ to });
   });
 
-  it.each([undefined, 7, "", "__proto__", "values", "0", "12", "-", "*"])(
+  it.each([undefined, 7, "", "__proto__", "Value", "0", "12", "-", "*"])(
     "refuses to rename to %j",
     (to) => {
       expect(() => define([{ ...renameRule, to }], ["1.5"])).toThrow(/ to must be/);
@@ -241,6 +241,8 @@ describe("defineCompatibilityProfile", () => {
     const renameAt = (path: string, to: string) => ({ ...nullAt(path), ...rename, to });
     const rename = { behavior: "rename-property" };
 
+    // The removal of a null one, a rename above one and a name that holds one were
+    // taken before the inventory of signed data (compatibility-protected.test.ts).
     it.each([
       ["a removal in one", nullAt(`${at}/signedMeterValue/publicKey`)],
       ["a removal deeper in one", nullAt(`${at}/signedMeterValue/customData/*/note`)],
@@ -249,24 +251,32 @@ describe("defineCompatibilityProfile", () => {
       ["a rename in one", renameAt(`${at}/signedMeterValue/method`, "signingMethod")],
       ["a rename of one", renameAt(`${at}/signedMeterValue`, "signed")],
       ["a rename to one", renameAt(`${at}/signed`, "signedMeterValue")],
+      ["the removal of a null one", nullAt(`${at}/signedMeterValue`)],
+      ["a name that only holds its own", nullAt(`${at}/signedMeterValues/x`)],
     ])("by refusing %s", (_label, rule) => {
       for (const version of ["1.2", "1.5", "1.6", "2.0.1", "2.1"]) {
         for (const direction of ["incoming-request", "incoming-response"]) {
           const attempt = () => define([{ ...rule, direction }], [version]);
           expect(attempt).toThrow(TypeError);
           expect(attempt).toThrow(
-            'Compatibility rule "null-status-info" must not change a signedMeterValue',
+            'Compatibility rule "null-status-info" must not change signed data or what holds it',
           );
         }
       }
     });
 
-    it.each([
-      ["the removal of a null one", nullAt(`${at}/signedMeterValue`)],
-      ["a rename above one", renameAt("/meterValue/*/sampledValues", "sampledValue")],
-      ["a rename beside one", renameAt(`${at}/Value`, "value")],
-      ["a name that only holds its own", nullAt(`${at}/signedMeterValues/x`)],
-    ])("and takes %s", (_label, rule) => {
+    it("by refusing a rename above one, from 2.0.1 on", () => {
+      const rule = renameAt("/meterValue/*/sampledValues", "sampledValue");
+      for (const version of ["1.5", "1.6"]) {
+        expect(define([rule], [version]).rules).toEqual([rule]);
+      }
+      for (const version of ["2.0.1", "2.1"]) {
+        expect(() => define([rule], [version])).toThrow("must not change signed data");
+      }
+    });
+
+    it("and takes a rename beside one", () => {
+      const rule = renameAt(`${at}/Value`, "value");
       expect(define([rule]).rules).toEqual([rule]);
     });
   });

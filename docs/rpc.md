@@ -919,20 +919,31 @@ answer and the failure are those of the first one.
   them. No CALL replaces a SEND that a peer refuses.
 - The version. A rule never translates between versions.
 - The text of a frame: nothing rewrites it.
-- What a `signedMeterValue` holds: see [integrity](#integrity).
+- Signed data, and what holds it: see [integrity](#integrity).
 
 ### Integrity
 
-A path through `signedMeterValue` and a rename from or to it are refused when the profile is
-defined. A container above it may be renamed: what it holds is carried over untouched. Removing a
-`signedMeterValue` that is `null` is allowed.
+`defineCompatibilityProfile` refuses a payload rule that would change signed data or what holds it,
+in any version of the profile. A rename is checked at the path it leaves and at the one it makes.
+In doubt, the rule is refused. The inventory, by version and action, comes from the schemas, and a
+test fails when a schema has a signed property that it misses:
 
-Nothing else that is signed is guarded: the author of a rule answers for it. Among others, that is
-the `signature` and the `signingCertificate` of the 1.6 `SignedUpdateFirmware` and the 2.x
-`UpdateFirmware` requests, the ISO 15118-20 price schedules of 2.1, with `signatureId` and
-`priceScheduleSignature`, and on 1.6 the `value` of a SampledValue whose `format` is
-`SignedData`. A rule that removes a `format: null` there makes the value `Raw`, the default (1.6
-Core §7.43), whatever the station meant.
+| Versions   | Actions                                                                                                                      | Signed data                                                                          | Refused                             |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ----------------------------------- |
+| 1.6        | `SignedUpdateFirmware`                                                                                                       | `/firmware/signature`, `/firmware/signingCertificate`                                | on, above and into                  |
+| 2.0.1, 2.1 | `UpdateFirmware`                                                                                                             | `/firmware/signature`, `/firmware/signingCertificate`                                | on, above and into                  |
+| 2.0.1, 2.1 | `MeterValues`, `TransactionEvent`                                                                                            | `/meterValue/*/sampledValue/*/signedMeterValue`                                      | on, above and into, `null` included |
+| 2.1        | `NotifyChargingLimit`, `NotifyEVChargingSchedule`, `ReportChargingProfiles`, `RequestStartTransaction`, `SetChargingProfile` | `signatureId` of a charging schedule, `priceScheduleSignature` of a charging profile | on, above and into                  |
+| 1.5, 1.6   | `MeterValues`, `StopTransaction`                                                                                             | `value` and `format` of a SampledValue                                               | on and into                         |
+| all        | all                                                                                                                          | any property whose name has `signature`, `signed` or `signing`, in any case          | on and into                         |
+
+- On 1.5 and 1.6, the `value` of a SampledValue is signed when its `format` is `SignedData`, which
+  only the payload tells. Rules are checked before any payload, so both are kept off whatever the
+  format: a removed `format: null` would make the value `Raw`, the default (1.6 Core §7.43). A rule
+  above the list stays allowed, such as the rename of `values` to `value` that the GIR 1.5 page
+  needs: a rename moves the items whole, and a removal only takes a `null`.
+- On 2.0.1 and 2.1, a rename of `MeterValue` to `meterValue` is refused, since it makes a path above
+  `signedMeterValue`.
 
 ### The compatibility event
 

@@ -1,7 +1,7 @@
 // The paths of compatibility rules: RFC 6901 pointers, with `*` for list items.
 
 /** One step of a path: a property name, or `null` for every item of a list. */
-type PathStep = string | null;
+export type PathStep = string | null;
 
 /** A parsed path: the way to the objects, and the property it names in them. */
 export interface RulePath {

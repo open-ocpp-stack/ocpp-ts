@@ -716,6 +716,7 @@ try {
     "compatibility/apply",
     "compatibility/path",
     "compatibility/profile",
+    "compatibility/protected",
     "rpc/actions",
     "rpc/compatibility",
     "rpc/endpoint",
