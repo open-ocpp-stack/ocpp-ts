@@ -198,7 +198,9 @@ or throws, ends its message as `outcome-unknown`, `transport`, with the error as
 may have acted on it, a remote start for instance. Only a write that rejects or throws a
 `NotTransmittedError`, exported by `/rpc`, ends it as `transport`, not handed over. A transport
 throws one only when it knows that no part of the text left, such as on a connection already
-closed. This holds for CALLs, SENDs and replies; a refused reply gives a `write-failure` event either
+closed. A session recognizes it with `instanceof`, so a transport that imports another installed
+copy of the package throws one the session does not recognize: the message then ends as
+`outcome-unknown`, the safe side. This holds for CALLs, SENDs and replies; a refused reply gives a `write-failure` event either
 way. That a failed write leaves the outcome unknown is an implementation policy: no clause that we
 found says what a refused write means. The memory link proves every write it refuses: it never
 delivers part of one.

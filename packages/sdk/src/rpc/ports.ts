@@ -53,7 +53,9 @@ export interface TransportListener {
 
 /**
  * What a transport rejects a write with, or throws, when it knows that no part
- * of the text left: the peer cannot have it. Give the reason as `cause`.
+ * of the text left: the peer cannot have it. Give the reason as `cause`. A
+ * session recognizes it with `instanceof`: one from another installed copy of
+ * this package is not recognized, and leaves the outcome unknown.
  */
 export class NotTransmittedError extends Error {
   override readonly name = "NotTransmittedError";

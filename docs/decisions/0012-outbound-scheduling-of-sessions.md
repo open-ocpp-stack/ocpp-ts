@@ -59,8 +59,10 @@ For the histories of the station identities:
 ## Decision Outcome
 
 Chosen options: "One for all editions", "Kept until its reply or its response deadline",
-"Never sent again", "Refused at once as `queue-full`" and "Unknown unless the transport proves
-it did not leave". The last one replaced "Always not handed over" after a review of #157.
+"Never sent again", "Refused at once as `queue-full`", "Unknown unless the transport proves
+it did not leave" and "Those of the connected identities and of the last 1,024 disconnected".
+"Unknown unless the transport proves it did not leave" replaced "Always not handed over" after a
+review of #157.
 
 ### What the editions say
 
