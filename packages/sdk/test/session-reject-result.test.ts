@@ -3,6 +3,8 @@
 import { describe, expect, it } from "vite-plus/test";
 import { onEvent, rejectResult } from "../src/index.js";
 import type { SessionEvent } from "../src/index.js";
+import type { CallHistory } from "../src/rpc/engine.js";
+import { createHistory } from "../src/rpc/history.js";
 import { everywhere, exchanges, open, roles } from "./call-result-error-peer.js";
 import { watchRejections } from "./rpc-integration-pair.js";
 import { reported, untyped } from "./session-peer.js";
@@ -96,10 +98,14 @@ describe.each(roles)("on 2.1, a %s", (role) => {
   });
 
   it("answers no CALL of another connection", async () => {
-    const x = await completed();
-    const other = open("2.1", role);
+    // One identity: both connections share the history of its calls.
+    const history: CallHistory = createHistory();
+    const x = await completed({ history });
+    const other = open("2.1", role, { history });
     await expect(reject(other.session, "1", "FormatViolation")).resolves.toEqual(notCorrelated);
-    expect([other.written, x.sent(5)]).toEqual([[], []]);
+    expect(other.written).toEqual([]);
+    await expect(reject(x.session, "1", "FormatViolation")).resolves.toEqual(receipt());
+    expect(x.sent(5)).toEqual([[5, "1", "FormatViolation", "", {}]]);
   });
 
   it("writes nothing once the connection has ended", async () => {
