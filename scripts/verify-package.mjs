@@ -103,12 +103,12 @@ const wireTypes = [
 // Compiled by each consumer, which emits declarations: the inferred types of
 // these exports name only what the entry points give, and none is elided to
 // `any`. Inferred are an offer, endpoints, the sessions of a memory connection,
-// events returned whole and the options of an endpoint.
+// events returned whole, captured content and the options of an endpoint.
 const declarationTypes = [
   'import { createCsms, createStation, defineOffer, onEvent } from "@open-ocpp-stack/ocpp-ts/rpc";',
   'import { connectMemory } from "@open-ocpp-stack/ocpp-ts/transports/memory";',
   "import type {",
-  "  CompatibilityOptions, Endpoint, NegotiatedSession, Offer, SessionEvent,",
+  "  CapturedContent, CompatibilityOptions, Endpoint, NegotiatedSession, Offer, SessionEvent,",
   '} from "@open-ocpp-stack/ocpp-ts/rpc";',
   'import { defineCompatibilityProfile } from "@open-ocpp-stack/ocpp-ts/compatibility";',
   'import { schemas } from "@open-ocpp-stack/ocpp-ts/validation/v16";',
@@ -120,7 +120,11 @@ const declarationTypes = [
   "export const firstRule = ({ rules }: CompatibilityEvent) => rules[0];",
   "export const appliedRules = ({ rules }: CompatibilityEvent) =>",
   '  rules.filter(({ status }) => status === "applied");',
-  "export const failureOf = ({ failure, original }: CompatibilityEvent) => ({ failure, original });",
+  "export const failureOf = ({ failure }: CompatibilityEvent) => failure;",
+  'type CompatibilityCapture = Extract<CapturedContent, { type: "compatibility" }>;',
+  "export const capturedOf = ({ event, original, normalized }: CompatibilityCapture) =>",
+  "  ({ failure: event.failure, original, normalized });",
+  "export const captured: unknown[] = [];",
   "export const profile = defineCompatibilityProfile({",
   '  id: "example",',
   '  appliesTo: { versions: ["1.6"] },',
@@ -132,6 +136,9 @@ const declarationTypes = [
   'export const options = { mode: "audit", profiles: [profile] } satisfies CompatibilityOptions;',
   "export const offer = defineOffer({",
   '  version: "1.6", binding: "json", schemas, compatibility: options,',
+  "  capture: (content) => {",
+  '    if (content.type === "compatibility") captured.push(capturedOf(content));',
+  "  },",
   "});",
   "export const copiedOptions = (given: OfferOptions) => ({ ...given });",
   "export const compatibilityOf = (given: OfferOptions) => given.compatibility;",
