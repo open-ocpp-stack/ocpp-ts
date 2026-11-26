@@ -418,11 +418,12 @@ describe.each(
     );
     expect(called).toEqual([action, "DataTransfer"]);
     expect([command.state, await command.outcome]).toEqual(["outcome-unknown", expected]);
-    const late = { type: "late-response", messageType: 3, messageId: command.messageId, action };
-    const replies = why === "a late reply" ? ["late", "duplicate"] : ["late"];
-    expect([...first[from].lateReplies, ...second[from].lateReplies]).toEqual(
-      replies.map((kind) => ({ ...late, reply: kind })),
+    const late = { type: "late-response", messageType: 3, messageId: command.messageId };
+    // The second connection has no exchange of the first one.
+    expect(first[from].lateReplies).toEqual(
+      why === "a late reply" ? [{ ...late, action, reply: "late" }] : [],
     );
+    expect(second[from].lateReplies).toEqual([{ ...late, reply: "unmatched" }]);
     expect(time.pending).toBe(0);
   });
 });

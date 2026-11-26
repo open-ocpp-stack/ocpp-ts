@@ -171,8 +171,7 @@ submits more CALLs at once, and wants them all sent after timeouts, raises `queu
   (implementation policy, after the review of #157: a history per identity that ever connected
   grew with the number of stations). An identity that connects again leaves the disconnected
   ones. Beyond 1,024, the identity disconnected first is evicted, and its ids are forgotten: when
-  it connects again, its history starts empty, a repeat of one of its ids is not caught, and a
-  reply to one of them is `unmatched`.
+  it connects again, its history starts empty, and a repeat of one of its ids is not caught.
 - The generator carries the rule: it must not give an id twice in that scope. The history is
   not a proof of uniqueness. It catches a repeat within its 256 ids, and an id repeated after
   256 others is sent; a late reply to the first message with that id may then settle the new
@@ -185,8 +184,11 @@ submits more CALLs at once, and wants them all sent after timeouts, raises `queu
 - The id is checked again when its write starts. If another connection took it meanwhile, the
   text is not written and the operation ends as `transport`.
 - A reply settles only the CALL in flight with its id, on its connection. Any other is a
-  `late-response` event: `late`, `duplicate`, or `unmatched` when its id is not remembered as
-  that of a CALL.
+  `late-response` event: `late`, `duplicate`, or `unmatched` when its id is not that of one of
+  the last 256 CALLs written on this connection. The history of ids is shared by the connections
+  of an identity; the exchanges a reply is matched against are not (implementation policy, after
+  the review of #159). A reply to a CALL of another connection, earlier or overlapping, is
+  `unmatched`: knowing its id does not make it part of an exchange of this connection.
 
 ### End of the connection
 
@@ -210,7 +212,9 @@ written or awaited a reply is `outcome-unknown`, and no timer stays. Two edges:
 - Neutral, because a memory of 256 ids does not enforce "all message IDs previously used": the
   generator does, by contract. The default random UUIDs do not depend on the memory. It catches
   a faulty generator that repeats a recent id, not an older one.
-- Neutral, because the reply to an id that the history forgot is `unmatched`, and not `late`.
+- Neutral, because the reply to a CALL that its connection forgot is `unmatched`, and not `late`.
+- Bad, because a reply that the peer sends on the connection after the one of its CALL is only
+  `unmatched`, without the action of that CALL.
 - Bad, because one slow CALL delays the others of its connection, on 1.6 too.
 - Bad, because an application that cancels a CALL waits up to `responseMs` for the next one.
 - Bad, because handlers that await a CALL of their own, on both sides, can wait for each other

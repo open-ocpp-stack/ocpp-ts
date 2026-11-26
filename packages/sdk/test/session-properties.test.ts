@@ -197,12 +197,12 @@ const retained: Readonly<Record<string, Retained>> = {
       [x.answer],
     ],
     outcomes: ["outcome-unknown closed", "success"],
-    met: ["a reply that is late", "a reply that is duplicate", "a connection after another"],
+    met: ["a reply that is unmatched", "a connection after another"],
   },
   "a reply to a CALL in flight on another connection": {
     does: (x) => [[x.submit(), x.connect, x.submit()], [x.replyToLastButOne], [x.answer, x.answer]],
     outcomes: ["success", "success"],
-    met: ["a reply that is late", "connections at once"],
+    met: ["a reply that is unmatched", "connections at once"],
   },
   "an id that another connection takes while it waits": {
     stutter: true,

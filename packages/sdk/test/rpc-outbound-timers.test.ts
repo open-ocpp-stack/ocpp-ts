@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { createHistory } from "../src/rpc/history.js";
 import { createOutbound } from "../src/rpc/outbound.js";
-import type { OutboundRecord } from "../src/rpc/outbound.js";
+import type { IdPurpose } from "../src/rpc/outbound.js";
 import { createSeededIds } from "../src/testing/index.js";
 
 const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -38,7 +38,7 @@ function open(cancel: () => unknown = () => {}) {
       return new Promise((resolve) => handOvers.push(resolve));
     },
     ids: createSeededIds(1),
-    history: createHistory<OutboundRecord<string>>(),
+    history: createHistory<IdPurpose>(),
     scheduler: {
       schedule(delayMs) {
         scheduled.push(delayMs);

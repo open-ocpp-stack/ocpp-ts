@@ -1,6 +1,7 @@
 import type { Result } from "../model/index.js";
 import { expect } from "../validation/extensions.js";
 import { isObject } from "../wire/frames.js";
+import { createHistory } from "./history.js";
 import type { History } from "./history.js";
 import type { OperationState, OutboundFailure } from "./operations.js";
 import { NotTransmittedError } from "./ports.js";
@@ -96,22 +97,26 @@ export interface OutboundText {
   readonly writeMs?: number | null | undefined;
 }
 
-/** What the history of the ids this side gave remembers. */
-export type OutboundRecord<Context> =
-  | { readonly purpose: "call"; readonly context: Context; readonly answered: boolean }
-  | { readonly purpose: "send" };
+/** What the history of the ids this side gave remembers of each one. */
+export type IdPurpose = "call" | "send";
+
+/** A CALL of one connection whose write started: what a reply is matched against. */
+export interface OutboundExchange<Context> {
+  readonly context: Context;
+  readonly answered: boolean;
+}
 
 /** What a reply was the reply to. */
 type ReplyMatch<Context> =
   | { readonly kind: "settled" }
-  /**
-   * The first reply to a CALL that had ended without one, or that is in flight
-   * on another connection of the same history, which it does not settle.
-   */
+  /** The first reply to a CALL of this connection that had ended without one. */
   | { readonly kind: "late"; readonly context: Context }
-  /** A CALL that already had a reply. */
+  /** A CALL of this connection that already had a reply. */
   | { readonly kind: "duplicate"; readonly context: Context }
-  /** Nothing in flight or in the history. */
+  /**
+   * No CALL of this connection, in flight or among its exchanges: an id that
+   * only another connection used is one too.
+   */
   | { readonly kind: "unmatched" };
 
 export interface OutboundOptions<Context> {
@@ -123,8 +128,14 @@ export interface OutboundOptions<Context> {
    * Shared by the connections to a peer, overlapping ones included: the ids "MUST
    * be different" on any of them (P4-201 and P4-21 §4.1.4). It gets the id of a
    * CALL or of a SEND when its write starts, and again when its operation ends.
+   * It only tells which ids are used: no reply is matched against it.
    */
-  readonly history: History<OutboundRecord<Context>>;
+  readonly history: History<IdPurpose>;
+  /**
+   * The CALLs of this connection alone, recorded as the history is: what a reply
+   * is matched against (implementation policy). A new history of 256 if omitted.
+   */
+  readonly exchanges?: History<OutboundExchange<Context>> | undefined;
   readonly limits?: Partial<QueueLimits> | undefined;
   /** The defaults of the CALLs. */
   readonly deadlines?: Deadlines | undefined;
@@ -334,6 +345,7 @@ export function createOutbound<Context, Value, Failure>(
   options: OutboundOptions<Context>,
 ): Outbound<Context, Value, Failure> {
   const { write, scheduler, ids, history } = options;
+  const exchanges = options.exchanges ?? createHistory<OutboundExchange<Context>>();
   const { maxMessages, maxBytes } = resolveLimits(options.limits);
   const defaults = resolveDeadlines(options.deadlines);
 
@@ -467,7 +479,7 @@ export function createOutbound<Context, Value, Failure>(
   function createOperation<T, E>(
     message: Pick<OutboundText, "raw" | "messageId" | "signal" | "written">,
     backlog: Backlog,
-    record: (answered: boolean) => OutboundRecord<Context>,
+    record: (messageId: string, answered: boolean) => void,
     on: Pick<Job, "started" | "written">,
   ) {
     const { raw, messageId, signal, written } = message;
@@ -492,7 +504,7 @@ export function createOutbound<Context, Value, Failure>(
       ignoreErrors(() => signal?.removeEventListener("abort", abort));
       if (messageId !== undefined) {
         liveIds.delete(messageId);
-        if (used) history.record(messageId, record(replied));
+        if (used) record(messageId, replied);
       }
       resolve(result);
     };
@@ -506,7 +518,7 @@ export function createOutbound<Context, Value, Failure>(
       started() {
         on.started();
         used = true;
-        if (messageId !== undefined) history.record(messageId, record(replied));
+        if (messageId !== undefined) record(messageId, replied);
       },
       written() {
         if (written) ignoreErrors(written);
@@ -568,11 +580,9 @@ export function createOutbound<Context, Value, Failure>(
       const created = createOperation<Value, Failure>(
         call,
         calls,
-        (answered) => {
-          // Another connection may have had the reply.
-          const known = history.get(messageId);
-          const wasAnswered = known?.purpose === "call" && known.answered;
-          return { purpose: "call", context, answered: answered || wasAnswered };
+        (id, answered) => {
+          history.record(id, "call");
+          exchanges.record(id, { context, answered });
         },
         {
           started() {
@@ -630,7 +640,8 @@ export function createOutbound<Context, Value, Failure>(
       const writeMs = resolveDeadline(message.writeMs, defaults.writeMs);
       checkUnused(message.messageId);
       const backlog = message.messageId === undefined ? replies : sends;
-      const created = createOperation<void, never>(message, backlog, () => ({ purpose: "send" }), {
+      const remember = (id: string) => history.record(id, "send");
+      const created = createOperation<void, never>(message, backlog, remember, {
         started() {
           if (message.started) ignoreErrors(message.started);
         },
@@ -654,15 +665,11 @@ export function createOutbound<Context, Value, Failure>(
           return { kind: "settled" as const };
         }
       }
-      // The history may have forgotten the CALL that holds the slot.
-      const record =
-        history.get(messageId) ??
-        (holder !== undefined && slot === holder
-          ? ({ purpose: "call", context: holder.context, answered: false } as const)
-          : undefined);
-      if (record?.purpose !== "call") return { kind: "unmatched" as const };
+      // A CALL of this connection is among its exchanges from the start of its write.
+      const record = exchanges.get(messageId);
+      if (record === undefined) return { kind: "unmatched" as const };
       const { context, answered } = record;
-      if (!answered) history.record(messageId, { ...record, answered: true });
+      if (!answered) exchanges.record(messageId, { context, answered: true });
       release(holder);
       pump();
       return { kind: answered ? ("duplicate" as const) : ("late" as const), context };

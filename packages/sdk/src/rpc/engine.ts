@@ -13,7 +13,7 @@ import type { Operation, ReplyFailure, SendFailure, WriteReceipt } from "./opera
 import { createOutbound, resolveCallOptions, resolveSendOptions } from "./outbound.js";
 import type {
   CallOptions,
-  OutboundRecord,
+  IdPurpose,
   OutboundText,
   QueueLimits,
   ResolvedDeadlines,
@@ -27,7 +27,7 @@ type ActionMessage = Extract<OutboundMessage, { kind: "call" | "send" }>;
 export type HandlerEntry = readonly [action: string, handler: Handler];
 
 /** The ids that an endpoint gave to the messages it sends one peer. */
-export type CallHistory = History<OutboundRecord<PendingCall>>;
+export type CallHistory = History<IdPurpose>;
 
 /**
  * The exchanges of one connection, whose payloads have no static type. They end
@@ -164,7 +164,7 @@ export function createEngine({
       ...options,
       messageId,
       raw,
-      context: { version: scope.version, action, context: responseContext(action, payload) },
+      context: { action, context: responseContext(action, payload) },
       written: written(message),
     });
   }

@@ -64,8 +64,6 @@ type Failure = ValidationFailure<ActionScope["version"]>;
 
 /** A CALL that was sent. */
 export interface PendingCall {
-  /** That of its session: another connection of the history may have another. */
-  readonly version: ActionScope["version"];
   readonly action: string;
   /** Keys of a DataTransfer request, which its response does not have. */
   readonly context: ValidationContext | undefined;
@@ -321,9 +319,10 @@ export function createInbound({
    * before the settlement: what it reports is told afterwards.
    *
    * Answers a refused CALLRESULT (P2-21 FR.06, "SHALL respond with a RPC Framework:
-   * CALLRESULTERROR") when it is the first reply to a CALL that is remembered: at
-   * most once by CALL and connection, so that two sides never answer each other for
-   * ever. It drops the others, which the receiver is "allowed" to (P4-21 §4.2.3).
+   * CALLRESULTERROR") when it is the first reply to a CALL that this connection
+   * remembers: at most once by CALL, so that two sides never answer each other for
+   * ever. A reply to a CALL of another connection is not one to answer. It drops
+   * the others, which the receiver is "allowed" to (P4-21 §4.2.3).
    */
   async function receiveReply(
     kind: "result" | "error",
@@ -345,14 +344,8 @@ export function createInbound({
         ...(match.kind !== "unmatched" && { action: match.context.action }),
         reply: match.kind,
       });
-      // An error is never answered, and the schemas of this connection are not
-      // those of a CALL of another edition.
-      if (
-        kind === "result" &&
-        callResultError &&
-        match.kind === "late" &&
-        match.context.version === version
-      ) {
+      // An error is never answered, nor a reply to no CALL of this connection.
+      if (kind === "result" && callResultError && match.kind === "late") {
         const reading = read(match.context);
         const { action } = match.context;
         if (reading.report) {

@@ -299,17 +299,23 @@ edition, and counts SENDs.
 - An endpoint also remembers the last 256 ids it gave for each station identity, over successive
   and overlapping connections. It keeps the memories of the identities with a connection, and of
   the last 1,024 that disconnected. Beyond, it forgets the identity disconnected first: when that
-  station connects again, nothing of its ids is remembered, and a reply to one of them is
-  `unmatched`. A generator that gives one of the ids remembered, or one in use on the connection,
+  station connects again, nothing of its ids is remembered. A generator that gives one of the ids remembered, or one in use on the connection,
   is asked again, up to 16 times. An id repeated after 256 others is not caught: it is sent, and a
   late reply to the first message with it may settle the new CALL.
 - The id enters that memory when its write starts. If another connection took it meanwhile, the
   text is not written, and the operation ends as `transport`.
 - A reply settles only the CALL in flight with its id, on its connection. Any other CALLRESULT or
   CALLERROR gives a `late-response` event and settles nothing (implementation policy: no clause that
-  we found settles it). An [invalid one](#invalid-responses) that is `late` is answered on 2.1. Its `reply` is `late` for the first reply to a CALL that had ended without one, or
-  that is in flight on another connection, `duplicate` for a later one, and `unmatched` when its id
-  is not remembered as that of a CALL, which includes one that was forgotten.
+  we found settles it). An [invalid one](#invalid-responses) that is `late` is answered on 2.1.
+- A reply is matched only against the exchanges of its connection: the last 256 CALLs written on
+  it. The memory of ids above is shared by the connections of an identity, the exchanges are not
+  (implementation policy): an id that another connection used does not make a reply on this one
+  part of an exchange of this one. P4-21 §4.1.1 counts a CALL as responded to "per OCPP-J
+  connection".
+- Its `reply` is `late` for the first reply to a CALL of the connection that had ended without
+  one, `duplicate` for a later one, and `unmatched` otherwise: an id that no CALL of the
+  connection had, one that it forgot, or that of a CALL of another connection, earlier or
+  overlapping, in flight or not. An `unmatched` reply has no `action`.
 
 ### End of the connection
 
@@ -402,7 +408,7 @@ payload that its public type admits.
 | CALLRESULT that is the first reply to a CALL, whose payload is `null`                                       | none                           | none                           | CALLRESULTERROR `ProtocolError`                 | 2.1: P2-21 FR.06, as above. That `null` is refused, and its code: implementation policy.                                                                                                                                                                                                                    |
 | CALLRESULT that is the first reply to a CALL, whose payload is refused by the validator                     | none                           | none                           | CALLRESULTERROR, code of the [validator][codes] | 2.1: P2-21 FR.06, when the response is invalid "according to the JSON schemas". P4-21 §4.2.5 and P2-21 I08 show `FormatViolation` as an example. 1.6 and 2.0.1: implementation policy.                                                                                                                      |
 | A validator that throws on a CALLRESULT that is the first reply to a CALL                                   | none                           | none                           | CALLRESULTERROR `InternalError`                 | Implementation policy.                                                                                                                                                                                                                                                                                      |
-| CALLRESULT that is duplicate, unmatched, or late on another version                                         | none                           | none                           | none                                            | Implementation policy: P4-21 §4.2.3, "the system is allowed to drop the message" ([invalid responses](#invalid-responses)).                                                                                                                                                                                 |
+| CALLRESULT that is duplicate or unmatched                                                                   | none                           | none                           | none                                            | Implementation policy: P4-21 §4.2.3, "the system is allowed to drop the message" ([invalid responses](#invalid-responses)).                                                                                                                                                                                 |
 | SEND, whatever is wrong with it                                                                             | not applicable                 | not applicable                 | none                                            | P4-21 §4.2.4: "The receiver SHALL NOT respond to a SEND message with a CALLRESULT or CALLERROR message". P2-21 FR.07: "CSMS SHALL NOT respond with a message".                                                                                                                                              |
 | CALLERROR or CALLRESULTERROR, refused or not                                                                | none                           | none                           | none                                            | Implementation policy: an error is never answered with an error.                                                                                                                                                                                                                                            |
 
@@ -424,7 +430,7 @@ and always with one message. So two sessions never answer each other's errors fo
 ### Invalid responses
 
 On 2.1, an invalid CALLRESULT is answered with one CALLRESULTERROR when it is the first reply
-to a CALL that the session remembers. [ADR 0013](decisions/0013-send-and-callresulterror.md)
+to a CALL that its connection remembers. [ADR 0013](decisions/0013-send-and-callresulterror.md)
 records why.
 
 | The CALLRESULT is for                                          | Events                                                  | Answer          |
@@ -437,12 +443,11 @@ records why.
   the CALL. P4-21 §4.1 says "can respond", and §4.2.3 that "the system is allowed to drop the
   message". The last row is implementation policy, under that clause. P2-21 §2.1.2 gives
   requirements precedence over narrative text, without saying whether that covers Part 4.
-- A late CALLRESULT is checked only when its CALL was sent on a session of the same version.
-  Otherwise it is not answered, even when the codec refuses it. It is checked with the
-  [rules of the offer](#compatibility), as the first reply would have been.
-- So at most one CALLRESULTERROR is sent for a CALL and a connection while the CALL is
-  remembered, whatever the peer does. A CALL that overlaps on two connections and that the
-  memory of 256 ids forgot may get one more. Each needs a CALL to end.
+- A late CALLRESULT is a reply to a CALL of its own connection, so of its version. It is checked
+  with the [rules of the offer](#compatibility), as the first reply would have been. One for a
+  CALL of another connection is `unmatched`, and not answered, even when the codec refuses it.
+- So at most one CALLRESULTERROR is sent for a CALL, on its connection, while the CALL is
+  remembered, whatever the peer does.
 - A CALL that waits may be written before the CALLRESULTERROR, since the settled CALL frees its
   place first.
 - The application cannot send a CALLRESULTERROR for a valid response that it fails to process.
@@ -456,7 +461,8 @@ is told.
 
 - `action` is that of the CALLRESULT when its id is among the last 256 that the session
   remembers, and absent otherwise. A CALLRESULT is remembered from the start of its write, even if
-  the transport then rejects it, by its session only, and apart from the ids of CALLs.
+  the transport then rejects it, by its session only, and apart from the ids of CALLs: one
+  received on another connection has no `action`.
 - `details` are frozen, and all that they hold. Details that are nested too deep to be frozen
   give `receive-error` instead.
 - One that the codec refuses is a `refused-frame` and no more.

@@ -376,8 +376,8 @@ describe.each(roles)("on 2.1, a %s", (role) => {
     expect(x.sent(5)).toEqual([]);
   });
 
-  it.each(["1.6", "2.0.1"] as const)(
-    "runs no rule on the late reply to a CALL of %s",
+  it.each(["1.6", "2.0.1", "2.1"] as const)(
+    "runs no rule on a reply to a CALL of another connection of %s",
     async (from) => {
       const history: CallHistory = createHistory();
       const old = open(from, role, internalsOf(from), { history });
@@ -385,21 +385,11 @@ describe.each(roles)("on 2.1, a %s", (role) => {
       await old.receive();
       const x = open("2.1", role, offer("apply", rule), { history });
       await x.receive([3, "1", received]);
-      expect(x.faults()).toEqual([late(action)]);
+      expect(x.faults()).toEqual([late(action, "unmatched")]);
+      expect(x.types()).toEqual(["late-response"]);
       expect(x.written).toEqual([]);
     },
   );
-
-  it("runs the rules on the late reply to a CALL of another connection of 2.1", async () => {
-    const history: CallHistory = createHistory();
-    const old = open("2.1", role, internalsOf("2.1"), { history });
-    old.submit();
-    await old.receive();
-    const x = open("2.1", role, offer("apply", rule), { history });
-    await x.receive([3, "1", received]);
-    expect(x.types()).toEqual(["late-response", "compatibility"]);
-    expect(x.written).toEqual([]);
-  });
 });
 
 it("a normalized DataTransfer response is checked by the schema of its request", async () => {

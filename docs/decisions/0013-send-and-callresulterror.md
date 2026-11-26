@@ -107,24 +107,29 @@ implementation policy where these clauses do not say it.
 ### CALLRESULTERROR sent
 
 - **One rule.** On 2.1, an invalid CALLRESULT is answered with one CALLRESULTERROR when it is
-  the first reply to a CALL that this side remembers: the CALL in flight, which it also settles
+  the first reply to a CALL that this connection remembers: the CALL in flight, which it also settles
   as `invalid-response`, or a `late` one, which it does not settle. A `duplicate` and an
   `unmatched` one are dropped. It holds for what the codec refuses and for what the session does.
 - **Why not the others.** A duplicate has the id of a first reply that may have been processed:
   the peer would read that it was not. An unmatched one is no reply to a CALL of this side that
   is known, so no schema says that it is invalid. P4-21 §4.2.3 allows both to be dropped.
-- **No loop.** At most one CALLRESULTERROR goes out for a CALL and a connection, while the CALL
-  is remembered. The peer cannot have another sent without a new CALL of this side.
+- **No loop.** At most one CALLRESULTERROR goes out for a CALL, on its own connection, while the
+  CALL is remembered. The peer cannot have another sent without a new CALL of this side.
 - **Codes.** `failure.code` of the validator; `ProtocolError`, the code of the edition for a
   payload that is not an object, for `null`; `InternalError` when the validator throws; and what
   the decoder reports as due for what it refuses. `FormatViolation` appears as an example only:
   the validator's code is the one whose description fits in P4-21 §4.3.
 - **Content.** The description is empty and the details are `{}`, as in a CALLERROR: nothing of
   the failure travels.
-- **Late.** The response is checked only when its CALL was sent on a session of the same
-  version. The history of ids is shared by the connections of a station identity, and the
-  schemas of one edition do not judge the response of another. Otherwise it is not answered, even
-  when the codec refuses it.
+- **Late.** A reply is matched only against the exchanges of its own connection: the CALLs
+  written on it, and the CALLRESULTs given on it (implementation policy, after the review of
+  #159). The history of ids stays shared by the connections of a station identity, because the
+  ids "MUST be different" on any of them (P4-21 §4.1.4); knowing an id does not make a reply on
+  another connection part of an exchange of this one. P4-21 §4.1.1 counts a CALL as responded to
+  "per OCPP-J connection"; no clause that we found says what a reply to a CALL of another
+  connection is. Such a reply is `unmatched`: it settles nothing, has no action in its event,
+  and is not answered, even when the codec refuses it. A CALL of another edition is therefore
+  never judged by the schemas of this one.
 - A CALLERROR is never answered, refused or not. A CALLRESULT without a usable id keeps its
   answer, the CALLERROR `"-1"`.
 
@@ -155,8 +160,8 @@ implementation policy where these clauses do not say it.
   text of the peer whose kind or id cannot be read, one for one.
 - Bad, because the letter of FR.06 covers duplicate and unmatched CALLRESULTs too. If P2-21
   §2.1.2 gives it precedence over P4-21 §4.2.3, dropping them is a deviation.
-- Bad, because the shared history of 256 ids can forget a CALL that overlaps on two connections,
-  which may then get one more CALLRESULTERROR. Each repetition needs a CALL to end.
+- Bad, because a station that answers a CALL on the connection that follows the one where it got
+  it gets no CALLRESULTERROR, and its reply is only `unmatched`.
 - Bad, because a queued CALL may be written before the CALLRESULTERROR: the settled CALL frees
   its place first. No clause that we found orders them.
 - Bad, because a late CALLRESULT that is refused by its schema has no event of its own: a
@@ -181,7 +186,7 @@ Limits left to other issues:
 - `session-send.test.ts` covers the receipt, the CALLs beside it, the options, and the routes of
   each edition, with `session-scheduling.types.ts` for the types.
 - `session-call-result-error.test.ts` covers what is answered, with which code, and what is not:
-  in flight, late, duplicate, unmatched, of another edition, on 1.6 and on 2.0.1.
+  in flight, late, duplicate, unmatched, of another connection or edition, on 1.6 and on 2.0.1.
 - `session-call-result-error-received.test.ts` covers the event, its correlation, and peers that
   answer every CALLRESULTERROR.
 - `rpc-inbound.test.ts` covers the rule with what the codec refuses.
@@ -211,7 +216,7 @@ Limits left to other issues:
 
 - Good, because it adds to the previous one all that the session can still judge, and cannot
   loop either.
-- Bad, because each late response costs a validation, and a remembered CALL its version.
+- Bad, because each late response costs a validation.
 
 ### That of the validator
 

@@ -282,40 +282,52 @@ describe.each(roles)("on 2.1, a %s", (role) => {
     ]);
   });
 
-  // Its history is that of the station, whatever the edition of a connection.
+  // The exchanges are those of a connection, whatever the edition of another.
   it.each([
-    ["2.1", "2.1", true],
-    ["2.0.1", "2.1", false],
-    ["2.1", "2.0.1", false],
-    ["1.6", "2.1", false],
-  ] as const)(
-    "on a CALL of %s, answers a CALLRESULT received on %s: %s",
-    async (from, to, answered) => {
-      const time = createVirtualTime();
-      const { scheduler } = time;
-      const connectOn = endpointsOf(role, scheduler);
-      const [old, current] = [connectOn(from), connectOn(to)];
-      const start = ({ session }: typeof old, { request }: { request: object }) =>
-        untyped(submit, session, action, request) as Operation<unknown>;
-      const first = start(old, exchanges[role](from));
-      const second = start(current, exchanges[role](to));
-      await time.advance(0);
-      for (const frame of [missing, refused, missing]) {
-        await current.inject(frame(first.messageId, response));
-      }
-      await time.advance(0);
-      expect(current.frames(5)).toEqual(
-        answered ? [resultError("OccurrenceConstraintViolation", first.messageId)] : [],
-      );
-      expect(current.late).toEqual([
-        late("late", first.messageId),
-        late("duplicate", first.messageId),
-        late("duplicate", first.messageId),
-      ]);
-      expect([first.state, second.state]).toEqual(["awaiting-response", "awaiting-response"]);
-      expect(old.frames(5)).toEqual([]);
-    },
-  );
+    ["2.1", "2.1"],
+    ["2.0.1", "2.1"],
+    ["2.1", "2.0.1"],
+    ["1.6", "2.1"],
+  ] as const)("on a CALL of %s, answers no CALLRESULT received on %s", async (from, to) => {
+    const time = createVirtualTime();
+    const { scheduler } = time;
+    const connectOn = endpointsOf(role, scheduler);
+    const [old, current] = [connectOn(from), connectOn(to)];
+    const start = ({ session }: typeof old, { request }: { request: object }) =>
+      untyped(submit, session, action, request) as Operation<unknown>;
+    const first = start(old, exchanges[role](from));
+    const second = start(current, exchanges[role](to));
+    await time.advance(0);
+    for (const frame of [missing, refused, missing]) {
+      await current.inject(frame(first.messageId, response));
+    }
+    await time.advance(0);
+    expect(current.frames(5)).toEqual([]);
+    expect(current.late).toEqual([
+      late("unmatched", first.messageId),
+      late("unmatched", first.messageId),
+      late("unmatched", first.messageId),
+    ]);
+    expect([first.state, second.state]).toEqual(["awaiting-response", "awaiting-response"]);
+    expect([old.frames(5), old.late]).toEqual([[], []]);
+  });
+
+  it("answers the CALLRESULT of a CALL on its own connection only", async () => {
+    const time = createVirtualTime();
+    const connectOn = endpointsOf(role, time.scheduler);
+    const [old, current] = [connectOn("2.1"), connectOn("2.1")];
+    const first = untyped(submit, old.session, action, exchanges[role]("2.1").request);
+    const operation = first as Operation<unknown>;
+    await time.advance(0);
+    await current.inject(missing(operation.messageId, response));
+    await old.inject(missing(operation.messageId, response));
+    await time.advance(0);
+    await expect(operation.outcome).resolves.toEqual(invalid);
+    expect(current.frames(5)).toEqual([]);
+    expect(old.frames(5)).toEqual([
+      resultError("OccurrenceConstraintViolation", operation.messageId),
+    ]);
+  });
 });
 
 /** Connects, by the edition, the same endpoint of `role` to peers that answer nothing. */

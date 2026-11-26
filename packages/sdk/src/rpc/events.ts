@@ -84,8 +84,9 @@ type Occurrence =
     }
   /**
    * A CALLRESULT or a CALLERROR was received that settles nothing: the first reply
-   * to a CALL that is not in flight here (`late`), a later one (`duplicate`), or
-   * one to no CALL that is remembered (`unmatched`).
+   * to a CALL of this connection that is no longer in flight (`late`), a later one
+   * (`duplicate`), or one to no CALL that this connection remembers (`unmatched`),
+   * such as a CALL of another connection.
    */
   | {
       readonly type: "late-response";
