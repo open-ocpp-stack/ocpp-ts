@@ -69,6 +69,15 @@ It dates its [events](rpc.md#events) by the clock of its endpoint. A session
 schedules the [deadlines](rpc.md#deadlines) of its calls and writes and those of its
 [handlers](rpc.md#limits) on the scheduler of its endpoint.
 
+So that a project which emits declarations can export an inferred offer, endpoint,
+session or event, `/rpc` also exports the types they are made of: `OfferIdentity`,
+`EndpointIdentity`, `SessionIdentity`, `Offers` and `EventBase`, and
+`/transports/memory` exports `MemorySessions`, the sessions of `connectMemory`.
+The three identity types are types only, with no value: only `defineOffer`,
+`createStation`, `createCsms` and a negotiation give an object of their type.
+A response type of an action is named by its `/model/vXX` entry point: a project
+that exports an inferred `call` result imports it.
+
 `/transports/memory` also gives `createMemoryLink`: two `Transport` ends in
 memory, whose frames a script may lose, delay or duplicate, and which end once.
 The link imports no scheduler: it takes one for its delays, virtual or not. The
@@ -126,10 +135,12 @@ whose JavaScript modules are empty, and the types of `/wire`, whose frames take
 a generated payload as it is. It expects compile errors too: `interval` in a 1.5
 BootNotification response, DataTransfer in 1.2, a SEND payload, a SEND frame and
 a CALLRESULTERROR frame in 2.0.1, and the assignment of a property of a wire
-observation. Each project emits its declarations. One file exports functions that
-spread a session event or read its compatibility rules, a compatibility profile and
-the options of an offer without writing their types: these must name only what the
-entry points export.
+observation. Each project emits its declarations, with both compilers. One file
+exports, without writing their types, functions that spread or return a session
+event or read its compatibility rules, a compatibility profile, an offer, endpoints,
+the sessions of `connectMemory` and the options of an offer and of an endpoint:
+these must name only what the entry points export, and no declaration may elide a
+type to `any`, which TypeScript does without an error.
 
 Each project loads the five schema sets of `/validation` into a validator, one
 set per process. Their JSON imports must print no runtime warning. Every run

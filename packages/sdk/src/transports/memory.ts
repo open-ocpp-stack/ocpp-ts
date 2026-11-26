@@ -13,7 +13,7 @@ type Station = Endpoint<"station", Offers>;
 type Csms = Endpoint<"csms", Offers>;
 
 /** Both ends of a connection, on the versions that both endpoints offer. */
-interface MemorySessions<S extends Station, C extends Csms> {
+export interface MemorySessions<S extends Station, C extends Csms> {
   readonly station: Extract<SessionOf<S>, { readonly version: SessionOf<C>["version"] }>;
   readonly csms: Extract<SessionOf<C>, { readonly version: SessionOf<S>["version"] }>;
 }

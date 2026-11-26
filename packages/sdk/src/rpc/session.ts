@@ -35,7 +35,11 @@ import type { Clock, IdGenerator, Scheduler, Transport } from "./ports.js";
 type SessionVersion = ProtocolProfile["version"];
 
 // Contravariant: a session may forget vendor actions and never gains one.
-declare class SessionIdentity<Vendor> {
+/**
+ * Part of what a {@link Session} is, named so that declarations can spell an
+ * inferred session. A type only: it has no value.
+ */
+export declare class SessionIdentity<Vendor> {
   private readonly identity: (vendor: Vendor) => void;
 }
 

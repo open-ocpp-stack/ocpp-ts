@@ -20,7 +20,12 @@ import type { SessionWith } from "./session.js";
 
 type OfferVersion = JsonProfile["version"];
 
-declare class OfferIdentity<V extends OfferVersion, B extends "json", Vendor> {
+/**
+ * What an {@link Offer} is, named so that declarations can spell an inferred
+ * offer. A type only: it has no value, and no object but those of
+ * {@link defineOffer} has its type.
+ */
+export declare class OfferIdentity<V extends OfferVersion, B extends "json", Vendor> {
   readonly version: V;
   readonly binding: B;
   private readonly identity: (vendor: Vendor) => void;
@@ -40,7 +45,12 @@ export type Offer<
 /** At least one offer, whatever its vendor actions. */
 export type Offers = readonly [Offer<OfferVersion>, ...Offer<OfferVersion>[]];
 
-declare class EndpointIdentity<R extends Role, O> {
+/**
+ * What an {@link Endpoint} is, named so that declarations can spell an inferred
+ * endpoint. A type only: it has no value, and no object but those of
+ * {@link createStation} and {@link createCsms} has its type.
+ */
+export declare class EndpointIdentity<R extends Role, O> {
   readonly role: R;
   private readonly identity: O;
 }
