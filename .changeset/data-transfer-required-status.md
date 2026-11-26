@@ -1,0 +1,5 @@
+---
+"@open-ocpp-stack/ocpp-ts": minor
+---
+
+A DataTransfer registration with `required: true` no longer refuses an `UnknownVendorId` or `UnknownMessageId` response without `data`: OCPP 1.6 core §4.3 says the data element SHALL not be present with `UnknownVendor`, so `required` now applies to a response only when its `status` is `Accepted` or `Rejected`, in every version, with or without `dataEncoding`. In OCPP 1.6, an `UnknownVendorId` response that carries `data`, even `""`, now fails with or without a registration: a `not` diagnostic at `/data` with the code `OccurenceConstraintViolation`, before any registration schema or `dataEncoding` runs. Other versions and `UnknownMessageId` keep checking such `data` against the response schema, so the 1.5 DataTransfer response is no longer included in 1.6 in the matrix of `docs/legacy-ocpp-json.md`. `defineDataTransfer` also takes `required: { request?: boolean, response?: boolean }` to ask for `data` in one direction only; `true` still stands for both, and any other value, an object that is not a plain object included, throws a `TypeError`.

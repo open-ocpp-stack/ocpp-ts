@@ -34,11 +34,29 @@ export interface DataTransferDescriptor<Data = unknown, ResponseData = unknown> 
   readonly request?: JsonSchemaDocument;
   readonly response?: JsonSchemaDocument;
   /**
-   * When `true`, a message of a kind with a registered schema must carry
-   * `data`: its absence fails like a missing required property.
+   * Whether a message of a kind with a registered schema must carry `data`:
+   * its absence then fails like a missing required property. `true` stands for
+   * both kinds, the object form selects them. A response must carry it only
+   * with the status `Accepted` or `Rejected`: OCPP 1.6 core §4.3 says the data
+   * element SHALL not be present with `UnknownVendor`, and leaves it to the
+   * vendor agreement with `Accepted` or `Rejected` only. A 1.6 `UnknownVendorId`
+   * response that carries `data` fails whatever this says.
    */
-  readonly required?: boolean;
+  readonly required?: boolean | { readonly request?: boolean; readonly response?: boolean };
   readonly "~types"?: { readonly request: Data; readonly response: ResponseData };
+}
+
+/**
+ * A DataTransfer registration whose `data` is a JSON text, OCPP 1.6 only. The
+ * schemas apply to the decoded value, which a success returns as `decodedData`;
+ * the payload keeps the text. `data` that is not JSON fails with the keyword
+ * `dataEncoding`.
+ */
+export interface EncodedDataTransferDescriptor<
+  Data = unknown,
+  ResponseData = unknown,
+> extends DataTransferDescriptor<Data, ResponseData> {
+  readonly dataEncoding: "json";
 }
 
 /** Schema of every `customData` object whose `vendorId` is this one (OCPP 2.x). */
@@ -52,12 +70,21 @@ export interface CustomDataDescriptor<T = unknown> {
 const customDataVersions = Object.freeze(["2.0.1", "2.1"] as const satisfies readonly Version[]);
 type CustomDataVersion = (typeof customDataVersions)[number];
 
-// Refuses exactly 1.2. The inner conditional, with its tuples, is load-bearing: without
-// it, a generic V does not take the list and an `any` V is refused; without its tuples,
-// the registries of no known version, or of several, do not go to one version's validator.
+// The versions without `dataEncoding`: a list, like the one above, never "not 1.6".
+type PlainDataVersion = "1.2" | "1.5" | "2.0.1" | "2.1";
+/** A registration that does not opt in to decoding. */
+type PlainDataTransferDescriptor = DataTransferDescriptor & { readonly dataEncoding?: undefined };
+
+// Refuses exactly 1.2, and `dataEncoding` where V cannot be 1.6. The inner conditional,
+// with its tuples, is load-bearing: without it, a generic V does not take the list and an
+// `any` V is refused; without its tuples, the registries of no known version, or of
+// several, do not go to one version's validator.
 type DataTransferRegistry<V extends Version> = ([unknown] extends [V] ? Version : V) extends "1.2"
   ? never
-  : readonly DataTransferDescriptor[];
+  : ([unknown] extends [V] ? Version : V) extends PlainDataVersion
+    ? readonly PlainDataTransferDescriptor[]
+    : readonly (DataTransferDescriptor | EncodedDataTransferDescriptor)[];
+type AnyDataTransferDescriptor = PlainDataTransferDescriptor | EncodedDataTransferDescriptor;
 
 /**
  * Extension registries of one validator. Every schema must declare `$schema`
@@ -73,6 +100,7 @@ export interface ValidationExtensions<
   /**
    * Refused when the version is exactly 1.2. The type takes it when the version
    * is not known, generic or one of several: `createValidator` then throws on 1.2.
+   * An {@link EncodedDataTransferDescriptor} is refused likewise on every version but 1.6.
    */
   readonly dataTransfer?: DataTransferRegistry<V>;
   readonly customData?: V extends CustomDataVersion ? readonly CustomDataDescriptor[] : never;
@@ -165,17 +193,49 @@ export function defineAction<const Name extends string, Req = unknown, Res = unk
   return freezeCopy("Extension action", checkAction(descriptor));
 }
 
-/** Checks and freezes a DataTransfer registration. */
+/**
+ * Checks and freezes a DataTransfer registration. `dataEncoding: "json"` makes
+ * a validator decode `data` before its schema applies, on OCPP 1.6 only.
+ */
 export function defineDataTransfer<Data = unknown, ResponseData = unknown>(
-  descriptor: Omit<DataTransferDescriptor<Data, ResponseData>, "~types">,
-): DataTransferDescriptor<Data, ResponseData> {
-  return snapshot("DataTransfer registration", descriptor, {
+  descriptor: Omit<EncodedDataTransferDescriptor<Data, ResponseData>, "~types">,
+): EncodedDataTransferDescriptor<Data, ResponseData>;
+export function defineDataTransfer<Data = unknown, ResponseData = unknown>(
+  descriptor: Omit<DataTransferDescriptor<Data, ResponseData>, "~types"> & {
+    readonly dataEncoding?: undefined;
+  },
+): DataTransferDescriptor<Data, ResponseData>;
+export function defineDataTransfer(
+  descriptor: Omit<AnyDataTransferDescriptor, "~types">,
+): AnyDataTransferDescriptor {
+  const label = "DataTransfer registration";
+  checkFields(label, descriptor, {
     vendorId: "string",
     messageId: "string?",
     request: "schema?",
     response: "schema?",
-    required: "boolean?",
   });
+  // Checked on the frozen copy, which read each getter once: the value checked is the one kept.
+  const registration = freezeCopy<AnyDataTransferDescriptor>(label, descriptor);
+  const { required, dataEncoding } = registration;
+  expect(
+    required === undefined ||
+      typeof required === "boolean" ||
+      (isObject(required) &&
+        // A Boolean, Map or Date object has no own key and would require nothing.
+        Object.getPrototypeOf(required) === Object.prototype &&
+        Object.entries(required).every(
+          ([kind, flag]) =>
+            (kind === "request" || kind === "response") &&
+            (flag === undefined || typeof flag === "boolean"),
+        )),
+    `${label} required must be a boolean or an object of request and response booleans`,
+  );
+  expect(
+    dataEncoding === undefined || dataEncoding === "json",
+    'DataTransfer registration dataEncoding must be "json"',
+  );
+  return registration;
 }
 
 /** Checks and freezes a CustomData registration; OCPP 2.x validators only. */
@@ -226,8 +286,24 @@ export const dataTransferKey = (vendorId: string, messageId: string | undefined)
   JSON.stringify([vendorId, messageId ?? null]);
 
 type Validators = { readonly request?: SchemaValidator; readonly response?: SchemaValidator };
-/** A DataTransfer registration compiled; `required` only when `data` must be present. */
-type DataTransferValidators = Validators & { readonly required?: true };
+/**
+ * A DataTransfer registration compiled; `required` lists the kinds whose `data`
+ * must be present, `json` is there only when `data` is decoded.
+ */
+type DataTransferValidators = Validators & {
+  readonly required?: { readonly request?: true; readonly response?: true };
+  readonly json?: true;
+};
+
+/** The kinds whose `data` a registration's `required` asks for, if any. */
+function requiredKinds(required: DataTransferDescriptor["required"]) {
+  const request = required === true || (typeof required === "object" && required.request === true);
+  const response =
+    required === true || (typeof required === "object" && required.response === true);
+  return request || response
+    ? { ...(request && { request: true as const }), ...(response && { response: true as const }) }
+    : undefined;
+}
 
 /** Registries of one validator, every schema compiled. */
 export interface CompiledExtensions {
@@ -241,7 +317,8 @@ export interface CompiledExtensions {
  *
  * @throws TypeError on a malformed or duplicate registration, a catalog
  * action name, a registry the version has no use for (DataTransfer in OCPP
- * 1.2, CustomData before 2.0.1), or a schema the engine refuses.
+ * 1.2, CustomData before 2.0.1), `dataEncoding` on another version than 1.6,
+ * or a schema the engine refuses.
  */
 export function compileExtensions(
   version: Version,
@@ -275,16 +352,24 @@ export function compileExtensions(
 
   const dataTransfer = new Map<string, DataTransferValidators>();
   expect(!given("dataTransfer") || hasDataTransfer(version), `OCPP ${version} has no DataTransfer`);
-  for (const descriptor of listOf(extensions, "dataTransfer", defineDataTransfer)) {
+  const define: (descriptor: never) => AnyDataTransferDescriptor = defineDataTransfer;
+  for (const descriptor of listOf(extensions, "dataTransfer", define)) {
     const { vendorId, messageId } = descriptor;
+    const json = descriptor.dataEncoding === "json";
     const label =
       `DataTransfer vendorId ${name(vendorId)}` +
       (messageId === undefined ? " without messageId" : ` messageId ${name(messageId)}`);
     const key = dataTransferKey(vendorId, messageId);
     expect(!dataTransfer.has(key), `${label} is registered twice`);
+    expect(
+      !json || version === "1.6",
+      `${label} dataEncoding is for OCPP 1.6, not OCPP ${version}`,
+    );
+    const required = requiredKinds(descriptor.required);
     dataTransfer.set(key, {
       ...both(label, descriptor),
-      ...(descriptor.required === true && { required: true as const }),
+      ...(required && { required }),
+      ...(json && { json: true as const }),
     });
   }
 
@@ -320,6 +405,66 @@ export function issuesAt(
         instancePath: prefix + issue.instancePath,
         keyword: issue.keyword,
       }));
+}
+
+/**
+ * Pointer under `path` of the first object or array of `value` nested deeper
+ * than `maxDepth`, the value being level 0. A loop, not a recursion: no depth
+ * exhausts the call stack.
+ */
+function pointerBeyond(value: unknown, path: string, maxDepth: number): string | undefined {
+  const isNested = (node: unknown): node is object => typeof node === "object" && node !== null;
+  const queue = isNested(value) ? [{ node: value, path, depth: 0 }] : [];
+  // Entries pushed during the loop are visited too.
+  for (const { node, path: at, depth } of queue) {
+    if (depth > maxDepth) {
+      return at;
+    }
+    for (const [key, child] of Object.entries(node) as [string, unknown][]) {
+      if (isNested(child)) {
+        queue.push({ node: child, path: `${at}/${escapePointer(key)}`, depth: depth + 1 });
+      }
+    }
+  }
+  return undefined;
+}
+
+/** Member of the result of a DataTransfer whose `data` was decoded. */
+export interface DecodedData {
+  readonly decodedData: unknown;
+}
+
+/** Outcome of checking one `data`; `decoded` only for a valid one that was decoded. */
+export interface CheckedData {
+  readonly issues: readonly ExtensionIssue[];
+  readonly decoded?: DecodedData;
+}
+
+/**
+ * Decodes the JSON text `data` like the codec does, then validates the decoded
+ * value: its schema, then the bound `maxDepth` on the areas the schema does not
+ * describe. The issues are located under `prefix`; none carries a value.
+ */
+export function decodeJsonData(
+  validator: SchemaValidator,
+  data: unknown,
+  prefix: string,
+  maxDepth: number,
+): CheckedData {
+  let value: unknown;
+  try {
+    value = JSON.parse(data as string);
+  } catch {
+    return { issues: [{ instancePath: prefix, keyword: "dataEncoding" }] };
+  }
+  const issues = issuesAt(validator, value, prefix);
+  if (issues.length > 0) {
+    return { issues };
+  }
+  const beyond = pointerBeyond(value, prefix, maxDepth);
+  return beyond === undefined
+    ? { issues, decoded: { decodedData: value } }
+    : { issues: [{ instancePath: beyond, keyword: "maxDepth" }] };
 }
 
 /** The engine's issue for dropped issues: one `maxIssues` issue at the root. */

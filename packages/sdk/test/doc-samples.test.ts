@@ -17,32 +17,37 @@ const toSources = (code: string): string =>
     return `"${entry.import.replace("./dist/", "../../src/")}"`;
   });
 
-/** Documents with one TypeScript sample, and the fixture that is its copy. */
+/** Documents with TypeScript samples, and the fixtures that are their copies, in order. */
 const samples: readonly {
   readonly doc: string;
-  readonly fixture: string;
+  readonly fixtures: readonly string[];
   readonly run: () => Promise<unknown>;
 }[] = [
   {
     doc: "docs/legacy-ocpp-json.md",
-    fixture: "legacy-ocpp-json.ts",
+    fixtures: ["legacy-ocpp-json.ts"],
     run: () => import("./samples/legacy-ocpp-json.js"),
   },
   {
     doc: "docs/validation.md",
-    fixture: "specification-divergences.ts",
-    run: () => import("./samples/specification-divergences.js"),
+    fixtures: ["specification-divergences.ts", "data-transfer-json.ts"],
+    run: async () => {
+      await import("./samples/specification-divergences.js");
+      await import("./samples/data-transfer-json.js");
+    },
   },
 ];
 
-describe.each(samples)("sample of $doc", ({ doc, fixture, run }) => {
+describe.each(samples)("sample of $doc", ({ doc, fixtures, run }) => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
   const blocks = [...readText(doc).matchAll(/```ts\n([^]*?)```/g)].map(([, code = ""]) => code);
 
-  it("is the fixture that check compiles", () => {
-    expect(blocks.map(toSources)).toEqual([readText(`packages/sdk/test/samples/${fixture}`)]);
+  it("is the fixtures that check compiles", () => {
+    expect(blocks.map(toSources)).toEqual(
+      fixtures.map((fixture) => readText(`packages/sdk/test/samples/${fixture}`)),
+    );
   });
 
   it("prints what its comments say", async () => {

@@ -284,13 +284,141 @@ describe("DataTransfer registry", () => {
       ).toBe("OccurrenceConstraintViolation");
     });
 
-    it("refuses a non-boolean required", () => {
-      expect(() => defineDataTransfer({ vendorId: "acme", required: "yes" } as never)).toThrow(
-        new TypeError("DataTransfer registration required must be a boolean"),
-      );
+    // OCPP 1.6 core §4.3: an UnknownVendorId response SHALL not carry data, and
+    // data is part of the vendor agreement only with Accepted or Rejected.
+    for (const version of ["1.5", "1.6", "2.0.1", "2.1"] as const) {
+      it(`requires response data only with Accepted or Rejected, and checks any carried, in ${version}`, () => {
+        const validator = validatorOf(version, { dataTransfer: [strict] });
+        const keys = { dataTransfer: { vendorId: "acme" } };
+        const response = (status: string, data?: unknown) =>
+          validator.validate(
+            "DataTransfer",
+            "response",
+            { status, ...(data !== undefined && { data }) },
+            keys,
+          );
+        expect(response("UnknownVendorId")).toEqual({ ok: true, value: undefined });
+        expect(response("UnknownMessageId")).toEqual({ ok: true, value: undefined });
+        expect(pointers(response("Accepted"))).toEqual(["required "]);
+        expect(pointers(response("Rejected"))).toEqual(["required "]);
+        // A data such a response does carry still goes to the response schema,
+        // except in a 1.6 UnknownVendorId response, which refuses any data.
+        const legacy = version === "1.5" || version === "1.6";
+        const invalid = legacy ? "x" : { level: "x" };
+        const diagnostic = legacy ? "type /data" : "type /data/level";
+        expect(pointers(response("UnknownVendorId", invalid))).toEqual([
+          version === "1.6" ? "not /data" : diagnostic,
+        ]);
+        expect(pointers(response("UnknownMessageId", invalid))).toEqual([diagnostic]);
+      });
+    }
+
+    describe("UnknownVendorId responses", () => {
+      const keys = { dataTransfer: { vendorId: "acme" } };
+      const response = (version: Version, status: string, extensions: object = {}) =>
+        validatorOf(version, extensions).validate(
+          "DataTransfer",
+          "response",
+          { status, data: "" },
+          keys,
+        );
+
+      // OCPP 1.6 core §4.3: with UnknownVendor the data element SHALL not be present.
+      it("refuses any data in 1.6, with or without a registration", () => {
+        for (const extensions of [{}, { dataTransfer: [strict] }]) {
+          expect(failureOf(response("1.6", "UnknownVendorId", extensions)).diagnostics).toEqual([
+            {
+              instancePath: "/data",
+              keyword: "not",
+              category: "occurrence",
+              code: "OccurenceConstraintViolation",
+            },
+          ]);
+          expect(
+            validatorOf("1.6", extensions).validate(
+              "DataTransfer",
+              "response",
+              { status: "UnknownVendorId" },
+              keys,
+            ),
+          ).toEqual({ ok: true, value: undefined });
+        }
+        // The request has no status: its data is unaffected.
+        expect(
+          validatorOf("1.6", {}).validate("DataTransfer", "request", {
+            vendorId: "acme",
+            data: "",
+          }).ok,
+        ).toBe(true);
+      });
+
+      it("accepts data with UnknownMessageId in 1.6, and with UnknownVendorId elsewhere", () => {
+        expect(response("1.6", "UnknownMessageId").ok).toBe(true);
+        // 2.0.1 and 2.1 P01.FR.05 and P02.FR.06 say nothing of data; 1.5 is left as released.
+        for (const version of ["1.5", "2.0.1", "2.1"] as const) {
+          expect(response(version, "UnknownVendorId").ok).toBe(true);
+        }
+      });
+    });
+
+    it("requires data in the directions an object form selects", () => {
+      const keys = { dataTransfer: { vendorId: "acme" } };
+      const results = (required: object) => {
+        const registration = { vendorId: "acme", request: level, response: level, required };
+        const validator = validatorOf("2.0.1", {
+          dataTransfer: [defineDataTransfer(registration)],
+        });
+        return [
+          validator.validate("DataTransfer", "request", { vendorId: "acme" }).ok,
+          validator.validate("DataTransfer", "response", { status: "Accepted" }, keys).ok,
+        ];
+      };
+      expect(results({ request: true })).toEqual([false, true]);
+      expect(results({ response: true })).toEqual([true, false]);
+      expect(results({ request: true, response: true })).toEqual([false, false]);
+      expect(results({ request: false, response: false })).toEqual([true, true]);
+      expect(results({})).toEqual([true, true]);
+    });
+
+    it("refuses a required that is neither a boolean nor a request/response object", () => {
+      const message =
+        "DataTransfer registration required must be a boolean or an object of request and response booleans";
+      for (const required of [
+        "yes",
+        null,
+        [],
+        { request: "yes" },
+        { request: 1 },
+        { both: true },
+        // Objects with no own request or response key, which would require nothing.
+        new Boolean(true),
+        new Map([["request", true]]),
+        new Date(),
+      ]) {
+        expect(() => defineDataTransfer({ vendorId: "acme", required } as never)).toThrow(
+          new TypeError(message),
+        );
+      }
       expect(() =>
         validatorOf("2.0.1", { dataTransfer: [{ vendorId: "acme", required: 1 }] }),
-      ).toThrow(TypeError);
+      ).toThrow(new TypeError(message));
+    });
+
+    it("checks the required value it keeps, read once", () => {
+      let reads = 0;
+      const required = {
+        get request() {
+          reads += 1;
+          return reads === 1 ? true : "yes";
+        },
+      };
+      const registration = defineDataTransfer({
+        vendorId: "acme",
+        request: level,
+        required,
+      } as never);
+      expect(registration.required).toEqual({ request: true });
+      expect(reads).toBe(1);
     });
   });
 

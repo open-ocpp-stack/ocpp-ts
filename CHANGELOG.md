@@ -7,6 +7,11 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+### Added
+
+- Opt-in JSON decoding of the OCPP 1.6 DataTransfer `data`: `defineDataTransfer({ …, dataEncoding: "json" })` validates the decoded value against the request or response schema of its `vendorId` and `messageId`, and a success of `validate` or `safeParse` returns it as `decodedData`. The payload keeps the received text. A text that is not JSON fails at `/data` with the keyword `dataEncoding` and the code `PropertyConstraintViolation`, and `maxDepth` bounds the whole decoded value. Other versions refuse the option, in the types and with a `TypeError`. Registrations without it give the same results as before.
+- `defineDataTransfer` takes `required: { request?: boolean, response?: boolean }` to ask for `data` in one direction only; `true` still stands for both. Any other value, an object that is not a plain object included, throws a `TypeError`.
+
 ### Changed
 
 - **Breaking:** the generated payload types of `./model/v12`, `./model/v15`, `./model/v16`, `./model/v201` and `./model/v21` are type aliases instead of interfaces, so `encodeFrame` takes a generated payload as it is: `encodeFrame([3, id, response], { version })` no longer needs `{ ...response }`. Code that adds properties to these types by module augmentation no longer compiles: declare a type of your own, for example `interface MyRequest extends AuthorizeRequest { … }`, which still compiles. `encodeFrame` still refuses the interfaces you write, and `{ ...payload }` still makes them acceptable. Nothing changes at run time.
@@ -15,6 +20,7 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 
 ### Fixed
 
+- A DataTransfer registration with `required: true` no longer refuses an `UnknownVendorId` or `UnknownMessageId` response without `data`: OCPP 1.6 core §4.3 says the data element SHALL not be present with `UnknownVendor`, so `required` now applies to a response only when its `status` is `Accepted` or `Rejected`, in every version, with or without `dataEncoding`. In OCPP 1.6, an `UnknownVendorId` response that carries `data`, even `""`, now fails with or without a registration: a `not` diagnostic at `/data` with the code `OccurenceConstraintViolation`, before any registration schema or `dataEncoding` runs. Other versions and `UnknownMessageId` keep checking such `data` against the response schema, so the 1.5 DataTransfer response is no longer included in 1.6 in the matrix of `docs/legacy-ocpp-json.md`.
 - The types refuse a `dataTransfer` extension registry on OCPP 1.2, which has no DataTransfer, in `createValidator` and in `authorizeAction`: `ValidationExtensions<"1.2">["dataTransfer"]` is `never`. Generic versions, unions of versions and registries typed for no known version still take it, and `createValidator` still throws a `TypeError` on 1.2.
 - `encodeFrame` sends the values it checked. A hidden or inherited `toJSON` could replace a payload or the message id after the checks, a getter that changed between two reads could be sent as `null` or dropped, and `JSON.rawJSON` text went out unchecked.
 - The OCPP 1.2 `RemoteStartTransaction` request reports a `connectorId` of 0 or less (1.2 §6.22) on its own, with the new rule `1.2-remote-start-transaction-request-connector-id`: a second warning at `specificationDivergences: "warn"`, a second diagnostic at `"block"`, whose `code` stays `FormationViolation`. A positive or absent `connectorId` gives the same result as before.

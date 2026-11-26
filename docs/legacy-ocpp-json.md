@@ -176,6 +176,9 @@ property is refused. A compared schema with another keyword fails the test.
 The test also builds payloads at the bounds of each schema (every enumeration
 member, the longest strings, the lowest numbers, the optional properties present
 and absent) and runs the validators on them: they must give the same verdict.
+One refusal is the validator's, not the schema's: the 1.6 validator refuses the
+`data` of an `UnknownVendorId` DataTransfer response (OCPP 1.6 core §4.3: it
+SHALL not be present), the 1.5 validator does not, so the 1.5 response is `no`.
 
 <!-- legacy-matrix:verdicts -->
 
@@ -186,7 +189,7 @@ and absent) and runs the validators on them: they must give the same verdict.
 | `Core`                    | `ChangeAvailability`            | subset              | same                 | subset              | same                 | same                | same                 |
 | `Core`                    | `ChangeConfiguration`           | same                | subset               | same                | subset               | same                | same                 |
 | `Core`                    | `ClearCache`                    | same                | same                 | same                | same                 | same                | same                 |
-| `Core`                    | `DataTransfer`                  | —                   | —                    | same                | same                 | —                   | —                    |
+| `Core`                    | `DataTransfer`                  | —                   | —                    | same                | no                   | —                   | —                    |
 | `Core`                    | `GetConfiguration`              | —                   | —                    | same                | same                 | —                   | —                    |
 | `Core`                    | `Heartbeat`                     | same                | same                 | same                | same                 | same                | same                 |
 | `Core`                    | `MeterValues`                   | no                  | same                 | no                  | same                 | no                  | same                 |
@@ -214,9 +217,9 @@ The number of actions per verdict:
 
 | Verdict | 1.2 in 1.6, request | 1.2 in 1.6, response | 1.5 in 1.6, request | 1.5 in 1.6, response | 1.2 in 1.5, request | 1.2 in 1.5, response |
 | ------- | ------------------- | -------------------- | ------------------- | -------------------- | ------------------- | -------------------- |
-| same    | 7                   | 12                   | 13                  | 20                   | 11                  | 14                   |
+| same    | 7                   | 12                   | 13                  | 19                   | 11                  | 14                   |
 | subset  | 8                   | 4                    | 7                   | 1                    | 5                   | 3                    |
-| no      | 3                   | 2                    | 4                   | 3                    | 2                   | 1                    |
+| no      | 3                   | 2                    | 4                   | 4                    | 2                   | 1                    |
 | absent  | 0                   | 0                    | 0                   | 0                    | 0                   | 0                    |
 
 <!-- /legacy-matrix:verdict-counts -->
@@ -235,6 +238,7 @@ These messages are not included in 1.6. All the others are, as `same` or
 | Message                      | Versions | Why                                                                                          |
 | ---------------------------- | -------- | -------------------------------------------------------------------------------------------- |
 | `BootNotification` response  | 1.2, 1.5 | `heartbeatInterval` is `interval` in 1.6, and required there                                 |
+| `DataTransfer` response      | 1.5      | 1.6 refuses `data` with the status `UnknownVendorId`                                         |
 | `MeterValues` request        | 1.2, 1.5 | `values` is `meterValue` in 1.6, with another structure                                      |
 | `StatusNotification` request | 1.2, 1.5 | the status `Occupied` and the error code `Mode3Error` do not exist in 1.6                    |
 | `UnlockConnector` response   | 1.2, 1.5 | 1.6 has none of the 1.2 and 1.5 statuses                                                     |

@@ -244,7 +244,8 @@ export const widened = (
   failure: ValidationFailure<"1.5"> | ValidationFailure<"1.6">,
 ): ValidationFailure<Version> => failure;
 
-// The 1.6, 2.0.1 and 2.1 results are the plain Result.
+// The 1.6, 2.0.1 and 2.1 results are the plain Result. On 1.6, `validate` takes any
+// action, DataTransfer included, hence the `decodedData` of its success.
 type Plain<V extends Version, T> = Result<T, ValidationFailure<V>>;
 const validated16 = validator16.validate("Authorize", "request", {});
 const validated201 = validator201.validate("Authorize", "request", {});
@@ -263,7 +264,8 @@ const unknown16 = validator16.safeParse("VendorAction", "request", {});
 const unknown201 = validator201.safeParse("VendorAction", "request", {});
 const unknown21 = validator21.safeParse("VendorAction", "send", {});
 
-export type PlainValidated16 = Expect<Equal<typeof validated16, Plain<"1.6", void>>>;
+type Decoded16 = { readonly ok: true; readonly decodedData?: unknown } | { readonly ok: false };
+export type PlainValidated16 = Expect<Equal<typeof validated16, Plain<"1.6", void> & Decoded16>>;
 export type PlainValidated201 = Expect<Equal<typeof validated201, Plain<"2.0.1", void>>>;
 export type PlainValidated21 = Expect<Equal<typeof validated21, Plain<"2.1", void>>>;
 export type PlainRequest16 = Expect<

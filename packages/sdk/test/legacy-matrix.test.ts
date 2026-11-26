@@ -252,9 +252,22 @@ const origins = bindings.find(
 const originOf = (action: string): string =>
   Object.entries(origins ?? {}).find(([, actions]) => actions.includes(action))?.[0] ?? "—";
 
+/**
+ * Messages a validator refuses beyond its schema, which the schemas cannot show:
+ * the 1.6 validator refuses the `data` of an `UnknownVendorId` DataTransfer
+ * response (OCPP 1.6 core §4.3, SHALL not be present).
+ */
+const refusedBeyondSchema: readonly (readonly [Version, string, Kind])[] = [
+  ["1.6", "DataTransfer", "response"],
+];
+
 const verdictOf = (narrow: Version, wide: Version, action: string, kind: Kind): string => {
   const schema = field(narrow, action, kind)?.effective;
-  return schema ? verdict(schema, field(wide, action, kind)?.effective) : "—";
+  const result = schema ? verdict(schema, field(wide, action, kind)?.effective) : "—";
+  const refused = refusedBeyondSchema.some(
+    ([version, name, which]) => version === wide && name === action && which === kind,
+  );
+  return refused && result !== "—" && result !== "absent" ? "no" : result;
 };
 const verdictColumns = pairs.flatMap(([narrow, wide]) =>
   kinds.map((kind) => `${narrow} in ${wide}, ${kind}`),
