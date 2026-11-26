@@ -5,11 +5,11 @@ import { isObject, versionRules } from "../wire/frames.js";
 import type { Payload } from "../wire/index.js";
 import { peer, refusalOf } from "./actions.js";
 import type { ActionScope, EngineScope, OfferInternals } from "./actions.js";
-import type { Correlation } from "./correlation.js";
 import { messageTypes } from "./events.js";
 import type { SessionEvents } from "./events.js";
 import type { Channel, InboundMessage, OutboundMessage, RefusedMessage } from "./messages.js";
 import type { ReplyFailure } from "./operations.js";
+import type { Outbound } from "./outbound.js";
 
 export type Handler = (payload: Payload) => unknown;
 type Failure = ValidationFailure<ActionScope["version"]>;
@@ -80,15 +80,18 @@ export function createInbound({
   encode,
   post,
   settle,
+  fits,
   emit,
 }: {
   readonly scope: EngineScope;
   readonly handlers: ReadonlyMap<string, Handler>;
   readonly encode: Channel["encode"];
-  /** Hands a reply over at once. */
+  /** Hands a reply over, in its turn. */
   readonly post: (message: ReplyMessage, raw: string) => Promise<Result<void, unknown>>;
-  /** As `Correlation.receive`. */
-  readonly settle: Correlation<PendingCall, Payload, ReplyFailure>["receive"];
+  /** As `Outbound.receive`. */
+  readonly settle: Outbound<PendingCall, Payload, ReplyFailure>["receive"];
+  /** As `Outbound.fits`. */
+  readonly fits: (raw: string) => boolean;
   readonly emit: SessionEvents["emit"];
 }): (message: InboundMessage) => void {
   const { version, offer, role } = scope;
@@ -143,15 +146,29 @@ export function createInbound({
     }
   }
 
-  /** Settles a CALL in flight, if any has this id. `read` must not throw. */
-  function settleCall(messageId: string, read: (pending: PendingCall) => ReplyResult): void {
+  /** Settles the CALL in flight, if it has this id. `read` must not throw. */
+  function settleCall(
+    kind: "result" | "error",
+    messageId: string,
+    read: (pending: PendingCall) => ReplyResult,
+  ): void {
     let refused: string | undefined;
-    settle(messageId, (pending) => {
+    const match = settle(messageId, (pending) => {
       const result = read(pending);
       if (!result.ok && result.error.kind === "invalid-response") refused = pending.action;
       return result;
     });
-    if (refused !== undefined) emit({ type: "invalid-response", messageId, action: refused });
+    if (match.kind !== "settled") {
+      emit({
+        type: "late-response",
+        messageType: messageTypes[kind],
+        messageId,
+        ...(match.kind !== "unmatched" && { action: match.context.action }),
+        reply: match.kind,
+      });
+    } else if (refused !== undefined) {
+      emit({ type: "invalid-response", messageId, action: refused });
+    }
   }
 
   async function receiveRefused(message: RefusedMessage): Promise<void> {
@@ -162,8 +179,10 @@ export function createInbound({
       ...(refused !== undefined && { messageType: messageTypes[refused] }),
       ...(messageId !== undefined && { messageId }),
     });
-    if (messageId !== undefined && (refused === "result" || refused === "error")) {
-      settleCall(messageId, () => invalidResponse(message.message));
+    // A reply whose id no CALL can have is a refused frame, and no more.
+    const isReply = refused === "result" || refused === "error";
+    if (isReply && messageId !== undefined && reason !== "invalid-message-id") {
+      settleCall(refused, messageId, () => invalidResponse(message.message));
     }
     const incoming = refusedPayload(message);
     const refusal = incoming && refusalCode(incoming);
@@ -195,7 +214,11 @@ export function createInbound({
     try {
       // In the try too: reading what a handler gave may throw (a revoked proxy).
       const encoded = isObject(response.payload) ? encode(response) : undefined;
-      if (encoded?.ok && !check(offer, action, "response", encoded.value.payload, context)) {
+      if (
+        encoded?.ok &&
+        fits(encoded.value.raw) &&
+        !check(offer, action, "response", encoded.value.payload, context)
+      ) {
         return encoded.value.raw;
       }
     } catch {
@@ -260,11 +283,11 @@ export function createInbound({
     emit({ type: "frame", direction: "incoming", messageType: messageTypes[kind], messageId });
     if (kind === "call" || kind === "send") return receiveAction(message);
     if (kind === "result") {
-      settleCall(messageId, (pending) => responseResult(pending, message.payload));
+      settleCall(kind, messageId, (pending) => responseResult(pending, message.payload));
     } else if (kind === "error") {
       const { code, description, details } = message;
       const error = { kind: "remote", code, description, details } as const;
-      settleCall(messageId, () => ({ ok: false, error }));
+      settleCall(kind, messageId, () => ({ ok: false, error }));
     }
   }
 

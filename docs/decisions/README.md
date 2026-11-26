@@ -21,3 +21,4 @@ recommends. A decision that is replaced is not edited away: its status becomes
 | [0009](0009-project-semgrep-rules-and-offline-dependency-scan.md) | accepted                | Scan with project Semgrep rules and an offline OSV database         |
 | [0010](0010-self-contained-coverage-gate.md)                      | accepted                | Gate coverage inside CI, without an external service                |
 | [0011](0011-rpc-engine-on-decoded-messages.md)                    | accepted                | An RPC engine on decoded messages                                   |
+| [0012](0012-outbound-scheduling-of-sessions.md)                   | accepted                | Outbound scheduling of sessions                                     |

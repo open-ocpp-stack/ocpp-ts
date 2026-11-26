@@ -196,6 +196,12 @@ describe.each([
     ["null ids", { offers: [offer16], ids: null }],
     ["a clock without date", { offers: [offer16], clock: { now: () => 0 } }],
     ["a scheduler without schedule", { offers: [offer16], scheduler: "timers" }],
+    ["null limits", { offers: [offer16], limits: null }],
+    ["limits that are a list", { offers: [offer16], limits: [64] }],
+    ["limits that are a number", { offers: [offer16], limits: 64 }],
+    ["null deadlines", { offers: [offer16], deadlines: null }],
+    ["deadlines that are a list", { offers: [offer16], deadlines: [30_000] }],
+    ["deadlines that are a number", { offers: [offer16], deadlines: 30_000 }],
   ])("refuses %s", (_, config) => {
     expect(() => untyped(create, config)).toThrow(TypeError);
   });
@@ -223,6 +229,63 @@ describe.each([
     };
     const endpoint = create({ offers: [offer16], ...ports });
     expect(endpointInternals(endpoint, role)).toMatchObject(ports);
+  });
+
+  it.each([
+    ["a negative limit", { limits: { maxMessages: -1 } }],
+    ["a limit that is not an integer", { limits: { maxBytes: 1.5 } }],
+    ["a limit that is not a number", { limits: { maxMessages: "64" } }],
+    ["a null limit", { limits: { maxBytes: null } }],
+    ["an infinite limit", { limits: { maxBytes: Infinity } }],
+    ["a negative deadline", { deadlines: { queueMs: -1 } }],
+    ["a deadline that is not a number", { deadlines: { writeMs: "10" } }],
+    ["a NaN deadline", { deadlines: { responseMs: Number.NaN } }],
+    ["a bigint deadline", { deadlines: { totalMs: 1n } }],
+  ])("refuses %s when it is created", (_, options) => {
+    expect(() => untyped(create, { offers: [offer16], ...options })).toThrow(RangeError);
+  });
+
+  it("has default limits and deadlines, each on its own", () => {
+    const limits = { maxMessages: 64, maxBytes: 2 ** 20 };
+    const deadlines = { queueMs: 30_000, writeMs: 10_000, responseMs: 30_000, totalMs: null };
+    const bare = create({ offers: [offer16] });
+    expect(endpointInternals(bare, role)).toMatchObject({ limits, deadlines });
+    const given = create({
+      offers: [offer16],
+      limits: { maxMessages: 0 },
+      deadlines: { queueMs: null, totalMs: 5, writeMs: undefined },
+    });
+    expect(endpointInternals(given, role)).toMatchObject({
+      limits: { ...limits, maxMessages: 0 },
+      deadlines: { ...deadlines, queueMs: null, totalMs: 5 },
+    });
+  });
+
+  it("reads its limits and deadlines once, when it is created", () => {
+    const limits = { maxMessages: 1, maxBytes: 2 };
+    const deadlines = { queueMs: 1, writeMs: 2, responseMs: 3, totalMs: 4 };
+    const expected = { limits: { ...limits }, deadlines: { ...deadlines } };
+    const reads: string[] = [];
+    const counted = <T extends object>(values: T): T =>
+      new Proxy(values, {
+        get(target, key, receiver): unknown {
+          reads.push(String(key));
+          return Reflect.get(target, key, receiver);
+        },
+      });
+    const options = counted({
+      offers: [offer16] as const,
+      limits: counted(limits),
+      deadlines: counted(deadlines),
+    });
+    const endpoint = create(options);
+    const names = ["limits", "deadlines", ...Object.keys(limits), ...Object.keys(deadlines)];
+    expect(names.map((name) => reads.filter((read) => read === name).length)).toEqual(
+      names.map(() => 1),
+    );
+    Object.assign(limits, { maxMessages: -1, maxBytes: -1 });
+    Object.assign(deadlines, { queueMs: -1, writeMs: -1, responseMs: -1, totalMs: -1 });
+    expect(endpointInternals(endpoint, role)).toMatchObject(expected);
   });
 });
 
@@ -383,7 +446,7 @@ describe("message ids", () => {
 });
 
 describe("the transport of a session", () => {
-  it.each(["1.6", "2.0.1", "2.1"] as const)("may end on %s without an effect", (version) => {
+  it.each(["1.6", "2.0.1", "2.1"] as const)("may end on %s, twice, without an event", (version) => {
     const { listener, session } = openPeer(version, "csms", async () => {});
     const events: string[] = [];
     for (const type of ["frame", "receive-error"] as const) {

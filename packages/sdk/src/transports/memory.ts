@@ -25,8 +25,10 @@ interface MemorySessions<S extends Station, C extends Csms> {
  * With several common versions, each session is a union: narrow its `version`
  * before calling or handling an action.
  *
- * The sessions last as long as their link: once it has ended, what they send
- * fails as `transport`. To reconnect, call this again with another link.
+ * The sessions last as long as their link. Once it has ended, what they had not
+ * written fails as `closed`, as does what they send later, and the outcome of
+ * what they had started to write is unknown. To reconnect, call this again with
+ * another link: nothing is sent again.
  *
  * A link that has already ended gives a `disconnected` failure, with the cause it
  * ended with. A failed negotiation leaves the link connected, for another call.
@@ -69,16 +71,22 @@ export function connectMemory<const S extends Station, const C extends Csms>(
   if (!negotiated.ok) return negotiated;
 
   internals.claimed = true;
-  const open = (role: Role) =>
-    openSession({
+  const open = (role: Role) => {
+    const { clock, scheduler, ids, limits, deadlines, historyOf } = endpoints[role];
+    return openSession({
       offer: negotiated.value[role],
       binding: "json",
       role,
-      clock: endpoints[role].clock,
-      ids: endpoints[role].ids,
+      clock,
+      scheduler,
+      ids,
+      limits,
+      deadlines,
+      history: historyOf(identity),
       identity,
       transport: link[role],
     });
+  };
   const sessions: unknown = Object.freeze({ station: open("station"), csms: open("csms") });
   return { ok: true, value: sessions as MemorySessions<S, C> };
 }

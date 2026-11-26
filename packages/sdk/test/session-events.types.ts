@@ -15,6 +15,7 @@ export type Types = Expect<
     | "handler-error"
     | "invalid-payload"
     | "invalid-response"
+    | "late-response"
     | "receive-error"
     | "refused-frame"
     | "write-failure"
@@ -63,6 +64,21 @@ onEvent(session, "refused-frame", (refused) => {
 onEvent(session, "invalid-response", ({ messageId, action }) => {
   const strings: readonly string[] = [messageId, action];
   void strings;
+});
+onEvent(session, "late-response", ({ messageType, messageId, action, reply }) => {
+  const type: 3 | 4 = messageType;
+  const id: string = messageId;
+  const known: "late" | "duplicate" | "unmatched" = reply;
+  void [type, id, known];
+  // @ts-expect-error The action of an unmatched reply is not known.
+  const called: string = action;
+  // @ts-expect-error A CALLRESULTERROR is no reply to a CALL.
+  const other: 5 = messageType;
+  void [called, other];
+});
+onEvent(session, "late-response", (late) => {
+  // @ts-expect-error A late-response event carries no payload.
+  void late.payload;
 });
 onEvent(session, "write-failure", ({ messageType, messageId }) => {
   const reply: 3 | 4 | 5 = messageType;

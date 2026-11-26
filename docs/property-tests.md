@@ -1,12 +1,13 @@
 # Property tests
 
-Four test files check properties on random values with
+Five test files check properties on random values with
 [fast-check](https://fast-check.dev). They complement the deterministic tests
 and do not replace them. fast-check is a root development dependency only.
 
 A generator is never an oracle. The payloads are judged by comparing two
-validators, and the frames by the rules of the [codec page](ocpp-j-codec.md),
-transcribed into the tests and not imported from the codec.
+validators, the frames by the rules of the [codec page](ocpp-j-codec.md),
+transcribed into the tests and not imported from the codec, and the sessions by a
+model that reads the texts on the links.
 
 ## What they compare
 
@@ -56,6 +57,25 @@ requires that what it counts as transformed can be observed.
 a seed gives one sequence, the ids of a sequence are distinct and have the shape of
 a UUID v4, and two seeds share no id. The last check only covers the pairs drawn.
 
+`packages/sdk/test/session-properties.test.ts` (T52) plays random scenarios through
+the public API, for each OCPP-J version, on virtual time and seeded ids: the two
+endpoints call each other, and a 2.1 station sends, over up to two memory links at
+once and any number of successive ones, under one identity. Replies come from the
+handlers, or from a peer that answers early, late, twice, on another connection or
+to nobody. Texts are lost, delayed, duplicated or refused. CALLs are canceled, aborted
+or time out, and links end. `packages/sdk/test/session-scenarios.ts` checks, after
+each burst of actions and once everything has ended: one outcome per operation, which
+does not change and which its state and the texts agree with; a success is the first
+reply, on its connection, to its own request; one CALL in flight per connection and
+direction, in submission order; no id and no CALL, SEND or CALLRESULT text used twice; nothing carried to
+another connection; and exactly the timers the model needs. The numbers of
+the events of a session increase, and each text handed over has its event. A full run must
+meet each outcome the scenarios can give. The scenarios worth keeping are the
+`retained` ones of the same file, played from each side. Another test plays the
+scenarios of fixed seeds twice and requires the same events and texts.
+A memory link takes a text at once: a write that lasts is not met here, but in
+`packages/sdk/test/rpc-outbound.test.ts`.
+
 ## Reproducibility
 
 The seed is fixed (97), and the run count is the only bound of a property:
@@ -67,6 +87,7 @@ The seed is fixed (97), and the run count is the only bound of a property:
 | Round trip, decode, never throw and altered values, per version | 3,000                    |
 | Atypical frames, per version                                    | 5,000                    |
 | Each property of the seeded ids                                 | 1,000                    |
+| Uses of the sessions, per version                               | 2,000                    |
 
 | Variable                | Value                                                        |
 | ----------------------- | ------------------------------------------------------------ |
@@ -76,7 +97,7 @@ The seed is fixed (97), and the run count is the only bound of a property:
 
 A malformed value, or a path without its seed, fails the tests. With a path or a
 run count, the tests no longer require every schema, keyword, frame kind and
-transformation to be met.
+transformation to be met, nor every outcome of the sessions.
 
 ## Reading and replaying a failure
 
@@ -127,7 +148,9 @@ deterministic test, then fix:
   that settles it, and negative values under « explained formats » in
   `json-schema-differential.test.ts`. The entry is reviewed like an engine
   change. Never widen one just to make a run pass;
-- codec wrong: a case in `wire-decode.test.ts` or `wire-encode.test.ts`.
+- codec wrong: a case in `wire-decode.test.ts` or `wire-encode.test.ts`;
+- session wrong: a scenario in `retained` (`session-properties.test.ts`), and a case in
+  `rpc-outbound.test.ts` or a `session-*.test.ts` file.
 
 The first one kept is `http://@:0.0.0.0`, in `uri-invalid-authority`.
 
@@ -145,7 +168,7 @@ several seeds to one very long run, or raise `PROPERTY_TEST_TIMEOUT` in
 ## CI
 
 The `bun run test:coverage` step of the `sdk` job in `.github/workflows/ci.yml`
-runs the three files under coverage, with the defaults and without a random seed. Its
+runs these files under coverage, with the defaults and without a random seed. Its
 test timeout of 30 s does not apply to them: they set their own,
 `PROPERTY_TEST_TIMEOUT`. Bun only starts Vitest, which runs on Node.js, so these
 tests do not run on Bun. Bun runs the packed SDK in `package:verify`
@@ -154,6 +177,7 @@ tests do not run on Bun. Bun runs the packed SDK in `package:verify`
 The budget is 30 s for all these files together, in CI, under coverage and as the
 sum of their times. On 2026-11-25, with the defaults, the three files took 12.7 to
 27.4 s in 12 jobs (#132 to #134 and #138), and the first two alone took 14.7 to
-23.3 s in 4 jobs (#130 and #131). Compare several jobs before changing a number of
-runs. Fewer runs of the third file are not safe: at 2,000, two seeds left one of
+23.3 s in 4 jobs (#130 and #131). The sessions were not measured in CI yet: without coverage,
+they take about 2 s on a development machine. Compare several jobs before changing a
+number of runs. Fewer runs of the third file are not safe: at 2,000, two seeds left one of
 its cases unseen.

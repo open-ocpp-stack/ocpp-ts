@@ -27,6 +27,19 @@ type Occurrence =
       readonly messageId: string;
       readonly action: string;
     }
+  /**
+   * A CALLRESULT or a CALLERROR was received that settles nothing: the first reply
+   * to a CALL that is not in flight here (`late`), a later one (`duplicate`), or
+   * one to no CALL that is remembered (`unmatched`).
+   */
+  | {
+      readonly type: "late-response";
+      readonly messageType: 3 | 4;
+      readonly messageId: string;
+      /** The action of the CALL. Absent when the reply is `unmatched`. */
+      readonly action?: string;
+      readonly reply: "late" | "duplicate" | "unmatched";
+    }
   /** A CALL in flight was settled by a reply that the session refuses. */
   | { readonly type: "invalid-response"; readonly messageId: string; readonly action: string }
   /** A message could not be processed, or its reply could not be encoded. */
@@ -40,7 +53,11 @@ type Occurrence =
       /** As it was read: possibly empty or too long. */
       readonly messageId?: string;
     }
-  /** A reply was not handed over: the peer is left without it. */
+  /**
+   * A reply was not handed over, or perhaps not when its write had started: the
+   * peer may then be left without it, and an outgoing `frame` event may still
+   * follow if the write ends late.
+   */
   | {
       readonly type: "write-failure";
       readonly messageType: 3 | 4 | 5;

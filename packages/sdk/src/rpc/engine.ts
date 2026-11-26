@@ -3,31 +3,36 @@ import type { Result } from "../model/index.js";
 import type { Payload } from "../wire/index.js";
 import { peer, refusalOf } from "./actions.js";
 import type { EngineScope } from "./actions.js";
-import { createCorrelation } from "./correlation.js";
 import { createEvents, messageTypes } from "./events.js";
 import type { SessionEvents } from "./events.js";
+import type { History } from "./history.js";
 import { check, createInbound, responseContext } from "./inbound.js";
 import type { Handler, PendingCall } from "./inbound.js";
 import type { Channel, OutboundMessage } from "./messages.js";
-import type {
-  CallFailure,
-  Operation,
-  ReplyFailure,
-  SendFailure,
-  WriteReceipt,
-} from "./operations.js";
-import type { Clock, IdGenerator } from "./ports.js";
+import type { Operation, ReplyFailure, SendFailure, WriteReceipt } from "./operations.js";
+import { createOutbound, resolveCallOptions } from "./outbound.js";
+import type { CallOptions, OutboundRecord, QueueLimits, ResolvedDeadlines } from "./outbound.js";
+import type { Clock, IdGenerator, Scheduler } from "./ports.js";
 
 type ActionMessage = Extract<OutboundMessage, { kind: "call" | "send" }>;
 
-/** The exchanges of one connection, whose payloads have no static type. */
+/** The ids that an endpoint gave to the messages it sends one peer. */
+export type CallHistory = History<OutboundRecord<PendingCall>>;
+
+/**
+ * The exchanges of one connection, whose payloads have no static type. They end
+ * when the channel is closed: every operation settles, what is sent later fails
+ * as `closed`, and what the channel still brings is ignored.
+ */
 export interface Engine {
   /**
    * Sends a CALL. Its payload is encoded and checked before this returns.
    *
-   * @throws TypeError when a schema of the offer is malformed.
+   * @throws TypeError when a schema of the offer is malformed, and an Error when
+   * the generator repeats the ids of the history. Also what a port throws. On an
+   * invalid option, as `resolveCallOptions` does, before anything else.
    */
-  submit(action: string, payload: unknown): Operation<Payload>;
+  submit(action: string, payload: unknown, options?: CallOptions): Operation<Payload>;
   /** Sends a SEND. Rejects as {@link Engine.submit} throws. */
   send(action: string, payload: unknown): Promise<Result<WriteReceipt, SendFailure>>;
   /**
@@ -39,23 +44,48 @@ export interface Engine {
   readonly onEvent: SessionEvents["on"];
 }
 
+/** An operation that never reached the scheduler. */
+function refusedOperation(messageId: string, error: SendFailure): Operation<Payload> {
+  return Object.freeze({
+    messageId,
+    state: "failed",
+    outcome: Promise.resolve({ ok: false, error } as const),
+    cancel() {},
+  });
+}
+
 /** Sets the listener of `channel`. */
 export function createEngine({
   scope,
   channel,
   ids,
   clock,
+  scheduler,
+  history,
+  limits,
+  deadlines,
 }: {
   readonly scope: EngineScope;
   readonly channel: Channel;
   readonly ids: IdGenerator;
   readonly clock: Clock;
+  readonly scheduler: Scheduler;
+  /** Shared by the connections to the same peer. */
+  readonly history: CallHistory;
+  readonly limits: QueueLimits;
+  /** The defaults of the CALLs, and of the writes. */
+  readonly deadlines: ResolvedDeadlines;
 }): Engine {
   const { role, offer } = scope;
   const handlers = new Map<string, Handler>();
   const events = createEvents(clock);
-  const correlation = createCorrelation<PendingCall, Payload, ReplyFailure>({
+  const outbound = createOutbound<PendingCall, Payload, ReplyFailure>({
     write: (raw) => channel.write(raw),
+    scheduler,
+    ids,
+    history,
+    limits,
+    deadlines,
   });
 
   const written =
@@ -82,9 +112,9 @@ export function createEngine({
     return failure ? { ok: false, error: { kind: "invalid-request", failure } } : encoded;
   }
 
-  /** Writes a message that waits for no reply. */
+  /** Writes a message that waits for no reply, in its turn. */
   function post(message: OutboundMessage, raw: string) {
-    return correlation.post({
+    return outbound.post({
       raw,
       ...(message.kind === "send" && { messageId: message.messageId }),
       written: written(message),
@@ -94,44 +124,62 @@ export function createEngine({
   /** Not async: what a validator throws reaches the caller at once. */
   function exchange(
     message: ActionMessage & { readonly kind: "call" },
-  ): Promise<Result<Payload, CallFailure>> {
+    options: CallOptions,
+  ): Operation<Payload> {
     const { messageId, action } = message;
     if (refusalOf(scope, "call", action, role) !== undefined) {
-      return Promise.resolve({ ok: false, error: { kind: "unsupported-action" } });
+      return refusedOperation(messageId, { kind: "unsupported-action" });
     }
     const prepared = prepare(message);
-    if (!prepared.ok) return Promise.resolve(prepared);
+    if (!prepared.ok) return refusedOperation(messageId, prepared.error);
     const { raw, payload } = prepared.value;
-    return correlation.submit({
+    return outbound.submit({
+      ...options,
       messageId,
       raw,
       context: { action, context: responseContext(action, payload) },
       written: written(message),
-    }).outcome;
+    });
   }
 
+  const receive = createInbound({
+    scope,
+    handlers,
+    encode: (message) => channel.encode(message),
+    post(message, raw) {
+      try {
+        return post(message, raw);
+      } catch (cause) {
+        // A scheduler that throws. No caller can be told, unlike that of a SEND.
+        return Promise.resolve({ ok: false, error: { kind: "transport", cause } });
+      }
+    },
+    settle: (messageId, read) => outbound.receive(messageId, read),
+    fits: (raw) => outbound.fits(raw),
+    emit: (occurrence) => events.emit(occurrence),
+  });
+  let ended = false;
   channel.subscribe({
-    message: createInbound({
-      scope,
-      handlers,
-      encode: (message) => channel.encode(message),
-      post,
-      settle: (messageId, read) => correlation.receive(messageId, read),
-      emit: (occurrence) => events.emit(occurrence),
-    }),
-    closed() {},
+    message(message) {
+      if (!ended) receive(message);
+    },
+    closed(cause) {
+      ended = true;
+      outbound.close(cause);
+    },
   });
 
   return {
-    submit(action, payload) {
-      const messageId = ids.next();
-      return { messageId, outcome: exchange({ kind: "call", messageId, action, payload }) };
+    submit(action, payload, given) {
+      // First: what throws takes no id.
+      const options = resolveCallOptions(given, deadlines);
+      return exchange({ kind: "call", messageId: outbound.nextId(), action, payload }, options);
     },
     async send(action, payload) {
       if (refusalOf(scope, "send", action, role) !== undefined) {
         return { ok: false, error: { kind: "unsupported-action" } };
       }
-      const messageId = ids.next();
+      const messageId = outbound.nextId();
       const message = { kind: "send", messageId, action, payload } as const;
       const prepared = prepare(message);
       if (!prepared.ok) return prepared;

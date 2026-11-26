@@ -3,13 +3,46 @@ import type { ProtocolProfile, Result } from "../model/index.js";
 import type { ValidationFailure } from "../validation/index.js";
 import type { Payload } from "../wire/index.js";
 
+/**
+ * Where an operation stands. `canceled` and `failed` without a reply mean that
+ * the peer was not handed the message; `outcome-unknown` that it may have been.
+ */
+export type OperationState =
+  | "queued"
+  | "writing"
+  | "awaiting-response"
+  | "completed"
+  | "failed"
+  | "canceled"
+  | "outcome-unknown";
+
+/** Why an operation ended without a reply. */
+export type OutboundFailure =
+  // Not handed over to the peer.
+  /** Beyond the `QueueLimits`, on submission. */
+  | { readonly kind: "queue-full" }
+  | { readonly kind: "canceled"; readonly cause: unknown }
+  | { readonly kind: "deadline"; readonly deadline: "queue" | "write" | "total" }
+  | { readonly kind: "closed"; readonly cause: unknown }
+  | { readonly kind: "transport"; readonly cause: unknown }
+  // The write had started: the peer may have received the message and acted on it.
+  | {
+      readonly kind: "outcome-unknown";
+      readonly reason: "canceled" | "closed";
+      readonly cause: unknown;
+    }
+  | {
+      readonly kind: "outcome-unknown";
+      readonly reason: "write-deadline" | "response-deadline" | "total-deadline";
+    };
+
 type SessionVersion = ProtocolProfile["version"];
 
 export type SendFailure =
   | { readonly kind: "unsupported-action" }
   /** The payload, as it would travel, is invalid: nothing is written. */
   | { readonly kind: "invalid-request"; readonly failure: ValidationFailure<SessionVersion> }
-  | { readonly kind: "transport"; readonly cause: unknown };
+  | OutboundFailure;
 
 /** What a reply makes of its CALL, other than a success. */
 export type ReplyFailure =
@@ -30,7 +63,12 @@ export type CallFailure = SendFailure | ReplyFailure;
 
 export interface Operation<T> {
   readonly messageId: string;
+  /** The current state, read on the operation itself: a copy does not follow it. */
+  readonly state: OperationState;
+  /** Never rejects. */
   readonly outcome: Promise<Result<T, CallFailure>>;
+  /** Gives up. Once the write has started, the peer is not told and may still act. */
+  cancel(reason?: unknown): void;
 }
 
 export interface WriteReceipt {

@@ -51,8 +51,8 @@ carrying the version's payload code (`FormationViolation` for 1.6,
 its failure, and a SEND is not answered. An outgoing frame
 event follows local write completion. A reply write failure is a `write-failure` event
 at the receiver and does not trigger a second reply. The peer's pending call
-awaits a response: nothing settles it before
-[#20][scheduling].
+awaits a response until its deadline
+([ADR 0012](0012-outbound-scheduling-of-sessions.md)).
 
 `decodeFrame` accepts text independently of a session, preserves the original
 text and reports whether it is a valid OCPP-J frame for the negotiated

@@ -78,7 +78,19 @@ export function assertProperty<T>(
   defaultRuns: number,
   settings: PropertySettings = propertySettings(),
 ): void {
-  const details = fc.check(property, { numRuns: defaultRuns, ...settings });
+  report(fc.check(property, { numRuns: defaultRuns, ...settings }) as fc.RunDetails<T>);
+}
+
+/** As {@link assertProperty}. */
+export async function assertAsyncProperty<T>(
+  property: fc.IAsyncProperty<T>,
+  defaultRuns: number,
+  settings: PropertySettings = propertySettings(),
+): Promise<void> {
+  report(await fc.check(property, { numRuns: defaultRuns, ...settings }));
+}
+
+function report<T>(details: fc.RunDetails<T>): void {
   if (!details.failed) return;
   const { currentTestName = "", testPath = "" } = expect.getState();
   // `-t` is a pattern: the test's own name, unique in its file, selects it alone.

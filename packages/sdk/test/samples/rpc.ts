@@ -28,7 +28,12 @@ function outcome(result: Result<unknown, CallFailure>): string {
       return `remote ${error.code}`;
     case "invalid-request":
       return `invalid-request ${error.failure.code}`;
+    case "canceled":
+    case "closed":
+    case "deadline":
     case "invalid-response":
+    case "outcome-unknown":
+    case "queue-full":
     case "transport":
     case "unsupported-action":
       return error.kind;
