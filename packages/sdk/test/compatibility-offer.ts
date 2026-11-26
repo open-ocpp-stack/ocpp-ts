@@ -51,6 +51,20 @@ export const profile = (
     rules,
   }) as CompatibilityProfile;
 
+/**
+ * Profiles of `version` holding `total` rules in all, 64 at most each, that
+ * remove a null `/x<n>` from a BootNotification.
+ */
+export const profilesOf = (version: Edition, total: number): CompatibilityProfile[] => {
+  const { removeNull } = rulesOf("incoming-request", "BootNotification");
+  const rules = Array.from({ length: total }, (_, index) =>
+    removeNull(`/x${index}`, "BootNotification", `r${index}`),
+  );
+  return Array.from({ length: Math.ceil(total / 64) }, (_, index) =>
+    profile(version, rules.slice(index * 64, (index + 1) * 64), `p${index}`),
+  );
+};
+
 const schemaSets = { "1.6": schemas16, "2.0.1": schemas201, "2.1": schemas21 };
 export const internalsOf = (
   version: Edition,

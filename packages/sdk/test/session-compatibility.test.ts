@@ -10,7 +10,7 @@ import type { OfferCompatibility } from "../src/rpc/compatibility.js";
 import { offerInternals } from "../src/rpc/endpoint.js";
 import { defineDataTransfer } from "../src/validation/index.js";
 import { schemas as schemas16 } from "../src/validation/v16.js";
-import { internalsOf, profile, rulesOf } from "./compatibility-offer.js";
+import { internalsOf, profile, profilesOf, rulesOf } from "./compatibility-offer.js";
 import type { Compatibility } from "./compatibility-offer.js";
 import { open } from "./compatibility-peer.js";
 import type { Json } from "./compatibility-peer.js";
@@ -86,6 +86,13 @@ describe("the compatibility of an offer", () => {
     ),
   )("refuses %s, whatever the mode (%s)", (_label, mode, profiles, message) => {
     expect(offerWith({ mode, profiles })).toThrow(new TypeError(message));
+  });
+
+  it.each(modes)("takes 256 rules in all, and refuses 257, whatever the mode (%s)", (mode) => {
+    expect(offerWith({ mode, profiles: profilesOf("1.6", 256) })).not.toThrow();
+    expect(offerWith({ mode, profiles: profilesOf("1.6", 257) })).toThrow(
+      new TypeError("The compatibility profiles must hold at most 256 rules in all"),
+    );
   });
 
   it("is not part of a strict offer", () => {

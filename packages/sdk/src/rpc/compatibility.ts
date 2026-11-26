@@ -83,6 +83,14 @@ const modes: readonly unknown[] = ["strict", "audit", "apply"] satisfies Compati
  */
 const MAX_VALUES = 50_000;
 
+/**
+ * The rules of all the profiles of an offer, or of one side of a connection.
+ * Implementation policy: each rule that a message selects walks its payload, even
+ * one that changes nothing. Four profiles of 64 rules, as many as the objects that
+ * the rules of a message may change.
+ */
+const MAX_TOTAL_RULES = 256;
+
 function* valuesOf(container: object): Generator<unknown> {
   if (Array.isArray(container)) yield* container as unknown[];
   else {
@@ -128,7 +136,7 @@ export interface CheckedCompatibility {
  * `owner` names what the options are of, in the messages.
  *
  * @throws TypeError when the options or one of the profiles is malformed, or
- * two profiles have the same id.
+ * two profiles have the same id, or the profiles hold more than 256 rules.
  */
 export function checkCompatibility(options: unknown, owner = "an offer"): CheckedCompatibility {
   expect(isObject(options), `The compatibility of ${owner} must be an object`);
@@ -138,10 +146,18 @@ export function checkCompatibility(options: unknown, owner = "an offer"): Checke
     `The compatibility mode must be one of ${modes.map((known) => JSON.stringify(known)).join(", ")}`,
   );
   expect(Array.isArray(profiles), "The compatibility profiles must be a list");
-  // Each once, before its id and its rules are read.
-  const defined: CompatibilityProfile[] = Array.from(profiles as readonly unknown[], (given) =>
-    defineCompatibilityProfile(given as never),
-  );
+  // Each once, before its id and its rules are read. A profile has a rule at
+  // least, so the bound of the rules is that of the profiles too.
+  let rules = 0;
+  const defined: CompatibilityProfile[] = Array.from(profiles as readonly unknown[], (given) => {
+    const profile = defineCompatibilityProfile(given as never);
+    rules += profile.rules.length;
+    expect(
+      rules <= MAX_TOTAL_RULES,
+      `The compatibility profiles must hold at most ${MAX_TOTAL_RULES} rules in all`,
+    );
+    return profile;
+  });
   const ids = new Set<string>();
   for (const { id } of defined) {
     expect(!ids.has(id), `Compatibility profile ${JSON.stringify(id)} is given twice`);
@@ -155,7 +171,8 @@ export function checkCompatibility(options: unknown, owner = "an offer"): Checke
  * of, in the messages.
  *
  * @throws TypeError when the options or one of the profiles is malformed, a
- * profile does not list `version`, or two have the same id.
+ * profile does not list `version`, two have the same id, or they hold more than
+ * 256 rules.
  */
 export function createCompatibility(
   options: unknown,

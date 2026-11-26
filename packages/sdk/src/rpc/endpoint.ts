@@ -215,7 +215,8 @@ function snapshot(extensions: unknown): Registries {
  * `json`, the schemas are malformed or of another version, the extensions are
  * refused by `createValidator`, or, in any mode, the compatibility is malformed:
  * its mode, its list, a profile that `defineCompatibilityProfile` would refuse or
- * that does not list `version`, or two profiles with the same id.
+ * that does not list `version`, two profiles with the same id, or more than 256
+ * rules in all.
  */
 export function defineOffer<const V extends OfferVersion, X extends ActionDescriptor = never>(
   options: OfferOptions<V, X>,
