@@ -29,7 +29,7 @@ type SkippedRule = RuleOfProfile & { readonly status: "skipped"; readonly reason
 
 type RejectedRule = RuleOfProfile & {
   readonly status: "rejected";
-  readonly reason: "target-exists";
+  readonly reason: "signed-data" | "target-exists";
 };
 
 /** What happened, before its event is numbered and dated. */

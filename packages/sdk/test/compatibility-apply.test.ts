@@ -250,6 +250,50 @@ describe("applyRules", () => {
     ]);
   });
 
+  it.each([
+    ["a key at its root", { signature: "s" }],
+    ["a key deep in it", { x: { y: [{ z: { signedBlob: "s" } }] } }],
+    ["a key in another case", { SigningKey: "k" }],
+    ["a key in an item of a list", [{ priceScheduleSignature: "s" }]],
+  ])("rejects a rename that would move signed-looking data: %s", (_, moved) => {
+    const payload = { list: [{ a: 1 }, { a: moved }] };
+    for (const mode of ["apply", "audit"] as const) {
+      const rules = rulesOf(rename("r", "/list/*/a", "b"), removeNull("s", "/x"));
+      const result = applyRules(rules, payload, mode, everywhere(payload));
+      expect(result.normalized).toBe(payload);
+      expect(result.outcomes).toEqual([
+        { rule: "r", status: "rejected", reason: "signed-data" },
+        { rule: "s", status: "skipped", reason: "no-match" },
+      ]);
+    }
+  });
+
+  it("rejects for signed-looking data before an existing target", () => {
+    const payload = { a: { signature: "s" }, b: 1 };
+    expect(apply(payload, rename("r", "/a", "b")).outcomes).toEqual([
+      { rule: "r", status: "rejected", reason: "signed-data" },
+    ]);
+  });
+
+  it("moves values whose names only resemble signed data, or that hold the words as values", () => {
+    const moved = { signal: 1, tariffAssignments: [], note: "signed by the vendor", "": null };
+    const { normalized, outcomes } = apply({ a: moved }, rename("r", "/a", "b"));
+    expect(outcomes.map(verdict)).toEqual(["applied 1"]);
+    expect(normalized).toEqual({ b: moved });
+  });
+
+  it("walks a deep moved value without recursion, and lets the next rules run", () => {
+    let deep: unknown = { signature: "s" };
+    for (let depth = 0; depth < 100_000; depth += 1) deep = [deep];
+    const payload = { a: deep, c: null };
+    const rules = rulesOf(rename("r", "/a", "b"), removeNull("s", "/c"));
+    const { outcomes } = applyRules(rules, payload, "apply", [
+      { instancePath: "", keyword: "additionalProperties" },
+      { instancePath: "/c", keyword: "type" },
+    ]);
+    expect(outcomes.map(verdict)).toEqual(["signed-data", "applied 1"]);
+  });
+
   it("does not reject a rename for a property that has nothing to rename beside it", () => {
     const payload = { list: [{ b: 1 }, { a: 2 }] };
     const { normalized } = apply(payload, rename("r", "/list/*/a", "b"));

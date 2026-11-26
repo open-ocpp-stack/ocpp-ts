@@ -132,12 +132,12 @@ policy.
   `defineCompatibilityProfile` refuses a profile of more than 64 rules, a programmer error like any
   other malformed profile. The rules of one message, over all the profiles of the offer, change at
   most 256 objects: each rule counts the objects it would change before it changes any, a rejected
-  rule (`target-exists`) counts none, and a rule that would go beyond stops them all. Nothing is
-  applied, the message gets its strict outcome, in `apply` as in `audit`, and the event has the
-  verdict `too-many-matches`, no rule outcome, and the capture no `normalized`. The rules run only
-  where strict validation points, and it reports 100 issues at most, so it takes rules at several
-  levels above them to go beyond. A limit in bytes of the texts received is the transport's: see
-  issues #39 and #29.
+  rule (`signed-data`, `target-exists`) counts none, and a rule that would go beyond stops them
+  all. Nothing is applied, the message gets its strict outcome, in `apply` as in `audit`, and the
+  event has the verdict `too-many-matches`, no rule outcome, and the capture no `normalized`. The
+  rules run only where strict validation points, and it reports 100 issues at most, so it takes
+  rules at several levels above them to go beyond. A limit in bytes of the texts received is the
+  transport's: see issues #39 and #29. The budget over all the profiles is #180.
 - **Late CALLRESULT.** On 2.1 a late CALLRESULT is checked for the sake of its CALLRESULTERROR
   ([ADR 0013](0013-send-and-callresulterror.md)). It is checked with the rules too, so that a
   response that is accepted in time is not refused late. A reply that strict does not check runs
@@ -200,6 +200,11 @@ sets no limit, so a profile that lists it cannot have the rule.
     need a design that keeps signed content through a rename of its container;
   - in every version and action, a path through a name with `signature`, `signed` or `signing`, in
     any case: a floor for what no schema declares, such as vendor data.
+- That floor holds for what a rename moves too, when a message is received: a path of the profile
+  cannot tell what an open object (`customData`, vendor data) holds. A rename whose moved value
+  has, at any depth, a property whose name has `signature`, `signed` or `signing` is rejected
+  (`signed-data`), in `audit` as in `apply`. It reads names only, not values: the review of the M2
+  stack found a rename of an uninventoried container, which moved a signed `customData` property.
 - A test walks the schemas of every version. It fails when a property whose name looks signed, or a
   `format` that may be `SignedData`, is not covered, and when an entry is no longer in the schemas.
 - A rule cannot weaken TLS or accept a certificate, an identity or a larger message: it has no

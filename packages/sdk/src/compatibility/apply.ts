@@ -2,6 +2,7 @@
 import { parsePath } from "./path.js";
 import type { RulePath } from "./path.js";
 import { defineCompatibilityProfile } from "./profile.js";
+import { holdsSignedName } from "./protected.js";
 import type {
   CompatibilityDirection,
   CompatibilityMode,
@@ -29,7 +30,11 @@ type RuleOutcome =
       readonly matches: number;
     }
   | { readonly rule: string; readonly status: "skipped"; readonly reason: "no-match" }
-  | { readonly rule: string; readonly status: "rejected"; readonly reason: "target-exists" };
+  | {
+      readonly rule: string;
+      readonly status: "rejected";
+      readonly reason: "signed-data" | "target-exists";
+    };
 
 export interface Normalization {
   /**
@@ -220,6 +225,12 @@ function run(
   if (matching.length === 0) {
     return { payload, outcome: { rule: id, status: "skipped", reason: "no-match" } };
   }
+  if (
+    to !== undefined &&
+    matching.some(({ value }) => holdsSignedName((value as Container)[property]))
+  ) {
+    return { payload, outcome: { rule: id, status: "rejected", reason: "signed-data" } };
+  }
   if (to !== undefined && matching.some(({ value }) => Object.hasOwn(value as Container, to))) {
     return { payload, outcome: { rule: id, status: "rejected", reason: "target-exists" } };
   }
@@ -245,6 +256,10 @@ function run(
  * `payload`, find it wrong: at or under the property, or, for a rename, at its
  * object for a missing property or one too many. A rule that follows a rename
  * finds no diagnostic in what it renamed, since they name the payload as received.
+ *
+ * A rename is rejected, in audit too, when a value it would move holds a property
+ * with `signature`, `signed` or `signing` in its name (`signed-data`), or when an
+ * object it matches has the new name already (`target-exists`), in that order.
  *
  * The rules change 256 objects at most, counted before each rule changes any: a
  * rule that would go beyond stops them all, and none is applied. A rejected rule

@@ -157,8 +157,11 @@ onEvent(session, "compatibility", ({ rules, failure }) => {
       const reason: "no-match" = rule.reason;
       void reason;
     } else if (rule.status === "rejected") {
-      const reason: "target-exists" = rule.reason;
-      void reason;
+      const reason: "signed-data" | "target-exists" = rule.reason;
+      const signed: typeof rule.reason = "signed-data";
+      // @ts-expect-error A rejected rule has one of two reasons.
+      const other: typeof rule.reason = "no-match";
+      void [reason, signed, other];
     } else {
       const status: "applied" | "would-apply" = rule.status;
       const matches: number = rule.matches;

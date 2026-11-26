@@ -303,6 +303,9 @@ edition, and counts SENDs.
   station connects again, nothing of its ids is remembered. A generator that gives one of the ids remembered, or one in use on the connection,
   is asked again, up to 16 times. An id repeated after 256 others is not caught: it is sent, and a
   late reply to the first message with it may settle the new CALL.
+- That memory is one endpoint's. Endpoints in several processes or hosts that send for one station
+  identity, one after the other or side by side, share none of it: only their generators keep the
+  scope, so they must not repeat each other's ids either.
 - The id enters that memory when its write starts. If another connection took it meanwhile, the
   text is not written, and the operation ends as `transport`.
 - A reply settles only the CALL in flight with its id, on its connection. Any other CALLRESULT or
@@ -918,10 +921,10 @@ implementation policy, and bound what a refused payload costs.
 
 Two more bounds, implementation policy too. A profile holds at most 64 rules: `defineCompatibilityProfile`
 throws a `TypeError` beyond. The rules of one message, those of all the profiles of the offer, change
-at most 256 objects. Each rule counts the objects it would change before it changes any, and a rule
-rejected for `target-exists` counts none. One that would go beyond stops them all: nothing is
-applied, the message gets its strict answer, in `apply` as in `audit`, and the `compatibility`
-event has the verdict `too-many-matches` and no rule. The limit in bytes of the texts received
+at most 256 objects. Each rule counts the objects it would change before it changes any, and a
+rejected rule counts none. One that would go beyond stops them all: nothing is applied, the
+message gets its strict answer, in `apply` as in `audit`, and the `compatibility` event has the
+verdict `too-many-matches` and no rule. The limit in bytes of the texts received
 belongs to the transport (issues #39 and #29).
 
 A rule matches only where strict validation finds the payload wrong: a diagnostic at or under the
@@ -978,6 +981,12 @@ test fails when a schema has a signed property that it misses:
 - A rename of a list that holds signed data is refused, since it makes a path above it: of
   `MeterValue` to `meterValue` in 1.6, 2.0.1 or 2.1, or of `values` to `value`, the spelling of the GIR
   1.5 page.
+- The schemas leave some content open: a `customData` object takes any property, and so does what
+  a vendor defines. No path of the inventory knows what it holds, so a rename is also checked when
+  a message is received: one whose moved value holds, at any depth, a property whose name has
+  `signature`, `signed` or `signing` is rejected for `signed-data`, in `audit` as in `apply`, and
+  changes nothing. Names only: a property named otherwise is moved as it is, even when it holds
+  signed content.
 - No profile is for 1.5 yet ([left to the product](#left-to-the-product)): its row waits for the
   rules of M4.
 
@@ -986,15 +995,15 @@ test fails when a schema has a signed property that it misses:
 One `compatibility` [event](#events) at most for each message, and only when at least one rule
 ran. Its content is deeply frozen.
 
-| Field         | Content                                                                                                                                                                                                                                                                                                                              |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `messageType` | 2 (CALL), 3 (CALLRESULT) or 4 (CALLERROR).                                                                                                                                                                                                                                                                                           |
-| `messageId`   | That of the message.                                                                                                                                                                                                                                                                                                                 |
-| `action`      | That of the CALL, also for a reply.                                                                                                                                                                                                                                                                                                  |
-| `mode`        | `audit` or `apply`.                                                                                                                                                                                                                                                                                                                  |
-| `verdict`     | `accepted` when what the rules make of the message is valid, else `refused`. In `audit` it is what `apply` would do. It says nothing of the handler: an accepted CALL can still be refused, above the [bound](#limits) for example. `too-many-matches` when the rules would change more than 256 objects: none is applied.           |
-| `failure`     | Why strict validation refuses it. Absent for a CALLERROR.                                                                                                                                                                                                                                                                            |
-| `rules`       | Empty for `too-many-matches`. Else one entry for each rule that ran, in order: `profile`, `rule` and its `status`: `applied`, `would-apply`, `skipped` or `rejected`. For the first two, `matches` counts the objects that it changed or would change. For `skipped`, `reason` is `no-match`. For `rejected`, it is `target-exists`. |
+| Field         | Content                                                                                                                                                                                                                                                                                                                                               |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `messageType` | 2 (CALL), 3 (CALLRESULT) or 4 (CALLERROR).                                                                                                                                                                                                                                                                                                            |
+| `messageId`   | That of the message.                                                                                                                                                                                                                                                                                                                                  |
+| `action`      | That of the CALL, also for a reply.                                                                                                                                                                                                                                                                                                                   |
+| `mode`        | `audit` or `apply`.                                                                                                                                                                                                                                                                                                                                   |
+| `verdict`     | `accepted` when what the rules make of the message is valid, else `refused`. In `audit` it is what `apply` would do. It says nothing of the handler: an accepted CALL can still be refused, above the [bound](#limits) for example. `too-many-matches` when the rules would change more than 256 objects: none is applied.                            |
+| `failure`     | Why strict validation refuses it. Absent for a CALLERROR.                                                                                                                                                                                                                                                                                             |
+| `rules`       | Empty for `too-many-matches`. Else one entry for each rule that ran, in order: `profile`, `rule` and its `status`: `applied`, `would-apply`, `skipped` or `rejected`. For the first two, `matches` counts the objects that it changed or would change. For `skipped`, `reason` is `no-match`. For `rejected`, it is `signed-data` or `target-exists`. |
 
 The event carries no payload. The [capture](#captured-content) of the offer gets the payload as
 received, `original`, and as the rules make it, `normalized`, in `audit` too, when a rule changes
