@@ -3,7 +3,9 @@
 // What the editions say of a CSMS (station to CSMS):
 // - 1.6: it "is RECOMMENDED to respond" SecurityError to the CALLs "other then
 //   BootNotification" received before the Charge Point is accepted (OCPP-J 1.6
-//   errata §3.10, new §5.6). No message is exempted.
+//   errata §3.10, new §5.6). No message is exempted, yet a Pending Charge
+//   Point "SHALL NOT send request messages" unless a TriggerMessage.req
+//   instructed it to (Core 1.6 §4.2), so the example takes those too.
 // - 2.0.1 and 2.1 Part 2, once it rejected the BootNotificationRequest: it SHALL,
 //   to any message that is not one (FR.04, B03.FR.07). Nothing is exempted.
 // - 2.0.1 and 2.1 Part 2, while Pending: it SHALL (B01.FR.10, B02.FR.09), except
@@ -135,7 +137,7 @@ describe.each(editions)("a CSMS that refuses a station before boot, on %s", (ver
     expect(await heartbeat()).toEqual(accepted ? "ok" : refused);
   });
 
-  it("takes what it asked for while Pending, on 2.x only, and nothing else", async () => {
+  it("takes what it asked for while Pending, and nothing else", async () => {
     const asked: string[] = [];
     const { connect } = open(version, ({ action, connection }) => {
       asked.push(`${connection.identity} ${action}`);
@@ -147,9 +149,9 @@ describe.each(editions)("a CSMS that refuses a station before boot, on %s", (ver
     expect(await heartbeat()).toEqual(refused);
     expect(asked).toEqual([]);
     await boot("Pending");
-    expect(await heartbeat()).toEqual(version === "1.6" ? refused : "ok");
+    expect(await heartbeat()).toBe("ok");
     expect(await ask("DataTransfer", { vendorId: "Example" })).toEqual(refused);
-    expect(asked).toEqual(version === "1.6" ? [] : ["CP-1 Heartbeat", "CP-1 DataTransfer"]);
+    expect(asked).toEqual(["CP-1 Heartbeat", "CP-1 DataTransfer"]);
   });
 
   it("keeps the code of an invalid payload, for validation comes first", async () => {

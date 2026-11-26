@@ -695,8 +695,8 @@ This middleware of a CSMS answers `SecurityError` to a station that it has not a
 Put it first in the list. It is a policy that illustrates what middleware can do, not an
 implementation of OCPP provisioning: the refusal before acceptance is not universal, and
 the boot state of a station stays with the application. The editions exempt some messages,
-listed below, and the example only covers the triggered messages of 2.x, through its
-`triggered` parameter.
+listed below, and the example only covers the triggered messages, through its `triggered`
+parameter.
 
 ```ts
 import { rejectCall } from "@open-ocpp-stack/ocpp-ts";
@@ -706,15 +706,15 @@ import type { HandlerContext, Middleware } from "@open-ocpp-stack/ocpp-ts";
  * Outermost middleware of a CSMS: answers SecurityError to what a station sends
  * while its last BootNotification, aborted ones aside, is not answered Accepted.
  *
- * @param triggered Whether the CSMS asked for this message, which a 2.x station
- * may then send while Pending.
+ * @param triggered Whether the CSMS asked for this message, which a station may
+ * then send while Pending.
  */
 export function refuseBeforeBoot(
   triggered: (context: HandlerContext) => boolean = () => false,
 ): Middleware {
   const statuses = new Map<string, unknown>();
   return async (context, next) => {
-    const { action, connection, session } = context;
+    const { action, connection } = context;
     if (action === "BootNotification") {
       const outcome = await next();
       // The station may have booted on a new connection since.
@@ -725,7 +725,7 @@ export function refuseBeforeBoot(
     }
     const status = statuses.get(connection.identity);
     if (status === "Accepted") return next();
-    if (status === "Pending" && session.version !== "1.6" && triggered(context)) return next();
+    if (status === "Pending" && triggered(context)) return next();
     return rejectCall("SecurityError");
   };
 }
@@ -735,11 +735,10 @@ What the editions ask of the CSMS, read for each:
 
 - 1.6: J16E §3.10 adds §5.6. To the CALL messages "(other then BootNotification)"
   received before the Charge Point is accepted, the Central System "is RECOMMENDED to
-  respond" with `SecurityError`. It exempts no message, so the example ignores
-  `triggered` on 1.6. Yet Core 1.6 §4.2 lets a Pending Charge Point send the request
-  messages that a TriggerMessage.req instructed it to send ("SHALL NOT ... unless"): a
-  CSMS that triggers messages while Pending on 1.6, which the RECOMMENDED leaves open,
-  removes the check of `session.version` from the example.
+  respond" with `SecurityError`. It exempts no message, yet Core 1.6 §4.2 lets a Pending
+  Charge Point send the request messages that a TriggerMessage.req instructed it to send
+  ("SHALL NOT ... unless"). The RECOMMENDED leaves room for them, and the example takes
+  them through `triggered`, as on 2.x.
 - 2.0.1 and 2.1, in the same words: once the CSMS rejected the BootNotificationRequest,
   it "SHALL respond" `SecurityError` to a message other than BootNotificationRequest
   (P2-201 and P2-21 FR.04 and B03.FR.07). B03.FR.03 says that it "SHALL NOT initiate any
