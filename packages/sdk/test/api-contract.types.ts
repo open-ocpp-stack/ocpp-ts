@@ -212,7 +212,7 @@ function legacyOffers() {
     clock: { now: () => 0, date: () => new Date(0) },
     scheduler: { schedule: () => () => {} },
     middleware: [],
-    handlers: { maxInFlight: 1, deadlineMs: null },
+    handlers: { maxInFlight: 1, maxOverdue: 1, deadlineMs: null },
     ids: { next: () => "1" },
     limits: resolveLimits(),
     deadlines: resolveDeadlines(),

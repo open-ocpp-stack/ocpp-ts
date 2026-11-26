@@ -18,6 +18,7 @@ afterEach(async () => {
 
 function open(options: {
   readonly maxInFlight?: number;
+  readonly maxOverdue?: number;
   readonly deadlineMs?: number | null;
   readonly scheduler?: Scheduler;
 }) {
@@ -26,6 +27,7 @@ function open(options: {
   const inFlight = createInFlight({
     scheduler: time.scheduler,
     maxInFlight: 2,
+    maxOverdue: 2,
     deadlineMs: 1000,
     ...options,
   });
@@ -53,13 +55,13 @@ describe("bound of the messages in flight", () => {
     const first = enter("first");
     enter("second");
     expect(inFlight.size).toBe(2);
-    expect(admit("third")).toEqual({ kind: "full" });
+    expect(admit("third")).toEqual({ kind: "full", bound: "in-flight" });
     expect(inFlight.size).toBe(2);
     expect(time.pending).toBe(2);
     expect(first.settle()).toBe(true);
     expect(inFlight.size).toBe(1);
     enter("fourth");
-    expect(admit("fifth")).toEqual({ kind: "full" });
+    expect(admit("fifth")).toEqual({ kind: "full", bound: "in-flight" });
   });
 
   it("frees no slot twice", () => {
@@ -70,7 +72,7 @@ describe("bound of the messages in flight", () => {
     expect(inFlight.size).toBe(1);
     enter("third");
     expect(first.settle()).toBe(false);
-    expect(admit("fourth")).toEqual({ kind: "full" });
+    expect(admit("fourth")).toEqual({ kind: "full", bound: "in-flight" });
   });
 
   it("settles without aborting the signal and cancels the deadline", async () => {
@@ -121,7 +123,7 @@ describe("ids of the CALLs in flight", () => {
   it("holds no id of a message that is not admitted", () => {
     const { inFlight, admit, enter } = open({ maxInFlight: 1 });
     enter("first", "1");
-    expect(admit("second", "2")).toEqual({ kind: "full" });
+    expect(admit("second", "2")).toEqual({ kind: "full", bound: "in-flight" });
     expect(inFlight.hasCall("2")).toBe(false);
   });
 });
@@ -147,6 +149,34 @@ describe("deadline of a message in flight", () => {
     const { reason } = entry.signal as { reason: unknown };
     expect(reason).toBeInstanceOf(DOMException);
     expect((reason as DOMException).name).toBe("TimeoutError");
+  });
+
+  it("counts a message past its deadline as overdue until it settles", async () => {
+    const { time, admit, enter, inFlight } = open({ maxOverdue: 1 });
+    const first = enter("first");
+    await time.advance(1000);
+    expect(inFlight.size).toBe(0);
+    expect(admit("second")).toEqual({ kind: "full", bound: "overdue" });
+    expect(first.settle()).toBe(false);
+    expect(admit("second").kind).toBe("admitted");
+    expect(first.settle()).toBe(false);
+  });
+
+  it("lets the messages admitted below the bound pass it, then refuses until fewer are overdue", async () => {
+    const { time, admit, enter, inFlight } = open({ maxInFlight: 2, maxOverdue: 2 });
+    const first = enter("first");
+    await time.advance(1000);
+    // One overdue, below the bound: two more are admitted, and expire.
+    const [second, third] = [enter("second"), enter("third")];
+    await time.advance(1000);
+    expect(inFlight.size).toBe(0);
+    // maxOverdue + maxInFlight - 1 overdue.
+    expect(admit("fourth")).toEqual({ kind: "full", bound: "overdue" });
+    first.settle();
+    expect(admit("fourth")).toEqual({ kind: "full", bound: "overdue" });
+    second.settle();
+    expect(admit("fourth").kind).toBe("admitted");
+    third.settle();
   });
 
   it("gives each message its own deadline", async () => {
@@ -216,6 +246,7 @@ describe("scheduler that fails", () => {
 
   it("refuses a message whose deadline fires at once", () => {
     const { inFlight, admit, expired } = open({
+      maxOverdue: 1,
       scheduler: {
         schedule(_, task) {
           task();
@@ -224,6 +255,8 @@ describe("scheduler that fails", () => {
       },
     });
     expect(admit("first", "1")).toEqual({ kind: "failed" });
+    // Its handler never ran: it is not overdue.
+    expect(admit("second")).toEqual({ kind: "failed" });
     expect(expired).toEqual([]);
     expect(inFlight.size).toBe(0);
     expect(inFlight.hasCall("1")).toBe(false);
@@ -322,6 +355,16 @@ describe("end of the registry", () => {
     expect(time.pending).toBe(0);
     await time.advance(5000);
     expect(expired).toEqual([]);
+  });
+
+  it("forgets the overdue messages, whose handlers may still run", async () => {
+    const { time, inFlight, admit, enter } = open({ maxOverdue: 1 });
+    const overdue = enter("overdue");
+    await time.advance(1000);
+    expect(admit("refused")).toEqual({ kind: "full", bound: "overdue" });
+    inFlight.abortAll(new Error("gone"));
+    expect(overdue.settle()).toBe(false);
+    expect(admit("after")).toEqual({ kind: "closed" });
   });
 
   it("aborts with an AbortError without a cause", () => {

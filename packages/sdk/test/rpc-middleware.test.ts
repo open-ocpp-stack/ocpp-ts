@@ -40,6 +40,7 @@ function open(
   const admission = createInFlight({
     scheduler: time.scheduler,
     maxInFlight: 1,
+    maxOverdue: 1,
     deadlineMs: 1000,
   }).admit({ expired: () => {} });
   if (admission.kind !== "admitted") throw new Error("Not admitted");

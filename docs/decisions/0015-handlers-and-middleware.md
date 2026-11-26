@@ -106,6 +106,14 @@ functions, fixed when the endpoint is created". All of them are implementation p
 - **Deadline**: 30 seconds by default, or none. When it expires, the slot and the id are
   free, the signal aborts, and the CALL is answered `InternalError`. What comes later is
   ignored.
+- **Overdue handlers**: JavaScript cannot stop a handler, and one that ignores its signal
+  keeps running past its deadline. Such a handler is overdue until its promise settles.
+  While at least 64 handlers of a session are overdue, by default, a new CALL or SEND is
+  refused as above the bound, with an `overload` event whose `bound` is `overdue`
+  (`in-flight` for the first bound). The messages admitted before may still pass their
+  deadline: up to `maxOverdue + maxInFlight - 1` handlers can be overdue, 79 by default.
+  This keeps what each session holds bounded; it does not end the handlers. An
+  implementation policy, as the first bound.
 - **End of the connection**: every message in flight ends, without an answer or an event. Its
   slot, its id and its timer are free, and its signal aborts with the cause of the end. What
   comes later is ignored, as after the deadline. The scheduler of
@@ -130,8 +138,15 @@ resulting behavior.
 - Good, because a handler that never ends costs one answer and not the session.
 - Neutral, because a message that is refused before the middleware keeps its own code: an
   invalid payload is not `SecurityError`, even before boot acceptance.
-- Bad, because the handlers that ignore their signal pile up: with the defaults, 16 for
-  each deadline at most.
+- Good, because the handlers that ignore their signal no longer pile up without bound: with
+  the defaults, at most 79 run in a session, in flight or overdue. Without the second
+  bound, 16 more could start for each deadline, about 1,920 an hour.
+- Bad, because once 64 handlers never end, the session refuses everything, as one without a
+  deadline does at its first bound. Closing the session instead was not chosen: its
+  lifecycle is #27.
+- Bad, because both bounds are for each session, not for the endpoint: a station that
+  connects again starts from none, while the handlers of its connection before may still
+  run. Reconnecting can add up to 79 more each time.
 - Bad, because a session without a deadline refuses everything once as many handlers as its
   bound never end.
 - Bad, because the peer cannot tell an overload from the id of a CALL being handled: both

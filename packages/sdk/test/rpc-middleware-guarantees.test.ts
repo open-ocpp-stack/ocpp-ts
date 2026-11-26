@@ -129,7 +129,9 @@ describe.each(runaways)("the bound and the deadline, with middleware that %s", (
     expect([written(), faults]).toEqual([[], []]);
     await receive(frame("c-16"));
     expect(written()).toEqual([error("GenericError", "c-16")]);
-    expect(faults).toEqual([{ type: "overload", messageType: 2, messageId: "c-16", action }]);
+    expect(faults).toEqual([
+      { type: "overload", messageType: 2, messageId: "c-16", action, bound: "in-flight" },
+    ]);
     await time.advance(29_999);
     expect(written()).toHaveLength(1);
     await time.advance(1);
@@ -153,8 +155,14 @@ describe.each(runaways)("the bound and the deadline, with middleware that %s", (
     await receive(send("s-8"));
     await receive(frame("c-8"));
     expect(faults).toEqual([
-      { type: "overload", messageType: 6, messageId: "s-8", action: stream },
-      { type: "overload", messageType: 2, messageId: "c-8", action: "Heartbeat" },
+      { type: "overload", messageType: 6, messageId: "s-8", action: stream, bound: "in-flight" },
+      {
+        type: "overload",
+        messageType: 2,
+        messageId: "c-8",
+        action: "Heartbeat",
+        bound: "in-flight",
+      },
     ]);
     expect(written()).toEqual([error("GenericError", "c-8")]);
     await time.advance(30_000);

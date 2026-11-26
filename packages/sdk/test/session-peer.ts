@@ -94,7 +94,7 @@ export function openPeer<
     // Virtual: no deadline elapses, and no timer is left behind.
     scheduler = createVirtualTime().scheduler,
     middleware = [],
-    handlers: { maxInFlight = 16, deadlineMs = 30_000 } = {},
+    handlers: { maxInFlight = 16, maxOverdue = 64, deadlineMs = 30_000 } = {},
   } = options;
   const session = openSession({
     offer,
@@ -103,7 +103,7 @@ export function openPeer<
     clock,
     scheduler,
     middleware,
-    handlers: { maxInFlight, deadlineMs },
+    handlers: { maxInFlight, maxOverdue, deadlineMs },
     ids: options.ids ?? countingIds(),
     limits: resolveLimits(options.limits),
     deadlines: resolveDeadlines(options.deadlines),
@@ -126,7 +126,7 @@ export const handling = {
   session: {},
   connection: { identity: "station" },
   middleware: [],
-  limits: { maxInFlight: 16, deadlineMs: 1000 },
+  limits: { maxInFlight: 16, maxOverdue: 64, deadlineMs: 1000 },
 };
 
 /** What an event reports, whatever its position and its time. */
