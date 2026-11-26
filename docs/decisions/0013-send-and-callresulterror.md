@@ -156,8 +156,8 @@ implementation policy where these clauses do not say it.
   CALLRESULTs, from their settlement and before any listener runs, per connection like the
   rest.
 - **Written as a reply.** It takes the lane, the bounds and the write deadline of the replies:
-  the receipt is that of `send`, with `replaced`, and says nothing of the peer. A closed session, a full queue
-  or a write deadline are the failures of a write, as `Result` values.
+  the receipt is that of `send`, with `replaced`, and says nothing of the peer. A closed
+  session, a full queue or a write deadline are the failures of a write, as `Result` values.
 - **Content.** The description and the details are the caller's, empty by default. An error
   that the codec refuses (a description over 255 characters, P4-21 Table 7) or that is larger
   than the queue takes is replaced by `InternalError` without content, as the response of a
@@ -239,8 +239,9 @@ Limits left to other issues:
 - `session-call-result-error-received.test.ts` covers the event, its correlation, its capture,
   and peers that answer every CALLRESULTERROR, with `session-events.types.ts` for the types.
 - `rpc-inbound.test.ts` covers the rule with what the codec refuses.
-- `session-call-result-error-write.test.ts` covers `callResultError`: what it answers, what it refuses, its
-  content, its lane and its deadline, with `call-result-error.types.ts` for the types.
+- `session-call-result-error-write.test.ts` covers `callResultError`: what it answers, what it
+  refuses, its content, its lane and its deadline, with `call-result-error.types.ts` for the
+  types.
 
 ## Pros and Cons of the Options
 
