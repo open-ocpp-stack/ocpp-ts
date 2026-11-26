@@ -107,15 +107,23 @@ describe("default scheduler", () => {
     expect(delays).toEqual([LONGEST_TIMER]);
   });
 
-  it("never runs a task after an infinite delay", () => {
+  it("arms no timer for an infinite delay, and its cancel does nothing", () => {
     const { scheduler, fire, armed } = manualTimers();
-    let runs = 0;
-    const cancel = scheduler.schedule(Infinity, () => {
-      runs += 1;
-    });
-    for (let turn = 0; turn < 10; turn += 1) fire();
-    expect(runs).toBe(0);
+    const ran: string[] = [];
+    const cancel = scheduler.schedule(Infinity, () => ran.push("infinite"));
+    expect(armed()).toBe(0);
+    scheduler.schedule(5, () => ran.push("finite"));
     cancel();
+    cancel();
+    expect(armed()).toBe(1);
+    fire();
+    expect(ran).toEqual(["finite"]);
+    expect(armed()).toBe(0);
+  });
+
+  it("throws a RangeError on a NaN delay and arms no timer", () => {
+    const { scheduler, armed } = manualTimers();
+    expect(() => scheduler.schedule(Number.NaN, () => {})).toThrow(RangeError);
     expect(armed()).toBe(0);
   });
 
@@ -144,7 +152,8 @@ describe("default scheduler", () => {
     const { scheduler, delays } = manualTimers();
     scheduler.schedule(1.2, () => {});
     scheduler.schedule(-5, () => {});
-    expect(delays).toEqual([2, 0]);
+    scheduler.schedule(-Infinity, () => {});
+    expect(delays).toEqual([2, 0, 0]);
   });
 
   it.each([10, 1.2, 2 * LONGEST_TIMER + 5])(
