@@ -13,6 +13,8 @@ import type { CallHistory } from "./engine.js";
 import { limitsOf, middlewareOf } from "./handlers.js";
 import type { HandlerLimits, Middleware } from "./handlers.js";
 import { createHistory } from "./history.js";
+import { createOrphans } from "./orphans.js";
+import type { Orphans } from "./orphans.js";
 import { resolveDeadlines, resolveLimits } from "./outbound.js";
 import type { Deadlines, QueueLimits, ResolvedDeadlines } from "./outbound.js";
 import { systemClock, systemScheduler, uuidIds } from "./ports.js";
@@ -150,6 +152,8 @@ export interface EndpointInternals {
     readonly history: CallHistory;
     readonly release: () => void;
   };
+  /** The handlers that outlived the connections of one station identity. */
+  readonly orphansOf: (identity: string) => Orphans;
 }
 
 /** How many disconnected station identities an endpoint keeps the history of. */
@@ -343,6 +347,7 @@ function createEndpoint<R extends Role, O extends Offers>(
     );
   }
   const handling = { middleware: middlewareOf(middleware), handlers: limitsOf(handlers) };
+  const orphansOf = createOrphans(handling.handlers);
   const endpoint = Object.freeze({ role });
   endpoints[role].set(endpoint, {
     offers: Object.freeze(internals),
@@ -351,6 +356,7 @@ function createEndpoint<R extends Role, O extends Offers>(
     limits: resolveLimits(limits),
     deadlines: resolveDeadlines(deadlines),
     historyOf: createHistories(),
+    orphansOf,
   });
   return endpoint as unknown as Endpoint<R, O>;
 }

@@ -396,8 +396,9 @@ fails one is dropped:
    ([compatibility](#compatibility), never for a SEND);
 5. it has a handler. When the endpoint has [middleware](#middleware), the handler is looked up
    in step 7 instead;
-6. fewer messages than the [bound](#limits) are being handled, and fewer handlers than
-   `maxOverdue` are overdue;
+6. fewer messages than the [bound](#limits) are being handled, fewer handlers than
+   `maxOverdue` are overdue, and fewer handlers than the bounds of the
+   [orphaned handlers](#limits) outlived their connection;
 7. its middleware and its handler end, without throwing, before the [deadline](#limits);
 8. what they give is a [call error](#call-errors) that the edition admits, or a response that is
    an object and is valid as its receiver reads it. Either can be encoded, and is not larger
@@ -649,7 +650,8 @@ each session.
 
 ### Limits
 
-`createStation` and `createCsms` take `handlers: { maxInFlight, maxOverdue, deadlineMs }`.
+`createStation` and `createCsms` take
+`handlers: { maxInFlight, maxOverdue, maxOrphanedPerIdentity, maxOrphaned, deadlineMs }`.
 They bound the messages that the endpoint handles, middleware included. The defaults are
 implementation policy.
 
@@ -657,11 +659,16 @@ implementation policy.
   An integer of at least 1, 16 by default.
 - `maxOverdue`: the handlers past their deadline that have not ended yet, in each session.
   An integer of at least 1, 64 by default.
+- `maxOrphanedPerIdentity`: the handlers that outlived their connection and have not ended
+  yet, over all the connections of one station identity. An integer of at least 1, 64 by
+  default.
+- `maxOrphaned`: the same, over all the connections of the endpoint. An integer of at
+  least 1, 4,096 by default.
 - `deadlineMs`: the milliseconds to handle a message, more than 0, 30,000 by default.
   `null` or `Infinity` is no deadline.
 
-`maxInFlight` and `maxOverdue` need a finite value: `Infinity` is refused for both, and
-neither can be turned off.
+The four bounds need a finite value: `Infinity` is refused for each, and none can be
+turned off.
 
 A value out of these ranges is a `TypeError` at the creation of the endpoint.
 
@@ -710,6 +717,26 @@ With `deadlineMs: null`, a handler that never ends keeps its slot and its id unt
 connection ends.
 Once as many as `maxInFlight` do so, the session refuses every other message that it
 would handle.
+
+**Handlers that outlive their connection.** When a connection ends, the handlers that
+have not ended, overdue or not, are orphaned: their signal aborts, and what they give is
+ignored, but JavaScript cannot stop them. The endpoint keeps counting them, by station
+identity and in all, until each one ends. While at least `maxOrphanedPerIdentity` are left
+of an identity, every session of that identity answers a new CALL `GenericError` and drops a
+new SEND, as above the bound, and emits `overload` with the `bound`
+`orphaned-per-identity`. While at least `maxOrphaned` are left of the endpoint, every
+session of the endpoint does the same, with the `bound` `orphaned`. A handler that ends
+frees its place at once. The connection itself is not refused, and other identities are
+not affected by the bound of one. Handlers that never end keep their place for good: the
+identity, or the endpoint, refuses what it would handle until it is created again.
+
+Without these bounds, a station that reconnects in a loop would start each session with
+fresh per-session bounds, and add up to 79 handlers that never end each time. The bounds
+are reached only by handlers that outlive a connection, and the handlers running when a
+connection ends are all counted, even past a bound. The default per identity is that of
+`maxOverdue`: an identity keeps at most as many orphaned handlers as one of its sessions
+may keep overdue. The default of the endpoint is 64 times that, room for 64 identities at
+their bound. Both are implementation policy.
 
 **A faulty scheduler.** When it throws instead of taking the deadline, the handler does
 not run: the session emits `receive-error` and answers the CALL `InternalError`, which is a

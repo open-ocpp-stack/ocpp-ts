@@ -202,9 +202,14 @@ onEvent(session, "frame-refused", () => {});
 void event.messageId;
 // @ts-expect-error Events are read-only.
 event.sequence = 1;
-export type OverloadBound = Expect<Equal<EventOf<"overload">["bound"], "in-flight" | "overdue">>;
+export type OverloadBound = Expect<
+  Equal<
+    EventOf<"overload">["bound"],
+    "in-flight" | "overdue" | "orphaned-per-identity" | "orphaned"
+  >
+>;
 onEvent(session, "overload", (event) => {
-  // @ts-expect-error The bound is one of two.
+  // @ts-expect-error The bound is one of four.
   const queued: "queue" = event.bound;
   void queued;
 });

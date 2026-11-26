@@ -118,9 +118,11 @@ type Occurrence =
       readonly action: string;
       /**
        * `in-flight` for the messages being handled, `overdue` for the handlers
-       * past their deadline that have not ended yet.
+       * past their deadline that have not ended yet. `orphaned-per-identity` and
+       * `orphaned` for the handlers that outlived their connection, of the
+       * station identity and of the endpoint.
        */
-      readonly bound: "in-flight" | "overdue";
+      readonly bound: "in-flight" | "overdue" | "orphaned-per-identity" | "orphaned";
     }
   /** A message could not be processed, or its reply could not be encoded. */
   | { readonly type: "receive-error" }

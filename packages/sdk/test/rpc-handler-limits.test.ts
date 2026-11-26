@@ -558,11 +558,16 @@ describe.each(["station", "csms"] as const)("the limits of a %s", (role: Role) =
       { handlers: { maxInFlight: 1, maxOverdue: 1, deadlineMs: 0.5 } },
       { maxInFlight: 1, maxOverdue: 1, deadlineMs: 0.5 },
     ],
+    [
+      { handlers: { maxOrphanedPerIdentity: 2, maxOrphaned: 3 } },
+      { maxInFlight: 16, maxOrphanedPerIdentity: 2, maxOrphaned: 3, deadlineMs: 30_000 },
+    ],
     [{ handlers: { deadlineMs: null } }, { maxInFlight: 16, deadlineMs: null }],
     [{ handlers: { deadlineMs: Infinity } }, { maxInFlight: 16, deadlineMs: Infinity }],
   ])("are %o", (options, expected) => {
     const { handlers } = internals(options as object);
-    expect(handlers).toEqual({ maxOverdue: 64, ...(expected as object) });
+    const orphaned = { maxOrphanedPerIdentity: 64, maxOrphaned: 4096 };
+    expect(handlers).toEqual({ maxOverdue: 64, ...orphaned, ...(expected as object) });
     expect(Object.isFrozen(handlers)).toBe(true);
   });
 
@@ -574,6 +579,10 @@ describe.each(["station", "csms"] as const)("the limits of a %s", (role: Role) =
     ...[0, -1, 1.5, Infinity, Number.NaN, "1", null].map((maxOverdue) => ({
       handlers: { maxOverdue },
     })),
+    ...[0, -1, 1.5, Infinity, Number.NaN, "1", null].flatMap((bound) => [
+      { handlers: { maxOrphanedPerIdentity: bound } },
+      { handlers: { maxOrphaned: bound } },
+    ]),
     ...[0, -1, Number.NaN, -Infinity, "1", true].map((deadlineMs) => ({
       handlers: { deadlineMs },
     })),

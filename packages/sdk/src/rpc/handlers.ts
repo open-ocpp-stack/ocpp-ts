@@ -58,6 +58,20 @@ export interface HandlerLimits {
    */
   readonly maxOverdue?: number | undefined;
   /**
+   * The handlers that outlived their connection and have not ended yet, of all
+   * the connections of one station identity, an integer of at least 1:
+   * `Infinity` is refused. While at least this many are left, the sessions of
+   * that identity refuse new CALLs and SENDs as at `maxInFlight`. The handlers
+   * running when a connection ends are counted even past it. Default: 64.
+   */
+  readonly maxOrphanedPerIdentity?: number | undefined;
+  /**
+   * As `maxOrphanedPerIdentity`, of all the connections of the endpoint: while at
+   * least this many are left, all its sessions refuse new CALLs and SENDs.
+   * Default: 4096.
+   */
+  readonly maxOrphaned?: number | undefined;
+  /**
    * Milliseconds to handle a message, more than 0. `null` or `Infinity` for no
    * deadline. Default: 30000.
    */
@@ -68,10 +82,18 @@ export interface HandlerLimits {
 export function limitsOf(given: HandlerLimits | undefined): {
   readonly maxInFlight: number;
   readonly maxOverdue: number;
+  readonly maxOrphanedPerIdentity: number;
+  readonly maxOrphaned: number;
   readonly deadlineMs: number | null;
 } {
   expect(given === undefined || isObject(given), "The limits of handlers must be an object");
-  const { maxInFlight = 16, maxOverdue = 64, deadlineMs = 30_000 } = given ?? {};
+  const {
+    maxInFlight = 16,
+    maxOverdue = 64,
+    maxOrphanedPerIdentity = 64,
+    maxOrphaned = 4096,
+    deadlineMs = 30_000,
+  } = given ?? {};
   expect(
     Number.isInteger(maxInFlight) && maxInFlight >= 1,
     "The handlers in flight must be an integer of at least 1",
@@ -81,10 +103,24 @@ export function limitsOf(given: HandlerLimits | undefined): {
     "The overdue handlers must be an integer of at least 1",
   );
   expect(
+    Number.isInteger(maxOrphanedPerIdentity) && maxOrphanedPerIdentity >= 1,
+    "The orphaned handlers of an identity must be an integer of at least 1",
+  );
+  expect(
+    Number.isInteger(maxOrphaned) && maxOrphaned >= 1,
+    "The orphaned handlers must be an integer of at least 1",
+  );
+  expect(
     deadlineMs === null || (typeof deadlineMs === "number" && deadlineMs > 0),
     "The deadline of handlers must be null or a number above 0",
   );
-  return Object.freeze({ maxInFlight, maxOverdue, deadlineMs });
+  return Object.freeze({
+    maxInFlight,
+    maxOverdue,
+    maxOrphanedPerIdentity,
+    maxOrphaned,
+    deadlineMs,
+  });
 }
 
 /** A frozen copy of the list. */

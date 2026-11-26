@@ -104,7 +104,7 @@ export function connectMemory<const S extends Station, const C extends Csms>(
 
   internals.claimed = true;
   const open = (role: Role) => {
-    const { clock, scheduler, ids, limits, deadlines, historyOf, middleware, handlers } =
+    const { clock, scheduler, ids, limits, deadlines, historyOf, orphansOf, middleware, handlers } =
       endpoints[role];
     const { history, release } = historyOf(identity);
     return openSession({
@@ -120,6 +120,7 @@ export function connectMemory<const S extends Station, const C extends Csms>(
       ended: release,
       middleware,
       handlers,
+      orphans: orphansOf(identity),
       identity,
       transport: link[role],
     });

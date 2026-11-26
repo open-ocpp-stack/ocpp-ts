@@ -466,6 +466,14 @@ createCsms({ offers: [offer16], handlers: { maxOverdue: 8 } });
 createCsms({ offers: [offer16], handlers: { maxOverdue: undefined } });
 // @ts-expect-error A bound of overdue handlers is a number.
 createCsms({ offers: [offer16], handlers: { maxOverdue: null } });
+createCsms({ offers: [offer16], handlers: { maxOrphanedPerIdentity: 8, maxOrphaned: 64 } });
+createCsms({ offers: [offer16], handlers: { maxOrphaned: undefined } });
+// @ts-expect-error A bound of orphaned handlers is a number.
+createCsms({ offers: [offer16], handlers: { maxOrphanedPerIdentity: "8" } });
+// @ts-expect-error A bound of orphaned handlers is a number.
+createCsms({ offers: [offer16], handlers: { maxOrphaned: null } });
+// @ts-expect-error The bound has another name.
+createCsms({ offers: [offer16], handlers: { maxOrphanedPerStation: 8 } });
 // @ts-expect-error Middleware is a list.
 createCsms({ offers: [offer16], middleware: guard });
 // @ts-expect-error A list of functions.
@@ -490,6 +498,8 @@ export type Limits = Expect<
     {
       readonly maxInFlight?: number | undefined;
       readonly maxOverdue?: number | undefined;
+      readonly maxOrphanedPerIdentity?: number | undefined;
+      readonly maxOrphaned?: number | undefined;
       readonly deadlineMs?: number | null | undefined;
     }
   >

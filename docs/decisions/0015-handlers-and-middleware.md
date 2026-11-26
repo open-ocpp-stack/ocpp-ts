@@ -119,6 +119,11 @@ functions, fixed when the endpoint is created". All of them are implementation p
   comes later is ignored, as after the deadline. The scheduler of
   [ADR 0012](0012-outbound-scheduling-of-sessions.md) ends first, so that what a listener of
   a signal sends is `closed`. A message that is not in flight yet is given up.
+- **Orphaned handlers** (#178): the handlers that have not ended when their connection
+  ends keep counting, per station identity (64 by default) and per endpoint (4,096), until
+  they end. While either bound is reached, the sessions it covers refuse new CALLs and
+  SENDs as above the bound, with an `overload` event whose `bound` is
+  `orphaned-per-identity` or `orphaned`. An implementation policy, as the first bound.
 - **Failures**: a step that throws, or gives what is refused, becomes a call error
   `InternalError` for the step outside, with a `handler-error` event whose `reason` tells
   which. No event carries a payload, a description or an exception.
@@ -141,6 +146,11 @@ resulting behavior.
 - Good, because the handlers that ignore their signal no longer pile up without bound: with
   the defaults, at most 79 run in a session, in flight or overdue. Without the second
   bound, 16 more could start for each deadline, about 1,920 an hour.
+- Good, because a station that reconnects in a loop cannot add handlers that never end
+  without bound: each connection starts with fresh bounds, but its orphans count against
+  those of its identity and of the endpoint (#178).
+- Bad, because once 64 handlers of an identity never end, every later connection of that
+  identity refuses what it would handle, until the endpoint is created again.
 - Bad, because once 64 handlers never end, the session refuses everything, as one without a
   deadline does at its first bound. Closing the session instead was not chosen: its
   lifecycle is #27.
