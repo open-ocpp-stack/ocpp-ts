@@ -269,6 +269,11 @@ the implementation: "Implementations are free to choose this timeout interval", 
 - An operation that ends while the scheduler sets one of its deadlines leaves none behind,
   except the response deadline of a canceled CALL. What the cancel function of a scheduler
   throws or rejects is ignored.
+- The write of a text starts once its write deadline is set. A text that ends while the
+  scheduler sets it is not written: it ends as one that waited, `canceled` or `closed`, and its
+  id stays free. When the scheduler throws
+  there, the text ends as `transport`, not handed over, and the next one starts. Until then, a
+  reply to that CALL is `unmatched` (implementation policy).
 
 ### Cancellation
 
@@ -299,6 +304,8 @@ written, and not the CALL in flight.
 - A reply beyond them is not sent: the peer gets none, and the session emits `write-failure`.
 - What a listener of outgoing `frame` events sends waits, and is bounded, until the text of the
   event has given its turn.
+- So does what a scheduler sends while a CALL that would start at once sets its deadlines: with a
+  bound of 0, it is refused and the CALL is written.
 
 ### Message ids and late replies
 
@@ -356,7 +363,6 @@ still works, without effect.
   given up: no handler starts, nothing answers it, and no other event tells it. The memory link
   tells its end later: a reply made meanwhile is a `write-failure`.
 - A reply that was handed over before the end, and not written yet, is a `write-failure`.
-- A reply to a CALL whose own `frame` event ended the connection is still a `late-response`.
 - To reconnect, open other sessions. Nothing is sent again, and a reply to a CALL of the connection
   before is a `late-response` that settles nothing.
 

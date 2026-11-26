@@ -1319,7 +1319,7 @@ it("does not end a call by a queue deadline that was being set when its write st
   h.outbound.close();
 });
 
-describe("a bound of 0 on what a scheduler sends while it sets a write deadline", () => {
+describe("a bound of 0 on what a scheduler sends while it sets a deadline", () => {
   it.each([
     ["call", "SEND"],
     ["call", "reply"],
@@ -1336,6 +1336,78 @@ describe("a bound of 0 on what a scheduler sends while it sets a write deadline"
     expect(h.raws()).toEqual(["ahead"]);
     h.outbound.close();
   });
+
+  // #166 (a), reproduced: the SEND or the reply was taken, and written before the call.
+  it.each(["SEND", "reply"] as const)(
+    "refuses a %s while a call that starts at once sets its queue deadline",
+    async (kind) => {
+      const h = harness({ limits: { maxMessages: 0 } });
+      let behind: ReturnType<(typeof senders)[Kind]> | undefined;
+      h.faults.schedule = () => {
+        behind = senders[kind](h, "behind");
+      };
+      expect(h.submit("ahead").state).toBe("writing");
+      await expectRefused(behind!);
+      expect(h.raws()).toEqual(["ahead"]);
+      h.outbound.close();
+    },
+  );
+});
+
+describe("a text whose operation ends as its write starts", () => {
+  // #166 (b), reproduced: the reply settled the call, which was never written.
+  it("is a call whose write deadline cannot be set, which no reply settles", async () => {
+    const h = harness();
+    h.refused.add(1);
+    const first = h.submit("a", { deadlines: { writeMs: 1 } });
+    expect(h.reply("a")).toEqual({ kind: "unmatched" });
+    expect(first.state).toBe("failed");
+    expect(await first.outcome).toEqual(failed({ kind: "transport", cause: scheduleError }));
+    const second = h.submit("b");
+    expect(second.state).toBe("writing");
+    expect(h.raws()).toEqual(["b"]);
+    h.reply("b");
+  });
+
+  // #166 (c), reproduced: the text was written all the same.
+  it.each(["cancel", "close"] as const)(
+    "is not written when the scheduler setting its write deadline asks for a %s",
+    async (how) => {
+      const h = harness();
+      // The write starts before `submit` returns: only the signal can cancel it then.
+      const controller = new AbortController();
+      h.faults.schedule = () => {
+        if (how === "cancel") controller.abort("bored");
+        else h.outbound.close("cut");
+      };
+      const deadlines = { queueMs: null, writeMs: 5, totalMs: null };
+      const operation = h.submit("a", { signal: controller.signal, deadlines });
+      h.submit("b");
+      await h.time.advance(0);
+      const kind = how === "cancel" ? "canceled" : "closed";
+      const cause = how === "cancel" ? "bored" : "cut";
+      // As a text that waited: its write had not started.
+      expect(await operation.outcome).toEqual(failed({ kind, cause }));
+      expect(h.outbound.isUsed("a")).toBe(false);
+      expect(h.reply("a")).toEqual({ kind: "unmatched" });
+      // The slot is free: the next call starts, unless the connection ended.
+      expect(h.raws()).toEqual(how === "cancel" ? ["b"] : []);
+      h.outbound.close();
+    },
+  );
+
+  it.each(["SEND", "reply"] as const)(
+    "is a %s that is not written once its start ended the connection",
+    async (kind) => {
+      const h = harness();
+      const started = () => h.outbound.close("cut");
+      const messageId = kind === "SEND" ? "s" : undefined;
+      const operation = h.post("s", { ...(messageId && { messageId }), started });
+      expect(await operation.outcome).toEqual(failed({ kind: "closed", cause: "cut" }));
+      expect(h.raws()).toEqual([]);
+      expect(h.outbound.isUsed("s")).toBe(false);
+    },
+  );
 });
 
 describe("the size of a text", () => {

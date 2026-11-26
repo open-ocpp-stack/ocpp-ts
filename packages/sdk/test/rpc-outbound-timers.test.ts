@@ -98,9 +98,8 @@ describe("an operation that ends while one of its timers is being set", () => {
     const operation = h.submit("a");
     if (name === "response") await h.handOver();
     expect(h.during.size).toBe(0);
-    expect(operation.state).toBe(
-      name === "queue" || name === "total" ? "failed" : "outcome-unknown",
-    );
+    // Until its write deadline is set, its write has not started (#166).
+    expect(operation.state).toBe(name === "response" ? "outcome-unknown" : "failed");
     expect(h.pending).toEqual([]);
   });
 
@@ -117,9 +116,9 @@ describe("an operation that ends while one of its timers is being set", () => {
     expect(await operation.outcome).toEqual({
       ok: false,
       error:
-        name === "queue" || name === "total"
-          ? { kind: "closed", cause: "cut" }
-          : { kind: "outcome-unknown", reason: "closed", cause: "cut" },
+        name === "response"
+          ? { kind: "outcome-unknown", reason: "closed", cause: "cut" }
+          : { kind: "closed", cause: "cut" },
     });
   });
 
@@ -140,18 +139,17 @@ describe("an operation that ends while one of its timers is being set", () => {
     expect(h.scheduled).toEqual([delays.queue]);
   });
 
-  it("leaves no write deadline of a canceled call", async () => {
+  it("leaves no write deadline of a canceled call, and does not write it", () => {
     const h = open();
     const controller = new AbortController();
     h.during.set(delays.write, () => controller.abort());
     const operation = h.submit("a", controller.signal);
-    expect(operation.state).toBe("outcome-unknown");
+    expect(operation.state).toBe("canceled");
     expect(h.pending).toEqual([]);
-    // The slot is still held.
-    await h.handOver();
-    expect(h.pending).toEqual([delays.response]);
-    expect(h.reply("a").kind).toBe("late");
-    expect(h.pending).toEqual([]);
+    expect(h.raws).toEqual([]);
+    // It holds no slot, and its id stays free (#166).
+    expect(h.reply("a").kind).toBe("unmatched");
+    expect(h.outbound.isUsed("a")).toBe(false);
   });
 
   it("keeps the response deadline of a canceled call until its slot is released", async () => {
@@ -169,15 +167,29 @@ describe("an operation that ends while one of its timers is being set", () => {
     expect(h.pending).toEqual([]);
   });
 
-  it.each(["write", "response"] as const)("leaves none of an answered call (%s)", async (name) => {
+  it("leaves none of an answered call (response)", async () => {
     const h = open();
-    h.during.set(delays[name], () => h.reply("a"));
+    h.during.set(delays.response, () => h.reply("a"));
     const operation = h.submit("a");
     await h.handOver();
     expect(operation.state).toBe("completed");
     expect(h.pending).toEqual([]);
     // Its reply is remembered.
     expect(h.reply("a").kind).toBe("duplicate");
+  });
+
+  it("is not answered by a reply that comes while its write deadline is set", async () => {
+    const h = open();
+    const replies: string[] = [];
+    h.during.set(delays.write, () => void replies.push(h.reply("a").kind));
+    const operation = h.submit("a");
+    // The CALL is not in flight yet: the peer cannot have it (#166).
+    expect(replies).toEqual(["unmatched"]);
+    expect(h.raws).toEqual(["a"]);
+    await h.handOver();
+    expect(operation.state).toBe("awaiting-response");
+    expect(h.reply("a").kind).toBe("settled");
+    expect(h.pending).toEqual([]);
   });
 
   it.each([
