@@ -7,6 +7,8 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+## [0.0.1-alpha.2] - 2026-11-26
+
 ### Added
 
 - Opt-in JSON decoding of the OCPP 1.6 DataTransfer `data`: `defineDataTransfer({ …, dataEncoding: "json" })` validates the decoded value against the request or response schema of its `vendorId` and `messageId`, and a success of `validate` or `safeParse` returns it as `decodedData`. The payload keeps the received text. A text that is not JSON fails at `/data` with the keyword `dataEncoding` and the code `PropertyConstraintViolation`, and `maxDepth` bounds the whole decoded value. Other versions refuse the option, in the types and with a `TypeError`. Registrations without it give the same results as before.
@@ -122,6 +124,7 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 - An in-memory transport and an external example that exchanges OCPP 1.6J BootNotification.
 - OCA provenance and capability data covering OCPP 1.6 JSON and SOAP, 2.0.1 JSON, and 2.1 JSON.
 
-[Unreleased]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.1...main
+[Unreleased]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.2...main
+[0.0.1-alpha.2]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.1...v0.0.1-alpha.2
 [0.0.1-alpha.1]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.0...v0.0.1-alpha.1
 [0.0.1-alpha.0]: https://github.com/open-ocpp-stack/ocpp-ts/compare/354f1889acb411a55d7dcc6b47b6c85a389dccfd...v0.0.1-alpha.0
