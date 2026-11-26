@@ -52,6 +52,10 @@ of the peer is an `invalid-response` failure, and a handler gets valid requests 
 When a handler returns an invalid response, the peer gets an `InternalError` and the
 session emits a `handler-error` event.
 
+The [sessions and RPC guide](https://github.com/open-ocpp-stack/ocpp-ts/blob/main/docs/rpc.md)
+of the repository describes scheduling, deadlines, cancellation, handlers, middleware,
+compatibility profiles and the events of a session.
+
 ## OCPP 1.6 security messages
 
 For OCPP 1.6 JSON, the package types the 11 Security Whitepaper actions, and

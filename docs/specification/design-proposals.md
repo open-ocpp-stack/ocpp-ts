@@ -159,9 +159,12 @@ performs no implicit EVSEDB/OECS downloads or profile discovery. See T68–T69.
 
 ## Session API alternatives
 
-[ADR 0001](../decisions/0001-functional-session-api.md) and
-[#18](https://github.com/open-ocpp-stack/ocpp-ts/issues/18) own the typed
-session design. Candidate endpoint factories `createStation` and
+Settled for 1.6J, 2.0.1J and 2.1J sessions:
+[ADR 0001](../decisions/0001-functional-session-api.md), accepted for them,
+and [ADR 0011](../decisions/0011-rpc-engine-on-decoded-messages.md) to
+[ADR 0015](../decisions/0015-handlers-and-middleware.md) decide the session
+API, which [Sessions and RPC](../rpc.md) describes. The text below records
+the alternatives as they were proposed. Candidate endpoint factories `createStation` and
 `createCsms` accept readonly configuration and injected transport,
 authentication, clock, ID and observation ports. The factory provides a
 configured endpoint. The successful negotiation provides the session.
