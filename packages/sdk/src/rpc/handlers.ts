@@ -43,11 +43,14 @@ export type Middleware = (
 
 /** The limits of the handlers of a session, middleware included. */
 export interface HandlerLimits {
-  /** The CALLs and SENDs handled at a time, at least 1. Default: 16. */
+  /**
+   * The CALLs and SENDs handled at a time, an integer of at least 1: `Infinity`
+   * is refused. Default: 16.
+   */
   readonly maxInFlight?: number | undefined;
   /**
-   * The handlers past their deadline that have not ended yet, at least 1.
-   * JavaScript cannot stop them: while at least this many are overdue, the
+   * The handlers past their deadline that have not ended yet, an integer of at
+   * least 1: `Infinity` is refused, as for `maxInFlight`. JavaScript cannot stop them: while at least this many are overdue, the
    * session refuses new CALLs and SENDs as at `maxInFlight`. The messages
    * admitted before may still pass their deadline: up to
    * `maxOverdue + maxInFlight - 1` handlers can be overdue, and as many run at

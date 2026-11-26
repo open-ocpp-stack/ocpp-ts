@@ -565,6 +565,9 @@ implementation policy.
 - `deadlineMs`: the milliseconds to handle a message, more than 0, 30,000 by default.
   `null` or `Infinity` is no deadline.
 
+`maxInFlight` and `maxOverdue` need a finite value: `Infinity` is refused for both, and
+neither can be turned off.
+
 A value out of these ranges is a `TypeError` at the creation of the endpoint.
 
 **Above the bound.** The CALL is answered `GenericError` and the SEND is dropped.
