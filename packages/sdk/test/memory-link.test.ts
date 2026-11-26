@@ -288,6 +288,14 @@ describe("memory link programmer errors", () => {
     await settle();
     expect(events).toEqual(["0 csms b"]);
   });
+
+  it("wraps a NotTransmittedError that intercept throws, as its cause", async () => {
+    const error = new NotTransmittedError("thrown by the script");
+    const { link } = setup(() => {
+      throw error;
+    });
+    expect(await refusal(link.station.write("a"))).toBe(error);
+  });
 });
 
 describe("memory link disconnection", () => {

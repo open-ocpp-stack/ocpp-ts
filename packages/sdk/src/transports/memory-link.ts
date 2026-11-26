@@ -200,15 +200,21 @@ export function createMemoryLink(
         if (intercept === undefined) return inboxes[to].arrive(raw);
         const index = written;
         written += 1;
+        // Nothing arrived: what is thrown before an arrival leaves nothing behind.
+        const refuse = (error: unknown): NotTransmittedError =>
+          new NotTransmittedError("The memory link delivered nothing", { cause: error });
+        let delivery: MemoryDelivery;
         try {
-          const delivery = intercept(Object.freeze({ from, raw, index }));
-          // It may have disconnected the link.
-          assertConnected();
+          delivery = intercept(Object.freeze({ from, raw, index }));
+        } catch (error) {
+          throw refuse(error);
+        }
+        // It may have disconnected the link: the write then rejects as on a link ended before.
+        assertConnected();
+        try {
           deliver(inboxes[to], raw, delivery);
         } catch (error) {
-          // Nothing arrived: what is thrown before an arrival leaves nothing behind.
-          if (error instanceof NotTransmittedError) throw error;
-          throw new NotTransmittedError("The memory link delivered nothing", { cause: error });
+          throw refuse(error);
         }
       },
       subscribe: inboxes[from].subscribe,
