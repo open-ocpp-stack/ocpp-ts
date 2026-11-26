@@ -74,7 +74,11 @@ direction, in submission order; no id and no CALL, SEND or CALLRESULT text used 
 another connection; and exactly the timers the model needs. A handler runs only below
 every bound, a message is refused only at the bound that its `overload` event names, a
 handler expires at its deadline unless it or its connection ended first, and each reply
-answers a CALL that its session refused or whose handler ended or expired. The numbers of
+answers a CALL that its session refused or whose handler ended or expired; once everything
+has ended, each of those CALLs has its reply when its connection was still open. Since every
+connection has the same identity, the model cannot tell the per-identity bound of the
+handlers that outlived their connection from the bound in all: the example tests of
+`rpc-orphaned-handlers.test.ts` cover a second identity. The numbers of
 the events of a session increase, and each text handed over has its event. A full run must
 meet each outcome the scenarios can give, each bound and the handler deadline. The scenarios worth keeping are the
 `retained` ones of the same file, played from each side. Another test plays the

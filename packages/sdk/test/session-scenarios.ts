@@ -237,8 +237,8 @@ interface Handled {
   readonly signal: AbortSignal;
   /** Its handler ended. `quiet` as for `Connection.ended`. */
   ended?: { readonly at: number; readonly quiet: number; readonly how: "result" | "error" };
-  /** Its deadline. */
-  expired?: number;
+  /** Its deadline. `open`: its connection was still open then. */
+  expired?: { readonly at: number; readonly open: boolean };
   replied: boolean;
 }
 
@@ -250,6 +250,8 @@ interface Arriving {
   readonly messageId: string;
   bound?: Bound;
   handled?: Handled;
+  /** The session refuses it at once: whether its connection was still open then. */
+  readonly open: boolean;
   replied: boolean;
 }
 
@@ -446,7 +448,14 @@ export async function play(version: Edition, scenario: Scenario, seeds = { stati
   function arrive(connection: Connection, by: Role, type: number, messageId: string): void {
     resolveArrival();
     if (type === 2 || type === 6)
-      arriving = { side: by, connection, type, messageId, replied: false };
+      arriving = {
+        side: by,
+        connection,
+        type,
+        messageId,
+        open: !isAborted(connection, "upper"),
+        replied: false,
+      };
   }
 
   /** Once the session ran the handler of what arrived, or refused it. */
@@ -544,7 +553,7 @@ export async function play(version: Edition, scenario: Scenario, seeds = { stati
       messageId,
     );
     must(one.signal.aborted, "a handler deadline that aborts nothing:", messageId);
-    one.expired = now();
+    one.expired = { at: now(), open: !isAborted(connection, "upper") };
     met.add("handler-deadline");
   }
 
@@ -586,6 +595,27 @@ export async function play(version: Edition, scenario: Scenario, seeds = { stati
       const due = one.at + deadlineMs;
       const end = Math.min(one.ended?.at ?? Infinity, one.connection.ended?.at ?? Infinity);
       must(due > now() || end < due, "no handler deadline:", one.messageId, due);
+    }
+  }
+
+  /**
+   * At the final rest: a session wrote, or tried to write, the CALLERROR of each
+   * CALL it refused and of each handler of a CALL that expired, and the reply of
+   * each handler of a CALL that ended, while their connection was open. A handler
+   * that ended in the burst that ended its connection may not have replied.
+   */
+  function checkReplies(): void {
+    for (const one of refusals) {
+      if (one.type !== 2 || !one.open) continue;
+      must(one.replied, "a refused CALL without its CALLERROR:", one.messageId, one.bound);
+    }
+    for (const one of handled) {
+      if (one.type !== 2) continue;
+      const { expired, ended, connection } = one;
+      const owed = expired
+        ? expired.open
+        : ended !== undefined && (connection.ended?.quiet ?? Infinity) > ended.quiet;
+      must(!owed || one.replied, "a handler of a CALL without its reply:", one.messageId);
     }
   }
 
@@ -1055,6 +1085,7 @@ export async function play(version: Edition, scenario: Scenario, seeds = { stati
   // Checks every outcome and every state again.
   await settle(FOREVER);
   must(usedTexts.size === texts, "written after the disconnection");
+  checkReplies();
   for (const { written, reportedOutgoing } of connections) {
     for (const role of ["station", "csms"] as const) {
       const of = (list: Connection["written"]) => list.filter(({ from }) => from === role);
