@@ -1,11 +1,13 @@
 // The four SDK invariants of the specification ("SDK invariants"), each checked
 // across the paths and editions it covers rather than on one case, through the
-// entry points of the package only.
+// entry points of the package, but for the inventory that one check compares.
 import fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
 
 import { defineCompatibilityProfile } from "../src/compatibility/index.js";
 import type { CompatibilityProfile } from "../src/compatibility/index.js";
+// Internal, for one check only: that the sweep below covers the inventory.
+import { PROTECTED_PATHS, SAMPLED_VALUES } from "../src/compatibility/protected.js";
 import {
   call,
   callError,
@@ -204,6 +206,89 @@ describe("Strict by default", () => {
     ),
   );
 
+  // The controls of the sweeps below: the same exchanges, undeviated, go through
+  // every path that the sweeps see refuse, so that a validator refusing
+  // everything would not pass them.
+  const controls = editions.flatMap((version) =>
+    roles.map((caller) => ({ version, caller, exchange: exchanges(version)[caller] })),
+  );
+
+  it.each(controls)(
+    "lets a valid $caller CALL of $version through, sent by call or submit",
+    async ({ version, caller, exchange }) => {
+      const x = connection(version);
+      const handled: unknown[] = [];
+      untyped(onCall, x[peerOf[caller]], exchange.action, (payload: unknown) => {
+        handled.push(payload);
+        return exchange.response;
+      });
+      const called = untyped(call, x[caller], exchange.action, exchange.request);
+      await x.settle();
+      const submitted = (
+        untyped(submit, x[caller], exchange.action, exchange.request) as {
+          outcome: Promise<unknown>;
+        }
+      ).outcome;
+      await x.settle();
+      for (const outcome of [await called, await submitted]) {
+        expect(outcome).toEqual({ ok: true, value: exchange.response });
+      }
+      expect(handled).toEqual([exchange.request, exchange.request]);
+    },
+  );
+
+  it.each(controls)(
+    "hands a valid $caller CALL of $version that it receives to its handler",
+    async ({ version, caller, exchange }) => {
+      const x = connection(version);
+      const receiver = peerOf[caller];
+      const handled: unknown[] = [];
+      untyped(onCall, x[receiver], exchange.action, (payload: unknown) => {
+        handled.push(payload);
+        return exchange.response;
+      });
+      await x.write(caller, [2, "inbound-1", exchange.action, exchange.request]);
+      expect(handled).toEqual([exchange.request]);
+      expect(x.writtenBy(receiver)).toEqual([[3, "inbound-1", exchange.response]]);
+      expect(x.told(receiver).map(({ type }) => type)).not.toContain("invalid-payload");
+    },
+  );
+
+  it.each(controls)(
+    "accepts the valid response to a $caller CALL of $version that it receives",
+    async ({ version, caller, exchange }) => {
+      const x = connection(version, {
+        drop: ({ from, parsed }) => from === caller && (parsed as unknown[])[0] === 2,
+      });
+      const operation = untyped(submit, x[caller], exchange.action, exchange.request) as {
+        messageId: string;
+        outcome: Promise<unknown>;
+      };
+      await x.settle();
+      await x.write(peerOf[caller], [3, operation.messageId, exchange.response]);
+      await expect(operation.outcome).resolves.toEqual({ ok: true, value: exchange.response });
+    },
+  );
+
+  it.each(
+    controls.flatMap((entry) =>
+      (["handler", "middleware"] as const).map((by) => ({ ...entry, by })),
+    ),
+  )(
+    "sends the valid response that a $by gives to a $caller CALL of $version",
+    async ({ version, caller, exchange, by }) => {
+      const middleware: Middleware[] =
+        by === "middleware" ? [async () => ({ kind: "response", payload: exchange.response })] : [];
+      const x = connection(version, { middleware });
+      const receiver = peerOf[caller];
+      untyped(onCall, x[receiver], exchange.action, () => exchange.response);
+      const outcome = untyped(call, x[caller], exchange.action, exchange.request);
+      await x.settle();
+      await expect(outcome).resolves.toEqual({ ok: true, value: exchange.response });
+      expect(x.told(receiver).map(({ type }) => type)).not.toContain("handler-error");
+    },
+  );
+
   it.each(cases)(
     "refuses $label in a $caller CALL of $version, sent by call or submit",
     async ({ version, caller, exchange, request }) => {
@@ -279,23 +364,58 @@ describe("Strict by default", () => {
     },
   );
 
-  it.each(deviations.map(([label, deviate]) => ({ label, payload: deviate(stream, "pending") })))(
-    "refuses $label in a 2.1 SEND, sent or received",
-    async ({ payload }) => {
+  const sendCases = [
+    { label: "nothing", payload: stream },
+    ...deviations.map(([label, deviate]) => ({ label, payload: deviate(stream, "pending") })),
+  ];
+
+  it.each(sendCases)(
+    "refuses $label in a 2.1 SEND of the station, sent or received, and takes it valid",
+    async ({ label, payload }) => {
+      const valid = label === "nothing";
       const x = connection("2.1");
       const received: unknown[] = [];
       untyped(onSend, x.csms, "NotifyPeriodicEventStream", (value: unknown) => {
         received.push(value);
       });
-      await expect(
-        untyped(send, x.station, "NotifyPeriodicEventStream", payload),
-      ).resolves.toMatchObject({ ok: false, error: { kind: "invalid-payload" } });
-      expect(x.frames).toEqual([]);
-      await x.write("station", [6, "send-1", "NotifyPeriodicEventStream", payload]);
-      expect(received).toEqual([]);
-      expect(x.told("csms")).toContainEqual(
-        expect.objectContaining({ type: "invalid-payload", messageType: 6, messageId: "send-1" }),
+      const sent = untyped(send, x.station, "NotifyPeriodicEventStream", payload);
+      await x.settle();
+      await expect(sent).resolves.toMatchObject(
+        valid ? { ok: true } : { ok: false, error: { kind: "invalid-payload" } },
       );
+      expect(x.writtenBy("station")).toEqual(
+        valid ? [[6, expect.any(String), "NotifyPeriodicEventStream", payload]] : [],
+      );
+      await x.write("station", [6, "send-1", "NotifyPeriodicEventStream", payload]);
+      expect(received).toEqual(valid ? [payload, payload] : []);
+      const refusal = expect.objectContaining({
+        type: "invalid-payload",
+        messageType: 6,
+        messageId: "send-1",
+      });
+      if (valid) expect(x.told("csms")).not.toContainEqual(refusal);
+      else expect(x.told("csms")).toContainEqual(refusal);
+    },
+  );
+
+  // The 2.1 action map routes NotifyPeriodicEventStream, the only SEND, from the
+  // station to the CSMS alone (src/model/generated/actions.ts, its `SEND`
+  // routes): `send` types its session as a station's, and a CSMS sends no SEND,
+  // valid or not, nor does a station take one.
+  it.each(sendCases)(
+    "sends no 2.1 SEND of the CSMS, and takes none at the station, with $label in it",
+    async ({ payload }) => {
+      const x = connection("2.1");
+      await expect(
+        untyped(send, x.csms, "NotifyPeriodicEventStream", payload),
+      ).resolves.toMatchObject({ ok: false, error: { kind: "unsupported-action" } });
+      expect(x.frames).toEqual([]);
+      expect(() => untyped(onSend, x.station, "NotifyPeriodicEventStream", () => {})).toThrow(
+        new TypeError("Action cannot be received on this session"),
+      );
+      await x.write("csms", [6, "send-1", "NotifyPeriodicEventStream", payload]);
+      expect(x.writtenBy("station")).toEqual([]);
+      expect(x.told("station").map(({ type }) => type)).not.toContain("invalid-payload");
     },
   );
 });
@@ -443,54 +563,217 @@ describe("Integrity by design", () => {
     encodingMethod: "OCMF",
     publicKey: "MFkwEwYHKoZIzj0CAQ==",
   };
-  const crossings = editions.flatMap((version) => {
+  const signedSamples = [
+    { timestamp: at, sampledValue: [{ value: signature, format: "SignedData" }] },
+  ];
+  const legacySampled = (list: string) =>
+    ["value", "format"].map((name) => `/${list}/0/sampledValue/0/${name}`);
+  const meterValue = [{ timestamp: at, sampledValue: [{ value: 1.5, signedMeterValue }] }];
+  const signedMeter = Object.keys(signedMeterValue).map(
+    (name) => `/meterValue/0/sampledValue/0/signedMeterValue/${name}`,
+  );
+  const schedule = {
+    id: 1,
+    chargingRateUnit: "W",
+    chargingSchedulePeriod: [{ startPeriod: 0, limit: 11000 }],
+    // An integer, by the 2.1 schema of ChargingScheduleType.
+    signatureId: 7,
+  };
+  const profile = {
+    id: 1,
+    stackLevel: 0,
+    chargingProfilePurpose: "TxProfile",
+    chargingProfileKind: "Relative",
+    chargingSchedule: [schedule],
+    priceScheduleSignature: signature,
+  };
+  type Crossing = {
+    readonly version: Edition;
+    readonly receiver: Role;
+    readonly action: string;
+    readonly nullPath: string;
+    readonly payload: Json;
+    readonly response: Json;
+    readonly signed: readonly string[];
+    readonly subtree: string;
+  };
+  const crossings = editions.flatMap((version): Crossing[] => {
     const legacy = version === "1.6";
-    return [
+    const common: Crossing[] = [
       {
         version,
-        receiver: "station" as const,
+        receiver: "station",
         action: legacy ? "SignedUpdateFirmware" : "UpdateFirmware",
         nullPath: "/retries",
         payload: { requestId: 1, firmware, retries: null },
+        response: { status: "Accepted" },
         signed: ["/firmware/signature", "/firmware/signingCertificate"],
         subtree: "firmware",
       },
-      {
-        version,
-        receiver: "csms" as const,
-        action: "MeterValues",
-        nullPath: legacy ? "/transactionId" : "/customData",
-        payload: legacy
-          ? {
-              connectorId: 1,
-              transactionId: null,
-              meterValue: [
-                { timestamp: at, sampledValue: [{ value: signature, format: "SignedData" }] },
-              ],
-            }
-          : {
-              evseId: 1,
-              customData: null,
-              meterValue: [{ timestamp: at, sampledValue: [{ value: 1.5, signedMeterValue }] }],
+      legacy
+        ? {
+            version,
+            receiver: "csms",
+            action: "MeterValues",
+            nullPath: "/transactionId",
+            payload: { connectorId: 1, transactionId: null, meterValue: signedSamples },
+            response: {},
+            signed: legacySampled("meterValue"),
+            subtree: "meterValue",
+          }
+        : {
+            version,
+            receiver: "csms",
+            action: "MeterValues",
+            nullPath: "/customData",
+            payload: { evseId: 1, customData: null, meterValue },
+            response: {},
+            signed: signedMeter,
+            subtree: "meterValue",
+          },
+      legacy
+        ? {
+            version,
+            receiver: "csms",
+            action: "StopTransaction",
+            nullPath: "/reason",
+            payload: {
+              transactionId: 1,
+              timestamp: at,
+              meterStop: 10,
+              reason: null,
+              transactionData: signedSamples,
             },
-        signed: legacy
-          ? ["/meterValue/0/sampledValue/0/value"]
-          : Object.keys(signedMeterValue).map(
-              (name) => `/meterValue/0/sampledValue/0/signedMeterValue/${name}`,
-            ),
-        subtree: "meterValue",
-      },
+            response: {},
+            signed: legacySampled("transactionData"),
+            subtree: "transactionData",
+          }
+        : {
+            version,
+            receiver: "csms",
+            action: "TransactionEvent",
+            nullPath: "/customData",
+            payload: {
+              eventType: "Updated",
+              timestamp: at,
+              triggerReason: "MeterValuePeriodic",
+              seqNo: 1,
+              transactionInfo: { transactionId: "t-1" },
+              customData: null,
+              meterValue,
+            },
+            response: {},
+            signed: signedMeter,
+            subtree: "meterValue",
+          },
+    ];
+    if (version !== "2.1") return common;
+    const charging = (
+      receiver: Role,
+      action: string,
+      payload: Json,
+      response: Json,
+      signed: readonly string[],
+      subtree: string,
+    ): Crossing => ({
+      version,
+      receiver,
+      action,
+      nullPath: "/customData",
+      payload: { ...payload, customData: null },
+      response,
+      signed,
+      subtree,
+    });
+    const profileSigned = (prefix: string) => [
+      `${prefix}/chargingSchedule/0/signatureId`,
+      `${prefix}/priceScheduleSignature`,
+    ];
+    return [
+      ...common,
+      charging(
+        "csms",
+        "NotifyChargingLimit",
+        { chargingLimit: { chargingLimitSource: "EMS" }, chargingSchedule: [schedule] },
+        {},
+        ["/chargingSchedule/0/signatureId"],
+        "chargingSchedule",
+      ),
+      charging(
+        "csms",
+        "NotifyEVChargingSchedule",
+        { timeBase: at, evseId: 1, chargingSchedule: schedule },
+        { status: "Accepted" },
+        ["/chargingSchedule/signatureId"],
+        "chargingSchedule",
+      ),
+      charging(
+        "csms",
+        "ReportChargingProfiles",
+        { requestId: 1, chargingLimitSource: "CSO", evseId: 1, chargingProfile: [profile] },
+        {},
+        profileSigned("/chargingProfile/0"),
+        "chargingProfile",
+      ),
+      charging(
+        "station",
+        "RequestStartTransaction",
+        {
+          remoteStartId: 1,
+          idToken: { idToken: "A", type: "ISO14443" },
+          chargingProfile: profile,
+        },
+        { status: "Accepted" },
+        profileSigned("/chargingProfile"),
+        "chargingProfile",
+      ),
+      charging(
+        "station",
+        "SetChargingProfile",
+        { evseId: 1, chargingProfile: profile },
+        { status: "Accepted" },
+        profileSigned("/chargingProfile"),
+        "chargingProfile",
+      ),
     ];
   });
   const read = (value: unknown, pointer: string) =>
     pointer
       .split("/")
       .slice(1)
-      .reduce<unknown>((node, key) => (node as Json)[key], value);
+      .reduce<unknown>((node, key) => (node as Json | undefined)?.[key], value);
+  /** Whether a pointer of a crossing is on or into a path of the inventory. */
+  const reaches = (pointer: string, path: string) =>
+    new RegExp(`^${path.replaceAll("*", "\\d+")}(?:/|$)`).test(pointer);
+
+  it("crosses every path of the inventory, and the inventory holds every protected path", () => {
+    for (const version of editions) {
+      const inventory = [
+        ...Object.entries(PROTECTED_PATHS[version]).flatMap(([action, paths]) =>
+          paths.map((path) => [action, path] as const),
+        ),
+        ...Object.entries(SAMPLED_VALUES[version]).flatMap(([action, list]) =>
+          ["value", "format"].map((name) => [action, `${list}/${name}`] as const),
+        ),
+      ];
+      expect(inventory.length).toBeGreaterThan(0);
+      expect(signedData[version]).toEqual(expect.arrayContaining(inventory));
+      const uncrossed = signedData[version].filter(
+        ([action, path]) =>
+          !crossings.some(
+            (crossing) =>
+              crossing.version === version &&
+              crossing.action === action &&
+              crossing.signed.some((pointer) => reaches(pointer, path)),
+          ),
+      );
+      expect(uncrossed).toEqual([]);
+    }
+  });
 
   it.each(crossings)(
     "lets the signed data of a $action that a $version $receiver receives cross apply unchanged",
-    async ({ version, receiver, action, nullPath, payload, signed, subtree }) => {
+    async ({ version, receiver, action, nullPath, payload, response, signed, subtree }) => {
       const compatibility = {
         mode: "apply",
         profiles: [profileOf(version, [ruleOf(action, "incoming-request", nullPath)])],
@@ -501,9 +784,10 @@ describe("Integrity by design", () => {
       const handled: Json[] = [];
       untyped(onCall, x[receiver], action, (value: Json) => {
         handled.push(value);
-        return { status: "Accepted" };
+        return response;
       });
       await x.write(peerOf[receiver], [2, "signed-1", action, payload]);
+      expect(x.writtenBy(receiver)).toEqual([[3, "signed-1", response]]);
       // The rules ran and changed the message, past what was signed.
       expect(x.told(receiver)).toContainEqual(
         expect.objectContaining({
@@ -515,9 +799,13 @@ describe("Integrity by design", () => {
       expect(handled).toHaveLength(1);
       expect(handled[0]).not.toHaveProperty(nullPath.slice(1));
       for (const pointer of signed) {
-        expect(read(handled[0], pointer)).toBe(read(payload, pointer));
+        // A value there, so that two absent ones cannot pass for one kept.
+        const sent = read(payload, pointer);
+        if (typeof sent === "number") expect(Number.isInteger(sent)).toBe(true);
+        else expect(sent).toMatch(/^[\s\S]+$/);
+        expect(read(handled[0], pointer)).toBe(sent);
       }
-      expect(handled[0]?.[subtree]).toStrictEqual(payload[subtree as keyof typeof payload]);
+      expect(handled[0]?.[subtree]).toStrictEqual(payload[subtree]);
     },
   );
 });
