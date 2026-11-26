@@ -33,6 +33,7 @@ import type {
   CallFailure,
   Operation,
   CallResultErrorFailure,
+  CallResultErrorReceipt,
   SendFailure,
   WriteReceipt,
 } from "./operations.js";
@@ -231,7 +232,8 @@ export async function send<const A extends StreamAction>(
  *
  * An error that the codec refuses (a description beyond 255 characters, P4-21
  * §4.2.3) or larger than the queue takes is replaced by InternalError, without
- * description or details, as the reply of a handler is.
+ * description or details, as the reply of a handler is. Its receipt then says
+ * `replaced`.
  *
  * Rejects as {@link send} does: on a session that no negotiation gave, and on a
  * port that throws.
@@ -246,7 +248,7 @@ export async function callResultError(
   code: RpcErrorCode<"2.1">,
   description = "",
   details: Payload = {},
-): Promise<Result<WriteReceipt, CallResultErrorFailure>> {
+): Promise<Result<CallResultErrorReceipt, CallResultErrorFailure>> {
   return engineOf(session).callResultError(messageId, code, description, details);
 }
 

@@ -490,8 +490,9 @@ export async function authorize(
 - It takes a 2.1 session over JSON, of either role, and a code of the RPC Framework Error Codes
   table of 2.1 (P4-21 §4.2.3: the code "MUST contain a string from" it). Other sessions and
   codes do not compile.
-- It resolves to the receipt of [`send`](#functions), `{ messageId, written: true }`: the
-  transport took the text, and nothing is known of the peer. The CALL keeps its outcome.
+- It resolves to the receipt of [`send`](#functions) with `replaced`,
+  `{ messageId, written: true, replaced }`: the transport took the text, and nothing is known
+  of the peer. The CALL keeps its outcome.
 - The id must be that of a CALL of this session whose CALLRESULT gave the caller its value, among
   the last 256 such CALLs of the connection not yet refused. The limit counts the CALLs settled
   with a value, not the CALLs written: a CALL still awaiting its reply, or one that got a
@@ -506,8 +507,8 @@ export async function authorize(
   `outcome-unknown`.
 - An error that the codec refuses (a description over 255 characters, a code of no table at
   runtime, details that are not an object) or larger than `maxBytes` is written as
-  `InternalError`, empty, as the [call error](#call-errors) of a handler is. The receipt does not
-  tell it.
+  `InternalError`, empty, as the [call error](#call-errors) of a handler is. The receipt, a
+  `CallResultErrorReceipt`, tells it with `replaced: true`.
 - It rejects as `send` does, on a session that no negotiation gave.
 
 ### Received CALLRESULTERROR

@@ -156,12 +156,13 @@ implementation policy where these clauses do not say it.
   CALLRESULTs, from their settlement and before any listener runs, per connection like the
   rest.
 - **Written as a reply.** It takes the lane, the bounds and the write deadline of the replies:
-  the receipt is that of `send`, and says nothing of the peer. A closed session, a full queue
+  the receipt is that of `send`, with `replaced`, and says nothing of the peer. A closed session, a full queue
   or a write deadline are the failures of a write, as `Result` values.
 - **Content.** The description and the details are the caller's, empty by default. An error
   that the codec refuses (a description over 255 characters, P4-21 Table 7) or that is larger
   than the queue takes is replaced by `InternalError` without content, as the response of a
-  handler is ([ADR 0012](0012-outbound-scheduling-of-sessions.md)). The receipt does not tell that it was replaced.
+  handler is ([ADR 0012](0012-outbound-scheduling-of-sessions.md)). Its receipt tells it with
+  `replaced`, so that the application knows the peer got none of what it gave.
 - **Why a function.** A hook would run inside the settlement, delay the result of every CALL,
   and need a handler per action and a deadline of its own. The function keeps the functional
   API: the application refuses what it read when it has read it. The review of #159 preferred

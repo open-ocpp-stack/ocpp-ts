@@ -2,6 +2,7 @@ import { callResultError, submit } from "../src/index.js";
 import type {
   NegotiatedSession,
   CallResultErrorFailure,
+  CallResultErrorReceipt,
   Result,
   Session,
   WriteReceipt,
@@ -19,7 +20,10 @@ declare const soap16: Session<"1.6", "soap", "station">;
 declare const negotiated: NegotiatedSession;
 
 export type Outcome = Expect<
-  Equal<ReturnType<typeof callResultError>, Promise<Result<WriteReceipt, CallResultErrorFailure>>>
+  Equal<
+    ReturnType<typeof callResultError>,
+    Promise<Result<CallResultErrorReceipt, CallResultErrorFailure>>
+  >
 >;
 
 // Its own failures, and those of a write.
@@ -73,3 +77,26 @@ export type PublicFailure = Expect<
 export type OldRejectResult = typeof import("../src/rpc/index.js").rejectResult;
 // @ts-expect-error RejectResultFailure is now CallResultErrorFailure
 export type OldRejectResultFailure = import("../src/rpc/index.js").RejectResultFailure;
+
+// The receipt is that of a write, and tells whether InternalError replaced the error.
+export type Replaced = Expect<Equal<CallResultErrorReceipt["replaced"], boolean>>;
+export type Fields = Expect<Equal<keyof CallResultErrorReceipt, keyof WriteReceipt | "replaced">>;
+export type ExtendsWriteReceipt = Expect<
+  CallResultErrorReceipt extends WriteReceipt ? true : false
+>;
+export type PublicReceipt = Expect<
+  Equal<import("../src/rpc/index.js").CallResultErrorReceipt, CallResultErrorReceipt>
+>;
+export async function readReceipt() {
+  const result = await callResultError(station21, "1", "FormatViolation");
+  if (result.ok) {
+    const replaced: boolean = result.value.replaced;
+    const receipt: WriteReceipt = result.value;
+    // @ts-expect-error The receipt is read-only.
+    result.value.replaced = false;
+    void [replaced, receipt];
+  }
+  // @ts-expect-error A write receipt alone does not tell whether it was replaced.
+  const bare: CallResultErrorReceipt = { messageId: "1", written: true };
+  void bare;
+}

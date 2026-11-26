@@ -1,20 +1,31 @@
 // The CALLRESULTERROR that the application gives a CALLRESULT it cannot process
 // (P2-21 I08 Error Handling), on 2.1 only (P4-21 §4.2.3).
 import { describe, expect, it } from "vite-plus/test";
-import { onEvent, callResultError } from "../src/index.js";
+import {
+  callResultError,
+  createCsms,
+  createStation,
+  onCall,
+  onEvent,
+  submit,
+} from "../src/index.js";
 import type { SessionEvent } from "../src/index.js";
 import type { CallHistory } from "../src/rpc/engine.js";
 import { createHistory } from "../src/rpc/history.js";
 import { everywhere, exchanges, open, roles } from "./call-result-error-peer.js";
 import { watchRejections } from "./rpc-integration-pair.js";
-import { reported, untyped } from "./session-peer.js";
+import { connectMemory } from "../src/transports/memory.js";
+import { countingIds, offer21, reported, unwrap, untyped } from "./session-peer.js";
 import { authorize } from "./samples/refuse-result.js";
 
 watchRejections();
 
 const answerError = (session: unknown, ...rest: readonly unknown[]) =>
   untyped(callResultError, session, ...rest) as Promise<unknown>;
-const receipt = (messageId = "1") => ({ ok: true, value: { messageId, written: true } });
+const receipt = (messageId = "1", replaced = false) => ({
+  ok: true,
+  value: { messageId, written: true, replaced },
+});
 const notCorrelated = { ok: false, error: { kind: "not-correlated" } };
 
 describe.each(roles)("on 2.1, a %s", (role) => {
@@ -147,14 +158,14 @@ describe.each(roles)("on 2.1, a %s", (role) => {
     ["a code of 1.6", ["OccurenceConstraintViolation", "", {}]],
   ])("answers InternalError for %s, as a handler", async (_, given) => {
     const x = await completed();
-    await expect(answerError(x.session, "1", ...given)).resolves.toEqual(receipt());
+    await expect(answerError(x.session, "1", ...given)).resolves.toEqual(receipt("1", true));
     expect(x.sent(5)).toEqual([[5, "1", "InternalError", "", {}]]);
   });
 
   it("answers InternalError for an error larger than its queue takes", async () => {
     const x = await completed({ limits: { maxBytes: 64 } });
     await expect(answerError(x.session, "1", "FormatViolation", "x".repeat(64))).resolves.toEqual(
-      receipt(),
+      receipt("1", true),
     );
     expect(x.sent(5)).toEqual([[5, "1", "InternalError", "", {}]]);
   });
@@ -252,5 +263,32 @@ describe("the sample of docs/rpc.md", () => {
     const authorized = authorize(x.session as never, "04A2", () => true);
     await x.receive([4, "1", "InternalError", "", {}]);
     await expect(authorized).resolves.toBe(false);
+  });
+});
+
+describe("the receipt of callResultError, in memory", () => {
+  /** A 2.1 station whose Heartbeat got its CALLRESULT. */
+  async function answered() {
+    const limits = { maxBytes: 80 };
+    const station = createStation({ offers: [offer21], ids: countingIds(), limits });
+    const csms = createCsms({ offers: [offer21] });
+    const sessions = unwrap(connectMemory(station, csms));
+    const currentTime = "2026-01-01T00:00:00.000Z";
+    onCall(sessions.csms, "Heartbeat", () => ({ currentTime }));
+    const operation = submit(sessions.station, "Heartbeat", {});
+    await expect(operation.outcome).resolves.toEqual({ ok: true, value: { currentTime } });
+    return { session: sessions.station, messageId: operation.messageId };
+  }
+
+  it.each([
+    ["an error that is written as given", "FormatViolation", "", false],
+    ["a description beyond 255 characters", "FormatViolation", "x".repeat(256), true],
+    ["an error larger than the queue takes", "FormatViolation", "x".repeat(100), true],
+  ] as const)("tells whether %s was replaced", async (_, code, description, replaced) => {
+    const { session, messageId } = await answered();
+    await expect(callResultError(session, messageId, code, description)).resolves.toEqual({
+      ok: true,
+      value: { messageId, written: true, replaced },
+    });
   });
 });

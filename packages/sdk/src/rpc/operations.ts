@@ -91,3 +91,8 @@ export interface WriteReceipt {
   readonly messageId: string;
   readonly written: true;
 }
+
+/** What `callResultError` wrote: `replaced` when InternalError took the place of the error given. */
+export interface CallResultErrorReceipt extends WriteReceipt {
+  readonly replaced: boolean;
+}

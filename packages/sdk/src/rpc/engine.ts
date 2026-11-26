@@ -13,6 +13,7 @@ import type { Channel, OutboundMessage } from "./messages.js";
 import type {
   Operation,
   CallResultErrorFailure,
+  CallResultErrorReceipt,
   ReplyFailure,
   SendFailure,
   WriteReceipt,
@@ -60,15 +61,15 @@ export interface Engine {
   /**
    * Answers with a CALLRESULTERROR the CALLRESULT that gave the value of a CALL of
    * this connection, once. An error that cannot be encoded or does not fit is
-   * replaced by InternalError, as the reply of a handler is. Rejects as
-   * {@link Engine.send} does.
+   * replaced by InternalError, as the reply of a handler is, and its receipt says
+   * `replaced`. Rejects as {@link Engine.send} does.
    */
   callResultError(
     messageId: unknown,
     code: unknown,
     description: unknown,
     details: unknown,
-  ): Promise<Result<WriteReceipt, CallResultErrorFailure>>;
+  ): Promise<Result<CallResultErrorReceipt, CallResultErrorFailure>>;
   /**
    * Registers all the handlers, of one action each, or none.
    *
@@ -260,7 +261,9 @@ export function createEngine({
       if (!sent.ok) return { ok: false, error: { kind: "transport", cause: sent.error } };
       // Only its kind and its id are read: those of both.
       const posted = await post(fallback, sent.value.raw);
-      return posted.ok ? { ok: true, value: { messageId: id, written: true } } : posted;
+      return posted.ok
+        ? { ok: true, value: { messageId: id, written: true, replaced: !fits } }
+        : posted;
     },
     register(frame, entries) {
       if (entries.some(([action]) => refusalOf(scope, frame, action, peer(role)) !== undefined)) {

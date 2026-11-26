@@ -34,6 +34,7 @@ export type {
   Operation,
   OperationState,
   CallResultErrorFailure,
+  CallResultErrorReceipt,
   SendFailure,
   WriteReceipt,
 } from "./operations.js";
