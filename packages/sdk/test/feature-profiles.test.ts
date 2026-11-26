@@ -3,9 +3,9 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   actionCatalog,
-  type FeatureProfile,
-  featureProfileOf,
-  featureProfiles,
+  type FeatureProfile16,
+  featureProfileOf16,
+  featureProfiles16,
   parseSupportedFeatureProfiles,
 } from "../src/model/index.js";
 import { isDeepFrozen } from "./deep-frozen.js";
@@ -25,7 +25,7 @@ const bindingOf = (binding: string) =>
 const origins = bindingOf("json")?.origins;
 
 // The identifiers of 1.6 §9.1.29, in its order.
-const identifiers: readonly FeatureProfile[] = [
+const identifiers: readonly FeatureProfile16[] = [
   "Core",
   "FirmwareManagement",
   "LocalAuthListManagement",
@@ -36,36 +36,36 @@ const identifiers: readonly FeatureProfile[] = [
 
 describe("feature profiles", () => {
   it("are the six identifiers of 1.6 §9.1.29, in its order", () => {
-    expect(Object.keys(featureProfiles)).toEqual(identifiers);
+    expect(Object.keys(featureProfiles16)).toEqual(identifiers);
   });
 
   it("are deeply frozen", () => {
-    expect(isDeepFrozen(featureProfiles)).toBe(true);
+    expect(isDeepFrozen(featureProfiles16)).toBe(true);
   });
 
   it("group each of the 28 core actions of the inventory in exactly one profile", () => {
     const specification = origins?.["specification"];
     expect(specification).toHaveLength(28);
-    expect(Object.values(featureProfiles).flat().toSorted()).toEqual(specification);
+    expect(Object.values(featureProfiles16).flat().toSorted()).toEqual(specification);
     // 1.6 on SOAP has the core actions only.
     expect(specification).toEqual(bindingOf("soap")?.types.CALL);
   });
 
   it("group the actions of the last three columns as erratum 3.2 corrects them", () => {
-    expect(featureProfiles.Reservation).toEqual(["CancelReservation", "ReserveNow"]);
-    expect(featureProfiles.SmartCharging).toEqual([
+    expect(featureProfiles16.Reservation).toEqual(["CancelReservation", "ReserveNow"]);
+    expect(featureProfiles16.SmartCharging).toEqual([
       "ClearChargingProfile",
       "GetCompositeSchedule",
       "SetChargingProfile",
     ]);
-    expect(featureProfiles.RemoteTrigger).toEqual(["TriggerMessage"]);
+    expect(featureProfiles16.RemoteTrigger).toEqual(["TriggerMessage"]);
   });
 });
 
-describe("featureProfileOf", () => {
+describe("featureProfileOf16", () => {
   it.each(identifiers)("gives %s for each of its actions", (profile) => {
-    for (const action of featureProfiles[profile]) {
-      expect([action, featureProfileOf(action)]).toEqual([action, profile]);
+    for (const action of featureProfiles16[profile]) {
+      expect([action, featureProfileOf16(action)]).toEqual([action, profile]);
     }
   });
 
@@ -74,7 +74,7 @@ describe("featureProfileOf", () => {
     expect(whitepaper).toHaveLength(11);
     for (const action of whitepaper) {
       expect(actionCatalog["1.6"]).toHaveProperty(action);
-      expect([action, featureProfileOf(action)]).toEqual([action, undefined]);
+      expect([action, featureProfileOf16(action)]).toEqual([action, undefined]);
     }
   });
 
@@ -82,7 +82,7 @@ describe("featureProfileOf", () => {
     for (const version of ["1.2", "1.5", "1.6", "2.0.1", "2.1"] as const) {
       expect(actionCatalog[version]).toHaveProperty("Authorize");
     }
-    expect(featureProfileOf("Authorize")).toBe("Core");
+    expect(featureProfileOf16("Authorize")).toBe("Core");
   });
 
   it.each([
@@ -94,7 +94,7 @@ describe("featureProfileOf", () => {
     ["an Object.prototype property", "constructor"],
     ["the prototype accessor", "__proto__"],
   ])("gives no profile to %s", (_name, action) => {
-    expect(featureProfileOf(action)).toBeUndefined();
+    expect(featureProfileOf16(action)).toBeUndefined();
   });
 });
 

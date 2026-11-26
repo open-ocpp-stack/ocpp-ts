@@ -148,8 +148,8 @@ export type SendPayloadOf<V extends Version, A extends SendAction<V, ActionRole>
 export const actionCatalog: ActionCatalog = deepFreeze(generatedActionCatalog);
 
 export {
-  type FeatureProfile,
-  featureProfileOf,
-  featureProfiles,
+  type FeatureProfile16,
+  featureProfileOf16,
+  featureProfiles16,
   parseSupportedFeatureProfiles,
 } from "./feature-profiles.js";

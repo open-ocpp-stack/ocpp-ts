@@ -2,22 +2,22 @@ import { deepFreeze } from "./deep-freeze.js";
 import { featureProfiles as generatedFeatureProfiles } from "./generated/feature-profiles.js";
 
 /** Identifier of an OCPP 1.6 feature profile (1.6 §9.1.29). */
-export type FeatureProfile = keyof typeof generatedFeatureProfiles;
+export type FeatureProfile16 = keyof typeof generatedFeatureProfiles;
 
 /**
  * The 28 core actions of OCPP 1.6 grouped by feature profile (1.6 Edition 2
  * §3.3, as corrected by erratum 3.2 of the errata sheet), deeply frozen.
  */
-export const featureProfiles: typeof generatedFeatureProfiles =
+export const featureProfiles16: typeof generatedFeatureProfiles =
   deepFreeze(generatedFeatureProfiles);
 
-const identifiers = Object.keys(featureProfiles) as readonly FeatureProfile[];
-const profileByAction: ReadonlyMap<string, FeatureProfile> = new Map(
+const identifiers = Object.keys(featureProfiles16) as readonly FeatureProfile16[];
+const profileByAction: ReadonlyMap<string, FeatureProfile16> = new Map(
   identifiers.flatMap((profile) =>
-    featureProfiles[profile].map((action): [string, FeatureProfile] => [action, profile]),
+    featureProfiles16[profile].map((action): [string, FeatureProfile16] => [action, profile]),
   ),
 );
-const profileByFoldedIdentifier: ReadonlyMap<string, FeatureProfile> = new Map(
+const profileByFoldedIdentifier: ReadonlyMap<string, FeatureProfile16> = new Map(
   identifiers.map((profile) => [profile.toLowerCase(), profile]),
 );
 
@@ -29,7 +29,7 @@ const profileByFoldedIdentifier: ReadonlyMap<string, FeatureProfile> = new Map(
  * action of another version that has the same name, such as the 2.1 `Authorize`,
  * gets the 1.6 profile.
  */
-export function featureProfileOf(action: string): FeatureProfile | undefined {
+export function featureProfileOf16(action: string): FeatureProfile16 | undefined {
   return profileByAction.get(action);
 }
 
@@ -46,12 +46,12 @@ export function featureProfileOf(action: string): FeatureProfile | undefined {
  * has every other item as the value writes it, repeated or not.
  */
 export function parseSupportedFeatureProfiles(value: string): {
-  readonly profiles: readonly FeatureProfile[];
+  readonly profiles: readonly FeatureProfile16[];
   readonly unknown: readonly string[];
-  readonly duplicates: readonly FeatureProfile[];
+  readonly duplicates: readonly FeatureProfile16[];
 } {
-  const profiles = new Set<FeatureProfile>();
-  const duplicates = new Set<FeatureProfile>();
+  const profiles = new Set<FeatureProfile16>();
+  const duplicates = new Set<FeatureProfile16>();
   const unknown: string[] = [];
   for (const item of value.split(",").map((text) => text.trim())) {
     if (item === "") continue;

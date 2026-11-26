@@ -86,10 +86,10 @@ headings of the last three columns of the 1.6 §3.3 table are mixed up in Editio
   adds to 1.6 have none, shown as `—`.
 - `SupportedFeatureProfiles` is a 1.6 configuration key. No session reads it.
 
-The `model` entry point has the 1.6 grouping: `featureProfiles` lists the actions of
-each `FeatureProfile`, and `featureProfileOf(action)` gives the profile of an action,
+The `model` entry point has the 1.6 grouping: `featureProfiles16` lists the actions of
+each `FeatureProfile16`, and `featureProfileOf16(action)` gives the profile of an action,
 or `undefined` for the whitepaper actions, the vendor actions and any other name. Both
-are about 1.6 only: `featureProfileOf` takes 1.6 action names and does not know the
+are about 1.6 only: `featureProfileOf16` takes 1.6 action names and does not know the
 version of the caller, so an action of another version that has the same name, such as
 `Authorize` in 1.5 or 2.1, gets the 1.6 profile. Check the version before calling it.
 
