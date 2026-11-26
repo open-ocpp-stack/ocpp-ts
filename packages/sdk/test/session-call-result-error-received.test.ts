@@ -125,6 +125,18 @@ describe.each(roles)("on 2.1, a %s", (role) => {
   });
 
   it.each([
+    ["captures", 50_000, 1],
+    ["does not capture", 50_001, 0],
+  ])("%s flat details of %i values, and tells of them", async (_, size, times) => {
+    const captured: CapturedContent[] = [];
+    const x = open("2.1", role, { offer: capturing((content) => void captured.push(content)) });
+    const flat = Object.fromEntries(Array.from({ length: size }, (_, key) => [`k${key}`, key]));
+    await x.receive([5, "a-1", code, "why", flat]);
+    expect(x.faults()).toEqual([told("a-1", false)]);
+    expect(captured).toHaveLength(times);
+  });
+
+  it.each([
     [
       "throws",
       () => {
