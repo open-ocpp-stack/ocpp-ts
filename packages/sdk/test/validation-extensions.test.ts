@@ -328,6 +328,10 @@ describe("DataTransfer registry", () => {
         { request: "yes" },
         { request: 1 },
         { both: true },
+        // Objects with no own request or response key, which would require nothing.
+        new Boolean(true),
+        new Map([["request", true]]),
+        new Date(),
       ]) {
         expect(() => defineDataTransfer({ vendorId: "acme", required } as never)).toThrow(
           new TypeError(message),
@@ -336,6 +340,23 @@ describe("DataTransfer registry", () => {
       expect(() =>
         validatorOf("2.0.1", { dataTransfer: [{ vendorId: "acme", required: 1 }] }),
       ).toThrow(new TypeError(message));
+    });
+
+    it("checks the required value it keeps, read once", () => {
+      let reads = 0;
+      const required = {
+        get request() {
+          reads += 1;
+          return reads === 1 ? true : "yes";
+        },
+      };
+      const registration = defineDataTransfer({
+        vendorId: "acme",
+        request: level,
+        required,
+      } as never);
+      expect(registration.required).toEqual({ request: true });
+      expect(reads).toBe(1);
     });
   });
 

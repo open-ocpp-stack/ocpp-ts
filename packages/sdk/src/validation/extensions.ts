@@ -214,11 +214,15 @@ export function defineDataTransfer(
     request: "schema?",
     response: "schema?",
   });
-  const { required } = descriptor as Descriptor;
+  // Checked on the frozen copy, which read each getter once: the value checked is the one kept.
+  const registration = freezeCopy<AnyDataTransferDescriptor>(label, descriptor);
+  const { required, dataEncoding } = registration;
   expect(
     required === undefined ||
       typeof required === "boolean" ||
       (isObject(required) &&
+        // A Boolean, Map or Date object has no own key and would require nothing.
+        Object.getPrototypeOf(required) === Object.prototype &&
         Object.entries(required).every(
           ([kind, flag]) =>
             (kind === "request" || kind === "response") &&
@@ -226,8 +230,6 @@ export function defineDataTransfer(
         )),
     `${label} required must be a boolean or an object of request and response booleans`,
   );
-  const registration = freezeCopy<AnyDataTransferDescriptor>(label, descriptor);
-  const { dataEncoding } = registration;
   expect(
     dataEncoding === undefined || dataEncoding === "json",
     'DataTransfer registration dataEncoding must be "json"',
