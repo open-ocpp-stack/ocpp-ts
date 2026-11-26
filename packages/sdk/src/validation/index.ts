@@ -142,7 +142,9 @@ export interface ValidationDiagnostic<V extends Version> {
   readonly instancePath: string;
   /**
    * Schema keyword that failed, `action` when no schema exists for the action
-   * and kind, or `dataEncoding` when the DataTransfer `data` cannot be decoded.
+   * and kind, `dataEncoding` when the DataTransfer `data` cannot be decoded, or
+   * `not` at `/data` when an OCPP 1.6 UnknownVendorId DataTransfer response
+   * carries `data`.
    */
   readonly keyword: string;
   readonly category: DiagnosticCategory;
@@ -381,7 +383,10 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
       : // Implementation policy: a frame whose `data` is no JSON text is itself valid JSON.
         keyword === "dataEncoding"
         ? "value"
-        : categoryOf(keyword);
+        : // A data a 1.6 UnknownVendorId DataTransfer response must not carry.
+          keyword === "not"
+          ? "occurrence"
+          : categoryOf(keyword);
 
   // Field by field: the engine's params may carry payload values.
   const diagnostic = ({
@@ -447,9 +452,20 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
       status?: unknown;
     };
     const keys = kind === "request" ? message : context?.dataTransfer;
-    // No registry: no DataTransfer to check. OCPP 1.2 always takes this way, where
-    // the action may be an extension one, whose payload need not be an object.
     if (
+      !dropped &&
+      version === "1.6" &&
+      action === "DataTransfer" &&
+      kind === "response" &&
+      message.status === "UnknownVendorId" &&
+      Object.hasOwn(message, "data")
+    ) {
+      // OCPP 1.6 core §4.3: with UnknownVendor the data element SHALL not be present.
+      // Refused without a registry, and never checked against one nor decoded.
+      dropped = appendWithin(issues, [{ instancePath: "/data", keyword: "not" }], maxIssues);
+    } else if (
+      // No registry: no DataTransfer to check. OCPP 1.2 always takes this way, where
+      // the action may be an extension one, whose payload need not be an object.
       !dropped &&
       action === "DataTransfer" &&
       extensions.dataTransfer.size > 0 &&

@@ -165,7 +165,7 @@ describe("dataEncoding json on OCPP 1.6", () => {
         validator.validate("DataTransfer", "response", { status }, { dataTransfer: keys }).ok,
       ];
     };
-    // OCPP 1.6 core §4.3: no data with UnknownVendorId or UnknownMessageId.
+    // OCPP 1.6 core §4.3: data is a vendor agreement with Accepted or Rejected only.
     expect(results(true, "UnknownVendorId")).toEqual([false, true]);
     expect(results(true, "UnknownMessageId")).toEqual([false, true]);
     expect(results(true, "Accepted")).toEqual([false, false]);
@@ -173,6 +173,17 @@ describe("dataEncoding json on OCPP 1.6", () => {
     expect(results({ request: true }, "Accepted")).toEqual([false, true]);
     expect(results({ response: true }, "Rejected")).toEqual([true, false]);
     expect(results({ response: true }, "UnknownVendorId")).toEqual([true, true]);
+  });
+
+  it("refuses the data of an UnknownVendorId response without decoding it", () => {
+    const validator = validatorOf("1.6", [json()]);
+    const result = validator.validate(
+      "DataTransfer",
+      "response",
+      { status: "UnknownVendorId", data: "{not json" },
+      { dataTransfer: keys },
+    );
+    expect(pointers(result)).toEqual(["not /data"]);
   });
 
   it("refuses non-string data before decoding it", () => {

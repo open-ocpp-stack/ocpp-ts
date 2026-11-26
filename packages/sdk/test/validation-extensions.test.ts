@@ -301,14 +301,65 @@ describe("DataTransfer registry", () => {
         expect(response("UnknownMessageId")).toEqual({ ok: true, value: undefined });
         expect(pointers(response("Accepted"))).toEqual(["required "]);
         expect(pointers(response("Rejected"))).toEqual(["required "]);
-        // A data such a response does carry still goes to the response schema.
+        // A data such a response does carry still goes to the response schema,
+        // except in a 1.6 UnknownVendorId response, which refuses any data.
         const legacy = version === "1.5" || version === "1.6";
         const invalid = legacy ? "x" : { level: "x" };
         const diagnostic = legacy ? "type /data" : "type /data/level";
-        expect(pointers(response("UnknownVendorId", invalid))).toEqual([diagnostic]);
+        expect(pointers(response("UnknownVendorId", invalid))).toEqual([
+          version === "1.6" ? "not /data" : diagnostic,
+        ]);
         expect(pointers(response("UnknownMessageId", invalid))).toEqual([diagnostic]);
       });
     }
+
+    describe("UnknownVendorId responses", () => {
+      const keys = { dataTransfer: { vendorId: "acme" } };
+      const response = (version: Version, status: string, extensions: object = {}) =>
+        validatorOf(version, extensions).validate(
+          "DataTransfer",
+          "response",
+          { status, data: "" },
+          keys,
+        );
+
+      // OCPP 1.6 core §4.3: with UnknownVendor the data element SHALL not be present.
+      it("refuses any data in 1.6, with or without a registration", () => {
+        for (const extensions of [{}, { dataTransfer: [strict] }]) {
+          expect(failureOf(response("1.6", "UnknownVendorId", extensions)).diagnostics).toEqual([
+            {
+              instancePath: "/data",
+              keyword: "not",
+              category: "occurrence",
+              code: "OccurenceConstraintViolation",
+            },
+          ]);
+          expect(
+            validatorOf("1.6", extensions).validate(
+              "DataTransfer",
+              "response",
+              { status: "UnknownVendorId" },
+              keys,
+            ),
+          ).toEqual({ ok: true, value: undefined });
+        }
+        // The request has no status: its data is unaffected.
+        expect(
+          validatorOf("1.6", {}).validate("DataTransfer", "request", {
+            vendorId: "acme",
+            data: "",
+          }).ok,
+        ).toBe(true);
+      });
+
+      it("accepts data with UnknownMessageId in 1.6, and with UnknownVendorId elsewhere", () => {
+        expect(response("1.6", "UnknownMessageId").ok).toBe(true);
+        // 2.0.1 and 2.1 P01.FR.05 and P02.FR.06 say nothing of data; 1.5 is left as released.
+        for (const version of ["1.5", "2.0.1", "2.1"] as const) {
+          expect(response(version, "UnknownVendorId").ok).toBe(true);
+        }
+      });
+    });
 
     it("requires data in the directions an object form selects", () => {
       const keys = { dataTransfer: { vendorId: "acme" } };

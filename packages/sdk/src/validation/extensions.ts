@@ -39,7 +39,8 @@ export interface DataTransferDescriptor<Data = unknown, ResponseData = unknown> 
    * both kinds, the object form selects them. A response must carry it only
    * with the status `Accepted` or `Rejected`: OCPP 1.6 core §4.3 says the data
    * element SHALL not be present with `UnknownVendor`, and leaves it to the
-   * vendor agreement with `Accepted` or `Rejected` only.
+   * vendor agreement with `Accepted` or `Rejected` only. A 1.6 `UnknownVendorId`
+   * response that carries `data` fails whatever this says.
    */
   readonly required?: boolean | { readonly request?: boolean; readonly response?: boolean };
   readonly "~types"?: { readonly request: Data; readonly response: ResponseData };

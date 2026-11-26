@@ -81,6 +81,9 @@ below applies to them.
 - An engine keyword missing from the table falls back to `limit`.
 - `dataEncoding` is not an engine keyword: it reports a 1.6 DataTransfer `data`
   that [cannot be decoded](#json-in-the-data-of-ocpp-16), with the category `value`.
+- `not` is not an engine keyword either: it reports, at `/data` with the
+  category `occurrence`, the `data` of a 1.6 DataTransfer `UnknownVendorId`
+  response, which OCPP 1.6 core §4.3 says SHALL not be present.
 - The tables are data in `packages/sdk/src/validation/codes.ts`, one row per
   version.
 
@@ -339,9 +342,15 @@ nothing.
   station) and P02.FR.08 (station to CSMS) say that `Accepted`, `Rejected` and
   the data element SHALL be part of the vendor agreement, and are silent on
   `data` with the other statuses: applying the same rule there is
-  implementation policy. So is applying it to 1.5, handled like 1.6.
+  implementation policy. So is applying this `required` rule to 1.5.
   A `data` such a response does carry is still checked against the response
-  schema.
+  schema, except in OCPP 1.6, where an `UnknownVendorId` response carrying
+  `data` fails, with or without a registration and even when `data` is `""`:
+  a `not` diagnostic at `/data` (category `occurrence`,
+  `OccurenceConstraintViolation`), and the registration's schema and
+  `dataEncoding` do not run. 1.5, 2.0.1 and 2.1 (P01.FR.05 and P02.FR.06 only
+  say the recipient SHALL return `UnknownVendor`) and `UnknownMessageId` keep
+  checking that `data` against the schema.
 - In 1.5 and 1.6 `data` is a string and is validated as received: it is never
   `JSON.parse`d, unless a 1.6 registration opts in as described in
   [JSON in the `data` of OCPP 1.6](#json-in-the-data-of-ocpp-16).
@@ -431,4 +440,6 @@ if (!refused.ok) {
 - An absent `data` is not decoded, and `required` applies to it as usual, by
   direction and response `status`.
 - A response is decoded whatever its `status`: a peer that sends a plain text in
-  the `data` of a `Rejected` response gets a `dataEncoding` diagnostic.
+  the `data` of a `Rejected` response gets a `dataEncoding` diagnostic. The
+  exception is `UnknownVendorId`, whose `data` is refused without being decoded
+  (see [Extensions](#extensions)).
