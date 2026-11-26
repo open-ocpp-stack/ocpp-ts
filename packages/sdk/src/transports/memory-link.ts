@@ -47,6 +47,25 @@ interface End {
   readonly cause: unknown;
 }
 
+/** What `connectMemory` knows of a link. */
+interface LinkInternals {
+  /** The end of the link, once it has ended. */
+  ended(): End | undefined;
+  /** Whether sessions were opened on the link. */
+  claimed: boolean;
+}
+
+const links = new WeakMap<object, LinkInternals>();
+
+/** What `link` holds. Throws a `TypeError` unless `createMemoryLink` created it. */
+export function linkInternals(link: MemoryLink): LinkInternals {
+  const internals = links.get(link);
+  if (internals === undefined) {
+    throw new TypeError("Expected a link that createMemoryLink created");
+  }
+  return internals;
+}
+
 function createInbox(ended: () => End | undefined): Inbox {
   const frames: string[] = [];
   let listener: TransportListener | undefined;
@@ -82,7 +101,8 @@ function createInbox(ended: () => End | undefined): Inbox {
 
 /**
  * Connects a station and a CSMS in memory, with the faults `intercept` asks for.
- * A link ends once: to reconnect, create another one.
+ * A link ends once, and `connectMemory` opens sessions on it once: to reconnect,
+ * create another one.
  *
  * Listeners are always called from a microtask, also once a delay falls due. The
  * frames of one direction keep their order, unless they are delayed. Frames
@@ -185,7 +205,7 @@ export function createMemoryLink(
     });
   };
 
-  return Object.freeze({
+  const link = Object.freeze({
     station: createTransport("station", "csms"),
     csms: createTransport("csms", "station"),
     disconnect,
@@ -193,4 +213,6 @@ export function createMemoryLink(
       return end === undefined;
     },
   });
+  links.set(link, { ended: () => end, claimed: false });
+  return link;
 }

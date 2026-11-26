@@ -13,9 +13,9 @@ side-effect free and portable across Node.js 22.13+, 24.x, 26.x and Bun 1.4.5. I
 | `/model/v201`        | OCPP 2.0.1 payload types and CALL maps, types only           |
 | `/model/v21`         | OCPP 2.1 payload types and CALL maps, types only             |
 | `/wire`              | Version-aware OCPP-J frame codec and passive inspector       |
-| `/rpc`               | Session operations, handlers, results, events and port types |
+| `/rpc`               | Offers, endpoints, session operations, events and port types |
 | `/testing`           | Virtual time and seeded ids, for deterministic tests         |
-| `/transports/memory` | In-process sessions for M0, and a link with injected faults  |
+| `/transports/memory` | In-process sessions, and a link with injected faults         |
 | `/validation`        | Payload validator, action authorization, per-version codes   |
 | `/validation/v12`    | OCPP 1.2 derived JSON schemas, keyed by action, frozen       |
 | `/validation/v15`    | OCPP 1.5 derived JSON schemas, keyed by action, frozen       |
@@ -26,7 +26,8 @@ side-effect free and portable across Node.js 22.13+, 24.x, 26.x and Bun 1.4.5. I
 The [OCPP-J codec](ocpp-j-codec.md) owns frame decoding and encoding per OCPP
 version, and reports the response a refused frame is owed as data.
 Payload validation against the message schemas belongs to
-[`/validation`](validation.md). Network
+[`/validation`](validation.md). `/rpc` creates the validator of each offer from
+the schema set it is given, and imports none. Network
 transports own negotiation and I/O. Transport implementations depend on the
 RPC contract. SOAP transport and XML codecs need an opt-in installation
 boundary before delivery. Toolkit will provide application-facing helpers and
@@ -60,13 +61,15 @@ codes per version.
 (`performance.now()`, `new Date()`, `setTimeout` and `crypto.randomUUID()`) are
 internal. `/testing` controls the same ports for tests: `createVirtualTime` and
 `createSeededIds`. It patches no global, and the comments on their types state
-what `advance` waits for and what it does not. No session uses the ports yet.
+what `advance` waits for and what it does not. A session takes its message ids
+from the generator of its endpoint, and writes to and listens on a `Transport`.
+An endpoint keeps its clock and scheduler, which no session uses yet.
 
 `/transports/memory` also gives `createMemoryLink`: two `Transport` ends in
 memory, whose frames a script may lose, delay or duplicate, and which end once.
 The link imports no scheduler: it takes one for its delays, virtual or not. The
-comments on the function state its order and end. `connectMemory` and its
-sessions do not use it yet.
+comments on the function state its order and end. `connectMemory` opens its
+sessions over such a link, the one of its `link` option or one without faults.
 
 Architecture decisions are recorded as MADR in
 [`docs/decisions/`](decisions/README.md).

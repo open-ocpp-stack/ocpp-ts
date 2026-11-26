@@ -1,0 +1,244 @@
+// Endpoints and their offers: what each side brings to a negotiation.
+import { deepFreeze } from "../model/deep-freeze.js";
+import type { JsonProfile, Result, Role, Version } from "../model/index.js";
+import { expect } from "../validation/extensions.js";
+import { createValidator } from "../validation/index.js";
+import type { ActionDescriptor, ValidatorOptions, VersionSchemas } from "../validation/index.js";
+import { isObject } from "../wire/frames.js";
+import type { VendorActions } from "./actions.js";
+import { systemClock, systemScheduler, uuidIds } from "./ports.js";
+import type { Clock, IdGenerator, Scheduler } from "./ports.js";
+import type { OfferInternals, SessionWith } from "./session.js";
+
+type OfferVersion = JsonProfile["version"];
+
+declare class OfferIdentity<V extends OfferVersion, B extends "json", Vendor> {
+  readonly version: V;
+  readonly binding: B;
+  private readonly identity: (vendor: Vendor) => void;
+}
+
+/**
+ * A profile that an endpoint offers, with its schemas and registries. Only
+ * {@link defineOffer} creates one. `X` are the vendor actions of the registries,
+ * forgotten and never gained, as in a session.
+ */
+export type Offer<
+  V extends OfferVersion,
+  B extends "json" = "json",
+  X extends ActionDescriptor = never,
+> = V extends OfferVersion ? OfferIdentity<V, B, VendorActions<V, X>> : never;
+
+/** At least one offer, whatever its vendor actions. */
+export type Offers = readonly [Offer<OfferVersion>, ...Offer<OfferVersion>[]];
+
+declare class EndpointIdentity<R extends Role, O> {
+  readonly role: R;
+  private readonly identity: O;
+}
+
+/**
+ * A station or a CSMS with its offers, before any negotiation. Only
+ * {@link createStation} and {@link createCsms} create one.
+ */
+export type Endpoint<R extends Role, O extends Offers> = R extends Role
+  ? EndpointIdentity<R, O>
+  : never;
+
+type OfferSession<R extends Role, O> =
+  O extends OfferIdentity<infer V, infer B, infer Vendor> ? SessionWith<V, B, R, Vendor> : never;
+
+/** The sessions that endpoint `E` can have: one per offer. */
+export type SessionOf<E extends Endpoint<Role, Offers>> =
+  E extends EndpointIdentity<infer R, infer O extends Offers> ? OfferSession<R, O[number]> : never;
+
+/** Why a negotiation gave no session. */
+export interface NegotiationFailure {
+  readonly kind: "no-common-offer";
+  /** The versions the station offers, in its order of preference. */
+  readonly station: readonly Version[];
+  /** The versions the CSMS offers, in its order of preference. */
+  readonly csms: readonly Version[];
+}
+
+interface OfferOptions<V extends OfferVersion, X extends ActionDescriptor> {
+  /** OCPP 1.2 and 1.5 have no session. */
+  readonly version: V;
+  readonly binding: "json";
+  /** Schema set of the same version. */
+  readonly schemas: VersionSchemas<NoInfer<V>>;
+  /**
+   * Extension registries, copied and frozen when the offer is defined:
+   * validation and authorization use that copy.
+   */
+  readonly extensions?: ValidatorOptions<V, X>["extensions"];
+}
+
+interface EndpointOptions<O extends Offers> {
+  /** In order of preference, each version once. */
+  readonly offers: O;
+  /** Default: the clock of the runtime. */
+  readonly clock?: Clock;
+  /** Default: the timers of the runtime. */
+  readonly scheduler?: Scheduler;
+  /**
+   * Gives the ids of the messages the endpoint sends, over all its connections.
+   * It must never give one twice. Default: random UUIDs.
+   */
+  readonly ids?: IdGenerator;
+}
+
+/** What an endpoint holds. */
+export interface EndpointInternals {
+  readonly offers: readonly OfferInternals[];
+  readonly clock: Clock;
+  readonly scheduler: Scheduler;
+  readonly ids: IdGenerator;
+}
+
+const offerVersions: readonly unknown[] = ["1.6", "2.0.1", "2.1"] satisfies OfferVersion[];
+
+const offers = new WeakMap<object, OfferInternals>();
+const endpoints: Readonly<Record<Role, WeakMap<object, EndpointInternals>>> = {
+  station: new WeakMap(),
+  csms: new WeakMap(),
+};
+
+type Registries = OfferInternals["extensions"];
+
+/** A deeply frozen copy of the registries, each read once. */
+function snapshot(extensions: unknown): Registries {
+  expect(extensions === undefined || isObject(extensions), "The extensions must be an object");
+  const registries = ["actions", "dataTransfer", "customData"]
+    .map(
+      (key) => [key, (extensions as Readonly<Record<string, unknown>> | undefined)?.[key]] as const,
+    )
+    .filter(([, registry]) => registry !== undefined);
+  try {
+    return deepFreeze(structuredClone(Object.fromEntries(registries))) as Registries;
+  } catch (cause) {
+    throw new TypeError("The extensions must be plain JSON data", { cause });
+  }
+}
+
+/**
+ * Defines a profile that endpoints can offer, and creates its validator.
+ *
+ * @throws TypeError when OCPP `version` has no session, the binding is not
+ * `json`, the schemas are malformed or of another version, or the extensions
+ * are refused by `createValidator`.
+ */
+export function defineOffer<const V extends OfferVersion, X extends ActionDescriptor = never>(
+  options: OfferOptions<V, X>,
+): Offer<V, "json", X> {
+  const { version, binding, schemas } = options;
+  expect(offerVersions.includes(version), "An offer is for OCPP 1.6, 2.0.1 or 2.1");
+  expect(binding === "json", "An offer is for the JSON binding");
+  expect(
+    isObject(schemas) && [schemas.request, schemas.response, schemas.send].every(isObject),
+    `Expected the OCPP ${version} schemas`,
+  );
+  const extensions = snapshot(options.extensions);
+  const validator = createValidator<OfferVersion>({
+    version,
+    schemas,
+    extensions,
+  } as unknown as ValidatorOptions<OfferVersion, never>);
+  const offer = Object.freeze({ version, binding });
+  offers.set(offer, { version, validator, extensions });
+  return offer as unknown as Offer<V, "json", X>;
+}
+
+/** What `offer` holds. Throws a `TypeError` unless `defineOffer` created it. */
+export function offerInternals<V extends OfferVersion>(
+  offer: OfferIdentity<V, "json", never>,
+): OfferInternals<V> {
+  const internals = offers.get(offer);
+  expect(internals !== undefined, "Expected an offer that defineOffer created");
+  return internals as unknown as OfferInternals<V>;
+}
+
+const ports = { ids: ["next"], clock: ["now", "date"], scheduler: ["schedule"] } as const;
+
+function createEndpoint<R extends Role, O extends Offers>(
+  role: R,
+  options: EndpointOptions<O>,
+): Endpoint<R, O> {
+  const {
+    offers: offered,
+    ids = uuidIds,
+    clock = systemClock,
+    scheduler = systemScheduler,
+  } = options;
+  expect(Array.isArray(offered), "The offers of an endpoint must be a list");
+  const internals = Array.from(offered, offerInternals);
+  expect(internals.length > 0, "An endpoint has at least one offer");
+  expect(
+    new Set(internals.map(({ version }) => version)).size === internals.length,
+    "An endpoint offers each version once",
+  );
+  const given = { ids, clock, scheduler };
+  for (const name of ["ids", "clock", "scheduler"] as const) {
+    const port: unknown = given[name];
+    expect(
+      typeof port === "object" &&
+        port !== null &&
+        ports[name].every((method) => typeof Reflect.get(port, method) === "function"),
+      `The ${name} of an endpoint must have ${ports[name].join(" and ")}`,
+    );
+  }
+  const endpoint = Object.freeze({ role });
+  endpoints[role].set(endpoint, { offers: Object.freeze(internals), ...given });
+  return endpoint as unknown as Endpoint<R, O>;
+}
+
+/**
+ * Creates a station from its offers.
+ *
+ * @throws TypeError when there is no offer, an offer was not created by
+ * {@link defineOffer}, a version is offered twice or a port is malformed.
+ */
+export function createStation<const O extends Offers>(
+  options: EndpointOptions<O>,
+): Endpoint<"station", O> {
+  return createEndpoint("station", options);
+}
+
+/**
+ * Creates a CSMS from its offers.
+ *
+ * @throws TypeError when there is no offer, an offer was not created by
+ * {@link defineOffer}, a version is offered twice or a port is malformed.
+ */
+export function createCsms<const O extends Offers>(
+  options: EndpointOptions<O>,
+): Endpoint<"csms", O> {
+  return createEndpoint("csms", options);
+}
+
+/** What `endpoint` holds. Throws a `TypeError` unless it was created with `role`. */
+export function endpointInternals(endpoint: object, role: Role): EndpointInternals {
+  const internals = endpoints[role].get(endpoint);
+  expect(
+    internals !== undefined,
+    `Expected an endpoint that ${role === "station" ? "createStation" : "createCsms"} created`,
+  );
+  return internals;
+}
+
+/** The first offer of the station whose version the CSMS offers too; all are JSON. */
+export function negotiate(
+  station: EndpointInternals,
+  csms: EndpointInternals,
+): Result<{ readonly station: OfferInternals; readonly csms: OfferInternals }, NegotiationFailure> {
+  for (const offer of station.offers) {
+    const peer = csms.offers.find(({ version }) => version === offer.version);
+    if (peer) return { ok: true, value: { station: offer, csms: peer } };
+  }
+  const versions = (endpoint: EndpointInternals): readonly Version[] =>
+    Object.freeze(endpoint.offers.map(({ version }) => version));
+  return {
+    ok: false,
+    error: { kind: "no-common-offer", station: versions(station), csms: versions(csms) },
+  };
+}

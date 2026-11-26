@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
-import { call, onCall, onEvent, onSend } from "../src/index.js";
+import { call, onCall, onEvent, onSend, send } from "../src/index.js";
 import * as root from "../src/index.js";
-import { bindSession } from "../src/rpc/session.js";
 import * as wire from "../src/wire/index.js";
+import { openPeer } from "./session-peer.js";
 
 type Role = "station" | "csms";
 
@@ -10,19 +10,11 @@ type Role = "station" | "csms";
 // version: frame shapes J16 §4.2.1-4.2.3, P4-201 §4.2.1-4.2.3 and §7.1,
 // P4-21 §4.2.1-4.2.4; payload `null` allowed by J16 Table 4 and P4 §4.1.5.
 function peer<V extends "1.6" | "2.0.1" | "2.1", R extends Role>(version: V, role: R) {
-  let deliver!: (raw: string) => void;
   const written: unknown[] = [];
   const incoming: number[] = [];
-  const session = bindSession(
-    version,
-    role,
-    (raw) => {
-      written.push(JSON.parse(raw));
-    },
-    (receiver) => {
-      deliver = receiver;
-    },
-  );
+  const { session, listener } = openPeer(version, role, async (raw) => {
+    written.push(JSON.parse(raw));
+  });
   onEvent(session, "frame", ({ direction, messageType }) => {
     if (direction === "incoming") incoming.push(messageType);
   });
@@ -31,7 +23,7 @@ function peer<V extends "1.6" | "2.0.1" | "2.1", R extends Role>(version: V, rol
     invalid.push({ ...event });
   });
   const receive = async (frame: unknown) => {
-    deliver(JSON.stringify(frame));
+    listener.message(JSON.stringify(frame));
     await new Promise<void>((resolve) => setImmediate(resolve));
   };
   return { session, written, incoming, invalid, receive };
@@ -105,7 +97,7 @@ describe("session frame decoding", () => {
 
   it("answers a CALL with an object payload and no handler with NotImplemented", async () => {
     const csms = peer("1.6", "csms");
-    await csms.receive([2, "boot-1", "BootNotification", {}]);
+    await csms.receive([2, "boot-1", "BootNotification", legacyBoot]);
     expect(csms.written).toEqual([[4, "boot-1", "NotImplemented", "", {}]]);
     expect(csms.invalid).toEqual([]);
   });
@@ -177,11 +169,22 @@ describe("session frame decoding", () => {
     ]);
   });
 
-  it.each(["2.0.1", "2.1"] as const)(
-    "neither answers nor reports a %s signed CALL with a malformed extension",
-    async (version) => {
+  // A string in the third position is where an unsigned CALL has its action.
+  it.each(
+    (["2.0.1", "2.1"] as const).flatMap((version) =>
+      [[], "BootNotification", "Nothing"].map((extension) => [version, extension] as const),
+    ),
+  )(
+    "neither answers nor reports a %s signed CALL with the malformed extension %j",
+    async (version, extension) => {
       const csms = peer(version, "csms");
-      await csms.receive([2, "signed-1", [], "BootNotification-Signed", { payload: "x" }]);
+      const frame = [2, "signed-1", extension, "BootNotification-Signed", { payload: "x" }];
+      // Refused for its payload, as an unsigned CALL that gets an answer is.
+      expect(wire.decodeFrame(JSON.stringify(frame), { version })).toMatchObject({
+        ok: false,
+        diagnostic: { reason: "invalid-payload", messageType: 2, messageId: "signed-1" },
+      });
+      await csms.receive(frame);
       expect(csms.written).toEqual([]);
       expect(csms.invalid).toEqual([]);
     },
@@ -302,5 +305,37 @@ describe("session encoding of values JSON would alter", () => {
     await station.receive([2, "reset-1", "Reset", { type: "Immediate" }]);
     expect(events).toEqual(["handler-error"]);
     expect(station.written).toEqual([[4, "reset-1", "InternalError", "", {}]]);
+  });
+});
+
+// `Transport.write` rejects only if the text was not handed over.
+describe("session over a transport that refuses a text", () => {
+  const cause = new Error("The peer is gone");
+  const refusing = <V extends "1.6" | "2.1">(version: V) => {
+    const { session } = openPeer(version, "station", () => Promise.reject(cause));
+    const frames: unknown[] = [];
+    onEvent(session, "frame", (event) => frames.push(event));
+    return { session, frames };
+  };
+
+  it("resolves a call as a transport failure carrying the cause", async () => {
+    const { session, frames } = refusing("1.6");
+    await expect(call(session, "BootNotification", legacyBoot)).resolves.toEqual({
+      ok: false,
+      error: { kind: "transport", cause },
+    });
+    expect(frames).toEqual([]);
+  });
+
+  it("resolves a send as a transport failure carrying the cause", async () => {
+    const { session, frames } = refusing("2.1");
+    const outcome = send(session, "NotifyPeriodicEventStream", {
+      id: 0,
+      pending: 0,
+      basetime: "2026-01-01T00:00:00Z",
+      data: [{ t: 0, v: "10" }],
+    });
+    await expect(outcome).resolves.toEqual({ ok: false, error: { kind: "transport", cause } });
+    expect(frames).toEqual([]);
   });
 });

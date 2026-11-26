@@ -1,0 +1,96 @@
+// Sessions for the tests: with a transport of their own, or in pairs.
+import { createCsms, createStation, defineOffer } from "../src/index.js";
+import type {
+  BindingFor,
+  IdGenerator,
+  Result,
+  Role,
+  Transport,
+  TransportListener,
+} from "../src/index.js";
+import { offerInternals } from "../src/rpc/endpoint.js";
+import { openSession } from "../src/rpc/session.js";
+import type { OfferInternals } from "../src/rpc/session.js";
+import { connectMemory } from "../src/transports/memory.js";
+import { schemas as schemas16 } from "../src/validation/v16.js";
+import { schemas as schemas201 } from "../src/validation/v201.js";
+import { schemas as schemas21 } from "../src/validation/v21.js";
+
+export const offer16 = defineOffer({ version: "1.6", binding: "json", schemas: schemas16 });
+export const offer201 = defineOffer({ version: "2.0.1", binding: "json", schemas: schemas201 });
+export const offer21 = defineOffer({ version: "2.1", binding: "json", schemas: schemas21 });
+
+const internals = {
+  "1.6": offerInternals(offer16),
+  "2.0.1": offerInternals(offer201),
+  "2.1": offerInternals(offer21),
+};
+
+/** Ids "1", "2"… for the tests that name them in the frames they send. */
+export function countingIds(): IdGenerator {
+  let last = 0;
+  return { next: () => String(++last) };
+}
+
+export function unwrap<T>(result: Result<T, unknown>): T {
+  if (!result.ok) throw new Error(`Expected a success: ${JSON.stringify(result.error)}`);
+  return result.value;
+}
+
+export const connect16 = () =>
+  unwrap(connectMemory(createStation({ offers: [offer16] }), createCsms({ offers: [offer16] })));
+
+export const connect21 = () =>
+  unwrap(connectMemory(createStation({ offers: [offer21] }), createCsms({ offers: [offer21] })));
+
+/**
+ * A session over a transport that `write` stands for, and what that transport
+ * calls. A SOAP session exchanges its messages as JSON frames too: no endpoint
+ * offers SOAP before the SOAP binding exists (#30, #31).
+ */
+export function openPeer<
+  V extends keyof typeof internals,
+  R extends Role,
+  B extends BindingFor<V> = "json",
+>(
+  version: V,
+  role: R,
+  write: Transport["write"],
+  options: { readonly binding?: B; readonly offer?: OfferInternals<V> } = {},
+) {
+  let listener!: TransportListener;
+  const { binding = "json" as B, offer = internals[version] as unknown as OfferInternals<V> } =
+    options;
+  const session = openSession({
+    offer,
+    binding,
+    role,
+    ids: countingIds(),
+    identity: "station",
+    transport: {
+      write,
+      subscribe: (subscribed) => {
+        listener = subscribed;
+      },
+      close: () => {},
+    },
+  });
+  return { session, listener };
+}
+
+/** Calls `target` as plain JavaScript does, past the types. */
+export const untyped = (target: unknown, ...values: readonly unknown[]): unknown =>
+  Reflect.apply(target as () => unknown, undefined, values);
+
+/** Values that look like `value` and are not it. */
+export const forgeries = (value: object): readonly (readonly [string, unknown])[] => [
+  ["spread", { ...value }],
+  ["JSON copy", JSON.parse(JSON.stringify(value))],
+  ["structured clone", structuredClone(value)],
+  ["Object.create", Object.create(value)],
+  ["proxy", new Proxy(value, {})],
+  ["frozen literal", Object.freeze({ version: "1.6", binding: "json", role: "station" })],
+  ["null", null],
+  ["string", "1.6"],
+  ["nothing", undefined],
+];
