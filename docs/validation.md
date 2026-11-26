@@ -329,7 +329,15 @@ nothing.
   carry `data`, and its absence yields a `required` diagnostic at the root
   pointer (category `occurrence`: 1.5 and 1.6 `OccurenceConstraintViolation`, 2.x
   `OccurrenceConstraintViolation`). A kind without a registered schema is not
-  affected.
+  affected. `required: { request: true }` or `{ response: true }` asks for
+  `data` in one direction only; `true` stands for both.
+- A response must carry required `data` only when its `status` is `Accepted`
+  or `Rejected`. OCPP 1.6 core §4.3 says that with `UnknownVendor` « the data
+  element SHALL not be present », and leaves `data` to the vendor agreement
+  with `Accepted` or `Rejected` (2.0.1 and 2.1 P01.FR.07 and P02.FR.08 alike),
+  so an `UnknownVendorId` or `UnknownMessageId` response without `data` passes.
+  A `data` such a response does carry is still checked against the response
+  schema.
 - In 1.5 and 1.6 `data` is a string and is validated as received: it is never
   `JSON.parse`d, unless a 1.6 registration opts in as described in
   [JSON in the `data` of OCPP 1.6](#json-in-the-data-of-ocpp-16).
@@ -416,6 +424,7 @@ if (!refused.ok) {
   too deep yields a `maxDepth` diagnostic (GenericError). It does not bound the
   length of the text, which is the concern of the transport. `maxIssues` is
   shared as for any registry.
-- An absent `data` is not decoded, and `required` applies to it as usual.
+- An absent `data` is not decoded, and `required` applies to it as usual, by
+  direction and response `status`.
 - A response is decoded whatever its `status`: a peer that sends a plain text in
   the `data` of a `Rejected` response gets a `dataEncoding` diagnostic.

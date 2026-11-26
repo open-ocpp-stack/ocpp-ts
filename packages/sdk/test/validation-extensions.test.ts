@@ -284,13 +284,58 @@ describe("DataTransfer registry", () => {
       ).toBe("OccurrenceConstraintViolation");
     });
 
-    it("refuses a non-boolean required", () => {
-      expect(() => defineDataTransfer({ vendorId: "acme", required: "yes" } as never)).toThrow(
-        new TypeError("DataTransfer registration required must be a boolean"),
-      );
+    // OCPP 1.6 core §4.3: an UnknownVendorId response SHALL not carry data, and
+    // data is part of the vendor agreement only with Accepted or Rejected.
+    for (const version of ["1.5", "1.6", "2.0.1", "2.1"] as const) {
+      it(`requires response data only with Accepted or Rejected in ${version}`, () => {
+        const validator = validatorOf(version, { dataTransfer: [strict] });
+        const keys = { dataTransfer: { vendorId: "acme" } };
+        const response = (status: string) =>
+          validator.validate("DataTransfer", "response", { status }, keys);
+        expect(response("UnknownVendorId")).toEqual({ ok: true, value: undefined });
+        expect(response("UnknownMessageId")).toEqual({ ok: true, value: undefined });
+        expect(pointers(response("Accepted"))).toEqual(["required "]);
+        expect(pointers(response("Rejected"))).toEqual(["required "]);
+      });
+    }
+
+    it("requires data in the directions an object form selects", () => {
+      const keys = { dataTransfer: { vendorId: "acme" } };
+      const results = (required: object) => {
+        const registration = { vendorId: "acme", request: level, response: level, required };
+        const validator = validatorOf("2.0.1", {
+          dataTransfer: [defineDataTransfer(registration)],
+        });
+        return [
+          validator.validate("DataTransfer", "request", { vendorId: "acme" }).ok,
+          validator.validate("DataTransfer", "response", { status: "Accepted" }, keys).ok,
+        ];
+      };
+      expect(results({ request: true })).toEqual([false, true]);
+      expect(results({ response: true })).toEqual([true, false]);
+      expect(results({ request: true, response: true })).toEqual([false, false]);
+      expect(results({ request: false, response: false })).toEqual([true, true]);
+      expect(results({})).toEqual([true, true]);
+    });
+
+    it("refuses a required that is neither a boolean nor a request/response object", () => {
+      const message =
+        "DataTransfer registration required must be a boolean or an object of request and response booleans";
+      for (const required of [
+        "yes",
+        null,
+        [],
+        { request: "yes" },
+        { request: 1 },
+        { both: true },
+      ]) {
+        expect(() => defineDataTransfer({ vendorId: "acme", required } as never)).toThrow(
+          new TypeError(message),
+        );
+      }
       expect(() =>
         validatorOf("2.0.1", { dataTransfer: [{ vendorId: "acme", required: 1 }] }),
-      ).toThrow(TypeError);
+      ).toThrow(new TypeError(message));
     });
   });
 

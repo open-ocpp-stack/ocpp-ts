@@ -34,10 +34,14 @@ export interface DataTransferDescriptor<Data = unknown, ResponseData = unknown> 
   readonly request?: JsonSchemaDocument;
   readonly response?: JsonSchemaDocument;
   /**
-   * When `true`, a message of a kind with a registered schema must carry
-   * `data`: its absence fails like a missing required property.
+   * Whether a message of a kind with a registered schema must carry `data`:
+   * its absence then fails like a missing required property. `true` stands for
+   * both kinds, the object form selects them. A response must carry it only
+   * with the status `Accepted` or `Rejected`: OCPP 1.6 core §4.3 says the data
+   * element SHALL not be present with `UnknownVendor`, and leaves it to the
+   * vendor agreement with `Accepted` or `Rejected` only.
    */
-  readonly required?: boolean;
+  readonly required?: boolean | { readonly request?: boolean; readonly response?: boolean };
   readonly "~types"?: { readonly request: Data; readonly response: ResponseData };
 }
 
@@ -203,17 +207,26 @@ export function defineDataTransfer<Data = unknown, ResponseData = unknown>(
 export function defineDataTransfer(
   descriptor: Omit<AnyDataTransferDescriptor, "~types">,
 ): AnyDataTransferDescriptor {
-  const registration = snapshot<AnyDataTransferDescriptor>(
-    "DataTransfer registration",
-    descriptor,
-    {
-      vendorId: "string",
-      messageId: "string?",
-      request: "schema?",
-      response: "schema?",
-      required: "boolean?",
-    },
+  const label = "DataTransfer registration";
+  checkFields(label, descriptor, {
+    vendorId: "string",
+    messageId: "string?",
+    request: "schema?",
+    response: "schema?",
+  });
+  const { required } = descriptor as Descriptor;
+  expect(
+    required === undefined ||
+      typeof required === "boolean" ||
+      (isObject(required) &&
+        Object.entries(required).every(
+          ([kind, flag]) =>
+            (kind === "request" || kind === "response") &&
+            (flag === undefined || typeof flag === "boolean"),
+        )),
+    `${label} required must be a boolean or an object of request and response booleans`,
   );
+  const registration = freezeCopy<AnyDataTransferDescriptor>(label, descriptor);
   const { dataEncoding } = registration;
   expect(
     dataEncoding === undefined || dataEncoding === "json",
@@ -271,10 +284,23 @@ export const dataTransferKey = (vendorId: string, messageId: string | undefined)
 
 type Validators = { readonly request?: SchemaValidator; readonly response?: SchemaValidator };
 /**
- * A DataTransfer registration compiled; `required` only when `data` must be
- * present, `json` only when it is decoded.
+ * A DataTransfer registration compiled; `required` lists the kinds whose `data`
+ * must be present, `json` is there only when `data` is decoded.
  */
-type DataTransferValidators = Validators & { readonly required?: true; readonly json?: true };
+type DataTransferValidators = Validators & {
+  readonly required?: { readonly request?: true; readonly response?: true };
+  readonly json?: true;
+};
+
+/** The kinds whose `data` a registration's `required` asks for, if any. */
+function requiredKinds(required: DataTransferDescriptor["required"]) {
+  const request = required === true || (typeof required === "object" && required.request === true);
+  const response =
+    required === true || (typeof required === "object" && required.response === true);
+  return request || response
+    ? { ...(request && { request: true as const }), ...(response && { response: true as const }) }
+    : undefined;
+}
 
 /** Registries of one validator, every schema compiled. */
 export interface CompiledExtensions {
@@ -336,9 +362,10 @@ export function compileExtensions(
       !json || version === "1.6",
       `${label} dataEncoding is for OCPP 1.6, not OCPP ${version}`,
     );
+    const required = requiredKinds(descriptor.required);
     dataTransfer.set(key, {
       ...both(label, descriptor),
-      ...(descriptor.required === true && { required: true as const }),
+      ...(required && { required }),
       ...(json && { json: true as const }),
     });
   }

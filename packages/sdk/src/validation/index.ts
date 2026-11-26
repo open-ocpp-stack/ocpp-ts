@@ -169,6 +169,9 @@ export interface ValidationFailure<V extends Version> {
   readonly diagnostics: readonly FailureDiagnostic<V>[];
 }
 
+/** Whether a DataTransfer response `status` lets a registration's `required` apply. */
+const isDataAgreed = (status: unknown) => status === "Accepted" || status === "Rejected";
+
 /** Code units of an action name kept in a message; the name comes from the wire. */
 const ACTION_NAME_LIMIT = 64;
 
@@ -437,7 +440,12 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
     let decoded: DecodedData | undefined;
     const issues: Issue[] = [...blocking.issues];
     let { dropped } = blocking;
-    const message = payload as { vendorId?: string; messageId?: string; data?: unknown };
+    const message = payload as {
+      vendorId?: string;
+      messageId?: string;
+      data?: unknown;
+      status?: unknown;
+    };
     const keys = kind === "request" ? message : context?.dataTransfer;
     // No registry: no DataTransfer to check. OCPP 1.2 always takes this way, where
     // the action may be an extension one, whose payload need not be an object.
@@ -459,7 +467,13 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
             : { issues: issuesAt(validator, message.data, "/data") };
         dropped = appendWithin(issues, result.issues, maxIssues);
         decoded = result.decoded;
-      } else if (validator !== undefined && registered?.required === true) {
+      } else if (
+        validator !== undefined &&
+        registered?.required?.[kind as CallKind] === true &&
+        // OCPP 1.6 core §4.3: data SHALL not be present with UnknownVendor, and is
+        // a vendor agreement with Accepted or Rejected only; 2.0.1 P01.FR.07 alike.
+        (kind === "request" || isDataAgreed(message.status))
+      ) {
         // The engine's `required` diagnostic: at the object missing the property.
         dropped = appendWithin(issues, [{ instancePath: "", keyword: "required" }], maxIssues);
       }

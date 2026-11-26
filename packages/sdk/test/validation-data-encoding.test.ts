@@ -157,6 +157,24 @@ describe("dataEncoding json on OCPP 1.6", () => {
     expect(pointers(required)).toEqual(["required "]);
   });
 
+  it("requires data by direction and response status as without decoding", () => {
+    const results = (required: unknown, status: string) => {
+      const validator = validatorOf("1.6", [json({ request: level, response: level, required })]);
+      return [
+        validator.validate("DataTransfer", "request", keys).ok,
+        validator.validate("DataTransfer", "response", { status }, { dataTransfer: keys }).ok,
+      ];
+    };
+    // OCPP 1.6 core §4.3: no data with UnknownVendorId or UnknownMessageId.
+    expect(results(true, "UnknownVendorId")).toEqual([false, true]);
+    expect(results(true, "UnknownMessageId")).toEqual([false, true]);
+    expect(results(true, "Accepted")).toEqual([false, false]);
+    expect(results(true, "Rejected")).toEqual([false, false]);
+    expect(results({ request: true }, "Accepted")).toEqual([false, true]);
+    expect(results({ response: true }, "Rejected")).toEqual([true, false]);
+    expect(results({ response: true }, "UnknownVendorId")).toEqual([true, true]);
+  });
+
   it("refuses non-string data before decoding it", () => {
     expect(pointers(check({ level: 2 }))).toEqual(["type /data"]);
   });

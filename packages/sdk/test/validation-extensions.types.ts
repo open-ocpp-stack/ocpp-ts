@@ -261,6 +261,25 @@ export const requiredData = defineDataTransfer({
 });
 // @ts-expect-error required is a boolean
 export const stringRequired = defineDataTransfer({ vendorId: "acme", required: "yes" });
+export const requiredRequestData = defineDataTransfer({
+  vendorId: "acme",
+  request: schema,
+  response: schema,
+  required: { request: true, response: false },
+});
+export const requiredResponseData = defineDataTransfer({
+  vendorId: "acme",
+  dataEncoding: "json",
+  response: schema,
+  required: { response: true },
+});
+export const stringRequiredRequest = defineDataTransfer({
+  vendorId: "acme",
+  // @ts-expect-error each direction of required is a boolean
+  required: { request: "yes" },
+});
+// @ts-expect-error required names only request and response
+export const requiredBoth = defineDataTransfer({ vendorId: "acme", required: { both: true } });
 // @ts-expect-error a CustomData registration needs its schema
 export const noSchema = defineCustomData({ vendorId: "acme" });
 // @ts-expect-error the DataTransfer keys need a vendorId
