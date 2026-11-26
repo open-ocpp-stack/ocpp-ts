@@ -210,6 +210,16 @@ describe("a malformed compatibility of a connection", () => {
     ["not an object", "apply", "The compatibility of a connection must be an object"],
     ["a list", [], "The compatibility of a connection must be an object"],
     [
+      "a side in another case",
+      { CSMS: { mode: "apply", profiles: [byConnection] } },
+      'The compatibility of a connection has an unknown property "CSMS"',
+    ],
+    [
+      "a side that is not one",
+      { csms: undefined, server: { mode: "apply", profiles: [byConnection] } },
+      'The compatibility of a connection has an unknown property "server"',
+    ],
+    [
       "null for a side",
       { csms: null },
       "The compatibility of the csms of a connection must be an object",
@@ -258,5 +268,40 @@ describe("a malformed compatibility of a connection", () => {
       offers: [defineOffer({ version: "2.0.1", binding: "json", schemas: schemas201 })],
     });
     expect(connectMemory(modern, both, { compatibility }).ok).toBe(true);
+  });
+
+  // A station with no version of the CSMS: negotiation fails.
+  const stranger = createStation({
+    offers: [defineOffer({ version: "2.0.1", binding: "json", schemas: schemas201 })],
+  });
+
+  it.each<[string, unknown, string]>([
+    [
+      "a bad mode",
+      { csms: { mode: "lenient" } },
+      'The compatibility mode must be one of "strict", "audit", "apply"',
+    ],
+    ["no profiles", { station: { mode: "apply" } }, "The compatibility profiles must be a list"],
+    [
+      "one id twice",
+      { csms: { profiles: [byConnection, byConnection] } },
+      'Compatibility profile "connection-profile" is given twice',
+    ],
+    [
+      "a profile that defineCompatibilityProfile refuses",
+      { csms: { profiles: [{ ...byConnection, appliesTo: { versions: ["1.5"] } }] } },
+      'Compatibility profile "connection-profile" appliesTo versions has "1.5": compatibility rules are for OCPP 1.6, 2.0.1 and 2.1',
+    ],
+  ])("is refused when it is %s, before negotiation", (_label, compatibility, message) => {
+    expect(() => untyped(connectMemory, stranger, csms, { compatibility })).toThrow(
+      new TypeError(message),
+    );
+  });
+
+  it("leaves the version to negotiation when it fails", () => {
+    const compatibility = { csms: { mode: "apply" as const, profiles: [of201] } };
+    const connected = connectMemory(stranger, csms, { compatibility });
+    expect(connected.ok).toBe(false);
+    expect(connected.ok || connected.error.kind).toBe("no-common-offer");
   });
 });

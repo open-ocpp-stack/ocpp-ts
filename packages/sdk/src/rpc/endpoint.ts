@@ -6,8 +6,8 @@ import { createValidator } from "../validation/index.js";
 import type { ActionDescriptor, ValidatorOptions, VersionSchemas } from "../validation/index.js";
 import { isObject } from "../wire/frames.js";
 import type { OfferInternals, VendorActions } from "./actions.js";
-import { createCompatibility } from "./compatibility.js";
-import type { CompatibilityOptions } from "./compatibility.js";
+import { checkCompatibility, compileCompatibility, createCompatibility } from "./compatibility.js";
+import type { CheckedCompatibility, CompatibilityOptions } from "./compatibility.js";
 import type { CapturedContent } from "./events.js";
 import type { CallHistory } from "./engine.js";
 import { limitsOf, middlewareOf } from "./handlers.js";
@@ -258,36 +258,51 @@ export function offerInternals<V extends OfferVersion>(
   return internals as unknown as OfferInternals<V>;
 }
 
+const roles: readonly string[] = ["station", "csms"] satisfies Role[];
+
 /**
- * Checks that the compatibility of a connection is an object, before anything
- * else is done.
+ * Reads the compatibility of a connection once and checks it, by side, before
+ * anything else is done: all but the version, which negotiation gives.
  *
- * @throws TypeError when it is neither undefined nor an object.
+ * @throws TypeError when it is neither undefined nor an object, has a property
+ * that is not a side, or the options of a side are malformed as
+ * {@link defineOffer} refuses them.
  */
-export function checkConnectionCompatibility(given: unknown): void {
-  expect(
-    given === undefined || isObject(given),
-    "The compatibility of a connection must be an object",
-  );
+export function checkConnectionCompatibility(
+  given: unknown,
+): Readonly<Partial<Record<Role, CheckedCompatibility>>> {
+  if (given === undefined) return {};
+  expect(isObject(given), "The compatibility of a connection must be an object");
+  for (const key of Object.keys(given as object)) {
+    expect(
+      roles.includes(key),
+      `The compatibility of a connection has an unknown property ${JSON.stringify(key)}`,
+    );
+  }
+  const checked: Partial<Record<Role, CheckedCompatibility>> = {};
+  for (const role of ["station", "csms"] as const) {
+    const options: unknown = (given as Partial<Record<Role, unknown>>)[role];
+    if (options !== undefined) {
+      checked[role] = checkCompatibility(options, `the ${role} of a connection`);
+    }
+  }
+  return checked;
 }
 
 /**
- * The offer that the side `role` of a connection uses: `offer`, whose
- * compatibility the one of the connection for `role` replaces when it has one,
- * mode included, with the same defaults. The validator, the registries and the
- * capture stay those of the offer.
+ * The offer that one side of a connection uses: `offer`, whose compatibility
+ * `checked` replaces when it is given, mode included, with the same defaults.
+ * The validator, the registries and the capture stay those of the offer.
  *
- * @throws TypeError as {@link defineOffer} does for a malformed compatibility,
- * or one with a profile that does not list the version of the offer.
+ * @throws TypeError when a profile of `checked` does not list the version of
+ * the offer.
  */
 export function offerOfConnection(
   offer: OfferInternals,
-  role: Role,
-  given: Readonly<Partial<Record<Role, unknown>>> | undefined,
+  checked: CheckedCompatibility | undefined,
 ): OfferInternals {
-  const options: unknown = given?.[role];
-  if (options === undefined) return offer;
-  const compatibility = createCompatibility(options, offer.version, `the ${role} of a connection`);
+  if (checked === undefined) return offer;
+  const compatibility = compileCompatibility(checked, offer.version);
   const { version, validator, extensions, capture } = offer;
   return {
     version,

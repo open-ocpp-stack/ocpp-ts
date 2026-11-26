@@ -84,7 +84,8 @@ export function connectMemory<const S extends Station, const C extends Csms>(
   if (typeof identity !== "string" || identity === "") {
     throw new TypeError("The station identity must be a string that is not empty");
   }
-  checkConnectionCompatibility(compatibility);
+  // Read once and checked before negotiation, which gives the version.
+  const overrides = checkConnectionCompatibility(compatibility);
   const internals = linkInternals(link);
   if (internals.claimed) {
     throw new TypeError("Sessions were already opened on the link");
@@ -97,8 +98,8 @@ export function connectMemory<const S extends Station, const C extends Csms>(
   if (!negotiated.ok) return negotiated;
   // Before anything opens: a refused compatibility leaves the link free.
   const offers = {
-    station: offerOfConnection(negotiated.value.station, "station", compatibility),
-    csms: offerOfConnection(negotiated.value.csms, "csms", compatibility),
+    station: offerOfConnection(negotiated.value.station, overrides.station),
+    csms: offerOfConnection(negotiated.value.csms, overrides.csms),
   };
 
   internals.claimed = true;

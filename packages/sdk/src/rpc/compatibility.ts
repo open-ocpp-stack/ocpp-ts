@@ -111,6 +111,39 @@ export function isBeyondLimits(payload: Payload): boolean {
   return false;
 }
 
+/** Compatibility options read once and checked, for no version yet. */
+export interface CheckedCompatibility {
+  readonly mode: CompatibilityMode;
+  readonly profiles: readonly CompatibilityProfile[];
+}
+
+/**
+ * Reads `options` once and checks all that does not depend on a version.
+ * `owner` names what the options are of, in the messages.
+ *
+ * @throws TypeError when the options or one of the profiles is malformed, or
+ * two profiles have the same id.
+ */
+export function checkCompatibility(options: unknown, owner = "an offer"): CheckedCompatibility {
+  expect(isObject(options), `The compatibility of ${owner} must be an object`);
+  const { mode = "strict", profiles } = options as { mode?: CompatibilityMode; profiles: unknown };
+  expect(
+    modes.includes(mode),
+    `The compatibility mode must be one of ${modes.map((known) => JSON.stringify(known)).join(", ")}`,
+  );
+  expect(Array.isArray(profiles), "The compatibility profiles must be a list");
+  // Each once, before its id and its rules are read.
+  const defined: CompatibilityProfile[] = Array.from(profiles as readonly unknown[], (given) =>
+    defineCompatibilityProfile(given as never),
+  );
+  const ids = new Set<string>();
+  for (const { id } of defined) {
+    expect(!ids.has(id), `Compatibility profile ${JSON.stringify(id)} is given twice`);
+    ids.add(id);
+  }
+  return { mode, profiles: defined };
+}
+
 /**
  * Undefined in strict, where no rule runs. `owner` names what the options are
  * of, in the messages.
@@ -123,24 +156,23 @@ export function createCompatibility(
   version: SessionVersion,
   owner = "an offer",
 ): OfferCompatibility | undefined {
-  expect(isObject(options), `The compatibility of ${owner} must be an object`);
-  const { mode = "strict", profiles } = options as { mode?: CompatibilityMode; profiles: unknown };
-  expect(
-    modes.includes(mode),
-    `The compatibility mode must be one of ${modes.map((known) => JSON.stringify(known)).join(", ")}`,
-  );
-  expect(Array.isArray(profiles), "The compatibility profiles must be a list");
-  const compiled = Array.from(profiles as readonly unknown[], (given) => {
-    // Once, before its id and its rules are read.
-    const profile: CompatibilityProfile = defineCompatibilityProfile(given as never);
+  return compileCompatibility(checkCompatibility(options, owner), version);
+}
+
+/**
+ * The compatibility of `checked` for a session of `version`. Undefined in
+ * strict, where no rule runs.
+ *
+ * @throws TypeError when a profile does not list `version`.
+ */
+export function compileCompatibility(
+  { mode, profiles }: CheckedCompatibility,
+  version: SessionVersion,
+): OfferCompatibility | undefined {
+  const compiled = profiles.map((profile) => {
     const { id, rules } = profile;
     return { id, rules, select: compileRules(profile, version) };
   });
-  const ids = new Set<string>();
-  for (const { id } of compiled) {
-    expect(!ids.has(id), `Compatibility profile ${JSON.stringify(id)} is given twice`);
-    ids.add(id);
-  }
   if (mode === "strict") return undefined;
 
   return {

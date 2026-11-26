@@ -891,9 +891,11 @@ station.
 - It replaces the whole option: its profiles, and its mode, `strict` by default and not that of
   the offer. A side without it keeps that of its offer, and an offer without `compatibility`
   takes one this way too.
-- It is checked as that of an offer, against the version negotiated, before the sessions open: a
-  `TypeError` leaves the link free. With several common versions, the application gives profiles
-  for the version that the connection will negotiate.
+- It is checked as that of an offer, and a `TypeError` leaves the link free: a property other than
+  `station` and `csms`, a mode, a list or a profile is refused before negotiation, and a profile
+  that does not list the version negotiated after it, before the sessions open. With several
+  common versions, the application gives profiles for the version that the connection will
+  negotiate.
 - The validator, the registries and the `capture` stay those of the offer: the capture gets the
   events of every connection of the offer.
 
