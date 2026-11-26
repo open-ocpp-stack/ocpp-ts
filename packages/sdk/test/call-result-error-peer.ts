@@ -1,6 +1,13 @@
 // A session and a peer that the test stands for, for the CALLRESULTERROR tests.
 import { call, onCall, onEvent, submit } from "../src/index.js";
-import type { CallOptions, Operation, Result, Role, SessionEvent } from "../src/index.js";
+import type {
+  CallOptions,
+  CapturedContent,
+  Operation,
+  Result,
+  Role,
+  SessionEvent,
+} from "../src/index.js";
 import { offerInternals } from "../src/rpc/endpoint.js";
 import { createVirtualTime } from "../src/testing/index.js";
 import { at, editions, eventTypes } from "./rpc-integration-pair.js";
@@ -32,6 +39,10 @@ export function offerAnswering(version: Edition, response: (action: string) => u
     offer.validator.validate(...given);
   return { ...offer, validator: { validate } } as never;
 }
+
+/** The offer of 2.1, which gives what it captures to `capture`. */
+export const capturing = (capture: (content: CapturedContent) => void) =>
+  ({ ...offerInternals(offer21), capture }) as never;
 
 type Options = Omit<NonNullable<Parameters<typeof openPeer>[3]>, "clock" | "scheduler">;
 

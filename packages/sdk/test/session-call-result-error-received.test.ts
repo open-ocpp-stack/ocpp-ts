@@ -1,10 +1,20 @@
 // What a session makes of a CALLRESULTERROR, and why errors answer no error for ever, T65.
 import { describe, expect, it } from "vite-plus/test";
-import { createCsms, createStation, onCall, onEvent, rejectCall } from "../src/index.js";
-import type { Role, SessionEvent } from "../src/index.js";
+import {
+  createCsms,
+  createStation,
+  defineOffer,
+  onCall,
+  onEvent,
+  rejectCall,
+} from "../src/index.js";
+import type { CapturedContent, Role } from "../src/index.js";
+import { offerInternals } from "../src/rpc/endpoint.js";
 import { createVirtualTime } from "../src/testing/index.js";
 import { connectMemory, createMemoryLink } from "../src/transports/memory.js";
+import { schemas as schemas21 } from "../src/validation/v21.js";
 import {
+  capturing,
   everywhere,
   exchanges,
   offerAnswering,
@@ -18,6 +28,7 @@ import { untyped, unwrap } from "./session-peer.js";
 
 watchRejections();
 
+const offerOptions21 = { version: "2.1", binding: "json", schemas: schemas21 };
 const code = "TypeConstraintViolation";
 const details = { at: ["status"] };
 const resultError = (id: string) => [5, id, code, "why", details];
@@ -29,7 +40,7 @@ describe.each(everywhere)("on $version, a $role", ({ version, role, answers }) =
     await x.receive(resultError("1"));
     expect(x.faults()).toEqual([
       answers
-        ? { type: "call-result-error", messageId: "1", code, description: "why", details }
+        ? { type: "call-result-error", messageId: "1", code }
         : {
             type: "refused-frame",
             reason: "unsupported-message-type",
@@ -51,8 +62,6 @@ describe.each(roles)("on 2.1, a %s", (role) => {
     messageId,
     ...(known && { action }),
     code,
-    description: "why",
-    details,
   });
 
   it("is told of the CALLRESULT that its peer refuses, each time, and does no more", async () => {
@@ -81,14 +90,67 @@ describe.each(roles)("on 2.1, a %s", (role) => {
     expect(x.written).toHaveLength(2);
   });
 
-  it("gives details that no listener can change", async () => {
+  it("tells of the code alone, and captures nothing, by default", async () => {
     const x = open("2.1", role);
     await x.receive(resultError("a-1"));
-    const event = x.all.at(-1) as SessionEvent & { readonly type: "call-result-error" };
-    expect(event.details).toEqual(details);
-    expect([event, event.details, event.details["at"]].every((part) => Object.isFrozen(part))).toBe(
-      true,
-    );
+    const event = x.all.at(-1);
+    expect(event?.type).toBe("call-result-error");
+    for (const peerContent of ["description", "details"]) {
+      expect(event).not.toHaveProperty(peerContent);
+    }
+  });
+
+  it("captures the description and the details, which no listener can change", async () => {
+    const captured: CapturedContent[] = [];
+    const x = open("2.1", role, { offer: capturing((content) => void captured.push(content)) });
+    await x.receive(resultError("a-1"));
+    const event = x.all.at(-1);
+    expect(captured).toEqual([{ type: "call-result-error", event, description: "why", details }]);
+    // The very event of the listeners.
+    expect(captured[0]?.event).toBe(event);
+    const content = captured[0] as CapturedContent & { readonly type: "call-result-error" };
+    expect(
+      [content, content.details, content.details["at"]].every((part) => Object.isFrozen(part)),
+    ).toBe(true);
+  });
+
+  it("does not capture details beyond the bounds of a payload, and still tells of them", async () => {
+    const captured: CapturedContent[] = [];
+    const x = open("2.1", role, { offer: capturing((content) => void captured.push(content)) });
+    let deep: unknown = {};
+    for (let level = 0; level < 200; level += 1) deep = { deep };
+    await x.receive([5, "a-1", code, "why", deep]);
+    expect(x.faults()).toEqual([told("a-1", false)]);
+    expect(captured).toEqual([]);
+  });
+
+  it.each([
+    ["captures", 50_000, 1],
+    ["does not capture", 50_001, 0],
+  ])("%s flat details of %i values, and tells of them", async (_, size, times) => {
+    const captured: CapturedContent[] = [];
+    const x = open("2.1", role, { offer: capturing((content) => void captured.push(content)) });
+    const flat = Object.fromEntries(Array.from({ length: size }, (_, key) => [`k${key}`, key]));
+    await x.receive([5, "a-1", code, "why", flat]);
+    expect(x.faults()).toEqual([told("a-1", false)]);
+    expect(captured).toHaveLength(times);
+  });
+
+  it.each([
+    [
+      "throws",
+      () => {
+        throw new Error("capture");
+      },
+    ],
+    ["rejects", () => Promise.reject(new Error("capture"))],
+  ])("goes on when its capture %s", async (_, capture) => {
+    const x = open("2.1", role, { offer: capturing(capture as () => void) });
+    x.handle(() => response);
+    await x.receive(resultError("a-1"));
+    await x.receive(incoming("a-2"));
+    expect(x.faults()).toEqual([told("a-1", false)]);
+    expect(x.written).toEqual([[3, "a-2", response]]);
   });
 
   it("knows no action for an id to which it gave no CALLRESULT", async () => {
@@ -263,8 +325,6 @@ describe("a CALLRESULTERROR", () => {
             messageId: "1",
             action: exchanges[peerOf[role]]("2.1").action,
             code: "ProtocolError",
-            description: "",
-            details: {},
           },
         ]),
       );
@@ -325,4 +385,21 @@ describe("a CALLRESULTERROR", () => {
       expect(x.written).toHaveLength(9);
     },
   );
+});
+
+describe("the capture of an offer", () => {
+  it.each([true, {}, "capture"])("is a function, not %j", (capture) => {
+    expect(() => untyped(defineOffer, { ...offerOptions21, capture })).toThrow(
+      new TypeError("The capture of an offer must be a function"),
+    );
+  });
+
+  it("is kept by the offer", () => {
+    const capture = () => {};
+    const offer = untyped(defineOffer, { ...offerOptions21, capture }) as never;
+    expect(offerInternals(offer).capture).toBe(capture);
+    expect(offerInternals(untyped(defineOffer, offerOptions21) as never)).not.toHaveProperty(
+      "capture",
+    );
+  });
 });

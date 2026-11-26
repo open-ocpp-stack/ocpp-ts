@@ -47,6 +47,8 @@ For what is reported:
 
 - One event with the original and the normalized payload
 - One event without payloads
+- An event without payloads, and an opt-in capture of them on the offer
+- An event without payloads, and a capture that each session subscribes to
 
 For signed data:
 
@@ -57,8 +59,8 @@ For signed data:
 ## Decision Outcome
 
 Chosen options: "Data on the offer", "On a payload that strict validation refuses, with a second
-validation", "A copy of the normalized payload", "One event with the original and the normalized
-payload" and "Rules are kept off `signedMeterValue`".
+validation", "A copy of the normalized payload", "An event without payloads, and an opt-in capture
+of them on the offer" and "Rules are kept off `signedMeterValue`".
 
 No clause of the pinned editions speaks of such rules. All of this record is implementation
 policy.
@@ -128,15 +130,22 @@ sets no limit, so a profile that lists it cannot have the rule.
   the `verdict` on what the rules make of the message (in `audit`, what `apply` would do), the
   strict `failure`, and the outcome of each rule: its profile, its id, and `applied`,
   `would-apply`, `skipped` or `rejected`. All of it is deeply frozen.
-- It also carries the payload as received, `original`, and as the rules make it, `normalized`,
-  when they change it. `call-result-error` is the precedent for content of the peer in an event.
-  [#28](https://github.com/open-ocpp-stack/ocpp-ts/issues/28) owns redaction: until then, the
-  application redacts before it logs.
+- It carries no payload: privacy by default. The project specification asks to "capture metadata
+  by default and require bounded, redacted opt-in raw capture", and
+  [#28](https://github.com/open-ocpp-stack/ocpp-ts/issues/28) for "default metadata-only,
+  redacted" events: payloads can hold badge ids, transaction data, VINs or vendor data.
+- The `capture` of the offer, when it has one, gets the payload as received, `original`, and as the
+  rules make it, `normalized`, when they change it, with the event itself, right after its
+  listeners. They are frozen and bounded by the guard below. A CALLERROR has no payload, and
+  gives nothing to capture. The same capture gets the description and details of a
+  CALLRESULTERROR ([ADR 0013](0013-send-and-callresulterror.md)): one mechanism for both. It
+  is selected on the offer, as the profiles are; a capture that throws or rejects changes nothing.
 - No raw text is kept or rewritten. The text of the frame stays with the transport or a
   [wire inspector](../wire-inspection.md).
 - The event comes before `invalid-payload` and before the handler, and for a reply after the
   settlement of the CALL and before `invalid-response`.
-- What the handler or the caller gets is a copy that it may change: no change reaches the event.
+- What the handler or the caller gets is a copy that it may change: no change reaches the event
+  or the capture.
 
 ### Integrity
 
@@ -170,7 +179,9 @@ sets no limit, so a profile that lists it cannot have the rule.
 - Neutral, because a rule reads no schema: the second validation decides.
 - Bad, because the application maps its stations to offers by itself. A connection that takes an
   offer takes its profiles, whatever the station.
-- Bad, because `original` and `normalized` are content of the peer, not redacted.
+- Good, because an application that only listens to events never holds a payload of the peer.
+- Bad, because what the capture gets is content of the peer, not redacted, and one capture serves
+  every session of the offer: the application tells them apart by the event it gets.
 - Bad, because the guard on `signedMeterValue` is a list of one name.
 - Bad, because a payload deeper or larger than the guard allows is refused without a compatibility
   event.
@@ -180,7 +191,8 @@ sets no limit, so a profile that lists it cannot have the rule.
 
 Limits left to other issues:
 
-- [#28](https://github.com/open-ocpp-stack/ocpp-ts/issues/28): endpoint events and redaction.
+- [#28](https://github.com/open-ocpp-stack/ocpp-ts/issues/28): endpoint events, redaction, and
+  whether the capture moves to the endpoint.
 - [#26](https://github.com/open-ocpp-stack/ocpp-ts/issues/26) and
   [#30](https://github.com/open-ocpp-stack/ocpp-ts/issues/30): TLS, certificates and XML safety
   (T69).
@@ -197,7 +209,7 @@ Limits left to other issues:
   `session-compatibility-safety.test.ts` signed data, what a station says of itself, the limits and
   a GetConfiguration value that is too long.
 - `session-compatibility-properties.test.ts` compares the three modes on random payloads.
-- `session-events.types.ts` covers the event.
+- `session-events.types.ts` covers the event and its capture.
 
 ## Pros and Cons of the Options
 
@@ -260,6 +272,20 @@ Limits left to other issues:
 - Good, because it can be logged as it is.
 - Bad, because the original of an accepted request would be lost to the application.
 
+### An event without payloads, and an opt-in capture of them on the offer
+
+- Good, because the event can be logged as it is, and the original stays available (#24).
+- Good, because nothing is captured unless the configuration of the offer asks for it, as it
+  asks for profiles.
+- Neutral, because the capture tells sessions apart only by the event that it gets.
+- Bad, because it is one more option of `defineOffer`, which #28 may move to the endpoint.
+
+### An event without payloads, and a capture that each session subscribes to
+
+- Good, because its content belongs to one session.
+- Bad, because any code that holds a session could subscribe to it, and it adds a function to the
+  public API before #28 designs the subscriptions of the endpoint.
+
 ### Rules are kept off `signedMeterValue`
 
 - Good, because signed metering data is the case that a rule on a meter value meets, and the check
@@ -285,5 +311,5 @@ and the limit of [ADR 0011](0011-rpc-engine-on-decoded-messages.md) on over-long
 [design proposal](../specification/design-proposals.md#compatibility-profiles) says what was not
 adopted.
 
-Revisit with #28 for the redaction of the payloads, with a session that serves another version, and
+Revisit with #28 for the redaction of what is captured, with a session that serves another version, and
 with a deviation that no behavior covers.

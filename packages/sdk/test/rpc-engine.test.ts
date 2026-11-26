@@ -398,13 +398,13 @@ describe("a reply that settles nothing", () => {
     expect(time.pending).toBe(0);
   });
 
-  it("is late on a connection that shares the history of its CALL", async () => {
+  it("is unmatched on a connection that shares the history of its CALL", async () => {
     const history: CallHistory = createHistory();
     const [old, current] = [0, 1].map(() => open("csms", { history }));
     const operation = old!.engine.submit("Reset", soon);
     await turn();
     await current!.receive(result("1"));
-    expect(current!.events.slice(1)).toEqual([late(3, "1", "late")]);
+    expect(current!.events.slice(1)).toEqual([late(3, "1", "unmatched")]);
     expect(operation.state).toBe("awaiting-response");
     await old!.receive(result("1"));
     expect(operation.state).toBe("completed");

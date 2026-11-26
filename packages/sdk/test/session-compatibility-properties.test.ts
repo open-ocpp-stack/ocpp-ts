@@ -5,7 +5,7 @@ import { expect, it, vi } from "vite-plus/test";
 
 import type { CompatibilityMode } from "../src/compatibility/index.js";
 import { onCall, onEvent } from "../src/index.js";
-import type { SessionEvent } from "../src/index.js";
+import type { CapturedContent, SessionEvent } from "../src/index.js";
 import { turn } from "./call-result-error-peer.js";
 import { internalsOf, profile, rulesOf } from "./compatibility-offer.js";
 import { jsonOf, shortTextOf } from "./json-arbitraries.js";
@@ -137,11 +137,13 @@ async function receive(version: Edition, offer: ReturnType<typeof internalsOf>, 
   const written: string[] = [];
   const handled: unknown[] = [];
   const events: CompatibilityEvent[] = [];
+  const captured: CapturedContent[] = [];
+  const capture = (content: CapturedContent) => void captured.push(content);
   const { session, listener } = openPeer(
     version,
     "csms",
     async (answer) => void written.push(answer),
-    { offer: offer as never },
+    { offer: { ...offer, capture } as never },
   );
   onEvent(session, "compatibility", (event) => void events.push(event));
   untyped(onCall, session, "DataTransfer", (payload: unknown) => {
@@ -150,7 +152,7 @@ async function receive(version: Edition, offer: ReturnType<typeof internalsOf>, 
   });
   listener.message(raw);
   await turn();
-  return { written, handled, events };
+  return { written, handled, events, captured };
 }
 
 it.each(editions)(
@@ -189,8 +191,11 @@ it.each(editions)(
           apply.events.map(({ verdict }) => verdict),
         );
         if (event?.verdict === "accepted") {
-          expect(sameJson(event.original, value)).toBe(true);
-          expect(sameJson(apply.handled, [event.normalized])).toBe(true);
+          const [captured] = apply.captured;
+          expect(captured?.type === "compatibility" && captured.event).toBe(event);
+          const { original, normalized } = captured as CapturedContent & { type: "compatibility" };
+          expect(sameJson(original, value)).toBe(true);
+          expect(sameJson(apply.handled, [normalized])).toBe(true);
           met.add(/__proto__/.test(payload) ? "repaired, with __proto__" : "repaired");
         } else {
           expect(apply.handled).toEqual([]);

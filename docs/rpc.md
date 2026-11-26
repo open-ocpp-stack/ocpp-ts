@@ -102,6 +102,7 @@ errors throw ([ADR 0001](decisions/0001-functional-session-api.md)).
 | `submit`                      | At once, the [operation](#states-of-an-operation) `{ messageId, state, outcome, cancel }`. `outcome` is a promise of a `Result` and never rejects. | `TypeError`: the session was not negotiated, a schema of its offer is malformed, or an option is not of its type. `RangeError`: a deadline. `Error`: `ids` gave 16 ids in a row that are used. What a port or the signal throws.            | Never                          |
 | `call`                        | The `outcome` of `submit`.                                                                                                                         | As `submit`, and at once: not through the promise.                                                                                                                                                                                          | Never                          |
 | `send`                        | A promise of a `Result` with the receipt `{ messageId, written: true }`.                                                                           | Never                                                                                                                                                                                                                                       | With what `submit` would throw |
+| `rejectResult`                | As `send` ([refusing a valid response](#refusing-a-valid-response)).                                                                               | Never                                                                                                                                                                                                                                       | As `send`                      |
 | `onCall`                      | A function that removes the handler.                                                                                                               | `TypeError`: not negotiated, or the peer may not send the action. `Error`: it already has a handler.                                                                                                                                        | Not a promise                  |
 | `onSend`                      | As `onCall`.                                                                                                                                       | As `onCall`.                                                                                                                                                                                                                                | Not a promise                  |
 | `onEvent`                     | A function that removes the listener.                                                                                                              | `TypeError`: not negotiated.                                                                                                                                                                                                                | Not a promise                  |
@@ -299,17 +300,23 @@ edition, and counts SENDs.
 - An endpoint also remembers the last 256 ids it gave for each station identity, over successive
   and overlapping connections. It keeps the memories of the identities with a connection, and of
   the last 1,024 that disconnected. Beyond, it forgets the identity disconnected first: when that
-  station connects again, nothing of its ids is remembered, and a reply to one of them is
-  `unmatched`. A generator that gives one of the ids remembered, or one in use on the connection,
+  station connects again, nothing of its ids is remembered. A generator that gives one of the ids remembered, or one in use on the connection,
   is asked again, up to 16 times. An id repeated after 256 others is not caught: it is sent, and a
   late reply to the first message with it may settle the new CALL.
 - The id enters that memory when its write starts. If another connection took it meanwhile, the
   text is not written, and the operation ends as `transport`.
 - A reply settles only the CALL in flight with its id, on its connection. Any other CALLRESULT or
   CALLERROR gives a `late-response` event and settles nothing (implementation policy: no clause that
-  we found settles it). An [invalid one](#invalid-responses) that is `late` is answered on 2.1. Its `reply` is `late` for the first reply to a CALL that had ended without one, or
-  that is in flight on another connection, `duplicate` for a later one, and `unmatched` when its id
-  is not remembered as that of a CALL, which includes one that was forgotten.
+  we found settles it). An [invalid one](#invalid-responses) that is `late` is answered on 2.1.
+- A reply is matched only against the exchanges of its connection: the last 256 CALLs written on
+  it. The memory of ids above is shared by the connections of an identity, the exchanges are not
+  (implementation policy): an id that another connection used does not make a reply on this one
+  part of an exchange of this one. P4-21 §4.1.1 counts a CALL as responded to "per OCPP-J
+  connection".
+- Its `reply` is `late` for the first reply to a CALL of the connection that had ended without
+  one, `duplicate` for a later one, and `unmatched` otherwise: an id that no CALL of the
+  connection had, one that it forgot, or that of a CALL of another connection, earlier or
+  overlapping, in flight or not. An `unmatched` reply has no `action`.
 
 ### End of the connection
 
@@ -402,7 +409,7 @@ payload that its public type admits.
 | CALLRESULT that is the first reply to a CALL, whose payload is `null`                                       | none                           | none                           | CALLRESULTERROR `ProtocolError`                 | 2.1: P2-21 FR.06, as above. That `null` is refused, and its code: implementation policy.                                                                                                                                                                                                                    |
 | CALLRESULT that is the first reply to a CALL, whose payload is refused by the validator                     | none                           | none                           | CALLRESULTERROR, code of the [validator][codes] | 2.1: P2-21 FR.06, when the response is invalid "according to the JSON schemas". P4-21 §4.2.5 and P2-21 I08 show `FormatViolation` as an example. 1.6 and 2.0.1: implementation policy.                                                                                                                      |
 | A validator that throws on a CALLRESULT that is the first reply to a CALL                                   | none                           | none                           | CALLRESULTERROR `InternalError`                 | Implementation policy.                                                                                                                                                                                                                                                                                      |
-| CALLRESULT that is duplicate, unmatched, or late on another version                                         | none                           | none                           | none                                            | Implementation policy: P4-21 §4.2.3, "the system is allowed to drop the message" ([invalid responses](#invalid-responses)).                                                                                                                                                                                 |
+| CALLRESULT that is duplicate or unmatched                                                                   | none                           | none                           | none                                            | Implementation policy: P4-21 §4.2.3, "the system is allowed to drop the message" ([invalid responses](#invalid-responses)).                                                                                                                                                                                 |
 | SEND, whatever is wrong with it                                                                             | not applicable                 | not applicable                 | none                                            | P4-21 §4.2.4: "The receiver SHALL NOT respond to a SEND message with a CALLRESULT or CALLERROR message". P2-21 FR.07: "CSMS SHALL NOT respond with a message".                                                                                                                                              |
 | CALLERROR or CALLRESULTERROR, refused or not                                                                | none                           | none                           | none                                            | Implementation policy: an error is never answered with an error.                                                                                                                                                                                                                                            |
 
@@ -424,7 +431,7 @@ and always with one message. So two sessions never answer each other's errors fo
 ### Invalid responses
 
 On 2.1, an invalid CALLRESULT is answered with one CALLRESULTERROR when it is the first reply
-to a CALL that the session remembers. [ADR 0013](decisions/0013-send-and-callresulterror.md)
+to a CALL that its connection remembers. [ADR 0013](decisions/0013-send-and-callresulterror.md)
 records why.
 
 | The CALLRESULT is for                                          | Events                                                  | Answer          |
@@ -437,15 +444,71 @@ records why.
   the CALL. P4-21 §4.1 says "can respond", and §4.2.3 that "the system is allowed to drop the
   message". The last row is implementation policy, under that clause. P2-21 §2.1.2 gives
   requirements precedence over narrative text, without saying whether that covers Part 4.
-- A late CALLRESULT is checked only when its CALL was sent on a session of the same version.
-  Otherwise it is not answered, even when the codec refuses it. It is checked with the
-  [rules of the offer](#compatibility), as the first reply would have been.
-- So at most one CALLRESULTERROR is sent for a CALL and a connection while the CALL is
-  remembered, whatever the peer does. A CALL that overlaps on two connections and that the
-  memory of 256 ids forgot may get one more. Each needs a CALL to end.
+- A late CALLRESULT is a reply to a CALL of its own connection, so of its version. It is checked
+  with the [rules of the offer](#compatibility), as the first reply would have been. One for a
+  CALL of another connection is `unmatched`, and not answered, even when the codec refuses it.
+- So at most one CALLRESULTERROR is sent for a CALL, on its connection, while the CALL is
+  remembered, whatever the peer does.
 - A CALL that waits may be written before the CALLRESULTERROR, since the settled CALL frees its
   place first.
-- The application cannot send a CALLRESULTERROR for a valid response that it fails to process.
+- A valid response that the application fails to process is refused with
+  [`rejectResult`](#refusing-a-valid-response).
+
+### Refusing a valid response
+
+On 2.1, `rejectResult(session, messageId, code, description?, details?)` answers with a
+CALLRESULTERROR a CALLRESULT that is valid but that the application cannot process. P2-21 I08
+is such a case: a station that "fails to parse tariff (for whatever reason)" of an
+AuthorizeResponse "will respond with an RPC Framework CALLRESULTERROR(FormatViolation or
+InternalError)". The id comes from `submit`:
+
+```ts
+import { rejectResult, submit } from "@open-ocpp-stack/ocpp-ts";
+import type { Session } from "@open-ocpp-stack/ocpp-ts";
+
+/**
+ * Authorizes `idToken` from a station, and refuses a tariff that it cannot apply,
+ * which then allows no charging (P2-21 I08).
+ */
+export async function authorize(
+  session: Session<"2.1", "json", "station">,
+  idToken: string,
+  canApply: (tariff: object) => boolean,
+): Promise<boolean> {
+  const operation = submit(session, "Authorize", { idToken: { idToken, type: "ISO14443" } });
+  const outcome = await operation.outcome;
+  if (!outcome.ok) return false;
+  const { idTokenInfo, tariff } = outcome.value;
+  if (tariff && !canApply(tariff)) {
+    await rejectResult(session, operation.messageId, "FormatViolation", "Tariff not supported");
+    return false;
+  }
+  return idTokenInfo.status === "Accepted";
+}
+```
+
+- It takes a 2.1 session over JSON, of either role, and a code of the RPC Framework Error Codes
+  table of 2.1 (P4-21 §4.2.3: the code "MUST contain a string from" it). Other sessions and
+  codes do not compile.
+- It resolves to the receipt of [`send`](#functions), `{ messageId, written: true }`: the
+  transport took the text, and nothing is known of the peer. The CALL keeps its outcome.
+- The id must be that of a CALL of this session whose CALLRESULT gave the caller its value, among
+  the last 256 such CALLs of the connection not yet refused. The limit counts the CALLs settled
+  with a value, not the CALLs written: a CALL still awaiting its reply, or one that got a
+  CALLERROR, takes no place, and one refused frees its place (implementation policy). Anything
+  else is `not-correlated`: an id that the session never sent, that of
+  another connection, a CALL still awaiting its reply, or one that got a CALLERROR, an invalid
+  CALLRESULT (already answered) or a late one. Once by CALL, even when the first write failed
+  (implementation policy).
+- Another edition, at runtime, is `unsupported-version`, and nothing is written.
+- It is written as a reply: in the lane, bounds and write deadline of the replies. Its other
+  failures are those of a SEND: `closed`, `queue-full`, `deadline`, `canceled`, `transport` and
+  `outcome-unknown`.
+- An error that the codec refuses (a description over 255 characters, a code of no table at
+  runtime, details that are not an object) or larger than `maxBytes` is written as
+  `InternalError`, empty, as the [rejection](#rejections) of a handler is. The receipt does not
+  tell it.
+- It rejects as `send` does, on a session that no negotiation gave.
 
 ### Received CALLRESULTERROR
 
@@ -456,9 +519,14 @@ is told.
 
 - `action` is that of the CALLRESULT when its id is among the last 256 that the session
   remembers, and absent otherwise. A CALLRESULT is remembered from the start of its write, even if
-  the transport then rejects it, by its session only, and apart from the ids of CALLs.
-- `details` are frozen, and all that they hold. Details that are nested too deep to be frozen
-  give `receive-error` instead.
+  the transport then rejects it, by its session only, and apart from the ids of CALLs: one
+  received on another connection has no `action`.
+- The event has the `code`, and neither the description nor the details: they are content of the
+  peer, which only the [capture](#captured-content) of the offer gets. The `code` is the string
+  that the peer sent, not checked against the RPC Framework Error Codes table (P4-21 §4.2.3,
+  Table 7: the sender's code "MUST contain a string from" it) and bounded only by the size of
+  the frame. It is content of the peer too, kept in the event so that the application can tell
+  why its response was refused.
 - One that the codec refuses is a `refused-frame` and no more.
 
 ### Over-long descriptions
@@ -880,11 +948,10 @@ ran. Its content is deeply frozen.
 | `verdict`     | `accepted` when what the rules make of the message is valid, else `refused`. In `audit` it is what `apply` would do. It says nothing of the handler: an accepted CALL can still be refused, above the [bound](#limits) for example.                                                               |
 | `failure`     | Why strict validation refuses it. Absent for a CALLERROR.                                                                                                                                                                                                                                         |
 | `rules`       | One entry for each rule that ran, in order: `profile`, `rule` and its `status`: `applied`, `would-apply`, `skipped` or `rejected`. For the first two, `matches` counts the objects that it changed or would change. For `skipped`, `reason` is `no-match`. For `rejected`, it is `target-exists`. |
-| `original`    | The payload as received. Absent for a CALLERROR.                                                                                                                                                                                                                                                  |
-| `normalized`  | The payload as the rules make it, in `audit` too. Absent when no rule changes it, and for a CALLERROR.                                                                                                                                                                                            |
 
-The payloads are those of the peer: nothing is redacted yet ([#28][i28]). Redact them before you log
-an event.
+The event carries no payload. The [capture](#captured-content) of the offer gets the payload as
+received, `original`, and as the rules make it, `normalized`, in `audit` too, when a rule changes
+it. A CALLERROR gives nothing to capture.
 
 The event comes before the handler, and before `invalid-payload`. For a reply it comes after the
 CALL has settled, and before `invalid-response`. For a late CALLRESULT it comes after `late-response`,
@@ -994,29 +1061,31 @@ has these fields:
 - `at`: the time of the event, in ISO 8601 and UTC, from the `date()` of the clock of the
   endpoint. When `date()` throws or returns no valid date, the system clock dates the event.
 
-| `type`              | Other fields                                                                                             | When                                                                                                                                                                                                                                                                                                                                                                                                                |
-| ------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `frame`             | `direction`, `messageType`, `messageId`                                                                  | A message that the codec accepts was received, or a message was handed to the transport. Signed CALLs give none.                                                                                                                                                                                                                                                                                                    |
-| `refused-frame`     | `reason`, `messageType?`, `messageId?`                                                                   | The codec refused a text. `messageType` is absent when it cannot be read or is none of OCPP-J. `messageId` is as it was read: it can be empty or too long.                                                                                                                                                                                                                                                          |
-| `invalid-payload`   | `messageType`, `messageId`, `action`                                                                     | The payload of a CALL or a SEND that passed steps 1 and 2 is not an object or is refused.                                                                                                                                                                                                                                                                                                                           |
-| `invalid-response`  | `messageId`, `action`                                                                                    | A CALL in flight settled as `invalid-response`.                                                                                                                                                                                                                                                                                                                                                                     |
-| `compatibility`     | `messageType`, `messageId`, `action`, `mode`, `verdict`, `failure?`, `rules`, `original?`, `normalized?` | [Rules](#compatibility) ran on a message that strict validation refuses.                                                                                                                                                                                                                                                                                                                                            |
-| `call-result-error` | `messageId`, `action?`, `code`, `description`, `details`                                                 | The peer sent a [CALLRESULTERROR](#received-callresulterror). `code` is any string.                                                                                                                                                                                                                                                                                                                                 |
-| `handler-error`     | `messageId`, `action`, `reason`                                                                          | A message was admitted and not handled as it should be. `reason` says why, as below.                                                                                                                                                                                                                                                                                                                                |
-| `late-response`     | `messageType`, `messageId`, `action?`, `reply`                                                           | A CALLRESULT or a CALLERROR settles nothing: `late`, `duplicate` or `unmatched`, which has no `action`. Refused ones with a usable id too.                                                                                                                                                                                                                                                                          |
-| `overload`          | `messageType`, `messageId`, `action`, `bound`                                                            | A CALL or a SEND was refused for a [bound](#limits): `bound` is `in-flight` for the messages being handled, `overdue` for the handlers past their deadline that have not ended.                                                                                                                                                                                                                                     |
-| `write-failure`     | `messageType`, `messageId`                                                                               | A reply, CALLRESULTERROR included, was not handed over, or perhaps not: refused by the transport, no room, a deadline, a scheduler that throws, or the end of the connection before it was written. It is not tried again. After a write that had started, the peer may be left without it, and an outgoing `frame` event may still follow if the write ends late. Replies only: a CALL or a SEND has its `Result`. |
-| `receive-error`     | none                                                                                                     | An incoming message could not be processed: the validator threw, a reply could not be encoded, or the details of a CALLRESULTERROR are nested too deep.                                                                                                                                                                                                                                                             |
+| `type`              | Other fields                                                                 | When                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `frame`             | `direction`, `messageType`, `messageId`                                      | A message that the codec accepts was received, or a message was handed to the transport. Signed CALLs give none.                                                                                                                                                                                                                                                                                                    |
+| `refused-frame`     | `reason`, `messageType?`, `messageId?`                                       | The codec refused a text. `messageType` is absent when it cannot be read or is none of OCPP-J. `messageId` is as it was read: it can be empty or too long.                                                                                                                                                                                                                                                          |
+| `invalid-payload`   | `messageType`, `messageId`, `action`                                         | The payload of a CALL or a SEND that passed steps 1 and 2 is not an object or is refused.                                                                                                                                                                                                                                                                                                                           |
+| `invalid-response`  | `messageId`, `action`                                                        | A CALL in flight settled as `invalid-response`.                                                                                                                                                                                                                                                                                                                                                                     |
+| `compatibility`     | `messageType`, `messageId`, `action`, `mode`, `verdict`, `failure?`, `rules` | [Rules](#compatibility) ran on a message that strict validation refuses.                                                                                                                                                                                                                                                                                                                                            |
+| `call-result-error` | `messageId`, `action?`, `code`                                               | The peer sent a [CALLRESULTERROR](#received-callresulterror). `code` is any string.                                                                                                                                                                                                                                                                                                                                 |
+| `handler-error`     | `messageId`, `action`, `reason`                                              | A message was admitted and not handled as it should be. `reason` says why, as below.                                                                                                                                                                                                                                                                                                                                |
+| `late-response`     | `messageType`, `messageId`, `action?`, `reply`                               | A CALLRESULT or a CALLERROR settles nothing: `late`, `duplicate` or `unmatched`, which has no `action`. Refused ones with a usable id too.                                                                                                                                                                                                                                                                          |
+| `overload`          | `messageType`, `messageId`, `action`, `bound`                                | A CALL or a SEND was refused for a [bound](#limits): `bound` is `in-flight` for the messages being handled, `overdue` for the handlers past their deadline that have not ended.                                                                                                                                                                                                                                     |
+| `write-failure`     | `messageType`, `messageId`                                                   | A reply, CALLRESULTERROR included, was not handed over, or perhaps not: refused by the transport, no room, a deadline, a scheduler that throws, or the end of the connection before it was written. It is not tried again. After a write that had started, the peer may be left without it, and an outgoing `frame` event may still follow if the write ends late. Replies only: a CALL or a SEND has its `Result`. |
+| `receive-error`     | none                                                                         | An incoming message could not be processed: the validator threw, or a reply could not be encoded.                                                                                                                                                                                                                                                                                                                   |
 
 - The `reason` of a `handler-error` is `exception` when the handler threw or rejected,
   `response` when what it gave is refused, `middleware` for either of a middleware, and
   `deadline` when none of them ended in time. A message can give several: one for each step
   that fails.
 - A `receive-error` is also for a scheduler that does not take the deadline of a handler.
-- Two events carry content of the peer, as it was received: `call-result-error` its description
-  and its details, and `compatibility` payloads. Nothing is redacted yet ([#28][i28] asks for
-  events that are redacted by default). No other event carries a payload, the cause of a failure
-  or an exception, and none the code of a CALLRESULTERROR that the session sends.
+- No event carries a payload, the description or the details of the peer, the cause of a
+  failure or an exception, or the code of a CALLRESULTERROR that the session sends. The `code`
+  of `call-result-error` is content of the peer, though: the string sent, unchecked, bounded
+  only by the frame. The payloads
+  of `compatibility` and the description and details of `call-result-error` go to the
+  [capture](#captured-content) only.
 - The trace of an [invalid CALLRESULT](#invalid-responses) is the incoming `frame`, or
   `refused-frame` when the codec refuses it, then `invalid-response` or `late-response`, then the
   outgoing `frame` of type 5 if it is answered, or `write-failure`. A late one that the schema
@@ -1029,6 +1098,25 @@ has these fields:
   already have been received then: `sequence` is the order of emission.
 - A listener that throws or rejects changes nothing: the other listeners and the protocol
   go on. Listeners run on the stack of the session, so a slow one delays it.
+
+### Captured content
+
+Events carry metadata only, by default (privacy by default: OCPP content can hold badge ids,
+transaction data or vendor data). What the peer sent with an event goes to the `capture` of the
+offer, a function that `defineOffer` takes, and to nothing else. It gets a `CapturedContent`,
+whose `type` is that of the event. Without it, nothing is captured.
+
+- The capture runs right after the listeners of the event, on the stack of the session, with
+  the frozen event itself as `event`: a listener of the sessions of the offer can match the two
+  by identity. One offer serves every session that takes it.
+- `call-result-error`: `description` and `details`. The details are frozen, and all that they
+  hold. Details beyond the bounds of a compatibility review (64 levels, 50,000 values) are not
+  captured, and the event goes alone (implementation policy: the session does not limit the text
+  it receives, and freezing walks every value).
+- `compatibility`: `original` and `normalized`, as the [event](#the-compatibility-event) says. They
+  are within the same bounds: no rule runs beyond them.
+- What it captures is frozen. A capture that throws or rejects changes nothing, as a listener.
+- The session redacts nothing in what it captures: that is for the application ([#28][i28]).
 
 ## Not yet
 

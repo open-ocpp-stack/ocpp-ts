@@ -180,9 +180,10 @@ describe("a refused request that the rules make valid", () => {
           { profile: "test-profile", rule: "null", status: "applied", matches: 1 },
           { profile: "test-profile", rule: "rename", status: "applied", matches: 1 },
         ],
-        original: payload,
-        normalized: boot,
       },
+    ]);
+    expect(peer.captured).toEqual([
+      { type: "compatibility", event: peer.events[0], original: payload, normalized: boot },
     ]);
   });
 
@@ -207,10 +208,40 @@ describe("a refused request that the rules make valid", () => {
         verdict: "accepted",
         failure: typeFailure("/iccid"),
         rules: [{ profile: "test-profile", rule: "null", status: "would-apply", matches: 1 }],
-        original: nullBoot,
-        normalized: boot,
       },
     ]);
+    expect(audit.captured).toEqual([
+      { type: "compatibility", event: audit.events[0], original: nullBoot, normalized: boot },
+    ]);
+    expect(strict.captured).toEqual([]);
+  });
+
+  it("leaves the payloads out of its event, which nothing captures by default", async () => {
+    const peer = open(bootOffer("audit", iccid), { capturing: false });
+    await peer.receive("BootNotification", nullBoot);
+    expect(peer.log).toEqual(["compatibility", "invalid-payload"]);
+    for (const peerContent of ["original", "normalized"]) {
+      expect(peer.events[0]).not.toHaveProperty(peerContent);
+    }
+  });
+
+  it.each([
+    [
+      "throws",
+      () => {
+        throw new Error("capture");
+      },
+    ],
+    ["rejects", () => Promise.reject(new Error("capture"))],
+  ])("is handled when the capture of the offer %s", async (_, capture) => {
+    const peer = open({ ...bootOffer("apply", iccid), capture } as OfferInternals, {
+      capturing: false,
+    });
+    const requests = peer.handle("BootNotification", bootResponse);
+    await peer.receive("BootNotification", nullBoot);
+    expect(requests).toEqual([boot]);
+    expect(peer.log).toEqual(["compatibility", "handler"]);
+    expect(peer.written).toEqual([[3, "a-1", bootResponse]]);
   });
 
   it.each(["1.6", "2.0.1", "2.1"] as const)("is taken by a %s station", async (version) => {
@@ -261,7 +292,7 @@ describe("a refused request that the rules make valid", () => {
     const reversed = open(internalsOf("1.6", { mode: "apply", profiles: profiles.toReversed() }));
     await reversed.receive("BootNotification", { a: "Example", chargePointModel: "A" });
     expect(reversed.events[0]?.verdict).toBe("refused");
-    expect(reversed.events[0]?.normalized).toEqual({ c: "Example", chargePointModel: "A" });
+    expect(reversed.captured[0]?.normalized).toEqual({ c: "Example", chargePointModel: "A" });
   });
 });
 
@@ -279,6 +310,8 @@ describe("a request that the rules leave invalid", () => {
       verdict: "refused",
       failure: typeFailure("/chargePointVendor"),
       rules: [{ status: mode === "apply" ? "applied" : "would-apply", matches: 1 }],
+    });
+    expect(peer.captured[0]).toMatchObject({
       original: payload,
       normalized: { chargePointModel: "A" },
     });
@@ -297,8 +330,8 @@ describe("a request that the rules leave invalid", () => {
       expect(peer.written).toEqual([error("FormationViolation")]);
       expect(peer.log).toEqual(["compatibility", "invalid-payload"]);
       const [event] = peer.events;
-      expect(event).toMatchObject({ verdict: "refused", original: payload });
-      expect(event).not.toHaveProperty("normalized");
+      expect(event).toMatchObject({ verdict: "refused" });
+      expect(peer.captured).toEqual([{ type: "compatibility", event, original: payload }]);
       expect(event?.rules).toEqual([
         { profile: "test-profile", rule: "null", status: "skipped", reason: "no-match" },
         { profile: "test-profile", rule: "rename", status: "rejected", reason: "target-exists" },
@@ -320,7 +353,8 @@ describe("a request that the rules leave invalid", () => {
     expect(validations).toBe(2);
     expect(requests).toEqual([]);
     expect(peer.log).toEqual(["compatibility", "invalid-payload"]);
-    expect(peer.events[0]).toMatchObject({ verdict: "refused", normalized: boot });
+    expect(peer.events[0]).toMatchObject({ verdict: "refused" });
+    expect(peer.captured[0]?.normalized).toEqual(boot);
     expect(peer.written).toEqual([error("TypeConstraintViolation")]);
   });
 });
@@ -585,27 +619,33 @@ describe("what a handler gets", () => {
   it.each([
     ["without middleware", []],
     ["with middleware", [((_context: unknown, next: () => unknown) => next()) as Middleware]],
-  ])("is its own to change, and no event shows the change (%s)", async (_label, middleware) => {
-    const peer = open(internalsOf("2.0.1", transfer(toMessageId)), { middleware });
-    const seen: string[] = [];
-    onEvent(peer.session, "compatibility", (event) => {
-      expect(isDeepFrozen(event)).toBe(true);
-      seen.push(JSON.stringify(event));
-    });
-    const requests = peer.handle("DataTransfer", (request: Json) => {
-      const { data } = request as typeof normalized;
-      data.list[0]!.kept = 2;
-      data.list.push({ kept: 3 });
-      delete request["vendorId"];
-      return { status: "Accepted" };
-    });
-    await peer.receive("DataTransfer", received);
-    expect(requests).toEqual([{ messageId: "m", data: { list: [{ kept: 2 }, { kept: 3 }] } }]);
-    expect(peer.written).toEqual([[3, "a-1", { status: "Accepted" }]]);
-    const [event] = peer.events;
-    expect(event).toMatchObject({ original: received, normalized });
-    expect(seen).toEqual([JSON.stringify(event)]);
-  });
+  ])(
+    "is its own to change, and no event or capture shows the change (%s)",
+    async (_label, middleware) => {
+      const peer = open(internalsOf("2.0.1", transfer(toMessageId)), { middleware });
+      const seen: string[] = [];
+      onEvent(peer.session, "compatibility", (event) => {
+        expect(isDeepFrozen(event)).toBe(true);
+        seen.push(JSON.stringify(event));
+      });
+      const requests = peer.handle("DataTransfer", (request: Json) => {
+        const { data } = request as typeof normalized;
+        data.list[0]!.kept = 2;
+        data.list.push({ kept: 3 });
+        delete request["vendorId"];
+        return { status: "Accepted" };
+      });
+      await peer.receive("DataTransfer", received);
+      expect(requests).toEqual([{ messageId: "m", data: { list: [{ kept: 2 }, { kept: 3 }] } }]);
+      expect(peer.written).toEqual([[3, "a-1", { status: "Accepted" }]]);
+      const [event] = peer.events;
+      expect(peer.captured).toEqual([
+        { type: "compatibility", event, original: received, normalized },
+      ]);
+      expect(isDeepFrozen(peer.captured[0])).toBe(true);
+      expect(seen).toEqual([JSON.stringify(event)]);
+    },
+  );
 
   it("keeps an own __proto__ and an infinite number", async () => {
     const peer = open(internalsOf("2.0.1", transfer(toMessageId)));
@@ -620,7 +660,10 @@ describe("what a handler gets", () => {
       ["__proto__", { polluted: true }],
       ["n", Infinity],
     ]);
-    expect(Object.keys(peer.events[0]?.normalized?.["data"] as object)).toEqual(["__proto__", "n"]);
+    expect(Object.keys(peer.captured[0]?.normalized?.["data"] as object)).toEqual([
+      "__proto__",
+      "n",
+    ]);
   });
 
   it("decides of the schema of its response: that of the normalized DataTransfer", async () => {
@@ -655,7 +698,8 @@ describe("what a handler gets", () => {
     ]);
     // The registries check the normalized request too.
     await peer.receive("DataTransfer", { ...received, data: 1 });
-    expect(peer.events.at(-1)).toMatchObject({ verdict: "refused", normalized: { data: 1 } });
+    expect(peer.events.at(-1)).toMatchObject({ verdict: "refused" });
+    expect(peer.captured.at(-1)).toMatchObject({ normalized: { data: 1 } });
     expect(peer.log.slice(5)).toEqual(["compatibility", "invalid-payload"]);
   });
 });

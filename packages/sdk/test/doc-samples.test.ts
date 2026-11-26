@@ -31,7 +31,7 @@ const samples: readonly {
   },
   {
     doc: "docs/rpc.md",
-    fixtures: ["rpc.ts", "refuse-before-boot.ts", "compatibility.ts"],
+    fixtures: ["rpc.ts", "refuse-result.ts", "refuse-before-boot.ts", "compatibility.ts"],
     run: async () => {
       await import("./samples/rpc.js");
       await import("./samples/compatibility.js");

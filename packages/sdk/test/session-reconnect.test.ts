@@ -84,6 +84,11 @@ function reconnecting(version: Edition, side: Role, ids: IdGenerator = createSee
           await link[peerOf[role]].write(JSON.stringify([3, messageId, response(data)]));
           await time.advance(0);
         },
+        /** Has this side receive a CALLERROR. */
+        fail: async (messageId: string) => {
+          await link[peerOf[role]].write(JSON.stringify([4, messageId, "GenericError", "", {}]));
+          await time.advance(0);
+        },
       };
     }
     return {
@@ -100,9 +105,9 @@ function reconnecting(version: Edition, side: Role, ids: IdGenerator = createSee
   return { time, connect, settle: () => time.advance(0) };
 }
 
-const late = (messageId: string, reply: "late" | "duplicate" | "unmatched") => ({
+const late = (messageId: string, reply: "late" | "duplicate" | "unmatched", messageType = 3) => ({
   type: "late-response",
-  messageType: 3,
+  messageType,
   messageId,
   ...(reply !== "unmatched" && { action: "DataTransfer" }),
   reply,
@@ -116,7 +121,7 @@ describe.each(
   const version = givenVersion as Edition;
   const side = givenSide as Role;
 
-  it("reports the replies to a CALL of the connection before, which settle nothing", async () => {
+  it("takes the replies to a CALL of the connection before as unmatched", async () => {
     const x = reconnecting(version, side);
     const before = x.connect();
     const old = before.submit("old");
@@ -125,8 +130,11 @@ describe.each(
     expect(await old.outcome).toEqual(unknown);
     const after = x.connect();
     await after.receive(old.messageId, "old");
-    await after.receive(old.messageId, "old");
-    expect(after.events).toEqual([late(old.messageId, "late"), late(old.messageId, "duplicate")]);
+    await after.fail(old.messageId);
+    expect(after.events).toEqual([
+      late(old.messageId, "unmatched"),
+      late(old.messageId, "unmatched", 4),
+    ]);
     expect([before.events, after.other.events]).toEqual([[], []]);
     expect(old.state).toBe("outcome-unknown");
     expect(x.time.pending).toBe(0);
@@ -157,10 +165,10 @@ describe.each(
       replied("second"),
     ]);
     expect(after.events).toEqual([
-      late(old.messageId, "late"),
-      late(old.messageId, "duplicate"),
+      late(old.messageId, "unmatched"),
+      late(old.messageId, "unmatched"),
       late(waiting.messageId, "unmatched"),
-      late(old.messageId, "duplicate"),
+      late(old.messageId, "unmatched"),
     ]);
     expect(x.time.pending).toBe(0);
   });
@@ -267,36 +275,40 @@ describe.each(
     await after.disconnect();
   });
 
-  // The history remembers 256 ids.
+  // The exchanges of a connection remember 256 CALLs.
   it.each([
     [255, "late"],
     [256, "unmatched"],
-  ] as const)("takes a late reply after %i other ids as %s", async (count, reply) => {
-    const x = reconnecting(version, side);
-    const before = x.connect();
-    const old = before.submit("old");
-    await x.settle();
-    await before.disconnect();
-    const after = x.connect();
-    for (let index = 1; index < count; index += 1) {
-      const { messageId, state } = after.submit("next");
-      expect(state).toBe("writing");
-      await after.receive(messageId, "next");
-    }
-    const [last, queued] = [after.submit("last"), after.submit("queued")];
-    await x.settle();
-    await after.receive(old.messageId, "old");
-    expect(after.events).toEqual([late(old.messageId, reply)]);
-    expect([old.state, last.state, queued.state]).toEqual([
-      "outcome-unknown",
-      "awaiting-response",
-      "queued",
-    ]);
-    await after.receive(last.messageId, "last");
-    expect(await last.outcome).toEqual(replied("last"));
-    await after.disconnect();
-    expect(x.time.pending).toBe(0);
-  });
+  ] as const)(
+    "takes a late reply after %i other CALLs of its connection as %s",
+    async (count, reply) => {
+      const x = reconnecting(version, side);
+      const after = x.connect();
+      const old = after.submit("old");
+      await x.time.advance(30_000);
+      expect(await old.outcome).toEqual(
+        failed({ kind: "outcome-unknown", reason: "response-deadline" }),
+      );
+      for (let index = 1; index < count; index += 1) {
+        const { messageId, state } = after.submit("next");
+        expect(state).toBe("writing");
+        await after.receive(messageId, "next");
+      }
+      const [last, queued] = [after.submit("last"), after.submit("queued")];
+      await x.settle();
+      await after.receive(old.messageId, "old");
+      expect(after.events).toEqual([late(old.messageId, reply)]);
+      expect([old.state, last.state, queued.state]).toEqual([
+        "outcome-unknown",
+        "awaiting-response",
+        "queued",
+      ]);
+      await after.receive(last.messageId, "last");
+      expect(await last.outcome).toEqual(replied("last"));
+      await after.disconnect();
+      expect(x.time.pending).toBe(0);
+    },
+  );
 
   it("stays closed on the connection before", async () => {
     const x = reconnecting(version, side);
@@ -343,6 +355,38 @@ describe.each(
   const version = givenVersion as Edition;
   const side = givenSide as Role;
 
+  it.each([
+    ["CALLRESULT", 3],
+    ["CALLERROR", 4],
+  ] as const)(
+    "takes a %s to a CALL of the other connection as unmatched",
+    async (_, messageType) => {
+      const x = reconnecting(version, side);
+      const [first, second] = [x.connect(), x.connect()];
+      const old = first.submit("old");
+      await x.settle();
+      const reply = messageType === 3 ? second.receive : second.fail;
+      await reply(old.messageId, "old");
+      await reply(old.messageId, "old");
+      expect(second.events).toEqual([
+        late(old.messageId, "unmatched", messageType),
+        late(old.messageId, "unmatched", messageType),
+      ]);
+      expect(old.state).toBe("awaiting-response");
+      // Its own connection still has the exchange.
+      await first.receive(old.messageId, "old");
+      await first.receive(old.messageId, "old");
+      expect(await old.outcome).toEqual(replied("old"));
+      expect(first.events).toEqual([late(old.messageId, "duplicate")]);
+      const next = second.submit("next");
+      await x.settle();
+      expect(next.messageId).not.toBe(old.messageId);
+      await second.receive(next.messageId, "next");
+      expect(await next.outcome).toEqual(replied("next"));
+      expect(x.time.pending).toBe(0);
+    },
+  );
+
   it("writes an id that was queued on both of them once", async () => {
     const x = reconnecting(version, side, scriptedIds("a", "x", "b", "x", "c"));
     const [first, second] = [x.connect(), x.connect()];
@@ -380,11 +424,14 @@ describe.each(
     await first.disconnect();
     expect(await operations[1]!.outcome).toEqual(replied("2"));
     expect(await operations[0]!.outcome).toEqual(unknown);
-    // One remembers that it had no reply, the other that it had.
+    // The next connection of one has no exchange of it, two remembers its reply.
     const again = x.connect("one");
     await again.receive("a", "1");
     await second.receive("a", "2");
-    expect([again.events, second.events]).toEqual([[late("a", "late")], [late("a", "duplicate")]]);
+    expect([again.events, second.events]).toEqual([
+      [late("a", "unmatched")],
+      [late("a", "duplicate")],
+    ]);
     // A third one was never given it, not even under the name of a property.
     const third = x.connect("constructor");
     await third.receive("a", "3");

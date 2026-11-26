@@ -25,11 +25,15 @@ export interface CompatibilityOptions {
   readonly profiles: readonly CompatibilityProfile[];
 }
 
-/** What the event of a message says of the rules. Deeply frozen. */
+/**
+ * What the event of a message says of the rules, and the payloads that only the
+ * capture gets: the payload as received, absent for a CALLERROR, and what the rules
+ * make of it, absent when none changes it. Deeply frozen.
+ */
 export type CompatibilityReport = Pick<
   Extract<SessionEvent, { type: "compatibility" }>,
-  "mode" | "verdict" | "failure" | "rules" | "original" | "normalized"
->;
+  "mode" | "verdict" | "failure" | "rules"
+> & { readonly original?: Payload; readonly normalized?: Payload };
 
 interface Review {
   readonly report: CompatibilityReport;
@@ -89,7 +93,7 @@ function* valuesOf(container: object): Generator<unknown> {
  * what they hold. Level by level, because the engine does not walk an undeclared
  * property, which may be deep; and no further than either limit.
  */
-function isBeyondLimits(payload: Payload): boolean {
+export function isBeyondLimits(payload: Payload): boolean {
   let left = MAX_VALUES;
   let level: readonly object[] = [payload];
   for (let depth = 0; level.length > 0; depth += 1) {

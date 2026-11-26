@@ -30,6 +30,17 @@ describe("id history", () => {
     expect([..."abc"].map((id) => history.get(id))).toEqual([3, undefined, 4]);
   });
 
+  it("forgets a deleted id, which leaves room for one more", () => {
+    const history = createHistory<number>(2);
+    history.record("a", 1);
+    history.record("b", 2);
+    history.delete("b");
+    history.delete("z");
+    expect(history.has("b")).toBe(false);
+    history.record("c", 3);
+    expect([..."abc"].map((id) => history.get(id))).toEqual([1, undefined, 3]);
+  });
+
   it("holds 256 ids by default", () => {
     const history = createHistory<number>();
     for (let id = 0; id < 256; id += 1) history.record(String(id), id);

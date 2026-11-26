@@ -8,8 +8,9 @@ import { NotTransmittedError } from "../src/rpc/index.js";
 import type {
   CallOptions,
   OutboundText,
+  IdPurpose,
+  OutboundExchange,
   OutboundOptions,
-  OutboundRecord,
 } from "../src/rpc/outbound.js";
 import { createSeededIds, createVirtualTime } from "../src/testing/index.js";
 
@@ -35,7 +36,7 @@ function createHarness(options: Options = {}) {
         writes.push({ raw, resolve, reject });
       }),
     ids: createSeededIds(1),
-    history: createHistory<OutboundRecord<string>>(),
+    history: createHistory<IdPurpose>(),
     ...options,
     scheduler: {
       schedule(delayMs, task) {
@@ -912,9 +913,10 @@ describe("a scheduler or a signal that throws", () => {
     ["throws", throws],
     ["does nothing", () => {}],
   ])("ignores a timer that fires after its cancellation, which %s", async (_, cancel) => {
-    const history = createHistory<OutboundRecord<string>>();
+    const history = createHistory<IdPurpose>();
+    const exchanges = createHistory<OutboundExchange<string>>();
     const deadlines = { queueMs: 1, writeMs: 2, responseMs: 3, totalMs: 4 };
-    const h = harness({ history, deadlines });
+    const h = harness({ history, exchanges, deadlines });
     h.faults.cancel = cancel;
     const done = h.submit("a");
     const canceled = h.submit("b");
@@ -924,11 +926,12 @@ describe("a scheduler or a signal that throws", () => {
     await h.handOver(0);
     await h.handOver(1);
     h.reply("a");
-    const records = ["a", "b", "s"].map((id) => history.get(id));
+    const recordsOf = () => ["a", "b", "s"].map((id) => [history.get(id), exchanges.get(id)]);
+    const records = recordsOf();
     expect(records).toEqual([
-      { purpose: "call", context: "action-a", answered: true },
-      undefined,
-      { purpose: "send" },
+      ["call", { context: "action-a", answered: true }],
+      [undefined, undefined],
+      ["send", undefined],
     ]);
     await h.handOver(2);
     await h.time.advance(10);
@@ -939,7 +942,7 @@ describe("a scheduler or a signal that throws", () => {
       "awaiting-response",
       "completed",
     ]);
-    expect(["a", "b", "s"].map((id) => history.get(id))).toEqual(records);
+    expect(recordsOf()).toEqual(records);
     expect(h.time.pending).toBe(0);
     h.reply("c");
   });
@@ -1012,19 +1015,16 @@ describe("replies without a pending call", () => {
     expect(h.reply("a").kind).toBe("duplicate");
   });
 
-  it.each([
-    ["duplicate", 256],
-    // Forgotten meanwhile, and its slot given back.
-    ["unmatched", 1],
-  ])("takes the same reply only once while reading it, then %s", async (kind, capacity) => {
-    const h = await inFlight({}, { history: createHistory(capacity) });
+  it("takes the same reply only once while reading it, then as a duplicate", async () => {
+    // A SEND does not take the place of the CALL among the exchanges.
+    const h = await inFlight({}, { exchanges: createHistory(1) });
     const match = h.outbound.receive("a", () => {
       h.operation.cancel();
       expect(h.reply("a").kind).toBe("late");
       h.post("send", { messageId: "s" });
       return { ok: true, value: "value" };
     });
-    expect(match.kind).toBe(kind);
+    expect(match.kind).toBe("duplicate");
     await h.handOver(1);
   });
 
@@ -1040,8 +1040,8 @@ describe("replies without a pending call", () => {
     h.outbound.close();
   });
 
-  it("forgets the calls beyond the history, but not the one that holds the slot", async () => {
-    const h = await inFlight({}, { history: createHistory(1) });
+  it("forgets the calls beyond its exchanges, but not the one that holds the slot", async () => {
+    const h = await inFlight({}, { exchanges: createHistory(1) });
     h.reply("a");
     h.submit("b");
     await h.handOver(1);
@@ -1284,7 +1284,7 @@ it("bounds the calls that a scheduler submits while it is asked for a deadline",
   const outbound = createOutbound<string, string, string>({
     write: () => new Promise(() => {}),
     ids: createSeededIds(1),
-    history: createHistory<OutboundRecord<string>>(),
+    history: createHistory<IdPurpose>(),
     limits: { maxMessages: 2 },
     scheduler: {
       schedule(delayMs, task) {
@@ -1462,23 +1462,23 @@ describe("disconnection", () => {
   });
 
   it("does not settle the call of a new connection with the reply to an old one", async () => {
-    const history = createHistory<OutboundRecord<string>>();
+    const history = createHistory<IdPurpose>();
     const old = await inFlight({}, { history });
     old.outbound.close();
     const reconnected = harness({ history });
     const operation = reconnected.submit("b");
     expect(() => reconnected.submit("a")).toThrow("already used");
-    expect(reconnected.reply("a")).toEqual({ kind: "late", context: "action-a" });
+    expect(reconnected.reply("a")).toEqual({ kind: "unmatched" });
     expect(operation.state).toBe("writing");
     // The disconnected side does not settle anything either.
-    expect(old.reply("b")).toEqual({ kind: "late", context: "action-b" });
+    expect(old.reply("b")).toEqual({ kind: "unmatched" });
     expect(reconnected.reply("b")).toEqual({ kind: "settled" });
   });
 });
 
 describe("connections that overlap", () => {
   async function overlap() {
-    const history = createHistory<OutboundRecord<string>>();
+    const history = createHistory<IdPurpose>();
     const old = await inFlight({}, { history });
     return { old, current: harness({ history }) };
   }
@@ -1492,32 +1492,32 @@ describe("connections that overlap", () => {
       expect(current.outbound.isUsed(id)).toBe(true);
       expect(() => current.submit(id)).toThrow("already used");
       expect(() => current.post("send", { messageId: id })).toThrow("already used");
-      expect(current.reply(id).kind).toBe(id === "a" ? "late" : "unmatched");
+      expect(current.reply(id).kind).toBe("unmatched");
     }
     expect(current.outbound.isUsed("b")).toBe(false);
     old.outbound.close();
   });
 
-  it("settle only their own call, and remember the reply the other one had", async () => {
+  it("settle only their own call, and match no reply to the other one's", async () => {
     const { old, current } = await overlap();
-    expect(current.reply("a")).toEqual({ kind: "late", context: "action-a" });
+    expect(current.reply("a")).toEqual({ kind: "unmatched" });
     expect(old.operation.state).toBe("awaiting-response");
-    expect(current.reply("a").kind).toBe("duplicate");
+    expect(current.reply("a").kind).toBe("unmatched");
     expect(old.reply("a")).toEqual({ kind: "settled" });
     expect(await old.operation.outcome).toEqual(ok("value"));
   });
 
-  it("remember a reply when the call ends without one of its own", async () => {
+  it("do not count a reply that the other one had", async () => {
     const { old, current } = await overlap();
     current.reply("a");
     old.operation.cancel();
     const next = old.submit("b");
     expect(next.state).toBe("queued");
-    // The reply answers the call in flight here, whose slot it frees.
-    expect(old.reply("a")).toEqual({ kind: "duplicate", context: "action-a" });
+    // The first reply here answers the call in flight here, whose slot it frees.
+    expect(old.reply("a")).toEqual({ kind: "late", context: "action-a" });
     expect(next.state).toBe("writing");
     old.outbound.close();
-    expect(current.reply("a").kind).toBe("duplicate");
+    expect(current.reply("a").kind).toBe("unmatched");
   });
 
   const taken = failed({ kind: "transport", cause: expect.any(Error) });
@@ -1525,7 +1525,7 @@ describe("connections that overlap", () => {
   it.each([false, true])(
     "do not write a queued CALL whose id the other one took (answered: %s)",
     async (answered) => {
-      const history = createHistory<OutboundRecord<string>>();
+      const history = createHistory<IdPurpose>();
       const old = await inFlight({}, { history });
       const written: string[] = [];
       const queued = old.submit("b", { written: () => void written.push("b") });
@@ -1539,7 +1539,7 @@ describe("connections that overlap", () => {
       expect([queued.state, next.state]).toEqual(["failed", "writing"]);
       expect(await queued.outcome).toEqual(taken);
       expect(history.get("b")).toBe(record);
-      expect(record).toEqual({ purpose: "call", context: "theirs", answered });
+      expect(record).toBe("call");
       await old.handOver(1);
       expect(old.raws()).toEqual(["a", "c"]);
       expect(written).toEqual([]);
@@ -1567,7 +1567,7 @@ describe("connections that overlap", () => {
   });
 
   it("make an id the newest again when its operation ends", async () => {
-    const history = createHistory<OutboundRecord<string>>(2);
+    const history = createHistory<IdPurpose>(2);
     const h = await inFlight({}, { history });
     h.post("send", { messageId: "s" });
     await h.handOver(1);

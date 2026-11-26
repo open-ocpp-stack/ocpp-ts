@@ -6,6 +6,7 @@ import { isObject, versionRules } from "../wire/frames.js";
 import type { Payload } from "../wire/index.js";
 import { peer, refusalOf } from "./actions.js";
 import type { ActionScope, EngineScope, OfferInternals } from "./actions.js";
+import { isBeyondLimits } from "./compatibility.js";
 import type { CompatibilityReport } from "./compatibility.js";
 import { messageTypes, timestamp } from "./events.js";
 import type { SessionEvents } from "./events.js";
@@ -64,8 +65,6 @@ type Failure = ValidationFailure<ActionScope["version"]>;
 
 /** A CALL that was sent. */
 export interface PendingCall {
-  /** That of its session: another connection of the history may have another. */
-  readonly version: ActionScope["version"];
   readonly action: string;
   /** Keys of a DataTransfer request, which its response does not have. */
   readonly context: ValidationContext | undefined;
@@ -159,6 +158,22 @@ function refusedPayload({
     : undefined;
 }
 
+/**
+ * Tells of the rules that ran on a message, with `send`. Its payloads are left
+ * out of the event, for the capture of the offer: frozen and bounded already.
+ */
+function tellRules(
+  send: SessionEvents["emit"],
+  message: { readonly messageType: 2 | 3 | 4; readonly messageId: string; readonly action: string },
+  { original, normalized, ...report }: CompatibilityReport,
+): void {
+  send(
+    { type: "compatibility", ...message, ...report },
+    // A CALLERROR has no payload.
+    original && (() => ({ original, ...(normalized && { normalized }) })),
+  );
+}
+
 export function createInbound({
   scope,
   handlers,
@@ -196,6 +211,11 @@ export function createInbound({
   readonly receive: (message: InboundMessage) => void;
   /** Ends the messages in flight, without a word, and handles none afterwards. */
   readonly abort: (cause?: unknown) => void;
+  /**
+   * Whether `messageId` is that of a CALL of this connection whose CALLRESULT gave
+   * the caller its value, and not yet claimed. Claims it: true once at most.
+   */
+  readonly claimResult: (messageId: unknown) => boolean;
 } {
   const { version, offer, role } = scope;
   const { session, connection, middleware, limits } = handling;
@@ -203,10 +223,12 @@ export function createInbound({
   const inFlight = createInFlight({ scheduler, ...limits });
   /** The actions of the CALLRESULTs given to the peer, by the ids of its CALLs. */
   const results = createHistory<string>();
+  /** The ids of the CALLs settled with a value that the application has not refused. */
+  const values = createHistory<true>();
 
   /** For a message that the end may have given up unseen: one that is not in flight. */
-  const tell: typeof emit = (occurrence) => {
-    if (!ended()) emit(occurrence);
+  const tell: typeof emit = (occurrence, content) => {
+    if (!ended()) emit(occurrence, content);
   };
 
   /** Never rejects. */
@@ -321,9 +343,10 @@ export function createInbound({
    * before the settlement: what it reports is told afterwards.
    *
    * Answers a refused CALLRESULT (P2-21 FR.06, "SHALL respond with a RPC Framework:
-   * CALLRESULTERROR") when it is the first reply to a CALL that is remembered: at
-   * most once by CALL and connection, so that two sides never answer each other for
-   * ever. It drops the others, which the receiver is "allowed" to (P4-21 §4.2.3).
+   * CALLRESULTERROR") when it is the first reply to a CALL that this connection
+   * remembers: at most once by CALL, so that two sides never answer each other for
+   * ever. A reply to a CALL of another connection is not one to answer. It drops
+   * the others, which the receiver is "allowed" to (P4-21 §4.2.3).
    */
   async function receiveReply(
     kind: "result" | "error",
@@ -345,27 +368,22 @@ export function createInbound({
         ...(match.kind !== "unmatched" && { action: match.context.action }),
         reply: match.kind,
       });
-      // An error is never answered, and the schemas of this connection are not
-      // those of a CALL of another edition.
-      if (
-        kind === "result" &&
-        callResultError &&
-        match.kind === "late" &&
-        match.context.version === version
-      ) {
+      // An error is never answered, nor a reply to no CALL of this connection.
+      if (kind === "result" && callResultError && match.kind === "late") {
         const reading = read(match.context);
         const { action } = match.context;
         if (reading.report) {
-          tell({ type: "compatibility", messageType: 3, messageId, action, ...reading.report });
+          tellRules(tell, { messageType: 3, messageId, action }, reading.report);
         }
         ({ refusal } = reading);
       }
     } else if (settled) {
       const { action, reading } = settled;
       const { result, report } = reading;
+      // Before any listener, which may refuse it at once.
+      if (result.ok) values.record(messageId, true);
       if (report) {
-        const messageType = messageTypes[kind];
-        emit({ type: "compatibility", messageType, messageId, action, ...report });
+        tellRules(emit, { messageType: messageTypes[kind], messageId, action }, report);
       }
       if (!result.ok && result.error.kind === "invalid-response") {
         emit({ type: "invalid-response", messageId, action });
@@ -537,7 +555,7 @@ export function createInbound({
         ? review(action, "request", payload as Payload, failure)
         : undefined;
     if (reviewed) {
-      tell({ type: "compatibility", messageType: 2, messageId, action, ...reviewed.report });
+      tellRules(tell, { messageType: 2, messageId, action }, reviewed.report);
     }
     const accepted = reviewed?.accepted;
     if (accepted) {
@@ -566,19 +584,23 @@ export function createInbound({
       return receiveReply(kind, messageId, () => ({ result: { ok: false, error } }));
     }
     const action = results.get(messageId);
-    emit({
-      type: "call-result-error",
-      messageId,
-      ...(action !== undefined && { action }),
-      code,
-      description,
-      // Every listener gets them.
-      details: deepFreeze(details),
-    });
+    emit(
+      { type: "call-result-error", messageId, ...(action !== undefined && { action }), code },
+      // Within the bounds of a payload, which make them safe to freeze. Implementation
+      // policy: beyond them, the event goes alone.
+      () => (isBeyondLimits(details) ? undefined : { description, details: deepFreeze(details) }),
+    );
   }
 
   return {
     receive: (message) => start(() => receive(message)),
     abort: (cause) => inFlight.abortAll(cause),
+    claimResult(messageId) {
+      const id = messageId as string;
+      if (!values.has(id)) return false;
+      // Forgotten, not recorded again: that would make it the newest.
+      values.delete(id);
+      return true;
+    },
   };
 }

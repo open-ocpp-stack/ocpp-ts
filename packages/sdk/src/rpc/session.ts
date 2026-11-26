@@ -9,6 +9,7 @@ import type {
 import { expect } from "../validation/extensions.js";
 import type { ActionDescriptor } from "../validation/index.js";
 import { isObject } from "../wire/frames.js";
+import type { Payload, RpcErrorCode } from "../wire/index.js";
 import type {
   CallHandler,
   CallRequest,
@@ -28,7 +29,13 @@ import type { SessionEvent } from "./events.js";
 import type { HandlerContext, Middleware } from "./handlers.js";
 import type { Handler, Handling } from "./inbound.js";
 import { createJsonChannel } from "./json-channel.js";
-import type { CallFailure, Operation, SendFailure, WriteReceipt } from "./operations.js";
+import type {
+  CallFailure,
+  Operation,
+  RejectResultFailure,
+  SendFailure,
+  WriteReceipt,
+} from "./operations.js";
 import type { CallOptions, QueueLimits, ResolvedDeadlines, SendOptions } from "./outbound.js";
 import type { Clock, IdGenerator, Scheduler, Transport } from "./ports.js";
 
@@ -213,6 +220,34 @@ export async function send<const A extends StreamAction>(
   options?: SendOptions,
 ): Promise<Result<WriteReceipt, SendFailure>> {
   return engineOf(session).send(action, request, options);
+}
+
+/**
+ * Answers with a CALLRESULTERROR a CALLRESULT that the application cannot process,
+ * valid as it may be (P2-21 I08 Error Handling): `messageId` is that of a CALL of
+ * this session, once its CALLRESULT gave the value (P4-21 §4.1.4, "MUST be
+ * equal"). Once by CALL. The receipt tells that the transport took it, as that
+ * of {@link send}, which writes it in its turn among the replies.
+ *
+ * An error that the codec refuses (a description beyond 255 characters, P4-21
+ * §4.2.3) or larger than the queue takes is replaced by InternalError, without
+ * description or details, as the reply of a handler is.
+ *
+ * Rejects as {@link send} does: on a session that no negotiation gave, and on a
+ * port that throws.
+ *
+ * @param code From the RPC Framework Error Codes table (P4-21 §4.2.3, "MUST").
+ * @param description Empty by default.
+ * @param details Empty by default.
+ */
+export async function rejectResult(
+  session: Session<"2.1", "json", Role>,
+  messageId: string,
+  code: RpcErrorCode<"2.1">,
+  description = "",
+  details: Payload = {},
+): Promise<Result<WriteReceipt, RejectResultFailure>> {
+  return engineOf(session).rejectResult(messageId, code, description, details);
 }
 
 /** A handler, whose function tells this registration from any other. */

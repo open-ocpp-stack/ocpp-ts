@@ -49,6 +49,17 @@ export type SendFailure =
   | { readonly kind: "invalid-request"; readonly failure: ValidationFailure<SessionVersion> }
   | OutboundFailure;
 
+/** Why `rejectResult` wrote no CALLRESULTERROR, or may not have. */
+export type RejectResultFailure =
+  /** The edition of the session has no CALLRESULTERROR (2.1 only). */
+  | { readonly kind: "unsupported-version" }
+  /**
+   * The id is not that of a CALL of this connection whose CALLRESULT gave its
+   * value, or that CALLRESULT was refused already.
+   */
+  | { readonly kind: "not-correlated" }
+  | OutboundFailure;
+
 /** What a reply makes of its CALL, other than a success. */
 export type ReplyFailure =
   | {

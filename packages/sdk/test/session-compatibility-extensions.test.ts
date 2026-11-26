@@ -401,9 +401,10 @@ describe("the messages of another version", () => {
     expect(own.events[0]).toMatchObject({
       verdict: "refused",
       rules: [{ status: "skipped", reason: "no-match" }],
-      original: payload,
     });
-    expect(own.events[0]).not.toHaveProperty("normalized");
+    expect(own.captured).toEqual([
+      { type: "compatibility", event: own.events[0], original: payload },
+    ]);
   });
 
   it.each(

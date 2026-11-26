@@ -14,7 +14,8 @@ that its response could not be processed.
 options, and [ADR 0011](0011-rpc-engine-on-decoded-messages.md) sends a CALLRESULTERROR only
 for what the codec refuses and ignores the received ones. Both leave the rest to
 [#21](https://github.com/open-ocpp-stack/ocpp-ts/issues/21). How is a SEND given up, which
-CALLRESULTs are answered, and what does a received CALLRESULTERROR do?
+CALLRESULTs are answered, how does an application refuse one, and what does a received
+CALLRESULTERROR do?
 
 ## Decision Drivers
 
@@ -34,6 +35,11 @@ For the CALLRESULTs that are answered:
 - The invalid one that settles its CALL
 - The invalid one that is the first reply to a CALL that is remembered
 
+For a valid response that the application cannot process:
+
+- A hook that checks the response before its CALL settles
+- A function that refuses a correlated response afterwards
+
 For the code of a response that the schema refuses:
 
 - That of the validator
@@ -51,8 +57,9 @@ For the options of a SEND:
 
 ## Decision Outcome
 
-Chosen options: "The invalid one that is the first reply to a CALL that is remembered", "That
-of the validator", "An event, and nothing else" and "Its signal and its write deadline".
+Chosen options: "The invalid one that is the first reply to a CALL that is remembered", "A
+function that refuses a correlated response afterwards", "That of the validator", "An event, and
+nothing else" and "Its signal and its write deadline".
 
 ### What the edition says
 
@@ -107,32 +114,72 @@ implementation policy where these clauses do not say it.
 ### CALLRESULTERROR sent
 
 - **One rule.** On 2.1, an invalid CALLRESULT is answered with one CALLRESULTERROR when it is
-  the first reply to a CALL that this side remembers: the CALL in flight, which it also settles
+  the first reply to a CALL that this connection remembers: the CALL in flight, which it also settles
   as `invalid-response`, or a `late` one, which it does not settle. A `duplicate` and an
   `unmatched` one are dropped. It holds for what the codec refuses and for what the session does.
 - **Why not the others.** A duplicate has the id of a first reply that may have been processed:
   the peer would read that it was not. An unmatched one is no reply to a CALL of this side that
   is known, so no schema says that it is invalid. P4-21 §4.2.3 allows both to be dropped.
-- **No loop.** At most one CALLRESULTERROR goes out for a CALL and a connection, while the CALL
-  is remembered. The peer cannot have another sent without a new CALL of this side.
+- **No loop.** At most one CALLRESULTERROR goes out for a CALL, on its own connection, while the
+  CALL is remembered. The peer cannot have another sent without a new CALL of this side.
 - **Codes.** `failure.code` of the validator; `ProtocolError`, the code of the edition for a
   payload that is not an object, for `null`; `InternalError` when the validator throws; and what
   the decoder reports as due for what it refuses. `FormatViolation` appears as an example only:
   the validator's code is the one whose description fits in P4-21 §4.3.
 - **Content.** The description is empty and the details are `{}`, as in a CALLERROR: nothing of
   the failure travels.
-- **Late.** The response is checked only when its CALL was sent on a session of the same
-  version. The history of ids is shared by the connections of a station identity, and the
-  schemas of one edition do not judge the response of another. Otherwise it is not answered, even
-  when the codec refuses it.
+- **Late.** A reply is matched only against the exchanges of its own connection: the CALLs
+  written on it, and the CALLRESULTs given on it (implementation policy, after the review of
+  #159). The history of ids stays shared by the connections of a station identity, because the
+  ids "MUST be different" on any of them (P4-21 §4.1.4); knowing an id does not make a reply on
+  another connection part of an exchange of this one. P4-21 §4.1.1 counts a CALL as responded to
+  "per OCPP-J connection"; no clause that we found says what a reply to a CALL of another
+  connection is. Such a reply is `unmatched`: it settles nothing, has no action in its event,
+  and is not answered, even when the codec refuses it. A CALL of another edition is therefore
+  never judged by the schemas of this one.
 - A CALLERROR is never answered, refused or not. A CALLRESULT without a usable id keeps its
   answer, the CALLERROR `"-1"`.
 
+### CALLRESULTERROR given by the application
+
+- `rejectResult(session, messageId, code, description?, details?)` answers with a
+  CALLRESULTERROR a CALLRESULT that is valid but that the application cannot process, as in
+  P2-21 I08. It takes a 2.1 session over JSON, of either role, and a code of the RPC Framework
+  Error Codes table of 2.1: other sessions and codes do not compile. At runtime, another
+  edition is `unsupported-version`.
+- **Correlated.** The id must be that of a CALL of this session whose CALLRESULT gave the
+  caller its value, the one that `submit` gives. Anything else is `not-correlated`: an id that
+  this session never sent, that of another connection, a CALL still awaiting its reply, or one
+  that got a CALLERROR, an invalid CALLRESULT (already answered by the rule above) or a late
+  one, whose value nobody got. Once by CALL: a second call is `not-correlated`, even when the
+  first write failed (implementation policy). The session remembers its last 256 such
+  CALLRESULTs, from their settlement and before any listener runs, per connection like the
+  rest.
+- **Written as a reply.** It takes the lane, the bounds and the write deadline of the replies:
+  the receipt is that of `send`, and says nothing of the peer. A closed session, a full queue
+  or a write deadline are the failures of a write, as `Result` values.
+- **Content.** The description and the details are the caller's, empty by default. An error
+  that the codec refuses (a description over 255 characters, P4-21 Table 7) or that is larger
+  than the queue takes is replaced by `InternalError` without content, as the response of a
+  handler is ([ADR 0012](0012-outbound-scheduling-of-sessions.md)). The receipt does not tell that it was replaced.
+- **Why a function.** A hook would run inside the settlement, delay the result of every CALL,
+  and need a handler per action and a deadline of its own. The function keeps the functional
+  API: the application refuses what it read when it has read it. The review of #159 preferred
+  it.
+
 ### CALLRESULTERROR received
 
-- The session emits `call-result-error`, with the id, the code, the description and the details,
-  deeply frozen, and `action` when the id is that of a CALLRESULT that it remembers. Each copy is
-  told.
+- The session emits `call-result-error`, with the id, the code, and `action` when the id is that
+  of a CALLRESULT that it remembers. Each copy is told. The code is the string that the peer
+  sent, not checked against the RPC Framework Error Codes table and bounded only by the frame:
+  content of the peer, kept in the event.
+- The description and the details are content of the peer: the event leaves them out, and only
+  the `capture` of the offer gets them, deeply frozen, with the event itself. Without a capture,
+  nothing is captured or frozen. Details beyond 64 levels or 50,000 values are not captured
+  (implementation policy). The reason is privacy by default: the project specification asks to
+  "capture metadata by default and require bounded, redacted opt-in raw capture", and #28 for
+  "default metadata-only, redacted" events. One capture serves this event and `compatibility`
+  ([ADR 0014](0014-opt-in-compatibility-profiles.md)).
 - A session remembers its last 256 CALLRESULTs, apart from the ids of its CALLs. One is
   remembered from the start of its write, since the peer may answer before the write has ended,
   even if the transport then rejects it. One that was refused as `queue-full` is not.
@@ -155,24 +202,30 @@ implementation policy where these clauses do not say it.
   text of the peer whose kind or id cannot be read, one for one.
 - Bad, because the letter of FR.06 covers duplicate and unmatched CALLRESULTs too. If P2-21
   §2.1.2 gives it precedence over P4-21 §4.2.3, dropping them is a deviation.
-- Bad, because the shared history of 256 ids can forget a CALL that overlaps on two connections,
-  which may then get one more CALLRESULTERROR. Each repetition needs a CALL to end.
+- Bad, because a station that answers a CALL on the connection that follows the one where it got
+  it gets no CALLRESULTERROR, and its reply is only `unmatched`.
 - Bad, because a queued CALL may be written before the CALLRESULTERROR: the settled CALL frees
   its place first. No clause that we found orders them.
 - Bad, because a late CALLRESULT that is refused by its schema has no event of its own: a
   `late-response`, then an outgoing `frame` of type 5.
-- Bad, because `details` that are nested too deep to be frozen give `receive-error` instead of
-  `call-result-error`.
+- Good, because an application that only listens to events never holds what the peer wrote in a
+  CALLRESULTERROR.
+- Bad, because the description and the details need a capture on the offer, which serves every
+  session of the offer: the application matches its content to a session by its event.
+- Bad, because captured `details` beyond the bounds are lost to the application.
 - Bad, because a CALLRESULTERROR that the codec refuses is a `refused-frame` and no more.
-- Bad, because the application cannot send a CALLRESULTERROR for a valid response that it fails
-  to process, which is the case of P2-21 I08.
+- Good, because the application can refuse a valid response that it fails to process, which is
+  the case of P2-21 I08, without a hook in the settlement.
+- Bad, because the CALL has settled by then: a CALLRESULTERROR given by the application never
+  changes its outcome, and the application keeps what it read.
+- Bad, because the application refuses only the last 256 CALLRESULTs of a connection.
 
 Limits left to other issues:
 
 - [#28](https://github.com/open-ocpp-stack/ocpp-ts/issues/28): the event is that of a session,
-  over the JSON binding only. The contract of the endpoint events is to wire it. This is
-  the first event to carry content of the peer (description, details), which #28 asks to redact by
-  default ("metadata-only, redacted"). No event carries the code of a CALLRESULTERROR sent.
+  over the JSON binding only. The contract of the endpoint events is to wire it, and to decide
+  whether the capture moves there. The session redacts nothing in what it captures. No event
+  carries the code of a CALLRESULTERROR sent.
 - [#29](https://github.com/open-ocpp-stack/ocpp-ts/issues/29): exchanges with other
   implementations (T76).
 
@@ -181,10 +234,12 @@ Limits left to other issues:
 - `session-send.test.ts` covers the receipt, the CALLs beside it, the options, and the routes of
   each edition, with `session-scheduling.types.ts` for the types.
 - `session-call-result-error.test.ts` covers what is answered, with which code, and what is not:
-  in flight, late, duplicate, unmatched, of another edition, on 1.6 and on 2.0.1.
-- `session-call-result-error-received.test.ts` covers the event, its correlation, and peers that
-  answer every CALLRESULTERROR.
+  in flight, late, duplicate, unmatched, of another connection or edition, on 1.6 and on 2.0.1.
+- `session-call-result-error-received.test.ts` covers the event, its correlation, its capture,
+  and peers that answer every CALLRESULTERROR, with `session-events.types.ts` for the types.
 - `rpc-inbound.test.ts` covers the rule with what the codec refuses.
+- `session-reject-result.test.ts` covers `rejectResult`: what it answers, what it refuses, its
+  content, its lane and its deadline, with `reject-result.types.ts` for the types.
 
 ## Pros and Cons of the Options
 
@@ -211,7 +266,19 @@ Limits left to other issues:
 
 - Good, because it adds to the previous one all that the session can still judge, and cannot
   loop either.
-- Bad, because each late response costs a validation, and a remembered CALL its version.
+- Bad, because each late response costs a validation.
+
+### A hook that checks the response before its CALL settles
+
+- Good, because the CALL could settle as refused, and the caller would never hold the value.
+- Bad, because every CALL would wait for the hook, which needs a deadline and an isolation of
+  its own, and one more registration per action beside the handlers.
+
+### A function that refuses a correlated response afterwards
+
+- Good, because it is one function beside `send` and `rejectCall`, called where the response is
+  read.
+- Bad, because the session must remember which CALLRESULTs it may still refuse.
 
 ### That of the validator
 
@@ -253,5 +320,4 @@ use cases of P2-21, and E21 §6.2.35 is an erratum to the test case TC_I_107_CS 
 record takes over the limits that ADR 0011 and ADR 0012 left to #21. It replaces the answer that
 ADR 0011 gave to every CALLRESULT refused by its envelope.
 
-Revisit with #28 and #29, with an erratum that orders FR.06 and P4-21 §4.2.3, and with a consumer
-that has to refuse a valid response.
+Revisit with #28 and #29, and with an erratum that orders FR.06 and P4-21 §4.2.3.

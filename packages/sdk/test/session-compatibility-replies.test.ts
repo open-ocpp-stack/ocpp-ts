@@ -4,7 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { CompatibilityMode } from "../src/compatibility/index.js";
 import { call, onEvent } from "../src/index.js";
-import type { Result, Role, SessionEvent } from "../src/index.js";
+import type { CapturedContent, Result, Role, SessionEvent } from "../src/index.js";
 import type { OfferInternals } from "../src/rpc/actions.js";
 import type { OfferCompatibility } from "../src/rpc/compatibility.js";
 import type { CallHistory } from "../src/rpc/engine.js";
@@ -32,9 +32,15 @@ function open(
   offer: OfferInternals,
   options: Omit<Options, "offer"> = {},
 ) {
-  const peer = openPeer(version, role, { ...options, offer: offer as never });
+  const captured: Extract<CapturedContent, { type: "compatibility" }>[] = [];
+  const capture = (content: CapturedContent) => {
+    if (content.type === "compatibility") captured.push(content);
+  };
+  const peer = openPeer(version, role, { ...options, offer: { ...offer, capture } as never });
   return {
     ...peer,
+    /** What the capture of the offer gets, in order. */
+    captured,
     outcome: peer.call as () => Promise<Outcome>,
     events: () =>
       peer.all.filter((event): event is CompatibilityEvent => event.type === "compatibility"),
@@ -99,9 +105,10 @@ describe.each(everywhere)("on $version, a $role", ({ version, role, answers }) =
         verdict: "accepted",
         failure: expect.objectContaining({ version, action, kind: "response" }),
         rules: [{ profile: "test-profile", rule: "rename", status: "applied", matches: 1 }],
-        original: received,
-        normalized: response,
       },
+    ]);
+    expect(x.captured).toEqual([
+      { type: "compatibility", event: x.events()[0], original: received, normalized: response },
     ]);
   });
 
@@ -124,9 +131,11 @@ describe.each(everywhere)("on $version, a $role", ({ version, role, answers }) =
       mode: "audit",
       verdict: "accepted",
       rules: [{ status: "would-apply", matches: 1 }],
-      original: received,
-      normalized: response,
     });
+    expect(audit.captured).toEqual([
+      { type: "compatibility", event: audit.events()[0], original: received, normalized: response },
+    ]);
+    expect(strict.captured).toEqual([]);
   });
 
   it.each(running)(
@@ -144,12 +153,8 @@ describe.each(everywhere)("on $version, a $role", ({ version, role, answers }) =
       });
       expect(x.written.slice(1)).toEqual(refusal("TypeConstraintViolation"));
       expect(x.types()).toEqual(["compatibility", "invalid-response"]);
-      expect(x.events()[0]).toMatchObject({
-        verdict: "refused",
-        failure,
-        original: { [key]: null },
-        normalized: {},
-      });
+      expect(x.events()[0]).toMatchObject({ verdict: "refused", failure });
+      expect(x.captured[0]).toMatchObject({ original: { [key]: null }, normalized: {} });
     },
   );
 
@@ -183,7 +188,7 @@ describe.each(everywhere)("on $version, a $role", ({ version, role, answers }) =
     expect(x.types()).toEqual(types);
   });
 
-  it("gives the caller a copy, and no event shows a change to it", async () => {
+  it("gives the caller a copy, and no event or capture shows a change to it", async () => {
     // 1.6 has no custom data: its response is flat.
     const custom = { vendorId: "v", list: [1] };
     const rest = version === "1.6" ? {} : { customData: custom };
@@ -196,9 +201,10 @@ describe.each(everywhere)("on $version, a $role", ({ version, role, answers }) =
     value.customData?.list.push(2);
     value[key] = "changed";
     const [event] = x.events();
-    expect(isDeepFrozen(event)).toBe(true);
-    expect(event?.original).toEqual({ ...received, ...rest });
-    expect(event?.normalized).toEqual({ ...response, ...rest });
+    const [captured] = x.captured;
+    expect([event, captured].every(isDeepFrozen)).toBe(true);
+    expect(captured?.original).toEqual({ ...received, ...rest });
+    expect(captured?.normalized).toEqual({ ...response, ...rest });
   });
 
   it.each(running)("gives a failure of its own to the caller in %s", async (mode) => {
@@ -300,6 +306,18 @@ describe.each(everywhere)("on $version, a $role", ({ version, role, answers }) =
     expect(x.events().map((event) => [event.messageType, event.action, event.verdict])).toEqual(
       reported ? [[3, action, "accepted"]] : [],
     );
+    expect(x.captured).toEqual(
+      reported
+        ? [
+            {
+              type: "compatibility",
+              event: x.events()[0],
+              original: received,
+              normalized: response,
+            },
+          ]
+        : [],
+    );
     expect(x.sent(5)).toHaveLength(answers && mode !== "apply" ? 1 : 0);
     expect(operation.state).toBe("outcome-unknown");
   });
@@ -376,8 +394,8 @@ describe.each(roles)("on 2.1, a %s", (role) => {
     expect(x.sent(5)).toEqual([]);
   });
 
-  it.each(["1.6", "2.0.1"] as const)(
-    "runs no rule on the late reply to a CALL of %s",
+  it.each(["1.6", "2.0.1", "2.1"] as const)(
+    "runs no rule on a reply to a CALL of another connection of %s",
     async (from) => {
       const history: CallHistory = createHistory();
       const old = open(from, role, internalsOf(from), { history });
@@ -385,21 +403,11 @@ describe.each(roles)("on 2.1, a %s", (role) => {
       await old.receive();
       const x = open("2.1", role, offer("apply", rule), { history });
       await x.receive([3, "1", received]);
-      expect(x.faults()).toEqual([late(action)]);
+      expect(x.faults()).toEqual([late(action, "unmatched")]);
+      expect(x.types()).toEqual(["late-response"]);
       expect(x.written).toEqual([]);
     },
   );
-
-  it("runs the rules on the late reply to a CALL of another connection of 2.1", async () => {
-    const history: CallHistory = createHistory();
-    const old = open("2.1", role, internalsOf("2.1"), { history });
-    old.submit();
-    await old.receive();
-    const x = open("2.1", role, offer("apply", rule), { history });
-    await x.receive([3, "1", received]);
-    expect(x.types()).toEqual(["late-response", "compatibility"]);
-    expect(x.written).toEqual([]);
-  });
 });
 
 it("a normalized DataTransfer response is checked by the schema of its request", async () => {
@@ -564,6 +572,8 @@ describe.each(modern)(
         },
       ]);
       expect(isDeepFrozen(x.events()[0])).toBe(true);
+      // A CALLERROR has no payload to capture, and its caller gets it whole.
+      expect(x.captured).toEqual([]);
     });
 
     it("is refused in audit as in strict, and its event says what apply would do", async () => {
