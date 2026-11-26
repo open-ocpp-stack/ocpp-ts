@@ -62,13 +62,15 @@ export interface HandlerLimits {
    * the connections of one station identity, an integer of at least 1:
    * `Infinity` is refused. While at least this many are left, the sessions of
    * that identity refuse new CALLs and SENDs as at `maxInFlight`. The handlers
-   * running when a connection ends are counted even past it. Default: 64.
+   * running when a connection ends are counted even past it: not a hard limit,
+   * each session open at once may add up to `maxInFlight + maxOverdue - 1`
+   * beyond it. Default: 64.
    */
   readonly maxOrphanedPerIdentity?: number | undefined;
   /**
    * As `maxOrphanedPerIdentity`, of all the connections of the endpoint: while at
-   * least this many are left, all its sessions refuse new CALLs and SENDs.
-   * Default: 4096.
+   * least this many are left, all its sessions refuse new CALLs and SENDs, those
+   * of every identity. Not a hard limit either. Default: 4096.
    */
   readonly maxOrphaned?: number | undefined;
   /**

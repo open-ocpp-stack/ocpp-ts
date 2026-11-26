@@ -427,7 +427,7 @@ payload that its public type admits.
 | CALL of a known action that has no handler                                                                  | `NotSupported`                 | `NotSupported`                 | `NotSupported`                                  | "Requested Action is recognized but not supported by the receiver" (J16 Table 7, P4 §4.3). Another reading is possible: the note of P2-21 I07.FR.01 says "Or "NotImplemented" if the message has not been implemented". A vendor action counts as known once it is registered in the offer.                 |
 | A validator that throws on the payload of a CALL                                                            | `InternalError`                | `InternalError`                | `InternalError`                                 | Implementation policy.                                                                                                                                                                                                                                                                                      |
 | A handler that throws or rejects, or a response that is invalid, too large or cannot be encoded             | `InternalError`                | `InternalError`                | `InternalError`                                 | J16 Table 7 and P4 §4.3: "An internal error occurred and the receiver was not able to process the requested Action successfully". An invalid or too large response: implementation policy.                                                                                                                  |
-| CALL above the bound of the messages being handled, or of the overdue handlers                              | `GenericError`                 | `GenericError`                 | `GenericError`                                  | Implementation policy: [limits](#limits).                                                                                                                                                                                                                                                                   |
+| CALL above the bound of the messages being handled, of the overdue or of the orphaned handlers              | `GenericError`                 | `GenericError`                 | `GenericError`                                  | Implementation policy: [limits](#limits).                                                                                                                                                                                                                                                                   |
 | CALL whose handler returns a call error                                                                     | its code                       | its code                       | its code                                        | The application. A code that the edition does not have, or a content that cannot be encoded or is too large, gives `InternalError`: implementation policy ([call errors](#call-errors)).                                                                                                                    |
 | Middleware that throws or rejects, or that gives an outcome that is invalid, too large or cannot be encoded | `InternalError`                | `InternalError`                | `InternalError`                                 | As a handler.                                                                                                                                                                                                                                                                                               |
 | CALL that is not handled before its deadline                                                                | `InternalError`                | `InternalError`                | `InternalError`                                 | Implementation policy: [limits](#limits).                                                                                                                                                                                                                                                                   |
@@ -678,7 +678,8 @@ Neither the handler nor the middleware runs, and the session emits `overload` wi
 gives a code to this case. The code is implementation policy: `GenericError` is for "Any
 other error not covered by the previous ones" (J16 §4.2.3 Table 7), or "Any other error
 not covered by the more specific error codes in this table" (P4-201 and P4-21 §4.3).
-`InternalError` says that "An internal error occurred", and none did. The peer cannot
+`InternalError` says that "An internal error occurred", and none did. Dropping the SEND is
+implementation policy too. The peer cannot
 tell this answer from that to a [duplicate id](#duplicate-ids). The bound comes after
 the checks of the message: a message that they refuse takes no slot and keeps its own
 code.
@@ -739,12 +740,29 @@ connection ends are all counted, even past a bound. The default per identity is 
 may keep overdue. The default of the endpoint is 64 times that. Both are implementation
 policy.
 
-Since a connection that ends adds all its handlers, an identity can pass its bound: one
-below it (63 with the defaults) reaches 142 when a session with 79 handlers ends. With
-that worst case, the default of the endpoint holds 28 identities, not 64. An identity can
-also hold several sessions at once, and each adds its own up to 79 when it ends: 52
-sessions of one identity that end together reach the bound of the endpoint, which then
-refuses for every identity.
+**Not hard limits.** The bounds are checked when a message is admitted, and a handler
+is counted only when its connection ends. Sessions open at the same time all admit while
+the count is below a bound, and each adds what it runs when it ends, past the bound too. A
+session runs at most `maxInFlight + maxOverdue - 1` handlers, 79 with the defaults, so the
+count can reach `maxOrphanedPerIdentity - 1 + 79 × S` for an identity, where S is the
+number of its sessions open at once, and `maxOrphaned - 1 + 79 × S` for the endpoint,
+where S is the number of all its sessions open at once. The endpoint does not bound S:
+the host accepts the connections.
+
+So an identity can pass its bound: one below it (63 with the defaults) reaches 142 when a
+session with 79 handlers ends. With that worst case, the default of the endpoint holds 28
+identities, not 64. An identity can also hold several sessions at once, and each adds its
+own up to 79 when it ends: 52 sessions of one identity that end together reach the bound
+of the endpoint.
+
+**A trade-off, not a protection.** Once the bound of the endpoint is reached, every
+session of the endpoint refuses what it would handle, those of healthy stations
+included, and for good if the orphaned handlers ignore their signal and never end. The
+bounds keep handlers that never end from piling up without limit across reconnections;
+they do not protect the endpoint against resource exhaustion, nor one identity against
+the orphans of another. Capping the share that an identity may take of the bound of the
+endpoint is [#194][i194]. Both answers, `GenericError` for a CALL and a dropped SEND,
+are implementation policy, as above the bound.
 
 **A faulty scheduler.** When it throws instead of taking the deadline, the handler does
 not run: the session emits `receive-error` and answers the CALL `InternalError`, which is a
@@ -1251,4 +1269,5 @@ whose `type` is that of the event. Without it, nothing is captured.
 [i28]: https://github.com/open-ocpp-stack/ocpp-ts/issues/28
 [i30]: https://github.com/open-ocpp-stack/ocpp-ts/issues/30
 [i31]: https://github.com/open-ocpp-stack/ocpp-ts/issues/31
+[i194]: https://github.com/open-ocpp-stack/ocpp-ts/issues/194
 [i54]: https://github.com/open-ocpp-stack/ocpp-ts/issues/54

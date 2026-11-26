@@ -467,3 +467,39 @@ describe("abort listeners that throw", () => {
     expect(await uncaught()).toEqual(["broken", "broken"]);
   });
 });
+
+describe("overshoot of the orphan bounds", () => {
+  // Checked at admission, counted at the end of a registry: each registry open at
+  // once may add up to maxInFlight + maxOverdue - 1 past a count one below a bound.
+  it.each([
+    ["of an identity", { maxOrphanedPerIdentity: 2, maxOrphaned: 100 }, ["x", "x", "x"]],
+    ["of the endpoint", { maxOrphanedPerIdentity: 100, maxOrphaned: 2 }, ["a", "b", "c"]],
+  ])("reaches (bound - 1) + registries × 3 %s", async (_, bounds, [first, left, right]) => {
+    const orphansOf = createOrphans(bounds);
+    const below = open({ orphans: orphansOf(first!) });
+    below.enter("below");
+    below.inFlight.abortAll();
+    // Two registries admit while the count is one below the bound, then end together.
+    const entries = [];
+    for (const identity of [left!, right!]) {
+      const { enter, admit, time, inFlight } = open({ orphans: orphansOf(identity) });
+      const overdue = enter("overdue");
+      await time.advance(1000);
+      // The overdue one last: it is the one that a count of those in flight misses.
+      const filled = [enter("b"), enter("c"), overdue];
+      expect(admit("d")).toEqual({ kind: "full", bound: "in-flight" });
+      entries.push({ filled, inFlight });
+    }
+    for (const { inFlight } of entries) inFlight.abortAll();
+    // 1 + 2 × 3 = 7 are counted: refused until 6 have ended.
+    const next = orphansOf(right!);
+    const handlers = entries.flatMap(({ filled }) => filled);
+    expect(handlers).toHaveLength(6);
+    for (const entry of handlers.slice(0, 5)) {
+      entry.settle();
+      expect(next.full()).toBeDefined();
+    }
+    handlers[5]!.settle();
+    expect(next.full()).toBeUndefined();
+  });
+});

@@ -772,6 +772,7 @@ try {
     "rpc/messages",
     "rpc/middleware",
     "rpc/operations",
+    "rpc/orphans",
     "rpc/outbound",
     "rpc/ports",
     "rpc/session",
