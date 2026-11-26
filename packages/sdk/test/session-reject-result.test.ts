@@ -54,6 +54,24 @@ describe.each(roles)("on 2.1, a %s", (role) => {
     expect(x.sent(5)).toEqual([[5, "1", "FormatViolation", "", {}]]);
   });
 
+  it("keeps the 256 latest CALLs settled with a value, whichever were answered", async () => {
+    const x = open("2.1", role);
+    async function settle(id: number) {
+      const outcome = x.call();
+      await x.receive([3, String(id), response]);
+      await expect(outcome).resolves.toEqual({ ok: true, value: response });
+    }
+    for (let id = 1; id <= 256; id += 1) await settle(id);
+    await expect(reject(x.session, "1", "FormatViolation")).resolves.toEqual(receipt("1"));
+    // The CALL answered leaves room: none of the others is forgotten yet.
+    await settle(257);
+    await expect(reject(x.session, "2", "FormatViolation")).resolves.toEqual(receipt("2"));
+    await settle(258);
+    await settle(259);
+    await expect(reject(x.session, "3", "FormatViolation")).resolves.toEqual(notCorrelated);
+    await expect(reject(x.session, "4", "FormatViolation")).resolves.toEqual(receipt("4"));
+  });
+
   it("answers no id that it never sent", async () => {
     const x = await completed();
     await expect(reject(x.session, "2", "FormatViolation")).resolves.toEqual(notCorrelated);

@@ -223,8 +223,8 @@ export function createInbound({
   const inFlight = createInFlight({ scheduler, ...limits });
   /** The actions of the CALLRESULTs given to the peer, by the ids of its CALLs. */
   const results = createHistory<string>();
-  /** The ids of the CALLs settled with a value, true until the application refuses it. */
-  const values = createHistory<boolean>();
+  /** The ids of the CALLs settled with a value that the application has not refused. */
+  const values = createHistory<true>();
 
   /** For a message that the end may have given up unseen: one that is not in flight. */
   const tell: typeof emit = (occurrence, content) => {
@@ -597,8 +597,9 @@ export function createInbound({
     abort: (cause) => inFlight.abortAll(cause),
     claimResult(messageId) {
       const id = messageId as string;
-      if (values.get(id) !== true) return false;
-      values.record(id, false);
+      if (!values.has(id)) return false;
+      // Forgotten, not recorded again: that would make it the newest.
+      values.delete(id);
       return true;
     },
   };

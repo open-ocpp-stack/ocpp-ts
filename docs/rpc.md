@@ -493,7 +493,10 @@ export async function authorize(
 - It resolves to the receipt of [`send`](#functions), `{ messageId, written: true }`: the
   transport took the text, and nothing is known of the peer. The CALL keeps its outcome.
 - The id must be that of a CALL of this session whose CALLRESULT gave the caller its value, among
-  the last 256. Anything else is `not-correlated`: an id that the session never sent, that of
+  the last 256 such CALLs of the connection not yet refused. The limit counts the CALLs settled
+  with a value, not the CALLs written: a CALL still awaiting its reply, or one that got a
+  CALLERROR, takes no place, and one refused frees its place (implementation policy). Anything
+  else is `not-correlated`: an id that the session never sent, that of
   another connection, a CALL still awaiting its reply, or one that got a CALLERROR, an invalid
   CALLRESULT (already answered) or a late one. Once by CALL, even when the first write failed
   (implementation policy).

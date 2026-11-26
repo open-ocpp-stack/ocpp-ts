@@ -4,6 +4,8 @@ export interface History<Purpose> {
   record(messageId: string, purpose: Purpose): void;
   get(messageId: string): Purpose | undefined;
   has(messageId: string): boolean;
+  /** Forgets `messageId`, if recorded. */
+  delete(messageId: string): void;
 }
 
 /**
@@ -29,5 +31,6 @@ export function createHistory<Purpose>(capacity = 256): History<Purpose> {
     },
     get: (messageId: string) => purposes.get(messageId),
     has: (messageId: string) => purposes.has(messageId),
+    delete: (messageId: string) => void purposes.delete(messageId),
   });
 }
