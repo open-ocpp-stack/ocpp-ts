@@ -24,6 +24,7 @@ import type {
 } from "../validation/index.js";
 import type { RpcErrorCode } from "../wire/index.js";
 import type { OfferCompatibility } from "./compatibility.js";
+import type { CapturedContent } from "./events.js";
 import type { Rejection } from "./rejection.js";
 
 type SessionVersion = ProtocolProfile["version"];
@@ -180,6 +181,8 @@ export interface OfferInternals<V extends SessionVersion = SessionVersion> {
   readonly extensions: ValidationExtensions<V>;
   /** Absent in strict. */
   readonly compatibility?: OfferCompatibility;
+  /** Absent when nothing is captured. */
+  readonly capture?: (content: CapturedContent) => void;
 }
 
 /** What decides of the actions of a session. */

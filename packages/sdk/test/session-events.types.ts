@@ -1,7 +1,11 @@
 // Compiled by `check`, not run.
-import { onEvent } from "../src/index.js";
-import type { NegotiatedSession, SessionEvent } from "../src/index.js";
-import type { SessionEvent as RpcSessionEvent } from "../src/rpc/index.js";
+import { defineOffer, onEvent } from "../src/index.js";
+import type { CapturedContent, NegotiatedSession, Offer, SessionEvent } from "../src/index.js";
+import type {
+  CapturedContent as RpcCapturedContent,
+  SessionEvent as RpcSessionEvent,
+} from "../src/rpc/index.js";
+import { schemas as schemas21 } from "../src/validation/v21.js";
 
 type Equal<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
@@ -94,20 +98,19 @@ onEvent(session, "write-failure", (failure) => {
   // @ts-expect-error A write-failure event carries no cause.
   void failure.cause;
 });
-onEvent(session, "call-result-error", ({ messageId, action, code, description, details }) => {
-  const strings: readonly string[] = [messageId, code, description];
+onEvent(session, "call-result-error", ({ messageId, action, code }) => {
+  const strings: readonly string[] = [messageId, code];
   const answered: string | undefined = action;
-  const data: Readonly<Record<string, unknown>> = details;
-  void [strings, answered, data];
+  void [strings, answered];
   // @ts-expect-error The action is not known without a CALLRESULT that is remembered.
   const known: string = action;
-  // @ts-expect-error What the details hold is for the application to check.
-  const path: string = details["path"];
-  void [known, path];
-  // @ts-expect-error The details are read-only.
-  details["path"] = "/";
+  void known;
 });
 onEvent(session, "call-result-error", (event) => {
+  // @ts-expect-error The description of the peer is captured, never told.
+  void event.description;
+  // @ts-expect-error The details of the peer are captured, never told.
+  void event.details;
   // @ts-expect-error It is no reply to a CALL.
   void event.reply;
   // @ts-expect-error A call-result-error event has no message type: it is always 5.
@@ -198,3 +201,26 @@ onEvent(session, "overload", (event) => {
   const queued: "queue" = event.bound;
   void queued;
 });
+
+// What the peer sent with an event: only the capture of an offer gets it.
+export type SameCapture = Expect<Equal<CapturedContent, RpcCapturedContent>>;
+const capture = (content: CapturedContent) => {
+  const { event } = content;
+  const same: EventOf<"call-result-error"> = event;
+  const description: string = content.description;
+  const data: Readonly<Record<string, unknown>> = content.details;
+  void [same, description, data];
+  // @ts-expect-error What the details hold is for the application to check.
+  const path: string = content.details["path"];
+  void path;
+  // @ts-expect-error The details are read-only.
+  content.details["path"] = "/";
+  // @ts-expect-error What is captured is read-only.
+  content.description = "";
+};
+const capturedOffer = { version: "2.1", binding: "json", schemas: schemas21 } as const;
+// A capture changes nothing in the type of the offer.
+const capturing = defineOffer({ ...capturedOffer, capture });
+export type Captured = Expect<Equal<typeof capturing, Offer<"2.1">>>;
+// @ts-expect-error A capture is a function.
+defineOffer({ ...capturedOffer, capture: true });

@@ -8,6 +8,7 @@ import { isObject } from "../wire/frames.js";
 import type { OfferInternals, VendorActions } from "./actions.js";
 import { createCompatibility } from "./compatibility.js";
 import type { CompatibilityOptions } from "./compatibility.js";
+import type { CapturedContent } from "./events.js";
 import type { CallHistory } from "./engine.js";
 import { limitsOf, middlewareOf } from "./handlers.js";
 import type { HandlerLimits, Middleware } from "./handlers.js";
@@ -96,6 +97,12 @@ interface OfferOptions<V extends OfferVersion, X extends ActionDescriptor> {
    * never runs.
    */
   readonly compatibility?: CompatibilityOptions;
+  /**
+   * Gets what the peer sent with an event of the sessions of this offer, which
+   * the events leave out, right after its event. Default: nothing is captured.
+   * It must not throw: what it throws or rejects is ignored.
+   */
+  readonly capture?: (content: CapturedContent) => void;
 }
 
 interface EndpointOptions<O extends Offers> {
@@ -213,7 +220,11 @@ function snapshot(extensions: unknown): Registries {
 export function defineOffer<const V extends OfferVersion, X extends ActionDescriptor = never>(
   options: OfferOptions<V, X>,
 ): Offer<V, "json", X> {
-  const { version, binding, schemas, compatibility: given } = options;
+  const { version, binding, schemas, compatibility: given, capture } = options;
+  expect(
+    capture === undefined || typeof capture === "function",
+    "The capture of an offer must be a function",
+  );
   expect(offerVersions.includes(version), "An offer is for OCPP 1.6, 2.0.1 or 2.1");
   expect(binding === "json", "An offer is for the JSON binding");
   expect(
@@ -228,7 +239,13 @@ export function defineOffer<const V extends OfferVersion, X extends ActionDescri
   } as unknown as ValidatorOptions<OfferVersion, never>);
   const compatibility = given === undefined ? undefined : createCompatibility(given, version);
   const offer = Object.freeze({ version, binding });
-  offers.set(offer, { version, validator, extensions, ...(compatibility && { compatibility }) });
+  offers.set(offer, {
+    version,
+    validator,
+    extensions,
+    ...(compatibility && { compatibility }),
+    ...(capture && { capture }),
+  });
   return offer as unknown as Offer<V, "json", X>;
 }
 

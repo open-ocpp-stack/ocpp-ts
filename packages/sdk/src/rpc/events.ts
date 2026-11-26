@@ -100,7 +100,8 @@ type Occurrence =
   | { readonly type: "invalid-response"; readonly messageId: string; readonly action: string }
   /**
    * The peer says that it cannot process a CALLRESULT of this session, with a
-   * CALLRESULTERROR (2.1). It is told of, and changes nothing.
+   * CALLRESULTERROR (2.1). It is told of, and changes nothing. Its description and
+   * details are those of the peer: only the capture of the offer gets them.
    */
   | {
       readonly type: "call-result-error";
@@ -108,9 +109,6 @@ type Occurrence =
       /** The action of the CALLRESULT. Absent when none with this id is remembered. */
       readonly action?: string;
       readonly code: string;
-      readonly description: string;
-      /** Frozen, and all that they hold. */
-      readonly details: Payload;
     }
   /** A message was refused for a bound of the handlers. */
   | {
@@ -156,10 +154,28 @@ export interface EventBase {
 
 export type SessionEvent = EventBase & Occurrence;
 
+/**
+ * What the peer sent with an event, which the event leaves out: given only to the
+ * capture of an offer, right after the event. What it holds is frozen, and all
+ * that they hold.
+ */
+export type CapturedContent = {
+  readonly type: "call-result-error";
+  readonly event: Extract<SessionEvent, { readonly type: "call-result-error" }>;
+  readonly description: string;
+  readonly details: Payload;
+};
+
+/** What an event leaves out, before it is captured. */
+type Content = Omit<CapturedContent, "type" | "event">;
+
 /** The events of one session. */
 export interface SessionEvents {
-  /** Never throws. */
-  emit(occurrence: Occurrence): void;
+  /**
+   * Never throws. `content` is read only when there is a capture, after the
+   * listeners: undefined captures nothing.
+   */
+  emit(occurrence: Occurrence, content?: () => Content | undefined): void;
   /** @returns Removes the listener. */
   on(listener: (event: SessionEvent) => void): () => void;
 }
@@ -170,6 +186,15 @@ async function ignoreRejection(value: unknown): Promise<void> {
     await value;
   } catch {
     // Nothing depends on it.
+  }
+}
+
+/** Gives `value` to `observer`, which can neither throw nor reject. */
+function observe<T>(observer: (value: T) => unknown, value: T): void {
+  try {
+    void ignoreRejection(observer(value));
+  } catch {
+    // Observers cannot change the outcome of protocol processing.
   }
 }
 
@@ -185,22 +210,27 @@ export function timestamp(clock: Clock): string {
   }
 }
 
-export function createEvents(clock: Clock): SessionEvents {
+/** `capture`: that of the offer, if any. */
+export function createEvents(
+  clock: Clock,
+  capture?: (content: CapturedContent) => void,
+): SessionEvents {
   const listeners = new Set<(event: SessionEvent) => void>();
   let last = 0;
   return {
-    emit(occurrence) {
+    emit(occurrence, content) {
       // Read first: a clock may have the session emit.
       const at = timestamp(clock);
       const event = Object.freeze({ ...occurrence, sequence: ++last, at });
       const observers = [...listeners];
-      for (const listener of observers) {
-        try {
-          void ignoreRejection(listener(event));
-        } catch {
-          // Observers cannot change the outcome of protocol processing.
-        }
-      }
+      for (const listener of observers) observe(listener, event);
+      if (capture === undefined || content === undefined) return;
+      const captured = content();
+      if (captured === undefined) return;
+      observe(
+        capture,
+        Object.freeze({ type: event.type, event, ...captured }) as unknown as CapturedContent,
+      );
     },
     on(listener) {
       listeners.add(listener);

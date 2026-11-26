@@ -89,7 +89,7 @@ function* valuesOf(container: object): Generator<unknown> {
  * what they hold. Level by level, because the engine does not walk an undeclared
  * property, which may be deep; and no further than either limit.
  */
-function isBeyondLimits(payload: Payload): boolean {
+export function isBeyondLimits(payload: Payload): boolean {
   let left = MAX_VALUES;
   let level: readonly object[] = [payload];
   for (let depth = 0; level.length > 0; depth += 1) {

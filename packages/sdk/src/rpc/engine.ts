@@ -100,7 +100,7 @@ export function createEngine({
 }): Engine {
   const { role, offer } = scope;
   const handlers = new Map<string, Handler>();
-  const events = createEvents(clock);
+  const events = createEvents(clock, offer.capture);
   const outbound = createOutbound<PendingCall, Payload, ReplyFailure>({
     write: (raw) => channel.write(raw),
     scheduler,
@@ -184,7 +184,7 @@ export function createEngine({
     },
     settle: (messageId, read) => outbound.receive(messageId, read),
     fits: (raw) => outbound.fits(raw),
-    emit: (occurrence) => events.emit(occurrence),
+    emit: (occurrence, content) => events.emit(occurrence, content),
     ended: () => ended,
     clock,
     scheduler,

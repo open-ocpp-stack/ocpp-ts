@@ -6,6 +6,7 @@ import { isObject, versionRules } from "../wire/frames.js";
 import type { Payload } from "../wire/index.js";
 import { peer, refusalOf } from "./actions.js";
 import type { ActionScope, EngineScope, OfferInternals } from "./actions.js";
+import { isBeyondLimits } from "./compatibility.js";
 import type { CompatibilityReport } from "./compatibility.js";
 import { messageTypes, timestamp } from "./events.js";
 import type { SessionEvents } from "./events.js";
@@ -559,15 +560,12 @@ export function createInbound({
       return receiveReply(kind, messageId, () => ({ result: { ok: false, error } }));
     }
     const action = results.get(messageId);
-    emit({
-      type: "call-result-error",
-      messageId,
-      ...(action !== undefined && { action }),
-      code,
-      description,
-      // Every listener gets them.
-      details: deepFreeze(details),
-    });
+    emit(
+      { type: "call-result-error", messageId, ...(action !== undefined && { action }), code },
+      // Within the bounds of a payload, which make them safe to freeze. Implementation
+      // policy: beyond them, the event goes alone.
+      () => (isBeyondLimits(details) ? undefined : { description, details: deepFreeze(details) }),
+    );
   }
 
   return {

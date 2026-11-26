@@ -135,9 +135,15 @@ implementation policy where these clauses do not say it.
 
 ### CALLRESULTERROR received
 
-- The session emits `call-result-error`, with the id, the code, the description and the details,
-  deeply frozen, and `action` when the id is that of a CALLRESULT that it remembers. Each copy is
-  told.
+- The session emits `call-result-error`, with the id, the code, and `action` when the id is that
+  of a CALLRESULT that it remembers. Each copy is told.
+- The description and the details are content of the peer: the event leaves them out, and only
+  the `capture` of the offer gets them, deeply frozen, with the event itself. Without a capture,
+  nothing is captured or frozen. Details beyond 64 levels or 50,000 values are not captured
+  (implementation policy). The reason is privacy by default: the project specification asks to
+  "capture metadata by default and require bounded, redacted opt-in raw capture", and #28 for
+  "default metadata-only, redacted" events. One capture serves this event and `compatibility`
+  ([ADR 0014](0014-opt-in-compatibility-profiles.md)).
 - A session remembers its last 256 CALLRESULTs, apart from the ids of its CALLs. One is
   remembered from the start of its write, since the peer may answer before the write has ended,
   even if the transport then rejects it. One that was refused as `queue-full` is not.
@@ -166,8 +172,11 @@ implementation policy where these clauses do not say it.
   its place first. No clause that we found orders them.
 - Bad, because a late CALLRESULT that is refused by its schema has no event of its own: a
   `late-response`, then an outgoing `frame` of type 5.
-- Bad, because `details` that are nested too deep to be frozen give `receive-error` instead of
-  `call-result-error`.
+- Good, because an application that only listens to events never holds what the peer wrote in a
+  CALLRESULTERROR.
+- Bad, because the description and the details need a capture on the offer, which serves every
+  session of the offer: the application matches its content to a session by its event.
+- Bad, because captured `details` beyond the bounds are lost to the application.
 - Bad, because a CALLRESULTERROR that the codec refuses is a `refused-frame` and no more.
 - Bad, because the application cannot send a CALLRESULTERROR for a valid response that it fails
   to process, which is the case of P2-21 I08.
@@ -175,9 +184,9 @@ implementation policy where these clauses do not say it.
 Limits left to other issues:
 
 - [#28](https://github.com/open-ocpp-stack/ocpp-ts/issues/28): the event is that of a session,
-  over the JSON binding only. The contract of the endpoint events is to wire it. This is
-  the first event to carry content of the peer (description, details), which #28 asks to redact by
-  default ("metadata-only, redacted"). No event carries the code of a CALLRESULTERROR sent.
+  over the JSON binding only. The contract of the endpoint events is to wire it, and to decide
+  whether the capture moves there. The session redacts nothing in what it captures. No event
+  carries the code of a CALLRESULTERROR sent.
 - [#29](https://github.com/open-ocpp-stack/ocpp-ts/issues/29): exchanges with other
   implementations (T76).
 
@@ -187,8 +196,8 @@ Limits left to other issues:
   each edition, with `session-scheduling.types.ts` for the types.
 - `session-call-result-error.test.ts` covers what is answered, with which code, and what is not:
   in flight, late, duplicate, unmatched, of another connection or edition, on 1.6 and on 2.0.1.
-- `session-call-result-error-received.test.ts` covers the event, its correlation, and peers that
-  answer every CALLRESULTERROR.
+- `session-call-result-error-received.test.ts` covers the event, its correlation, its capture,
+  and peers that answer every CALLRESULTERROR, with `session-events.types.ts` for the types.
 - `rpc-inbound.test.ts` covers the rule with what the codec refuses.
 
 ## Pros and Cons of the Options
