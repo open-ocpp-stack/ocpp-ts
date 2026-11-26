@@ -334,8 +334,12 @@ nothing.
 - A response must carry required `data` only when its `status` is `Accepted`
   or `Rejected`. OCPP 1.6 core §4.3 says that with `UnknownVendor` « the data
   element SHALL not be present », and leaves `data` to the vendor agreement
-  with `Accepted` or `Rejected` (2.0.1 and 2.1 P01.FR.07 and P02.FR.08 alike),
-  so an `UnknownVendorId` or `UnknownMessageId` response without `data` passes.
+  with `Accepted` or `Rejected`, so an `UnknownVendorId` or `UnknownMessageId`
+  response without `data` passes. OCPP 2.0.1 and 2.1 P01.FR.07 (CSMS to
+  station) and P02.FR.08 (station to CSMS) say that `Accepted`, `Rejected` and
+  the data element SHALL be part of the vendor agreement, and are silent on
+  `data` with the other statuses: applying the same rule there is
+  implementation policy. So is applying it to 1.5, handled like 1.6.
   A `data` such a response does carry is still checked against the response
   schema.
 - In 1.5 and 1.6 `data` is a string and is validated as received: it is never

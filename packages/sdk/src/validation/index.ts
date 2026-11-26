@@ -471,7 +471,9 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
         validator !== undefined &&
         registered?.required?.[kind as CallKind] === true &&
         // OCPP 1.6 core §4.3: data SHALL not be present with UnknownVendor, and is
-        // a vendor agreement with Accepted or Rejected only; 2.0.1 P01.FR.07 alike.
+        // a vendor agreement with Accepted or Rejected only. 2.0.1 and 2.1 P01.FR.07
+        // and P02.FR.08 (SHALL) keep the agreement and are silent on the other
+        // statuses; 1.5 follows 1.6. Both: implementation policy.
         (kind === "request" || isDataAgreed(message.status))
       ) {
         // The engine's `required` diagnostic: at the object missing the property.
