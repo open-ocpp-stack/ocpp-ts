@@ -522,7 +522,11 @@ is told.
   the transport then rejects it, by its session only, and apart from the ids of CALLs: one
   received on another connection has no `action`.
 - The event has the `code`, and neither the description nor the details: they are content of the
-  peer, which only the [capture](#captured-content) of the offer gets.
+  peer, which only the [capture](#captured-content) of the offer gets. The `code` is the string
+  that the peer sent, not checked against the RPC Framework Error Codes table (P4-21 §4.2.3,
+  Table 7: the sender's code "MUST contain a string from" it) and bounded only by the size of
+  the frame. It is content of the peer too, kept in the event so that the application can tell
+  why its response was refused.
 - One that the codec refuses is a `refused-frame` and no more.
 
 ### Over-long descriptions
@@ -1077,7 +1081,9 @@ has these fields:
   that fails.
 - A `receive-error` is also for a scheduler that does not take the deadline of a handler.
 - No event carries a payload, the description or the details of the peer, the cause of a
-  failure or an exception, or the code of a CALLRESULTERROR that the session sends. The payloads
+  failure or an exception, or the code of a CALLRESULTERROR that the session sends. The `code`
+  of `call-result-error` is content of the peer, though: the string sent, unchecked, bounded
+  only by the frame. The payloads
   of `compatibility` and the description and details of `call-result-error` go to the
   [capture](#captured-content) only.
 - The trace of an [invalid CALLRESULT](#invalid-responses) is the incoming `frame`, or

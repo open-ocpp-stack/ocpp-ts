@@ -170,7 +170,9 @@ implementation policy where these clauses do not say it.
 ### CALLRESULTERROR received
 
 - The session emits `call-result-error`, with the id, the code, and `action` when the id is that
-  of a CALLRESULT that it remembers. Each copy is told.
+  of a CALLRESULT that it remembers. Each copy is told. The code is the string that the peer
+  sent, not checked against the RPC Framework Error Codes table and bounded only by the frame:
+  content of the peer, kept in the event.
 - The description and the details are content of the peer: the event leaves them out, and only
   the `capture` of the offer gets them, deeply frozen, with the event itself. Without a capture,
   nothing is captured or frozen. Details beyond 64 levels or 50,000 values are not captured
