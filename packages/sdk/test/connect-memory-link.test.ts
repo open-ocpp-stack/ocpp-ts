@@ -457,26 +457,72 @@ describe("a duplicate frame", () => {
     expect([settled.length, handled]).toEqual([1, ["csms B"]]);
   });
 
-  it.each([undefined, 5])(
-    "settles a call once when it is the CALL, copied after %s ms",
-    async (ms) => {
-      const { time, frames, handled, station, csms } = connected16(({ index }) =>
-        index === 0 ? { kind: "duplicate", ...(ms !== undefined && { ms }) } : deliver,
-      );
-      const boots = track(call(station, "BootNotification", boot("A")));
-      const resets = track(call(csms, "Reset", reset));
-      await time.advance(10);
-      expect(frames.filter(({ index }) => index === 0)).toHaveLength(2);
-      // How many times each handler runs is not settled here.
-      expect(new Set(handled)).toEqual(new Set(["csms A", "station Reset"]));
-      expect(boots).toEqual([{ ok: true, value: accepted(60) }]);
-      expect(resets).toEqual([{ ok: true, value: { status: "Accepted" } }]);
+  /** Calls in both directions, whose CALL is copied at once or after `ms`. */
+  async function duplicatedCalls(ms?: number) {
+    const connected = connected16(({ index }) =>
+      index === 0 ? { kind: "duplicate", ...(ms !== undefined && { ms }) } : deliver,
+    );
+    const { time, frames, handled, station, csms } = connected;
+    const replies: Record<"station" | "csms", unknown[]> = { station: [], csms: [] };
+    for (const session of [station, csms]) {
+      onEvent(session, "frame", ({ direction, messageType }) => {
+        if (direction === "incoming" && messageType !== 2) replies[session.role].push(messageType);
+      });
+    }
+    const boots = track(call(station, "BootNotification", boot("A")));
+    const resets = track(call(csms, "Reset", reset));
+    await time.advance(10);
+    expect(frames.filter(({ index }) => index === 0)).toHaveLength(2);
+    return {
+      outcomes: [boots, resets],
+      replies,
+      handled,
+      /** The next call of each side, once the copies are answered. */
+      next: async () => {
+        const next = [
+          track(call(station, "BootNotification", boot("B"))),
+          track(call(csms, "Reset", reset)),
+        ];
+        await time.advance(0);
+        return next;
+      },
+    };
+  }
+  const afterwards = [
+    [{ ok: true, value: accepted(120) }],
+    [{ ok: true, value: { status: "Accepted" } }],
+  ];
 
-      const next = track(call(station, "BootNotification", boot("B")));
-      await time.advance(0);
-      expect(next).toEqual([{ ok: true, value: accepted(120) }]);
-    },
-  );
+  // Implementation policy: a CALL whose id is being handled is refused.
+  it("settles a call with the refusal of the copy of its CALL that is still handled", async () => {
+    const { outcomes, replies, handled, next } = await duplicatedCalls();
+    const refusal = { kind: "remote", code: "GenericError", description: "", details: {} };
+    const refused = [{ ok: false, error: refusal }];
+    expect(outcomes).toEqual([refused, refused]);
+    // The handler's own reply comes second, and settles nothing.
+    expect(replies).toEqual({ station: [4, 3], csms: [4, 3] });
+    expect(handled.toSorted()).toEqual(["csms A", "station Reset"]);
+
+    expect(await next()).toEqual(afterwards);
+    expect(outcomes).toEqual([refused, refused]);
+    expect(handled.slice(2).toSorted()).toEqual(["csms B", "station Reset"]);
+  });
+
+  it("settles a call with the first of two replies when its CALL is copied after it", async () => {
+    const { outcomes, replies, handled, next } = await duplicatedCalls(5);
+    const settled = [
+      [{ ok: true, value: accepted(60) }],
+      [{ ok: true, value: { status: "Accepted" } }],
+    ];
+    expect(outcomes).toEqual(settled);
+    expect(replies).toEqual({ station: [3, 3], csms: [3, 3] });
+    // An answered CALL is handled again: its id is free.
+    expect(handled.toSorted()).toEqual(["csms A", "csms A", "station Reset", "station Reset"]);
+
+    expect(await next()).toEqual(afterwards);
+    expect(outcomes).toEqual(settled);
+    expect(handled.slice(4).toSorted()).toEqual(["csms B", "station Reset"]);
+  });
 });
 
 describe("a link that ends", () => {

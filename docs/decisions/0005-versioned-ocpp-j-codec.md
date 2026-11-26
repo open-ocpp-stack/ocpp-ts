@@ -74,13 +74,19 @@ limits) the codec exists to settle, and the package is pre-1.0.
   `ProtocolError` for 2.x), a 2.1 SEND is not answered, and both emit the
   `invalid-payload` session event. A signed CALL whose extension or payload
   is malformed stays ignored.
-- Neutral, because the session tolerates on reception a CALLERROR that the
-  codec refuses only for a field limit (a 2.x description over 255
-  characters) when its message id is usable: the pending call still settles
-  as a `remote` error carrying the frame's code, description and details.
-  `decodeFrame` still reports the diagnostic.
-- Bad, because the session still does not send the response a refused frame
-  is owed (M2, #18, #19).
+- Good, because the session is strict about a CALLERROR that the codec refuses,
+  even for a field limit only (a 2.x description over 255 characters, P4 Table 7
+  `string[255]`; 1.6 sets no limit). When its message id is that of a pending
+  call, the call settles as an `invalid-response` failure and the session emits
+  `refused-frame` and `invalid-response`. Accepting the description would be an
+  opt-in compatibility rule
+  ([#24](https://github.com/open-ocpp-stack/ocpp-ts/issues/24)).
+- Good, because the session sends the response that `decodeFrame` reports a
+  refused frame is owed, and nothing when none is. Two exceptions: a malformed
+  signed CALL stays ignored, as above
+  ([#54](https://github.com/open-ocpp-stack/ocpp-ts/issues/54)), and a CALL
+  refused for its payload first gets the code of its refusal when its id is
+  still being handled or its action may not be received.
 - Good, because `encodeFrame` refuses, as `invalid-payload` naming the
   value's JSON pointer, a frame carrying a value JSON would drop, rewrite or
   write unchecked (`undefined`, a non-finite number, a function, a symbol, a
@@ -162,4 +168,5 @@ its keys do not show (#77) », « encodeFrame reads each value of the frame once
 
 Signed 2.0.1 and 2.1 CALL frames (five elements, action suffixed `-Signed`)
 are decoded without extracting or verifying the signature (#54). Sending
-owed responses belongs to the RPC engine (#19, #21).
+owed responses belongs to the RPC engine
+([ADR 0011](0011-rpc-engine-on-decoded-messages.md), #21).

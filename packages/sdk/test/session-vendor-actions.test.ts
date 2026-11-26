@@ -18,7 +18,7 @@ import { offerInternals } from "../src/rpc/endpoint.js";
 import { defineAction } from "../src/validation/index.js";
 import { schemas as schemas16 } from "../src/validation/v16.js";
 import { schemas as schemas21 } from "../src/validation/v21.js";
-import { offer16, offer21, openPeer, untyped, unwrap } from "./session-peer.js";
+import { offer16, offer21, openPeer, reported, untyped, unwrap } from "./session-peer.js";
 
 const object = (property: string, type: string) => ({
   $schema: "http://json-schema.org/draft-04/schema#",
@@ -73,7 +73,7 @@ function peer(
   const { session, listener } = openPeer(version as "1.6", role, write, options);
   for (const type of ["handler-error", "invalid-payload", "receive-error"] as const) {
     onEvent(session, type, (event) => {
-      events.push({ ...event });
+      events.push(reported(event));
     });
   }
   return {
@@ -145,7 +145,7 @@ describe("a vendor action", () => {
     });
     unregister();
     await expect(call(station, "VendorReport", { level: 1 })).resolves.toMatchObject({
-      error: { kind: "remote", code: "NotImplemented" },
+      error: { kind: "remote", code: "NotSupported" },
     });
   });
 

@@ -20,3 +20,4 @@ recommends. A decision that is replaced is not edited away: its status becomes
 | [0008](0008-derived-json-binding-for-ocpp-12-and-15.md)           | accepted                | Derive the JSON binding of OCPP 1.2 and 1.5 from the pinned WSDLs   |
 | [0009](0009-project-semgrep-rules-and-offline-dependency-scan.md) | accepted                | Scan with project Semgrep rules and an offline OSV database         |
 | [0010](0010-self-contained-coverage-gate.md)                      | accepted                | Gate coverage inside CI, without an external service                |
+| [0011](0011-rpc-engine-on-decoded-messages.md)                    | accepted                | An RPC engine on decoded messages                                   |

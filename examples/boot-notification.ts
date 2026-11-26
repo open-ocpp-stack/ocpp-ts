@@ -35,7 +35,7 @@ unregister();
 if (!result.ok || result.value.status !== "Accepted" || result.value.interval !== 60) {
   throw new Error("BootNotification failed: " + JSON.stringify(result));
 }
-if (sdk.call !== call || typeof wire.decodeFrame !== "function" || !model.prototypeActions) {
+if (sdk.call !== call || typeof wire.decodeFrame !== "function" || !model.actionCatalog) {
   throw new Error("Public exports failed to load");
 }
 console.log(JSON.stringify(result.value));

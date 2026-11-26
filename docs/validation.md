@@ -2,7 +2,7 @@
 
 `/validation` checks OCPP-J messages of one version, strictly. It returns the
 OCPP error code a receiver would answer with; it sends nothing. Answering a
-CALL, a CALLRESULT or a SEND is the RPC layer's job (#19, #21).
+CALL, a CALLRESULT or a SEND is the job of a [session](rpc.md).
 
 ## Three layers
 
@@ -101,7 +101,9 @@ What the standard asks of a receiver whose message is parsed but invalid.
 | Schema-invalid SEND     | no SEND                                      | no SEND                                                                 | no answer: a SEND is never answered (§4.2.4) |
 
 The validator returns the code in every case; whether to answer, drop or
-ignore is decided by the RPC layer (#19, #21).
+ignore is decided by a [session](rpc.md#answers). It answers an invalid request,
+drops an invalid SEND, and settles the call of an invalid response, which it does
+not answer yet, 2.1 included (#21).
 
 [^fv]:
     P4-21 §4.2.5 (diagram) and a P2-21 use case (local cost, tariff in

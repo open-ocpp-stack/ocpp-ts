@@ -10,7 +10,6 @@ import {
 } from "../src/index.js";
 import type {
   CallFailure,
-  EndpointConfig,
   JsonProfile,
   NegotiatedSession,
   ProtocolProfile,
@@ -38,7 +37,6 @@ declare const json201: Session<"2.0.1", "json", "station">;
 declare const json21: Session<"2.1", "json", "station">;
 declare const csms21: Session<"2.1", "json", "csms">;
 declare const negotiated: NegotiatedSession;
-declare const config: EndpointConfig;
 
 const legacyBoot = { chargePointVendor: "Example", chargePointModel: "A" };
 const modernBoot = {
@@ -108,8 +106,8 @@ async function contract() {
   void unknownType;
   // @ts-expect-error The version and role have not been narrowed.
   await call(negotiated, "BootNotification", legacyBoot);
-  // @ts-expect-error Endpoint configuration is a pre-negotiation value.
-  await call(config, "BootNotification", legacyBoot);
+  // @ts-expect-error An endpoint is a pre-negotiation value.
+  await call(createStation({ offers: [offer16] }), "BootNotification", legacyBoot);
   // @ts-expect-error A structural object cannot manufacture a negotiated session.
   await call({ version: "1.6", binding: "json", role: "station" }, "BootNotification", legacyBoot);
   // @ts-expect-error Copying the public metadata cannot copy the session identity.
@@ -206,22 +204,10 @@ function legacyOffers() {
   const json12: JsonProfile = { version: "1.2", binding: "json" };
   // @ts-expect-error OCPP 1.5 is not a JSON profile.
   const json15: JsonProfile = { version: "1.5", binding: "json" };
-  const station12: EndpointConfig = {
-    role: "station",
-    // @ts-expect-error An endpoint cannot offer OCPP 1.2 JSON.
-    offers: [{ version: "1.2", binding: "json" }],
-  };
-  const station15: EndpointConfig = {
-    role: "station",
-    // @ts-expect-error An endpoint cannot offer OCPP 1.5 SOAP, even after a supported profile.
-    offers: [
-      { version: "1.6", binding: "json" },
-      { version: "1.5", binding: "soap" },
-    ],
-  };
   const connection = {
     role: "station",
     binding: "json",
+    clock: { now: () => 0, date: () => new Date(0) },
     ids: { next: () => "1" },
     identity: "station",
     transport: { write: async () => {}, subscribe: () => {}, close: () => {} },
@@ -232,18 +218,7 @@ function legacyOffers() {
   openSession({ ...connection, offer: { ...offer, version: "1.2" } });
   // @ts-expect-error No session can be opened on OCPP 1.5.
   openSession({ ...connection, offer: { ...offer, version: "1.5" } });
-  return [
-    session12,
-    session15,
-    profile12,
-    profile15,
-    soap12,
-    soap15,
-    json12,
-    json15,
-    station12,
-    station15,
-  ];
+  return [session12, session15, profile12, profile15, soap12, soap15, json12, json15];
 }
 
 void legacyOffers;

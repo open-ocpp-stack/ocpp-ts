@@ -1,0 +1,174 @@
+import { describe, expect, it } from "vite-plus/test";
+import { createCsms, createStation, onCall, onEvent, submit } from "../src/index.js";
+import type { Clock, NegotiatedSession, SessionEvent } from "../src/index.js";
+import { createVirtualTime } from "../src/testing/index.js";
+import { connectMemory } from "../src/transports/memory.js";
+import { watchRejections } from "./rpc-integration-pair.js";
+import { offer16, openPeer, unwrap } from "./session-peer.js";
+
+const types = [
+  "frame",
+  "handler-error",
+  "invalid-payload",
+  "invalid-response",
+  "receive-error",
+  "refused-frame",
+  "write-failure",
+] as const;
+
+/** The events of `session` as they are emitted, whatever their type. */
+function observe(session: NegotiatedSession) {
+  const events: SessionEvent[] = [];
+  for (const type of types) onEvent(session, type, (event) => events.push(event));
+  return events;
+}
+
+const start = "2026-01-01T00:00:00.000Z";
+const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
+const boot = { chargePointVendor: "Example", chargePointModel: "A" };
+const sequences = (events: readonly SessionEvent[]) => events.map(({ sequence }) => sequence);
+
+describe("events of a session", () => {
+  watchRejections();
+
+  it("are numbered from 1 across their types, and dated by the clock", async () => {
+    const time = createVirtualTime({ start: new Date(start) });
+    const { session, listener } = openPeer("1.6", "station", async () => {}, { clock: time.clock });
+    const events = observe(session);
+    onCall(session, "Reset", () => {
+      throw new Error("handler failure");
+    });
+    listener.message('[2,"call-1","Reset",{"type":"Soft"}]');
+    await turn();
+    await time.advance(1500);
+    listener.message('[2,"call-2","Reset",null]');
+    await turn();
+    expect(events.map(({ type, sequence, at }) => [type, sequence, at])).toEqual([
+      ["frame", 1, start],
+      ["handler-error", 2, start],
+      ["frame", 3, start],
+      ["frame", 4, "2026-01-01T00:00:01.500Z"],
+      ["invalid-payload", 5, "2026-01-01T00:00:01.500Z"],
+      ["frame", 6, "2026-01-01T00:00:01.500Z"],
+    ]);
+    expect(events.every((event) => Object.isFrozen(event))).toBe(true);
+  });
+
+  it("are numbered per session, observed or not", async () => {
+    const [first, second] = [0, 1].map(() => openPeer("1.6", "station", async () => {}));
+    first!.listener.message('[4,"1","InternalError","",{}]');
+    const [seen, others] = [observe(first!.session), observe(second!.session)];
+    first!.listener.message('[4,"2","InternalError","",{}]');
+    second!.listener.message('[4,"1","InternalError","",{}]');
+    expect([sequences(seen), sequences(others)]).toEqual([[2], [1]]);
+  });
+
+  it("are dated by the clock of their own endpoint", async () => {
+    const times = ["2026-01-01T00:00:00.000Z", "2030-01-01T00:00:00.000Z"] as const;
+    const [ofStation, ofCsms] = times.map(
+      (at) => createVirtualTime({ start: new Date(at) }).clock,
+    ) as [Clock, Clock];
+    const { station, csms } = unwrap(
+      connectMemory(
+        createStation({ offers: [offer16], clock: ofStation }),
+        createCsms({ offers: [offer16], clock: ofCsms }),
+      ),
+    );
+    const [seen, others] = [observe(station), observe(csms)];
+    await submit(station, "BootNotification", boot).outcome;
+    await turn();
+    expect(seen.map(({ at }) => at)).toEqual([times[0], times[0]]);
+    expect(others.map(({ at }) => at)).toEqual([times[1], times[1]]);
+  });
+
+  it.each<[string, () => unknown]>([
+    [
+      "throws",
+      () => {
+        throw new Error("clock failure");
+      },
+    ],
+    ["gives an invalid date", () => new Date(Number.NaN)],
+    ["gives no date", () => undefined],
+    ["gives a text", () => start],
+    ["gives an imitation", () => ({ toISOString: () => 1 })],
+    ["gives a rejected promise", () => Promise.reject(new Error("clock failure"))],
+  ])("keep a real date with a clock that %s", async (_, date) => {
+    const clock = { now: () => 0, date } as unknown as Clock;
+    const written: unknown[] = [];
+    const write = async (raw: string) => void written.push(JSON.parse(raw));
+    const { session, listener } = openPeer("1.6", "station", write, { clock });
+    const events = observe(session);
+    onCall(session, "Reset", () => ({ status: "Accepted" }));
+    const before = Date.now();
+    listener.message('[2,"call-1","Reset",{"type":"Soft"}]');
+    await turn();
+    expect(written).toEqual([[3, "call-1", { status: "Accepted" }]]);
+    expect(sequences(events)).toEqual([1, 2]);
+    for (const { at } of events) {
+      expect(at).toBe(new Date(at).toISOString());
+      expect(Date.parse(at)).toBeGreaterThanOrEqual(before);
+      expect(Date.parse(at)).toBeLessThanOrEqual(Date.now());
+    }
+  });
+
+  it("call the clock on its own object", () => {
+    class Fixed implements Clock {
+      readonly #at = new Date(start);
+      now = () => 0;
+      date() {
+        return this.#at;
+      }
+    }
+    const { session, listener } = openPeer("1.6", "csms", async () => {}, { clock: new Fixed() });
+    const events = observe(session);
+    listener.message('[4,"1","InternalError","",{}]');
+    expect(events.map(({ at }) => at)).toEqual([start]);
+  });
+
+  it("keep increasing when the clock has the session emit", () => {
+    let again = true;
+    const { session, listener } = openPeer("1.6", "csms", async () => {}, {
+      clock: {
+        now: () => 0,
+        date: () => {
+          if (again) {
+            again = false;
+            listener.message('[4,"inner","InternalError","",{}]');
+          }
+          return new Date(start);
+        },
+      },
+    });
+    const events = observe(session);
+    listener.message('[4,"outer","InternalError","",{}]');
+    expect(sequences(events)).toEqual([1, 2]);
+  });
+
+  it("do not depend on their observers", async () => {
+    const { session, listener } = openPeer("1.6", "csms", async () => {});
+    const failing = [
+      () => {
+        throw new Error("observer failure");
+      },
+      () => Promise.reject(new Error("observer failure")),
+    ];
+    for (const observer of failing) onEvent(session, "frame", observer);
+    const events = observe(session);
+    const removed: SessionEvent[] = [];
+    const remove = onEvent(session, "frame", (event) => removed.push(event));
+    remove();
+    remove();
+    const unhandled: unknown[] = [];
+    const probe = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", probe);
+    try {
+      listener.message('[4,"1","InternalError","",{}]');
+      await turn();
+      await turn();
+    } finally {
+      process.off("unhandledRejection", probe);
+    }
+    expect([sequences(events), removed, unhandled]).toEqual([[1], [], []]);
+  });
+});

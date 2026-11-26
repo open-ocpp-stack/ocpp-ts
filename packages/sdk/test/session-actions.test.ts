@@ -16,7 +16,7 @@ import {
 } from "../src/index.js";
 import type { Binding, Role } from "../src/index.js";
 import { offerInternals } from "../src/rpc/endpoint.js";
-import type { OfferInternals } from "../src/rpc/session.js";
+import type { OfferInternals } from "../src/rpc/actions.js";
 import { defineAction } from "../src/validation/index.js";
 import { schemas as schemas16 } from "../src/validation/v16.js";
 import { forgeries, offer16, openPeer, untyped } from "./session-peer.js";
@@ -243,12 +243,12 @@ describe("actions without a route between a station and a CSMS", () => {
     },
   );
 
-  it("answers NotImplemented to a known action without handler", async () => {
+  it("answers NotSupported to a known action without handler", async () => {
     const station = peer("2.1", "station");
     const variable = { component: { name: "Clock" }, variable: { name: "DateTime" } };
-    await expectAnswer(station, "GetVariables", "NotImplemented", { getVariableData: [variable] });
+    await expectAnswer(station, "GetVariables", "NotSupported", { getVariableData: [variable] });
     const soap = peer("1.6", "station", { binding: "soap" });
-    await expectAnswer(soap, "Reset", "NotImplemented", { type: "Soft" });
+    await expectAnswer(soap, "Reset", "NotSupported", { type: "Soft" });
   });
 
   it("keeps a handler registered again, whatever its first registration does", async () => {

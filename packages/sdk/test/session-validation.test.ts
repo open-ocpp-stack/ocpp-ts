@@ -5,7 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { call, defineOffer, onCall, onEvent, onSend, send, submit } from "../src/index.js";
 import type { Binding, Role } from "../src/index.js";
 import { offerInternals } from "../src/rpc/endpoint.js";
-import type { OfferInternals } from "../src/rpc/session.js";
+import type { OfferInternals } from "../src/rpc/actions.js";
 import { createValidator, defineDataTransfer } from "../src/validation/index.js";
 import type { VersionSchemas } from "../src/validation/index.js";
 import { schemas as schemas16 } from "../src/validation/v16.js";
@@ -17,7 +17,7 @@ import {
   PROPERTY_TEST_TIMEOUT,
   propertySettings,
 } from "./property-settings.js";
-import { openPeer, untyped } from "./session-peer.js";
+import { openPeer, reported, untyped } from "./session-peer.js";
 
 type SessionVersion = "1.6" | "2.0.1" | "2.1";
 type Json = Readonly<Record<string, unknown>>;
@@ -101,7 +101,7 @@ function peer(
   );
   for (const type of ["handler-error", "invalid-payload", "receive-error"] as const) {
     onEvent(session, type, (event) => {
-      events.push({ ...event });
+      events.push(reported(event));
     });
   }
   onEvent(session, "frame", ({ direction, messageType }) => {

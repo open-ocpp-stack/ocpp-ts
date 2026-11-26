@@ -1,0 +1,112 @@
+import type { DiagnosticReason, OcppFrame } from "../wire/index.js";
+import type { OutboundMessage } from "./messages.js";
+import { systemClock } from "./ports.js";
+import type { Clock } from "./ports.js";
+
+/** The message type number by which events report each kind. */
+export const messageTypes = Object.freeze({
+  call: 2,
+  result: 3,
+  error: 4,
+  "result-error": 5,
+  send: 6,
+} as const satisfies Record<OutboundMessage["kind"], OcppFrame[0]>);
+
+/** What happened, before its event is numbered and dated. */
+type Occurrence =
+  | {
+      readonly type: "frame";
+      readonly direction: "incoming" | "outgoing";
+      readonly messageType: OcppFrame[0];
+      readonly messageId: string;
+    }
+  | { readonly type: "handler-error"; readonly messageId: string; readonly action: string }
+  | {
+      readonly type: "invalid-payload";
+      readonly messageType: 2 | 6;
+      readonly messageId: string;
+      readonly action: string;
+    }
+  /** A CALL in flight was settled by a reply that the session refuses. */
+  | { readonly type: "invalid-response"; readonly messageId: string; readonly action: string }
+  /** A message could not be processed, or its reply could not be encoded. */
+  | { readonly type: "receive-error" }
+  /** A text was received that the edition of the session does not admit. */
+  | {
+      readonly type: "refused-frame";
+      readonly reason: DiagnosticReason;
+      /** Absent when it cannot be read, or is none of OCPP-J. */
+      readonly messageType?: OcppFrame[0];
+      /** As it was read: possibly empty or too long. */
+      readonly messageId?: string;
+    }
+  /** A reply was not handed over: the peer is left without it. */
+  | {
+      readonly type: "write-failure";
+      readonly messageType: 3 | 4 | 5;
+      readonly messageId: string;
+    };
+
+interface EventBase {
+  /** Position of the event among all those of its session, from 1. */
+  readonly sequence: number;
+  /** Time of the event by the clock of the endpoint, in ISO 8601 and UTC. */
+  readonly at: string;
+}
+
+export type SessionEvent = EventBase & Occurrence;
+
+/** The events of one session. */
+export interface SessionEvents {
+  /** Never throws. */
+  emit(occurrence: Occurrence): void;
+  /** @returns Removes the listener. */
+  on(listener: (event: SessionEvent) => void): () => void;
+}
+
+/** Keeps the rejection of what may be a promise from being unhandled. Never rejects. */
+async function ignoreRejection(value: unknown): Promise<void> {
+  try {
+    await value;
+  } catch {
+    // Nothing depends on it.
+  }
+}
+
+/** A faulty clock dates no event: the clock of the system does. */
+function timestamp(clock: Clock): string {
+  let date: unknown;
+  try {
+    date = clock.date();
+    return Date.prototype.toISOString.call(date);
+  } catch {
+    void ignoreRejection(date);
+    return systemClock.date().toISOString();
+  }
+}
+
+export function createEvents(clock: Clock): SessionEvents {
+  const listeners = new Set<(event: SessionEvent) => void>();
+  let last = 0;
+  return {
+    emit(occurrence) {
+      // Read first: a clock may have the session emit.
+      const at = timestamp(clock);
+      const event = Object.freeze({ ...occurrence, sequence: ++last, at });
+      const observers = [...listeners];
+      for (const listener of observers) {
+        try {
+          void ignoreRejection(listener(event));
+        } catch {
+          // Observers cannot change the outcome of protocol processing.
+        }
+      }
+    },
+    on(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}

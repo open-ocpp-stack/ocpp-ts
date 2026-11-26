@@ -167,7 +167,9 @@ perform either interaction would return separate `response` and `one-way`
 outcomes. Its one-way outcome reports local write completion.
 `send` itself stays exclusive to normative SEND.
 
-An optional object façade could delegate to the same engine. Compare
+An optional object façade could delegate to the same engine.
+[ADR 0011](../decisions/0011-rpc-engine-on-decoded-messages.md) adopts neither a façade
+nor dynamic dispatch. Compare
 Result-first methods and a throwing convenience method with real consumers
 before adding either. Define one primary handler return contract, including
 how asynchronous results, ordinary application rejection and unexpected
