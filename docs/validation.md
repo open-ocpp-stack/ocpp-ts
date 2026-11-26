@@ -333,7 +333,8 @@ supported keywords, else `createValidator` throws a `TypeError`. The limits of
 [`multipleOf`](#multipleof) depend on the divisor it declares. There is no
 module-level registry: two validators of one version with different registries
 give different results, and changing the input objects afterwards changes
-nothing.
+nothing. A registry is what this side knows, never what the peer supports: no
+session learns or negotiates that ([vendor extensions](rpc.md#vendor-extensions)).
 
 | Registry       | Descriptor                                                                         | Applies to                                                              |
 | -------------- | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |

@@ -148,6 +148,31 @@ DataTransfer response with the `vendorId` and `messageId` of the request as it
 travelled. A reply can settle a CALL before the write of the CALL has ended. If that
 write fails afterwards, the outcome does not change.
 
+## Vendor extensions
+
+A negotiation settles the OCPP version, as the subprotocol of a WebSocket
+connection does (J16 §3.1.2, P4 §3.1.2), and nothing else. The extensions of an
+offer, its vendor actions, DataTransfer and CustomData registrations, are what the
+endpoint knows. The session never learns or negotiates which of them the peer
+supports, and the two ends may hold different registries (implementation policy).
+
+- A peer that does not know a vendor action answers its CALL with the CALLERROR
+  `NotImplemented`, "Requested Action is not known by receiver", and one that knows it
+  without supporting it with `NotSupported` (J16 Table 7, P4 §4.3). The call fails
+  as `remote` with that code. This package answers the same way ([answers](#answers)).
+- A peer that has no implementation for the `vendorId` of a DataTransfer gives a
+  normal response, a success here, with the status `UnknownVendorId`, or
+  `UnknownMessageId` for its `messageId`: OCPP 1.6 Edition 2 §4.3, and P2-201 and
+  P2-21 P01.FR.05 to .06 and P02.FR.06 to .07, say that it "SHALL return" them (the
+  first written `UnknownVendor` there). A session hands a DataTransfer it receives to
+  its handler, which gives that status.
+- No clause makes a peer act on a `customData` object: P4 chapter 9 defines only its
+  `vendorId`.
+
+Which extensions both ends support is an agreement between their parties, as OCPP
+1.6 Edition 2 §4.3 says of the data of a DataTransfer. The application owns it: the
+session neither checks nor records it.
+
 ## Scheduling
 
 [ADR 0012](decisions/0012-outbound-scheduling-of-sessions.md) records why. Unless a clause is
