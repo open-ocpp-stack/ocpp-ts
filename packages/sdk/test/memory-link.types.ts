@@ -31,6 +31,9 @@ const deliveries: readonly MemoryDelivery[] = [
   { kind: "duplicate" },
   { kind: "duplicate", copies: 2 },
   { kind: "duplicate", ms: 1 },
+  { kind: "reject", delivered: true },
+  { kind: "reject", delivered: false, cause: new Error("reset") },
+  { kind: "reject", delivered: false, cause: "reset" },
 ];
 const describeFrame = (frame: MemoryFrame): readonly [Role, string, number] => [
   frame.from,
@@ -44,6 +47,12 @@ const noDuration: MemoryDelivery = { kind: "delay" };
 const delayedDrop: MemoryDelivery = { kind: "drop", ms: 1 };
 // @ts-expect-error an unknown fault
 const unknownFault: MemoryDelivery = { kind: "corrupt" };
+// @ts-expect-error a rejection says whether the frame arrived
+const undecided: MemoryDelivery = { kind: "reject" };
+// @ts-expect-error a rejection says it with a boolean
+const vague: MemoryDelivery = { kind: "reject", delivered: "maybe" };
+// @ts-expect-error a rejection has no delay
+const delayedRejection: MemoryDelivery = { kind: "reject", delivered: true, ms: 1 };
 // @ts-expect-error intercept decides for each frame
 createMemoryLink({ intercept: () => {} });
 // @ts-expect-error intercept decides synchronously
@@ -64,4 +73,13 @@ const readFrame = (frame: MemoryFrame): void => {
 };
 
 export const positive = [scripted, station, csms, connected, deliveries, describeFrame];
-export const negative = [noDuration, delayedDrop, unknownFault, notATransport, readFrame];
+export const negative = [
+  noDuration,
+  delayedDrop,
+  unknownFault,
+  undecided,
+  vague,
+  delayedRejection,
+  notATransport,
+  readFrame,
+];
