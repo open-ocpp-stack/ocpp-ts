@@ -10,6 +10,7 @@ import type {
   SessionEvent,
   SessionIdentity,
 } from "../src/index.js";
+import * as sdk from "../src/index.js";
 import type { MemorySessions } from "../src/transports/memory.js";
 import { schemas } from "../src/validation/v16.js";
 
@@ -51,3 +52,10 @@ export const noOffer: Offers = [];
 export const noTime: EventBase = { sequence: 1 };
 // @ts-expect-error a session is not any object
 export const forgedSession: SessionIdentity<never> = {};
+// The identity types have no value: the entry point exports none under their names.
+// @ts-expect-error an offer identity is a type, with no value to test against
+export const offerTested = offer instanceof sdk.OfferIdentity;
+// @ts-expect-error an endpoint identity is a type, with no constructor
+export const builtStation = new sdk.EndpointIdentity();
+// @ts-expect-error a session identity is a type, not a value
+export const sessionValue = sdk.SessionIdentity;

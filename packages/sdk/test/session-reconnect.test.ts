@@ -473,4 +473,29 @@ describe("the histories of a CSMS", () => {
   it("keeps the history of an identity that connected again", async () => {
     expect(await idAfter(1025, "after")).toBe("b");
   });
+
+  it("evicts by last disconnection, not by first", async () => {
+    const ids = scriptedIds("a");
+    const x = reconnecting("2.0.1", "csms", ids);
+    /** Has a new connection of `identity` send a CALL, end it, and gives its id. */
+    async function idOf(identity: string, ...script: string[]) {
+      ids.script.splice(0, ids.script.length, ...script);
+      const connection = x.connect(identity);
+      const operation = connection.submit("data");
+      await x.settle();
+      await connection.receive(operation.messageId, "data");
+      expect(await operation.outcome).toEqual(replied("data"));
+      await connection.disconnect();
+      return operation.messageId;
+    }
+    expect(await idOf("A", "a")).toBe("a");
+    expect(await idOf("B", "a")).toBe("a");
+    await x.connect("A").disconnect();
+    for (let index = 0; index < 1023; index += 1) {
+      await x.connect(`other-${index}`).disconnect();
+    }
+    // A first: the disconnection of B would push A out.
+    expect(await idOf("A", "a", "b")).toBe("b");
+    expect(await idOf("B", "a", "b")).toBe("a");
+  });
 });
