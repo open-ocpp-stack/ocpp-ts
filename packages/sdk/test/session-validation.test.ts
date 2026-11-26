@@ -139,7 +139,7 @@ const invalidRequest = (version: SessionVersion, action: string, code: string, k
   ({
     ok: false,
     error: {
-      kind: "invalid-request",
+      kind: "invalid-payload",
       failure: {
         version,
         action,
@@ -322,7 +322,7 @@ describe("the payload that travels is the one checked", () => {
     void csms.call("Reset", request(changing("Soft", "Invalid")));
     expect(csms.written).toEqual([[2, "1", "Reset", { type: "Soft" }]]);
     await expect(csms.call("Reset", request(changing("Invalid", "Soft")))).resolves.toMatchObject({
-      error: { kind: "invalid-request", failure: { code: "PropertyConstraintViolation" } },
+      error: { kind: "invalid-payload", failure: { code: "PropertyConstraintViolation" } },
     });
     expect(csms.written).toHaveLength(1);
   });

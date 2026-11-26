@@ -174,7 +174,7 @@ describe("an engine over any channel", () => {
     const { engine, written, events } = open("station");
     const failures = [
       [undefined, { kind: "transport", cause: "nothing to carry" }],
-      [{}, { kind: "invalid-request", failure: expect.anything() }],
+      [{}, { kind: "invalid-payload", failure: expect.anything() }],
     ] as const;
     for (const [payload, error] of failures) {
       const call = engine.submit("BootNotification", payload).outcome;
@@ -286,7 +286,7 @@ describe("the operations of an engine", () => {
     const { engine } = open("csms");
     const refused = [
       [engine.submit("Nothing", soon), "unsupported-action"],
-      [engine.submit("Reset", {}), "invalid-request"],
+      [engine.submit("Reset", {}), "invalid-payload"],
       [engine.submit("Reset", undefined), "transport"],
     ] as const;
     expect(refused.map(([{ messageId }]) => messageId)).toEqual(["1", "2", "3"]);

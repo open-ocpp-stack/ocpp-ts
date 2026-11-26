@@ -427,7 +427,7 @@ describe.each(everywhere)("the traffic of a $version $role", ({ version, role })
     });
     expect([...new Set(kinds)].sort()).toEqual([
       "canceled",
-      "invalid-request",
+      "invalid-payload",
       "invalid-response",
       "ok",
       "outcome-unknown",
@@ -539,7 +539,7 @@ describe("what a session sends is checked as in strict", () => {
       const operation = untyped(submit, session, "DataTransfer", request) as Operation<unknown>;
       await expect(operation.outcome).resolves.toMatchObject({
         ok: false,
-        error: { kind: "invalid-request", failure: { action: "DataTransfer", kind: "request" } },
+        error: { kind: "invalid-payload", failure: { action: "DataTransfer", kind: "request" } },
       });
     }
     expect(written).toEqual([]);
@@ -631,7 +631,7 @@ describe("a SEND is checked as in strict", () => {
     const outcome = untyped(send, session, "NotifyPeriodicEventStream", invalid);
     await expect(outcome).resolves.toMatchObject({
       ok: false,
-      error: { kind: role === "station" ? "invalid-request" : "unsupported-action" },
+      error: { kind: role === "station" ? "invalid-payload" : "unsupported-action" },
     });
     expect(written).toEqual([]);
     if (role === "station") {

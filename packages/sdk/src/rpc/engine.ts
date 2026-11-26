@@ -153,7 +153,7 @@ export function createEngine({
     if (!encoded.ok) return { ok: false, error: { kind: "transport", cause: encoded.error } };
     const kind = message.kind === "call" ? "request" : "send";
     const failure = check(offer, message.action, kind, encoded.value.payload);
-    return failure ? { ok: false, error: { kind: "invalid-request", failure } } : encoded;
+    return failure ? { ok: false, error: { kind: "invalid-payload", failure } } : encoded;
   }
 
   /** Writes a message that waits for no reply, in its turn. */

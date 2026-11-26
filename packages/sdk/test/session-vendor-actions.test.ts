@@ -211,7 +211,7 @@ describe.each(["1.6", "2.1"] as const)("a vendor action on %s", (version) => {
     const csms = peer(version, "csms");
     await expect(csms.call("VendorPing", request)).resolves.toMatchObject({
       ok: false,
-      error: { kind: "invalid-request", failure: { action: "VendorPing", kind: "request", code } },
+      error: { kind: "invalid-payload", failure: { action: "VendorPing", kind: "request", code } },
     });
     expect(csms.written).toEqual([]);
   });
@@ -279,7 +279,7 @@ describe.each(["1.6", "2.1"] as const)("a vendor action on %s", (version) => {
 
     const csms = peer(version, "csms", offer);
     await expect(csms.call("VendorPing", {})).resolves.toMatchObject({
-      error: { kind: "invalid-request" },
+      error: { kind: "invalid-payload" },
     });
     const outcome = csms.call("VendorPing", { at });
     await csms.receive([3, "1", {}]);

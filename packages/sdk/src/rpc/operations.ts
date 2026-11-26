@@ -46,7 +46,7 @@ type SessionVersion = ProtocolProfile["version"];
 export type SendFailure =
   | { readonly kind: "unsupported-action" }
   /** The payload, as it would travel, is invalid: nothing is written. */
-  | { readonly kind: "invalid-request"; readonly failure: ValidationFailure<SessionVersion> }
+  | { readonly kind: "invalid-payload"; readonly failure: ValidationFailure<SessionVersion> }
   | OutboundFailure;
 
 /** Why `rejectResult` wrote no CALLRESULTERROR, or may not have. */

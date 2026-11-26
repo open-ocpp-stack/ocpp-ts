@@ -149,7 +149,7 @@ describe.each(editions)("on %s", (version) => {
     const { station, csms } = connect(version);
     station.handle(action, () => badResponse);
     expect(await csms.call(action, badRequest)).toMatchObject({
-      error: { kind: "invalid-request" },
+      error: { kind: "invalid-payload" },
     });
     expect(csms.sent()).toEqual([]);
     expect(await csms.call(action, request)).toMatchObject({
@@ -203,7 +203,7 @@ describe.each(editions)("on %s", (version) => {
       () => ({ ok: false, error: internal }),
       () => ({ ok: false, error: internal }),
       () => refused("invalid-response"),
-      () => refused("invalid-request"),
+      () => refused("invalid-payload"),
     ];
 
     for (const role of ["station", "csms"] as const) {

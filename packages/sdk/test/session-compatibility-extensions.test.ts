@@ -154,7 +154,7 @@ describe.each(editions.flatMap((version) => modes.map((mode) => ({ version, mode
       });
       // That of the CSMS does.
       await expect(pair.call(action, request("abcde"))).resolves.toMatchObject(
-        failure("invalid-request"),
+        failure("invalid-payload"),
       );
       remove();
       remove = pair.answer(action, response("okay"));

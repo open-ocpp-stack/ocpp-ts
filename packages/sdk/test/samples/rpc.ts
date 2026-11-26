@@ -26,8 +26,8 @@ function outcome(result: Result<unknown, CallFailure>): string {
   switch (error.kind) {
     case "remote":
       return `remote ${error.code}`;
-    case "invalid-request":
-      return `invalid-request ${error.failure.code}`;
+    case "invalid-payload":
+      return `invalid-payload ${error.failure.code}`;
     case "canceled":
     case "closed":
     case "deadline":
@@ -58,7 +58,7 @@ const accepted = await call(station, "Authorize", { idTag: "TAG-1" });
 console.log(outcome(accepted));
 
 const invalid = await call(station, "Authorize", { idTag: "x".repeat(21) });
-// invalid-request PropertyConstraintViolation
+// invalid-payload PropertyConstraintViolation
 console.log(outcome(invalid));
 
 removeHandler();

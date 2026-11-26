@@ -50,8 +50,8 @@ function outcome(result: Result<unknown, CallFailure>): string {
   switch (error.kind) {
     case "remote":
       return `remote ${error.code}`;
-    case "invalid-request":
-      return `invalid-request ${error.failure.code}`;
+    case "invalid-payload":
+      return `invalid-payload ${error.failure.code}`;
     case "canceled":
     case "closed":
     case "deadline":
@@ -82,7 +82,7 @@ const accepted = await call(station, "Authorize", { idTag: "TAG-1" });
 console.log(outcome(accepted));
 
 const invalid = await call(station, "Authorize", { idTag: "x".repeat(21) });
-// invalid-request PropertyConstraintViolation
+// invalid-payload PropertyConstraintViolation
 console.log(outcome(invalid));
 
 removeHandler();
@@ -123,7 +123,7 @@ errors throw ([ADR 0001](decisions/0001-functional-session-api.md)).
 | `error.kind`         | Of             | Meaning                                                                                                                                                                                                                                                                                             | The peer may have it |
 | -------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
 | `unsupported-action` | `call`, `send` | The session may not send this action: version, binding, role or frame.                                                                                                                                                                                                                              | No                   |
-| `invalid-request`    | `call`, `send` | The payload, as it would travel, is invalid. `failure` is the validation failure.                                                                                                                                                                                                                   | No                   |
+| `invalid-payload`    | `call`, `send` | The payload, as it would travel, is invalid. `failure` is the validation failure.                                                                                                                                                                                                                   | No                   |
 | `queue-full`         | `call`, `send` | There is no room for the text, or it is larger than `maxBytes` ([bounds](#bounds)).                                                                                                                                                                                                                 | No                   |
 | `canceled`           | `call`, `send` | It was canceled before its write started. `cause` is the reason given.                                                                                                                                                                                                                              | No                   |
 | `deadline`           | `call`, `send` | A deadline elapsed before its write started. `deadline` says which: `queue` or `total` of a CALL, `write` of a SEND.                                                                                                                                                                                | No                   |

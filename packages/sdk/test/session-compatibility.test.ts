@@ -481,7 +481,7 @@ describe("no rule runs", () => {
     const peer = open(offer);
     await expect(
       untyped(call, peer.session, "DataTransfer", { vendorId: "v", messageId: null }),
-    ).resolves.toMatchObject({ ok: false, error: { kind: "invalid-request" } });
+    ).resolves.toMatchObject({ ok: false, error: { kind: "invalid-payload" } });
     peer.handle("BootNotification", { ...bootResponse, interval: null });
     await peer.receive("BootNotification", boot);
     expect(peer.written).toEqual([error("InternalError")]);
