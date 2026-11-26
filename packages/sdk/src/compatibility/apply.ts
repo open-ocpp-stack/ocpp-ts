@@ -43,9 +43,20 @@ export interface Normalization {
    * it, or else an object that shares with it all that no rule changed.
    */
   readonly normalized: unknown;
-  /** One per rule, in their order. */
+  /** One per rule, in their order. None when there are too many matches. */
   readonly outcomes: readonly RuleOutcome[];
+  /**
+   * The rules would change more than 256 objects: none is applied, `normalized`
+   * is `original`.
+   */
+  readonly tooManyMatches?: true;
 }
+
+/**
+ * The objects that the rules of a message may change, in apply and in audit.
+ * Implementation policy: each one costs a copy of the objects above it.
+ */
+const MAX_MATCHES = 256;
 
 type RuleSelector = (action: string, direction: CompatibilityDirection) => readonly CompiledRule[];
 
@@ -184,12 +195,16 @@ function isFlagged(site: Site, rule: CompiledRule, flags: Flags): boolean {
   );
 }
 
-/** Runs one rule on `payload`, which it does not change. */
+/**
+ * Runs one rule on `payload`, which it does not change. Undefined when it
+ * would change more than `left` objects.
+ */
 function run(
   rule: CompiledRule,
   payload: unknown,
   flags: Flags,
-): { payload: unknown; outcome: RuleOutcome } {
+  left: number,
+): { payload: unknown; outcome: RuleOutcome } | undefined {
   const { id, path, to } = rule;
   const { property } = path;
   const root: Site = { value: payload, parent: undefined, key: "" };
@@ -206,6 +221,7 @@ function run(
   if (to !== undefined && matching.some(({ value }) => Object.hasOwn(value as Container, to))) {
     return { payload, outcome: { rule: id, status: "rejected", reason: "target-exists" } };
   }
+  if (matching.length > left) return undefined;
   for (const site of matching) {
     // A rest and a spread keep an own `__proto__` as the property it is.
     const { [property]: moved, ...rest } = site.value as Container;
@@ -227,6 +243,10 @@ function run(
  * `payload`, find it wrong: at or under the property, or, for a rename, at its
  * object for a missing property or one too many. A rule that follows a rename
  * finds no diagnostic in what it renamed, since they name the payload as received.
+ *
+ * The rules change 256 objects at most, counted before each rule changes any: a
+ * rule that would go beyond stops them all, and none is applied. A rejected rule
+ * changes none.
  */
 export function applyRules(
   rules: readonly CompiledRule[],
@@ -236,12 +256,21 @@ export function applyRules(
 ): Normalization {
   const flags = flagsOf(diagnostics);
   let normalized = payload;
-  const outcomes = rules.map((rule): RuleOutcome => {
-    const result = run(rule, normalized, flags);
+  let left = MAX_MATCHES;
+  const outcomes: RuleOutcome[] = [];
+  for (const rule of rules) {
+    const result = run(rule, normalized, flags, left);
+    if (result === undefined) {
+      return { original: payload, normalized: payload, outcomes: [], tooManyMatches: true };
+    }
+    const { outcome } = result;
     normalized = result.payload;
-    return mode === "audit" && result.outcome.status === "applied"
-      ? { ...result.outcome, status: "would-apply" }
-      : result.outcome;
-  });
+    if (outcome.status === "applied") left -= outcome.matches;
+    outcomes.push(
+      mode === "audit" && outcome.status === "applied"
+        ? { ...outcome, status: "would-apply" }
+        : outcome,
+    );
+  }
   return { original: payload, normalized, outcomes };
 }

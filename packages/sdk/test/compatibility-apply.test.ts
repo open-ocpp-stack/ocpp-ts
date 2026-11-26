@@ -456,6 +456,65 @@ describe("applyRules", () => {
   });
 });
 
+describe("applyRules and the 256 objects that the rules of a message may change", () => {
+  /** A list of `count` items whose `a` is null, and `b` too from `from` on. */
+  const nulls = (count: number, from = count) =>
+    deepFreeze({
+      list: Array.from({ length: count }, (_, index) => (index < from ? { a: null } : { b: null })),
+    });
+  const diagnostics = (payload: ReturnType<typeof nulls>) =>
+    payload.list.flatMap((item, index) =>
+      Object.keys(item).map((key) => ({ instancePath: `/list/${index}/${key}`, keyword: "type" })),
+    );
+  const run = (payload: ReturnType<typeof nulls>, mode: "apply" | "audit" = "apply") =>
+    applyRules(
+      rulesOf(removeNull("a", "/list/*/a"), removeNull("b", "/list/*/b")),
+      payload,
+      mode,
+      diagnostics(payload),
+    );
+
+  it.each(["apply", "audit"] as const)("changes 256 in %s", (mode) => {
+    const payload = nulls(256, 128);
+    const { normalized, outcomes, tooManyMatches } = run(payload, mode);
+    const status = mode === "apply" ? "applied" : "would-apply";
+    expect(outcomes).toEqual([
+      { rule: "a", status, matches: 128 },
+      { rule: "b", status, matches: 128 },
+    ]);
+    expect(normalized).toEqual({ list: Array.from({ length: 256 }, () => ({})) });
+    expect(tooManyMatches).toBeUndefined();
+  });
+
+  it.each([
+    ["one rule", 257, 257],
+    ["two rules", 257, 128],
+  ])("changes none of 257, by %s, in apply and audit", (_label, count, from) => {
+    const payload = nulls(count, from);
+    for (const mode of ["apply", "audit"] as const) {
+      expect(run(payload, mode)).toEqual({
+        original: payload,
+        normalized: payload,
+        outcomes: [],
+        tooManyMatches: true,
+      });
+    }
+  });
+
+  it("counts no object that a rejected rename leaves", () => {
+    const payload = deepFreeze({ list: Array.from({ length: 300 }, () => ({ a: 1, b: 2 })) });
+    const rules = rulesOf(rename("taken", "/list/*/a", "b"), removeNull("x", "/x"));
+    const { outcomes } = applyRules(rules, { ...payload, x: null }, "apply", [
+      ...payload.list.map((_, index) => ({ instancePath: `/list/${index}/a`, keyword: "type" })),
+      { instancePath: "/x", keyword: "type" },
+    ]);
+    expect(outcomes).toEqual([
+      { rule: "taken", status: "rejected", reason: "target-exists" },
+      { rule: "x", status: "applied", matches: 1 },
+    ]);
+  });
+});
+
 describe("applyRules on hostile input", () => {
   it("keeps an own __proto__ a plain property", () => {
     const payload = json('{"__proto__":{"polluted":true},"a":null,"l":[{"__proto__":1,"a":2}]}');
@@ -486,15 +545,17 @@ describe("applyRules on hostile input", () => {
 
   it("takes lists longer than an argument list, each item once", () => {
     const list = Array.from({ length: 300_000 }, () => ({ a: null }));
-    // The diagnostics of the items only: those of `everywhere` cost more than the rule.
-    const diagnostics = list.map((_, index) => ({
-      instancePath: `/list/${index}/a`,
+    // The diagnostics of the last items only, as many as the rules may change.
+    const diagnostics = list.slice(-256).map((_, index) => ({
+      instancePath: `/list/${300_000 - 256 + index}/a`,
       keyword: "type",
     }));
     const rules = rulesOf(removeNull("r", "/list/*/a"));
     const { normalized, outcomes } = applyRules(rules, { list }, "apply", diagnostics);
-    expect(outcomes).toEqual([{ rule: "r", status: "applied", matches: 300_000 }]);
-    expect((normalized as { list: object[] }).list).toHaveLength(300_000);
+    expect(outcomes).toEqual([{ rule: "r", status: "applied", matches: 256 }]);
+    const items = (normalized as { list: object[] }).list;
+    expect(items).toHaveLength(300_000);
+    expect([items[299_743], items[299_744], items[299_999]]).toEqual([{ a: null }, {}, {}]);
     expect(list[299_999]).toEqual({ a: null });
   });
 });

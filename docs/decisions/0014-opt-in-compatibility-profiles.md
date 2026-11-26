@@ -117,6 +117,16 @@ policy.
   number is implementation policy. A review copies the payload synchronously, the session does not
   limit the text it receives, and a refused text would otherwise cost many times its strict check.
   The guard itself does not recurse, and stops at either limit.
+- **Bounds of the rules.** There is no global budget, but two bounds, both implementation policy.
+  `defineCompatibilityProfile` refuses a profile of more than 64 rules, a programmer error like any
+  other malformed profile. The rules of one message, over all the profiles of the offer, change at
+  most 256 objects: each rule counts the objects it would change before it changes any, a rejected
+  rule (`target-exists`) counts none, and a rule that would go beyond stops them all. Nothing is
+  applied, the message gets its strict outcome, in `apply` as in `audit`, and the event has the
+  verdict `too-many-matches`, no rule outcome, and the capture no `normalized`. The rules run only
+  where strict validation points, and it reports 100 issues at most, so it takes rules at several
+  levels above them to go beyond. A limit in bytes of the texts received is the transport's: see
+  issues #39 and #29.
 - **Late CALLRESULT.** On 2.1 a late CALLRESULT is checked for the sake of its CALLRESULTERROR
   ([ADR 0013](0013-send-and-callresulterror.md)). It is checked with the rules too, so that a
   response that is accepted in time is not refused late. A reply that strict does not check runs

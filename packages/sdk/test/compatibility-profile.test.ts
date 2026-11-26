@@ -166,6 +166,16 @@ describe("defineCompatibilityProfile", () => {
     expect(() => define(rules)).toThrow(TypeError);
   });
 
+  it("takes 64 rules, and refuses 65", () => {
+    const rules = (count: number) =>
+      Array.from({ length: count }, (_, index) => ({ ...nullRule, id: `r${index}` }));
+    expect(define(rules(64)).rules).toHaveLength(64);
+    expect(() => define(rules(65))).toThrow(TypeError);
+    expect(() => define(rules(65))).toThrow(
+      'Compatibility profile "p" rules must be a list of at most 64 rules',
+    );
+  });
+
   it("refuses an action that one of the versions does not have", () => {
     const rule = { ...nullRule, action: "StartTransaction", path: "/idTag" };
     expect(() => define([rule], ["1.6"])).not.toThrow();

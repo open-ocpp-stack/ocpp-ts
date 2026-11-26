@@ -136,6 +136,12 @@ const directions: readonly unknown[] = [
   "incoming-response",
 ] satisfies CompatibilityDirection[];
 
+/**
+ * The rules of a profile. Implementation policy: a profile names the deviations
+ * of a kind of peer, a few at a time, and each rule walks the payload.
+ */
+const MAX_RULES = 64;
+
 const quote = (value: unknown) => JSON.stringify(value);
 
 function expect(condition: boolean, message: string): asserts condition {
@@ -244,7 +250,7 @@ function checkRule(rule: Fields, index: number, versions: readonly Version[]): v
  * version, no rule, a version or a rule id twice, an action that is not a CALL
  * action of each version, a malformed path, a new name that no path can name or
  * that the property already has, or `accept-long-error-description` on a
- * request or before OCPP 2.0.1. Also when a payload rule would change signed
+ * request or before OCPP 2.0.1, or more than 64 rules. Also when a payload rule would change signed
  * data or what holds it, in a version of the profile: a path or a new path on,
  * above or into a signed property of the schemas (`signedMeterValue`, the
  * `signature` and `signingCertificate` of a firmware, `signatureId`,
@@ -275,6 +281,7 @@ export function defineCompatibilityProfile<const V extends Version>(
     fieldsOf(`Compatibility rule at index ${index}`, rule),
   );
   expect(rules.length > 0, `${label} rules must be a non-empty list of rules`);
+  expect(rules.length <= MAX_RULES, `${label} rules must be a list of at most ${MAX_RULES} rules`);
   const ids = new Set<unknown>();
   for (const [index, rule] of rules.entries()) {
     checkRule(rule, index, versions);

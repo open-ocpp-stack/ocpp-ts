@@ -358,3 +358,70 @@ it("a profile has no option on the transport, its security or the limits", () =>
     }
   }
 });
+
+describe("the rules of a message change 256 objects at most", () => {
+  const { rename: renameReport } = rulesOf("incoming-request", "NotifyReport");
+  const attribute = "/reportData/*/variableAttribute";
+  // Strict validation reports 100 issues at most, and a rule changes only an object
+  // that one of them reaches: three rules reach the three levels above one issue.
+  const vendor = renameReport(
+    `${attribute}/*/customData/vendorId`,
+    "VendorId",
+    undefined,
+    "vendor",
+  );
+  const custom = renameReport(`${attribute}/*/customData`, "CustomData", undefined, "custom");
+  const list = renameReport(attribute, "VariableAttribute", undefined, "list");
+  /** 85 items wrong in their custom data, which the three rules reach, and `more` that only `list` reaches. */
+  const report = (more: number) => ({
+    requestId: 1,
+    generatedAt: at,
+    seqNo: 0,
+    reportData: Array.from({ length: 85 + more }, (_, index) => ({
+      component: { name: "c" },
+      variable: { name: "v" },
+      variableAttribute: [index < 85 ? { value: "x", customData: { vendorId: 7 } } : { value: 7 }],
+    })),
+  });
+  const play = async (mode: CompatibilityMode, profiles: readonly object[], payload: object) => {
+    const peer = open(internalsOf("2.0.1", { mode, profiles: profiles as never }));
+    const handled = peer.handle("NotifyReport", {});
+    await peer.receive("NotifyReport", payload);
+    return { peer, handled };
+  };
+  const given = {
+    "one profile": [profile("2.0.1", [vendor, custom, list])],
+    "two profiles": [profile("2.0.1", [vendor, custom], "first"), profile("2.0.1", [list], "last")],
+  };
+
+  it.each(Object.entries(given))("applies 256 changes, with %s", async (_label, profiles) => {
+    const { peer } = await play("apply", profiles, report(1));
+    expect(peer.events).toHaveLength(1);
+    expect(peer.events[0]?.rules.map(({ rule, status, ...rest }) => [rule, status, rest])).toEqual([
+      ["vendor", "applied", { profile: expect.any(String), matches: 85 }],
+      ["custom", "applied", { profile: expect.any(String), matches: 85 }],
+      ["list", "applied", { profile: expect.any(String), matches: 86 }],
+    ]);
+    expect(peer.captured[0]).toHaveProperty("normalized");
+  });
+
+  it.each(Object.entries(given))(
+    "handles 257 as strict does, with %s",
+    async (_label, profiles) => {
+      const payload = report(2);
+      const strict = await play("strict", profiles, payload);
+      for (const mode of ["apply", "audit"] as const) {
+        const { peer, handled } = await play(mode, profiles, payload);
+        expect(handled).toEqual([]);
+        expect(peer.written).toEqual(strict.peer.written);
+        expect(peer.events).toEqual([
+          expect.objectContaining({ mode, verdict: "too-many-matches", rules: [] }),
+        ]);
+        expect(peer.events[0]?.failure?.action).toBe("NotifyReport");
+        expect(peer.captured).toEqual([
+          { type: "compatibility", event: peer.events[0], original: payload },
+        ]);
+      }
+    },
+  );
+});

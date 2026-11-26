@@ -147,14 +147,28 @@ export function createCompatibility(
         .map(({ id, select }) => ({ profile: id, rules: select(action, direction) }))
         .filter(({ rules }) => rules.length > 0);
       if (selected.length === 0 || isBeyondLimits(payload)) return undefined;
-      let candidate: unknown = payload;
-      const rules = selected.flatMap(({ profile, rules: own }) => {
-        const { normalized, outcomes } = applyRules(own, candidate, mode, failure.diagnostics);
-        candidate = normalized;
-        return outcomes.map((outcome) => ({ profile, ...outcome }));
-      });
+      // One run, so that the bound of the matches is that of the message.
+      const profiles = selected.flatMap(({ profile, rules: own }) => own.map(() => profile));
+      const {
+        normalized: candidate,
+        outcomes,
+        tooManyMatches,
+      } = applyRules(
+        selected.flatMap(({ rules: own }) => own),
+        payload,
+        mode,
+        failure.diagnostics,
+      );
+      const rules = outcomes.map((outcome, index) => ({
+        profile: profiles[index] as string,
+        ...outcome,
+      }));
       const changed = candidate !== payload;
-      const verdict = changed && accepts(candidate) ? "accepted" : "refused";
+      const verdict = tooManyMatches
+        ? "too-many-matches"
+        : changed && accepts(candidate)
+          ? "accepted"
+          : "refused";
       const normalized = candidate as Payload;
       return {
         report: deepFreeze({
