@@ -2,17 +2,17 @@
 
 `/validation` checks OCPP-J messages of one version, strictly. It returns the
 OCPP error code a receiver would answer with; it sends nothing. Answering a
-CALL, a CALLRESULT or a SEND is the RPC layer's job (#19, #21).
+CALL, a CALLRESULT or a SEND is the job of a [session](rpc.md).
 
 ## Three layers
 
 A receiver applies them in this order and stops at the first failure.
 
-| Order | Layer           | API                                      | Checks                                                          |
-| ----- | --------------- | ---------------------------------------- | --------------------------------------------------------------- |
-| 1     | Parse validity  | version-aware codec (#16)                | JSON text, frame shape, message type, message id                |
-| 2     | Authorization   | `authorizeAction(input)`                 | action known to the version, carried by this frame, this sender |
-| 3     | Schema validity | `createValidator(options).validate(...)` | payload against the version's JSON schema                       |
+| Order | Layer           | API                                      | Checks                                                                        |
+| ----- | --------------- | ---------------------------------------- | ----------------------------------------------------------------------------- |
+| 1     | Parse validity  | version-aware codec (#16)                | JSON text, frame shape, message type, message id                              |
+| 2     | Authorization   | `authorizeAction(input)`                 | action known to the version, on this binding, in this frame, from this sender |
+| 3     | Schema validity | `createValidator(options).validate(...)` | payload against the version's JSON schema                                     |
 
 The schemas of 1.6, 2.0.1 and 2.1 are the vendored OCA ones. Those of 1.2 and 1.5
 are derived by this project: see [OCPP 1.2 and 1.5 over JSON](legacy-ocpp-json.md).
@@ -29,7 +29,7 @@ its registration asks for it on OCPP 1.6, and the CustomData
 
 | Call                                    | Returns                              | Throws                                                                                                                                                                                                |
 | --------------------------------------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `authorizeAction(input, options?)`      | `Result<void, AuthorizationFailure>` | `TypeError`: non-string action, unknown version, frame or role, `send` before 2.1, a refused registered action                                                                                        |
+| `authorizeAction(input, options?)`      | `Result<void, AuthorizationFailure>` | `TypeError`: non-string action, unknown version, frame or role, a binding the version does not have, `send` before 2.1, a refused registered action                                                   |
 | `validator.validate(a, k, p, context?)` | `Result<void, ValidationFailure>`    | `TypeError`: non-string action, unknown kind, `send` before 2.1, malformed `context`                                                                                                                  |
 | `validator.safeParse(a, k, p)`          | `Result<payload, ValidationFailure>` | same as `validate`                                                                                                                                                                                    |
 | `validator.parse(a, k, p)`              | the payload, unchanged and typed     | same, plus `ValidationError` (carries `.failure`) when invalid                                                                                                                                        |
@@ -67,9 +67,12 @@ below applies to them.
 | `value`                 | `enum`, `maxLength`, `minimum`, `maximum`, `multipleOf` | `PropertyConstraintViolation`  | `PropertyConstraintViolation`   | not specified                                          |
 | `limit`                 | `maxDepth`, `maxIssues` (engine bounds)                 | `GenericError`                 | `GenericError`                  | not specified                                          |
 | `unknown-action`        | no schema / not in the catalog                          | `NotImplemented`               | `NotImplemented`                | not specified (« not known by receiver »)              |
+| `binding-not-supported` | known action that SOAP does not carry                   | `NotSupported`                 | not reported                    | not specified (« recognized but not supported »)       |
 | `wrong-frame`           | known action, no route of that frame                    | `NotSupported`                 | `NotSupported`                  | not specified (« recognized but not supported »)       |
 | `direction-not-allowed` | known route kind, not from this sender to this receiver | `NotSupported`                 | `NotSupported`                  | not specified (« recognized but not supported »)       |
 
+- `binding-not-supported` is an OCPP-J code like the others, for an action refused
+  on SOAP: which SOAP fault answers it is not decided here.
 - 1.6 keeps the misspellings `FormationViolation` and
   `OccurenceConstraintViolation` on the wire (1.6 errata sheet §5.1, §5.2).
 - 2.x tables also list `FormatViolation`, `RpcFrameworkError`,
@@ -98,7 +101,10 @@ What the standard asks of a receiver whose message is parsed but invalid.
 | Schema-invalid SEND     | no SEND                                      | no SEND                                                                 | no answer: a SEND is never answered (§4.2.4) |
 
 The validator returns the code in every case; whether to answer, drop or
-ignore is decided by the RPC layer (#19, #21).
+ignore is decided by a [session](rpc.md#answers). It answers an invalid request,
+drops an invalid SEND, and settles the call of an invalid response, which it
+answers on 2.1 with one CALLRESULTERROR when it is the
+[first reply](rpc.md#invalid-responses) to its call.
 
 [^fv]:
     P4-21 §4.2.5 (diagram) and a P2-21 use case (local cost, tariff in
@@ -107,12 +113,41 @@ ignore is decided by the RPC layer (#19, #21).
     are examples, not a mapping: the validator returns the code of the
     Error codes table, and the « not specified » mappings stand.
 
+## Bindings
+
+`authorizeAction` takes the `binding` the frame travels on, `json` by default. The
+versions before 2.0 also have `soap`; `soap` with 2.0.1 or 2.1 does not compile and
+throws a `TypeError`.
+
+- 1.2 and 1.5 have the same actions on both bindings. 1.6 has 39 on JSON and 28 on
+  SOAP: the Security Whitepaper covers OCPP 1.6-J only (§1.4,
+  [ADR 0007](decisions/0007-ocpp-16-security-whitepaper-in-the-16-catalog.md)). Its 11
+  actions are refused on 1.6 SOAP as `binding-not-supported`, in both directions, and
+  `GetLog` from a CSMS still passes on 1.6 JSON.
+- Every action that SOAP carries has the same routes as on JSON. No SEND travels over
+  SOAP: no version with a SOAP binding has one.
+- A registered action is JSON-only (implementation policy): on SOAP it is refused as
+  `binding-not-supported`.
+- The types take the binding too, with the same default: `ActionName<"1.6", "soap">`,
+  `CallAction<"1.6", "csms", "soap">`, `SendAction<"2.1", "station", "json">`. A union of
+  versions or bindings gives the actions of all its valid pairs.
+- `actionCatalog` lists the JSON actions. Schema validity does not depend on the
+  binding: `createValidator` knows none, and checks JSON payloads.
+
 ## Strictness
 
 - No version conversion: a 2.0.1 validator knows no 2.1 action, and
   `authorizeAction` refuses an action of another version as `unknown-action`.
 - No lenient admission: a payload is checked as received, with no type
-  coercion and no property the schema forbids. Compatibility profiles are #24.
+  coercion and no property the schema forbids. `createValidator` takes no
+  compatibility profile: only sessions run
+  [their rules](rpc.md#compatibility), on 1.6, 2.0.1 and 2.1.
+- `defineCompatibilityProfile` refuses a profile for OCPP 1.2 or 1.5: no session
+  negotiates them, and no function that the package exports runs rules outside a
+  session. Their rules wait for M4. The rename of the `values` of the GIR 1.5 page
+  to `value` needs a design of its own besides: it moves signed SampledValues
+  ([integrity](rpc.md#integrity)). An application renames the property itself
+  before it calls a 1.5 validator.
 - [`multipleOf`](#multipleof) is the exception: it has a deliberate tolerance and three
   numeric limits.
 
@@ -299,7 +334,8 @@ supported keywords, else `createValidator` throws a `TypeError`. The limits of
 [`multipleOf`](#multipleof) depend on the divisor it declares. There is no
 module-level registry: two validators of one version with different registries
 give different results, and changing the input objects afterwards changes
-nothing.
+nothing. A registry is what this side knows, never what the peer supports: no
+session learns or negotiates that ([vendor extensions](rpc.md#vendor-extensions)).
 
 | Registry       | Descriptor                                                                         | Applies to                                                              |
 | -------------- | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
@@ -319,7 +355,17 @@ nothing.
 - A registered action answers `safeParse` and `parse` with the payload types
   given to `defineAction<Name, Req, Res>`; it has no SEND schema.
   `authorizeAction(input, { extensions })` authorizes it along its `routes`,
-  as CALL only.
+  as CALL on JSON only.
+- A session takes the actions registered in its offer,
+  `defineOffer({ …, extensions: { actions } })`: `call`, `submit` and `onCall`
+  accept them with these payload types, and every payload is checked with their
+  schemas. The payload of a vendor action is a JSON object: a session hands no
+  other value to a handler, even when the schema accepts one. The types need a literal name, registered once, and leave the
+  direction to the `routes`: on the wrong side, a call is an
+  `unsupported-action` failure and a registration a `TypeError`. Each side has
+  its own registry: a peer that has not registered the action answers
+  `NotImplemented`. A session typed without the fourth parameter of `Session`
+  does not see them.
 - DataTransfer and CustomData schemas run only once the normative schema
   passes, after the divergence rules. Their diagnostics carry the same categories and codes, at pointers
   prefixed with `/data` or with the `customData` object's pointer.

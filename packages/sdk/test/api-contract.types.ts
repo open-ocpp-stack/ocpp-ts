@@ -1,6 +1,6 @@
 import {
   call,
-  connectMemory,
+  createStation,
   decodeFrame,
   onCall,
   onEvent,
@@ -10,21 +10,28 @@ import {
 } from "../src/index.js";
 import type {
   CallFailure,
-  EndpointConfig,
   JsonProfile,
   NegotiatedSession,
   ProtocolProfile,
   Role,
+  SendFailure,
+  SendPayloadOf,
   Session,
   SessionEvent,
 } from "../src/index.js";
-import { bindSession } from "../src/rpc/session.js";
+import type { ValidationErrorCode, ValidationFailure } from "../src/validation/index.js";
+import { openSession } from "../src/rpc/session.js";
 import * as root from "../src/index.js";
 import * as wire from "../src/wire/index.js";
+import { createHistory } from "../src/rpc/history.js";
+import { resolveDeadlines, resolveLimits } from "../src/rpc/outbound.js";
+import { offerInternals } from "../src/rpc/endpoint.js";
+import { offer16 } from "./session-peer.js";
 
 type Equal<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 type Expect<T extends true> = T;
+type FailureCode = ValidationErrorCode<"1.6" | "2.0.1" | "2.1">;
 
 declare const json16: Session<"1.6", "json", "station">;
 declare const soap16: Session<"1.6", "soap", "station">;
@@ -32,7 +39,6 @@ declare const json201: Session<"2.0.1", "json", "station">;
 declare const json21: Session<"2.1", "json", "station">;
 declare const csms21: Session<"2.1", "json", "csms">;
 declare const negotiated: NegotiatedSession;
-declare const config: EndpointConfig;
 
 const legacyBoot = { chargePointVendor: "Example", chargePointModel: "A" };
 const modernBoot = {
@@ -102,23 +108,19 @@ async function contract() {
   void unknownType;
   // @ts-expect-error The version and role have not been narrowed.
   await call(negotiated, "BootNotification", legacyBoot);
-  // @ts-expect-error Endpoint configuration is a pre-negotiation value.
-  await call(config, "BootNotification", legacyBoot);
+  // @ts-expect-error An endpoint is a pre-negotiation value.
+  await call(createStation({ offers: [offer16] }), "BootNotification", legacyBoot);
   // @ts-expect-error A structural object cannot manufacture a negotiated session.
   await call({ version: "1.6", binding: "json", role: "station" }, "BootNotification", legacyBoot);
-  // @ts-expect-error Copying the public metadata cannot copy the session identity.
+  // @ts-expect-error Copying the public metadata cannot copy the session brand.
   await call({ ...json16 }, "BootNotification", legacyBoot);
-  // @ts-expect-error The two in-memory peers must select the same profile.
-  connectMemory({ version: "1.6", binding: "json" }, { version: "2.1", binding: "json" });
   // @ts-expect-error Session metadata is immutable.
   json16.role = "station";
   // @ts-expect-error OCPP 2.x has no SOAP binding.
   const invalid: Session<"2.1", "soap", "station"> = json21;
   void invalid;
-  // @ts-expect-error OCPP 2.x has no SOAP binding in offered profiles.
-  connectMemory({ version: "2.1", binding: "soap" }, { version: "2.1", binding: "soap" });
-  // @ts-expect-error SOAP has a compile-time contract in M0.
-  connectMemory({ version: "1.6", binding: "soap" }, { version: "1.6", binding: "soap" });
+  // @ts-expect-error A profile is not an offer.
+  createStation({ offers: [{ version: "1.6", binding: "json" }] });
   // @ts-expect-error A 2.x payload cannot be submitted on OCPP 1.6.
   await call(json16, "BootNotification", modernBoot);
   // @ts-expect-error A legacy payload cannot be submitted on OCPP 2.0.1.
@@ -151,11 +153,38 @@ async function callResults() {
     void value;
   } else if (result.error.kind === "invalid-response") {
     const message: string = result.error.message;
-    void message;
+    const code: FailureCode | undefined = result.error.failure?.code;
+    // @ts-expect-error A response that is not an object has no validation failure.
+    const always: FailureCode = result.error.failure.code;
+    void [message, code, always];
+  } else if (result.error.kind === "invalid-payload") {
+    const { version, kind, code }: ValidationFailure<"1.6" | "2.0.1" | "2.1"> =
+      result.error.failure;
+    void [version, kind, code];
   }
   // @ts-expect-error CallFailure has no such kind.
-  const unknown: CallFailure = { kind: "invalid-payload", message: "" };
-  void unknown;
+  const unknown: CallFailure = { kind: "not-a-kind", message: "" };
+  // @ts-expect-error The kind was renamed invalid-payload.
+  const renamed: CallFailure = { kind: "invalid-request", failure: undefined as never };
+  // @ts-expect-error The kind was renamed invalid-payload.
+  const renamedSend: SendFailure = { kind: "invalid-request", failure: undefined as never };
+  void [unknown, renamed, renamedSend];
+  // @ts-expect-error An invalid payload says why.
+  const unexplained: CallFailure = { kind: "invalid-payload" };
+  // @ts-expect-error A SEND has no response.
+  const answered: SendFailure = { kind: "invalid-response", message: "" };
+  void [unexplained, answered];
+}
+
+async function sendResults(
+  station: Session<"2.1", "json", "station">,
+  stream: SendPayloadOf<"2.1", "NotifyPeriodicEventStream">,
+) {
+  const result = await send(station, "NotifyPeriodicEventStream", stream);
+  if (!result.ok && result.error.kind === "invalid-payload") {
+    const code: FailureCode = result.error.failure.code;
+    void code;
+  }
 }
 
 // OCPP 1.2 and 1.5 have payload types and schemas, but no session.
@@ -165,7 +194,6 @@ export type SessionSoap = Expect<Equal<Session<"1.2" | "1.5", "soap", Role>, nev
 export type Negotiated = Expect<Equal<NegotiatedSession["version"], "1.6" | "2.0.1" | "2.1">>;
 
 function legacyOffers() {
-  const nothing = () => {};
   // @ts-expect-error There is no OCPP 1.2 JSON session.
   const session12: Session<"1.2", "json", "station"> = json16;
   // @ts-expect-error There is no OCPP 1.5 JSON session.
@@ -182,43 +210,32 @@ function legacyOffers() {
   const json12: JsonProfile = { version: "1.2", binding: "json" };
   // @ts-expect-error OCPP 1.5 is not a JSON profile.
   const json15: JsonProfile = { version: "1.5", binding: "json" };
-  const station12: EndpointConfig = {
+  const connection = {
     role: "station",
-    // @ts-expect-error An endpoint cannot offer OCPP 1.2 JSON.
-    offers: [{ version: "1.2", binding: "json" }],
-  };
-  const station15: EndpointConfig = {
-    role: "station",
-    // @ts-expect-error An endpoint cannot offer OCPP 1.5 SOAP, even after a supported profile.
-    offers: [
-      { version: "1.6", binding: "json" },
-      { version: "1.5", binding: "soap" },
-    ],
-  };
-  // @ts-expect-error The in-memory transport has no OCPP 1.2 session.
-  connectMemory({ version: "1.2", binding: "json" }, { version: "1.2", binding: "json" });
-  // @ts-expect-error The in-memory transport has no OCPP 1.5 session.
-  connectMemory({ version: "1.5", binding: "json" }, { version: "1.5", binding: "json" });
-  // @ts-expect-error No session can be bound on OCPP 1.2.
-  bindSession("1.2", "station", nothing, nothing);
-  // @ts-expect-error No session can be bound on OCPP 1.5.
-  bindSession("1.5", "csms", nothing, nothing);
-  return [
-    session12,
-    session15,
-    profile12,
-    profile15,
-    soap12,
-    soap15,
-    json12,
-    json15,
-    station12,
-    station15,
-  ];
+    binding: "json",
+    clock: { now: () => 0, date: () => new Date(0) },
+    scheduler: { schedule: () => () => {} },
+    middleware: [],
+    handlers: { maxInFlight: 1, maxOverdue: 1, deadlineMs: null },
+    ids: { next: () => "1" },
+    limits: resolveLimits(),
+    deadlines: resolveDeadlines(),
+    history: createHistory<never>(),
+    identity: "station",
+    transport: { write: async () => {}, subscribe: () => {}, close: () => {} },
+  } as const;
+  const offer = offerInternals(offer16);
+  openSession({ ...connection, offer });
+  // @ts-expect-error No session can be opened on OCPP 1.2.
+  openSession({ ...connection, offer: { ...offer, version: "1.2" } });
+  // @ts-expect-error No session can be opened on OCPP 1.5.
+  openSession({ ...connection, offer: { ...offer, version: "1.5" } });
+  return [session12, session15, profile12, profile15, soap12, soap15, json12, json15];
 }
 
 void legacyOffers;
 
 void callResults;
+void sendResults;
 
 void contract;

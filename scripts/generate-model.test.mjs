@@ -13,6 +13,7 @@ import { fingerprint, readJson } from "./provenance.mjs";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const generated = "packages/sdk/src/model/generated";
 const output = `${generated}/actions.ts`;
+const bindings = `${generated}/bindings.ts`;
 const validation = "packages/sdk/src/validation/generated";
 const inputs = [
   "normative",
@@ -81,6 +82,7 @@ test("generates byte-identical output on repeated runs", async () => {
   assert.deepEqual(first, second);
   assert.deepEqual(Object.keys(first).sort(), [
     output,
+    bindings,
     `${generated}/v12.ts`,
     `${generated}/v15.ts`,
     `${generated}/v16.ts`,
@@ -547,6 +549,120 @@ test("rejects a direction rule action missing from the inventory", async () => {
   });
 });
 
+/** The JSON-only actions per version, read back from the module `source`. */
+function jsonOnlyActionsOf(source) {
+  const body = source.match(/export const jsonOnlyActions = (\{[^]*\}) as const;/)[1];
+  return JSON.parse(body.replace(/,(?=\s*[}\]])/g, ""));
+}
+
+async function editBinding(directory, path, version, name, change) {
+  await edit(directory, path, ({ bindings }) =>
+    change(bindings.find((entry) => entry.version === version && entry.binding === name)),
+  );
+}
+
+test("lists the JSON-only actions of the versions with a SOAP binding", async () => {
+  const actions = jsonOnlyActionsOf((await sharedModel())[bindings]);
+  assert.deepEqual(Object.keys(actions), ["1.2", "1.5", "1.6"]);
+  assert.deepEqual(actions["1.2"], []);
+  assert.deepEqual(actions["1.5"], []);
+  // The provenance data says where the 11 actions come from.
+  const capabilities = await readJson(root, "packages/sdk/provenance/capabilities.json");
+  const json16 = capabilities.bindings.find(
+    ({ version, binding }) => version === "1.6" && binding === "json",
+  );
+  assert.equal(json16.origins["security-whitepaper"].length, 11);
+  assert.deepEqual(actions["1.6"], json16.origins["security-whitepaper"]);
+});
+
+test("records the inventory and direction digests in the binding module header", async () => {
+  const [inventory, directions] = await Promise.all([
+    readJson(root, "normative/inventory.json"),
+    readJson(root, "normative/directions.json"),
+  ]);
+  assert.equal(
+    (await sharedModel())[bindings].split("\n\n")[0],
+    [
+      "// This file is generated, do not edit.",
+      "// Regenerate with: node scripts/generate-model.mjs --write",
+      "// formatVersion: 1",
+      `// inventorySha256: ${fingerprint(inventory)}`,
+      `// directionRulesSha256: ${fingerprint(directions)}`,
+    ].join("\n"),
+  );
+});
+
+test("lists an action that only the SOAP binding loses as JSON-only", async () => {
+  await withCopy(async (directory) => {
+    const drop = (actions) => actions.filter((action) => action !== "ReserveNow");
+    await editBinding(directory, "normative/inventory.json", "1.5", "soap", ({ types }) => {
+      types.CALL = drop(types.CALL);
+    });
+    await editBinding(directory, "normative/directions.json", "1.5", "soap", ({ rules }) => {
+      for (const rule of rules) rule.actions = drop(rule.actions);
+    });
+    const model = await generateModel(directory);
+    assert.deepEqual(jsonOnlyActionsOf(model[bindings])["1.5"], ["ReserveNow"]);
+    await assert.rejects(checkModel(directory, model), /is stale/);
+  });
+});
+
+test("rejects a SOAP action that the JSON binding does not have", async () => {
+  await withCopy(async (directory) => {
+    await editBinding(directory, "normative/inventory.json", "1.6", "soap", ({ types }) => {
+      types.CALL = [...types.CALL, "SoapOnly"].sort();
+    });
+    await editBinding(directory, "normative/directions.json", "1.6", "soap", ({ rules }) => {
+      rules[0].actions.push("SoapOnly");
+    });
+    await assert.rejects(generateModel(directory), /SoapOnly of OCPP 1\.6\/soap differs/);
+  });
+});
+
+test("rejects a SOAP action whose routes differ from the JSON ones", async () => {
+  await withCopy(async (directory) => {
+    await editBinding(directory, "normative/directions.json", "1.6", "soap", ({ rules }) => {
+      rules.find(({ actions }) => actions.includes("Reset")).actions.push("BootNotification");
+    });
+    await assert.rejects(generateModel(directory), /BootNotification of OCPP 1\.6\/soap differs/);
+  });
+});
+
+test("rejects a SEND action on a SOAP binding", async () => {
+  await withCopy(async (directory) => {
+    // On both bindings, so that the SOAP routes do not differ from the JSON ones.
+    for (const name of ["json", "soap"]) {
+      await editBinding(directory, "normative/inventory.json", "1.6", name, ({ types }) => {
+        types.SEND = ["Heartbeat"];
+      });
+      await editBinding(directory, "normative/directions.json", "1.6", name, ({ rules }) => {
+        rules.push({ ...rules[0], type: "SEND", actions: ["Heartbeat"] });
+      });
+    }
+    await assert.rejects(generateModel(directory), /Heartbeat of OCPP 1\.6\/soap is a SEND/);
+  });
+});
+
+test("rejects SOAP actions without a direction rule", async () => {
+  await withCopy(async (directory) => {
+    await edit(directory, "normative/directions.json", (directions) => {
+      directions.bindings = directions.bindings.filter(
+        ({ version, binding }) => version !== "1.6" || binding !== "soap",
+      );
+    });
+    await assert.rejects(generateModel(directory), /Expected one OCPP 1\.6\/soap binding/);
+  });
+});
+
+test("rejects a stale binding module", async () => {
+  await withCopy(async (directory) => {
+    const path = join(directory, bindings);
+    const committed = await readFile(path, "utf8");
+    await writeFile(path, committed.replace('"GetLog"', '"GetLogs"'));
+    await assert.rejects(checkModel(directory, await sharedModel()), /bindings\.ts is stale/);
+  });
+});
+
 /** A formatter that runs `code` in Node, with the paths it is given as `files`. */
 function fakeFormatter(code, timeout = 20_000) {
   const script = `const files = process.argv.slice(1); ${code}`;
@@ -628,6 +744,7 @@ async function withoutLeftovers(run) {
 
 const emittedPaths = [
   output,
+  bindings,
   ...["v12", "v15", "v16", "v201", "v21"].flatMap((folder) => [
     `${generated}/${folder}.ts`,
     `${validation}/${folder}.ts`,

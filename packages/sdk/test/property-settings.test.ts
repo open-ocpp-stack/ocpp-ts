@@ -1,7 +1,12 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
 
-import { assertProperty, isReplay, propertySettings } from "./property-settings.js";
+import {
+  assertAsyncProperty,
+  assertProperty,
+  isReplay,
+  propertySettings,
+} from "./property-settings.js";
 
 describe("property settings", () => {
   it("are deterministic without any variable", () => {
@@ -59,6 +64,20 @@ describe("property settings", () => {
     const replayed = failure({ seed: 1, path: path ?? "" });
     expect(replayed).toContain("Counterexample: [100]");
     expect(replayed).toContain("Property failed after 1 tests");
+  });
+
+  it("report and replay the counterexample of an asynchronous property", async () => {
+    const property = fc.asyncProperty(fc.nat(), async (value) => (await value) < 100);
+    const failure = async (settings: ReturnType<typeof propertySettings>) =>
+      String(await assertAsyncProperty(property, 1000, settings).catch((error: unknown) => error));
+    const reported = await failure({ seed: 1 });
+    expect(reported).toContain("Counterexample: [100]");
+    const [, path] = /OCPP_TS_PROPERTY_SEED=1 OCPP_TS_PROPERTY_PATH=([\d:]+)/.exec(reported) ?? [];
+    expect(path).toBeDefined();
+    expect(reported).toContain("report and replay the counterexample of an asynchronous property");
+    expect(await failure({ seed: 1, path: path ?? "" })).toContain("failed after 1 tests");
+    const holds = fc.asyncProperty(fc.nat(), async (value) => (await value) >= 0);
+    expect(await assertAsyncProperty(holds, 10, { seed: 1 })).toBe(undefined);
   });
 
   it("report what the property objects to", () => {

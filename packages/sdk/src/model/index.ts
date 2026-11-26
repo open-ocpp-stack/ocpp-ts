@@ -1,5 +1,6 @@
 import { deepFreeze } from "./deep-freeze.js";
 import { actionCatalog as generatedActionCatalog } from "./generated/actions.js";
+import type { jsonOnlyActions } from "./generated/bindings.js";
 import type * as v12 from "./generated/v12.js";
 import type * as v15 from "./generated/v15.js";
 import type * as v16 from "./generated/v16.js";
@@ -23,35 +24,9 @@ export type ProtocolProfile =
 
 export type JsonProfile = Extract<ProtocolProfile, { binding: "json" }>;
 
-export type EndpointConfig = {
-  readonly role: Role;
-  readonly offers: readonly [ProtocolProfile, ...ProtocolProfile[]];
-};
-
 export type Result<T, E> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly error: E };
-
-// Prototype payload names, kept as aliases of the generated types. The 2.0.1
-// and 2.1 BootNotification and Reset responses only differ by validation-only
-// keywords, so the 2.0.1 types stand for both.
-export type BootNotification16Request = v16.BootNotificationRequest;
-export type BootNotification16Response = v16.BootNotificationResponse;
-export type BootNotification2xRequest = v201.BootNotificationRequest;
-export type BootNotification2xResponse = v201.BootNotificationResponse;
-export type Reset16Request = v16.ResetRequest;
-export type Reset16Response = v16.ResetResponse;
-export type Reset2xRequest<V extends "2.0.1" | "2.1"> = V extends "2.1"
-  ? v21.ResetRequest
-  : v201.ResetRequest;
-export type Reset2xResponse = v201.ResetResponse;
-// Arrays stay `T[]` even with minItems: value constraints are validation's job.
-export type NotifyPeriodicEventStream = v21.NotifyPeriodicEventStream;
-
-export const prototypeActions = Object.freeze({
-  station: Object.freeze({ CALL: "BootNotification", SEND: "NotifyPeriodicEventStream" } as const),
-  csms: Object.freeze({ CALL: "Reset" } as const),
-});
 
 type ActionCatalog = typeof generatedActionCatalog;
 type Direction = { readonly sender: ActionRole; readonly receiver: ActionRole };
@@ -64,41 +39,56 @@ type DirectionsOf<
     ? D
     : never
   : never;
+type JsonOnlyActions = typeof jsonOnlyActions;
+// Every string for a version without a SOAP binding: none of its actions is left.
+type ActionsNotOnSoap<V extends Version> = V extends keyof JsonOnlyActions
+  ? JsonOnlyActions[V][number]
+  : string;
+type ActionsOn<V extends Version, B extends Binding> = V extends Version
+  ? B extends "json"
+    ? keyof ActionCatalog[V] & string
+    : Exclude<keyof ActionCatalog[V] & string, ActionsNotOnSoap<V>>
+  : never;
 type ActionsWith<
   V extends Version,
   Kind extends "CALL" | "SEND",
   Sender extends ActionRole,
+  B extends Binding,
 > = V extends Version
   ? {
-      [A in ActionName<V>]: [
+      [A in ActionsOn<V, B>]: [
         Extract<DirectionsOf<V, A, Kind>, { readonly sender: Sender }>,
       ] extends [never]
         ? never
         : A;
-    }[ActionName<V>]
+    }[ActionsOn<V, B>]
   : never;
 
 /** Party that can send an OCPP-J message, including the OCPP 2.x Local Controller. */
 export type ActionRole = "station" | "csms" | "local-controller";
 
-/** Every JSON action of version `V`, whether it is sent as CALL or as SEND. */
-export type ActionName<V extends Version> = V extends Version
-  ? keyof ActionCatalog[V] & string
-  : never;
+/**
+ * Every action of version `V` on binding `B`, whether it is sent as CALL or as
+ * SEND. Unions of versions or bindings give the actions of every valid pair.
+ */
+export type ActionName<V extends Version, B extends BindingFor<V> = "json"> = ActionsOn<V, B>;
 
-/** Actions that `Sender` may initiate as a CALL in version `V`. */
-export type CallAction<V extends Version, Sender extends ActionRole> = ActionsWith<
-  V,
-  "CALL",
-  Sender
->;
+/** Actions that `Sender` may initiate as a CALL in version `V` on binding `B`. */
+export type CallAction<
+  V extends Version,
+  Sender extends ActionRole,
+  B extends BindingFor<V> = "json",
+> = ActionsWith<V, "CALL", Sender, B>;
 
-/** Actions that `Sender` may send as a SEND in version `V`; `never` before 2.1. */
-export type SendAction<V extends Version, Sender extends ActionRole = ActionRole> = ActionsWith<
-  V,
-  "SEND",
-  Sender
->;
+/**
+ * Actions that `Sender` may send as a SEND in version `V` on binding `B`;
+ * `never` before 2.1 and on SOAP.
+ */
+export type SendAction<
+  V extends Version,
+  Sender extends ActionRole = ActionRole,
+  B extends BindingFor<V> = "json",
+> = ActionsWith<V, "SEND", Sender, B>;
 
 /** Roles that may initiate action `A` in version `V`, as CALL or as SEND. */
 export type InitiatorOf<V extends Version, A extends ActionName<V>> = V extends Version

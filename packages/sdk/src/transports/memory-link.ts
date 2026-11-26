@@ -1,4 +1,5 @@
 import type { Role } from "../model/index.js";
+import { NotTransmittedError } from "../rpc/index.js";
 import type { Scheduler, Transport, TransportListener } from "../rpc/index.js";
 
 /** One write on a memory link. */
@@ -47,6 +48,25 @@ interface End {
   readonly cause: unknown;
 }
 
+/** What `connectMemory` knows of a link. */
+interface LinkInternals {
+  /** The end of the link, once it has ended. */
+  ended(): End | undefined;
+  /** Whether sessions were opened on the link. */
+  claimed: boolean;
+}
+
+const links = new WeakMap<object, LinkInternals>();
+
+/** What `link` holds. Throws a `TypeError` unless `createMemoryLink` created it. */
+export function linkInternals(link: MemoryLink): LinkInternals {
+  const internals = links.get(link);
+  if (internals === undefined) {
+    throw new TypeError("Expected a link that createMemoryLink created");
+  }
+  return internals;
+}
+
 function createInbox(ended: () => End | undefined): Inbox {
   const frames: string[] = [];
   let listener: TransportListener | undefined;
@@ -82,7 +102,8 @@ function createInbox(ended: () => End | undefined): Inbox {
 
 /**
  * Connects a station and a CSMS in memory, with the faults `intercept` asks for.
- * A link ends once: to reconnect, create another one.
+ * A link ends once, and `connectMemory` opens sessions on it once: to reconnect,
+ * create another one.
  *
  * Listeners are always called from a microtask, also once a delay falls due. The
  * frames of one direction keep their order, unless they are delayed. Frames
@@ -90,18 +111,20 @@ function createInbox(ended: () => End | undefined): Inbox {
  * Subscribing again replaces the listener. An error thrown by a listener is not
  * caught: the runtime reports it as uncaught, and later frames still arrive.
  *
- * Once the link has ended, by `disconnect` or the `close` of either transport,
- * writes reject with an `Error` whose `cause` is the first one given. Frames not
+ * A write that rejects delivers nothing, and proves it: it rejects with a
+ * `NotTransmittedError`, so a session fails its message as not written. Once
+ * the link has ended, by `disconnect` or the `close` of either transport, writes
+ * reject with one whose `cause` is the first one given. Frames not
  * delivered yet are discarded, their tasks are canceled, and each side is told
  * `closed` once: upon its first subscription if it had none.
  *
  * @param options.scheduler Runs the delays. Without it, the write of a frame to
- * delay rejects with a `TypeError`.
+ * delay rejects with a `NotTransmittedError` whose `cause` is a `TypeError`.
  * @param options.intercept Decides what becomes of each frame. It is called once
  * per write, synchronously and in write order. Without it, every frame is
- * delivered. The write rejects with the error it throws, and with a
- * `RangeError` when the number of copies is not an integer from 1. A write that
- * rejects delivers nothing.
+ * delivered. The write rejects with a `NotTransmittedError` whose `cause` is
+ * the error it throws, or a `RangeError` when the number of copies is not an
+ * integer from 1. A script cannot leave the outcome of a write unknown.
  */
 export function createMemoryLink(
   options: {
@@ -128,7 +151,9 @@ export function createMemoryLink(
   };
 
   const assertConnected = (): void => {
-    if (end !== undefined) throw new Error("The link is disconnected", { cause: end.cause });
+    if (end !== undefined) {
+      throw new NotTransmittedError("The link is disconnected", { cause: end.cause });
+    }
   };
 
   const later = (ms: number, task: () => void): void => {
@@ -175,17 +200,29 @@ export function createMemoryLink(
         if (intercept === undefined) return inboxes[to].arrive(raw);
         const index = written;
         written += 1;
-        const delivery = intercept(Object.freeze({ from, raw, index }));
-        // It may have disconnected the link.
+        // Nothing arrived: what is thrown before an arrival leaves nothing behind.
+        const refuse = (error: unknown): NotTransmittedError =>
+          new NotTransmittedError("The memory link delivered nothing", { cause: error });
+        let delivery: MemoryDelivery;
+        try {
+          delivery = intercept(Object.freeze({ from, raw, index }));
+        } catch (error) {
+          throw refuse(error);
+        }
+        // It may have disconnected the link: the write then rejects as on a link ended before.
         assertConnected();
-        deliver(inboxes[to], raw, delivery);
+        try {
+          deliver(inboxes[to], raw, delivery);
+        } catch (error) {
+          throw refuse(error);
+        }
       },
       subscribe: inboxes[from].subscribe,
       close: () => disconnect(),
     });
   };
 
-  return Object.freeze({
+  const link = Object.freeze({
     station: createTransport("station", "csms"),
     csms: createTransport("csms", "station"),
     disconnect,
@@ -193,4 +230,6 @@ export function createMemoryLink(
       return end === undefined;
     },
   });
+  links.set(link, { ended: () => end, claimed: false });
+  return link;
 }

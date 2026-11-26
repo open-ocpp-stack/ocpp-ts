@@ -1,6 +1,8 @@
 import type {
   ActionName,
   ActionRole,
+  Binding,
+  BindingFor,
   CallAction,
   InitiatorOf,
   RequestOf,
@@ -215,3 +217,130 @@ export type LegacyActionMaps = [
 export type DataTransferInitiator12 = InitiatorOf<"1.2", "DataTransfer">;
 // @ts-expect-error TriggerMessage arrives with OCPP 1.6
 export type TriggerMessageInitiator15 = InitiatorOf<"1.5", "TriggerMessage">;
+
+// The binding is part of the profile: OCPP 1.6 SOAP has not the 11 actions of the
+// Security Whitepaper, which covers 1.6-J only (§1.4, ADR 0007).
+type WhitepaperStation16 =
+  | "LogStatusNotification"
+  | "SecurityEventNotification"
+  | "SignCertificate"
+  | "SignedFirmwareStatusNotification";
+type WhitepaperCsms16 =
+  | "CertificateSigned"
+  | "DeleteCertificate"
+  | "ExtendedTriggerMessage"
+  | "GetInstalledCertificateIds"
+  | "GetLog"
+  | "InstallCertificate"
+  | "SignedUpdateFirmware";
+type Station16 = Station15;
+type Csms16 =
+  | Csms15
+  | "ClearChargingProfile"
+  | "GetCompositeSchedule"
+  | "SetChargingProfile"
+  | "TriggerMessage";
+export type BindingActionMaps = [
+  Expect<Equal<CallAction<"1.6", "station", "soap">, Station16>>,
+  Expect<Equal<CallAction<"1.6", "csms", "soap">, Csms16>>,
+  Expect<Equal<ActionName<"1.6", "soap">, Station16 | Csms16>>,
+  Expect<Equal<CallAction<"1.6", "station", "json">, Station16 | WhitepaperStation16>>,
+  Expect<Equal<CallAction<"1.6", "csms", "json">, Csms16 | WhitepaperCsms16>>,
+  Expect<
+    Equal<ActionName<"1.6", "json">, Station16 | Csms16 | WhitepaperStation16 | WhitepaperCsms16>
+  >,
+  Expect<Equal<CallAction<"1.6", "local-controller", "soap">, never>>,
+  Expect<Equal<Extract<CallAction<"1.6", ActionRole, "soap">, WhitepaperStation16>, never>>,
+  Expect<Equal<Extract<CallAction<"1.6", ActionRole, "soap">, WhitepaperCsms16>, never>>,
+  // 1.2 and 1.5 have the same actions on both bindings.
+  Expect<Equal<CallAction<"1.2", "station", "soap">, Station12>>,
+  Expect<Equal<CallAction<"1.2", "csms", "soap">, Csms12>>,
+  Expect<Equal<ActionName<"1.5", "soap">, Station15 | Csms15>>,
+  // JSON is the default.
+  Expect<Equal<ActionName<"1.6">, ActionName<"1.6", "json">>>,
+  Expect<Equal<CallAction<"1.6", "csms">, CallAction<"1.6", "csms", "json">>>,
+  Expect<Equal<ActionName<"2.0.1">, ActionName<"2.0.1", "json">>>,
+  Expect<Equal<CallAction<"2.0.1", "station">, CallAction<"2.0.1", "station", "json">>>,
+  Expect<Equal<CallAction<"2.0.1", "csms">, CallAction<"2.0.1", "csms", "json">>>,
+  Expect<Equal<CallAction<"2.1", "station">, CallAction<"2.1", "station", "json">>>,
+  Expect<Equal<CallAction<"2.1", "csms">, CallAction<"2.1", "csms", "json">>>,
+  Expect<Equal<SendAction<"2.1">, SendAction<"2.1", ActionRole, "json">>>,
+  // SEND never travels over SOAP.
+  Expect<Equal<SendAction<"1.2" | "1.5" | "1.6", ActionRole, "soap">, never>>,
+  Expect<Equal<SendAction<Version, ActionRole, "soap">, never>>,
+  Expect<Equal<SendAction<"2.1", "station", "json">, "NotifyPeriodicEventStream">>,
+  Expect<Equal<SendAction<"2.1", "csms", "json">, never>>,
+  // Unions distribute: a pair without binding adds no action, a pair with one adds its own.
+  Expect<Equal<ActionName<"1.6" | "2.1", "soap">, ActionName<"1.6", "soap">>>,
+  Expect<Equal<ActionName<"1.6", Binding>, ActionName<"1.6", "json">>>,
+  Expect<Equal<CallAction<"1.6" | "2.0.1", "csms", "soap">, CallAction<"1.6", "csms", "soap">>>,
+  // A payload does not depend on the binding: every SOAP action has one.
+  Expect<
+    Equal<ResponseOf<"1.6", CallAction<"1.6", "csms", "soap">> extends object ? true : false, true>
+  >,
+];
+
+// The generic form that a session typed by its profile uses.
+export function actionsOn<V extends Version, B extends BindingFor<V>>(
+  version: V,
+  binding: B,
+  ...actions: readonly CallAction<V, "csms", B>[]
+): void {
+  void version;
+  void binding;
+  void actions;
+}
+actionsOn("1.6", "soap", "Reset", "TriggerMessage");
+actionsOn("1.6", "json", "Reset", "GetLog");
+actionsOn("2.0.1", "json", "Reset", "GetLog");
+actionsOn("2.1", "json", "Reset", "GetLog");
+// @ts-expect-error GetLog is a JSON-only action of OCPP 1.6
+actionsOn("1.6", "soap", "GetLog");
+// @ts-expect-error OCPP 2.0.1 has no SOAP binding
+actionsOn("2.0.1", "soap");
+// @ts-expect-error OCPP 2.1 has no SOAP binding
+actionsOn("2.1", "soap");
+
+// @ts-expect-error OCPP 2.0.1 has no SOAP binding
+export type ActionName201Soap = ActionName<"2.0.1", "soap">;
+// @ts-expect-error OCPP 2.1 has no SOAP binding
+export type ActionName21Soap = ActionName<"2.1", "soap">;
+// @ts-expect-error OCPP 2.0.1 has no SOAP binding
+export type StationCall201Soap = CallAction<"2.0.1", "station", "soap">;
+// @ts-expect-error OCPP 2.1 has no SOAP binding
+export type CsmsCall21Soap = CallAction<"2.1", "csms", "soap">;
+// @ts-expect-error OCPP 2.1 has no SOAP binding
+export type Send21Soap = SendAction<"2.1", "station", "soap">;
+// @ts-expect-error the binding is json or soap
+export type UnknownBinding = ActionName<"1.6", "xml">;
+
+type StationSoapCall16<A extends CallAction<"1.6", "station", "soap">> = A;
+type CsmsSoapCall16<A extends CallAction<"1.6", "csms", "soap">> = A;
+export type BootFromStation16Soap = StationSoapCall16<"BootNotification">;
+export type ResetFromCsms16Soap = CsmsSoapCall16<"Reset">;
+// @ts-expect-error BootNotification is sent by the Charge Point, not the Central System
+export type BootFromCsms16Soap = CsmsSoapCall16<"BootNotification">;
+// @ts-expect-error Reset is sent by the Central System, not the Charge Point
+export type ResetFromStation16Soap = StationSoapCall16<"Reset">;
+// @ts-expect-error LogStatusNotification is a JSON-only action of OCPP 1.6
+export type LogStatusNotification16Soap = StationSoapCall16<"LogStatusNotification">;
+// @ts-expect-error SecurityEventNotification is a JSON-only action of OCPP 1.6
+export type SecurityEventNotification16Soap = StationSoapCall16<"SecurityEventNotification">;
+// @ts-expect-error SignCertificate is a JSON-only action of OCPP 1.6
+export type SignCertificate16Soap = StationSoapCall16<"SignCertificate">;
+// @ts-expect-error SignedFirmwareStatusNotification is a JSON-only action of OCPP 1.6
+export type SignedFirmwareStatus16Soap = StationSoapCall16<"SignedFirmwareStatusNotification">;
+// @ts-expect-error CertificateSigned is a JSON-only action of OCPP 1.6
+export type CertificateSigned16Soap = CsmsSoapCall16<"CertificateSigned">;
+// @ts-expect-error DeleteCertificate is a JSON-only action of OCPP 1.6
+export type DeleteCertificate16Soap = CsmsSoapCall16<"DeleteCertificate">;
+// @ts-expect-error ExtendedTriggerMessage is a JSON-only action of OCPP 1.6
+export type ExtendedTriggerMessage16Soap = CsmsSoapCall16<"ExtendedTriggerMessage">;
+// @ts-expect-error GetInstalledCertificateIds is a JSON-only action of OCPP 1.6
+export type GetInstalledCertificateIds16Soap = CsmsSoapCall16<"GetInstalledCertificateIds">;
+// @ts-expect-error GetLog is a JSON-only action of OCPP 1.6
+export type GetLog16Soap = CsmsSoapCall16<"GetLog">;
+// @ts-expect-error InstallCertificate is a JSON-only action of OCPP 1.6
+export type InstallCertificate16Soap = CsmsSoapCall16<"InstallCertificate">;
+// @ts-expect-error SignedUpdateFirmware is a JSON-only action of OCPP 1.6
+export type SignedUpdateFirmware16Soap = CsmsSoapCall16<"SignedUpdateFirmware">;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { deepFreeze } from "../src/model/deep-freeze.js";
-import { actionCatalog, prototypeActions } from "../src/model/index.js";
+import { actionCatalog } from "../src/model/index.js";
 import { authorizationCodes, categoryCodes, keywordCategories } from "../src/validation/codes.js";
 import { rpcErrorCodes } from "../src/wire/index.js";
 import { isDeepFrozen } from "./deep-frozen.js";
@@ -40,7 +40,6 @@ describe("deepFreeze", () => {
 
 describe("frozen data", () => {
   it.each([
-    ["prototypeActions", prototypeActions],
     ["actionCatalog", actionCatalog],
     ["rpcErrorCodes", rpcErrorCodes],
     ["categoryCodes", categoryCodes],

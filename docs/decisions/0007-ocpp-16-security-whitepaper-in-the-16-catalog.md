@@ -80,9 +80,10 @@ protocol answer of an implementation that does not use them unchanged.
 
 - Good, because the actions are typed, validated and authorized like any
   other 1.6 action, with no registration call.
-- Good, because the protocol answer of an implementation that does not use the
-  extensions is unchanged: a session without a handler still answers
-  `NotImplemented`.
+- Neutral, because cataloguing the actions did not change the answer of a session
+  without a handler, `NotImplemented` then.
+  [ADR 0011](0011-rpc-engine-on-decoded-messages.md) changed it since: a known action
+  without a handler, these included, is answered `NotSupported`.
 - Bad, because a whitepaper action sent in the wrong direction is now refused
   by `authorizeAction` as `direction-not-allowed` (`NotSupported`) instead of
   `unknown-action` (`NotImplemented`).

@@ -6,10 +6,24 @@ OCPP-J codec with passive inspection, a functional session API and an in-memory
 transport.
 
 ```ts
-import { call, connectMemory, onCall } from "@open-ocpp-stack/ocpp-ts";
+import {
+  call,
+  connectMemory,
+  createCsms,
+  createStation,
+  defineOffer,
+  onCall,
+} from "@open-ocpp-stack/ocpp-ts";
+import { schemas } from "@open-ocpp-stack/ocpp-ts/validation/v16";
 
-const protocol = { version: "1.6", binding: "json" } as const;
-const { station, csms } = connectMemory(protocol, protocol);
+const offer = defineOffer({ version: "1.6", binding: "json", schemas });
+const connection = connectMemory(
+  createStation({ offers: [offer] }),
+  createCsms({ offers: [offer] }),
+);
+if (!connection.ok) throw new Error("No common OCPP version");
+const { station, csms } = connection.value;
+
 onCall(csms, "BootNotification", () => ({
   status: "Accepted",
   currentTime: "2026-11-21T00:00:00Z",
@@ -23,16 +37,35 @@ const result = await call(station, "BootNotification", {
 if (result.ok) console.log(result.value);
 ```
 
+An endpoint offers one or several of OCPP 1.6, 2.0.1 and 2.1 over JSON, in order
+of preference, each with its schema set and, if you need them, the registries of
+`./validation`. The connection takes the first offer of the station that the CSMS
+has too, and fails as a `no-common-offer` result without one. When the endpoints
+share several versions, narrow `session.version` before calling or handling an
+action. An endpoint can connect several times: each connection has its own pair of
+sessions. Message ids are random UUIDs, unless you give the endpoint an `ids`
+generator.
+
+A session checks every payload with the schemas and the registries of its offer. An
+invalid request is an `invalid-payload` failure and is not sent, an invalid response
+of the peer is an `invalid-response` failure, and a handler gets valid requests only.
+When a handler returns an invalid response, the peer gets an `InternalError` and the
+session emits a `handler-error` event.
+
+The [sessions and RPC guide](https://github.com/open-ocpp-stack/ocpp-ts/blob/main/docs/rpc.md)
+of the repository describes scheduling, deadlines, cancellation, handlers, middleware,
+compatibility profiles and the events of a session.
+
 ## OCPP 1.6 security messages
 
 For OCPP 1.6 JSON, the package types the 11 Security Whitepaper actions, and
 `./validation` with `./validation/v16` checks their payloads and directions.
-Message support is not functional security support. The session API does not
-handle these actions yet and checks no payload against the schemas. PKI,
-certificate lifecycle, log upload and firmware signature checks stay with your
-application. [capabilities.json](provenance/capabilities.json) lists what the
-protocol allows; an action in it does not mean that a given station implements
-it.
+A session sends and handles them in their direction, over JSON only, and checks
+their payloads against the schemas of its offer. Message support is not functional
+security support. PKI, certificate lifecycle, log upload and firmware signature checks
+stay with your application. [capabilities.json](provenance/capabilities.json)
+lists what the protocol allows; an action in it does not mean that a given
+station implements it.
 
 ## OCPP 1.2 and 1.5 over JSON
 

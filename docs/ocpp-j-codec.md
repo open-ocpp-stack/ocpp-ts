@@ -15,8 +15,7 @@ the cited sources do not specify it for them. See
 
 The codec is pure. It never sends anything and never throws for a bad frame.
 When a received frame is refused, the result describes what the receiver owes
-the peer as data. The session layer decides whether and when to send it
-(#19, #21).
+the peer as data. A [session](rpc.md#answers) sends it.
 
 Section references use these abbreviations for the pinned OCA documents (see
 [normative provenance](normative-provenance.md)):
@@ -78,7 +77,9 @@ if (sent.ok) socket.send(sent.raw);
 `decodeFrame` is the only decoder: the session decodes incoming text with it
 for its negotiated version and encodes outgoing frames with `encodeFrame`. The
 codec accepts a `null` CALL or SEND payload, but the session never hands a
-payload that is not an object to a typed handler: it reports an
+payload that is not an object to a typed handler. It refuses first an action
+that it may not receive, with the code of `authorizeAction`, and first of all a CALL whose
+id is still being handled; otherwise it reports an
 `invalid-payload` session event and answers a CALL with the version's payload
 code (`FormationViolation` for 1.6, `ProtocolError` for 2.x). The
 M0 `inspectWire` prototype and its `Frame` and `WireInspection` types were
@@ -164,7 +165,9 @@ states the choice this codec makes.
 Notes:
 
 - A malformed CALLRESULT is ignored on 1.6 and 2.0.1: CALLERROR answers
-  requests, and CALLRESULTERROR (P2-21 FR.06) exists on 2.1 only.
+  requests, and CALLRESULTERROR (P2-21 FR.06) exists on 2.1 only. The codec does not
+  know the CALL: a session sends the CALLRESULTERROR only for the
+  [first reply](rpc.md#invalid-responses) to one of its CALLs.
 - SEND is never answered, valid or not: "The receiver SHALL NOT respond to a
   SEND message" (P4-21 §4.2.4). CALLRESULTERROR is never answered either.
 - A 5-element CALL on 1.6 has the wrong arity: 1.6 defines no signed messages.
@@ -175,7 +178,8 @@ Notes:
   structure".
 - The 2.x specifications also allow a receiver to drop a message that is not
   conform the JSON schema (P4 §4.2.3). The due response is what the codec
-  proposes; the session layer may still choose to drop.
+  proposes; a [session](rpc.md#answers) sends it, except for a malformed signed CALL
+  (#54) and for a CALL that it refuses first for its id or its action.
 
 ## Encoder checks
 
@@ -245,9 +249,9 @@ an equal frame.
 but writes it once per reference, so objects that share others at each level
 double the text per level: 25 such levels are 928 Mi characters, which Bun 1.4.5
 writes and Node.js 26.13.1 refuses as `invalid-payload`, without a pointer.
-Bounding outgoing messages belongs to the session and the transport, which do
-not do it yet ([#20](https://github.com/open-ocpp-stack/ocpp-ts/issues/20),
-[#29](https://github.com/open-ocpp-stack/ocpp-ts/issues/29)), and
+Bounding outgoing messages belongs to the session, which
+[refuses a text beyond its `maxBytes`](rpc.md#bounds), and to the transport, which does
+not do it yet ([#29](https://github.com/open-ocpp-stack/ocpp-ts/issues/29)).
 [#39](https://github.com/open-ocpp-stack/ocpp-ts/issues/39) tracks huge payloads.
 A limit on the text applies only after `encodeFrame` has built it.
 

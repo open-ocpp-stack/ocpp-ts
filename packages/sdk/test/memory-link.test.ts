@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { createSeededIds, createVirtualTime } from "../src/testing/index.js";
 import { createMemoryLink } from "../src/transports/memory.js";
 import type { MemoryDelivery, MemoryFrame, MemoryLink } from "../src/transports/memory.js";
+import { NotTransmittedError } from "../src/rpc/index.js";
 import type { Scheduler, TransportListener } from "../src/rpc/index.js";
 
 type Side = "station" | "csms";
@@ -38,6 +39,13 @@ const failure = (write: Promise<void>): Promise<unknown> =>
     () => undefined,
     (error: unknown) => error,
   );
+
+/** The cause of a write that proves that it delivered nothing. */
+async function refusal(write: Promise<void>): Promise<unknown> {
+  const error = await failure(write);
+  expect(error).toBeInstanceOf(NotTransmittedError);
+  return (error as NotTransmittedError).cause;
+}
 
 describe("memory link delivery", () => {
   it("keeps the order of each direction", async () => {
@@ -243,28 +251,28 @@ describe("memory link programmer errors", () => {
     const link = createMemoryLink({ intercept: () => delivery });
     const events: string[] = [];
     link.csms.subscribe(recorder(events, "csms"));
-    expect(await failure(link.station.write("a"))).toBeInstanceOf(TypeError);
+    expect(await refusal(link.station.write("a"))).toBeInstanceOf(TypeError);
     await settle();
     expect(events).toEqual([]);
   });
 
   it.each([0, -1, 1.5, Number.NaN, Infinity])("refuses %s copies", async (copies) => {
     const { time, link, events } = setup(() => ({ kind: "duplicate", copies, ms: 1 }));
-    expect(await failure(link.station.write("a"))).toBeInstanceOf(RangeError);
+    expect(await refusal(link.station.write("a"))).toBeInstanceOf(RangeError);
     await time.advance(1);
     expect(events).toEqual([]);
   });
 
   it("delivers nothing when the scheduler refuses the delay of the copies", async () => {
     const { time, link, events } = setup(() => ({ kind: "duplicate", ms: Number.NaN }));
-    expect(await failure(link.station.write("a"))).toBeInstanceOf(RangeError);
+    expect(await refusal(link.station.write("a"))).toBeInstanceOf(RangeError);
     await time.advance(1);
     expect(events).toEqual([]);
   });
 
   it("refuses an unknown delivery", async () => {
     const { link, events, settle } = setup(() => ({ kind: "lose" }) as unknown as MemoryDelivery);
-    expect(await failure(link.station.write("a"))).toBeInstanceOf(TypeError);
+    expect(await refusal(link.station.write("a"))).toBeInstanceOf(TypeError);
     await settle();
     expect(events).toEqual([]);
   });
@@ -275,10 +283,18 @@ describe("memory link programmer errors", () => {
       if (index === 0) throw error;
       return { kind: "deliver" };
     });
-    expect(await failure(link.station.write("a"))).toBe(error);
+    expect(await refusal(link.station.write("a"))).toBe(error);
     await link.station.write("b");
     await settle();
     expect(events).toEqual(["0 csms b"]);
+  });
+
+  it("wraps a NotTransmittedError that intercept throws, as its cause", async () => {
+    const error = new NotTransmittedError("thrown by the script");
+    const { link } = setup(() => {
+      throw error;
+    });
+    expect(await refusal(link.station.write("a"))).toBe(error);
   });
 });
 
@@ -294,7 +310,7 @@ describe("memory link disconnection", () => {
     expect(link.connected).toBe(false);
     for (const transport of [link.station, link.csms]) {
       const error = await failure(transport.write("a"));
-      expect(error).toBeInstanceOf(Error);
+      expect(error).toBeInstanceOf(NotTransmittedError);
       expect(error).toMatchObject({ message: "The link is disconnected", cause });
     }
     expect(frames).toEqual([]);
@@ -480,7 +496,7 @@ describe("memory link disconnection", () => {
       "0 station old closed: cable cut",
     ]);
     expect(renewed.connected).toBe(true);
-    expect(await failure(old.station.write("a"))).toBeInstanceOf(Error);
+    expect(await failure(old.station.write("a"))).toBeInstanceOf(NotTransmittedError);
   });
 });
 

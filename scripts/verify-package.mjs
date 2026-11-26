@@ -100,6 +100,77 @@ const wireTypes = [
   "});",
   "",
 ].join("\n");
+// Compiled by each consumer, which emits declarations: the inferred types of
+// these exports name only what the entry points give, and none is elided to
+// `any`. Inferred are an offer, endpoints, the sessions of a memory connection,
+// events returned whole, captured content and the options of an endpoint.
+const declarationTypes = [
+  'import { createCsms, createStation, defineOffer, onEvent } from "@open-ocpp-stack/ocpp-ts/rpc";',
+  'import { connectMemory } from "@open-ocpp-stack/ocpp-ts/transports/memory";',
+  "import type {",
+  "  CapturedContent, CompatibilityOptions, Endpoint, NegotiatedSession, Offer, SessionEvent,",
+  '} from "@open-ocpp-stack/ocpp-ts/rpc";',
+  'import { defineCompatibilityProfile } from "@open-ocpp-stack/ocpp-ts/compatibility";',
+  'import { schemas } from "@open-ocpp-stack/ocpp-ts/validation/v16";',
+  'type CompatibilityEvent = Extract<SessionEvent, { type: "compatibility" }>;',
+  "type OfferOptions = Parameters<typeof defineOffer>[0];",
+  "export const tagged = (event: SessionEvent, station: string) => ({ ...event, station });",
+  "export const taggedCompatibility = (event: CompatibilityEvent) => ({ ...event });",
+  "export const rulesOf = (event: CompatibilityEvent) => event.rules;",
+  "export const firstRule = ({ rules }: CompatibilityEvent) => rules[0];",
+  "export const appliedRules = ({ rules }: CompatibilityEvent) =>",
+  '  rules.filter(({ status }) => status === "applied");',
+  "export const failureOf = ({ failure }: CompatibilityEvent) => failure;",
+  'type CompatibilityCapture = Extract<CapturedContent, { type: "compatibility" }>;',
+  "export const capturedOf = ({ event, original, normalized }: CompatibilityCapture) =>",
+  "  ({ failure: event.failure, original, normalized });",
+  "export const captured: unknown[] = [];",
+  "export const profile = defineCompatibilityProfile({",
+  '  id: "example",',
+  '  appliesTo: { versions: ["1.6"] },',
+  "  rules: [{",
+  '    id: "null-iccid", action: "BootNotification", direction: "incoming-request",',
+  '    path: "/iccid", behavior: "remove-null-optional-property", reason: "Documented",',
+  "  }],",
+  "});",
+  'export const options = { mode: "audit", profiles: [profile] } satisfies CompatibilityOptions;',
+  "export const offer = defineOffer({",
+  '  version: "1.6", binding: "json", schemas, compatibility: options,',
+  "  capture: (content) => {",
+  '    if (content.type === "compatibility") captured.push(capturedOf(content));',
+  "  },",
+  "});",
+  "export const copiedOptions = (given: OfferOptions) => ({ ...given });",
+  "export const compatibilityOf = (given: OfferOptions) => given.compatibility;",
+  'export const station: Endpoint<"station", readonly [Offer<"1.6">]> =',
+  "  createStation({ offers: [offer] });",
+  'export const csms: Endpoint<"csms", readonly [Offer<"1.6">]> = createCsms({ offers: [offer] });',
+  "export const observe = (session: NegotiatedSession) =>",
+  '  onEvent(session, "compatibility", () => {});',
+  "export const sameEvent = (event: SessionEvent) => event;",
+  'export const frameEvent = (event: SessionEvent) => (event.type === "frame" ? event : undefined);',
+  "export const inferredStation = createStation({ offers: [offer] });",
+  "export const inferredCsms = createCsms({ offers: [offer] });",
+  "export const connection = connectMemory(inferredStation, inferredCsms);",
+  "export const stationSession = connection.ok ? connection.value.station : undefined;",
+  "export const copiedEndpointOptions = (given: Parameters<typeof createCsms>[0]) => ({ ...given });",
+  // SEND is new in OCPP 2.1: send compiles on a 2.1 session only.
+  'import { send } from "@open-ocpp-stack/ocpp-ts/rpc";',
+  'import type { Session } from "@open-ocpp-stack/ocpp-ts/rpc";',
+  'const stream = { id: 0, pending: 0, basetime: "2026-01-01T00:00:00Z", data: [{ t: 0, v: "1" }] };',
+  'export async function sendOn21(session: Session<"2.1", "json", "station">): Promise<boolean> {',
+  '  return (await send(session, "NotifyPeriodicEventStream", stream)).ok;',
+  "}",
+  'export async function sendOn16(session: Session<"1.6", "json", "station">): Promise<void> {',
+  "  // @ts-expect-error SEND is new in OCPP 2.1",
+  '  await send(session, "NotifyPeriodicEventStream", stream);',
+  "}",
+  'export async function sendOn201(session: Session<"2.0.1", "json", "station">): Promise<void> {',
+  "  // @ts-expect-error SEND is new in OCPP 2.1",
+  '  await send(session, "NotifyPeriodicEventStream", stream);',
+  "}",
+  "",
+].join("\n");
 // Run by each consumer: the JSON imports of a schema set load without any
 // runtime warning, and the validator uses them.
 const schemaSet = [
@@ -382,6 +453,31 @@ const memoryLinkErrorsResult = [
   "uncaught closed failed",
   "csms closed cable cut",
 ];
+// Run by each consumer: a station and a CSMS exchange messages on each JSON
+// edition, on virtual time. Only 2.1 has SEND and CALLRESULTERROR.
+const rpcExchange = readFileSync(join(root, "scripts", "consumer-rpc-exchange.mjs"), "utf8");
+const heartbeatAt = (seconds) => ({ currentTime: "2026-01-01T00:00:0" + seconds + "Z" });
+const exchanged = (send, callResultError) => ({
+  concurrent: [heartbeatAt("0.000"), heartbeatAt("0.000"), { status: "Accepted" }],
+  aborted: ["writing", "canceled"],
+  abortedOutcomes: [heartbeatAt("0.000"), "canceled"],
+  timeout: "outcome-unknown response-deadline",
+  duplicated: { status: "Accepted" },
+  send,
+  callResultError,
+  disconnected: ["outcome-unknown closed", "closed"],
+  reconnected: [heartbeatAt("1.500"), { status: "Accepted" }],
+  events: ["1500 station late-response late Heartbeat", "1500 csms late-response duplicate Reset"],
+  pending: 0,
+});
+const rpcExchangeResult = {
+  1.6: exchanged("unsupported-action", "unsupported-version"),
+  "2.0.1": exchanged("unsupported-action", "unsupported-version"),
+  2.1: exchanged(
+    { written: true, received: [[{ t: 0, v: "1" }]] },
+    { receipt: { written: true, replaced: false }, refused: [["Heartbeat", "FormatViolation"]] },
+  ),
+};
 // A script whose process has not ended by itself by then fails.
 const consumerScriptTimeoutMs = 60_000;
 // Each script runs alone, in its own process: a schema set is loaded alone.
@@ -434,9 +530,11 @@ const consumerScripts = new Map([
   ["testing-controls", { source: testingControls, expected: testingControlsResult }],
   ["memory-link", { source: memoryLink, expected: memoryLinkResult }],
   ["memory-link-errors", { source: memoryLinkErrors, expected: memoryLinkErrorsResult }],
+  ["rpc-exchange", { source: rpcExchange, expected: rpcExchangeResult }],
 ]);
 const entryPoints = new Map([
   [".", "index"],
+  ["./compatibility", "compatibility/index"],
   ["./model", "model/index"],
   ["./model/v12", "model/v12"],
   ["./model/v15", "model/v15"],
@@ -492,6 +590,7 @@ function verifyConsumer(directory, archive, runtime, node = process.execPath) {
   );
   writeFileSync(join(directory, "payload-types.ts"), payloadTypes);
   writeFileSync(join(directory, "wire-types.ts"), wireTypes);
+  writeFileSync(join(directory, "declaration-types.ts"), declarationTypes);
   for (const [script, { source }] of consumerScripts) {
     writeFileSync(join(directory, script + ".mjs"), source);
   }
@@ -541,13 +640,27 @@ function verifyConsumer(directory, archive, runtime, node = process.execPath) {
         module: "NodeNext",
         verbatimModuleSyntax: true,
         types: [],
+        declaration: true,
         outDir: "compiled",
       },
-      files: ["boot-notification.ts", "payload-types.ts", "wire-types.ts"],
+      files: ["boot-notification.ts", "declaration-types.ts", "payload-types.ts", "wire-types.ts"],
     }),
   );
   run(node, [tsc, "-p", "."], directory, env);
-  run(node, [tsc6, "-p", ".", "--noEmit"], directory, env);
+  run(
+    node,
+    [tsc6, "-p", ".", "--emitDeclarationOnly", "--outDir", "declarations6"],
+    directory,
+    env,
+  );
+  // A type that a declaration cannot name is elided to `any` without an error.
+  for (const output of ["compiled", "declarations6"]) {
+    for (const file of readdirSync(join(directory, output))) {
+      if (!file.endsWith(".d.ts")) continue;
+      const declarations = readFileSync(join(directory, output, file), "utf8");
+      assert(!declarations.includes("/*elided*/"), output + "/" + file + " elides a type");
+    }
+  }
   for (const compiler of [tsc, tsc6]) {
     run(
       node,
@@ -641,6 +754,25 @@ try {
   ];
   const runtimeFiles = [
     ...entryPoints.values(),
+    "compatibility/apply",
+    "compatibility/path",
+    "compatibility/profile",
+    "compatibility/protected",
+    "rpc/actions",
+    "rpc/call-error",
+    "rpc/compatibility",
+    "rpc/endpoint",
+    "rpc/engine",
+    "rpc/events",
+    "rpc/handlers",
+    "rpc/history",
+    "rpc/in-flight",
+    "rpc/inbound",
+    "rpc/json-channel",
+    "rpc/messages",
+    "rpc/middleware",
+    "rpc/operations",
+    "rpc/outbound",
     "rpc/ports",
     "rpc/session",
     "testing/seeded-ids",
@@ -652,6 +784,7 @@ try {
     "wire/inspect",
     "model/deep-freeze",
     "model/generated/actions",
+    "model/generated/bindings",
     "model/generated/v12",
     "model/generated/v15",
     "model/generated/v16",

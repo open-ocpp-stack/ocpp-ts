@@ -77,8 +77,32 @@ for standard extension mechanisms.
 
 ## Compatibility profiles
 
-[#24](https://github.com/open-ocpp-stack/ocpp-ts/issues/24) owns this proposed
-policy as optional v1 work. The existing 1.2/1.5
+[ADR 0014](../decisions/0014-opt-in-compatibility-profiles.md) accepts a part of this
+proposal, and sessions implement it: [Compatibility](../rpc.md#compatibility) describes what
+they do.
+
+**Accepted**: a strict default, `audit` and `apply`; named rules with a reason, on one action and
+direction, that the application puts in an offer; `defineCompatibilityProfile`; validation of the
+normalized payload before typed dispatch; the `compatibility` event, which tells the outcome of each
+rule, and the opt-in `capture` of the offer, which keeps the original and the normalized payload; the safeguards on signed meter
+values and on the limits.
+
+**Not adopted**, and left to the application:
+
+- matching on the vendor, the model or the firmware, with version ranges. A profile lists
+  `versions` of OCPP only, and the offer selects it;
+- `$.` paths: a path is a JSON Pointer, with `*` for the items of a list;
+- profile manifests, their signature, loading and trust;
+- the event name `compatibility.rule.applied`: there is one `compatibility` event for each
+  message;
+- authorization for each tenant or authenticated peer by the SDK: the host chooses the offers that
+  a station can get. A source, an owner, test cases and a deprecation review belong to the
+  application: a rule has a `reason` only;
+- audit that retains raw text: the event has the decoded payload, and a
+  [wire inspector](../wire-inspection.md) the text.
+
+The original proposal follows. [#24](https://github.com/open-ocpp-stack/ocpp-ts/issues/24) owned
+it as optional v1 work. The existing 1.2/1.5
 [specification divergence levels](../validation.md#specification-divergences)
 are a distinct mechanism for WSDL/specification disagreements.
 
@@ -90,7 +114,8 @@ model and firmware fields from BootNotification can inform matching after
 authorization. Those self-reported fields cannot authorize the profile.
 
 ```ts
-// Proposed descriptor. The host must explicitly approve it for the peer.
+// Proposed descriptor, which the implementation refuses.
+// The host must explicitly approve it for the peer.
 const profile = defineCompatibilityProfile({
   id: "example-vendor/example-model/firmware-1",
   appliesTo: {
@@ -134,9 +159,12 @@ performs no implicit EVSEDB/OECS downloads or profile discovery. See T68–T69.
 
 ## Session API alternatives
 
-[ADR 0001](../decisions/0001-functional-session-api.md) and
-[#18](https://github.com/open-ocpp-stack/ocpp-ts/issues/18) own the typed
-session design. Candidate endpoint factories `createStation` and
+Settled for 1.6J, 2.0.1J and 2.1J sessions:
+[ADR 0001](../decisions/0001-functional-session-api.md), accepted for them,
+and [ADR 0011](../decisions/0011-rpc-engine-on-decoded-messages.md) to
+[ADR 0015](../decisions/0015-handlers-and-middleware.md) decide the session
+API, which [Sessions and RPC](../rpc.md) describes. The text below records
+the alternatives as they were proposed. Candidate endpoint factories `createStation` and
 `createCsms` accept readonly configuration and injected transport,
 authentication, clock, ID and observation ports. The factory provides a
 configured endpoint. The successful negotiation provides the session.
@@ -167,11 +195,12 @@ perform either interaction would return separate `response` and `one-way`
 outcomes. Its one-way outcome reports local write completion.
 `send` itself stays exclusive to normative SEND.
 
-An optional object façade could delegate to the same engine. Compare
+An optional object façade could delegate to the same engine.
+[ADR 0011](../decisions/0011-rpc-engine-on-decoded-messages.md) adopts neither a façade
+nor dynamic dispatch. Compare
 Result-first methods and a throwing convenience method with real consumers
-before adding either. Define one primary handler return contract, including
-how asynchronous results, ordinary application rejection and unexpected
-handler exceptions are reported. Consider functional helpers for result
+before adding either. [ADR 0015](../decisions/0015-handlers-and-middleware.md)
+defines what a handler returns and how its failures are reported. Consider functional helpers for result
 mapping only if consumer usage warrants them. See T14 and T77–T87.
 
 ## Transport, telemetry and Lab follow-ups
@@ -196,12 +225,15 @@ mapping only if consumer usage warrants them. See T14 and T77–T87.
   async iterator. Illustrative event names include
   `transport.handshake.rejected`, `session.opened`,
   `message.validation.failed`, `rpc.call-result-error.received`,
-  `security.identity.mismatch` and `compatibility.rule.applied`.
+  `security.identity.mismatch` and `compatibility.rule.applied` (a session has `compatibility`
+  instead, ADR 0014).
   Set message and byte budgets, choose drop-oldest or
   drop-newest semantics and count losses. Document ordered callback
-  delivery and handle async listener rejections. Scope typed middleware to
-  the action and stage with authenticated identity, correlation, trace
-  context and cancellation where available. For optional OpenTelemetry
+  delivery and handle async listener rejections. Sessions have
+  [middleware](../rpc.md#middleware) around their handlers, with the action, the
+  message id, the station identity and cancellation
+  ([ADR 0015](../decisions/0015-handlers-and-middleware.md)). Open: other stages,
+  middleware scoped to an action, authenticated identity and trace context. For optional OpenTelemetry
   adapters, leave exporter, propagation and sampling to the host and avoid
   station, message, URL or tenant metric labels. The
   [Trace mapping](../wire-inspection.md#open-ocpp-trace-v11-mapping) owns

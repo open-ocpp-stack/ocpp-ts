@@ -1,0 +1,253 @@
+import type { ProtocolProfile } from "../model/index.js";
+import type { ValidationFailure } from "../validation/index.js";
+import type { DiagnosticReason, OcppFrame, Payload } from "../wire/index.js";
+import type { OutboundMessage } from "./messages.js";
+import { systemClock } from "./ports.js";
+import type { Clock } from "./ports.js";
+
+/** The message type number by which events report each kind. */
+export const messageTypes = Object.freeze({
+  call: 2,
+  result: 3,
+  error: 4,
+  "result-error": 5,
+  send: 6,
+} as const satisfies Record<OutboundMessage["kind"], OcppFrame[0]>);
+
+// Object type aliases that this module does not export: the declarations of a
+// consumer spell them out. They could name neither an interface nor an alias
+// that the entry point does not give.
+type RuleOfProfile = { readonly profile: string; readonly rule: string };
+
+/** `matches` counts the objects changed, or to change in audit. It is 1 for a CALLERROR. */
+type MatchedRule = RuleOfProfile & {
+  readonly status: "applied" | "would-apply";
+  readonly matches: number;
+};
+
+type SkippedRule = RuleOfProfile & { readonly status: "skipped"; readonly reason: "no-match" };
+
+type RejectedRule = RuleOfProfile & {
+  readonly status: "rejected";
+  readonly reason: "signed-data" | "target-exists";
+};
+
+/** What happened, before its event is numbered and dated. */
+type Occurrence =
+  | {
+      readonly type: "frame";
+      readonly direction: "incoming" | "outgoing";
+      readonly messageType: OcppFrame[0];
+      readonly messageId: string;
+    }
+  | {
+      readonly type: "handler-error";
+      /**
+       * `exception`: the handler threw or rejected. `response`: what it gave is
+       * refused. `middleware`: either, of a middleware. `deadline`: none ended in time.
+       */
+      readonly reason: "exception" | "response" | "middleware" | "deadline";
+      readonly messageId: string;
+      readonly action: string;
+    }
+  | {
+      readonly type: "invalid-payload";
+      readonly messageType: 2 | 6;
+      readonly messageId: string;
+      readonly action: string;
+    }
+  /**
+   * Compatibility rules ran on a message that strict validation refuses. What it
+   * holds is frozen, and all that they hold. The payloads are those of the peer:
+   * only the capture of the offer gets them.
+   */
+  | {
+      readonly type: "compatibility";
+      /** That of the message: a CALL received, or the reply to a CALL sent. */
+      readonly messageType: 2 | 3 | 4;
+      readonly messageId: string;
+      readonly action: string;
+      readonly mode: "audit" | "apply";
+      /**
+       * Whether what the rules make of the message is valid. In audit: what apply
+       * would do. `too-many-matches`: the rules would change more than 256 objects,
+       * so none is applied, `rules` is empty, and the message is handled as in strict.
+       */
+      readonly verdict: "accepted" | "refused" | "too-many-matches";
+      /** Why strict validation refuses it. Absent for a CALLERROR. */
+      readonly failure?: ValidationFailure<ProtocolProfile["version"]>;
+      /**
+       * What became of each rule for the action and direction, in the order they
+       * ran. Empty for `too-many-matches`.
+       */
+      readonly rules: readonly (MatchedRule | SkippedRule | RejectedRule)[];
+    }
+  /**
+   * A CALLRESULT or a CALLERROR was received that settles nothing: the first reply
+   * to a CALL of this connection that is no longer in flight (`late`), a later one
+   * (`duplicate`), or one to no CALL that this connection remembers (`unmatched`),
+   * such as a CALL of another connection.
+   */
+  | {
+      readonly type: "late-response";
+      readonly messageType: 3 | 4;
+      readonly messageId: string;
+      /** The action of the CALL. Absent when the reply is `unmatched`. */
+      readonly action?: string;
+      readonly reply: "late" | "duplicate" | "unmatched";
+    }
+  /** A CALL in flight was settled by a reply that the session refuses. */
+  | { readonly type: "invalid-response"; readonly messageId: string; readonly action: string }
+  /**
+   * The peer says that it cannot process a CALLRESULT of this session, with a
+   * CALLRESULTERROR (2.1). It is told of, and changes nothing. Its description and
+   * details are those of the peer: only the capture of the offer gets them.
+   */
+  | {
+      readonly type: "call-result-error";
+      readonly messageId: string;
+      /** The action of the CALLRESULT. Absent when none with this id is remembered. */
+      readonly action?: string;
+      readonly code: string;
+    }
+  /** A message was refused for a bound of the handlers. */
+  | {
+      readonly type: "overload";
+      readonly messageType: 2 | 6;
+      readonly messageId: string;
+      readonly action: string;
+      /**
+       * `in-flight` for the messages being handled, `overdue` for the handlers
+       * past their deadline that have not ended yet.
+       */
+      readonly bound: "in-flight" | "overdue";
+    }
+  /** A message could not be processed, or its reply could not be encoded. */
+  | { readonly type: "receive-error" }
+  /** A text was received that the edition of the session does not admit. */
+  | {
+      readonly type: "refused-frame";
+      readonly reason: DiagnosticReason;
+      /** Absent when it cannot be read, or is none of OCPP-J. */
+      readonly messageType?: OcppFrame[0];
+      /** As it was read: possibly empty or too long. */
+      readonly messageId?: string;
+    }
+  /**
+   * A reply was not handed over, or perhaps not when its write had started: the
+   * peer may then be left without it, and an outgoing `frame` event may still
+   * follow if the write ends late.
+   */
+  | {
+      readonly type: "write-failure";
+      readonly messageType: 3 | 4 | 5;
+      readonly messageId: string;
+    };
+
+/** What every {@link SessionEvent} has. */
+export interface EventBase {
+  /** Position of the event among all those of its session, from 1. */
+  readonly sequence: number;
+  /** Time of the event by the clock of the endpoint, in ISO 8601 and UTC. */
+  readonly at: string;
+}
+
+export type SessionEvent = EventBase & Occurrence;
+
+/**
+ * What the peer sent with an event, which the event leaves out: given only to the
+ * capture of an offer, right after the event. What it holds is frozen, and all
+ * that they hold.
+ */
+export type CapturedContent =
+  | {
+      readonly type: "call-result-error";
+      readonly event: Extract<SessionEvent, { readonly type: "call-result-error" }>;
+      readonly description: string;
+      readonly details: Payload;
+    }
+  /** Of a CALL or a CALLRESULT: a CALLERROR has no payload to capture. */
+  | {
+      readonly type: "compatibility";
+      readonly event: Extract<SessionEvent, { readonly type: "compatibility" }>;
+      /** The payload as received. */
+      readonly original: Payload;
+      /** What the rules make of it, in audit too. Absent when no rule changes it. */
+      readonly normalized?: Payload;
+    };
+
+/** What an event leaves out, before it is captured. */
+type Content = WithoutEvent<CapturedContent>;
+type WithoutEvent<C> = C extends unknown ? Omit<C, "type" | "event"> : never;
+
+/** The events of one session. */
+export interface SessionEvents {
+  /**
+   * Never throws. `content` is read only when there is a capture, after the
+   * listeners: undefined captures nothing.
+   */
+  emit(occurrence: Occurrence, content?: () => Content | undefined): void;
+  /** @returns Removes the listener. */
+  on(listener: (event: SessionEvent) => void): () => void;
+}
+
+/** Keeps the rejection of what may be a promise from being unhandled. Never rejects. */
+async function ignoreRejection(value: unknown): Promise<void> {
+  try {
+    await value;
+  } catch {
+    // Nothing depends on it.
+  }
+}
+
+/** Gives `value` to `observer`, which can neither throw nor reject. */
+function observe<T>(observer: (value: T) => unknown, value: T): void {
+  try {
+    void ignoreRejection(observer(value));
+  } catch {
+    // Observers cannot change the outcome of protocol processing.
+  }
+}
+
+/** A faulty clock dates no event: the clock of the system does. */
+export function timestamp(clock: Clock): string {
+  let date: unknown;
+  try {
+    date = clock.date();
+    return Date.prototype.toISOString.call(date);
+  } catch {
+    void ignoreRejection(date);
+    return systemClock.date().toISOString();
+  }
+}
+
+/** `capture`: that of the offer, if any. */
+export function createEvents(
+  clock: Clock,
+  capture?: (content: CapturedContent) => void,
+): SessionEvents {
+  const listeners = new Set<(event: SessionEvent) => void>();
+  let last = 0;
+  return {
+    emit(occurrence, content) {
+      // Read first: a clock may have the session emit.
+      const at = timestamp(clock);
+      const event = Object.freeze({ ...occurrence, sequence: ++last, at });
+      const observers = [...listeners];
+      for (const listener of observers) observe(listener, event);
+      if (capture === undefined || content === undefined) return;
+      const captured = content();
+      if (captured === undefined) return;
+      observe(
+        capture,
+        Object.freeze({ type: event.type, event, ...captured }) as unknown as CapturedContent,
+      );
+    },
+    on(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}

@@ -1,0 +1,412 @@
+// Endpoints and their offers: what each side brings to a negotiation.
+import { deepFreeze } from "../model/deep-freeze.js";
+import type { JsonProfile, Result, Role, Version } from "../model/index.js";
+import { expect } from "../validation/extensions.js";
+import { createValidator } from "../validation/index.js";
+import type { ActionDescriptor, ValidatorOptions, VersionSchemas } from "../validation/index.js";
+import { isObject } from "../wire/frames.js";
+import type { OfferInternals, VendorActions } from "./actions.js";
+import { checkCompatibility, compileCompatibility, createCompatibility } from "./compatibility.js";
+import type { CheckedCompatibility, CompatibilityOptions } from "./compatibility.js";
+import type { CapturedContent } from "./events.js";
+import type { CallHistory } from "./engine.js";
+import { limitsOf, middlewareOf } from "./handlers.js";
+import type { HandlerLimits, Middleware } from "./handlers.js";
+import { createHistory } from "./history.js";
+import { resolveDeadlines, resolveLimits } from "./outbound.js";
+import type { Deadlines, QueueLimits, ResolvedDeadlines } from "./outbound.js";
+import { systemClock, systemScheduler, uuidIds } from "./ports.js";
+import type { Clock, IdGenerator, Scheduler } from "./ports.js";
+import type { SessionWith } from "./session.js";
+
+type OfferVersion = JsonProfile["version"];
+
+/**
+ * What an {@link Offer} is, named so that declarations can spell an inferred
+ * offer. A type only: it has no value, and no object but those of
+ * {@link defineOffer} has its type.
+ */
+export declare class OfferBrand<V extends OfferVersion, B extends "json", Vendor> {
+  readonly version: V;
+  readonly binding: B;
+  private readonly brand: (vendor: Vendor) => void;
+}
+
+/**
+ * A profile that an endpoint offers, with its schemas and registries. Only
+ * {@link defineOffer} creates one. `X` are the vendor actions of the registries,
+ * forgotten and never gained, as in a session.
+ */
+export type Offer<
+  V extends OfferVersion,
+  B extends "json" = "json",
+  X extends ActionDescriptor = never,
+> = V extends OfferVersion ? OfferBrand<V, B, VendorActions<V, X>> : never;
+
+/** At least one offer, whatever its vendor actions. */
+export type Offers = readonly [Offer<OfferVersion>, ...Offer<OfferVersion>[]];
+
+/**
+ * What an {@link Endpoint} is, named so that declarations can spell an inferred
+ * endpoint. A type only: it has no value, and no object but those of
+ * {@link createStation} and {@link createCsms} has its type.
+ */
+export declare class EndpointBrand<R extends Role, O> {
+  readonly role: R;
+  private readonly brand: O;
+}
+
+/**
+ * A station or a CSMS with its offers, before any negotiation. Only
+ * {@link createStation} and {@link createCsms} create one.
+ */
+export type Endpoint<R extends Role, O extends Offers> = R extends Role
+  ? EndpointBrand<R, O>
+  : never;
+
+type OfferSession<R extends Role, O> =
+  O extends OfferBrand<infer V, infer B, infer Vendor> ? SessionWith<V, B, R, Vendor> : never;
+
+/** The sessions that endpoint `E` can have: one per offer. */
+export type SessionOf<E extends Endpoint<Role, Offers>> =
+  E extends EndpointBrand<infer R, infer O extends Offers> ? OfferSession<R, O[number]> : never;
+
+/** Why a negotiation gave no session. */
+export interface NegotiationFailure {
+  readonly kind: "no-common-offer";
+  /** The versions the station offers, in its order of preference. */
+  readonly station: readonly Version[];
+  /** The versions the CSMS offers, in its order of preference. */
+  readonly csms: readonly Version[];
+}
+
+interface OfferOptions<V extends OfferVersion, X extends ActionDescriptor> {
+  /** OCPP 1.2 and 1.5 have no session. */
+  readonly version: V;
+  readonly binding: "json";
+  /** Schema set of the same version. */
+  readonly schemas: VersionSchemas<NoInfer<V>>;
+  /**
+   * Extension registries, copied and frozen when the offer is defined:
+   * validation and authorization use that copy.
+   */
+  readonly extensions?: ValidatorOptions<V, X>["extensions"];
+  /**
+   * The deviations of the peer to accept. Read once, and copied. Nothing the peer
+   * says of itself selects a profile. A rule for what the endpoint never receives
+   * never runs.
+   */
+  readonly compatibility?: CompatibilityOptions;
+  /**
+   * Gets what the peer sent with an event of the sessions of this offer, which
+   * the events leave out, right after its event. Default: nothing is captured.
+   * It must not throw: what it throws or rejects is ignored.
+   */
+  readonly capture?: (content: CapturedContent) => void;
+}
+
+interface EndpointOptions<O extends Offers> {
+  /** In order of preference, each version once. */
+  readonly offers: O;
+  /** Default: the clock of the runtime. */
+  readonly clock?: Clock;
+  /** Default: the timers of the runtime. */
+  readonly scheduler?: Scheduler;
+  /**
+   * Gives the ids of the messages the endpoint sends, over all its connections.
+   * It must not repeat one, as {@link IdGenerator} says. Default: random UUIDs.
+   */
+  readonly ids?: IdGenerator;
+  /** What may wait on each connection. Read once, as `deadlines`. */
+  readonly limits?: Partial<QueueLimits>;
+  /**
+   * Of the CALLs, unless one has its own. `writeMs` also bounds the SENDs and the
+   * replies, from their submission.
+   */
+  readonly deadlines?: Deadlines;
+  /** Run around the handlers, the first one outermost. Copied. Default: none. */
+  readonly middleware?: readonly Middleware[];
+  /** Copied. */
+  readonly handlers?: HandlerLimits;
+}
+
+/** What an endpoint holds. */
+export interface EndpointInternals {
+  readonly offers: readonly OfferInternals[];
+  readonly clock: Clock;
+  readonly scheduler: Scheduler;
+  readonly ids: IdGenerator;
+  readonly limits: QueueLimits;
+  readonly deadlines: ResolvedDeadlines;
+  readonly middleware: readonly Middleware[];
+  readonly handlers: ReturnType<typeof limitsOf>;
+  /**
+   * The ids that the endpoint gave on its connections of one station identity,
+   * successive or overlapping, for a new connection: `release` tells, once, that
+   * it has ended. A history is kept while one of its connections lasts, then until
+   * {@link RETAINED_IDENTITIES} identities more recently disconnected push it out.
+   */
+  readonly historyOf: (identity: string) => {
+    readonly history: CallHistory;
+    readonly release: () => void;
+  };
+}
+
+/** How many disconnected station identities an endpoint keeps the history of. */
+const RETAINED_IDENTITIES = 1024;
+
+function createHistories(): EndpointInternals["historyOf"] {
+  const histories = new Map<string, CallHistory>();
+  // How many connections each connected identity has.
+  const connections = new Map<string, { count: number }>();
+  // From the oldest to the newest disconnection.
+  const disconnected = new Set<string>();
+  return (identity) => {
+    const history: CallHistory = histories.get(identity) ?? createHistory();
+    histories.set(identity, history);
+    disconnected.delete(identity);
+    const connected = connections.get(identity) ?? { count: 0 };
+    connected.count += 1;
+    connections.set(identity, connected);
+    const release = () => {
+      connected.count -= 1;
+      if (connected.count > 0) return;
+      connections.delete(identity);
+      disconnected.add(identity);
+      for (const oldest of disconnected) {
+        if (disconnected.size <= RETAINED_IDENTITIES) break;
+        disconnected.delete(oldest);
+        histories.delete(oldest);
+      }
+    };
+    return { history, release };
+  };
+}
+
+const offerVersions: readonly unknown[] = ["1.6", "2.0.1", "2.1"] satisfies OfferVersion[];
+
+const offers = new WeakMap<object, OfferInternals>();
+const endpoints: Readonly<Record<Role, WeakMap<object, EndpointInternals>>> = {
+  station: new WeakMap(),
+  csms: new WeakMap(),
+};
+
+type Registries = OfferInternals["extensions"];
+
+/** A deeply frozen copy of the registries, each read once. */
+function snapshot(extensions: unknown): Registries {
+  expect(extensions === undefined || isObject(extensions), "The extensions must be an object");
+  const registries = ["actions", "dataTransfer", "customData"]
+    .map(
+      (key) => [key, (extensions as Readonly<Record<string, unknown>> | undefined)?.[key]] as const,
+    )
+    .filter(([, registry]) => registry !== undefined);
+  try {
+    return deepFreeze(structuredClone(Object.fromEntries(registries))) as Registries;
+  } catch (cause) {
+    throw new TypeError("The extensions must be plain JSON data", { cause });
+  }
+}
+
+/**
+ * Defines a profile that endpoints can offer, and creates its validator.
+ *
+ * @throws TypeError when OCPP `version` has no session, the binding is not
+ * `json`, the schemas are malformed or of another version, the extensions are
+ * refused by `createValidator`, or, in any mode, the compatibility is malformed:
+ * its mode, its list, a profile that `defineCompatibilityProfile` would refuse or
+ * that does not list `version`, or two profiles with the same id.
+ */
+export function defineOffer<const V extends OfferVersion, X extends ActionDescriptor = never>(
+  options: OfferOptions<V, X>,
+): Offer<V, "json", X> {
+  const { version, binding, schemas, compatibility: given, capture } = options;
+  expect(
+    capture === undefined || typeof capture === "function",
+    "The capture of an offer must be a function",
+  );
+  expect(offerVersions.includes(version), "An offer is for OCPP 1.6, 2.0.1 or 2.1");
+  expect(binding === "json", "An offer is for the JSON binding");
+  expect(
+    isObject(schemas) && [schemas.request, schemas.response, schemas.send].every(isObject),
+    `Expected the OCPP ${version} schemas`,
+  );
+  const extensions = snapshot(options.extensions);
+  const validator = createValidator<OfferVersion>({
+    version,
+    schemas,
+    extensions,
+  } as unknown as ValidatorOptions<OfferVersion, never>);
+  const compatibility = given === undefined ? undefined : createCompatibility(given, version);
+  const offer = Object.freeze({ version, binding });
+  offers.set(offer, {
+    version,
+    validator,
+    extensions,
+    ...(compatibility && { compatibility }),
+    ...(capture && { capture }),
+  });
+  return offer as unknown as Offer<V, "json", X>;
+}
+
+/** What `offer` holds. Throws a `TypeError` unless `defineOffer` created it. */
+export function offerInternals<V extends OfferVersion>(
+  offer: OfferBrand<V, "json", never>,
+): OfferInternals<V> {
+  const internals = offers.get(offer);
+  expect(internals !== undefined, "Expected an offer that defineOffer created");
+  return internals as unknown as OfferInternals<V>;
+}
+
+const roles: readonly string[] = ["station", "csms"] satisfies Role[];
+
+/**
+ * Reads the compatibility of a connection once and checks it, by side, before
+ * anything else is done: all but the version, which negotiation gives.
+ *
+ * @throws TypeError when it is neither undefined nor an object, has a property
+ * that is not a side, or the options of a side are malformed as
+ * {@link defineOffer} refuses them.
+ */
+export function checkConnectionCompatibility(
+  given: unknown,
+): Readonly<Partial<Record<Role, CheckedCompatibility>>> {
+  if (given === undefined) return {};
+  expect(isObject(given), "The compatibility of a connection must be an object");
+  for (const key of Object.keys(given as object)) {
+    expect(
+      roles.includes(key),
+      `The compatibility of a connection has an unknown property ${JSON.stringify(key)}`,
+    );
+  }
+  const checked: Partial<Record<Role, CheckedCompatibility>> = {};
+  for (const role of ["station", "csms"] as const) {
+    const options: unknown = (given as Partial<Record<Role, unknown>>)[role];
+    if (options !== undefined) {
+      checked[role] = checkCompatibility(options, `the ${role} of a connection`);
+    }
+  }
+  return checked;
+}
+
+/**
+ * The offer that one side of a connection uses: `offer`, whose compatibility
+ * `checked` replaces when it is given, mode included, with the same defaults.
+ * The validator, the registries and the capture stay those of the offer.
+ *
+ * @throws TypeError when a profile of `checked` does not list the version of
+ * the offer.
+ */
+export function offerOfConnection(
+  offer: OfferInternals,
+  checked: CheckedCompatibility | undefined,
+): OfferInternals {
+  if (checked === undefined) return offer;
+  const compatibility = compileCompatibility(checked, offer.version);
+  // All but the compatibility of the offer, whatever it holds.
+  const { compatibility: _replaced, ...kept } = offer;
+  return { ...kept, ...(compatibility && { compatibility }) };
+}
+
+const ports = { ids: ["next"], clock: ["now", "date"], scheduler: ["schedule"] } as const;
+
+function createEndpoint<R extends Role, O extends Offers>(
+  role: R,
+  options: EndpointOptions<O>,
+): Endpoint<R, O> {
+  const {
+    offers: offered,
+    ids = uuidIds,
+    clock = systemClock,
+    scheduler = systemScheduler,
+    limits,
+    deadlines,
+    middleware,
+    handlers,
+  } = options;
+  expect(Array.isArray(offered), "The offers of an endpoint must be a list");
+  const internals = Array.from(offered, offerInternals);
+  expect(internals.length > 0, "An endpoint has at least one offer");
+  expect(
+    new Set(internals.map(({ version }) => version)).size === internals.length,
+    "An endpoint offers each version once",
+  );
+  const given = { ids, clock, scheduler };
+  for (const name of ["ids", "clock", "scheduler"] as const) {
+    const port: unknown = given[name];
+    expect(
+      typeof port === "object" &&
+        port !== null &&
+        ports[name].every((method) => typeof Reflect.get(port, method) === "function"),
+      `The ${name} of an endpoint must have ${ports[name].join(" and ")}`,
+    );
+  }
+  const handling = { middleware: middlewareOf(middleware), handlers: limitsOf(handlers) };
+  const endpoint = Object.freeze({ role });
+  endpoints[role].set(endpoint, {
+    offers: Object.freeze(internals),
+    ...given,
+    ...handling,
+    limits: resolveLimits(limits),
+    deadlines: resolveDeadlines(deadlines),
+    historyOf: createHistories(),
+  });
+  return endpoint as unknown as Endpoint<R, O>;
+}
+
+/**
+ * Creates a station from its offers.
+ *
+ * @throws TypeError when there is no offer, an offer was not created by
+ * {@link defineOffer}, a version is offered twice, or a port, the limits, the
+ * deadlines, the middleware or the limits of the handlers are malformed.
+ * RangeError when a limit is not a safe integer from 0, or a deadline is not a
+ * number from 0, or null.
+ */
+export function createStation<const O extends Offers>(
+  options: EndpointOptions<O>,
+): Endpoint<"station", O> {
+  return createEndpoint("station", options);
+}
+
+/**
+ * Creates a CSMS from its offers.
+ *
+ * @throws TypeError when there is no offer, an offer was not created by
+ * {@link defineOffer}, a version is offered twice, or a port, the limits, the
+ * deadlines, the middleware or the limits of the handlers are malformed.
+ * RangeError when a limit is not a safe integer from 0, or a deadline is not a
+ * number from 0, or null.
+ */
+export function createCsms<const O extends Offers>(
+  options: EndpointOptions<O>,
+): Endpoint<"csms", O> {
+  return createEndpoint("csms", options);
+}
+
+/** What `endpoint` holds. Throws a `TypeError` unless it was created with `role`. */
+export function endpointInternals(endpoint: object, role: Role): EndpointInternals {
+  const internals = endpoints[role].get(endpoint);
+  expect(
+    internals !== undefined,
+    `Expected an endpoint that ${role === "station" ? "createStation" : "createCsms"} created`,
+  );
+  return internals;
+}
+
+/** The first offer of the station whose version the CSMS offers too; all are JSON. */
+export function negotiate(
+  station: EndpointInternals,
+  csms: EndpointInternals,
+): Result<{ readonly station: OfferInternals; readonly csms: OfferInternals }, NegotiationFailure> {
+  for (const offer of station.offers) {
+    const peer = csms.offers.find(({ version }) => version === offer.version);
+    if (peer) return { ok: true, value: { station: offer, csms: peer } };
+  }
+  const versions = (endpoint: EndpointInternals): readonly Version[] =>
+    Object.freeze(endpoint.offers.map(({ version }) => version));
+  return {
+    ok: false,
+    error: { kind: "no-common-offer", station: versions(station), csms: versions(csms) },
+  };
+}

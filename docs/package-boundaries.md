@@ -13,9 +13,10 @@ side-effect free and portable across Node.js 22.13+, 24.x, 26.x and Bun 1.4.5. I
 | `/model/v201`        | OCPP 2.0.1 payload types and CALL maps, types only           |
 | `/model/v21`         | OCPP 2.1 payload types and CALL maps, types only             |
 | `/wire`              | Version-aware OCPP-J frame codec and passive inspector       |
-| `/rpc`               | Session operations, handlers, results, events and port types |
+| `/rpc`               | Offers, endpoints, session operations, events and port types |
+| `/compatibility`     | Opt-in profiles of named rules for the deviations of a peer  |
 | `/testing`           | Virtual time and seeded ids, for deterministic tests         |
-| `/transports/memory` | In-process sessions for M0, and a link with injected faults  |
+| `/transports/memory` | In-process sessions, and a link with injected faults         |
 | `/validation`        | Payload validator, action authorization, per-version codes   |
 | `/validation/v12`    | OCPP 1.2 derived JSON schemas, keyed by action, frozen       |
 | `/validation/v15`    | OCPP 1.5 derived JSON schemas, keyed by action, frozen       |
@@ -26,7 +27,8 @@ side-effect free and portable across Node.js 22.13+, 24.x, 26.x and Bun 1.4.5. I
 The [OCPP-J codec](ocpp-j-codec.md) owns frame decoding and encoding per OCPP
 version, and reports the response a refused frame is owed as data.
 Payload validation against the message schemas belongs to
-[`/validation`](validation.md). Network
+[`/validation`](validation.md). `/rpc` creates the validator of each offer from
+the schema set it is given, and imports none. Network
 transports own negotiation and I/O. Transport implementations depend on the
 RPC contract. SOAP transport and XML codecs need an opt-in installation
 boundary before delivery. Toolkit will provide application-facing helpers and
@@ -56,17 +58,53 @@ engine ships in `dist/json-schema/` without an export.
 codes per version.
 
 `/rpc` exports the types of its ports: `Clock`, `Scheduler`, `IdGenerator`, and
-`Transport` with its `TransportListener`. Their defaults on the runtime
+`Transport` with its `TransportListener`, and `NotTransmittedError`, with which a
+transport proves that a write it refuses did not leave. Their defaults on the runtime
 (`performance.now()`, `new Date()`, `setTimeout` and `crypto.randomUUID()`) are
-internal. `/testing` controls the same ports for tests: `createVirtualTime` and
+internal. `/testing` controls the same ports, for tests only: `createVirtualTime` and
 `createSeededIds`. It patches no global, and the comments on their types state
-what `advance` waits for and what it does not. No session uses the ports yet.
+what `advance` waits for and what it does not. A session takes its message ids
+from the generator of its endpoint, and writes to and listens on a `Transport`.
+It dates its [events](rpc.md#events) by the clock of its endpoint. A session
+schedules the [deadlines](rpc.md#deadlines) of its calls and writes and those of its
+[handlers](rpc.md#limits) on the scheduler of its endpoint.
+
+So that a project which emits declarations can export an inferred offer, endpoint,
+session or event, `/rpc` also exports the types they are made of: `OfferBrand`,
+`EndpointBrand`, `SessionBrand`, `Offers` and `EventBase`, and
+`/transports/memory` exports `MemorySessions`, the sessions of `connectMemory`.
+The three brand types are types only, with no value: only `defineOffer`,
+`createStation`, `createCsms` and a negotiation give an object of their type.
+A response type of an action is named by its `/model/vXX` entry point: a project
+that exports an inferred `call` result imports it.
 
 `/transports/memory` also gives `createMemoryLink`: two `Transport` ends in
 memory, whose frames a script may lose, delay or duplicate, and which end once.
 The link imports no scheduler: it takes one for its delays, virtual or not. The
-comments on the function state its order and end. `connectMemory` and its
-sessions do not use it yet.
+comments on the function state its order and end. `connectMemory` opens its
+sessions over such a link, the one of its `link` option or one without faults.
+
+`/compatibility` gives `defineCompatibilityProfile`, which checks a profile and
+returns a frozen copy of it. A rule names one action and one direction
+(`incoming-request` or `incoming-response`) of the CALL actions that all the
+versions of the profile have. `remove-null-optional-property` and
+`rename-property` change the property at their `path`: a JSON Pointer
+([RFC 6901](https://www.rfc-editor.org/rfc/rfc6901)) in which the token `*`
+stands for every item of a list, as in `/values/*/values`. A path starts
+and ends with a property name. A rule changes a property only where strict
+validation found the payload wrong: see [when rules run](rpc.md#when-rules-run). Empty tokens, list indexes and `__proto__` are refused, and no path names
+a property called `*`. The new name of a rename follows the same rule, and is not
+escaped.
+No path, and no new path of a rename, is on, above or into signed data: see
+[integrity](rpc.md#integrity).
+`accept-long-error-description` has no path and is for OCPP 2.0.1 and 2.1. The
+module that runs the rules on a payload is internal. Sessions use it, with the
+profiles of the `compatibility` of their [offer](rpc.md#compatibility), and nothing
+that the package exports runs rules otherwise. The
+rules run in the order of the profile, each on what the one before left, so
+the order decides between two rules that meet on one property. A rename is
+rejected, in all the items of its path, when one object it would change already
+has the new name.
 
 Architecture decisions are recorded as MADR in
 [`docs/decisions/`](decisions/README.md).
@@ -81,7 +119,7 @@ installation boundary.
 
 Bun uses the isolated linker with hoisting disabled to expose undeclared
 workspace dependencies. CI verifies the frozen installation. Knip checks
-unused dependencies and code with the seventeen public SDK entry points declared.
+unused dependencies and code with the eighteen public SDK entry points declared.
 The build uses TypeScript 7 to emit unbundled ESM and declarations, preserving
 the module boundaries and explicit export map. Vite+ runs checks and tests.
 The packed artifacts and external resolver tests verify this build. Revisit
@@ -96,8 +134,13 @@ It also compiles payload types imported from the type-only version entry points,
 whose JavaScript modules are empty, and the types of `/wire`, whose frames take
 a generated payload as it is. It expects compile errors too: `interval` in a 1.5
 BootNotification response, DataTransfer in 1.2, a SEND payload, a SEND frame and
-a CALLRESULTERROR frame in 2.0.1, and the assignment of a property of a wire
-observation.
+a CALLRESULTERROR frame in 2.0.1, `send` on a 1.6 and on a 2.0.1 session, and
+the assignment of a property of a wire observation. Each project emits its declarations, with both compilers. One file
+exports, without writing their types, functions that spread or return a session
+event or read its compatibility rules, a compatibility profile, an offer, endpoints,
+the sessions of `connectMemory` and the options of an offer and of an endpoint:
+these must name only what the entry points export, and no declaration may elide a
+type to `any`, which TypeScript does without an error.
 
 Each project loads the five schema sets of `/validation` into a validator, one
 set per process. Their JSON imports must print no runtime warning. Every run
@@ -123,6 +166,12 @@ on virtual time: a frame kept until its subscription, a delay, a loss, a
 duplicate, and an end that cancels a delay. A third one throws from the
 listeners of a memory link: the runtime must report each error as uncaught, the
 later frame must still arrive, and the other side must still be told the end.
+
+One more process connects a station and a CSMS over a memory link on 1.6, 2.0.1
+and 2.1, on the virtual time of `/testing` alone, and checks what each call gives:
+calls in both directions at once, an abort while queued, a response deadline and the
+late reply after it, a duplicated reply, the end of the link and a reconnection, and
+on 2.1 a SEND and a CALLRESULTERROR, which the earlier editions refuse at runtime.
 
 Each of these processes must end by itself within 60 seconds.
 

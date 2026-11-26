@@ -1,11 +1,44 @@
-export { call, onCall, onEvent, onSend, send, submit } from "./session.js";
+export type { CompatibilityOptions } from "./compatibility.js";
+export { createCsms, createStation, defineOffer } from "./endpoint.js";
+export type {
+  Endpoint,
+  EndpointBrand,
+  NegotiationFailure,
+  Offer,
+  OfferBrand,
+  Offers,
+  SessionOf,
+} from "./endpoint.js";
+export type {
+  ConnectionContext,
+  HandlerContext,
+  HandlerLimits,
+  InboundOutcome,
+  Middleware,
+} from "./handlers.js";
+export { callError } from "./call-error.js";
+export type { CallError } from "./call-error.js";
+export {
+  call,
+  onCall,
+  onCalls,
+  onEvent,
+  onSend,
+  callResultError,
+  send,
+  submit,
+} from "./session.js";
+export type { NegotiatedSession, Session, SessionBrand } from "./session.js";
 export type {
   CallFailure,
-  NegotiatedSession,
   Operation,
+  OperationState,
+  CallResultErrorFailure,
+  CallResultErrorReceipt,
   SendFailure,
-  Session,
-  SessionEvent,
   WriteReceipt,
-} from "./session.js";
+} from "./operations.js";
+export type { CallOptions, Deadlines, QueueLimits, SendOptions } from "./outbound.js";
+export type { CapturedContent, EventBase, SessionEvent } from "./events.js";
+export { NotTransmittedError } from "./ports.js";
 export type { Clock, IdGenerator, Scheduler, Transport, TransportListener } from "./ports.js";

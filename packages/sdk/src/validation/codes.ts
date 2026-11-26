@@ -103,7 +103,11 @@ type CodesOf = { readonly [V in Version]: (typeof categoryCodes)[V][DiagnosticCa
 export type ValidationErrorCode<V extends Version> = CodesOf[V];
 
 /** Why an action may not travel in a frame between two roles. */
-export type AuthorizationReason = "unknown-action" | "wrong-frame" | "direction-not-allowed";
+export type AuthorizationReason =
+  | "unknown-action"
+  | "binding-not-supported"
+  | "wrong-frame"
+  | "direction-not-allowed";
 
 /** Shape of {@link authorizationCodes}: every code comes from `rpcErrorCodes`. */
 export type AuthorizationCodeTable = {
@@ -112,6 +116,7 @@ export type AuthorizationCodeTable = {
 
 const legacyAuthorizationCodes = {
   "unknown-action": "NotImplemented",
+  "binding-not-supported": "NotSupported",
   "wrong-frame": "NotSupported",
   "direction-not-allowed": "NotSupported",
 } as const;
@@ -119,10 +124,11 @@ const legacyAuthorizationCodes = {
 /**
  * OCPP error code of each authorization reason, per version, from the same
  * tables as {@link categoryCodes}. `unknown-action` is NotImplemented ("action
- * not known by receiver"), as for a payload without schema. `wrong-frame` and
- * `direction-not-allowed` are NotSupported ("action recognized but not
- * supported"): the standard does not specify either mapping, this is the
- * SDK's choice.
+ * not known by receiver"), as for a payload without schema.
+ * `binding-not-supported`, `wrong-frame` and `direction-not-allowed` are
+ * NotSupported ("action recognized but not supported"): the standard specifies
+ * none of these mappings, this is the SDK's choice. They are OCPP-J codes on
+ * any binding: mapping one to a SOAP fault is not done here.
  */
 export const authorizationCodes = deepFreeze({
   "1.2": legacyAuthorizationCodes,
@@ -130,11 +136,13 @@ export const authorizationCodes = deepFreeze({
   "1.6": legacyAuthorizationCodes,
   "2.0.1": {
     "unknown-action": "NotImplemented",
+    "binding-not-supported": "NotSupported",
     "wrong-frame": "NotSupported",
     "direction-not-allowed": "NotSupported",
   },
   "2.1": {
     "unknown-action": "NotImplemented",
+    "binding-not-supported": "NotSupported",
     "wrong-frame": "NotSupported",
     "direction-not-allowed": "NotSupported",
   },

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
-import { call, onCall, onEvent, onSend } from "../src/index.js";
+import { call, NotTransmittedError, onCall, onEvent, onSend, send } from "../src/index.js";
 import * as root from "../src/index.js";
-import { bindSession } from "../src/rpc/session.js";
 import * as wire from "../src/wire/index.js";
+import { openPeer, reported } from "./session-peer.js";
 
 type Role = "station" | "csms";
 
@@ -10,28 +10,20 @@ type Role = "station" | "csms";
 // version: frame shapes J16 §4.2.1-4.2.3, P4-201 §4.2.1-4.2.3 and §7.1,
 // P4-21 §4.2.1-4.2.4; payload `null` allowed by J16 Table 4 and P4 §4.1.5.
 function peer<V extends "1.6" | "2.0.1" | "2.1", R extends Role>(version: V, role: R) {
-  let deliver!: (raw: string) => void;
   const written: unknown[] = [];
   const incoming: number[] = [];
-  const session = bindSession(
-    version,
-    role,
-    (raw) => {
-      written.push(JSON.parse(raw));
-    },
-    (receiver) => {
-      deliver = receiver;
-    },
-  );
+  const { session, listener } = openPeer(version, role, async (raw) => {
+    written.push(JSON.parse(raw));
+  });
   onEvent(session, "frame", ({ direction, messageType }) => {
     if (direction === "incoming") incoming.push(messageType);
   });
   const invalid: unknown[] = [];
   onEvent(session, "invalid-payload", (event) => {
-    invalid.push({ ...event });
+    invalid.push(reported(event));
   });
   const receive = async (frame: unknown) => {
-    deliver(JSON.stringify(frame));
+    listener.message(JSON.stringify(frame));
     await new Promise<void>((resolve) => setImmediate(resolve));
   };
   return { session, written, incoming, invalid, receive };
@@ -103,15 +95,16 @@ describe("session frame decoding", () => {
     ]);
   });
 
-  it("answers a CALL with an object payload and no handler with NotImplemented", async () => {
+  it("answers a CALL with an object payload and no handler with NotSupported", async () => {
     const csms = peer("1.6", "csms");
-    await csms.receive([2, "boot-1", "BootNotification", {}]);
-    expect(csms.written).toEqual([[4, "boot-1", "NotImplemented", "", {}]]);
+    await csms.receive([2, "boot-1", "BootNotification", legacyBoot]);
+    expect(csms.written).toEqual([[4, "boot-1", "NotSupported", "", {}]]);
     expect(csms.invalid).toEqual([]);
   });
 
-  // ADR 0007: cataloguing the 1.6 Security Whitepaper actions does not change
-  // the answer of a session that does not implement them.
+  // Cataloguing the 1.6 Security Whitepaper actions (ADR 0007) does not change
+  // the answer: every catalogued action without handler is recognized and not
+  // supported, theirs alike.
   it.each([
     ["csms", "SignCertificate", { csr: "-----BEGIN CERTIFICATE REQUEST-----" }],
     [
@@ -120,11 +113,11 @@ describe("session frame decoding", () => {
       { logType: "SecurityLog", requestId: 1, log: { remoteLocation: "https://logs.example.com" } },
     ],
   ] as const)(
-    "answers a valid whitepaper CALL without handler with NotImplemented (%s, %s)",
+    "answers a valid whitepaper CALL without handler with NotSupported (%s, %s)",
     async (receiver, action, payload) => {
       const session = peer("1.6", receiver);
       await session.receive([2, "sec-1", action, payload]);
-      expect(session.written).toEqual([[4, "sec-1", "NotImplemented", "", {}]]);
+      expect(session.written).toEqual([[4, "sec-1", "NotSupported", "", {}]]);
       expect(session.invalid).toEqual([]);
     },
   );
@@ -177,11 +170,22 @@ describe("session frame decoding", () => {
     ]);
   });
 
-  it.each(["2.0.1", "2.1"] as const)(
-    "neither answers nor reports a %s signed CALL with a malformed extension",
-    async (version) => {
+  // A string in the third position is where an unsigned CALL has its action.
+  it.each(
+    (["2.0.1", "2.1"] as const).flatMap((version) =>
+      [[], "BootNotification", "Nothing"].map((extension) => [version, extension] as const),
+    ),
+  )(
+    "neither answers nor reports a %s signed CALL with the malformed extension %j",
+    async (version, extension) => {
       const csms = peer(version, "csms");
-      await csms.receive([2, "signed-1", [], "BootNotification-Signed", { payload: "x" }]);
+      const frame = [2, "signed-1", extension, "BootNotification-Signed", { payload: "x" }];
+      // Refused for its payload, as an unsigned CALL that gets an answer is.
+      expect(wire.decodeFrame(JSON.stringify(frame), { version })).toMatchObject({
+        ok: false,
+        diagnostic: { reason: "invalid-payload", messageType: 2, messageId: "signed-1" },
+      });
+      await csms.receive(frame);
       expect(csms.written).toEqual([]);
       expect(csms.invalid).toEqual([]);
     },
@@ -211,30 +215,32 @@ describe("session frame decoding", () => {
   });
 
   it.each([
-    ["an empty message id", [2, "", "Reset", { type: "Soft" }]],
-    ["a message id over 36 characters", [2, "x".repeat(37), "Reset", { type: "Soft" }]],
-    ["an empty action", [2, "reset-1", "", { type: "Soft" }]],
-  ])("ignores a CALL with %s", async (_, frame) => {
+    ["an empty message id", [2, "", "Reset", { type: "Soft" }], []],
+    ["a message id over 36 characters", [2, "x".repeat(37), "Reset", { type: "Soft" }], []],
+    [
+      "an empty action",
+      [2, "a-1", "", { type: "Soft" }],
+      [[4, "a-1", "FormationViolation", "", {}]],
+    ],
+  ])("does not observe a 1.6 CALL with %s, and answers if it can", async (_, frame, answers) => {
     const station = peer("1.6", "station");
     await station.receive(frame);
     expect(station.incoming).toEqual([]);
-    expect(station.written).toEqual([]);
+    expect(station.written).toEqual(answers);
   });
 
   it.each(["2.0.1", "2.1"] as const)(
-    "resolves a call on a %s CALLERROR whose description exceeds 255 characters",
+    "refuses a %s CALLERROR whose description exceeds 255 characters, which settles its call",
     async (version) => {
       // Typed as 2.1 to pick one payload shape; the session runs on `version`.
       const station = peer(version as "2.1", "station");
       const outcome = call(station.session, "BootNotification", modernBoot);
-      // P4 Table 7: ErrorDescription is string[255]. The codec still refuses
-      // the frame; the session tolerates a limit-only refusal of a CALLERROR.
-      const description = "x".repeat(256);
-      await station.receive([4, "1", "InternalError", description, { at: 1 }]);
-      expect(station.incoming).toEqual([4]);
+      // P4 Table 7: ErrorDescription is string[255].
+      await station.receive([4, "1", "InternalError", "x".repeat(256), { at: 1 }]);
+      expect(station.incoming).toEqual([]);
       await expect(outcome).resolves.toEqual({
         ok: false,
-        error: { kind: "remote", code: "InternalError", description, details: { at: 1 } },
+        error: { kind: "invalid-response", message: expect.stringMatching(/./) },
       });
     },
   );
@@ -302,5 +308,65 @@ describe("session encoding of values JSON would alter", () => {
     await station.receive([2, "reset-1", "Reset", { type: "Immediate" }]);
     expect(events).toEqual(["handler-error"]);
     expect(station.written).toEqual([[4, "reset-1", "InternalError", "", {}]]);
+  });
+});
+
+// A `Transport.write` that rejects may have sent the text, unless it proves otherwise.
+describe("session over a transport that refuses a text", () => {
+  const cause = new Error("The peer is gone");
+  const proof = new NotTransmittedError("Not sent", { cause });
+  const refusing = <V extends "1.6" | "2.1">(version: V, error: unknown) => {
+    const { session } = openPeer(version, "station", () => Promise.reject(error));
+    const frames: unknown[] = [];
+    onEvent(session, "frame", (event) => frames.push(event));
+    return { session, frames };
+  };
+  const refusals = [
+    [
+      "does not know the outcome of",
+      cause,
+      { kind: "outcome-unknown", reason: "transport", cause },
+    ],
+    ["fails", proof, { kind: "transport", cause: proof }],
+  ] as const;
+
+  it.each(refusals)("%s a call whose write is refused", async (_, error, expected) => {
+    const { session, frames } = refusing("1.6", error);
+    await expect(call(session, "BootNotification", legacyBoot)).resolves.toEqual({
+      ok: false,
+      error: expected,
+    });
+    expect(frames).toEqual([]);
+  });
+
+  it.each(refusals)("%s a send whose write is refused", async (_, error, expected) => {
+    const { session, frames } = refusing("2.1", error);
+    const outcome = send(session, "NotifyPeriodicEventStream", {
+      id: 0,
+      pending: 0,
+      basetime: "2026-01-01T00:00:00Z",
+      data: [{ t: 0, v: "10" }],
+    });
+    await expect(outcome).resolves.toEqual({ ok: false, error: expected });
+    expect(frames).toEqual([]);
+  });
+
+  it.each([
+    ["a CALLRESULT", { type: "Soft" }, 3],
+    ["a CALLERROR", null, 4],
+  ])("reports %s that cannot be written", async (_, payload, messageType) => {
+    const { session, listener } = openPeer("1.6", "station", () => Promise.reject(cause));
+    const events: unknown[] = [];
+    onEvent(session, "frame", ({ direction }) => events.push(direction));
+    for (const type of ["receive-error", "write-failure"] as const) {
+      onEvent(session, type, (event) => events.push(reported(event)));
+    }
+    onCall(session, "Reset", () => ({ status: "Accepted" }));
+    listener.message(JSON.stringify([2, "reset-1", "Reset", payload]));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(events).toEqual([
+      "incoming",
+      { type: "write-failure", messageType, messageId: "reset-1" },
+    ]);
   });
 });
