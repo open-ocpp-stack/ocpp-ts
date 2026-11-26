@@ -118,7 +118,13 @@ describe.each(cases)("on $version, a $to", ({ version, to, action, request, resp
     const forged = receiver.inject([3, messageId, {}]);
     expect(await pending.outcome).toEqual({ ok: false, error: invalidResponse });
     await forged;
-    expect(sender.sent()).toHaveLength(1);
+    // Even though the peer, which did not write this CALLRESULT, remembers none.
+    const code = "OccurrenceConstraintViolation";
+    const answers = version === "2.1" ? [[5, messageId, code, "", {}]] : [];
+    expect(sender.sent().slice(1)).toEqual(answers);
+    expect(receiver.faults()).toMatchObject(
+      answers.map(() => ({ type: "call-result-error", messageId, code })),
+    );
     expect(sender.faults()).toEqual([
       { type: "invalid-response", messageId, action },
       duplicate(4, messageId),

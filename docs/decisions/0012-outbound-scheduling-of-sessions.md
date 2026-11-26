@@ -188,6 +188,7 @@ Limits left to other issues:
   connections, what to do about a stuck write, and any retry after a reconnection.
 - [#21](https://github.com/open-ocpp-stack/ocpp-ts/issues/21): the options of `send`, and a
   history of the CALLRESULTs given, which a CALLRESULTERROR needs.
+  [ADR 0013](0013-send-and-callresulterror.md) decides it.
 - [#28](https://github.com/open-ocpp-stack/ocpp-ts/issues/28): events for the queue and its
   pressure. Today the state of an operation and its outcome are all that shows.
 

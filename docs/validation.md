@@ -102,8 +102,9 @@ What the standard asks of a receiver whose message is parsed but invalid.
 
 The validator returns the code in every case; whether to answer, drop or
 ignore is decided by a [session](rpc.md#answers). It answers an invalid request,
-drops an invalid SEND, and settles the call of an invalid response, which it does
-not answer yet, 2.1 included (#21).
+drops an invalid SEND, and settles the call of an invalid response, which it
+answers on 2.1 with one CALLRESULTERROR when it is the
+[first reply](rpc.md#invalid-responses) to its call.
 
 [^fv]:
     P4-21 §4.2.5 (diagram) and a P2-21 use case (local cost, tariff in

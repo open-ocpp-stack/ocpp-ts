@@ -29,7 +29,7 @@ import type { HandlerContext, Middleware } from "./handlers.js";
 import type { Handler, Handling } from "./inbound.js";
 import { createJsonChannel } from "./json-channel.js";
 import type { CallFailure, Operation, SendFailure, WriteReceipt } from "./operations.js";
-import type { CallOptions, QueueLimits, ResolvedDeadlines } from "./outbound.js";
+import type { CallOptions, QueueLimits, ResolvedDeadlines, SendOptions } from "./outbound.js";
 import type { Clock, IdGenerator, Scheduler, Transport } from "./ports.js";
 
 type SessionVersion = ProtocolProfile["version"];
@@ -191,12 +191,21 @@ export function call<const S extends NegotiatedSession, const A extends Outgoing
   return submit<S, A>(session, action, request, options).outcome;
 }
 
+/**
+ * Sends a SEND, which nothing answers: the receipt tells that the transport took
+ * it, and nothing of the peer. It waits for the text being written and for the
+ * SENDs and replies before it, never for a CALL. Its payload is encoded and
+ * checked before this returns.
+ *
+ * Rejects as {@link submit} throws. Nothing is sent then.
+ */
 export async function send<const A extends StreamAction>(
   session: Session<"2.1", "json", "station">,
   action: A & OneAction<A, StreamAction>,
   request: NoInfer<SendPayload<"2.1", A>>,
+  options?: SendOptions,
 ): Promise<Result<WriteReceipt, SendFailure>> {
-  return engineOf(session).send(action, request);
+  return engineOf(session).send(action, request, options);
 }
 
 /** A handler, whose function tells this registration from any other. */

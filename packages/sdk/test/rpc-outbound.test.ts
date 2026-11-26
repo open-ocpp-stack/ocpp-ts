@@ -1111,6 +1111,30 @@ describe("a written text", () => {
   });
 });
 
+describe("a text whose write starts", () => {
+  it.each([undefined, "s"])("is told before the transport has it (%s)", async (messageId) => {
+    const told: unknown[] = [];
+    const h = harness({
+      limits: { maxMessages: 1 },
+      write: async (raw) => void told.push(`write ${raw}`),
+    });
+    const post = (raw: string) =>
+      h.post(raw, {
+        ...(messageId !== undefined && { messageId: `${messageId}${raw}` }),
+        started: () => {
+          told.push(`start ${raw}`);
+          throw new Error("bug");
+        },
+      });
+    const operations = ["0", "1", "2"].map((raw) => post(raw));
+    expect(told).toEqual(["start 0", "write 0"]);
+    await h.time.advance(0);
+    // There was no room for the third.
+    expect(told).toEqual(["start 0", "write 0", "start 1", "write 1"]);
+    expect(operations.map(({ state }) => state)).toEqual(["completed", "completed", "failed"]);
+  });
+});
+
 describe("a message submitted while the end of a write is told", () => {
   it.each(kinds)("keeps the bound of those that wait (%s)", async (kind) => {
     const h = harness({ limits: { maxMessages: 2 } });

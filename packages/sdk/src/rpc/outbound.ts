@@ -27,7 +27,10 @@ export interface QueueLimits {
 export interface Deadlines {
   /** Until the write starts. 30 s by default. */
   readonly queueMs?: number | null | undefined;
-  /** From the start of the write to its end. 10 s by default. */
+  /**
+   * To the end of the write. 10 s by default. From its start for a CALL, and from
+   * the submission for a SEND or a reply.
+   */
   readonly writeMs?: number | null | undefined;
   /**
    * From the end of the write to the reply. 30 s by default. Without one, only
@@ -42,6 +45,16 @@ export interface CallOptions {
   /** Cancels the operation, with its reason as the cause. */
   readonly signal?: AbortSignal | undefined;
   readonly deadlines?: Deadlines | undefined;
+}
+
+export interface SendOptions {
+  /** Gives up, with its reason as the cause. The peer may have a SEND whose write started. */
+  readonly signal?: AbortSignal | undefined;
+  /**
+   * The only deadline of a SEND, which waits for no reply. `writeMs` runs from
+   * the submission to the end of the write. The default `writeMs` if omitted.
+   */
+  readonly deadlines?: Pick<Deadlines, "writeMs"> | undefined;
 }
 
 interface OutboundOperation<Value, Failure = never> {
@@ -69,6 +82,8 @@ export interface OutboundText {
    * tells the bounds that apply to it.
    */
   readonly messageId?: string | undefined;
+  /** Called when the write starts, before the transport has the text. As {@link written}. */
+  readonly started?: (() => void) | undefined;
   /**
    * Called once the transport took the text, whatever became of the operation
    * meanwhile. What it throws is ignored. What it sends waits its turn, which
@@ -205,6 +220,11 @@ const defaultDeadlines: ResolvedDeadlines = {
 /** Deadlines that were checked, each with a value. */
 export type ResolvedDeadlines = Readonly<Record<keyof Deadlines, number | null>>;
 
+/** Throws a `TypeError` on what is not an object. */
+function checkDeadlines(given: Deadlines | undefined): void {
+  expect(given === undefined || isObject(given), "The deadlines must be an object");
+}
+
 function resolveDeadline(given: number | null | undefined, byDefault: number | null) {
   const deadlineMs = given === undefined ? byDefault : given;
   // `!(>=)` also refuses NaN. A timer would refuse a bigint too late.
@@ -219,7 +239,7 @@ export function resolveDeadlines(
   given?: Deadlines,
   byDefault: ResolvedDeadlines = defaultDeadlines,
 ): ResolvedDeadlines {
-  expect(given === undefined || isObject(given), "The deadlines must be an object");
+  checkDeadlines(given);
   return {
     queueMs: resolveDeadline(given?.queueMs, byDefault.queueMs),
     writeMs: resolveDeadline(given?.writeMs, byDefault.writeMs),
@@ -245,12 +265,9 @@ export function resolveLimits(given?: Partial<QueueLimits>): QueueLimits {
   };
 }
 
-/** Reads each option once. Throws a `TypeError`, or a `RangeError` on a deadline. */
-export function resolveCallOptions(
-  given: CallOptions | undefined,
-  byDefault: ResolvedDeadlines,
-): { readonly signal: AbortSignal | undefined; readonly deadlines: ResolvedDeadlines } {
-  expect(given === undefined || isObject(given), "The options of a CALL must be an object");
+/** Reads each option once, and no deadline. Throws a `TypeError`. */
+function readOptions<Options extends CallOptions>(given: Options | undefined, name: string) {
+  expect(given === undefined || isObject(given), `The options of a ${name} must be an object`);
   const { signal, deadlines } = given ?? {};
   // By its members: a signal may come from another realm.
   expect(
@@ -260,9 +277,28 @@ export function resolveCallOptions(
         [signal.addEventListener, signal.removeEventListener].every(
           (method) => typeof method === "function",
         )),
-    "The signal of a CALL must be an AbortSignal",
+    `The signal of a ${name} must be an AbortSignal`,
   );
+  return { signal, deadlines };
+}
+
+/** Reads each option once. Throws a `TypeError`, or a `RangeError` on a deadline. */
+export function resolveCallOptions(
+  given: CallOptions | undefined,
+  byDefault: ResolvedDeadlines,
+): { readonly signal: AbortSignal | undefined; readonly deadlines: ResolvedDeadlines } {
+  const { signal, deadlines } = readOptions(given, "CALL");
   return { signal, deadlines: resolveDeadlines(deadlines, byDefault) };
+}
+
+/** As {@link resolveCallOptions}. Reads no deadline but `writeMs`. */
+export function resolveSendOptions(
+  given: SendOptions | undefined,
+  byDefault: ResolvedDeadlines,
+): Required<Pick<OutboundText, "signal" | "writeMs">> {
+  const { signal, deadlines } = readOptions(given, "SEND");
+  checkDeadlines(deadlines);
+  return { signal, writeMs: resolveDeadline(deadlines?.writeMs, byDefault.writeMs) };
 }
 
 const utf8 = new TextEncoder();
@@ -275,9 +311,10 @@ function failedState(failure: OutboundFailure): OperationState {
 }
 
 /** For what is told and need not obey: a timer or a listener that stays has no effect. */
-function ignoreErrors(tell: () => void): void {
+function ignoreErrors(tell: (() => void) | undefined): void {
   try {
-    tell();
+    // A cancel function may be async.
+    void Promise.resolve(tell?.()).catch(() => {});
   } catch {
     // What ends must settle all the same.
   }
@@ -305,13 +342,16 @@ export function createOutbound<Context, Value, Failure>(
   const arm = (job: Job, name: DeadlineName, deadlineMs: number | null, task: () => void): void => {
     if (deadlineMs === null || deadlineMs === Infinity) return;
     let armed = true;
-    const cancel = scheduler.schedule(deadlineMs, () => {
-      if (armed) task();
-    });
+    let cancel: (() => void) | undefined;
+    // Before the timer is set: what the scheduler does then may disarm it.
     job.timers.set(name, () => {
       armed = false;
       ignoreErrors(cancel);
     });
+    cancel = scheduler.schedule(deadlineMs, () => {
+      if (armed) task();
+    });
+    if (!armed) ignoreErrors(cancel);
   };
 
   const disarm = (job: Job, ...names: DeadlineName[]): void => {
@@ -411,11 +451,14 @@ export function createOutbound<Context, Value, Failure>(
     });
     // Whether its write started.
     let used = false;
+    // A reply may come before, while the write deadline is being set.
+    let replied = false;
     const end = (
       state: OperationState,
       result: Result<T, E | OutboundFailure>,
       answered = false,
     ): void => {
+      replied ||= answered;
       dequeue(job);
       job.state = state;
       live.delete(job);
@@ -423,7 +466,7 @@ export function createOutbound<Context, Value, Failure>(
       ignoreErrors(() => signal?.removeEventListener("abort", abort));
       if (messageId !== undefined) {
         liveIds.delete(messageId);
-        if (used) history.record(messageId, record(answered));
+        if (used) history.record(messageId, record(replied));
       }
       resolve(result);
     };
@@ -437,7 +480,7 @@ export function createOutbound<Context, Value, Failure>(
       started() {
         on.started();
         used = true;
-        if (messageId !== undefined) history.record(messageId, record(false));
+        if (messageId !== undefined) history.record(messageId, record(replied));
       },
       written() {
         if (written) ignoreErrors(written);
@@ -543,7 +586,8 @@ export function createOutbound<Context, Value, Failure>(
           // The write may have started while the scheduler set this timer.
           if (job.state === "queued") job.fail({ kind: "deadline", deadline: "queue" });
         });
-        arm(job, "total", deadlines.totalMs, () => expire(job, "total"));
+        // The call may have ended while the scheduler set the queue deadline.
+        if (live.has(job)) arm(job, "total", deadlines.totalMs, () => expire(job, "total"));
       });
       const { outcome, cancel } = operation;
       return Object.freeze({
@@ -560,7 +604,9 @@ export function createOutbound<Context, Value, Failure>(
       checkUnused(message.messageId);
       const backlog = message.messageId === undefined ? replies : sends;
       const created = createOperation<void, never>(message, backlog, () => ({ purpose: "send" }), {
-        started() {},
+        started() {
+          if (message.started) ignoreErrors(message.started);
+        },
         written() {
           if (live.has(job)) end("completed", { ok: true, value: undefined });
         },

@@ -9,6 +9,7 @@ import type {
   Operation,
   OperationState,
   QueueLimits,
+  SendOptions,
   SendPayloadOf,
   Session,
 } from "../src/index.js";
@@ -64,18 +65,34 @@ export type Submitted = Expect<
 >;
 /** None of the sessions is missing. */
 export type AllProfiles = Expect<Equal<Profiles[keyof Profiles], NegotiatedSession>>;
-export type SendHasNone = Expect<Equal<Parameters<typeof send>["length"], 3>>;
+/** Those of a SEND are its own. */
+export type Sent = Expect<
+  Equal<
+    Fourth<typeof send<"NotifyPeriodicEventStream">>,
+    | {
+        readonly signal?: AbortSignal | undefined;
+        readonly deadlines?: { readonly writeMs?: number | null | undefined } | undefined;
+      }
+    | undefined
+  >
+>;
+export type SentNamed = Expect<
+  Equal<Fourth<typeof send<"NotifyPeriodicEventStream">>, SendOptions | undefined>
+>;
 /** The root and `/rpc` export the same types. */
 export type SameTypes = Expect<
   Equal<
-    [rpc.CallOptions, rpc.Deadlines, rpc.QueueLimits, rpc.OperationState],
-    [CallOptions, Deadlines, QueueLimits, OperationState]
+    [rpc.CallOptions, rpc.Deadlines, rpc.QueueLimits, rpc.OperationState, rpc.SendOptions],
+    [CallOptions, Deadlines, QueueLimits, OperationState, SendOptions]
   >
 >;
 
 declare const station16J: Profiles["station16J"];
+declare const station16S: Profiles["station16S"];
 declare const station21J: Profiles["station21J"];
+declare const station201J: Profiles["station201J"];
 declare const csms201J: Profiles["csms201J"];
+declare const csms21J: Profiles["csms21J"];
 declare const session: NegotiatedSession;
 declare const signal: AbortSignal;
 declare const deadlines: Deadlines;
@@ -116,8 +133,38 @@ function options() {
   }
   // @ts-expect-error The options do not let a session send what it does not.
   submit(station16J, "Reset", { type: "Soft" }, { signal });
-  // @ts-expect-error A SEND takes no options.
-  void send(station21J, "NotifyPeriodicEventStream", stream, { signal });
+}
+
+function sendOptions(given: SendOptions) {
+  void send(station21J, "NotifyPeriodicEventStream", stream);
+  void send(station21J, "NotifyPeriodicEventStream", stream, undefined);
+  void send(station21J, "NotifyPeriodicEventStream", stream, given);
+  void send(station21J, "NotifyPeriodicEventStream", stream, { signal, deadlines: undefined });
+  void send(station21J, "NotifyPeriodicEventStream", stream, { deadlines: { writeMs: null } });
+  // @ts-expect-error A SEND waits for no CALL: it has no queue deadline.
+  void send(station21J, "NotifyPeriodicEventStream", stream, { deadlines: { queueMs: 1 } });
+  // @ts-expect-error Nothing answers a SEND.
+  void send(station21J, "NotifyPeriodicEventStream", stream, { deadlines: { responseMs: 1 } });
+  // @ts-expect-error The write deadline of a SEND is its only one.
+  void send(station21J, "NotifyPeriodicEventStream", stream, { deadlines: { totalMs: 1 } });
+  // @ts-expect-error A deadline is a number of milliseconds.
+  void send(station21J, "NotifyPeriodicEventStream", stream, { deadlines: { writeMs: "1" } });
+  // @ts-expect-error There is no such option.
+  void send(station21J, "NotifyPeriodicEventStream", stream, { writeMs: 1 });
+  // @ts-expect-error The signal of a controller, not the controller.
+  void send(station21J, "NotifyPeriodicEventStream", stream, { signal: new AbortController() });
+  // @ts-expect-error The options are not null.
+  void send(station21J, "NotifyPeriodicEventStream", stream, null);
+  // @ts-expect-error The options are read only.
+  given.signal = signal;
+  // @ts-expect-error The options do not let a 1.6 station send a SEND.
+  void send(station16J, "NotifyPeriodicEventStream", stream, given);
+  // @ts-expect-error Nor a 1.6 station over SOAP.
+  void send(station16S, "NotifyPeriodicEventStream", stream, given);
+  // @ts-expect-error Nor a 2.0.1 station.
+  void send(station201J, "NotifyPeriodicEventStream", stream, given);
+  // @ts-expect-error Nor a CSMS.
+  void send(csms21J, "NotifyPeriodicEventStream", stream, given);
 }
 
 function endpoints(limits: QueueLimits, some: Partial<QueueLimits>) {
@@ -217,4 +264,4 @@ function failureOf(failure: CallFailure): unknown {
   }
 }
 
-void [options, endpoints, operations, stateOf, someStates, failureOf];
+void [options, sendOptions, endpoints, operations, stateOf, someStates, failureOf];

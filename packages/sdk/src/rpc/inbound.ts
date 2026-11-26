@@ -8,6 +8,7 @@ import { peer, refusalOf } from "./actions.js";
 import type { ActionScope, EngineScope, OfferInternals } from "./actions.js";
 import { messageTypes, timestamp } from "./events.js";
 import type { SessionEvents } from "./events.js";
+import { createHistory } from "./history.js";
 import { createInFlight } from "./in-flight.js";
 import type { Channel, InboundMessage, OutboundMessage, RefusedMessage } from "./messages.js";
 import { compose } from "./middleware.js";
@@ -56,14 +57,23 @@ export interface Handling {
 export type Handler = (payload: Payload, context: MessageContext) => unknown;
 type Failure = ValidationFailure<ActionScope["version"]>;
 
-/** A CALL in flight. */
+/** A CALL that was sent. */
 export interface PendingCall {
+  /** That of its session: another connection of the history may have another. */
+  readonly version: ActionScope["version"];
   readonly action: string;
   /** Keys of a DataTransfer request, which its response does not have. */
   readonly context: ValidationContext | undefined;
 }
 
 type ReplyResult = Result<Payload, ReplyFailure>;
+
+/** What a reply is for its CALL. */
+interface Reading {
+  readonly result: ReplyResult;
+  /** The code that refuses it. Absent of what is never answered. */
+  readonly refusal?: string | undefined;
+}
 
 type ActionMessage = Extract<OutboundMessage, { kind: "call" | "send" }>;
 type IncomingAction = Pick<ActionMessage, "kind" | "messageId" | "action">;
@@ -125,11 +135,9 @@ export function responseContext(action: string, request: unknown): ValidationCon
   return { dataTransfer: { vendorId, ...(messageId !== undefined && { messageId }) } };
 }
 
-function invalidResponse(message: string, failure?: Failure): ReplyResult {
-  return {
-    ok: false,
-    error: { kind: "invalid-response", message, ...(failure && { failure }) },
-  };
+function invalidResponse(message: string, refusal?: string, failure?: Failure): Reading {
+  const error = { kind: "invalid-response", message, ...(failure && { failure }) } as const;
+  return { result: { ok: false, error }, refusal };
 }
 
 /** The CALL or SEND that was refused only for its payload (an array or a scalar). */
@@ -160,8 +168,12 @@ export function createInbound({
   readonly scope: EngineScope;
   readonly handlers: ReadonlyMap<string, Handler>;
   readonly encode: Channel["encode"];
-  /** Hands a reply over, in its turn. */
-  readonly post: (message: ReplyMessage, raw: string) => Promise<Result<void, unknown>>;
+  /** Hands a reply over, in its turn. `started` is that of `OutboundText`. */
+  readonly post: (
+    message: ReplyMessage,
+    raw: string,
+    started?: () => void,
+  ) => Promise<Result<void, unknown>>;
   /** As `Outbound.receive`. */
   readonly settle: Outbound<PendingCall, Payload, ReplyFailure>["receive"];
   /** As `Outbound.fits`. */
@@ -180,7 +192,10 @@ export function createInbound({
 } {
   const { version, offer, role } = scope;
   const { session, connection, middleware, limits } = handling;
+  const { callResultError, payloadCode } = versionRules[version];
   const inFlight = createInFlight({ scheduler, ...limits });
+  /** The actions of the CALLRESULTs given to the peer, by the ids of its CALLs. */
+  const results = createHistory<string>();
 
   /** For a message that the end may have given up unseen: one that is not in flight. */
   const tell: typeof emit = (occurrence) => {
@@ -193,9 +208,9 @@ export function createInbound({
   }
 
   /** Not after the end. A reply handed over before it still tells its failure. */
-  async function write(message: ReplyMessage, raw: string): Promise<void> {
+  async function write(message: ReplyMessage, raw: string, started?: () => void): Promise<void> {
     if (ended()) return;
-    const written = await post(message, raw);
+    const written = await post(message, raw, started);
     if (written.ok) return;
     const { kind, messageId } = message;
     emit({ type: "write-failure", messageType: messageTypes[kind], messageId });
@@ -231,30 +246,40 @@ export function createInbound({
   }
 
   /** The result of a call, from the payload of its CALLRESULT. */
-  function responseResult({ action, context }: PendingCall, payload: unknown): ReplyResult {
-    if (!isObject(payload)) return invalidResponse("CALLRESULT payload is not a JSON object");
+  function readResult({ action, context }: PendingCall, payload: unknown): Reading {
+    if (!isObject(payload)) {
+      return invalidResponse("CALLRESULT payload is not a JSON object", payloadCode);
+    }
     try {
       const failure = check(offer, action, "response", payload, context);
       return failure
-        ? invalidResponse(`CALLRESULT payload is invalid: ${failure.code}`, failure)
-        : { ok: true, value: payload as Payload };
+        ? invalidResponse(`CALLRESULT payload is invalid: ${failure.code}`, failure.code, failure)
+        : { result: { ok: true, value: payload as Payload } };
     } catch {
-      return invalidResponse("CALLRESULT payload could not be checked");
+      return invalidResponse("CALLRESULT payload could not be checked", "InternalError");
     }
   }
 
-  /** Settles the CALL in flight, if it has this id. `read` must not throw. */
-  function settleCall(
+  /**
+   * Settles the CALL in flight, if it has this id. `read` must not throw.
+   *
+   * Answers a refused CALLRESULT (P2-21 FR.06, "SHALL respond with a RPC Framework:
+   * CALLRESULTERROR") when it is the first reply to a CALL that is remembered: at
+   * most once by CALL and connection, so that two sides never answer each other for
+   * ever. It drops the others, which the receiver is "allowed" to (P4-21 §4.2.3).
+   */
+  async function receiveReply(
     kind: "result" | "error",
     messageId: string,
-    read: (pending: PendingCall) => ReplyResult,
-  ): void {
-    let refused: string | undefined;
+    read: (pending: PendingCall) => Reading,
+  ): Promise<void> {
+    let settled: { readonly action: string; readonly reading: Reading } | undefined;
     const match = settle(messageId, (pending) => {
-      const result = read(pending);
-      if (!result.ok && result.error.kind === "invalid-response") refused = pending.action;
-      return result;
+      const reading = read(pending);
+      settled = { action: pending.action, reading };
+      return reading.result;
     });
+    let refusal: string | undefined;
     if (match.kind !== "settled") {
       emit({
         type: "late-response",
@@ -263,9 +288,20 @@ export function createInbound({
         ...(match.kind !== "unmatched" && { action: match.context.action }),
         reply: match.kind,
       });
-    } else if (refused !== undefined) {
-      emit({ type: "invalid-response", messageId, action: refused });
+      // The schemas of this connection are not those of a CALL of another edition.
+      if (callResultError && match.kind === "late" && match.context.version === version) {
+        ({ refusal } = read(match.context));
+      }
+    } else if (settled) {
+      const { action, reading } = settled;
+      const { result } = reading;
+      if (!result.ok && result.error.kind === "invalid-response") {
+        emit({ type: "invalid-response", messageId, action });
+      }
+      ({ refusal } = reading);
     }
+    if (refusal === undefined || !callResultError) return;
+    await reply({ kind: "result-error", messageId, code: refusal, description: "", details: {} });
   }
 
   async function receiveRefused(message: RefusedMessage): Promise<void> {
@@ -279,13 +315,14 @@ export function createInbound({
     // A reply whose id no CALL can have is a refused frame, and no more.
     const isReply = refused === "result" || refused === "error";
     if (isReply && messageId !== undefined && reason !== "invalid-message-id") {
-      settleCall(refused, messageId, () => invalidResponse(message.message));
+      const refusal = due?.kind === "result-error" ? due.code : undefined;
+      return receiveReply(refused, messageId, () => invalidResponse(message.message, refusal));
     }
     const incoming = refusedPayload(message);
     const refusal = incoming && refusalCode(incoming);
     if (incoming && refusal !== undefined) await refuse(incoming, refusal);
-    else if (incoming) await refusePayload(incoming, versionRules[version].payloadCode);
-    else if (due) await reply({ description: "", details: {}, ...due });
+    else if (incoming) await refusePayload(incoming, payloadCode);
+    else if (due?.kind === "error") await reply({ description: "", details: {}, ...due });
   }
 
   /**
@@ -368,6 +405,12 @@ export function createInbound({
     return answers.get(outcome);
   }
 
+  /** The peer may refuse a CALLRESULT from the start of its write. */
+  function give({ message, raw }: Answer, { messageId, action }: IncomingAction): Promise<void> {
+    const recorded = callResultError && message.kind === "result";
+    return write(message, raw, recorded ? () => results.record(messageId, action) : undefined);
+  }
+
   async function handle(incoming: IncomingAction, payload: Payload): Promise<void> {
     const { kind, messageId, action } = incoming;
     const admission = inFlight.admit({
@@ -400,7 +443,7 @@ export function createInbound({
       due = entry.settle();
     }
     if (!due) return;
-    if (answer) await write(answer.message, answer.raw);
+    if (answer) await give(answer, incoming);
     else await refuse(incoming, "InternalError");
   }
 
@@ -409,7 +452,7 @@ export function createInbound({
     const refusal = refusalCode(message);
     if (refusal !== undefined) return refuse(message, refusal);
     // The channel accepts a null payload (J16 Table 4, P4 §4.1.5); handlers do not.
-    if (!isObject(payload)) return refusePayload(message, versionRules[version].payloadCode);
+    if (!isObject(payload)) return refusePayload(message, payloadCode);
     let failure: Failure | undefined;
     try {
       failure = check(offer, action, kind === "call" ? "request" : "send", payload);
@@ -429,12 +472,23 @@ export function createInbound({
     emit({ type: "frame", direction: "incoming", messageType: messageTypes[kind], messageId });
     if (kind === "call" || kind === "send") return receiveAction(message);
     if (kind === "result") {
-      settleCall(kind, messageId, (pending) => responseResult(pending, message.payload));
-    } else if (kind === "error") {
-      const { code, description, details } = message;
-      const error = { kind: "remote", code, description, details } as const;
-      settleCall(kind, messageId, () => ({ ok: false, error }));
+      return receiveReply(kind, messageId, (pending) => readResult(pending, message.payload));
     }
+    const { code, description, details } = message;
+    if (kind === "error") {
+      const error = { kind: "remote", code, description, details } as const;
+      return receiveReply(kind, messageId, () => ({ result: { ok: false, error } }));
+    }
+    const action = results.get(messageId);
+    emit({
+      type: "call-result-error",
+      messageId,
+      ...(action !== undefined && { action }),
+      code,
+      description,
+      // Every listener gets them.
+      details: deepFreeze(details),
+    });
   }
 
   return {

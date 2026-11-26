@@ -165,7 +165,9 @@ states the choice this codec makes.
 Notes:
 
 - A malformed CALLRESULT is ignored on 1.6 and 2.0.1: CALLERROR answers
-  requests, and CALLRESULTERROR (P2-21 FR.06) exists on 2.1 only.
+  requests, and CALLRESULTERROR (P2-21 FR.06) exists on 2.1 only. The codec does not
+  know the CALL: a session sends the CALLRESULTERROR only for the
+  [first reply](rpc.md#invalid-responses) to one of its CALLs.
 - SEND is never answered, valid or not: "The receiver SHALL NOT respond to a
   SEND message" (P4-21 §4.2.4). CALLRESULTERROR is never answered either.
 - A 5-element CALL on 1.6 has the wrong arity: 1.6 defines no signed messages.
