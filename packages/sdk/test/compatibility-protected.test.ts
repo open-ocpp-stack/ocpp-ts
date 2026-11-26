@@ -206,6 +206,24 @@ describe("defineCompatibilityProfile keeps rules off signed data", () => {
     expect(() => define("2.0.1", rule(action, "/customData/a", name))).toThrow(refusal);
   });
 
+  // RFC 6901 §4: `~1` is a `/` and `~0` a `~` in one name. `firmware~1signature`
+  // is a single property `firmware/signature`, not the protected path: its name
+  // is refused. `sig~0ned` is `sig~ned`, which is not a signed name.
+  it("by reading a path through its escapes", () => {
+    expect(() => define("1.6", rule("SignedUpdateFirmware", "/firmware~1signature"))).toThrow(
+      refusal,
+    );
+    const taken = define("2.0.1", rule("Heartbeat", "/x/sig~0ned"));
+    expect(taken.rules).toHaveLength(1);
+    expect(parsePath("/firmware~1signature")).toEqual({
+      parents: [],
+      property: "firmware/signature",
+    });
+    expect(parsePath("/x/sig~0ned")).toEqual({ parents: ["x"], property: "sig~ned" });
+    // `~1` first: `~01` is a `~` then a `1`.
+    expect(parsePath("/x/sig~01ned")).toEqual({ parents: ["x"], property: "sig~1ned" });
+  });
+
   // A rename above one was taken while a 1.5 or 1.6 SampledValue was protected
   // only on and into its value and format: it moves the item whole.
   it.each([
