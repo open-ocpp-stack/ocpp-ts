@@ -812,6 +812,57 @@ describe("calls made from inside a write", () => {
   });
 });
 
+describe("an operation ended from inside its own write", () => {
+  const ends = kinds.flatMap((kind) => (["cancel", "close"] as const).map((how) => [kind, how]));
+
+  it.each(ends)("ends once, as a %s whose write asks for a %s", async (kind, how) => {
+    const controller = new AbortController();
+    const told: string[] = [];
+    const h = harness({
+      write: async () => {
+        if (how === "cancel") controller.abort("inside");
+        else h.outbound.close("inside");
+      },
+    });
+    const options = { signal: controller.signal, written: () => void told.push("written") };
+    const operation =
+      kind === "call"
+        ? h.submit("x", options)
+        : h.post("x", { ...options, ...(kind === "SEND" && { messageId: "x" }) });
+    expect(operation.state).toBe("outcome-unknown");
+    await h.time.advance(0);
+    // The end of the write neither completes it nor tells it twice.
+    expect(operation.state).toBe("outcome-unknown");
+    expect(told).toEqual(["written"]);
+    const reason = how === "cancel" ? "canceled" : "closed";
+    expect(await operation.outcome).toEqual(unknown(reason, { cause: "inside" }));
+    h.outbound.close();
+  });
+
+  it.each([
+    ["rejects", new Error("gone")],
+    ["proves it not transmitted", new NotTransmittedError("gone")],
+  ])("keeps the reply given inside a write that then %s", async (_, cause) => {
+    const h = harness({
+      write: async (raw) => {
+        if (raw !== "a") return never;
+        h.reply(raw);
+        throw cause;
+      },
+    });
+    const operation = h.submit("a");
+    const next = h.submit("b");
+    expect(operation.state).toBe("completed");
+    await h.time.advance(0);
+    // The failed write settles nothing more: the call was answered, its slot is free.
+    expect(operation.state).toBe("completed");
+    expect(await operation.outcome).toEqual(ok("value"));
+    expect(h.reply("a").kind).toBe("duplicate");
+    expect(next.state).toBe("writing");
+    h.outbound.close();
+  });
+});
+
 describe("a scheduler or a signal that throws", () => {
   const notASignal = new AbortController() as unknown as AbortSignal;
 
