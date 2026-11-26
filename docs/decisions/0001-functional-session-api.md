@@ -1,6 +1,6 @@
 ---
-status: "proposed for the M0 prototype"
-date: 2026-11-22
+status: "accepted for 1.6J, 2.0.1J and 2.1J sessions; stabilization waits for 1.6S and endpoint events"
+date: 2026-11-26
 ---
 
 # Functional session API
@@ -114,9 +114,16 @@ Follow-up milestones and API stabilization:
   failed handshakes and transport lifecycle events are observable. Define
   session and endpoint event boundaries and transport completion semantics
   together with the WebSocket adapter. [Transport events][events]
+- M2 implements this decision for 1.6J, 2.0.1J and 2.1J sessions through
+  [ADR 0011](0011-rpc-engine-on-decoded-messages.md),
+  [ADR 0012](0012-outbound-scheduling-of-sessions.md),
+  [ADR 0013](0013-send-and-callresulterror.md),
+  [ADR 0014](0014-opt-in-compatibility-profiles.md) and
+  [ADR 0015](0015-handlers-and-middleware.md).
 - Stabilization requires real SDK exchanges in 1.6J, 2.1J and 1.6S, npm artifact
-  consumption, concurrent RPC and observability evidence. The functional API
-  and its signatures remain proposed during M0.
+  consumption, concurrent RPC and observability evidence. 1.6S ([#31][soap]) and
+  endpoint events ([#28][events]) are still missing. The functional API and its
+  signatures are not stable until those criteria are met.
 
 [api-design]: ../specification/README.md#target-session-and-transport-contracts
 [models]: https://github.com/open-ocpp-stack/ocpp-ts/issues/14
@@ -124,3 +131,4 @@ Follow-up milestones and API stabilization:
 [scheduling]: https://github.com/open-ocpp-stack/ocpp-ts/issues/20
 [message-types]: https://github.com/open-ocpp-stack/ocpp-ts/issues/21
 [events]: https://github.com/open-ocpp-stack/ocpp-ts/issues/28
+[soap]: https://github.com/open-ocpp-stack/ocpp-ts/issues/31

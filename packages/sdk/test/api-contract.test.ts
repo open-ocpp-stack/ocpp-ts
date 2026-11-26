@@ -5,7 +5,7 @@ import { connect16, connect21, openPeer } from "./session-peer.js";
 const request = { chargePointVendor: "Example", chargePointModel: "A" };
 const response = { status: "Accepted", currentTime: "2026-01-01T00:00:00Z", interval: 60 } as const;
 
-describe("functional API prototype", () => {
+describe("functional API", () => {
   it("exchanges BootNotification and Reset in opposite directions", async () => {
     const { station, csms } = connect16();
     expect(Object.isFrozen(station)).toBe(true);

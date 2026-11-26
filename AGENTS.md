@@ -117,7 +117,7 @@ A new or renamed CI job: `.github/rulesets/main.json` (not applied) and
 Keep model and RPC free of SOAP and keep SOAP/XML dependencies outside the
 JSON installation path. Keep SDK runtime independent of simulator code and
 toolkit independent of the viewer. Follow the
-[prototype decision record](docs/decisions/0001-functional-session-api.md) for session semantics
+[session API decision record](docs/decisions/0001-functional-session-api.md) for session semantics
 and stabilization criteria. Expected failures are `Result` values
 (`{ ok: false, error }`), never thrown; only programmer errors throw (ADR 0001).
 A valid wire frame is not a valid typed message:

@@ -1,6 +1,6 @@
 # Property tests
 
-Six test files check properties on random values with
+Eight test files check properties on random values with
 [fast-check](https://fast-check.dev). They complement the deterministic tests
 and do not replace them. fast-check is a root development dependency only.
 
@@ -88,6 +88,18 @@ is handed over is then what the capture of the offer gets as `normalized`, and i
 what was received. A full run
 must meet each of these cases.
 
+`packages/sdk/test/session-validation.test.ts` gives random 1.6 Reset requests, valid
+or not, to a station: its handler must get exactly those that the validator accepts, and
+nothing else. The requests are arbitrary objects or close to the schema, and a full
+run must meet both verdicts.
+
+`packages/sdk/test/invariants.test.ts` checks the
+[SDK invariant](specification/README.md#sdk-invariants) « Compatibility per peer », for
+each OCPP-J version: one CSMS takes two to five connections, each with the policy of
+the offer or its own override in strict, `audit` or `apply`, and the requests of every
+connection arrive in a random order. Each request is answered, and observed, as the
+policy of its own connection alone says.
+
 ## Reproducibility
 
 The seed is fixed (97), and the run count is the only bound of a property:
@@ -101,6 +113,8 @@ The seed is fixed (97), and the run count is the only bound of a property:
 | Each property of the seeded ids                                 | 1,000                    |
 | Uses of the sessions, per version                               | 2,000                    |
 | Requests with compatibility rules, per version                  | 500                      |
+| Requests that reach a 1.6 handler                               | 300                      |
+| Policies of the connections of one endpoint, per version        | 25                       |
 
 | Variable                | Value                                                        |
 | ----------------------- | ------------------------------------------------------------ |
@@ -110,7 +124,8 @@ The seed is fixed (97), and the run count is the only bound of a property:
 
 A malformed value, or a path without its seed, fails the tests. With a path or a
 run count, the tests no longer require every schema, keyword, frame kind and
-transformation to be met, nor every outcome of the sessions and of the rules.
+transformation to be met, nor every outcome of the sessions and of the rules, nor
+both verdicts of the handler.
 
 ## Reading and replaying a failure
 
