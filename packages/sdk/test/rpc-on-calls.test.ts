@@ -338,4 +338,18 @@ describe("onCall and onSend refuse", () => {
     await receive([6, "a-1", stream, streamed]);
     expect(received).toEqual([streamed]);
   });
+
+  it("a handler that is not a function before telling that an action has one", () => {
+    const { session } = open();
+    untyped(onCall, session, "Heartbeat", heartbeat);
+    expect(() => untyped(onCall, session, "Heartbeat", 1)).toThrow(refusal);
+    expect(() => untyped(onCall, session, "Heartbeat", heartbeat)).toThrow(new Error(taken));
+  });
+
+  it("a SEND handler that is not a function before telling that it has one", () => {
+    const { session, handleSend } = openHandlers("2.1", "csms");
+    handleSend(() => undefined);
+    expect(() => untyped(onSend, session, stream, 1)).toThrow(refusal);
+    expect(() => handleSend(() => undefined)).toThrow(new Error(taken));
+  });
 });
