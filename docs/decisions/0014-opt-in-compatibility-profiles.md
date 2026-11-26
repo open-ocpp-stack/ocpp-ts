@@ -170,12 +170,13 @@ sets no limit, so a profile that lists it cannot have the rule.
     SampledValue in 2.x `MeterValues` and `TransactionEvent` (Datatypes §2.46 of P2-201, §2.92 of
     P2-21), a `null` one included, and on 2.1 the `signatureId` of a charging schedule and the
     `priceScheduleSignature` of a charging profile (ISO 15118-20 price schedules);
-  - on and into: the `value` and the `format` of a SampledValue in 1.5 and 1.6 `MeterValues` and
-    `StopTransaction`. The value is signed when the format is `SignedData`, which only the payload
-    tells, so both are kept off whatever the format; a removed `format: null` would make the value
-    `Raw`, the default (1.6 Core §7.43). A rule above the list stays allowed: a rename moves the
-    items whole, and a removal only takes a `null`. The rename of `values` to `value` that the GIR
-    1.5 page needs is one;
+  - on, above and into: the `value` and the `format` of a SampledValue in 1.5 and 1.6
+    `MeterValues` and `StopTransaction`. The value is signed when the format is `SignedData`,
+    which only the payload tells, so both are kept off whatever the format; a removed
+    `format: null` would make the value `Raw`, the default (1.6 Core §7.43). A rule on the list or
+    on what holds it is refused too, such as the rename of `values` to `value` that the GIR 1.5
+    page needs: it moves signed SampledValues. Rules for 1.2 and 1.5 wait for a design that keeps
+    signed content through a rename of its container;
   - in every version and action, a path through a name with `signature`, `signed` or `signing`, in
     any case: a floor for what no schema declares, such as vendor data.
 - A test walks the schemas of every version. It fails when a property whose name looks signed, or a
@@ -328,9 +329,8 @@ Limits left to other issues:
 
 - Good, because a test ties the inventory to the schemas, and a name floor covers what they do not
   declare.
-- Good, because a rule above the 1.5 and 1.6 SampledValues stays possible, which the GIR 1.5
-  spelling needs.
-- Bad, because it refuses some harmless rules: in doubt, it refuses.
+- Bad, because it refuses some harmless rules: in doubt, it refuses. A rule above the 1.5 and 1.6
+  SampledValues is one, which the GIR 1.5 spelling needs.
 
 ### Nothing is guarded
 

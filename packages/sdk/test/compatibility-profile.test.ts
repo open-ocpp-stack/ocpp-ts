@@ -265,12 +265,9 @@ describe("defineCompatibilityProfile", () => {
       }
     });
 
-    it("by refusing a rename above one, from 2.0.1 on", () => {
+    it("by refusing a rename above one, in 1.6 as in 2.0.1 and 2.1", () => {
       const rule = renameAt("/meterValue/*/sampledValues", "sampledValue");
-      for (const version of ["1.5", "1.6"]) {
-        expect(define([rule], [version]).rules).toEqual([rule]);
-      }
-      for (const version of ["2.0.1", "2.1"]) {
+      for (const version of ["1.6", "2.0.1", "2.1"]) {
         expect(() => define([rule], [version])).toThrow("must not change signed data");
       }
     });

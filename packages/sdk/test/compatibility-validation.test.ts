@@ -7,133 +7,25 @@ import { defineCompatibilityProfile } from "../src/compatibility/index.js";
 import { createValidator } from "../src/validation/index.js";
 import { schemas as v16 } from "../src/validation/v16.js";
 import { schemas as v201 } from "../src/validation/v201.js";
-import { validators } from "./legacy-validators.js";
 
 // The key in a 1.5 `MeterValue` is `value`, the name of the XSD element. The GIR
-// 1.5 page spells it `values` (issue #24).
-const rename = { behavior: "rename-property", to: "value", reason: "GIR 1.5 page" } as const;
-const select = compileRules(
-  defineCompatibilityProfile({
-    id: "gir-meter-values",
-    appliesTo: { versions: ["1.5"] },
-    rules: [
-      {
-        ...rename,
-        id: "meter-values",
-        action: "MeterValues",
-        direction: "incoming-request",
-        path: "/values/*/values",
-      },
-      {
-        ...rename,
-        id: "transaction-data",
-        action: "StopTransaction",
-        direction: "incoming-request",
-        path: "/transactionData/*/values/*/values",
-      },
-    ],
-  }),
-  "1.5",
-);
+// 1.5 page spells it `values` (issue #24). A rename of it moves the SampledValues,
+// signed ones among them: rules for 1.2 and 1.5 wait for a design that keeps
+// signed content through a rename of its list.
+describe("the GIR 1.5 rename of values to value", () => {
+  const rename = { behavior: "rename-property", to: "value", reason: "GIR 1.5 page" } as const;
 
-const meterValue = (key: string, value = "7") => ({
-  timestamp: "2013-03-06T19:20:30Z",
-  [key]: [{ value, unit: "Wh" }],
-});
-
-describe.each([
-  {
-    action: "MeterValues",
-    rule: "meter-values",
-    of: (values: unknown) => ({ connectorId: 1, values }),
-  },
-  {
-    action: "StopTransaction",
-    rule: "transaction-data",
-    of: (values: unknown) => ({
-      transactionId: 4711,
-      timestamp: "2013-03-06T19:30:30Z",
-      meterStop: 20,
-      transactionData: [{}, { values }],
-    }),
-  },
-])("the 1.5 $action request and a rename of values to value", ({ action, rule, of }) => {
-  const accepted = (payload: unknown) => validators["1.5"].validate(action, "request", payload).ok;
-  const diagnosticsOf = (payload: unknown) => {
-    const result = validators["1.5"].validate(action, "request", payload);
-    return result.ok ? [] : result.error.diagnostics;
-  };
-  const rules = select(action, "incoming-request");
-  const misspelled = of([meterValue("values")]);
-
-  it("is refused before the rule and accepted after it", () => {
-    expect(accepted(misspelled)).toBe(false);
-    const { original, normalized, outcomes } = applyRules(
-      rules,
-      misspelled,
-      "apply",
-      diagnosticsOf(misspelled),
-    );
-    expect(outcomes).toEqual([{ rule, status: "applied", matches: 1 }]);
-    expect(normalized).toEqual(of([meterValue("value")]));
-    expect(accepted(normalized)).toBe(true);
-    expect(original).toBe(misspelled);
-    expect(accepted(original)).toBe(false);
-  });
-
-  it("stays as it is in audit, which gives what apply would make of it", () => {
-    const payload = of([meterValue("values"), meterValue("value"), meterValue("values")]);
-    const { normalized, outcomes } = applyRules(rules, payload, "audit", diagnosticsOf(payload));
-    expect(outcomes).toEqual([{ rule, status: "would-apply", matches: 2 }]);
-    expect(normalized).toEqual(of([meterValue("value"), meterValue("value"), meterValue("value")]));
-    expect(accepted(normalized)).toBe(true);
-    expect(accepted(payload)).toBe(false);
-  });
-
-  it("takes several items, one of them spelled value already", () => {
-    const payload = of([
-      meterValue("values", "1"),
-      meterValue("value", "2"),
-      meterValue("values", "3"),
-    ]);
-    expect(accepted(payload)).toBe(false);
-    const { normalized, outcomes } = applyRules(rules, payload, "apply", diagnosticsOf(payload));
-    expect(outcomes).toEqual([{ rule, status: "applied", matches: 2 }]);
-    expect(normalized).toEqual(
-      of([meterValue("value", "1"), meterValue("value", "2"), meterValue("value", "3")]),
-    );
-    expect(accepted(normalized)).toBe(true);
-  });
-
-  it("is left alone when it has the spelling of the schema", () => {
-    const payload = of([meterValue("value")]);
-    const { normalized, outcomes } = applyRules(rules, payload, "apply", diagnosticsOf(payload));
-    expect(outcomes).toEqual([{ rule, status: "skipped", reason: "no-match" }]);
-    expect(normalized).toBe(payload);
-    expect(accepted(normalized)).toBe(true);
-  });
-
-  it("stays refused with one object in place of the list", () => {
-    const payload = of(meterValue("values"));
-    const { normalized, outcomes } = applyRules(rules, payload, "apply", diagnosticsOf(payload));
-    expect(outcomes).toEqual([{ rule, status: "skipped", reason: "no-match" }]);
-    expect(normalized).toBe(payload);
-    expect(accepted(normalized)).toBe(false);
-  });
-
-  it("stays refused when an item has both spellings", () => {
-    const payload = of([{ ...meterValue("values"), ...meterValue("value") }, meterValue("values")]);
-    const { normalized, outcomes } = applyRules(rules, payload, "apply", diagnosticsOf(payload));
-    expect(outcomes).toEqual([{ rule, status: "rejected", reason: "target-exists" }]);
-    expect(normalized).toBe(payload);
-    expect(accepted(normalized)).toBe(false);
-  });
-
-  it("stays refused when what the rule renames is not valid", () => {
-    const payload = of([{ ...meterValue("values"), values: [{ value: 7 }] }]);
-    const { normalized, outcomes } = applyRules(rules, payload, "apply", diagnosticsOf(payload));
-    expect(outcomes).toEqual([{ rule, status: "applied", matches: 1 }]);
-    expect(accepted(normalized)).toBe(false);
+  it.each([
+    ["MeterValues", "/values/*/values"],
+    ["StopTransaction", "/transactionData/*/values/*/values"],
+  ] as const)("is refused in %s, above signed data", (action, path) => {
+    const define = () =>
+      defineCompatibilityProfile({
+        id: "gir-meter-values",
+        appliesTo: { versions: ["1.5"] },
+        rules: [{ ...rename, id: "r", action, direction: "incoming-request", path }],
+      });
+    expect(define).toThrow('Compatibility rule "r" must not change signed data or what holds it');
   });
 });
 

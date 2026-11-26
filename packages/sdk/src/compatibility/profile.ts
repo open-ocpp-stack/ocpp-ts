@@ -248,7 +248,7 @@ function checkRule(rule: Fields, index: number, versions: readonly Version[]): v
  * data or what holds it, in a version of the profile: a path or a new path on,
  * above or into a signed property of the schemas (`signedMeterValue`, the
  * `signature` and `signingCertificate` of a firmware, `signatureId`,
- * `priceScheduleSignature`), on or into the `value` or `format` of a 1.5 or 1.6
+ * `priceScheduleSignature`) or the `value` or `format` of a 1.5 or 1.6
  * SampledValue, or through any name with `signature`, `signed` or `signing`.
  */
 export function defineCompatibilityProfile<const V extends Version>(

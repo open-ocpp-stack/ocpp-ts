@@ -10,6 +10,7 @@ import type { Result } from "../src/index.js";
 import { connectMemory } from "../src/transports/memory.js";
 import { createValidator } from "../src/validation/index.js";
 import { schemas as schemas16 } from "../src/validation/v16.js";
+import { schemas as schemas201 } from "../src/validation/v201.js";
 import { acceptLong, internalsOf, profile, rulesOf } from "./compatibility-offer.js";
 import { open } from "./compatibility-peer.js";
 import type { Json } from "./compatibility-peer.js";
@@ -50,21 +51,12 @@ describe("signed meter values", () => {
     expect(() => profile("1.6", [rule])).toThrow("must not change signed data");
   });
 
-  it("of MeterValues in 1.6 are carried over as received by a rename of their list", async () => {
-    const value = "00AfaF 0x1E+07\u0000 01.50";
-    const rule = rename("/meterValue/*/SampledValue", "sampledValue");
-    const peer = open(internalsOf("1.6", { mode: "apply", profiles: [profile("1.6", [rule])] }));
-    const handled = peer.handle("MeterValues", {});
-    await peer.receive("MeterValues", {
-      connectorId: 1,
-      meterValue: [{ timestamp: at, SampledValue: [{ value, format: "SignedData" }] }],
-    });
-    expect(handled).toEqual([
-      {
-        connectorId: 1,
-        meterValue: [{ timestamp: at, sampledValue: [{ value, format: "SignedData" }] }],
-      },
-    ]);
+  // A rename of their list was taken, and carried them over as received.
+  it.each([
+    ["/MeterValue", "meterValue"],
+    ["/meterValue/*/SampledValue", "sampledValue"],
+  ] as const)("of MeterValues in 1.6 keep a rename from %s off them", (path, to) => {
+    expect(() => profile("1.6", [rename(path, to)])).toThrow("must not change signed data");
   });
 });
 
@@ -267,21 +259,35 @@ describe("what a station says of itself in BootNotification", () => {
 });
 
 describe("the limits of the schema engine hold for a normalized payload", () => {
-  const meterValues = (key: string, count = 1) => ({
-    connectorId: 1,
-    [key]: Array.from({ length: count }, () => ({ timestamp: at, sampledValue: [{ value: 1 }] })),
+  // A list that holds no signed data: one rename moves all of it.
+  const report = (key: string, count = 1) => ({
+    requestId: 1,
+    generatedAt: at,
+    seqNo: 0,
+    [key]: Array.from({ length: count }, () => ({
+      component: { name: "c" },
+      variable: { name: "v" },
+      variableAttribute: [{ value: 1 }],
+    })),
   });
-  const given = profile("1.6", [rename("/MeterValue", "meterValue")]);
-  const strict = createValidator({ version: "1.6", schemas: schemas16 });
+  const given = profile("2.0.1", [rename("/ReportData", "reportData", "NotifyReport")]);
+  const strict = createValidator({ version: "2.0.1", schemas: schemas201 });
   const normalize = (payload: object) => {
-    const result = strict.validate("MeterValues", "request", payload);
-    const rules = compileRules(given, "1.6")("MeterValues", "incoming-request");
+    const result = strict.validate("NotifyReport", "request", payload);
+    const rules = compileRules(given, "2.0.1")("NotifyReport", "incoming-request");
     return applyRules(rules, payload, "apply", result.ok ? [] : result.error.diagnostics)
       .normalized;
   };
 
   it.each([
-    [{ maxDepth: 2 }, 1, [["/meterValue/0/sampledValue", "maxDepth"]]],
+    [
+      { maxDepth: 2 },
+      1,
+      ["component", "variable", "variableAttribute"].map((name) => [
+        `/reportData/0/${name}`,
+        "maxDepth",
+      ]),
+    ],
     [
       { maxIssues: 2 },
       5,
@@ -292,19 +298,19 @@ describe("the limits of the schema engine hold for a normalized payload", () => 
       ],
     ],
   ] as const)("%j", (limits, count, expected) => {
-    const validator = createValidator({ version: "1.6", schemas: schemas16, limits });
-    const normalized = normalize(meterValues("MeterValue", count));
-    expect(normalized).toEqual(meterValues("meterValue", count));
-    const result = validator.validate("MeterValues", "request", normalized);
+    const validator = createValidator({ version: "2.0.1", schemas: schemas201, limits });
+    const normalized = normalize(report("ReportData", count));
+    expect(normalized).toEqual(report("reportData", count));
+    const result = validator.validate("NotifyReport", "request", normalized);
     const issues = result.ok ? [] : result.error.diagnostics;
     expect(issues.map(({ instancePath, keyword }) => [instancePath, keyword])).toEqual(expected);
   });
 
   it("in a session, whose event tells of the issues of strict only", async () => {
     const play = async (mode: CompatibilityMode) => {
-      const peer = open(internalsOf("1.6", { mode, profiles: [given] }));
-      const handled = peer.handle("MeterValues", {});
-      await peer.receive("MeterValues", meterValues("MeterValue", 5_000));
+      const peer = open(internalsOf("2.0.1", { mode, profiles: [given] }));
+      const handled = peer.handle("NotifyReport", {});
+      await peer.receive("NotifyReport", report("ReportData", 5_000));
       expect(handled).toEqual([]);
       return peer;
     };
@@ -313,10 +319,7 @@ describe("the limits of the schema engine hold for a normalized payload", () => 
     expect(apply.written).toEqual(strict.written);
     expect(apply.events[0]?.verdict).toBe("refused");
     const issues = apply.events[0]?.failure?.diagnostics ?? [];
-    expect(issues.map(({ keyword }) => keyword).sort()).toEqual([
-      "additionalProperties",
-      "required",
-    ]);
+    expect(issues.map(({ keyword }) => keyword)).toEqual(["additionalProperties"]);
   });
 
   it.each([

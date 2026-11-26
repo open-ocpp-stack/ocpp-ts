@@ -940,16 +940,15 @@ test fails when a schema has a signed property that it misses:
 | 2.0.1, 2.1 | `UpdateFirmware`                                                                                                             | `/firmware/signature`, `/firmware/signingCertificate`                                | on, above and into                  |
 | 2.0.1, 2.1 | `MeterValues`, `TransactionEvent`                                                                                            | `/meterValue/*/sampledValue/*/signedMeterValue`                                      | on, above and into, `null` included |
 | 2.1        | `NotifyChargingLimit`, `NotifyEVChargingSchedule`, `ReportChargingProfiles`, `RequestStartTransaction`, `SetChargingProfile` | `signatureId` of a charging schedule, `priceScheduleSignature` of a charging profile | on, above and into                  |
-| 1.5, 1.6   | `MeterValues`, `StopTransaction`                                                                                             | `value` and `format` of a SampledValue                                               | on and into                         |
+| 1.5, 1.6   | `MeterValues`, `StopTransaction`                                                                                             | `value` and `format` of a SampledValue                                               | on, above and into                  |
 | all        | all                                                                                                                          | any property whose name has `signature`, `signed` or `signing`, in any case          | on and into                         |
 
 - On 1.5 and 1.6, the `value` of a SampledValue is signed when its `format` is `SignedData`, which
   only the payload tells. Rules are checked before any payload, so both are kept off whatever the
-  format: a removed `format: null` would make the value `Raw`, the default (1.6 Core §7.43). A rule
-  above the list stays allowed, such as the rename of `values` to `value` that the GIR 1.5 page
-  needs: a rename moves the items whole, and a removal only takes a `null`.
-- On 2.0.1 and 2.1, a rename of `MeterValue` to `meterValue` is refused, since it makes a path above
-  `signedMeterValue`.
+  format: a removed `format: null` would make the value `Raw`, the default (1.6 Core §7.43).
+- A rename of a list that holds signed data is refused, since it makes a path above it: of
+  `MeterValue` to `meterValue` in 1.6, 2.0.1 or 2.1, or of `values` to `value`, the spelling of the GIR
+  1.5 page.
 
 ### The compatibility event
 

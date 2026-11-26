@@ -64,9 +64,9 @@ export const PROTECTED_PATHS: Readonly<
  * The lists of SampledValue of OCPP 1.5 and 1.6, by version and action. The
  * `value` of an item is signed when its `format` is `SignedData`, which only the
  * instance tells. Rules are checked before any instance, so both are protected
- * whatever the format. A rule above them stays allowed: a rename moves an item
- * whole, and a removal only takes a `null`, so the pair is never parted or
- * changed. That is what the GIR 1.5 spelling `values` needs (issue #24).
+ * whatever the format, like the paths above: on, above and into them. So the GIR
+ * 1.5 spelling `values` of the list (issue #24) has no rule: a rename of it moves
+ * signed SampledValues, which needs a design of its own.
  */
 export const SAMPLED_VALUES: Readonly<Record<Version, Readonly<Record<string, string>>>> = {
   "1.2": {},
@@ -102,20 +102,15 @@ const own = <T>(record: Readonly<Record<string, T>>, key: string): T | undefined
 
 /**
  * Whether a rule on `steps` of `action` would change signed data of `version`,
- * or what holds it: a step has a signed name, the path is on, above or into a
- * protected one, or on or into the `value` or `format` of a 1.5 or 1.6
- * SampledValue.
+ * or what holds it: a step has a signed name, or the path is on, above or into
+ * a protected one, or the `value` or `format` of a 1.5 or 1.6 SampledValue.
  */
 export function isProtected(version: Version, action: string, steps: readonly PathStep[]): boolean {
   if (steps.some((step) => step !== null && SIGNED_NAME.test(step))) return true;
-  const paths = own(PROTECTED_PATHS[version], action) ?? [];
-  if (paths.some((path) => overlaps(tokensOf(path), steps))) return true;
   const list = own(SAMPLED_VALUES[version], action);
-  if (list === undefined) return false;
-  const item = tokensOf(list);
-  return (
-    steps.length > item.length &&
-    overlaps(item, steps) &&
-    SAMPLED.includes(steps[item.length] as string)
-  );
+  const paths = [
+    ...(own(PROTECTED_PATHS[version], action) ?? []),
+    ...(list === undefined ? [] : SAMPLED.map((name) => `${list}/${name}`)),
+  ];
+  return paths.some((path) => overlaps(tokensOf(path), steps));
 }

@@ -57,13 +57,13 @@ function pathsOf(version: Version, action: string) {
 const actionsOf = (version: Version) =>
   Object.keys((sets[version] as unknown as { request: object }).request);
 
-/** The protected paths, and whether a rule above them is refused too. */
+/** The protected paths: a rule on, above or into one is refused. */
 const inventoryOf = (version: Version) => [
   ...Object.entries(PROTECTED_PATHS[version]).flatMap(([action, paths]) =>
-    paths.map((path) => ({ action, path, above: true })),
+    paths.map((path) => ({ action, path })),
   ),
   ...Object.entries(SAMPLED_VALUES[version]).flatMap(([action, item]) =>
-    ["value", "format"].map((name) => ({ action, path: `${item}/${name}`, above: false })),
+    ["value", "format"].map((name) => ({ action, path: `${item}/${name}` })),
   ),
 ];
 
@@ -155,7 +155,7 @@ describe("defineCompatibilityProfile keeps rules off signed data", () => {
     }
   });
 
-  it.each(entries)("above $path of $action in $version", ({ version, action, path, above }) => {
+  it.each(entries)("above $path of $action in $version", ({ version, action, path }) => {
     // The property closest above, past the lists.
     const holder = path.slice(0, path.lastIndexOf("/")).replace(/(?:\/\*)+$/, "");
     const name = holder.split("/").pop() as string;
@@ -164,9 +164,7 @@ describe("defineCompatibilityProfile keeps rules off signed data", () => {
       attempts.push(rule(action, `${holder.slice(0, -name.length)}Other`, name));
     }
     for (const attempt of attempts.flatMap(both)) {
-      if (above) expect(() => define(version, attempt)).toThrow(refusal);
-      // A 1.5 or 1.6 SampledValue moves whole, its value with its format.
-      else expect(define(version, attempt).rules).toHaveLength(1);
+      expect(() => define(version, attempt)).toThrow(refusal);
     }
   });
 
@@ -191,15 +189,51 @@ describe("defineCompatibilityProfile keeps rules off signed data", () => {
     expect(() => define("2.0.1", rule(action, "/customData/a", name))).toThrow(refusal);
   });
 
+  // A rename above one was taken while a 1.5 or 1.6 SampledValue was protected
+  // only on and into its value and format: it moves the item whole.
+  it.each([
+    ["1.6", "MeterValues", "/meterValue"],
+    ["1.6", "MeterValues", "/meterValue/*/sampledValue"],
+    ["1.6", "StopTransaction", "/transactionData"],
+    ["1.6", "StopTransaction", "/transactionData/*/sampledValue"],
+    ["1.5", "MeterValues", "/values"],
+    ["1.5", "MeterValues", "/values/*/value"],
+    ["1.5", "StopTransaction", "/transactionData/*/values"],
+  ])(
+    "by refusing a rule above a 1.5 or 1.6 SampledValue in %s %s at %s",
+    (version, action, path) => {
+      const name = path.split("/").pop() as string;
+      const attempts = [
+        rule(action, path),
+        rule(action, path, "other"),
+        rule(action, `${path.slice(0, -name.length)}Other`, name),
+      ];
+      for (const attempt of attempts.flatMap(both)) {
+        expect(() => define(version as Version, attempt)).toThrow(refusal);
+      }
+    },
+  );
+
   it.each([
     ["1.6", "MeterValues", "/meterValue/*/SampledValue", "sampledValue"],
     ["1.6", "MeterValues", "/MeterValue", "meterValue"],
     ["1.5", "MeterValues", "/values/*/values", "value"],
     ["1.5", "StopTransaction", "/transactionData/*/Values", "values"],
   ])(
-    "and takes a rename above a 1.5 or 1.6 SampledValue in %s %s from %s",
+    "by refusing a rename above a 1.5 or 1.6 SampledValue in %s %s from %s",
     (version, action, path, to) => {
-      expect(define(version as Version, rule(action, path, to)).rules).toHaveLength(1);
+      expect(() => define(version as Version, rule(action, path, to))).toThrow(refusal);
+    },
+  );
+
+  it.each([
+    ["1.6", "MeterValues", "/meterValue/*/timestamp"],
+    ["1.6", "StopTransaction", "/transactionData/*/timestamp"],
+    ["1.5", "MeterValues", "/values/*/timestamp"],
+  ])(
+    "and takes a rule beside a 1.5 or 1.6 SampledValue in %s %s at %s",
+    (version, action, path) => {
+      expect(define(version as Version, rule(action, path)).rules).toHaveLength(1);
     },
   );
 
