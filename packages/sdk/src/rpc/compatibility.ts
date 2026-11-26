@@ -112,7 +112,8 @@ export function isBeyondLimits(payload: Payload): boolean {
 }
 
 /**
- * Undefined in strict, where no rule runs.
+ * Undefined in strict, where no rule runs. `owner` names what the options are
+ * of, in the messages.
  *
  * @throws TypeError when the options or one of the profiles is malformed, a
  * profile does not list `version`, or two have the same id.
@@ -120,8 +121,9 @@ export function isBeyondLimits(payload: Payload): boolean {
 export function createCompatibility(
   options: unknown,
   version: SessionVersion,
+  owner = "an offer",
 ): OfferCompatibility | undefined {
-  expect(isObject(options), "The compatibility of an offer must be an object");
+  expect(isObject(options), `The compatibility of ${owner} must be an object`);
   const { mode = "strict", profiles } = options as { mode?: CompatibilityMode; profiles: unknown };
   expect(
     modes.includes(mode),

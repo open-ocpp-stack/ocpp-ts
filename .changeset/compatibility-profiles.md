@@ -6,4 +6,6 @@ A new `/compatibility` entry point exports `defineCompatibilityProfile`, which c
 
 `defineOffer` takes `compatibility`: profiles, and a mode, `strict` by default. Their rules run on an incoming payload of a CALL, or of a CALLRESULT to a CALL sent, that strict validation refuses, and change a property only where its diagnostics point. `audit` refuses it as before, and `apply` hands over what the rules make of it, if strict validation accepts that. A `compatibility` event has the failure of strict validation and the outcome of each rule; the `capture` of the offer gets the original and the normalized payload. The rules of a message change at most 256 objects: beyond, none is applied, the message gets its strict outcome, and the event has the verdict `too-many-matches`. `/rpc` exports the type `CompatibilityOptions`. Offers without `compatibility` do not change.
 
+`connectMemory` takes `compatibility: { station?, csms? }`: for this connection alone, what replaces the `compatibility` of the offer that a side negotiated, profiles and mode, `strict` by default, checked as that of the offer against the version negotiated. The capture stays that of the offer.
+
 Breaking: `SessionEvent` gains `compatibility`, and an exhaustive `switch` needs a case for it.

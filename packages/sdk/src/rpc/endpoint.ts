@@ -258,6 +258,46 @@ export function offerInternals<V extends OfferVersion>(
   return internals as unknown as OfferInternals<V>;
 }
 
+/**
+ * Checks that the compatibility of a connection is an object, before anything
+ * else is done.
+ *
+ * @throws TypeError when it is neither undefined nor an object.
+ */
+export function checkConnectionCompatibility(given: unknown): void {
+  expect(
+    given === undefined || isObject(given),
+    "The compatibility of a connection must be an object",
+  );
+}
+
+/**
+ * The offer that the side `role` of a connection uses: `offer`, whose
+ * compatibility the one of the connection for `role` replaces when it has one,
+ * mode included, with the same defaults. The validator, the registries and the
+ * capture stay those of the offer.
+ *
+ * @throws TypeError as {@link defineOffer} does for a malformed compatibility,
+ * or one with a profile that does not list the version of the offer.
+ */
+export function offerOfConnection(
+  offer: OfferInternals,
+  role: Role,
+  given: Readonly<Partial<Record<Role, unknown>>> | undefined,
+): OfferInternals {
+  const options: unknown = given?.[role];
+  if (options === undefined) return offer;
+  const compatibility = createCompatibility(options, offer.version, `the ${role} of a connection`);
+  const { version, validator, extensions, capture } = offer;
+  return {
+    version,
+    validator,
+    extensions,
+    ...(compatibility && { compatibility }),
+    ...(capture && { capture }),
+  };
+}
+
 const ports = { ids: ["next"], clock: ["now", "date"], scheduler: ["schedule"] } as const;
 
 function createEndpoint<R extends Role, O extends Offers>(

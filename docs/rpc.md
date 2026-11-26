@@ -880,6 +880,23 @@ profile has, and one direction:
   what the one before left. Two rules that meet on one property depend on that order.
 - A rule for a direction or an action that the endpoint never receives is accepted, and never runs.
 
+### Profiles of a connection
+
+A CSMS that serves stations of several kinds on one endpoint selects their profiles per
+connection, once it has authenticated the station. `connectMemory` takes `compatibility`, by side:
+what replaces the `compatibility` of the offer that the side negotiated, for this connection alone:
+`compatibility: { csms: { mode: "apply", profiles: [vendorA] } }` beside the `identity` of the
+station.
+
+- It replaces the whole option: its profiles, and its mode, `strict` by default and not that of
+  the offer. A side without it keeps that of its offer, and an offer without `compatibility`
+  takes one this way too.
+- It is checked as that of an offer, against the version negotiated, before the sessions open: a
+  `TypeError` leaves the link free. With several common versions, the application gives profiles
+  for the version that the connection will negotiate.
+- The validator, the registries and the `capture` stay those of the offer: the capture gets the
+  events of every connection of the offer.
+
 ### When rules run
 
 Rules run on the payload of a CALL that the session receives, at step 4 of
@@ -1073,8 +1090,8 @@ The package has no rule for these, and the application keeps them:
 - **OCPP 1.2 and 1.5**: no session serves them ([validation](validation.md#strictness)), and
   `defineCompatibilityProfile` refuses a profile for them. Their rules wait for M4;
 - **matching a peer to a profile**, by its vendor, model, firmware, tenant or identity: the
-  application gives the offers to its endpoint. The package reads no field of BootNotification for
-  it;
+  application gives the offers to its endpoint, or [profiles to a connection](#profiles-of-a-connection).
+  The package reads no field of BootNotification for it;
 - **manifests** of profiles, and their trust and loading;
 - **forwarding**: a normalized payload is not written back to a frame;
 - **translation** between versions.

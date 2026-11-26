@@ -85,6 +85,15 @@ policy.
   the types only.
 - Nothing else selects a profile: no peer data, no negotiation, no version other than that of the
   session. Each side of a connection uses its own offer.
+- A connection may replace the `compatibility` of the offer of a side, for itself alone:
+  `connectMemory` takes `compatibility: { station?, csms? }`, each a `CompatibilityOptions` with the
+  same defaults, `strict` included, and checked as that of the offer against the version negotiated,
+  before the sessions open. The validator, the registries and the capture stay those of the offer.
+  A CSMS serving stations of several kinds selects their profiles per authenticated connection on
+  one endpoint (review of #167). The M3 transports keep this selection open: a call that opens one
+  side, such as accepting a WebSocket connection, takes a bare `CompatibilityOptions`. With several
+  common versions, the application gives profiles for the version that the connection negotiates,
+  which M3 knows from the subprotocol before the session opens.
 - An offer has no role. A rule for a message that the role of the endpoint never receives is not
   refused: it never runs.
 
@@ -213,8 +222,10 @@ sets no limit, so a profile that lists it cannot have the rule.
 - Neutral, because a rule reads no schema itself: the diagnostics place it, and the second
   validation decides whether the result is valid.
 - Bad, because a rule after a rename finds no diagnostic in what was renamed.
-- Bad, because the application maps its stations to offers by itself. A connection that takes an
-  offer takes its profiles, whatever the station.
+- Bad, because the application maps its stations to profiles by itself: by offer, or per
+  connection. A connection without its own takes the profiles of its offer, whatever the station.
+- Neutral, because the compatibility of a connection is compiled when it opens, where that of an
+  offer is compiled once.
 - Good, because an application that only listens to events never holds a payload of the peer.
 - Bad, because what the capture gets is content of the peer, not redacted, and one capture serves
   every session of the offer: the application tells them apart by the event it gets.
@@ -248,6 +259,8 @@ Limits left to other issues:
   `session-compatibility-safety.test.ts` signed data, what a station says of itself, the limits and
   a GetConfiguration value that is too long.
 - `session-compatibility-properties.test.ts` compares the three modes on random payloads.
+- `session-compatibility-connections.test.ts` covers the compatibility of a connection, and
+  `compatibility.types.ts` its type.
 - `session-events.types.ts` covers the event and its capture.
 
 ## Pros and Cons of the Options

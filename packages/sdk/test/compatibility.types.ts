@@ -6,7 +6,7 @@ import type {
   CompatibilityProfile,
   CompatibilityRule,
 } from "../src/compatibility/index.js";
-import { defineOffer } from "../src/index.js";
+import { connectMemory, createCsms, createStation, defineOffer } from "../src/index.js";
 import type { CompatibilityOptions, Offer } from "../src/index.js";
 import type { CompatibilityOptions as RpcCompatibilityOptions } from "../src/rpc/index.js";
 import { schemas as schemas15 } from "../src/validation/v15.js";
@@ -264,3 +264,26 @@ defineCompatibilityProfile({
 });
 // @ts-expect-error OCPP 1.5 has no session, with a profile either.
 defineOffer({ version: "1.5", binding: "json", schemas: schemas15, compatibility: { profiles } });
+
+// The compatibility of one connection replaces that of the offer of a side.
+const station201 = createStation({ offers: [defineOffer(on201Offer)] });
+const csms201 = createCsms({ offers: [offered] });
+connectMemory(station201, csms201, { compatibility: { csms: { mode: "audit", profiles } } });
+connectMemory(station201, csms201, { compatibility: { station: options, csms: options } });
+connectMemory(station201, csms201, { compatibility: {} });
+// A profile of another version is refused when the connection opens, as in an offer.
+connectMemory(station201, csms201, { compatibility: { csms: { profiles: [legacy] } } });
+connectMemory(station201, csms201, {
+  // @ts-expect-error A connection has a station and a CSMS, nothing else.
+  compatibility: { server: { profiles } },
+});
+connectMemory(station201, csms201, {
+  // @ts-expect-error Not a mode.
+  compatibility: { csms: { mode: "lenient", profiles } },
+});
+connectMemory(station201, csms201, {
+  // @ts-expect-error The capture stays that of the offer.
+  compatibility: { csms: { profiles, capture: () => undefined } },
+});
+// @ts-expect-error Profiles, not one.
+connectMemory(station201, csms201, { compatibility: { csms: { profiles: modern } } });
