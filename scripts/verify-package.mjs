@@ -154,6 +154,21 @@ const declarationTypes = [
   "export const connection = connectMemory(inferredStation, inferredCsms);",
   "export const stationSession = connection.ok ? connection.value.station : undefined;",
   "export const copiedEndpointOptions = (given: Parameters<typeof createCsms>[0]) => ({ ...given });",
+  // SEND is new in OCPP 2.1: send compiles on a 2.1 session only.
+  'import { send } from "@open-ocpp-stack/ocpp-ts/rpc";',
+  'import type { Session } from "@open-ocpp-stack/ocpp-ts/rpc";',
+  'const stream = { id: 0, pending: 0, basetime: "2026-01-01T00:00:00Z", data: [{ t: 0, v: "1" }] };',
+  'export async function sendOn21(session: Session<"2.1", "json", "station">): Promise<boolean> {',
+  '  return (await send(session, "NotifyPeriodicEventStream", stream)).ok;',
+  "}",
+  'export async function sendOn16(session: Session<"1.6", "json", "station">): Promise<void> {',
+  "  // @ts-expect-error SEND is new in OCPP 2.1",
+  '  await send(session, "NotifyPeriodicEventStream", stream);',
+  "}",
+  'export async function sendOn201(session: Session<"2.0.1", "json", "station">): Promise<void> {',
+  "  // @ts-expect-error SEND is new in OCPP 2.1",
+  '  await send(session, "NotifyPeriodicEventStream", stream);',
+  "}",
   "",
 ].join("\n");
 // Run by each consumer: the JSON imports of a schema set load without any
@@ -438,6 +453,31 @@ const memoryLinkErrorsResult = [
   "uncaught closed failed",
   "csms closed cable cut",
 ];
+// Run by each consumer: a station and a CSMS exchange messages on each JSON
+// edition, on virtual time. Only 2.1 has SEND and CALLRESULTERROR.
+const rpcExchange = readFileSync(join(root, "scripts", "consumer-rpc-exchange.mjs"), "utf8");
+const heartbeatAt = (seconds) => ({ currentTime: "2026-01-01T00:00:0" + seconds + "Z" });
+const exchanged = (send, callResultError) => ({
+  concurrent: [heartbeatAt("0.000"), heartbeatAt("0.000"), { status: "Accepted" }],
+  aborted: ["writing", "canceled"],
+  abortedOutcomes: [heartbeatAt("0.000"), "canceled"],
+  timeout: "outcome-unknown response-deadline",
+  duplicated: { status: "Accepted" },
+  send,
+  callResultError,
+  disconnected: ["outcome-unknown closed", "closed"],
+  reconnected: [heartbeatAt("1.500"), { status: "Accepted" }],
+  events: ["1500 station late-response late Heartbeat", "1500 csms late-response duplicate Reset"],
+  pending: 0,
+});
+const rpcExchangeResult = {
+  1.6: exchanged("unsupported-action", "unsupported-version"),
+  "2.0.1": exchanged("unsupported-action", "unsupported-version"),
+  2.1: exchanged(
+    { written: true, received: [[{ t: 0, v: "1" }]] },
+    { receipt: { written: true, replaced: false }, refused: [["Heartbeat", "FormatViolation"]] },
+  ),
+};
 // A script whose process has not ended by itself by then fails.
 const consumerScriptTimeoutMs = 60_000;
 // Each script runs alone, in its own process: a schema set is loaded alone.
@@ -490,6 +530,7 @@ const consumerScripts = new Map([
   ["testing-controls", { source: testingControls, expected: testingControlsResult }],
   ["memory-link", { source: memoryLink, expected: memoryLinkResult }],
   ["memory-link-errors", { source: memoryLinkErrors, expected: memoryLinkErrorsResult }],
+  ["rpc-exchange", { source: rpcExchange, expected: rpcExchangeResult }],
 ]);
 const entryPoints = new Map([
   [".", "index"],

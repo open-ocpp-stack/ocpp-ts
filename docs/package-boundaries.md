@@ -134,8 +134,8 @@ It also compiles payload types imported from the type-only version entry points,
 whose JavaScript modules are empty, and the types of `/wire`, whose frames take
 a generated payload as it is. It expects compile errors too: `interval` in a 1.5
 BootNotification response, DataTransfer in 1.2, a SEND payload, a SEND frame and
-a CALLRESULTERROR frame in 2.0.1, and the assignment of a property of a wire
-observation. Each project emits its declarations, with both compilers. One file
+a CALLRESULTERROR frame in 2.0.1, `send` on a 1.6 and on a 2.0.1 session, and
+the assignment of a property of a wire observation. Each project emits its declarations, with both compilers. One file
 exports, without writing their types, functions that spread or return a session
 event or read its compatibility rules, a compatibility profile, an offer, endpoints,
 the sessions of `connectMemory` and the options of an offer and of an endpoint:
@@ -166,6 +166,12 @@ on virtual time: a frame kept until its subscription, a delay, a loss, a
 duplicate, and an end that cancels a delay. A third one throws from the
 listeners of a memory link: the runtime must report each error as uncaught, the
 later frame must still arrive, and the other side must still be told the end.
+
+One more process connects a station and a CSMS over a memory link on 1.6, 2.0.1
+and 2.1, on the virtual time of `/testing` alone, and checks what each call gives:
+calls in both directions at once, an abort while queued, a response deadline and the
+late reply after it, a duplicated reply, the end of the link and a reconnection, and
+on 2.1 a SEND and a CALLRESULTERROR, which the earlier editions refuse at runtime.
 
 Each of these processes must end by itself within 60 seconds.
 
