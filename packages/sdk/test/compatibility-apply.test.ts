@@ -25,21 +25,28 @@ const rulesOf = (...rules: [TestRule, ...TestRule[]]) =>
   )("Reset", "incoming-request");
 const escape = (key: string) => key.replaceAll("~", "~0").replaceAll("/", "~1");
 /**
- * Diagnostics that find the whole payload wrong: every property and item, and
- * every object for a property too many. Rules then run wherever they match.
+ * Diagnostics that find the whole payload wrong: every property and item, every
+ * property of an object one too many, and the new name of each rename of
+ * `rules` missing from every object. Rules then run wherever they match.
  */
-function everywhere(payload: unknown): Diagnostic[] {
+function everywhere(payload: unknown, rules: readonly TestRule[] = []): Diagnostic[] {
   const diagnostics: Diagnostic[] = [];
+  const targets = rules.flatMap((rule) => ("to" in rule ? [rule.to] : []));
   // The paths of the tests are short: no deeper, so that a deep input stays cheap.
   const stack: [unknown, string, number][] = [[payload, "", 0]];
   for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
     const [value, path, depth] = next;
     if (typeof value !== "object" || value === null || depth > 8) continue;
     if (!Array.isArray(value)) {
-      diagnostics.push({ instancePath: path, keyword: "additionalProperties" });
+      for (const property of targets) {
+        diagnostics.push({ instancePath: path, keyword: "required", property });
+      }
     }
     for (const key of Object.keys(value)) {
       const child = `${path}/${escape(key)}`;
+      if (!Array.isArray(value)) {
+        diagnostics.push({ instancePath: path, keyword: "additionalProperties", property: key });
+      }
       diagnostics.push({ instancePath: child, keyword: "type" });
       stack.push([(value as Record<string, unknown>)[key], child, depth + 1]);
     }
@@ -47,7 +54,7 @@ function everywhere(payload: unknown): Diagnostic[] {
   return diagnostics;
 }
 const apply = (payload: unknown, ...rules: [TestRule, ...TestRule[]]) =>
-  applyRules(rulesOf(...rules), payload, "apply", everywhere(payload));
+  applyRules(rulesOf(...rules), payload, "apply", everywhere(payload, rules));
 /** An outcome in short: the reason of what did not run, or the status and its count. */
 const verdict = (outcome: ReturnType<typeof apply>["outcomes"][number]) =>
   "reason" in outcome ? outcome.reason : `${outcome.status} ${outcome.matches}`;
@@ -131,15 +138,20 @@ describe("applyRules", () => {
   });
 
   describe("only where a diagnostic finds the payload wrong", () => {
-    const run = (payload: object, rule: TestRule, ...paths: [string, string][]) =>
+    type Found = [instancePath: string, keyword: string, property?: string];
+    const run = (payload: object, rule: TestRule, ...paths: Found[]) =>
       applyRules(
         rulesOf(rule),
         payload,
         "apply",
-        paths.map(([instancePath, keyword]) => ({ instancePath, keyword })),
+        paths.map(([instancePath, keyword, property]) => ({
+          instancePath,
+          keyword,
+          ...(property !== undefined && { property }),
+        })),
       ).outcomes.map(verdict);
 
-    it.each<[string, TestRule, [string, string][], string]>([
+    it.each<[string, TestRule, Found[], string]>([
       ["at the property", removeNull("r", "/a"), [["/a", "type"]], "applied 1"],
       ["at another one", removeNull("r", "/a"), [["/b", "type"]], "no-match"],
       ["at one that starts like it", removeNull("r", "/a"), [["/ab", "type"]], "no-match"],
@@ -148,12 +160,25 @@ describe("applyRules", () => {
       [
         "of a property too many",
         rename("r", "/a", "c"),
-        [["", "additionalProperties"]],
+        [["", "additionalProperties", "a"]],
         "applied 1",
       ],
-      ["of a missing property", rename("r", "/a", "c"), [["", "required"]], "applied 1"],
+      ["of a missing property", rename("r", "/a", "c"), [["", "required", "c"]], "applied 1"],
+      [
+        "of another property too many",
+        rename("r", "/a", "c"),
+        [["", "additionalProperties", "b"]],
+        "no-match",
+      ],
+      ["of another missing property", rename("r", "/a", "c"), [["", "required", "d"]], "no-match"],
+      [
+        "of an unnamed property at the object",
+        rename("r", "/a", "c"),
+        [["", "additionalProperties"]],
+        "no-match",
+      ],
       ["of another kind at the object", rename("r", "/a", "c"), [["", "type"]], "no-match"],
-      ["at another object", rename("r", "/l/*/a", "c"), [["/l/1", "required"]], "applied 1"],
+      ["at another object", rename("r", "/l/*/a", "c"), [["/l/1", "required", "c"]], "applied 1"],
       ["at an escaped name", removeNull("r", "/a~1b"), [["/a~1b", "type"]], "applied 1"],
     ])("%s", (_label, rule, paths, expected) => {
       const payload = { a: null, "a/b": null, l: [{ a: 1 }, { a: 2 }] };
@@ -288,7 +313,7 @@ describe("applyRules", () => {
     const payload = { a: deep, c: null };
     const rules = rulesOf(rename("r", "/a", "b"), removeNull("s", "/c"));
     const { outcomes } = applyRules(rules, payload, "apply", [
-      { instancePath: "", keyword: "additionalProperties" },
+      { instancePath: "", keyword: "additionalProperties", property: "a" },
       { instancePath: "/c", keyword: "type" },
     ]);
     expect(outcomes.map(verdict)).toEqual(["signed-data", "applied 1"]);
@@ -444,11 +469,25 @@ describe("applyRules", () => {
     expect(applied.outcomes.map(verdict)).toEqual(verdicts);
     expect(applied.outcomes.map(({ rule }) => rule)).toEqual([first.id, second.id]);
 
-    const audit = applyRules(rulesOf(first, second), payload, "audit", everywhere(payload));
+    const audit = applyRules(
+      rulesOf(first, second),
+      payload,
+      "audit",
+      everywhere(payload, [first, second]),
+    );
     expect(audit.normalized).toEqual(output);
     expect(audit.outcomes.map(verdict)).toEqual(
       verdicts.map((text) => text.replace("applied", "would-apply")),
     );
+  });
+
+  it("chains a rename onto the name that strict finds missing", () => {
+    const { normalized, outcomes } = applyRules(rulesOf(aToB, bToC), { a: 1 }, "apply", [
+      { instancePath: "", keyword: "additionalProperties", property: "a" },
+      { instancePath: "", keyword: "required", property: "c" },
+    ]);
+    expect(normalized).toEqual({ c: 1 });
+    expect(outcomes.map(verdict)).toEqual(["applied 1", "applied 1"]);
   });
 
   it("puts a renamed property last in its object", () => {

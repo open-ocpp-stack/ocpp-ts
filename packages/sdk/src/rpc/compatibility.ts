@@ -1,6 +1,7 @@
 // The compatibility of an offer: which rules run on a refused payload, and what
 // they make of it.
 import { applyRules, compileRules } from "../compatibility/apply.js";
+import type { Diagnostic } from "../compatibility/apply.js";
 import { defineCompatibilityProfile } from "../compatibility/index.js";
 import type {
   CompatibilityDirection,
@@ -53,6 +54,8 @@ export interface OfferCompatibility {
       readonly direction: CompatibilityDirection;
       readonly payload: Payload;
       readonly failure: ValidationFailure<SessionVersion>;
+      /** Those of `failure`, with the property each structural one names. */
+      readonly diagnostics: readonly Diagnostic[];
     },
     /** Whether strict validation accepts this payload. Must not throw. */
     accepts: (payload: unknown) => boolean,
@@ -176,7 +179,7 @@ export function compileCompatibility(
   if (mode === "strict") return undefined;
 
   return {
-    review({ action, direction, payload, failure }, accepts) {
+    review({ action, direction, payload, failure, diagnostics }, accepts) {
       const selected = compiled
         .map(({ id, select }) => ({ profile: id, rules: select(action, direction) }))
         .filter(({ rules }) => rules.length > 0);
@@ -191,7 +194,7 @@ export function compileCompatibility(
         selected.flatMap(({ rules: own }) => own),
         payload,
         mode,
-        failure.diagnostics,
+        diagnostics,
       );
       const rules = outcomes.map((outcome, index) => ({
         profile: profiles[index] as string,

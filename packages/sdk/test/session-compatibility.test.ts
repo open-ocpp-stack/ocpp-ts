@@ -567,6 +567,7 @@ describe("no rule runs", () => {
         payload: payload as never,
         // What strict validation says of the null messageId of `wide`.
         failure: { diagnostics: [{ instancePath: "/messageId", keyword: "type" }] } as never,
+        diagnostics: [{ instancePath: "/messageId", keyword: "type" }],
       },
       () => true,
     );

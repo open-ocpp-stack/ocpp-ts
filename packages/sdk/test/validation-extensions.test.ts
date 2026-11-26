@@ -5,7 +5,12 @@ import { createSchemaCompiler } from "../src/json-schema/index.js";
 import type { SchemaValidator } from "../src/json-schema/index.js";
 import type { Version } from "../src/model/index.js";
 import { categoryCodes } from "../src/validation/codes.js";
-import { compileExtensions, customDataIssues } from "../src/validation/extensions.js";
+import {
+  compileExtensions,
+  customDataIssues,
+  propertyLookupOf,
+  withNamedProperties,
+} from "../src/validation/extensions.js";
 import {
   ValidationError,
   authorizeAction,
@@ -246,6 +251,11 @@ describe("DataTransfer registry", () => {
             category: "occurrence",
             code: occurrence[version],
           },
+        ]);
+        // Internal only: the compatibility rules learn which property is missing.
+        const lookup = propertyLookupOf(validator);
+        expect(withNamedProperties(lookup, failureOf(request).diagnostics)).toEqual([
+          expect.objectContaining({ keyword: "required", property: "data" }),
         ]);
         const keys = { dataTransfer: { vendorId: "acme" } };
         const response = validator.validate(
@@ -911,6 +921,27 @@ describe("registry independence", () => {
       expect(Object.isFrozen(value)).toBe(true);
     }
     expect(Object.isFrozen(validatorOf("2.0.1", { dataTransfer: [transfer] }))).toBe(true);
+  });
+
+  it("names the missing and the extra property internally, never in a diagnostic", () => {
+    const validator = validatorOf("2.0.1", {});
+    const { diagnostics } = failureOf(validator.validate("Reset", "request", { kind: "Hard" }));
+    expect(diagnostics.map((found) => Object.keys(found))).toEqual([
+      ["instancePath", "keyword", "category", "code"],
+      ["instancePath", "keyword", "category", "code"],
+    ]);
+    const lookup = propertyLookupOf(validator);
+    expect(
+      withNamedProperties(lookup, diagnostics).map(({ keyword, property }) => [keyword, property]),
+    ).toEqual([
+      ["required", "type"],
+      ["additionalProperties", "kind"],
+    ]);
+    // A copy, such as the one an event carries, names none; nor does another validator.
+    expect(withNamedProperties(lookup, structuredClone(diagnostics))).toEqual(diagnostics);
+    const other = propertyLookupOf(validatorOf("2.0.1", {}));
+    expect(withNamedProperties(other, diagnostics)).toEqual(diagnostics);
+    expect(Object.keys(validator)).toEqual(["version", "validate", "safeParse", "parse"]);
   });
 
   it("keeps no module-level state in src/validation", () => {

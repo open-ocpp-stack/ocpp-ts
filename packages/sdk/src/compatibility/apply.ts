@@ -106,30 +106,39 @@ export interface Diagnostic {
   /** RFC 6901 JSON Pointer to the node. */
   readonly instancePath: string;
   readonly keyword: string;
+  /**
+   * The property a `required` diagnostic misses, or an `additionalProperties`
+   * one has too many. The public diagnostic does not carry it.
+   */
+  readonly property?: string;
 }
 
 /**
- * The diagnostics of a payload, indexed: the nodes at or above a diagnostic, and
- * the objects that miss a property or have one too many.
+ * The diagnostics of a payload, indexed: the nodes at or above a diagnostic, and,
+ * as `pointer/name`, the properties an object misses or has too many.
  */
 interface Flags {
   readonly reached: ReadonlySet<string>;
-  readonly structure: ReadonlySet<string>;
+  readonly missing: ReadonlySet<string>;
+  readonly extra: ReadonlySet<string>;
 }
-
-// The engine reports these at the object, with no name of the property.
-const STRUCTURE = ["additionalProperties", "required"];
 
 function flagsOf(diagnostics: readonly Diagnostic[]): Flags {
   const reached = new Set<string>();
-  const structure = new Set<string>();
-  for (const { instancePath, keyword } of diagnostics) {
-    if (STRUCTURE.includes(keyword)) structure.add(instancePath);
+  const missing = new Set<string>();
+  const extra = new Set<string>();
+  for (const { instancePath, keyword, property } of diagnostics) {
+    // The engine reports these at the object: the name says which property.
+    if (property !== undefined) {
+      const named = `${instancePath}/${escape(property)}`;
+      if (keyword === "required") missing.add(named);
+      if (keyword === "additionalProperties") extra.add(named);
+    }
     for (let end = instancePath.length; end > 0; end = instancePath.lastIndexOf("/", end - 1)) {
       reached.add(instancePath.slice(0, end));
     }
   }
-  return { reached, structure };
+  return { reached, missing, extra };
 }
 
 /** RFC 6901 §3: `~` and `/` are escaped in a token, `~` first. */
@@ -191,14 +200,16 @@ const pointerOf = (site: Site): string =>
 
 /**
  * Whether strict validation found the property of this object wrong: a
- * diagnostic at or under it, or, for a rename, a property missing from the
- * object or one too many in it.
+ * diagnostic at or under it, or, for a rename, the property too many in the
+ * object or the new name missing from it.
  */
 function isFlagged(site: Site, rule: CompiledRule, flags: Flags): boolean {
   const holder = pointerOf(site);
+  const at = `${holder}/${escape(rule.path.property)}`;
   return (
-    flags.reached.has(`${holder}/${escape(rule.path.property)}`) ||
-    (rule.to !== undefined && flags.structure.has(holder))
+    flags.reached.has(at) ||
+    (rule.to !== undefined &&
+      (flags.extra.has(at) || flags.missing.has(`${holder}/${escape(rule.to)}`)))
   );
 }
 
@@ -254,8 +265,10 @@ function run(
  *
  * A rule matches only where `diagnostics`, those of the strict validation of
  * `payload`, find it wrong: at or under the property, or, for a rename, at its
- * object for a missing property or one too many. A rule that follows a rename
- * finds no diagnostic in what it renamed, since they name the payload as received.
+ * object when the property is the one too many or the new name the one missing.
+ * A structural diagnostic that names no property matches no rename. A rule that
+ * follows a rename finds no diagnostic in what it renamed, since they name the
+ * payload as received, except a new name still missing.
  *
  * A rename is rejected, in audit too, when a value it would move holds a property
  * with `signature`, `signed` or `signing` in its name (`signed-data`), or when an
