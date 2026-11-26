@@ -324,6 +324,8 @@ still works, without effect.
   `outcome-unknown`: its write had started.
 - A handler that ignores its signal goes on: nothing can stop it. What it or a middleware gives,
   throws or rejects afterwards is ignored: no text, no event, and no unhandled rejection.
+- The [bounds](#limits) are for each session: the next connection of the same station counts
+  none of the handlers of this one, in flight or [overdue](#limits), even while they run.
 - A message whose treatment a listener interrupts by ending the connection, from its `frame`,
   `refused-frame`, `compatibility`, `invalid-payload`, `overload` or `handler-error` event, is
   given up: no handler starts, nothing answers it, and no other event tells it. The memory link
@@ -601,8 +603,8 @@ answered `GenericError` and a new SEND is dropped, as above the bound, and the s
 emits `overload` with the `bound` `overdue`. Messages are handled again once fewer than
 `maxOverdue` are overdue. The messages admitted before may still pass their deadline: up to
 `maxOverdue + maxInFlight - 1` handlers can be overdue, 79 with the defaults, and as many run
-at most in a session, overdue or not. Without this second bound, handlers that never end would pile up, 16 more for each
-deadline with the defaults, about 1,920 an hour. It bounds what the endpoint keeps; it
+at most in a session, overdue or not. Without this second bound, handlers that never end
+would pile up, 16 more for each deadline with the defaults, about 1,920 an hour. It bounds what each session keeps; it
 does not stop the handlers. A handler that starts long work should stop it when its
 signal aborts.
 

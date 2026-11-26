@@ -357,6 +357,16 @@ describe("end of the registry", () => {
     expect(expired).toEqual([]);
   });
 
+  it("forgets the overdue messages, whose handlers may still run", async () => {
+    const { time, inFlight, admit, enter } = open({ maxOverdue: 1 });
+    const overdue = enter("overdue");
+    await time.advance(1000);
+    expect(admit("refused")).toEqual({ kind: "full", bound: "overdue" });
+    inFlight.abortAll(new Error("gone"));
+    expect(overdue.settle()).toBe(false);
+    expect(admit("after")).toEqual({ kind: "closed" });
+  });
+
   it("aborts with an AbortError without a cause", () => {
     const { inFlight, enter } = open({});
     const entry = enter("first");

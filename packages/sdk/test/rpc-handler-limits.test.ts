@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
-import { connectMemory, createCsms, createStation, onCall, rejectCall } from "../src/index.js";
+import {
+  connectMemory,
+  createCsms,
+  createStation,
+  onCall,
+  onEvent,
+  rejectCall,
+} from "../src/index.js";
 import type {
   Clock,
   HandlerContext,
@@ -600,6 +607,51 @@ it("each side of a connection has the limits, middleware and scheduler of its en
   expect(aborted()).toEqual([true, false]);
   await times.csms.advance(1);
   expect(aborted()).toEqual([true, true]);
+});
+
+it("bounds the overdue handlers per session: a reconnection starts from none", async () => {
+  const time = createVirtualTime();
+  const options = {
+    offers: [offer16] as const,
+    clock: time.clock,
+    scheduler: time.scheduler,
+  };
+  const station = createStation(options);
+  const csms = createCsms({
+    ...options,
+    handlers: { maxInFlight: 1, maxOverdue: 1, deadlineMs: 1000 },
+  });
+  const runs: Deferred[] = [];
+  const never = () => {
+    const run = deferred();
+    runs.push(run);
+    return run.promise as Promise<never>;
+  };
+  async function connect() {
+    const link = createMemoryLink({ scheduler: time.scheduler });
+    const sessions = unwrap(connectMemory(station, csms, { link, identity: "CS-1" }));
+    const bounds: string[] = [];
+    onCall(sessions.csms, "Heartbeat", never);
+    onEvent(sessions.csms, "overload", ({ bound }) => void bounds.push(bound));
+    const heartbeat = async (id: string) => {
+      await link.station.write(`[2,"${id}","Heartbeat",{}]`);
+      await time.advance(0);
+    };
+    return { link, bounds, heartbeat };
+  }
+  const before = await connect();
+  await before.heartbeat("a-1");
+  await time.advance(1000);
+  await before.heartbeat("a-2");
+  expect([runs.length, before.bounds]).toEqual([1, ["overdue"]]);
+  before.link.disconnect(new Error("cable cut"));
+  await time.advance(0);
+  // The handler of the session before still runs, and is not counted.
+  const after = await connect();
+  await after.heartbeat("a-3");
+  expect([runs.length, after.bounds]).toEqual([2, []]);
+  for (const run of runs) run.resolve({ currentTime: at });
+  await time.advance(1000);
 });
 
 it("a message refused for the bound runs no middleware", async () => {
