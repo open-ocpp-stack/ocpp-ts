@@ -161,6 +161,13 @@ submits more CALLs at once, and wants them all sent after timeouts, raises `queu
 - An endpoint remembers the last 256 ids that it gave, for each station identity, over
   successive and overlapping connections. An id enters when its write starts. A history lasts as
   long as its endpoint: there is one for each identity that ever connected.
+- The generator carries the rule: it must not give an id twice in that scope. The history is
+  not a proof of uniqueness. It catches a repeat within its 256 ids, and an id repeated after
+  256 others is sent; a late reply to the first message with that id may then settle the new
+  CALL. Stated on `IdGenerator` after the review of #157, which asked for an explicit contract
+  rather than a longer history. The default random version 4 UUIDs make a repeat improbable,
+  not impossible. The seeded ids of `/testing` are for tests only: two generators with one seed
+  give the same ids.
 - A new id is one that is neither in use on the connection nor remembered. After 16 tries, a
   generator that only gives such ids is a programmer error: `submit` throws.
 - The id is checked again when its write starts. If another connection took it meanwhile, the
@@ -188,8 +195,9 @@ written or awaited a reply is `outcome-unknown`, and no timer stays. Two edges:
 - Good, because what waits is bounded, and the end of a connection settles everything.
 - Good, because a failure says whether the peer may have acted.
 - Good, because a late or a duplicate reply is seen and settles nothing.
-- Neutral, because a memory of 256 ids does not enforce "all message IDs previously used". The
-  default random UUIDs do not depend on it. It is there for a faulty generator.
+- Neutral, because a memory of 256 ids does not enforce "all message IDs previously used": the
+  generator does, by contract. The default random UUIDs do not depend on the memory. It catches
+  a faulty generator that repeats a recent id, not an older one.
 - Neutral, because the reply to an id that the history forgot is `unmatched`, and not `late`.
 - Bad, because one slow CALL delays the others of its connection, on 1.6 too.
 - Bad, because an application that cancels a CALL waits up to `responseMs` for the next one.

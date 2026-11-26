@@ -97,7 +97,7 @@ interface EndpointOptions<O extends Offers> {
   readonly scheduler?: Scheduler;
   /**
    * Gives the ids of the messages the endpoint sends, over all its connections.
-   * It must never give one twice. Default: random UUIDs.
+   * It must not repeat one, as {@link IdGenerator} says. Default: random UUIDs.
    */
   readonly ids?: IdGenerator;
   /** What may wait on each connection. Read once, as `deadlines`. */

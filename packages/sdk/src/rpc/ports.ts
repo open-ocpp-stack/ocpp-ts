@@ -19,7 +19,23 @@ export interface Scheduler {
   schedule(delayMs: number, task: () => void): () => void;
 }
 
-/** Gives message ids. */
+/**
+ * Gives message ids.
+ *
+ * Contract: a generator must not give an id twice for the CALLs (and the SENDs
+ * on 2.1) of one endpoint to one station identity, over all its connections. The
+ * editions say so with MUST: J16 §4.1.4 as J16E §3.1 replaces it, P4-201 §4.1.4,
+ * and P4-21 §4.1.4 for CALLs and SENDs. Their MAY for the id of a retried message
+ * does not loosen this contract: a session never sends a message again.
+ *
+ * An endpoint only catches a repeat of the last 256 ids it gave to the identity,
+ * and asks again then. An id repeated after 256 others is sent, and a late reply
+ * to the first message with it may then settle the new CALL (docs/rpc.md,
+ * "Message ids and late replies").
+ *
+ * The default gives random version 4 UUIDs (`crypto.randomUUID()`): a repeat is
+ * improbable, not excluded. `createSeededIds` of `/testing` is for tests only.
+ */
 export interface IdGenerator {
   /** Gives a new id of 1 to 36 characters, the limits of `/wire` (docs/ocpp-j-codec.md). */
   next(): string;

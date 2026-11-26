@@ -265,9 +265,15 @@ which replaces J16 §4.1.4, and P4-201 §4.1.4). P4-21 §4.1.4 says so of CALLs 
 §3.7, a DRAFT, speaks of "the same 'connection URL'". The session applies the first scope to every
 edition, and counts SENDs.
 
-- The default `ids` are random UUIDs. An endpoint also remembers the last 256 ids it gave for each
-  station identity, over successive and overlapping connections, as long as the endpoint itself. A
-  generator that gives one of them, or one in use on the connection, is asked again, up to 16 times.
+- An `ids` generator given to an endpoint must not repeat an id in that scope: the rule is its
+  own, and the endpoint does not prove it. The default `ids` are random version 4 UUIDs, which
+  make a repeat improbable, not impossible. `createSeededIds` of `/testing` is for tests only: two
+  generators with one seed give the same ids.
+- An endpoint also remembers the last 256 ids it gave for each station identity, over successive
+  and overlapping connections, as long as the endpoint itself. A generator that gives one of them,
+  or one in use on the connection, is asked again, up to 16 times. An id repeated after 256 others
+  is not caught: it is sent, and a late reply to the first message with it may settle the new
+  CALL.
 - The id enters that memory when its write starts. If another connection took it meanwhile, the
   text is not written, and the operation ends as `transport`.
 - A reply settles only the CALL in flight with its id, on its connection. Any other CALLRESULT or

@@ -238,6 +238,35 @@ describe.each(
     expect(x.time.pending).toBe(0);
   });
 
+  // The generator must not repeat an id: the history only catches a repeat within its 256 ids.
+  it.each([
+    [255, "b"],
+    [256, "a"],
+  ] as const)("after %i other ids, sends a repeated id as %s", async (count, expected) => {
+    const others = Array.from({ length: count }, (_, index) => `other-${index}`);
+    const x = reconnecting(version, side, scriptedIds("a", ...others, "a", "b"));
+    const before = x.connect();
+    const first = before.submit("first");
+    await x.settle();
+    await before.receive("a", "first");
+    expect(await first.outcome).toEqual(replied("first"));
+    await before.disconnect();
+    const after = x.connect();
+    for (const id of others) {
+      const operation = after.submit(id);
+      await x.settle();
+      await after.receive(id, id);
+      expect(await operation.outcome).toEqual(replied(id));
+    }
+    const repeated = after.submit("again");
+    await x.settle();
+    expect(repeated.messageId).toBe(expected);
+    expect(idsOf(after.texts()).at(-1)).toBe(expected);
+    await after.receive(expected, "again");
+    expect(await repeated.outcome).toEqual(replied("again"));
+    await after.disconnect();
+  });
+
   // The history remembers 256 ids.
   it.each([
     [255, "late"],

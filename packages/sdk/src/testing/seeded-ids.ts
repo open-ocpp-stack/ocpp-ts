@@ -12,7 +12,10 @@ function mix(value: bigint): bigint {
 
 /**
  * Creates ids that look like version 4 UUIDs and only depend on the seed, for
- * tests: they can be predicted. Use one seed per generator.
+ * tests only: they can be predicted. Two generators with one seed give the same
+ * ids, so an endpoint in production that takes them breaks the contract of
+ * {@link IdGenerator} as soon as another one, or another process, shares its
+ * seed. Use one seed per generator.
  *
  * @param seed Throws a `RangeError` unless it is a safe integer.
  */
