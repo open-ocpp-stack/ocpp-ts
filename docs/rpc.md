@@ -938,7 +938,8 @@ Three more bounds, implementation policy too. A profile holds at most 64 rules: 
 throws a `TypeError` beyond. The profiles of an offer, or of one side of a connection, hold at most
 256 rules in all: `defineOffer` and the connection throw a `TypeError` beyond, whatever the mode.
 Each rule selected for a message walks its payload, even one that changes nothing. The rules of
-one message, those of all the profiles of the offer, change at most 256 objects. Each rule counts the objects it would change before it changes any, and a
+one message, those of all the profiles of the offer or of one side of the connection, change at
+most 256 objects. Each rule counts the objects it would change before it changes any, and a
 rejected rule counts none. One that would go beyond stops them all: nothing is applied, the
 message gets its strict answer, in `apply` as in `audit`, and the `compatibility` event has the
 verdict `too-many-matches` and no rule. The limit in bytes of the texts received
