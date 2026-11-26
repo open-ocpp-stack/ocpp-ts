@@ -194,7 +194,7 @@ the implementation: "Implementations are free to choose this timeout interval", 
 
 | Deadline     | Default | From                                                           | To                     | When it elapses                                                                                            |
 | ------------ | ------- | -------------------------------------------------------------- | ---------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `queueMs`    | 30,000  | The submission                                                 | The start of the write | `deadline`, `queue`                                                                                        |
+| `queueMs`    | 60,000  | The submission                                                 | The start of the write | `deadline`, `queue`                                                                                        |
 | `writeMs`    | 10,000  | The start of the write, or the submission of a SEND or a reply | Its end                | `outcome-unknown`, `write-deadline`. The place and the turn are kept.                                      |
 | `responseMs` | 30,000  | The end of the write                                           | The reply              | `outcome-unknown`, `response-deadline`. The next CALL starts.                                              |
 | `totalMs`    | none    | The submission                                                 | The reply              | `deadline`, `total`, or `outcome-unknown`, `total-deadline` once the write has started. The place is kept. |
@@ -203,9 +203,9 @@ the implementation: "Implementations are free to choose this timeout interval", 
   write, to the end of the write: `deadline`, `write`, or `outcome-unknown`, `write-deadline` once
   the write has started. A SEND can have its own, and a reply has that of the endpoint. The other
   deadlines are of CALLs only.
-- The default `queueMs` equals the default `responseMs`. So a CALL submitted together with one
-  that is never answered ends by its queue deadline just before its turn. To have it sent, raise
-  `queueMs`.
+- The default `queueMs` is twice the default `responseMs` (implementation policy). So a CALL
+  submitted together with one that is never answered is still sent once the first one times out.
+  One submitted behind two such CALLs ends by its queue deadline: raise `queueMs` to have it sent.
 - With `responseMs: null`, only a reply or the end of the connection lets the next CALL start,
   even after a cancellation.
 - A write that never ends keeps its turn. Its operation ends by its own deadline, and so does each

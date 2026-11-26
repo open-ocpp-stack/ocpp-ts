@@ -247,7 +247,7 @@ describe.each([
 
   it("has default limits and deadlines, each on its own", () => {
     const limits = { maxMessages: 64, maxBytes: 2 ** 20 };
-    const deadlines = { queueMs: 30_000, writeMs: 10_000, responseMs: 30_000, totalMs: null };
+    const deadlines = { queueMs: 60_000, writeMs: 10_000, responseMs: 30_000, totalMs: null };
     const bare = create({ offers: [offer16] });
     expect(endpointInternals(bare, role)).toMatchObject({ limits, deadlines });
     const given = create({

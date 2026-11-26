@@ -25,7 +25,7 @@ export interface QueueLimits {
  * `Infinity` set none.
  */
 export interface Deadlines {
-  /** Until the write starts. 30 s by default. */
+  /** Until the write starts. 60 s by default. */
   readonly queueMs?: number | null | undefined;
   /**
    * To the end of the write. 10 s by default. From its start for a CALL, and from
@@ -211,7 +211,7 @@ const MAX_ID_COLLISIONS = 16;
 const defaultLimits: QueueLimits = { maxMessages: 64, maxBytes: 2 ** 20 };
 
 const defaultDeadlines: ResolvedDeadlines = {
-  queueMs: 30_000,
+  queueMs: 60_000,
   writeMs: 10_000,
   responseMs: 30_000,
   totalMs: null,

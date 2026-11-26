@@ -306,7 +306,7 @@ describe("the operations of an engine", () => {
       ok: false,
       error: { kind: "outcome-unknown", reason: "write-deadline" },
     });
-    await time.advance(20_000);
+    await time.advance(50_000);
     await expect(queued.outcome).resolves.toEqual({
       ok: false,
       error: { kind: "deadline", deadline: "queue" },

@@ -118,13 +118,15 @@ Everything below that these clauses do not say is implementation policy.
 
 ### Deadlines
 
-`queueMs` 30 s, `writeMs` 10 s, `responseMs` 30 s and `totalMs` none, by default. The editions
+`queueMs` 60 s, `writeMs` 10 s, `responseMs` 30 s and `totalMs` none, by default. The editions
 leave the delay free. `writeMs` also bounds a SEND and a reply, from their submission. The
 response deadline starts when the write has ended.
 
-The default `queueMs` equals the default `responseMs`. So a CALL submitted together with one
-that is never answered ends by its queue deadline just before its turn. An application that
-submits several CALLs at once, and wants them sent after a timeout, raises `queueMs`.
+The default `queueMs` is twice the default `responseMs`. So a CALL submitted together with one
+that is never answered is still sent once the first one times out, instead of ending by its queue
+deadline at the same instant. A first version had 30 s for both, which a review of #157 found
+unhelpful: the second CALL could expire before it had a chance to be written. An application that
+submits more CALLs at once, and wants them all sent after timeouts, raises `queueMs`.
 
 ### What an outcome says
 

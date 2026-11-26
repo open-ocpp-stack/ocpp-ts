@@ -435,7 +435,7 @@ describe.each(kinds)("the backlog of a %s", (kind) => {
       expect(send(h, "b").state).toBe("failed");
       if (end === "write") await h.handOver(0);
       else if (end === "cancel") waiting.cancel();
-      else await h.time.advance(30_000);
+      else await h.time.advance(60_000);
       expect(waiting.state).toBe({ write: "writing", cancel: "canceled", deadline: "failed" }[end]);
       // What ended does not give its place back twice.
       waiting.cancel();
@@ -489,7 +489,7 @@ describe("deadlines", () => {
   it("fails a call that waited too long, without writing it", async () => {
     const h = await inFlight({ deadlines: { responseMs: null } });
     const waiting = h.submit("b");
-    await h.time.advance(29_999);
+    await h.time.advance(59_999);
     expect(waiting.state).toBe("queued");
     await h.time.advance(1);
     expect(waiting.state).toBe("failed");
@@ -513,7 +513,7 @@ describe("deadlines", () => {
     h.submit("a");
     const call = h.submit("b");
     const reply = h.post("reply");
-    await h.time.advance(30_000);
+    await h.time.advance(60_000);
     expect(await call.outcome).toEqual(failed({ kind: "deadline", deadline: "queue" }));
     expect(await reply.outcome).toEqual(failed({ kind: "deadline", deadline: "write" }));
   });
@@ -858,7 +858,7 @@ describe("a scheduler or a signal that throws", () => {
     expect(await queued!.outcome).toEqual(unknown("closed", { cause: "cut" }));
     expect(await send.outcome).toEqual(closed);
     await h.handOver(1);
-    await h.time.advance(30_000);
+    await h.time.advance(60_000);
   });
 
   it.each<[string, () => void]>([
