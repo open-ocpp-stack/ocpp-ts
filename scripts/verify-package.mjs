@@ -770,6 +770,7 @@ try {
     "rpc/endpoint",
     "rpc/endpoint-events",
     "rpc/engine",
+    "rpc/event-stream",
     "rpc/events",
     "rpc/handlers",
     "rpc/history",
