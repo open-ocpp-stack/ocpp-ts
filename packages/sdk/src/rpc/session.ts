@@ -25,7 +25,8 @@ import type {
 } from "./actions.js";
 import { createEngine } from "./engine.js";
 import type { CallHistory, Engine, HandlerEntry } from "./engine.js";
-import type { SessionEvent } from "./events.js";
+import type { Endpoint, Offers } from "./endpoint.js";
+import type { EndpointEvent, SessionEvent } from "./events.js";
 import type { HandlerContext, Middleware } from "./handlers.js";
 import type { Handler, Handling } from "./inbound.js";
 import { createJsonChannel } from "./json-channel.js";
@@ -330,12 +331,35 @@ export function onSend<const A extends StreamAction, Outcome extends void | Prom
   return engineOf(session).register("send", [entry(action, handler)]);
 }
 
+/**
+ * Listens to the events of type `type` of a session.
+ *
+ * @returns Removes this listener, and no other.
+ * @throws TypeError when the session was not negotiated.
+ */
 export function onEvent<E extends SessionEvent["type"]>(
   session: NegotiatedSession,
   type: E,
   handler: (event: Extract<SessionEvent, { type: E }>) => void,
+): () => void;
+/**
+ * Listens to the events of type `type` of an endpoint: the start and the end of
+ * its sessions, and every event of its sessions with the connection it came
+ * from. It may be called before any connection.
+ *
+ * @returns Removes this listener, and no other.
+ */
+export function onEvent<E extends EndpointEvent["type"]>(
+  endpoint: Endpoint<Role, Offers>,
+  type: E,
+  handler: (event: Extract<EndpointEvent, { type: E }>) => void,
+): () => void;
+export function onEvent(
+  session: NegotiatedSession | Endpoint<Role, Offers>,
+  type: string,
+  handler: (event: never) => void,
 ): () => void {
-  return engineOf(session).onEvent((event) => {
-    if (event.type === type) return handler(event as Extract<SessionEvent, { type: E }>);
+  return engineOf(session as NegotiatedSession).onEvent((event) => {
+    if (event.type === type) return handler(event as never);
   });
 }

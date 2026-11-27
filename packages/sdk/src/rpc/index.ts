@@ -39,6 +39,6 @@ export type {
   WriteReceipt,
 } from "./operations.js";
 export type { CallOptions, Deadlines, QueueLimits, SendOptions } from "./outbound.js";
-export type { CapturedContent, EventBase, SessionEvent } from "./events.js";
+export type { CapturedContent, EndpointEvent, EventBase, SessionEvent } from "./events.js";
 export { NotTransmittedError } from "./ports.js";
 export type { Clock, IdGenerator, Scheduler, Transport, TransportListener } from "./ports.js";

@@ -159,6 +159,32 @@ export interface EventBase {
 
 export type SessionEvent = EventBase & Occurrence;
 
+/** The connection of a session, as its endpoint reports it. */
+type ConnectionOf = {
+  /** Opaque, unique per endpoint and never reused: a reconnection gets a new one. */
+  readonly connectionId: string;
+  /** The station identity of the connection. */
+  readonly identity: string;
+};
+
+/**
+ * What became of a session, numbered among the events of its endpoint.
+ * `session-ended` says which side ended the connection, never why: `local` when
+ * the transport of this endpoint closed it, `peer` when the other side did,
+ * `network` when it was lost with neither side closing it.
+ */
+type SessionLife =
+  | { readonly type: "session-opened" }
+  | { readonly type: "session-ended"; readonly initiator: "local" | "peer" | "network" };
+
+/**
+ * The events of an endpoint, through `onEvent(endpoint, …)`: the start and the
+ * end of each of its sessions, numbered by `sequence` among those of the
+ * endpoint, and every {@link SessionEvent} of its sessions with the connection
+ * it came from, which keeps the `sequence` it has in its session.
+ */
+export type EndpointEvent = EventBase & ConnectionOf & (SessionLife | Occurrence);
+
 /**
  * What the peer sent with an event, which the event leaves out: given only to the
  * capture of an offer, right after the event. What it holds is frozen, and all
