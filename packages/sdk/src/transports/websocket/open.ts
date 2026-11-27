@@ -48,7 +48,7 @@ export interface Opening {
   /** Before `connection-opened`: its session is not created yet. */
   readonly opened: (connection: OpenConnection) => void;
   /** Before `session-opened`. */
-  readonly created: (session: unknown) => void;
+  readonly created?: (session: unknown) => void;
 }
 
 /**
@@ -144,7 +144,7 @@ export function openConnection(
   openSession({
     created(created) {
       session = created;
-      opening?.created(created);
+      opening?.created?.(created);
     },
     offer,
     binding: "json",

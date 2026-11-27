@@ -530,7 +530,6 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
                   unclaim(key, claim);
                 });
               },
-              created: () => {},
             },
           });
         } catch {
