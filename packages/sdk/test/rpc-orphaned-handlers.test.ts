@@ -55,6 +55,33 @@ function csmsWith(handlers: HandlerLimits, offer: typeof offer16 | typeof offer2
     return reply;
   }
 
+  /**
+   * Connects `identity` `count` times at once, sends a Heartbeat on each
+   * connection, then disconnects them all. Gives their replies.
+   */
+  async function crowd(identity: string, count: number) {
+    const links = [];
+    const replies = [];
+    for (let n = 0; n < count; n++) {
+      const link = createMemoryLink({ scheduler: time.scheduler });
+      const sessions = unwrap(connectMemory(station, csms, { link, identity }));
+      untyped(onCall, sessions.csms, "Heartbeat", async () => {
+        const started = { identity, run: deferred(), ended: false };
+        runs.push(started);
+        await started.run.promise;
+        started.ended = true;
+        return heartbeat;
+      });
+      onEvent(sessions.csms, "overload", (event) => void overloads.push(event));
+      replies.push(untyped(call, sessions.station, "Heartbeat", {}) as ReturnType<typeof call>);
+      await time.advance(0);
+      links.push(link);
+    }
+    for (const link of links) link.disconnect();
+    await time.advance(0);
+    return Promise.all(replies);
+  }
+
   /** The SENDs that a handler took. */
   let streams = 0;
   /** Connects `identity` on 2.1, sends a SEND, then disconnects. */
@@ -69,7 +96,7 @@ function csmsWith(handlers: HandlerLimits, offer: typeof offer16 | typeof offer2
     await time.advance(0);
   }
 
-  return { time, runs, overloads, live, end, visit, stream21, streams: () => streams };
+  return { time, runs, overloads, live, end, visit, crowd, stream21, streams: () => streams };
 }
 
 describe("the handlers that outlive their connection", () => {
@@ -138,6 +165,24 @@ describe("the handlers that outlive their connection", () => {
     expect(csms.runs.map(({ identity }) => identity)).toEqual(["first", "second", "third"]);
   });
 
+  it("keeps the sessions of one identity open at once from taking the bound of the endpoint", async () => {
+    const csms = csmsWith({
+      maxInFlight: 1,
+      maxOverdue: 1,
+      maxOrphanedPerIdentity: 2,
+      maxOrphaned: 4,
+      deadlineMs: null,
+    });
+    const replies = await csms.crowd("flood", 6);
+    await csms.visit("healthy");
+    // The handlers that run in the other sessions of the identity count against its bound.
+    expect(csms.runs.map(({ identity }) => identity)).toEqual(["flood", "flood", "healthy"]);
+    expect(replies.slice(2)).toEqual(Array.from({ length: 4 }, () => refused));
+    expect(csms.overloads.map(({ bound }) => bound)).toEqual(
+      Array.from({ length: 4 }, () => "orphaned-per-identity"),
+    );
+  });
+
   it("counts the handlers that passed their deadline before the end", async () => {
     const csms = csmsWith({ maxOrphanedPerIdentity: 1, deadlineMs: 10 });
     await csms.visit("late", 20);
@@ -149,12 +194,39 @@ describe("the count of orphaned handlers", () => {
   it("releases each handler once", () => {
     const orphansOf = createOrphans({ maxOrphanedPerIdentity: 1, maxOrphaned: 2 });
     const [a, b] = [orphansOf("a"), orphansOf("b")];
-    const release = a.adopt();
-    expect([a.full(), b.full()]).toEqual(["orphaned-per-identity", undefined]);
-    b.adopt();
-    expect(b.full()).toBe("orphaned-per-identity");
-    release();
-    release();
-    expect([a.full(), orphansOf("c").full()]).toEqual([undefined, undefined]);
+    const held = a.hold();
+    held.orphan();
+    held.orphan();
+    expect([a.full(0), b.full(0)]).toEqual(["orphaned-per-identity", undefined]);
+    b.hold().orphan();
+    expect(b.full(0)).toBe("orphaned-per-identity");
+    held.release();
+    held.release();
+    expect([a.full(0), orphansOf("c").full(0)]).toEqual([undefined, undefined]);
+  });
+
+  it("counts the running handlers of the other sessions of an identity", () => {
+    const orphansOf = createOrphans({ maxOrphanedPerIdentity: 2, maxOrphaned: 1 });
+    const [a, b] = [orphansOf("a"), orphansOf("b")];
+    const running = [a.hold(), a.hold()];
+    // Those of the asking session do not count: its own bounds hold them.
+    expect(a.full(2)).toBeUndefined();
+    expect(a.full(1)).toBeUndefined();
+    expect(a.full(0)).toBe("orphaned-per-identity");
+    // Running handlers are not orphaned: the endpoint does not count them.
+    expect(b.full(0)).toBeUndefined();
+    running[0]!.orphan();
+    expect(b.full(0)).toBe("orphaned");
+    running[0]!.release();
+    running[1]!.release();
+    expect([a.full(0), b.full(0)]).toEqual([undefined, undefined]);
+  });
+
+  it("forgets a handler released before its connection ended", () => {
+    const orphansOf = createOrphans({ maxOrphanedPerIdentity: 1, maxOrphaned: 1 });
+    const held = orphansOf("a").hold();
+    held.release();
+    held.orphan();
+    expect(orphansOf("a").full(0)).toBeUndefined();
   });
 });

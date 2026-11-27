@@ -417,14 +417,17 @@ export async function play(version: Edition, scenario: Scenario, seeds = { stati
     ended !== undefined && (count === "upper" || ended.quiet < quiet);
   const handledBy = (connection: Connection, by: Role) =>
     handled.filter((one) => one.connection === connection && one.side === by);
-  // Every connection has the same identity.
+  // Every connection has the same identity: its bound counts the handlers of the
+  // other connections, running or orphaned, and that of the endpoint the orphaned ones.
   function countOf(bound: Bound, connection: Connection, by: Role, count: Count): number {
     const held =
       bound === "in-flight" || bound === "overdue"
         ? handledBy(connection, by).filter(
             ({ expired }) => (expired === undefined) === (bound === "in-flight"),
           )
-        : handled.filter((one) => one.side === by && isAborted(one.connection, count));
+        : bound === "orphaned-per-identity"
+          ? handled.filter((one) => one.side === by && one.connection !== connection)
+          : handled.filter((one) => one.side === by && isAborted(one.connection, count));
     return held.filter((one) => holds(one, count)).length;
   }
   const limitOf = (bound: Bound): number => {

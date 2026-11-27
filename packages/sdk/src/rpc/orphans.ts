@@ -3,21 +3,35 @@
 /** The bound of the handlers that outlived their connection that is reached. */
 export type OrphanBound = "orphaned-per-identity" | "orphaned";
 
-/** The handlers that outlived the connections of one station identity. */
-export interface Orphans {
-  /** The bound reached, per identity first. Undefined while neither is. */
-  full(): OrphanBound | undefined;
+/** A handler counted from its start until it ends. */
+export interface HeldHandler {
   /**
-   * Counts a handler whose connection has ended, past the bounds too: it runs
-   * already. Gives what releases it, once its handler has ended; it does
-   * nothing from the second call on.
+   * Counts it in the bound of the endpoint too, past the bound: its connection
+   * has ended while it runs. Does nothing from the second call on, nor once
+   * released.
    */
-  adopt(): () => void;
+  orphan(): void;
+  /** Its handler has ended, or never started. Does nothing from the second call on. */
+  release(): void;
+}
+
+/** The handlers of the sessions of one station identity. */
+export interface Orphans {
+  /**
+   * The bound reached, per identity first. Undefined while neither is.
+   *
+   * @param running The handlers of the asking session that have not ended: they
+   * are held but do not count, the bounds of that session hold them already.
+   */
+  full(running: number): OrphanBound | undefined;
+  /** Counts a handler that starts in a session of the identity. */
+  hold(): HeldHandler;
 }
 
 /**
- * Counts, for an endpoint, the handlers that outlived their connection, by
- * station identity and in all. An identity is forgotten with its last one.
+ * Counts, for an endpoint, the handlers that have not ended by station
+ * identity, those of open sessions included, and in all those that outlived
+ * their connection. An identity is forgotten with its last one.
  */
 export function createOrphans({
   maxOrphaned,
@@ -31,22 +45,29 @@ export function createOrphans({
   const countOf = (identity: string): number => byIdentity.get(identity) ?? 0;
   return (identity) =>
     Object.freeze({
-      full(): OrphanBound | undefined {
-        if (countOf(identity) >= maxOrphanedPerIdentity) return "orphaned-per-identity";
+      full(running: number): OrphanBound | undefined {
+        if (countOf(identity) - running >= maxOrphanedPerIdentity) return "orphaned-per-identity";
         return total >= maxOrphaned ? "orphaned" : undefined;
       },
-      adopt() {
-        total += 1;
+      hold() {
         byIdentity.set(identity, countOf(identity) + 1);
         let held = true;
-        return () => {
-          if (!held) return;
-          held = false;
-          total -= 1;
-          const count = countOf(identity) - 1;
-          if (count > 0) byIdentity.set(identity, count);
-          else byIdentity.delete(identity);
-        };
+        let orphaned = false;
+        return Object.freeze({
+          orphan() {
+            if (!held || orphaned) return;
+            orphaned = true;
+            total += 1;
+          },
+          release() {
+            if (!held) return;
+            held = false;
+            if (orphaned) total -= 1;
+            const count = countOf(identity) - 1;
+            if (count > 0) byIdentity.set(identity, count);
+            else byIdentity.delete(identity);
+          },
+        });
       },
     });
 }

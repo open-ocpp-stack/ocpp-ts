@@ -259,6 +259,12 @@ const retained: Readonly<Record<string, Retained>> = {
     outcomes: ["outcome-unknown closed", "remote", "success"],
     met: ["overload orphaned-per-identity", "a connection after another"],
   },
+  "a handler running on another connection holds back a CALL": {
+    handlers: { maxOrphanedPerIdentity: 1 },
+    does: (x) => [[x.submit(), x.connect, x.submit()], [x.answer]],
+    outcomes: ["success", "remote"],
+    met: ["overload orphaned-per-identity", "connections at once"],
+  },
 };
 
 const scenarioOf = (side: Role, { does, stutter = false, handlers }: Retained): Scenario => ({

@@ -659,11 +659,11 @@ implementation policy.
   An integer of at least 1, 16 by default.
 - `maxOverdue`: the handlers past their deadline that have not ended yet, in each session.
   An integer of at least 1, 64 by default.
-- `maxOrphanedPerIdentity`: the handlers that outlived their connection and have not ended
-  yet, over all the connections of one station identity. An integer of at least 1, 64 by
-  default.
-- `maxOrphaned`: the same, over all the connections of the endpoint. An integer of at
-  least 1, 4,096 by default.
+- `maxOrphanedPerIdentity`: the handlers that have not ended yet, of one station identity:
+  those that outlived their connection, and those still running in its other open
+  sessions. An integer of at least 1, 64 by default.
+- `maxOrphaned`: the handlers that outlived their connection and have not ended yet, over
+  all the connections of the endpoint. An integer of at least 1, 4,096 by default.
 - `deadlineMs`: the milliseconds to handle a message, more than 0, 30,000 by default.
   `null` or `Infinity` is no deadline.
 
@@ -722,10 +722,11 @@ would handle.
 **Handlers that outlive their connection.** When a connection ends, the handlers that
 have not ended, overdue or not, are orphaned: their signal aborts, and what they give is
 ignored, but JavaScript cannot stop them. The endpoint keeps counting them, by station
-identity and in all, until each one ends. While at least `maxOrphanedPerIdentity` are left
-of an identity, every session of that identity answers a new CALL `GenericError` and drops a
-new SEND, as above the bound, and emits `overload` with the `bound`
-`orphaned-per-identity`. While at least `maxOrphaned` are left of the endpoint, every
+identity and in all, until each one ends. The count of an identity also holds the handlers
+still running in its open sessions. While at least `maxOrphanedPerIdentity` are left of an
+identity, not counting those of the session that receives the message, that session
+answers a new CALL `GenericError` and drops a new SEND, as above the bound, and emits
+`overload` with the `bound` `orphaned-per-identity`. While at least `maxOrphaned` are left of the endpoint, every
 session of the endpoint does the same, with the `bound` `orphaned`. A handler that ends
 frees its place at once. The connection itself is not refused, and other identities are
 not affected by the bound of one identity; the bound of the endpoint is shared by all of
@@ -733,35 +734,39 @@ them. Handlers that never end keep their place for good: the
 identity, or the endpoint, refuses what it would handle until it is created again.
 
 Without these bounds, a station that reconnects in a loop would start each session with
-fresh per-session bounds, and add up to 79 handlers that never end each time. The bounds
-are reached only by handlers that outlive a connection, and the handlers running when a
-connection ends are all counted, even past a bound. The default per identity is that of
+fresh per-session bounds, and add up to 79 handlers that never end each time. A single
+session reaches the bound of its identity only by handlers that outlived its connections
+before, and the handlers running when a connection ends are all counted, even past a
+bound. The default per identity is that of
 `maxOverdue`: an identity keeps at most as many orphaned handlers as one of its sessions
 may keep overdue. The default of the endpoint is 64 times that. Both are implementation
 policy.
 
-**Not hard limits.** The bounds are checked when a message is admitted, and a handler
-is counted only when its connection ends. Sessions open at the same time all admit while
-the count is below a bound, and each adds what it runs when it ends, past the bound too. A
-session runs at most `maxInFlight + maxOverdue - 1` handlers, 79 with the defaults, so the
-count can reach `maxOrphanedPerIdentity - 1 + 79 × S` for an identity, where S is the
-number of its sessions open at once, and `maxOrphaned - 1 + 79 × S` for the endpoint,
-where S is the number of all its sessions open at once. The endpoint does not bound S:
-the host accepts the connections.
+**Not hard limits.** The bounds are checked when a message is admitted. A session runs at
+most `maxInFlight + maxOverdue - 1` handlers, 79 with the defaults, and its own bounds hold
+them, so they are not counted against its identity when it admits.
 
-So an identity can pass its bound: one below it (63 with the defaults) reaches 142 when a
-session with 79 handlers ends. With that worst case, the default of the endpoint holds 28
-identities, not 64. An identity can also hold several sessions at once, and each adds its
-own up to 79 when it ends: 52 sessions of one identity that end together reach the bound
-of the endpoint.
+The bound of an identity counts every other handler of that identity as soon as it starts,
+whatever session runs it: its sessions open at once share it. The count of an identity
+reaches at most `maxOrphanedPerIdentity - 1 + maxInFlight + maxOverdue - 1`, 142 with the
+defaults, however many sessions it opens: one below the bound (63), plus the 79 of the
+session that admits last. One identity alone cannot reach the bound of the endpoint, as
+long as `maxOrphaned` is above that cap.
+
+The bound of the endpoint counts a handler only when its connection ends. Sessions open at
+the same time all admit while its count is below it, and each adds what it runs when it
+ends, past the bound too: the count can reach `maxOrphaned - 1 + 79 × S`, where S is the
+number of all its sessions open at once. The endpoint does not
+bound S: the host accepts the connections. With the cap of 142 per identity, the default of
+the endpoint holds 28 identities at their worst, not 64.
 
 **A trade-off, not a protection.** Once the bound of the endpoint is reached, every
 session of the endpoint refuses what it would handle, those of healthy stations
 included, and for good if the orphaned handlers ignore their signal and never end. The
 bounds keep handlers that never end from piling up without limit across reconnections;
-they do not protect the endpoint against resource exhaustion, nor one identity against
-the orphans of another. Capping the share that an identity may take of the bound of the
-endpoint is [#194][i194]. Both answers, `GenericError` for a CALL and a dropped SEND,
+they do not protect the endpoint against resource exhaustion. One identity cannot take the
+bound of the endpoint alone, but a few dozen can: 29 identities at their worst reach it with
+the defaults. Both answers, `GenericError` for a CALL and a dropped SEND,
 are implementation policy, as above the bound.
 
 **A faulty scheduler.** When it throws instead of taking the deadline, the handler does
@@ -1269,5 +1274,4 @@ whose `type` is that of the event. Without it, nothing is captured.
 [i28]: https://github.com/open-ocpp-stack/ocpp-ts/issues/28
 [i30]: https://github.com/open-ocpp-stack/ocpp-ts/issues/30
 [i31]: https://github.com/open-ocpp-stack/ocpp-ts/issues/31
-[i194]: https://github.com/open-ocpp-stack/ocpp-ts/issues/194
 [i54]: https://github.com/open-ocpp-stack/ocpp-ts/issues/54
