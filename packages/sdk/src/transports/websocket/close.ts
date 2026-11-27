@@ -27,7 +27,9 @@ export function closable<T extends object>(target: T, closer: (drain: number) =>
 
 /**
  * Drains `connection` up to `drain` ms on `scheduler`, then closes it with
- * `code`. Resolves once it has ended. Without drain, it closes at once.
+ * `code`. Resolves once it has ended. Without drain, it closes at once. A
+ * drain that throws or rejects still closes it: the promise then rejects with
+ * that error once it has ended.
  */
 export function shutdown(
   connection: OpenConnection,
@@ -39,13 +41,30 @@ export function shutdown(
     return connection.ended;
   };
   if (drain === 0) return closing();
-  return new Promise<void>((resolve) => {
+  return new Promise<void>((resolve, reject) => {
     const cancel = scheduler.schedule(drain, resolve);
-    void connection.drain().then(() => {
-      cancel();
-      resolve();
-    });
-  }).then(closing);
+    // At once: the session takes no CALL of the application from here on.
+    let draining: Promise<void>;
+    try {
+      draining = connection.drain();
+    } catch (error) {
+      draining = Promise.reject(error);
+    }
+    void draining.then(
+      () => {
+        cancel();
+        resolve();
+      },
+      (error: unknown) => {
+        cancel();
+        reject(error);
+      },
+    );
+  }).then(closing, (error: unknown) =>
+    closing().then(() => {
+      throw error;
+    }),
+  );
 }
 
 /**

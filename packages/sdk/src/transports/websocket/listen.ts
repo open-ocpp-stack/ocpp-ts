@@ -518,6 +518,20 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
             limits,
             // The bound of its closing handshake is that of its opening one.
             closeBoundMs: bounds.handshakeTimeoutMs,
+            // Live before its events are told: a `close` of the listener from
+            // their listeners closes it too.
+            opening: {
+              opened(given) {
+                connection = given;
+                live.add(given);
+                void given.ended.then(() => {
+                  closed = true;
+                  live.delete(given);
+                  unclaim(key, claim);
+                });
+              },
+              created: () => {},
+            },
           });
         } catch {
           // The ids of the endpoint failed: it closed the socket with 1011.
@@ -526,13 +540,6 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
           dismiss(kept);
           return reject({ kind: "aborted" }, identity);
         }
-        connection = opened;
-        live.add(opened);
-        void opened.ended.then(() => {
-          closed = true;
-          live.delete(opened);
-          unclaim(key, claim);
-        });
         // As an event listener: what it throws or rejects with cannot reach
         // the connection, the others or the listener.
         if (onConnection !== undefined) {

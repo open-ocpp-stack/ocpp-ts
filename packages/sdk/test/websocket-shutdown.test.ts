@@ -10,7 +10,7 @@ import { call, createCsms, createStation, onCall, send } from "../src/index.js";
 import type { EndpointEvent, Middleware } from "../src/index.js";
 import { endpointInternals } from "../src/rpc/endpoint.js";
 import { createSeededIds, createVirtualTime } from "../src/testing/index.js";
-import { close } from "../src/transports/websocket/close.js";
+import { close, shutdown } from "../src/transports/websocket/close.js";
 import type { ClientAdapter, ClientOutcome } from "../src/transports/websocket/core/client.js";
 import type { ServerAdapter, UpgradeRequest } from "../src/transports/websocket/core/server.js";
 import type {
@@ -20,6 +20,7 @@ import type {
 } from "../src/transports/websocket/core/socket.js";
 import { connectWebSocket } from "../src/transports/websocket/connect.js";
 import { listenWebSocket } from "../src/transports/websocket/listen.js";
+import type { OpenConnection } from "../src/transports/websocket/open.js";
 import { deferred } from "./rpc-integration-pair.js";
 import { offer16, offer21, untyped } from "./session-peer.js";
 
@@ -263,7 +264,7 @@ function csms() {
   const fake = fakeServer();
   const listener = listenWebSocket(endpoint, { server: fake.server, limits: noPing });
   const flush = () => time.advance(0);
-  return { time, told, listener, gate, flush, request: fake.request };
+  return { endpoint, time, told, listener, gate, flush, request: fake.request };
 }
 
 /** The events of the connection `id` after its `connection-closed`. */
@@ -334,12 +335,63 @@ describe("closing a listener", () => {
     expect(time.pending).toBe(0);
   });
 
+  // `session-opened` is told before the listener has its connection back.
+  it.each([0, 5000])(
+    "from session-opened of a connection, with a drain of %i, closes it with 1001",
+    async (drain) => {
+      const { endpoint, time, told, listener, flush, request } = csms();
+      let closing: Promise<void> | undefined;
+      let closedFirst: boolean | undefined;
+      endpointInternals(endpoint, "csms").events.on((event) => {
+        if (event.type !== "session-opened" || closing !== undefined) return;
+        closing = close(listener, { drain }).then(() => {
+          closedFirst = told.some((told) => told.type === "connection-closed");
+        });
+      });
+      const live = request("/CP1");
+      await flush();
+      await closing;
+      expect(live.log).toStrictEqual(["close 1001"]);
+      expect(closedFirst).toBe(true);
+      expect(listener.state).toBe("closed");
+      expect(time.pending).toBe(0);
+    },
+  );
+
   it("closes its connections with 1001 at once without drain", async () => {
     const { time, listener, flush, request } = csms();
     const live = request("/CP1");
     await flush();
     await close(listener);
     expect(live.log).toStrictEqual(["close 1001"]);
+    expect(time.pending).toBe(0);
+  });
+});
+
+describe("the shutdown of a connection whose drain fails", () => {
+  const failing = new Error("drain failed");
+  it.each<[string, () => Promise<void>]>([
+    [
+      "throws",
+      () => {
+        throw failing;
+      },
+    ],
+    ["rejects", () => Promise.reject(failing)],
+  ])("closes it all the same when its drain %s, then rejects with that error", async (_, drain) => {
+    const time = createVirtualTime();
+    const codes: (number | undefined)[] = [];
+    const connection: OpenConnection = {
+      connectionId: "c1",
+      state: "open",
+      session: undefined,
+      close: (code) => void codes.push(code),
+      drain,
+      ended: Promise.resolve({ code: 1000, clean: true, initiator: "local" }),
+    };
+    const closing = shutdown(connection, { drain: 5000, scheduler: time.scheduler, code: 1000 });
+    await expect(closing).rejects.toBe(failing);
+    expect(codes).toStrictEqual([1000]);
     expect(time.pending).toBe(0);
   });
 });

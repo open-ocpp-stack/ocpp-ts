@@ -68,7 +68,8 @@ function delayOf(backoff: (attempt: number) => number, attempt: number): number 
  * the backoff until one opens. `close(handle)` closes its connection, cancels
  * the wait or aborts the attempt, and resolves once the connector is closed;
  * a connection is drained first, up to the `drain` of `close`;
- * it rejects with what the backoff or the ids threw when that closed it.
+ * it rejects with what the backoff, the scheduler or the ids threw when that
+ * closed it.
  */
 export function connectStation(
   station: object,
@@ -120,6 +121,7 @@ export function connectStation(
       let session = current.session;
 
       const lost = (): void => {
+        if (machine.state === "closed") return;
         if (closing || reconnect === undefined) return closed();
         schedule(reconnect, 1);
       };
@@ -157,17 +159,20 @@ export function connectStation(
         session = opened.session;
         take(opened);
       };
+      // What the backoff, the scheduler or the events throw closes the
+      // connector, whose `close` rejects with it, and cancels the wait.
       const schedule = (given: Reconnection, number: number): void => {
-        let delay: number;
         try {
-          delay = delayOf(given.backoff, number);
+          const delay = delayOf(given.backoff, number);
+          machine.to("reconnect-wait");
+          // Before the event: a listener may close the connector.
+          stop = given.scheduler.schedule(delay, () => retry(given, number));
+          given.events.report({ type: "reconnect-scheduled", attempt: number, delay, identity });
         } catch (error) {
-          return fail(error);
+          stop?.();
+          stop = undefined;
+          fail(error);
         }
-        machine.to("reconnect-wait");
-        // Before the event: a listener may close the connector.
-        stop = given.scheduler.schedule(delay, () => retry(given, number));
-        given.events.report({ type: "reconnect-scheduled", attempt: number, delay, identity });
       };
       const retry = (given: Reconnection, number: number): void => {
         machine.to("connecting");

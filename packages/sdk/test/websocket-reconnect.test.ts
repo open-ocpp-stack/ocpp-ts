@@ -6,7 +6,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { createStation } from "../src/index.js";
 import type { EndpointEvent } from "../src/index.js";
-import type { IdGenerator } from "../src/rpc/ports.js";
+import type { IdGenerator, Scheduler } from "../src/rpc/ports.js";
 import { endpointInternals } from "../src/rpc/endpoint.js";
 import { createSeededIds, createVirtualTime } from "../src/testing/index.js";
 import { close } from "../src/transports/websocket/close.js";
@@ -51,11 +51,21 @@ function clientSocket() {
 }
 
 function setup(
-  options: { readonly backoff?: (attempt: number) => number; readonly ids?: IdGenerator } = {},
+  options: {
+    readonly backoff?: (attempt: number) => number;
+    readonly ids?: IdGenerator;
+    /** In place of that of the virtual time, given that one. */
+    readonly scheduler?: (scheduler: Scheduler) => Scheduler;
+  } = {},
 ) {
   const time = createVirtualTime();
   const { backoff = (attempt: number) => attempt * 1000, ids } = options;
-  const station = createStation({ offers: [offer16], ...time, ...(ids !== undefined && { ids }) });
+  const station = createStation({
+    offers: [offer16],
+    ...time,
+    ...(ids !== undefined && { ids }),
+    ...(options.scheduler !== undefined && { scheduler: options.scheduler(time.scheduler) }),
+  });
   const told: EndpointEvent[] = [];
   endpointInternals(station, "station").events.on((event) => told.push(event));
   const { client, opened } = fakeClient();
@@ -243,6 +253,26 @@ describe("a connector with reconnect, closed", () => {
     await again;
   });
 
+  // Its session exists from `session-opened` on, before the session API knows it.
+  it("from session-opened of the new connection with a drain, closes it with 1000", async () => {
+    const { station, time, open, flush, connection, socket } = await connected();
+    let closing: Promise<void> | undefined;
+    endpointInternals(station, "station").events.on((event) => {
+      if (event.type === "session-opened" && closing === undefined) {
+        closing = close(connection, { drain: 5000 });
+      }
+    });
+    socket.ends(1006, false);
+    await flush();
+    await time.advance(1000);
+    const next = open(1);
+    await flush();
+    expect(next.closes).toStrictEqual([1000]);
+    await closing;
+    expect(connection.state).toBe("closed");
+    expect(time.pending).toBe(0);
+  });
+
   it("right as its attempt opened, closes that connection", async () => {
     const { time, open, flush, connection, socket } = await connected();
     socket.ends(1006, false);
@@ -297,6 +327,32 @@ describe("a backoff that fails", () => {
     expect(time.pending).toBe(0);
     if (expected instanceof Error) await expect(close(connection)).rejects.toBe(expected);
     else await expect(close(connection)).rejects.toThrow(expected);
+    const again = connect();
+    expect(opened).toHaveLength(2);
+    opened[1]?.done({ kind: "network" });
+    await again;
+  });
+
+  // Vitest fails a test on an unhandled rejection: none may come from the loss.
+  it("closes the connector, whose close rejects with it, when the scheduler throws", async () => {
+    const failing = new Error("scheduler failed");
+    let fail = false;
+    const { time, opened, connect, flush, scheduled, connection, socket } = await connected({
+      scheduler: (scheduler) => ({
+        schedule(delay, task) {
+          if (fail) throw failing;
+          return scheduler.schedule(delay, task);
+        },
+      }),
+    });
+    fail = true;
+    socket.ends(1006, false);
+    await flush();
+    fail = false;
+    expect(connection.state).toBe("closed");
+    expect(scheduled()).toStrictEqual([]);
+    expect(time.pending).toBe(0);
+    await expect(close(connection)).rejects.toBe(failing);
     const again = connect();
     expect(opened).toHaveLength(2);
     opened[1]?.done({ kind: "network" });

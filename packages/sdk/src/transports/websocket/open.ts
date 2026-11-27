@@ -102,6 +102,14 @@ export function openConnection(
   let resolve: (end: SocketEnd) => void;
   const ended = new Promise<SocketEnd>((done) => (resolve = done));
   let session: unknown;
+  // Whether `openSession` returned: the session API knows the session only then,
+  // while `session-opened` is told before. A drain asked from its listeners
+  // starts once `openSession` returned, which it has by the next microtask.
+  let ready = false;
+  const drained = (): Promise<void> =>
+    session === undefined || !ready
+      ? Promise.resolve()
+      : drainSession(session as NegotiatedSession);
   const connection: OpenConnection = {
     connectionId,
     get session() {
@@ -114,8 +122,7 @@ export function openConnection(
       if (machine.state === "open") machine.to("closing");
       transport.close(code);
     },
-    drain: () =>
-      session === undefined ? Promise.resolve() : drainSession(session as NegotiatedSession),
+    drain: () => (ready ? drained() : Promise.resolve().then(drained)),
     ended,
   };
   opening?.opened(connection);
@@ -158,5 +165,6 @@ export function openConnection(
     // Known before the session is told its end.
     endpoint: { events, connectionId, initiator: () => end?.initiator ?? "network" },
   });
+  ready = true;
   return connection;
 }
