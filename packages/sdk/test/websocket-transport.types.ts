@@ -172,3 +172,12 @@ void retryBackOff({ waitMinimum: "1s", randomRange: 0, repeatTimes: 0 });
 void close({ connectionId: connection.connectionId, session: connection.session });
 // @ts-expect-error Neither is a session.
 void close(connection.session);
+
+// The drain of a close, in milliseconds: optional, on a connector or a listener.
+export const draining: Promise<void> = close(connection, { drain: 5000 });
+void close(listener, { drain: 0 });
+void close(listener, {});
+// @ts-expect-error Milliseconds are numbers, not strings.
+void close(listener, { drain: "5s" });
+// @ts-expect-error A close takes no other option.
+void close(connection, { code: 1001 });

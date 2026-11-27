@@ -191,6 +191,7 @@ export function connectWebSocket<const S extends Endpoint<"station", Offers>>(
   // The handle of the connector is that of its type.
   return connectStation(station, identity, attempt, {
     signal,
+    scheduler: endpoint.scheduler,
     ...(reconnect !== undefined && {
       reconnect: {
         backoff: reconnect.backoff,

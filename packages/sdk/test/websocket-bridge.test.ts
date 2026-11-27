@@ -266,6 +266,23 @@ describe("the end of a connection", () => {
     expect(ends).toEqual([{ code: 1000, clean: true, initiator: "local" }]);
   });
 
+  it("leaves no close bound when the socket tells its close while it closes", async () => {
+    // As Bun's server socket may: the close event within `close`.
+    const socket: Fake = fake({
+      close(code) {
+        socket.closes.push(code);
+        socket.peer.close(code, true);
+      },
+    });
+    const time = createVirtualTime();
+    const transport = bridgeSocket(socket, { scheduler: time.scheduler, closeBoundMs: 100 });
+    transport.subscribe(listen());
+    transport.close();
+    await settle();
+    expect(socket.closes).toEqual([1000]);
+    expect(time.pending).toBe(0);
+  });
+
   it("is told after the session was told", async () => {
     const socket = fake();
     const order: string[] = [];

@@ -51,6 +51,24 @@ const defaults = {
 const codes = { local: 1000, "frame-bytes": 1009, "binary-frame": 1003, dropped: 1006 };
 
 /**
+ * The bound of a closing handshake that this side started (#27), which the
+ * wait for a replaced duplicate takes too (#25): after `ms`, `terminate` drops
+ * what has not ended, and `stuck` is called when it could not.
+ *
+ * @returns Cancels it.
+ */
+function boundClose(
+  scheduler: Scheduler,
+  ms: number,
+  terminate: () => boolean,
+  stuck: () => void = () => {},
+): () => void {
+  return scheduler.schedule(ms, () => {
+    if (!terminate()) stuck();
+  });
+}
+
+/**
  * Which side ended a connection: ours when we closed it, the network when the
  * pong did not come, else the peer when its close frame came, the network when not.
  */
@@ -102,8 +120,13 @@ export function bridgeSocket(
     readonly closing?: (end: SocketEnd) => void;
     /** Told once the listener was told the end. */
     readonly ended?: (end: SocketEnd) => void;
+    /**
+     * Milliseconds a closing handshake this side started may take before the
+     * socket is terminated, when it can be: none by default.
+     */
+    readonly closeBoundMs?: number;
   },
-): Transport {
+): Transport & { close(code?: number): void } {
   const { scheduler } = options;
   const limits = { ...defaults, ...options.limits };
   const frames: string[] = [];
@@ -152,7 +175,20 @@ export function bridgeSocket(
     if (why === "pong-timeout") {
       if (socket.terminate) socket.terminate();
       else socket.close(1001);
-    } else socket.close(code);
+      return;
+    }
+    const { closeBoundMs } = options;
+    if (why === "local" && closeBoundMs !== undefined) {
+      // Canceled with the other timers once the socket has closed, so armed
+      // before `close`, within which a runtime may tell it. A socket without
+      // `terminate` is left to its runtime.
+      const terminate = (): boolean => {
+        socket.terminate?.();
+        return socket.terminate !== undefined;
+      };
+      timers.add(boundClose(scheduler, closeBoundMs, terminate));
+    }
+    socket.close(code);
   };
   const refuse = (bound: FrameBound): void => {
     if (ours !== undefined || end !== undefined) return;
@@ -234,6 +270,6 @@ export function bridgeSocket(
       // The frames kept so far, then the end. A call too many finds nothing to tell.
       for (let calls = frames.length + (end ? 1 : 0); calls > 0; calls -= 1) wake();
     },
-    close: () => closeBy("local", codes.local),
+    close: (code: number = codes.local) => closeBy("local", code),
   });
 }

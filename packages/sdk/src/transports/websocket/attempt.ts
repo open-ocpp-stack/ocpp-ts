@@ -92,6 +92,8 @@ export function attemptConnection(
               socket,
               identity,
               limits: socketLimits,
+              // The bound of its closing handshake is that of its opening one.
+              closeBoundMs: handshakeTimeoutMs,
               past,
               opening,
             });

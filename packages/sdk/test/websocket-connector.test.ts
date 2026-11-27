@@ -150,7 +150,9 @@ describe("a second connect of the same identity", () => {
       expect(each.state).toBe("connected");
       expect(each.connectionId).not.toBe(connection.connectionId);
     }
-    await Promise.all([connection, other.connection, elsewhere.connection].map(close));
+    await Promise.all(
+      [connection, other.connection, elsewhere.connection].map((each) => close(each)),
+    );
   });
 });
 

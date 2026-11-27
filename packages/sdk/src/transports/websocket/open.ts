@@ -4,7 +4,8 @@
 import type { Role } from "../../model/index.js";
 import type { OfferInternals } from "../../rpc/actions.js";
 import type { EndpointInternals } from "../../rpc/endpoint.js";
-import { openSession } from "../../rpc/session.js";
+import { drainSession, openSession } from "../../rpc/session.js";
+import type { NegotiatedSession } from "../../rpc/session.js";
 import { bridgeSocket } from "./core/bridge.js";
 import type { SocketEnd, SocketLimits } from "./core/bridge.js";
 import type { Socket } from "./core/socket.js";
@@ -32,8 +33,13 @@ export interface OpenConnection {
   /** `open`, `closing` or `closed`: its handshake succeeded. */
   readonly state: ConnectionState;
   readonly session: unknown;
-  /** Closes it with 1000. */
-  close(): void;
+  /** Closes it with `code`, 1000 by default. */
+  close(code?: number): void;
+  /**
+   * Makes its session take no more CALL nor SEND of the application, and
+   * resolves once nothing is in flight, or once the connection ended.
+   */
+  drain(): Promise<void>;
   /** Resolves once `connection-closed` was told. */
   readonly ended: Promise<SocketEnd>;
 }
@@ -62,13 +68,25 @@ export function openConnection(
     /** What keys its history and orphans on the endpoint. Default: `identity`. */
     readonly key?: string;
     readonly limits: SocketLimits | undefined;
+    /** Milliseconds the closing handshake this side starts may take: then terminated. */
+    readonly closeBoundMs: number;
     /** Ids the connection may not have: those of the past connections of its connector. */
     readonly past?: ReadonlySet<string> | undefined;
     readonly opening?: Opening | undefined;
   },
 ): OpenConnection {
   const { events } = endpoint;
-  const { role, offer, socket, identity, key = identity, limits, past, opening } = options;
+  const {
+    role,
+    offer,
+    socket,
+    identity,
+    key = identity,
+    limits,
+    past,
+    opening,
+    closeBoundMs,
+  } = options;
   let connectionId: string;
   try {
     // Before the first message id of the session.
@@ -92,10 +110,12 @@ export function openConnection(
     get state() {
       return machine.state;
     },
-    close() {
+    close(code) {
       if (machine.state === "open") machine.to("closing");
-      transport.close();
+      transport.close(code);
     },
+    drain: () =>
+      session === undefined ? Promise.resolve() : drainSession(session as NegotiatedSession),
     ended,
   };
   opening?.opened(connection);
@@ -104,6 +124,7 @@ export function openConnection(
   const transport = bridgeSocket(socket, {
     scheduler: endpoint.scheduler,
     ...(limits !== undefined && { limits }),
+    closeBoundMs,
     limit: (bound) => events.report({ type: "limit", bound, ...of }),
     closing: (given) => (end = given),
     ended(given) {

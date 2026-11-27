@@ -13,7 +13,7 @@ import type { HandshakeFailure } from "../../rpc/handshake.js";
 import type { Scheduler } from "../../rpc/ports.js";
 import { authRefused, checkListenerSecurity, checkSecurity, checkTransport } from "./authorize.js";
 import type { WebSocketListenerSecurity } from "./authorize.js";
-import { closable } from "./close.js";
+import { closable, shutdown } from "./close.js";
 import { DEFAULT_MAX_FRAME_BYTES } from "./core/bridge.js";
 import type { SocketLimits } from "./core/bridge.js";
 import { decodeIdentity, identityKey } from "./core/identity.js";
@@ -230,6 +230,7 @@ function watched(socket: AcceptedSocket, ended: () => void): AcceptedSocket {
 // after a handshake with no subprotocol, which OCPP does not name.
 const statuses = { identity: 404, duplicate: 409, limit: 503 };
 const NO_SUBPROTOCOL = 1002;
+const GOING_AWAY = 1001;
 
 /**
  * Listens for stations on `server`, for `csms`. Each request to upgrade is
@@ -515,6 +516,8 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
             identity,
             key,
             limits,
+            // The bound of its closing handshake is that of its opening one.
+            closeBoundMs: bounds.handshakeTimeoutMs,
           });
         } catch {
           // The ids of the endpoint failed: it closed the socket with 1011.
@@ -555,14 +558,14 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
       return machine.state;
     },
   }) as WebSocketListener;
-  return closable(handle, async () => {
+  return closable(handle, async (drain) => {
     machine.to("closing");
     stop();
     for (const drop of Array.from(pending.values())) drop();
-    const ended = Array.from(live, (connection) => {
-      connection.close();
-      return connection.ended;
-    });
+    // 1001, going away, is implementation policy: OCPP names no close code.
+    const ended = Array.from(live, (connection) =>
+      shutdown(connection, { drain, scheduler, code: GOING_AWAY }),
+    );
     await Promise.all(ended);
     machine.to("closed");
   });

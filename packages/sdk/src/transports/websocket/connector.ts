@@ -5,7 +5,7 @@ import type { Result } from "../../model/index.js";
 import type { EndpointEvents } from "../../rpc/endpoint-events.js";
 import type { HandshakeFailure } from "../../rpc/handshake.js";
 import type { Scheduler } from "../../rpc/ports.js";
-import { closable } from "./close.js";
+import { closable, shutdown } from "./close.js";
 import type { ConnectFailure, ConnectorState } from "./connect.js";
 import type { OpenConnection, Opening } from "./open.js";
 import { stateMachine, transitions } from "./states.js";
@@ -67,13 +67,19 @@ function delayOf(backoff: (attempt: number) => number, attempt: number): number 
  * given and `close` did not end it: it then makes attempts after the delays of
  * the backoff until one opens. `close(handle)` closes its connection, cancels
  * the wait or aborts the attempt, and resolves once the connector is closed;
+ * a connection is drained first, up to the `drain` of `close`;
  * it rejects with what the backoff or the ids threw when that closed it.
  */
 export function connectStation(
   station: object,
   identity: string,
   attempt: Attempting,
-  options: { readonly signal?: AbortSignal | undefined; readonly reconnect?: Reconnection },
+  options: {
+    readonly signal?: AbortSignal | undefined;
+    readonly reconnect?: Reconnection;
+    /** That of the drain of `close`. */
+    readonly scheduler: Scheduler;
+  },
 ): Promise<Result<ConnectorHandle, ConnectFailure>> {
   let held = connectors.get(station);
   const existing = held?.get(identity);
@@ -196,11 +202,11 @@ export function connectStation(
           return session;
         },
       });
-      closable(handle, async () => {
+      closable(handle, async (drain) => {
         closing = true;
         if (machine.state === "connected") {
-          current.close();
-          await current.ended;
+          // 1000 is implementation policy: OCPP names no close code.
+          await shutdown(current, { drain, scheduler: options.scheduler, code: 1000 });
         } else if (machine.state === "reconnect-wait") {
           stop?.();
           closed();
