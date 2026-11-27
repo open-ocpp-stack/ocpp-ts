@@ -1,0 +1,30 @@
+// Why a connection gave no session (ADR 0016). Declared here, not by a
+// transport: the endpoint events name it, and `rpc/` imports no transport.
+
+/**
+ * Why a handshake gave no session. A failure carries no header, URL query,
+ * userinfo, certificate body or message of the runtime.
+ */
+export type HandshakeFailure =
+  /** The peer offered, or selected, no subprotocol. */
+  | { readonly kind: "subprotocol-absent" }
+  /**
+   * No subprotocol of `offered` is acceptable or, on the station side, the
+   * server selected `selected`, which is none of them.
+   */
+  | {
+      readonly kind: "subprotocol-mismatch";
+      readonly offered: readonly string[];
+      readonly selected?: string;
+    }
+  /** The station identity of the connection URL is absent, or not one. */
+  | { readonly kind: "identity"; readonly reason: "missing" | "malformed" | "too-long" }
+  /** Station side: the server refused the upgrade with this HTTP status. */
+  | { readonly kind: "http-status"; readonly status: number }
+  | { readonly kind: "auth-refused" }
+  | { readonly kind: "tls"; readonly reason: "certificate" | "identity-mismatch" | "protocol" }
+  | { readonly kind: "timeout" }
+  | { readonly kind: "aborted" }
+  | { readonly kind: "limit"; readonly bound: "handshakes" | "connections" }
+  /** The connection failed: no detail of the runtime is kept. */
+  | { readonly kind: "network" };
