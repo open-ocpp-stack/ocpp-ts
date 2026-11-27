@@ -7,8 +7,26 @@
 // - a message is buffered whole before it is delivered: only the bridge's own
 //   check of `maxFrameBytes` bounds it, after the runtime read it;
 // - no ping, no completion of a write, and no close code but 1000 and
-//   3000–4999: another code closes with none.
-import type { ClientAdapter, ClientOutcome } from "../core/client.js";
+//   3000–4999: another code closes with none;
+// - headers: the `WebSocket` of Node 22 and later (undici) and that of Bun take
+//   `{ protocols, headers }` (probed on Node 26.13.1 and Bun 1.4.5, 2026-11, with
+//   an `Authorization` header that reached a loopback server); a browser takes
+//   none (not probed), nor does any runtime this adapter cannot tell apart;
+// - client TLS options: the `WebSocket` of Node takes none (ADR 0016), so it
+//   cannot pin trust anchors or present a client certificate; that of Bun takes
+//   `{ tls: { ca, cert, key, servername } }` (probed on Bun 1.4.5, 2026-11,
+//   over a loopback HTTPS server: a server certificate of another CA, or for
+//   another host name, was refused with the CA given and accepted with the
+//   servername given; the client certificate reached a server requiring it;
+//   a server offering TLS 1.1 at most was refused). Bun takes
+//   `NODE_TLS_REJECT_UNAUTHORIZED` too, unless `tls.rejectUnauthorized` is
+//   `true`, which this adapter always gives (probed on Bun 1.4.5, 2026-11,
+//   with the variable "0": a server certificate of an unknown CA completed the
+//   TLS handshake without the option, and was refused with it). Node's cannot
+//   be told to verify: `connectWebSocket` refuses profiles 2 and 3 over it
+//   while the variable is "0". A TLS failure is `network` here, as the WHATWG
+//   error event carries no code.
+import type { ClientAdapter, ClientOutcome, ClientTlsOptions } from "../core/client.js";
 import { relay } from "../core/socket.js";
 import type { ClientSocket } from "../core/socket.js";
 
@@ -28,9 +46,47 @@ interface WhatwgSocket {
   ): void;
 }
 
-/** The WHATWG `WebSocket` class. */
+/** The WHATWG `WebSocket` class, with the options of undici and Bun. */
 interface WhatwgSocketClass {
-  new (url: string, protocols: string[]): WhatwgSocket;
+  new (
+    url: string,
+    protocols:
+      | string[]
+      | {
+          readonly protocols: string[];
+          readonly headers?: Record<string, string>;
+          readonly tls?: ClientTlsOptions & { readonly rejectUnauthorized: true };
+        },
+  ): WhatwgSocket;
+}
+
+/** The globals that tell the runtimes apart, read without importing any. */
+interface RuntimeScope {
+  readonly Bun?: unknown;
+  readonly Deno?: unknown;
+  readonly process?: { readonly versions?: { readonly node?: unknown } };
+}
+
+/**
+ * Whether the global `WebSocket` of `scope` takes headers: on Bun, and on
+ * Node 22 and later. Anything else, Deno and browsers included, is refused:
+ * not probed.
+ */
+export function globalTakesHeaders(scope: RuntimeScope): boolean {
+  if (scope.Bun !== undefined) return true;
+  if (scope.Deno !== undefined) return false;
+  const node = scope.process?.versions?.node;
+  if (typeof node !== "string") return false;
+  const major = Number(/^(\d+)\./.exec(node)?.[1]);
+  return major >= 22;
+}
+
+/**
+ * Whether the global `WebSocket` of `scope` honours client TLS options: on
+ * Bun alone. Node's takes none; anything else is not probed.
+ */
+export function globalTakesTls(scope: RuntimeScope): boolean {
+  return scope.Bun !== undefined;
 }
 
 /** Whether a WHATWG `WebSocket` lets a script close with `code`. */
@@ -73,8 +129,14 @@ export function globalClient(): ClientAdapter {
   if (typeof WebSocket !== "function") {
     throw new TypeError("The runtime has no global WebSocket: give connectWebSocket a client");
   }
+  const scope = globalThis as RuntimeScope;
+  const tls = globalTakesTls(scope);
   return {
-    open(url, protocols, _limits, done) {
+    capabilities: {
+      headers: globalTakesHeaders(scope),
+      ...(tls ? { tls: true } : {}),
+    },
+    open(url, protocols, _limits, done, options) {
       let finished = false;
       const once = (outcome: ClientOutcome): void => {
         if (finished) return;
@@ -83,7 +145,15 @@ export function globalClient(): ClientAdapter {
       };
       let ws: WhatwgSocket;
       try {
-        ws = new WebSocket(url, [...protocols]);
+        ws =
+          options?.headers === undefined && !tls
+            ? new WebSocket(url, [...protocols])
+            : new WebSocket(url, {
+                protocols: [...protocols],
+                ...(options?.headers === undefined ? {} : { headers: { ...options.headers } }),
+                // Last, and always: Bun otherwise takes it from NODE_TLS_REJECT_UNAUTHORIZED.
+                ...(tls ? { tls: { ...options?.tls, rejectUnauthorized: true } } : {}),
+              });
       } catch {
         // What the runtime says of the URL is not kept.
         queueMicrotask(() => once({ kind: "network" }));

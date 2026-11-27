@@ -20,6 +20,8 @@
 import type { ServerAdapter, UpgradeRequest } from "../core/server.js";
 import type { AcceptedSocket, ConnectionInfo } from "../core/socket.js";
 import { parseProtocols } from "../core/subprotocol.js";
+import { peerCertificateOf } from "./peer-certificate.js";
+import type { PeerCertificateSource } from "./peer-certificate.js";
 import { fromWs } from "./ws-socket.js";
 import type { WsSocket } from "./ws-socket.js";
 
@@ -27,11 +29,20 @@ import type { WsSocket } from "./ws-socket.js";
 interface IncomingRequest {
   readonly url?: string | undefined;
   readonly headers: Readonly<Record<string, string | readonly string[] | undefined>>;
-  readonly socket: { readonly remoteAddress?: string | undefined };
+  /**
+   * `encrypted` is `true` on the TLS socket of an `https.Server`, whose
+   * `getPeerCertificate()` and `authorized` tell the client certificate.
+   */
+  readonly socket: PeerCertificateSource & {
+    readonly remoteAddress?: string | undefined;
+    readonly encrypted?: unknown;
+  };
 }
 
 /** The part of the network socket of an upgrade that the adapter uses. */
 interface NetworkSocket {
+  readonly readable: boolean;
+  readonly writable: boolean;
   write(data: string): unknown;
   destroy(): unknown;
   on(event: "error" | "close", listener: () => void): unknown;
@@ -73,6 +84,7 @@ export interface WsServerClass {
 
 // The reason phrases of the statuses the core refuses with.
 const reasons: Readonly<Record<number, string>> = {
+  401: "Unauthorized",
   404: "Not Found",
   409: "Conflict",
   503: "Service Unavailable",
@@ -109,13 +121,16 @@ export function wsServerAdapter(WebSocketServer: WsServerClass, http: WsHttpServ
       const onUpgrade: Upgrade = (request, socket, head) => {
         // Errors of the network socket before the upgrade: the end follows.
         socket.on("error", () => {});
+        const secure = request.socket.encrypted === true;
+        const peerCertificate = secure ? peerCertificateOf(request.socket) : undefined;
         const connection: ConnectionInfo = Object.freeze({
           path: request.url ?? "/",
           header: (name: string) => header(request, name),
           ...(request.socket.remoteAddress !== undefined && {
             remoteAddress: request.socket.remoteAddress,
           }),
-          peerCertificate: undefined,
+          secure,
+          ...(peerCertificate !== undefined && { peerCertificate }),
         });
         let answered = false;
         const once = (): boolean => !answered && (answered = true);
@@ -124,6 +139,15 @@ export function wsServerAdapter(WebSocketServer: WsServerClass, http: WsHttpServ
           protocols: parseProtocols(header(request, "sec-websocket-protocol")),
           accept(protocol, done) {
             if (!once()) return;
+            // A peer gone while the core decided (an `authorize` that took its
+            // time): ws would destroy the socket without calling back
+            // (lib/websocket-server.js `completeUpgrade`: "Destroy the socket
+            // if the client has already sent a FIN packet."), and the
+            // handshake would hold its slot until its timeout.
+            if (!socket.readable || !socket.writable) {
+              socket.destroy();
+              return done(undefined);
+            }
             if (protocol !== undefined) chosen.set(request, protocol);
             // ws may refuse the request after the core's checks (method,
             // headers, key, version, a closed server) and then never calls
@@ -144,7 +168,11 @@ export function wsServerAdapter(WebSocketServer: WsServerClass, http: WsHttpServ
           refuse(status) {
             if (!once()) return;
             const reason = reasons[status] ?? "Error";
-            socket.write(`HTTP/1.1 ${status} ${reason}\r\nConnection: close\r\n\r\n`);
+            // HTTP's rule, not OCPP's: a 401 MUST carry WWW-Authenticate
+            // (RFC 7235 §3.1), and Basic requires its realm (RFC 7617 §2).
+            // No charset parameter: a 1.6 AuthorizationKey need not be UTF-8.
+            const challenge = status === 401 ? 'WWW-Authenticate: Basic realm="OCPP"\r\n' : "";
+            socket.write(`HTTP/1.1 ${status} ${reason}\r\n${challenge}Connection: close\r\n\r\n`);
             socket.destroy();
           },
           abort() {

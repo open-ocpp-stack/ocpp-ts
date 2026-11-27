@@ -90,7 +90,16 @@ sessions over such a link, the one of its `link` option or one without faults.
 `listenWebSocket` (CSMS), `close`, and the adapters of the runtimes:
 `wsServerAdapter` and `wsClient` for the `ws` package, `bunServerAdapter` for
 `Bun.serve`, and `globalClient` for the WHATWG `WebSocket` of browsers, Node.js
-and Bun. The adapters take the host's objects and type them structurally, so the
+and Bun. It also gives the types of the security profiles 0 to 3: a station's
+`WebSocketSecurity` (with `Secret`, `WebSocketTls`, `WebSocketClientTls`) and
+the `WebSocketConfigurationError` it may return, a listener's
+`WebSocketListenerSecurity` and its `Authorize` (`AuthorizeRequest`,
+`AuthorizeDecision`, `CertificateAuthorize`, `CertificateAuthorizeDecision`,
+`WebSocketCredentials`, `PeerCertificate`), and what a
+custom adapter declares and is given (`ClientCapabilities`, `ClientOpenOptions`,
+`ClientTlsOptions`, `ConnectionInfo`). The Basic codec, the planning of a
+configuration and the checks of a listener stay internal.
+The adapters take the host's objects and type them structurally, so the
 entry point imports no package, no `node:*` module and no Bun module, and `ws`
 stays a development dependency: the boundary check rejects any such import from
 `src/transports/websocket/`. [WebSocket transport](websocket.md) describes the

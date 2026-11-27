@@ -54,8 +54,42 @@ export interface ConnectionInfo {
   /** A header of the request, read-only. */
   header(name: string): string | undefined;
   readonly remoteAddress?: string;
-  /** A summary of the certificate of the peer: none before #26. */
-  readonly peerCertificate: undefined;
+  /**
+   * Whether the connection runs over TLS. Only `true` counts: an adapter that
+   * does not tell is taken as insecure, and refused from security profile 2.
+   */
+  readonly secure?: boolean | undefined;
+  /**
+   * A summary of the client certificate the peer presented, when it presented
+   * one. Only `verified: true` counts: security profile 3 refuses a connection
+   * without it.
+   */
+  readonly peerCertificate?: PeerCertificate | undefined;
+}
+
+/**
+ * The metadata of a client certificate, frozen: never its bytes, its public
+ * key nor the error of its verification. A name the subject or the issuer
+ * holds several times, or not as text, is left out.
+ */
+export interface PeerCertificate {
+  /** The CN of the subject: the serial number of a charging station (A00.FR.511). */
+  readonly subjectCN?: string;
+  /** The O of the subject, which holds the name of the CPO (A00.FR.404). */
+  readonly subjectO?: string;
+  /** The subjectAltName entries, as the runtime prints them (`DNS:host`, `IP Address:…`). */
+  readonly subjectAltNames: readonly string[];
+  readonly issuerCN?: string;
+  /** The serial number of the certificate, in hexadecimal. */
+  readonly serialNumber?: string;
+  /** The SHA-256 fingerprint, as colon-separated hexadecimal pairs. */
+  readonly fingerprint256: string;
+  /** The start of the validity, ISO 8601. */
+  readonly validFrom?: string;
+  /** The end of the validity, ISO 8601. */
+  readonly validTo?: string;
+  /** Whether the TLS layer verified the certification path against its trust anchors. */
+  readonly verified: boolean;
 }
 
 /** A socket a station opened: the server selected `protocol`, or none (""). */

@@ -150,6 +150,21 @@ describe("the Bun server adapter", () => {
     expect((await answer)?.status).toBe(404);
   });
 
+  it("tells the core a connection is secure when Bun serves it over TLS, and only then", () => {
+    const { adapter, requests } = listening();
+    const { server } = fakeServer();
+    // Bun gives `fetch` an https URL under `tls`, whatever Host or X-Forwarded-Proto say.
+    void adapter.fetch(upgradeRequest("/CP1"), server);
+    void adapter.fetch(
+      new Request("https://127.0.0.1:8443/CP2", {
+        headers: { Connection: "Upgrade", Upgrade: "websocket" },
+      }),
+      server,
+    );
+    expect(requests.map((request) => request.connection.secure)).toStrictEqual([false, true]);
+    for (const request of requests) request.refuse(404);
+  });
+
   it("selects the subprotocol, or sends an empty one so that Bun writes none", async () => {
     const { adapter, requests } = listening();
     const { server, upgrades } = fakeServer();
