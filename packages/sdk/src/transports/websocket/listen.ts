@@ -278,8 +278,11 @@ export function listenWebSocket(
         return fail(handshake, claim, { kind: "network" });
       }
       handshake.socket = socket;
-      // Accepted: only now do the claims it found end, before its session
-      // opens. It stays pending, under its timeout, while they end.
+      // Accepted: nothing may refuse it any more, so its timeout is disarmed
+      // before the claims it found end, which they do before its session
+      // opens. It stays pending while they end: the runtime bounds a close
+      // (ws: `closeTimeout`), and closing the listener drops it.
+      handshake.cancel();
       replaceAll(predecessors(claim), () => {
         if (!settle(handshake)) return;
         claim.previous = undefined;

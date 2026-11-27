@@ -310,6 +310,39 @@ describe("a second connection of an identity", () => {
     expect(told.filter(({ type }) => type === "connection-closed")).toHaveLength(1);
   });
 
+  it("is no longer refused once accepted, however long the first takes to end", async () => {
+    const { csms, time, told, types } = setup();
+    const fake = adapter({ hold: true, silent: true });
+    const listener = listenWebSocket(csms, {
+      server: fake.server,
+      limits: { handshakeTimeoutMs: 50 },
+    });
+    const first = fake.request("/CP1", ["ocpp1.6"]).complete();
+    const second = fake.request("/CP1", ["ocpp1.6"]);
+    await time.advance(49);
+    const accepted = second.complete();
+    expect(first.closes).toStrictEqual([1000]);
+    // The first replaced, its timeout passes: nothing may refuse the second now.
+    await time.advance(50);
+    expect(types()).not.toContain("handshake-rejected");
+    expect(accepted.closes).toStrictEqual([]);
+    first.peer.close(1000, true);
+    await settle();
+    expect(types()).toStrictEqual([
+      "connection-opened",
+      "session-opened",
+      "session-ended",
+      "connection-closed",
+      "connection-opened",
+      "session-opened",
+    ]);
+    expect(told[3]).toMatchObject({ initiator: "local" });
+    // Its peer is silent: answer the close of the listener.
+    const closed = close(listener);
+    accepted.peer.close(1000, true);
+    await closed;
+  });
+
   it("replaces every earlier claim once a third is accepted first", async () => {
     const { csms, told } = setup();
     const fake = adapter({ hold: true });
