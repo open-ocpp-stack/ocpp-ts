@@ -1,0 +1,175 @@
+// Test certificates for the TLS tests of the WebSocket transport (#26),
+// generated at setup with the `openssl` command line into a temporary
+// directory that is removed before `tlsFixtures` returns: no private key is
+// ever committed. The flags and the configuration file are those that
+// OpenSSL 3 (CI's ubuntu runner), OpenSSL 4 and LibreSSL all take; nothing
+// is read from the system `openssl.cnf`. A failure to generate throws, so
+// the tests that need the certificates fail: they never skip.
+//
+// Keys are 2048-bit RSA, the least SW16 / P2-201 A00.FR.502 allow.
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+/** A certificate and its private key, as PEM. */
+interface KeyPair {
+  readonly cert: string;
+  readonly key: string;
+}
+
+/** Every certificate the TLS tests need, as PEM. */
+export interface TlsFixtures {
+  /** The CA the tests trust. */
+  readonly ca: string;
+  /** Another CA, which the tests do not trust. */
+  readonly otherCa: string;
+  /** A server certificate for `localhost` and `127.0.0.1`, signed by `ca`. */
+  readonly server: KeyPair;
+  /** A server certificate for `localhost` and `127.0.0.1`, signed by `otherCa`. */
+  readonly serverOfOtherCa: KeyPair;
+  /** A server certificate for `csms.invalid` alone, signed by `ca`. */
+  readonly serverOfOtherName: KeyPair;
+  /** A client certificate whose CN is {@link CLIENT_SERIAL}, signed by `ca`. */
+  readonly client: KeyPair;
+  /** A client certificate whose CN is {@link CLIENT_SERIAL}, signed by `otherCa`. */
+  readonly clientOfOtherCa: KeyPair;
+}
+
+/** The serial number a charging station puts in the CN of its certificate (A00.FR.511). */
+export const CLIENT_SERIAL = "SN-0001-TEST";
+
+// The subject comes from the file, not from `-subj`, which LibreSSL 3.3
+// ignores when `prompt = no`.
+const config = (commonName: string): string => `
+[req]
+distinguished_name = dn
+prompt = no
+[dn]
+CN = ${commonName}
+[ca]
+basicConstraints = critical, CA:TRUE
+keyUsage = critical, keyCertSign, cRLSign
+subjectKeyIdentifier = hash
+[server]
+basicConstraints = critical, CA:FALSE
+keyUsage = critical, digitalSignature, keyEncipherment
+extendedKeyUsage = serverAuth
+subjectAltName = DNS:localhost, IP:127.0.0.1
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid
+[other_name]
+basicConstraints = critical, CA:FALSE
+keyUsage = critical, digitalSignature, keyEncipherment
+extendedKeyUsage = serverAuth
+subjectAltName = DNS:csms.invalid
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid
+[client]
+basicConstraints = critical, CA:FALSE
+keyUsage = critical, digitalSignature, keyEncipherment
+extendedKeyUsage = clientAuth
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid
+`;
+
+let generated: TlsFixtures | undefined;
+
+/** The certificates, generated once per test file. */
+export function tlsFixtures(): TlsFixtures {
+  generated ??= generate();
+  return generated;
+}
+
+function generate(): TlsFixtures {
+  const directory = mkdtempSync(join(tmpdir(), "ocpp-ts-tls-"));
+  try {
+    const path = (name: string): string => join(directory, name);
+    const openssl = (...args: string[]): void => {
+      execFileSync("openssl", args, { cwd: directory, stdio: ["ignore", "ignore", "pipe"] });
+    };
+    const ca = (name: string): void => {
+      writeFileSync(path("openssl.cnf"), config(`ocpp-ts test ${name}`));
+      openssl(
+        "req",
+        "-x509",
+        "-newkey",
+        "rsa:2048",
+        "-nodes",
+        "-sha256",
+        "-days",
+        "2",
+        "-config",
+        "openssl.cnf",
+        "-extensions",
+        "ca",
+        "-keyout",
+        `${name}.key`,
+        "-out",
+        `${name}.pem`,
+      );
+    };
+    let serial = 0;
+    const leaf = (
+      name: string,
+      issuer: string,
+      commonName: string,
+      extensions: string,
+    ): KeyPair => {
+      writeFileSync(path("openssl.cnf"), config(commonName));
+      openssl(
+        "req",
+        "-new",
+        "-newkey",
+        "rsa:2048",
+        "-nodes",
+        "-sha256",
+        "-config",
+        "openssl.cnf",
+        "-keyout",
+        `${name}.key`,
+        "-out",
+        `${name}.csr`,
+      );
+      serial += 1;
+      openssl(
+        "x509",
+        "-req",
+        "-sha256",
+        "-days",
+        "2",
+        "-in",
+        `${name}.csr`,
+        "-CA",
+        `${issuer}.pem`,
+        "-CAkey",
+        `${issuer}.key`,
+        "-set_serial",
+        String(serial),
+        "-extfile",
+        "openssl.cnf",
+        "-extensions",
+        extensions,
+        "-out",
+        `${name}.pem`,
+      );
+      return {
+        cert: readFileSync(path(`${name}.pem`), "utf8"),
+        key: readFileSync(path(`${name}.key`), "utf8"),
+      };
+    };
+    ca("ca");
+    ca("other-ca");
+    return {
+      ca: readFileSync(path("ca.pem"), "utf8"),
+      otherCa: readFileSync(path("other-ca.pem"), "utf8"),
+      server: leaf("server", "ca", "localhost", "server"),
+      serverOfOtherCa: leaf("server-other-ca", "other-ca", "localhost", "server"),
+      serverOfOtherName: leaf("server-other-name", "ca", "csms.invalid", "other_name"),
+      client: leaf("client", "ca", CLIENT_SERIAL, "client"),
+      clientOfOtherCa: leaf("client-other-ca", "other-ca", CLIENT_SERIAL, "client"),
+    };
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
