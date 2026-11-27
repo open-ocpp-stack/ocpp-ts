@@ -14,7 +14,7 @@ import { close } from "../src/transports/websocket/close.js";
 import type { ClientAdapter, ClientOutcome } from "../src/transports/websocket/core/client.js";
 import type { ClientSocket, SocketListener } from "../src/transports/websocket/core/socket.js";
 import { connectWebSocket } from "../src/transports/websocket/connect.js";
-import { closeAll, later, loopback } from "./websocket-loopback.js";
+import { closeAll, later, loopback, spyClient } from "./websocket-loopback.js";
 import { offer16, offer201, offer21 } from "./session-peer.js";
 
 afterEach(closeAll);
@@ -256,10 +256,12 @@ describe("the ws client adapter", () => {
       onEvent(endpoint, type, (event) => void told.push(event));
     }
     const handled: string[] = [];
+    // The bridge would refuse the frame too once read: only `seen` tells that ws refused it.
+    const seen: string[] = [];
     const result = await connectWebSocket(endpoint, {
       url,
       identity: "CP1",
-      client: wsClient(WebSocket),
+      client: spyClient(wsClient(WebSocket), seen),
       limits: { maxFrameBytes: 256 },
     });
     if (!result.ok) throw new Error("Not connected");
@@ -279,5 +281,6 @@ describe("the ws client adapter", () => {
     expect(told[0]).toMatchObject({ bound: "frame-bytes" });
     expect(told[2]).toMatchObject({ code: 1009, initiator: "limit" });
     expect(handled).toStrictEqual([]);
+    expect(seen).toStrictEqual(["oversized"]);
   });
 });

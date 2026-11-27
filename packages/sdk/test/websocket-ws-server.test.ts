@@ -9,7 +9,14 @@ import type { EndpointEvent } from "../src/index.js";
 import { endpointInternals } from "../src/rpc/endpoint.js";
 import { close } from "../src/transports/websocket/close.js";
 import { listenWebSocket } from "../src/transports/websocket/listen.js";
-import { closeAll, later, loopback, rawSocket, rawUpgrade } from "./websocket-loopback.js";
+import {
+  closeAll,
+  later,
+  loopback,
+  rawSocket,
+  rawUpgrade,
+  spyServer,
+} from "./websocket-loopback.js";
 import { offer16, offer201 } from "./session-peer.js";
 
 afterEach(closeAll);
@@ -17,11 +24,13 @@ afterEach(closeAll);
 async function listening(
   offers: Parameters<typeof createCsms>[0]["offers"] = [offer16],
   limits = {},
+  seen?: string[],
 ) {
   const csms = createCsms({ offers });
   const told: EndpointEvent[] = [];
   endpointInternals(csms, "csms").events.on((event) => told.push(event));
-  const { server, url } = await loopback();
+  const { server: given, url } = await loopback();
+  const server = seen === undefined ? given : spyServer(given, seen);
   const listener = listenWebSocket(csms, { server, limits: { pingIntervalMs: 0, ...limits } });
   later(() => close(listener));
   return { csms, told, url };
@@ -81,13 +90,18 @@ describe("the ws server adapter", () => {
   });
 
   it("refuses a frame beyond maxFrameBytes from its header, before buffering it", async () => {
-    const { url, told } = await listening([offer16], { maxFrameBytes: 1024 });
+    const seen: string[] = [];
+    const { url, told } = await listening([offer16], { maxFrameBytes: 1024 }, seen);
     const socket = await rawSocket(url, "/CP1", { "Sec-WebSocket-Protocol": "ocpp1.6" });
     const received: number[] = [];
     socket.on("data", (data: Buffer) => received.push(...data));
     await until(() => told.some(({ type }) => type === "session-opened"));
-    // A masked text frame announcing 2,048 bytes, whose payload never comes.
-    socket.write(Buffer.from([0x81, 0xfe, 0x08, 0x00, 1, 2, 3, 4]));
+    // A text frame of 2,048 spaces, masked with zeros, sent whole: the bridge
+    // would refuse it too once read, so only `seen` tells that ws refused it.
+    const header = [0x81, 0xfe, 0x08, 0x00, 0, 0, 0, 0];
+    socket.write(Buffer.concat([Buffer.from(header), Buffer.alloc(2048, 0x20)]));
+    await until(() => told.some(({ type }) => type === "limit"));
+    expect(seen).toStrictEqual(["oversized"]);
     await until(() => told.at(-1)?.type === "connection-closed");
     expect(told.map(({ type }) => type)).toStrictEqual([
       "connection-opened",

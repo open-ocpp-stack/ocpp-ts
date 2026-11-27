@@ -10,6 +10,9 @@ import type { Duplex } from "node:stream";
 import { WebSocketServer } from "ws";
 
 import { wsServerAdapter } from "../src/transports/websocket/adapters/ws-server.js";
+import type { ClientAdapter } from "../src/transports/websocket/core/client.js";
+import type { ServerAdapter } from "../src/transports/websocket/core/server.js";
+import type { Socket } from "../src/transports/websocket/core/socket.js";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 
@@ -97,4 +100,60 @@ export function rawUpgrade(
     sent.on("error", reject);
     sent.end();
   });
+}
+
+/**
+ * What the runtime tells a socket's core listener, as `text:<length>` and
+ * `oversized`: proves which side refused a frame, ws or the bridge.
+ */
+function spied(socket: Socket, seen: string[]): void {
+  const listen = socket.listen.bind(socket);
+  socket.listen = (next) =>
+    listen({
+      text: (data) => {
+        seen.push(`text:${data.length}`);
+        next.text(data);
+      },
+      oversized: () => {
+        seen.push("oversized");
+        next.oversized();
+      },
+      binary: () => next.binary(),
+      close: (code, clean) => next.close(code, clean),
+      error: () => next.error(),
+      pong: () => next.pong(),
+    });
+}
+
+/** `server`, whose accepted sockets tell `seen` what reaches their listener. */
+export function spyServer(server: ServerAdapter, seen: string[]): ServerAdapter {
+  return {
+    listen: (upgrade, limits) =>
+      server.listen(
+        (request) =>
+          upgrade({
+            connection: request.connection,
+            protocols: request.protocols,
+            accept: (protocol, done) =>
+              request.accept(protocol, (socket) => {
+                if (socket !== undefined) spied(socket, seen);
+                done(socket);
+              }),
+            refuse: (status) => request.refuse(status),
+            abort: () => request.abort(),
+          }),
+        limits,
+      ),
+  };
+}
+
+/** `client`, whose open sockets tell `seen` what reaches their listener. */
+export function spyClient(client: ClientAdapter, seen: string[]): ClientAdapter {
+  return {
+    open: (url, protocols, limits, done) =>
+      client.open(url, protocols, limits, (outcome) => {
+        if (outcome.kind === "open") spied(outcome.socket, seen);
+        done(outcome);
+      }),
+  };
 }
