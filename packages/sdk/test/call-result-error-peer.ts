@@ -10,7 +10,7 @@ import type {
 } from "../src/index.js";
 import { offerInternals } from "../src/rpc/endpoint.js";
 import { createVirtualTime } from "../src/testing/index.js";
-import { at, editions, eventTypes } from "./rpc-integration-pair.js";
+import { at, editions, sessionEventTypes } from "./rpc-integration-pair.js";
 import type { Edition } from "./rpc-integration-pair.js";
 import { offer21, offer16, offer201, openPeer, reported, untyped } from "./session-peer.js";
 
@@ -81,7 +81,9 @@ export function open(
       },
     },
   );
-  for (const type of eventTypes) onEvent(session, type, (event) => void all.push(event));
+  for (const type of sessionEventTypes) {
+    onEvent(session, type, (event) => void all.push(event));
+  }
   const { action, request } = exchanges[role](version);
   return {
     session,
@@ -91,13 +93,16 @@ export function open(
     /** The frames written by type and id. */
     sent: (type: number) => written.filter((frame) => frame[0] === type),
     all,
-    /** The events but those of the frames. */
-    faults: () => all.map(reported).filter(({ type }) => type !== "frame"),
-    /** The events in short, frames included. */
+    /** The events but those of the frames, and of the messages queued. */
+    faults: () =>
+      all.map(reported).filter(({ type }) => type !== "frame" && type !== "message-queued"),
+    /** The events in short, frames included, but those of the messages queued. */
     trace: () =>
-      all.map((event) =>
-        event.type === "frame" ? `${event.direction} ${event.messageType}` : event.type,
-      ),
+      all
+        .filter(({ type }) => type !== "message-queued")
+        .map((event) =>
+          event.type === "frame" ? `${event.direction} ${event.messageType}` : event.type,
+        ),
     receive: async (...frames: readonly unknown[]) => {
       for (const frame of frames) listener.message(JSON.stringify(frame));
       await turn();

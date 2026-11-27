@@ -1,6 +1,6 @@
 import type { ProtocolProfile } from "../model/index.js";
 import type { ValidationFailure } from "../validation/index.js";
-import type { DiagnosticReason, OcppFrame, Payload } from "../wire/index.js";
+import type { DiagnosticReason, OcppFrame, Payload, RpcErrorCode } from "../wire/index.js";
 import type { OutboundMessage } from "./messages.js";
 import { systemClock } from "./ports.js";
 import type { Clock } from "./ports.js";
@@ -32,8 +32,34 @@ type RejectedRule = RuleOfProfile & {
   readonly reason: "signed-data" | "target-exists";
 };
 
+type SessionFailure = ValidationFailure<ProtocolProfile["version"]>;
+
+/** The fields of a diagnostic that an event keeps: none built from the peer's payload. */
+type ToldField = "keyword" | "category" | "code" | "rule";
+
+type ToldDiagnostic<D> = D extends unknown ? Pick<D, Extract<keyof D, ToldField>> : never;
+
+/**
+ * A validation failure as an event tells it: each diagnostic with only its
+ * `keyword`, `category`, `code` and `rule`, never its `instancePath`, which the
+ * keys of the peer's payload make, nor any field a later version adds.
+ */
+type ToldFailure = Omit<SessionFailure, "diagnostics"> & {
+  readonly diagnostics: readonly ToldDiagnostic<SessionFailure["diagnostics"][number]>[];
+};
+
 /** What happened, before its event is numbered and dated. */
 type Occurrence =
+  /**
+   * An outgoing message was taken into the queue of the session, before its write
+   * starts. A message refused before it has none: its operation tells why. The
+   * outgoing `frame` event follows once the transport took the text.
+   */
+  | {
+      readonly type: "message-queued";
+      readonly messageType: OcppFrame[0];
+      readonly messageId: string;
+    }
   | {
       readonly type: "frame";
       readonly direction: "incoming" | "outgoing";
@@ -77,8 +103,11 @@ type Occurrence =
        * as in strict.
        */
       readonly verdict: "accepted" | "refused" | "too-many-matches" | "over-budget";
-      /** Why strict validation refuses it. Absent for a CALLERROR. */
-      readonly failure?: ValidationFailure<ProtocolProfile["version"]>;
+      /**
+       * Why strict validation refuses it, without the paths of its diagnostics: only
+       * the capture of the offer gets them. Absent for a CALLERROR.
+       */
+      readonly failure?: ToldFailure;
       /**
        * What became of each rule for the action and direction, in the order they
        * ran. Empty for `too-many-matches` and `over-budget`.
@@ -103,15 +132,19 @@ type Occurrence =
   | { readonly type: "invalid-response"; readonly messageId: string; readonly action: string }
   /**
    * The peer says that it cannot process a CALLRESULT of this session, with a
-   * CALLRESULTERROR (2.1). It is told of, and changes nothing. Its description and
-   * details are those of the peer: only the capture of the offer gets them.
+   * CALLRESULTERROR (2.1). It is told of, and changes nothing. Its code, description
+   * and details are those of the peer: only the capture of the offer gets them as sent.
    */
   | {
       readonly type: "call-result-error";
       readonly messageId: string;
       /** The action of the CALLRESULT. Absent when none with this id is remembered. */
       readonly action?: string;
-      readonly code: string;
+      /**
+       * The code sent when it is one of the RPC Framework error codes of 2.1
+       * (`rpcErrorCodes`), `non-standard` otherwise.
+       */
+      readonly code: RpcErrorCode<"2.1"> | "non-standard";
     }
   /** A message was refused for a bound of the handlers. */
   | {
@@ -204,8 +237,11 @@ export type CapturedContent =
   | {
       readonly type: "call-result-error";
       readonly event: Extract<SessionEvent, { readonly type: "call-result-error" }>;
+      /** The code as the peer sent it, which the event may tell as `non-standard`. */
+      readonly code: string;
       readonly description: string;
-      readonly details: Payload;
+      /** Absent when beyond the bounds of a payload. */
+      readonly details?: Payload;
     }
   /** Of a CALL or a CALLRESULT: a CALLERROR has no payload to capture. */
   | {
@@ -213,6 +249,8 @@ export type CapturedContent =
       readonly event: Extract<SessionEvent, { readonly type: "compatibility" }>;
       /** The payload as received. */
       readonly original: Payload;
+      /** Why strict validation refuses it, as validation gave it: paths included. */
+      readonly failure: SessionFailure;
       /** What the rules make of it, in audit too. Absent when no rule changes it. */
       readonly normalized?: Payload;
     };
@@ -276,21 +314,49 @@ export function createEvents(
   const listeners = new Set<(event: SessionEvent) => void>();
   let sunk: ((event: SessionEvent) => void) | undefined;
   let last = 0;
+  // What is emitted while a listener or the capture runs waits for the events
+  // emitted before it: every listener gets the events in `sequence` order, and
+  // none is entered again. The sink is not deferred: it gets each event as it
+  // is emitted.
+  interface Pending {
+    readonly event: SessionEvent;
+    readonly observers: readonly ((event: SessionEvent) => void)[];
+    readonly content: (() => Content | undefined) | undefined;
+  }
+  const pending: Pending[] = [];
+  let telling = false;
+
+  const tell = ({ event, observers, content }: Pending): void => {
+    // `observe` never throws.
+    for (const listener of observers) observe(listener, event);
+    if (capture === undefined || content === undefined) return;
+    const captured = content();
+    if (captured === undefined) return;
+    observe(
+      capture,
+      Object.freeze({ type: event.type, event, ...captured }) as unknown as CapturedContent,
+    );
+  };
+
   return {
     emit(occurrence, content) {
-      // Read first: a clock may have the session emit.
+      // Read first: a clock may have the session emit, and what it emits is
+      // numbered, and told, before this event.
       const at = timestamp(clock);
       const event = Object.freeze({ ...occurrence, sequence: ++last, at });
-      const observers = [...listeners];
+      // The listeners of when it is emitted, as before it waited: one added
+      // meanwhile gets the next events, one removed meanwhile still gets it.
+      pending.push({ event, observers: [...listeners], content });
       sunk?.(event);
-      for (const listener of observers) observe(listener, event);
-      if (capture === undefined || content === undefined) return;
-      const captured = content();
-      if (captured === undefined) return;
-      observe(
-        capture,
-        Object.freeze({ type: event.type, event, ...captured }) as unknown as CapturedContent,
-      );
+      if (telling) return;
+      telling = true;
+      try {
+        for (let next = pending.shift(); next !== undefined; next = pending.shift()) {
+          tell(next);
+        }
+      } finally {
+        telling = false;
+      }
     },
     on(listener) {
       listeners.add(listener);

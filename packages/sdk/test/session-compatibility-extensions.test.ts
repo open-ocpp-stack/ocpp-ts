@@ -403,7 +403,12 @@ describe("the messages of another version", () => {
       rules: [{ status: "skipped", reason: "no-match" }],
     });
     expect(own.captured).toEqual([
-      { type: "compatibility", event: own.events[0], original: payload },
+      {
+        type: "compatibility",
+        event: own.events[0],
+        original: payload,
+        failure: expect.anything(),
+      },
     ]);
   });
 

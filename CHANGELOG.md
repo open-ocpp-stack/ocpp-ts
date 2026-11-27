@@ -10,15 +10,22 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 ### Added
 
 - Endpoint events: `onEvent(endpoint, type, listener)` listens to a station or a CSMS, from before its first connection. It gets `session-opened` and `session-ended`, whose `initiator` is `local`, `peer` or `network`, and every event of its sessions, each with the `connectionId` and the `identity` of its connection. No event of a session reaches the endpoint after its `session-ended`.
+- A `message-queued` event, with `messageType` and `messageId`, tells when a session takes an outgoing CALL, SEND or reply into its queue, before its outgoing `frame`. A message refused before has none: its `Result` tells why.
+- Event streams: `events(endpoint, { buffer })` gives the events of an endpoint as an `AsyncIterable`; a session has none, since it would never end. The stream keeps at most `buffer` events, then drops each new one and counts it in a read-only `dropped`. `return()`, or `break` in a `for await`, removes its listener and ends a pending read. An optional `types`, a non-empty array, keeps only some types and narrows the events read.
 - The memory link simulates a write whose outcome is unknown: the `reject` delivery delivers the frame or not, then rejects the write without a `NotTransmittedError`, so the message ends as `outcome-unknown`, `transport`. Other refused writes still reject with a `NotTransmittedError`.
 - Handlers that ignore their signal and outlive their connection keep counting across reconnections, against `handlers.maxOrphanedPerIdentity` (64 by default) and `handlers.maxOrphaned` (4,096) of `createStation` and `createCsms`. At either bound, the sessions of the station identity or of the endpoint refuse new CALLs and SENDs, with an `overload` event whose `bound` is `orphaned-per-identity` or `orphaned`. These are not hard limits: the sessions open at once can pass them together, by what they run when they end.
 
 ### Changed
 
 - **Breaking:** the `compatibility` event has a new verdict, `over-budget`, with no rule: the rules selected for the message, times the values of its payload, are more than 300,000. An exhaustive `switch` over the verdicts needs a case for it.
+- Listeners of a session are no longer entered again by the events emitted from inside a listener: those wait until every listener has had the current event, so that each listener gets the events of the session in `sequence` order, as the listeners of an endpoint do.
 - A session draws its `connectionId` from the `ids` of its endpoint before its first message id: with `createSeededIds`, its message ids come one draw later than before.
 - The compatibility profiles of an offer, or of one side of a connection, hold at most 256 rules in all: `defineOffer` and the connection throw a `TypeError` beyond, whatever the mode.
 - The compatibility rules selected for a message, times the values of its payload, are at most 300,000 rule-value pairs. Beyond, no rule runs and the message gets its strict answer, in `apply` as in `audit`. The cost measured at this budget is in [Sessions and RPC](docs/rpc.md#when-rules-run).
+- **Breaking for readers of events:** the `code` of a `call-result-error` event is one of the RPC Framework error codes of 2.1, or `non-standard` for any other string of the peer. The capture of the offer keeps the code as sent.
+- **Breaking for readers of events:** the diagnostics of the `failure` of a `compatibility` event have no `instancePath`, which the keys of the peer's payload make, and keep only `keyword`, `category`, `code` and `rule`. The capture of the offer keeps the failure with its paths.
+- **Breaking for readers of events:** a session emits a `message-queued` event for each outgoing message it queues, so every later event of a session that sends has a higher `sequence` than before.
+- **Breaking for readers of captures:** the `details` of a captured `call-result-error` are optional: absent when beyond the bounds of a payload, where the `code` as sent and the `description` are now captured instead of nothing.
 
 ### Fixed
 

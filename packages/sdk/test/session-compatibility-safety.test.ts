@@ -100,8 +100,9 @@ describe("a rule runs only where strict validation finds the payload wrong", () 
       ["rename", "skipped"],
     ]);
     const diagnostics = event?.failure?.diagnostics ?? [];
+    // Neither the property that #179 names nor the path: both come from the peer's keys.
     expect(diagnostics.map((found) => Reflect.ownKeys(found))).toEqual([
-      ["instancePath", "keyword", "category", "code"],
+      ["keyword", "category", "code"],
     ]);
     expect(JSON.stringify(event?.failure)).not.toContain('"Data"');
   });
@@ -445,7 +446,12 @@ describe("the rules of a message change 256 objects at most", () => {
         ]);
         expect(peer.events[0]?.failure?.action).toBe("NotifyReport");
         expect(peer.captured).toEqual([
-          { type: "compatibility", event: peer.events[0], original: payload },
+          {
+            type: "compatibility",
+            event: peer.events[0],
+            original: payload,
+            failure: expect.anything(),
+          },
         ]);
       }
     },

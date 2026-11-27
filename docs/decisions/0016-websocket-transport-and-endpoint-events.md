@@ -161,8 +161,9 @@ that removes the listener, and may be called before any connect or listen.
 - Its own events are `session-opened` and `session-ended` (P0), `handshake-rejected`,
   `connection-opened` and `connection-closed` with its code, whether it was clean and an
   `initiator` (#25), and `reconnect-scheduled` with the attempt and the delay, and `limit`
-  with its `bound` (#27). #28 adds `message-queued` and `write-completed` to the events of a
-  session. #26 adds its refusals as causes of `handshake-rejected`, not as types of their
+  with its `bound` (#27). #28 adds `message-queued` to the events of a session; the
+  outgoing `frame` event, told once `Transport.write` has resolved, is the completed write,
+  so no separate `write-completed` event is added (amended by #28). #26 adds its refusals as causes of `handshake-rejected`, not as types of their
   own unless it shows a need.
 - `session-ended` has an `initiator`: `local` when the transport of this endpoint closed
   the connection, `peer` when the other side did, `network` when it was lost with neither
@@ -173,7 +174,8 @@ that removes the listener, and may be called before any connect or listen.
   content, which only the opt-in `capture` of an offer gets. The events of the endpoint
   are numbered among those of the endpoint; a forwarded session event keeps the `sequence`
   it has in its session.
-- Listeners are isolated: what one throws or rejects is ignored and counted (#28), and never
+- Listeners are isolated: what one throws or rejects is ignored (#28; no failure counter,
+  which would add a public API without a requirement behind it — amended by #28), and never
   breaks the processing of a CALL. A slow synchronous listener blocks the event loop, which
   is documented.
 - `events(endpoint, { buffer })` gives an `AsyncIterable` with a bounded buffer and an

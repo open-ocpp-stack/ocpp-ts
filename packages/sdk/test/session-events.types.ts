@@ -22,6 +22,7 @@ export type Types = Expect<
     | "invalid-payload"
     | "invalid-response"
     | "late-response"
+    | "message-queued"
     | "overload"
     | "receive-error"
     | "refused-frame"
@@ -173,6 +174,16 @@ onEvent(session, "compatibility", ({ rules, failure }) => {
   const code: string | undefined = failure?.code;
   const version: "1.6" | "2.0.1" | "2.1" | undefined = failure?.version;
   void [code, version];
+  for (const diagnostic of failure?.diagnostics ?? []) {
+    const told: readonly [string, string, string] = [
+      diagnostic.keyword,
+      diagnostic.category,
+      diagnostic.code,
+    ];
+    void told;
+    // @ts-expect-error The path is made of the keys of the peer's payload.
+    void diagnostic.instancePath;
+  }
   // @ts-expect-error A CALLERROR has no failure.
   void failure.code;
   // @ts-expect-error The outcomes are read-only.
@@ -233,6 +244,10 @@ const capture = (content: CapturedContent) => {
   const { event } = content;
   const same: EventOf<"call-result-error"> = event;
   const description: string = content.description;
+  // @ts-expect-error The details are absent beyond the bounds of a payload.
+  const absent: Readonly<Record<string, unknown>> = content.details;
+  void absent;
+  if (content.details === undefined) return;
   const data: Readonly<Record<string, unknown>> = content.details;
   void [same, description, data];
   // @ts-expect-error What the details hold is for the application to check.

@@ -88,6 +88,12 @@ const frame = (direction: string, messageType: number, messageId: string) => ({
   messageId,
 });
 
+const queued = (messageType: number, messageId: string) => ({
+  type: "message-queued",
+  messageType,
+  messageId,
+});
+
 describe("an engine over any channel", () => {
   it("settles a CALL with its reply", async () => {
     const { engine, written, events, receive } = open("csms");
@@ -99,6 +105,7 @@ describe("an engine over any channel", () => {
     await receive({ kind: "result", messageId, payload: accepted });
     await expect(outcome).resolves.toEqual({ ok: true, value: accepted });
     expect(events).toEqual([
+      queued(2, "1"),
       frame("outgoing", 2, "1"),
       frame("incoming", 3, "other"),
       { type: "late-response", messageType: 3, messageId: "other", reply: "unmatched" },
@@ -160,7 +167,7 @@ describe("an engine over any channel", () => {
     });
     const message = { kind: "send", messageId: "1", action: stream, payload: streamed } as const;
     expect(station.written).toEqual([message]);
-    expect(station.events).toEqual([frame("outgoing", 6, "1")]);
+    expect(station.events).toEqual([queued(6, "1"), frame("outgoing", 6, "1")]);
 
     const csms = open("csms");
     const handler = vi.fn();
@@ -332,10 +339,10 @@ describe("the operations of an engine", () => {
     const { cancel, outcome } = engine.submit("Reset", soon);
     cancel();
     await expect(outcome).resolves.toMatchObject({ error: { kind: "outcome-unknown" } });
-    expect(events).toEqual([]);
+    expect(events).toEqual([queued(2, "1")]);
     held.writes[0]!.resolve();
     await turn();
-    expect(events).toEqual([frame("outgoing", 2, "1")]);
+    expect(events.slice(1)).toEqual([frame("outgoing", 2, "1")]);
     await receive({ kind: "result", messageId: "1", payload: accepted });
   });
 
@@ -436,6 +443,7 @@ describe("a response that is not handed over", () => {
     const fault = { type: "handler-error", reason: "response", messageId: "a-1", action: "Reset" };
     expect(events.slice(1)).toEqual([
       ...(tooLarge ? [fault] : []),
+      queued(tooLarge ? 4 : 3, "a-1"),
       frame("outgoing", tooLarge ? 4 : 3, "a-1"),
     ]);
   });
@@ -479,11 +487,11 @@ describe("a response that is not handed over", () => {
     const { time, events, receive } = open("station", held);
     await receive(unknownAction("a-1"));
     await time.advance(10_000);
-    expect(events).toEqual([frame("incoming", 2, "a-1"), writeFailure("a-1")]);
+    expect(events).toEqual([frame("incoming", 2, "a-1"), queued(4, "a-1"), writeFailure("a-1")]);
     held.writes[0]!.resolve();
     await turn();
     // The peer has the reply after all.
-    expect(events.slice(2)).toEqual([frame("outgoing", 4, "a-1")]);
+    expect(events.slice(3)).toEqual([frame("outgoing", 4, "a-1")]);
     expect(time.pending).toBe(0);
   });
 

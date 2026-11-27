@@ -2,7 +2,7 @@
 import { deepFreeze } from "../model/deep-freeze.js";
 import type { Result } from "../model/index.js";
 import type { PayloadKind, ValidationContext, ValidationFailure } from "../validation/index.js";
-import { isObject, versionRules } from "../wire/frames.js";
+import { isObject, isRpcErrorCode, versionRules } from "../wire/frames.js";
 import type { Payload } from "../wire/index.js";
 import { peer, refusalOf } from "./actions.js";
 import type { ActionScope, EngineScope, OfferInternals } from "./actions.js";
@@ -162,18 +162,41 @@ function refusedPayload({
 }
 
 /**
- * Tells of the rules that ran on a message, with `send`. Its payloads are left
- * out of the event, for the capture of the offer: frozen and bounded already.
+ * A failure without the paths of its diagnostics. Every producer of a diagnostic
+ * builds its path from the keys of the payload, open objects included: no segment
+ * can be kept on the word of the schema alone. Each diagnostic keeps the fields
+ * it names and no other, so that a field added later goes to no event unseen.
+ */
+function withoutPaths({ diagnostics, ...failure }: Failure) {
+  return deepFreeze({
+    ...failure,
+    diagnostics: diagnostics.map((diagnostic) => {
+      const { keyword, category, code } = diagnostic;
+      const rule = "rule" in diagnostic ? diagnostic.rule : undefined;
+      return { keyword, category, code, ...(rule !== undefined && { rule }) };
+    }),
+  });
+}
+
+/**
+ * Tells of the rules that ran on a message, with `send`. Its payloads and the paths
+ * of its failure are left out of the event, for the capture of the offer: frozen
+ * and bounded already.
  */
 function tellRules(
   send: SessionEvents["emit"],
   message: { readonly messageType: 2 | 3 | 4; readonly messageId: string; readonly action: string },
-  { original, normalized, ...report }: CompatibilityReport,
+  { original, normalized, failure, ...report }: CompatibilityReport,
 ): void {
   send(
-    { type: "compatibility", ...message, ...report },
-    // A CALLERROR has no payload.
-    original && (() => ({ original, ...(normalized && { normalized }) })),
+    {
+      type: "compatibility",
+      ...message,
+      ...report,
+      ...(failure && { failure: withoutPaths(failure) }),
+    },
+    // A CALLERROR has no payload, and no failure.
+    original && failure && (() => ({ original, failure, ...(normalized && { normalized }) })),
   );
 }
 
@@ -594,11 +617,18 @@ export function createInbound({
       return receiveReply(kind, messageId, () => ({ result: { ok: false, error } }));
     }
     const action = results.get(messageId);
+    // The code is the peer's string: the event keeps only one that the edition defines.
+    // Only 2.1 has a CALLRESULTERROR (`versionRules`): no other edition reaches here.
+    const told = version === "2.1" && isRpcErrorCode(version, code) ? code : "non-standard";
     emit(
-      { type: "call-result-error", messageId, ...(action !== undefined && { action }), code },
-      // Within the bounds of a payload, which make them safe to freeze. Implementation
-      // policy: beyond them, the event goes alone.
-      () => (isBeyondLimits(details) ? undefined : { description, details: deepFreeze(details) }),
+      { type: "call-result-error", messageId, ...(action !== undefined && { action }), code: told },
+      // Details within the bounds of a payload, which make them safe to freeze.
+      // Implementation policy: beyond them, the code and the description go alone.
+      () => ({
+        code,
+        description,
+        ...(!isBeyondLimits(details) && { details: deepFreeze(details) }),
+      }),
     );
   }
 

@@ -24,7 +24,7 @@ import {
   turn,
 } from "./call-result-error-peer.js";
 import { peerOf, watchRejections } from "./rpc-integration-pair.js";
-import { untyped, unwrap } from "./session-peer.js";
+import { reported, untyped, unwrap } from "./session-peer.js";
 
 watchRejections();
 
@@ -84,7 +84,7 @@ describe.each(roles)("on 2.1, a %s", (role) => {
       "incoming 5",
       "call-result-error",
     ]);
-    expect(x.all.map(({ sequence }) => sequence)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(x.all.map(({ sequence }) => sequence)).toEqual([1, 2, 3, 4, 5, 6, 7]);
     // Its id is free, and its handler still there.
     await x.receive(incoming("a-1"));
     expect(x.written).toHaveLength(2);
@@ -105,35 +105,84 @@ describe.each(roles)("on 2.1, a %s", (role) => {
     const x = open("2.1", role, { offer: capturing((content) => void captured.push(content)) });
     await x.receive(resultError("a-1"));
     const event = x.all.at(-1);
-    expect(captured).toEqual([{ type: "call-result-error", event, description: "why", details }]);
+    expect(captured).toEqual([
+      { type: "call-result-error", event, code, description: "why", details },
+    ]);
     // The very event of the listeners.
     expect(captured[0]?.event).toBe(event);
     const content = captured[0] as CapturedContent & { readonly type: "call-result-error" };
     expect(
-      [content, content.details, content.details["at"]].every((part) => Object.isFrozen(part)),
+      [content, content.details, content.details?.["at"]].every((part) => Object.isFrozen(part)),
     ).toBe(true);
   });
 
-  it("does not capture details beyond the bounds of a payload, and still tells of them", async () => {
+  it.each([
+    ["a secret", "Bearer abc"],
+    ["a long string", "x".repeat(10_000)],
+    ["a code of 1.6 only", "FormationViolation"],
+    ["an empty code", ""],
+  ])("tells of %s as a non-standard code, which only the capture gets", async (_, peerCode) => {
+    const captured: CapturedContent[] = [];
+    const x = open("2.1", role, { offer: capturing((content) => void captured.push(content)) });
+    await x.receive([5, "a-1", peerCode, "why", details]);
+    const event = x.all.at(-1);
+    expect(reported(event as never)).toStrictEqual({
+      type: "call-result-error",
+      messageId: "a-1",
+      code: "non-standard",
+    });
+    if (peerCode !== "") expect(JSON.stringify(x.all)).not.toContain(peerCode);
+    expect(captured).toEqual([
+      { type: "call-result-error", event, code: peerCode, description: "why", details },
+    ]);
+  });
+
+  it("captures the code and the description without details beyond the bounds of a payload", async () => {
     const captured: CapturedContent[] = [];
     const x = open("2.1", role, { offer: capturing((content) => void captured.push(content)) });
     let deep: unknown = {};
     for (let level = 0; level < 200; level += 1) deep = { deep };
     await x.receive([5, "a-1", code, "why", deep]);
     expect(x.faults()).toEqual([told("a-1", false)]);
-    expect(captured).toEqual([]);
+    expect(captured).toEqual([
+      { type: "call-result-error", event: x.all.at(-1), code, description: "why" },
+    ]);
+    expect(captured[0]).not.toHaveProperty("details");
+  });
+
+  it("captures the raw non-standard code of oversize details, which the event does not tell", async () => {
+    const captured: CapturedContent[] = [];
+    const x = open("2.1", role, { offer: capturing((content) => void captured.push(content)) });
+    let deep: unknown = {};
+    for (let level = 0; level < 200; level += 1) deep = { deep };
+    await x.receive([5, "a-1", "VendorSpecificFault", "why", deep]);
+    expect(reported(x.all.at(-1) as never)).toStrictEqual({
+      type: "call-result-error",
+      messageId: "a-1",
+      code: "non-standard",
+    });
+    expect(captured).toEqual([
+      {
+        type: "call-result-error",
+        event: x.all.at(-1),
+        code: "VendorSpecificFault",
+        description: "why",
+      },
+    ]);
+    expect(Object.isFrozen(captured[0])).toBe(true);
   });
 
   it.each([
-    ["captures", 50_000, 1],
-    ["does not capture", 50_001, 0],
-  ])("%s flat details of %i values, and tells of them", async (_, size, times) => {
+    ["captures", 50_000, true],
+    ["does not capture", 50_001, false],
+  ])("%s flat details of %i values, and tells of them", async (_, size, kept) => {
     const captured: CapturedContent[] = [];
     const x = open("2.1", role, { offer: capturing((content) => void captured.push(content)) });
     const flat = Object.fromEntries(Array.from({ length: size }, (_, key) => [`k${key}`, key]));
     await x.receive([5, "a-1", code, "why", flat]);
     expect(x.faults()).toEqual([told("a-1", false)]);
-    expect(captured).toHaveLength(times);
+    expect(captured).toHaveLength(1);
+    expect(Object.hasOwn(captured[0] as object, "details")).toBe(kept);
   });
 
   it.each([

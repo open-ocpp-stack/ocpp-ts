@@ -34,6 +34,14 @@ const typeFailure = (path: string, code = "TypeConstraintViolation") => ({
   code,
   diagnostics: expect.arrayContaining([expect.objectContaining({ instancePath: path, code })]),
 });
+/** As {@link typeFailure}, as an event tells it: without the paths of the peer's payload. */
+const toldFailure = (code = "TypeConstraintViolation") => ({
+  version: "1.6",
+  action: "BootNotification",
+  kind: "request",
+  code,
+  diagnostics: expect.arrayContaining([{ keyword: "type", category: "type", code }]),
+});
 
 describe("the compatibility of an offer", () => {
   const profile16 = profile("1.6", [iccid]);
@@ -192,7 +200,13 @@ describe("a refused request that the rules make valid", () => {
       },
     ]);
     expect(peer.captured).toEqual([
-      { type: "compatibility", event: peer.events[0], original: payload, normalized: boot },
+      {
+        type: "compatibility",
+        event: peer.events[0],
+        original: payload,
+        failure: expect.objectContaining({ kind: "request", action: "BootNotification" }),
+        normalized: boot,
+      },
     ]);
   });
 
@@ -215,12 +229,18 @@ describe("a refused request that the rules make valid", () => {
         action: "BootNotification",
         mode: "audit",
         verdict: "accepted",
-        failure: typeFailure("/iccid"),
+        failure: toldFailure(),
         rules: [{ profile: "test-profile", rule: "null", status: "would-apply", matches: 1 }],
       },
     ]);
     expect(audit.captured).toEqual([
-      { type: "compatibility", event: audit.events[0], original: nullBoot, normalized: boot },
+      {
+        type: "compatibility",
+        event: audit.events[0],
+        original: nullBoot,
+        failure: typeFailure("/iccid"),
+        normalized: boot,
+      },
     ]);
     expect(strict.captured).toEqual([]);
   });
@@ -317,11 +337,12 @@ describe("a request that the rules leave invalid", () => {
     expect(peer.log).toEqual(["compatibility", "invalid-payload"]);
     expect(peer.events[0]).toMatchObject({
       verdict: "refused",
-      failure: typeFailure("/chargePointVendor"),
+      failure: toldFailure(),
       rules: [{ status: mode === "apply" ? "applied" : "would-apply", matches: 1 }],
     });
     expect(peer.captured[0]).toMatchObject({
       original: payload,
+      failure: typeFailure("/chargePointVendor"),
       normalized: { chargePointModel: "A" },
     });
   });
@@ -340,7 +361,9 @@ describe("a request that the rules leave invalid", () => {
       expect(peer.log).toEqual(["compatibility", "invalid-payload"]);
       const [event] = peer.events;
       expect(event).toMatchObject({ verdict: "refused" });
-      expect(peer.captured).toEqual([{ type: "compatibility", event, original: payload }]);
+      expect(peer.captured).toEqual([
+        { type: "compatibility", event, original: payload, failure: expect.anything() },
+      ]);
       expect(event?.rules).toEqual([
         { profile: "test-profile", rule: "null", status: "skipped", reason: "no-match" },
         { profile: "test-profile", rule: "rename", status: "rejected", reason: "target-exists" },
@@ -653,7 +676,16 @@ describe(`the rules of a request times its values: ${MAX_RULE_VALUES.toLocaleStr
       ]);
       expect(peer.events[0]?.failure?.action).toBe("DataTransfer");
       expect(peer.captured).toEqual([
-        { type: "compatibility", event: peer.events[0], original: payload },
+        {
+          type: "compatibility",
+          event: peer.events[0],
+          original: payload,
+          failure: expect.objectContaining({
+            kind: "request",
+            action: "DataTransfer",
+            diagnostics: [expect.objectContaining({ instancePath: "/messageId" })],
+          }),
+        },
       ]);
     },
   );
@@ -717,7 +749,13 @@ describe("what a handler gets", () => {
       expect(peer.written).toEqual([[3, "a-1", { status: "Accepted" }]]);
       const [event] = peer.events;
       expect(peer.captured).toEqual([
-        { type: "compatibility", event, original: received, normalized },
+        {
+          type: "compatibility",
+          event,
+          original: received,
+          failure: expect.anything(),
+          normalized,
+        },
       ]);
       expect(isDeepFrozen(peer.captured[0])).toBe(true);
       expect(seen).toEqual([JSON.stringify(event)]);

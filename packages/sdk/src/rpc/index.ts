@@ -28,6 +28,8 @@ export {
   send,
   submit,
 } from "./session.js";
+export { events } from "./event-stream.js";
+export type { EventStream, EventStreamOptions } from "./event-stream.js";
 export type { NegotiatedSession, Session, SessionBrand } from "./session.js";
 export type {
   CallFailure,

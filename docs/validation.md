@@ -203,7 +203,9 @@ v1.0, so do not rely on these verdicts.
   free-form area a registry schema checks or the depth bound of a decoded
   `data` reaches, reports at payload-chosen keys:
   those keys reach `instancePath`, hence the `ValidationError` message. The
-  redaction policy is #39.
+  redaction policy is #39. Session events leave `instancePath` out of the
+  diagnostics they carry ([events](rpc.md#the-compatibility-event)): only the
+  opt-in capture gets it.
 
 ## Specification divergences
 
