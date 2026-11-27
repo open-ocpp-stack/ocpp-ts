@@ -253,8 +253,13 @@ P2-201 A00.FR.308). The probes of the global `WebSocket` were run on Node 26.13.
 (see `global-client.ts`).
 
 On the server side, this pull request covers the `ws` server adapter over a
-Node `https` server, which tells `secure` and the client certificate. A Bun
-server is not covered.
+`node:https` server on Node, which tells `secure` and the client certificate.
+Under Bun 1.4.5 the same server gives no peer certificate: with
+`requestCert: true`, `getPeerCertificate()` returns no field for a client that
+presented a CA-signed certificate, so profile 3 refuses every station with
+`tls`/`certificate`, failing closed rather than accepting a certificate the SDK
+cannot see (probed 2026-11-27). Profiles 0 to 2 work there. `Bun.serve` is not
+covered by this pull request.
 
 ## What the host does
 
