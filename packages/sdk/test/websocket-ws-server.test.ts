@@ -1,0 +1,100 @@
+// The `ws` server adapter over real sockets on the loopback (ADR 0016): what
+// a station reads on the wire of each handshake.
+import { afterEach, describe, expect, it } from "vite-plus/test";
+
+import WebSocket from "ws";
+
+import { createCsms } from "../src/index.js";
+import type { EndpointEvent } from "../src/index.js";
+import { endpointInternals } from "../src/rpc/endpoint.js";
+import { close } from "../src/transports/websocket/close.js";
+import { listenWebSocket } from "../src/transports/websocket/listen.js";
+import { closeAll, later, loopback, rawUpgrade } from "./websocket-loopback.js";
+import { offer16, offer201 } from "./session-peer.js";
+
+afterEach(closeAll);
+
+async function listening(
+  offers: Parameters<typeof createCsms>[0]["offers"] = [offer16],
+  limits = {},
+) {
+  const csms = createCsms({ offers });
+  const told: EndpointEvent[] = [];
+  endpointInternals(csms, "csms").events.on((event) => told.push(event));
+  const { server, url } = await loopback();
+  const listener = listenWebSocket(csms, { server, limits: { pingIntervalMs: 0, ...limits } });
+  later(() => close(listener));
+  return { csms, told, url };
+}
+
+const until = async (check: () => boolean): Promise<void> => {
+  for (let tries = 0; !check(); tries += 1) {
+    if (tries > 200) throw new Error("Timed out");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+};
+
+describe("the ws server adapter", () => {
+  it("completes a handshake with no acceptable subprotocol without the header", async () => {
+    const { url, told } = await listening();
+    const answer = await rawUpgrade(url, "/ocpp/CP1", {
+      "Sec-WebSocket-Protocol": "ocpp2.1, chat",
+    });
+    expect(answer.status).toBe(101);
+    expect(answer.headers).not.toHaveProperty("sec-websocket-protocol");
+    const absent = await rawUpgrade(url, "/ocpp/CP1");
+    expect(absent.status).toBe(101);
+    expect(absent.headers).not.toHaveProperty("sec-websocket-protocol");
+    expect(told.map(({ type }) => type)).toStrictEqual([
+      "handshake-rejected",
+      "handshake-rejected",
+    ]);
+  });
+
+  it("selects the subprotocol, and never permessage-deflate", async () => {
+    const { url } = await listening();
+    const answer = await rawUpgrade(url, "/ocpp/CP1", {
+      "Sec-WebSocket-Protocol": "ocpp2.1, ocpp1.6",
+      "Sec-WebSocket-Extensions": "permessage-deflate; client_max_window_bits",
+    });
+    expect(answer.status).toBe(101);
+    expect(answer.headers["sec-websocket-protocol"]).toBe("ocpp1.6");
+    expect(answer.headers).not.toHaveProperty("sec-websocket-extensions");
+  });
+
+  it("answers 404 to an invalid identity, before any upgrade", async () => {
+    const { url, told } = await listening([offer201]);
+    const answer = await rawUpgrade(url, "/ocpp/a%3Ab?token=secret", {
+      "Sec-WebSocket-Protocol": "ocpp2.0.1",
+    });
+    expect(answer.status).toBe(404);
+    expect(told).toMatchObject([
+      { type: "handshake-rejected", failure: { kind: "identity", reason: "malformed" } },
+    ]);
+    expect(JSON.stringify(told)).not.toContain("secret");
+  });
+
+  it("answers 503 beyond the connections it takes", async () => {
+    const { url } = await listening([offer16], { maxConnections: 0 });
+    const answer = await rawUpgrade(url, "/CP1", { "Sec-WebSocket-Protocol": "ocpp1.6" });
+    expect(answer.status).toBe(503);
+  });
+
+  it("opens a session that answers a CALL, inside its connection", async () => {
+    const { url, told } = await listening();
+    const ws = new WebSocket(`${url}/ocpp/CP1`, ["ocpp1.6"], { perMessageDeflate: false });
+    later(() => ws.terminate());
+    const answers: string[] = [];
+    ws.on("message", (data) => answers.push(String(data)));
+    await new Promise((resolve) => ws.once("open", resolve));
+    ws.send('[2,"m1","Heartbeat",{}]');
+    await until(() => answers.length > 0);
+    expect(JSON.parse(answers[0] ?? "").slice(0, 2)).toStrictEqual([4, "m1"]);
+    ws.close(1000);
+    await until(() => told.at(-1)?.type === "connection-closed");
+    const types = told.map(({ type }) => type);
+    expect(types.slice(0, 2)).toStrictEqual(["connection-opened", "session-opened"]);
+    expect(types.slice(-2)).toStrictEqual(["session-ended", "connection-closed"]);
+    expect(told.at(-1)).toMatchObject({ code: 1000, clean: true, initiator: "peer" });
+  });
+});

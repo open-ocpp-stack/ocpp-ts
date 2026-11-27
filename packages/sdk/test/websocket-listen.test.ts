@@ -1,0 +1,272 @@
+// What a CSMS does with the requests to upgrade that a server adapter gives it
+// (ADR 0016): subprotocol, identity, limits, duplicates and its own close,
+// over a fake adapter on virtual time.
+import { afterEach, describe, expect, it } from "vite-plus/test";
+
+import { createCsms } from "../src/index.js";
+import type { EndpointEvent } from "../src/index.js";
+import { endpointInternals } from "../src/rpc/endpoint.js";
+import { createSeededIds, createVirtualTime } from "../src/testing/index.js";
+import { close } from "../src/transports/websocket/close.js";
+import type { ServerAdapter, UpgradeRequest } from "../src/transports/websocket/core/server.js";
+import type { AcceptedSocket, SocketListener } from "../src/transports/websocket/core/socket.js";
+import { listenWebSocket } from "../src/transports/websocket/listen.js";
+import type { WebSocketListener } from "../src/transports/websocket/listen.js";
+import { offer16, offer201 } from "./session-peer.js";
+
+interface FakeSocket extends AcceptedSocket {
+  readonly peer: SocketListener;
+  readonly closes: number[];
+}
+
+/** A socket whose peer answers a close at once, unless `silent`. */
+function socket(path: string, silent = false): FakeSocket {
+  let peer: SocketListener | undefined;
+  const closes: number[] = [];
+  return {
+    readyState: 1,
+    closes,
+    connection: { path, header: () => undefined, peerCertificate: undefined },
+    get peer() {
+      if (peer === undefined) throw new Error("Nothing listens");
+      return peer;
+    },
+    send: () => {},
+    close(code) {
+      closes.push(code);
+      if (!silent) queueMicrotask(() => peer?.close(code, true));
+    },
+    listen(listener) {
+      peer = listener;
+    },
+  };
+}
+
+interface FakeRequest extends UpgradeRequest {
+  /** What the core answered. */
+  answer?: { accepted: string | undefined } | { refused: number } | "aborted";
+  /** Gives the socket of an accepted request, when held. */
+  complete(): FakeSocket;
+}
+
+/** An adapter whose requests a test makes; `hold` keeps their accept pending. */
+function adapter(options: { hold?: boolean; silent?: boolean } = {}) {
+  let upgrade: ((request: UpgradeRequest) => void) | undefined;
+  let stopped = false;
+  const server: ServerAdapter = {
+    listen(next) {
+      upgrade = next;
+      return () => {
+        stopped = true;
+      };
+    },
+  };
+  const request = (path: string, protocols: readonly string[]): FakeRequest => {
+    const made = socket(path, options.silent);
+    let done: ((socket: AcceptedSocket | undefined) => void) | undefined;
+    const fake: FakeRequest = {
+      connection: made.connection,
+      protocols,
+      accept(protocol, next) {
+        fake.answer = { accepted: protocol };
+        done = next;
+        if (!options.hold) next(made);
+      },
+      refuse: (status) => void (fake.answer = { refused: status }),
+      abort: () => void (fake.answer = "aborted"),
+      complete() {
+        if (options.hold) done?.(made);
+        return made;
+      },
+    };
+    if (upgrade === undefined) throw new Error("Not listening");
+    upgrade(fake);
+    return fake;
+  };
+  return { server, request, stopped: () => stopped };
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+function setup(offers: Parameters<typeof createCsms>[0]["offers"] = [offer16]) {
+  const time = createVirtualTime();
+  const csms = createCsms({
+    offers,
+    clock: time.clock,
+    scheduler: time.scheduler,
+    ids: createSeededIds(1),
+  });
+  const told: EndpointEvent[] = [];
+  // Every type at once: `onEvent` takes one.
+  endpointInternals(csms, "csms").events.on((event) => told.push(event));
+  const types = () => told.map(({ type }) => type);
+  return { time, csms, told, types };
+}
+
+const listeners: WebSocketListener[] = [];
+afterEach(async () => {
+  await Promise.all(listeners.splice(0).map((listener) => close(listener)));
+});
+function listen(...args: Parameters<typeof listenWebSocket>): WebSocketListener {
+  const listener = listenWebSocket(...args);
+  listeners.push(listener);
+  return listener;
+}
+
+describe("a request to upgrade", () => {
+  it("opens a session on the subprotocol chosen, inside its connection", async () => {
+    const { csms, told, types } = setup();
+    const fake = adapter();
+    listen(csms, { server: fake.server });
+    const request = fake.request("/ocpp/CP%201", ["ocpp2.1", "ocpp1.6"]);
+    expect(request.answer).toStrictEqual({ accepted: "ocpp1.6" });
+    expect(types()).toStrictEqual(["connection-opened", "session-opened"]);
+    expect(told[0]).toMatchObject({ identity: "CP 1" });
+    request.complete().peer.close(1000, true);
+    await settle();
+    expect(types().slice(-2)).toStrictEqual(["session-ended", "connection-closed"]);
+    expect(told.at(-2)).toMatchObject({ initiator: "peer" });
+    expect(told.at(-1)).toMatchObject({ code: 1000, clean: true, initiator: "peer" });
+  });
+
+  it("completes the handshake with no subprotocol and closes at once, when none is acceptable", () => {
+    const { csms, told, types } = setup();
+    const fake = adapter();
+    listen(csms, { server: fake.server });
+    const absent = fake.request("/CP1", []);
+    const mismatch = fake.request("/CP1", ["ocpp2.1", "chat"]);
+    for (const request of [absent, mismatch]) {
+      expect(request.answer).toStrictEqual({ accepted: undefined });
+      expect(request.complete().closes).toStrictEqual([1002]);
+    }
+    expect(types()).toStrictEqual(["handshake-rejected", "handshake-rejected"]);
+    expect(told[0]).toMatchObject({ failure: { kind: "subprotocol-absent" } });
+    expect(told[1]).toMatchObject({
+      failure: { kind: "subprotocol-mismatch", offered: ["ocpp2.1", "chat"] },
+    });
+    expect(told[1]).not.toHaveProperty("identity");
+  });
+
+  it("refuses an identity invalid for the version with 404, before any upgrade", () => {
+    const { csms, told } = setup([offer201]);
+    const fake = adapter();
+    listen(csms, { server: fake.server });
+    expect(fake.request("/ocpp/a%3Ab", ["ocpp2.0.1"]).answer).toStrictEqual({ refused: 404 });
+    expect(fake.request("/ocpp/", ["ocpp2.0.1"]).answer).toStrictEqual({ refused: 404 });
+    expect(told).toHaveLength(2);
+    expect(told[0]).toStrictEqual({
+      type: "handshake-rejected",
+      failure: { kind: "identity", reason: "malformed" },
+      sequence: 1,
+      at: expect.any(String),
+    });
+    expect(told[1]).toMatchObject({ failure: { kind: "identity", reason: "missing" } });
+  });
+});
+
+describe("the limits of a listener", () => {
+  it("refuses a handshake beyond the pending ones with 503", () => {
+    const { csms, told } = setup();
+    const fake = adapter({ hold: true });
+    listen(csms, { server: fake.server, limits: { maxPendingHandshakes: 1 } });
+    fake.request("/CP1", ["ocpp1.6"]);
+    expect(fake.request("/CP2", ["ocpp1.6"]).answer).toStrictEqual({ refused: 503 });
+    expect(told.map(({ type }) => type)).toStrictEqual(["limit", "handshake-rejected"]);
+    expect(told[0]).toMatchObject({ bound: "handshakes" });
+    expect(told[1]).toMatchObject({ failure: { kind: "limit", bound: "handshakes" } });
+  });
+
+  it("refuses a connection beyond the most it takes with 503", () => {
+    const { csms, told } = setup();
+    const fake = adapter();
+    listen(csms, { server: fake.server, limits: { maxConnections: 1 } });
+    fake.request("/CP1", ["ocpp1.6"]);
+    expect(fake.request("/CP2", ["ocpp1.6"]).answer).toStrictEqual({ refused: 503 });
+    expect(told.slice(-2)).toMatchObject([
+      { type: "limit", bound: "connections" },
+      { type: "handshake-rejected", failure: { kind: "limit", bound: "connections" } },
+    ]);
+  });
+
+  it("aborts a handshake still pending after its timeout, and closes its late socket", async () => {
+    const { csms, time, told } = setup();
+    const fake = adapter({ hold: true });
+    listen(csms, { server: fake.server, limits: { handshakeTimeoutMs: 50 } });
+    const request = fake.request("/CP1", ["ocpp1.6"]);
+    await time.advance(49);
+    expect(told).toHaveLength(0);
+    await time.advance(1);
+    expect(request.answer).toBe("aborted");
+    expect(told).toMatchObject([
+      { type: "handshake-rejected", failure: { kind: "timeout" }, identity: "CP1" },
+    ]);
+    expect(request.complete().closes).toStrictEqual([1000]);
+    expect(told).toHaveLength(1);
+  });
+});
+
+describe("a second connection of an identity", () => {
+  it("replaces the first by default: its session ends before the new one opens", async () => {
+    const { csms, told, types } = setup();
+    const fake = adapter();
+    listen(csms, { server: fake.server });
+    const first = fake.request("/CP1", ["ocpp1.6"]).complete();
+    const second = fake.request("/CP1", ["ocpp1.6"]);
+    expect(first.closes).toStrictEqual([1000]);
+    expect(second.answer).toBeUndefined();
+    first.peer.close(1000, true);
+    await settle();
+    expect(second.answer).toStrictEqual({ accepted: "ocpp1.6" });
+    expect(types()).toStrictEqual([
+      "connection-opened",
+      "session-opened",
+      "session-ended",
+      "connection-closed",
+      "connection-opened",
+      "session-opened",
+    ]);
+    expect(told[3]).toMatchObject({ initiator: "local" });
+    const idOf = (event: EndpointEvent | undefined) =>
+      event !== undefined && "connectionId" in event ? event.connectionId : undefined;
+    expect(idOf(told[4])).not.toBe(idOf(told[0]));
+    expect(idOf(told[4])).toBeDefined();
+  });
+
+  it("is refused with 409 by the refuse policy", () => {
+    const { csms, told } = setup();
+    const fake = adapter();
+    listen(csms, { server: fake.server, duplicates: "refuse" });
+    const first = fake.request("/CP1", ["ocpp1.6"]).complete();
+    expect(fake.request("/CP1", ["ocpp1.6"]).answer).toStrictEqual({ refused: 409 });
+    expect(first.closes).toStrictEqual([]);
+    expect(told.at(-1)).toMatchObject({
+      type: "handshake-rejected",
+      failure: { kind: "duplicate-identity" },
+      identity: "CP1",
+    });
+  });
+});
+
+describe("closing a listener", () => {
+  it("stops accepting, aborts the pending handshakes and closes its connections", async () => {
+    const { csms, told } = setup();
+    const fake = adapter({ hold: true, silent: true });
+    const listener = listenWebSocket(csms, { server: fake.server });
+    const open = fake.request("/CP1", ["ocpp1.6"]);
+    const live = open.complete();
+    const pending = fake.request("/CP2", ["ocpp1.6"]);
+    const closed = close(listener);
+    expect(close(listener)).toBe(closed);
+    expect(fake.stopped()).toBe(true);
+    expect(pending.answer).toBe("aborted");
+    expect(told.at(-1)).toMatchObject({ failure: { kind: "aborted" }, identity: "CP2" });
+    expect(live.closes).toStrictEqual([1000]);
+    let done = false;
+    void closed.then(() => (done = true));
+    await settle();
+    expect(done).toBe(false);
+    live.peer.close(1000, true);
+    await closed;
+    expect(told.at(-1)).toMatchObject({ type: "connection-closed", initiator: "local" });
+  });
+});

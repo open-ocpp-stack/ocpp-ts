@@ -1,0 +1,230 @@
+// The CSMS side of the WebSocket transport (ADR 0016): what is done with each
+// request to upgrade, before and after its session opens.
+import type { OfferInternals } from "../../rpc/actions.js";
+import type { CompatibilityOptions } from "../../rpc/compatibility.js";
+import {
+  checkConnectionCompatibility,
+  endpointInternals,
+  offerOfConnection,
+} from "../../rpc/endpoint.js";
+import type { Endpoint, Offers } from "../../rpc/endpoint.js";
+import type { HandshakeFailure } from "../../rpc/handshake.js";
+import { closable } from "./close.js";
+import type { SocketLimits } from "./core/bridge.js";
+import { decodeIdentity } from "./core/identity.js";
+import type { ServerAdapter, UpgradeRequest } from "./core/server.js";
+import { selectSubprotocol } from "./core/subprotocol.js";
+import { openConnection } from "./open.js";
+import type { OpenConnection } from "./open.js";
+
+/**
+ * The limits of a listener, besides those of each connection. All are
+ * implementation policy: OCPP gives none (J16, J201, J21).
+ */
+export interface WebSocketListenerLimits extends SocketLimits {
+  /** Milliseconds a handshake may take before it is aborted: 10,000 by default. */
+  readonly handshakeTimeoutMs?: number;
+  /** The most handshakes in progress at once: 64 by default. Beyond, 503. */
+  readonly maxPendingHandshakes?: number;
+  /** The most connections open at once: no cap by default. Beyond, 503. */
+  readonly maxConnections?: number;
+}
+
+declare const listener: unique symbol;
+
+/** A CSMS listening for stations: `close` it to stop. */
+export interface WebSocketListener {
+  readonly [listener]: true;
+}
+
+/** One handshake in progress, which has an identity. */
+interface Handshake {
+  readonly request: UpgradeRequest;
+  readonly identity: string;
+  /** Once it gave a connection, or failed. */
+  done: boolean;
+  readonly cancel: () => void;
+}
+
+/** What an identity has: a handshake in progress, or a connection. */
+interface Claim {
+  /** Ends it, to make way for a new connection of the identity. */
+  replace(): void;
+  /** Calls `next` once it has ended. */
+  whenEnded(next: () => void): void;
+}
+
+// HTTP statuses: 404 for an identity is a SHOULD (J16 §3.2, J201 §3.2, J21
+// §3.3); 409 and 503 are implementation policy. So is 1002, the close code
+// after a handshake with no subprotocol, which OCPP does not name.
+const statuses = { identity: 404, duplicate: 409, limit: 503 };
+const NO_SUBPROTOCOL = 1002;
+
+/**
+ * Listens for stations on `server`, for `csms`. Each request to upgrade is
+ * checked in this order: the limits, then the subprotocol, chosen by the order
+ * of the station among those that the CSMS offers, then the identity of the
+ * last path segment, valid for the version of that subprotocol. Then a second
+ * connection of an identity replaces the first (`duplicates: "replace"`, by
+ * default: its session ends before the new one opens) or is refused with 409
+ * (`"refuse"`); OCPP says nothing of it, so both are implementation policy.
+ *
+ * Each refusal is told as `handshake-rejected` to the endpoint, with the
+ * identity only when it was valid. With no acceptable subprotocol, the
+ * handshake completes with none, then the connection closes at once (J16
+ * §3.2, J201 §3.2, J21 §3.3): no version was negotiated, so no identity is
+ * told. An accepted connection is told as `connection-opened` before its
+ * `session-opened`, and `connection-closed` after its `session-ended`.
+ *
+ * `close(listener)` stops it: see {@link close}.
+ *
+ * @throws TypeError when `csms` was not created by `createCsms`, `duplicates`
+ * is neither `"replace"` nor `"refuse"`, or `compatibility` is malformed, as
+ * that of `defineOffer`, or has a profile that does not list the version of an
+ * offer of the CSMS.
+ */
+export function listenWebSocket(
+  csms: Endpoint<"csms", Offers>,
+  options: {
+    readonly server: ServerAdapter;
+    readonly limits?: WebSocketListenerLimits;
+    /** What replaces the compatibility of the offers on every connection. */
+    readonly compatibility?: CompatibilityOptions;
+    /** What becomes of a second connection of an identity. Default: `"replace"`. */
+    readonly duplicates?: "replace" | "refuse";
+  },
+): WebSocketListener {
+  const endpoint = endpointInternals(csms, "csms");
+  const { server, limits = {}, compatibility, duplicates = "replace" } = options;
+  if (duplicates !== "replace" && duplicates !== "refuse") {
+    throw new TypeError('The duplicates of a listener are "replace" or "refuse"');
+  }
+  const overrides = checkConnectionCompatibility(
+    compatibility === undefined ? undefined : { csms: compatibility },
+  );
+  // Before listening: a profile that misses the version of an offer throws here.
+  const offers: readonly OfferInternals[] = endpoint.offers.map((offer) =>
+    offerOfConnection(offer, overrides.csms),
+  );
+  const bounds = {
+    handshakeTimeoutMs: 10_000,
+    maxPendingHandshakes: 64,
+    maxConnections: Number.POSITIVE_INFINITY,
+    ...limits,
+  };
+  const { events, scheduler } = endpoint;
+  const pending = new Map<Handshake, Claim>();
+  const live = new Set<OpenConnection>();
+  const claims = new Map<string, Claim>();
+  let closing = false;
+
+  const reject = (failure: HandshakeFailure, identity?: string): void =>
+    events.report({
+      type: "handshake-rejected",
+      failure,
+      ...(identity !== undefined && { identity }),
+    });
+  const unclaim = (identity: string, claim: Claim): void => {
+    if (claims.get(identity) === claim) claims.delete(identity);
+  };
+  const settle = (handshake: Handshake): boolean => {
+    if (handshake.done) return false;
+    handshake.done = true;
+    handshake.cancel();
+    pending.delete(handshake);
+    return true;
+  };
+  const fail = (handshake: Handshake, claim: Claim, failure: HandshakeFailure): void => {
+    if (!settle(handshake)) return;
+    unclaim(handshake.identity, claim);
+    handshake.request.abort();
+    reject(failure, handshake.identity);
+  };
+
+  const accept = (handshake: Handshake, claim: Claim, subprotocol: string, offer: OfferInternals) =>
+    handshake.request.accept(subprotocol, (socket) => {
+      if (handshake.done || socket === undefined) {
+        socket?.close(1000);
+        return fail(handshake, claim, { kind: "network" });
+      }
+      settle(handshake);
+      const { identity } = handshake;
+      const connection = openConnection(endpoint, {
+        role: "csms",
+        offer,
+        socket,
+        identity,
+        limits,
+      });
+      live.add(connection);
+      const own: Claim = {
+        replace: () => connection.close(),
+        whenEnded: (next) => void connection.ended.then(next),
+      };
+      claims.set(identity, own);
+      void connection.ended.then(() => {
+        live.delete(connection);
+        unclaim(identity, own);
+      });
+    });
+
+  const refuseBeyond = (request: UpgradeRequest, bound: "handshakes" | "connections"): void => {
+    events.report({ type: "limit", bound });
+    reject({ kind: "limit", bound });
+    request.refuse(statuses.limit);
+  };
+
+  const upgrade = (request: UpgradeRequest): void => {
+    if (closing) return request.abort();
+    if (pending.size >= bounds.maxPendingHandshakes) return refuseBeyond(request, "handshakes");
+    if (live.size >= bounds.maxConnections) return refuseBeyond(request, "connections");
+    const selected = selectSubprotocol(request.protocols, offers);
+    if (!selected.ok) {
+      reject(selected.error);
+      return request.accept(undefined, (socket) => socket?.close(NO_SUBPROTOCOL));
+    }
+    const { subprotocol, offer } = selected.value;
+    const decoded = decodeIdentity(request.connection.path, offer.version);
+    if (!decoded.ok) {
+      reject(decoded.error);
+      return request.refuse(statuses.identity);
+    }
+    const identity = decoded.value;
+    const previous = claims.get(identity);
+    if (previous !== undefined && duplicates === "refuse") {
+      reject({ kind: "duplicate-identity" }, identity);
+      return request.refuse(statuses.duplicate);
+    }
+    const handshake: Handshake = {
+      request,
+      identity,
+      done: false,
+      cancel: scheduler.schedule(bounds.handshakeTimeoutMs, () =>
+        fail(handshake, claim, { kind: "timeout" }),
+      ),
+    };
+    const claim: Claim = {
+      replace: () => fail(handshake, claim, { kind: "aborted" }),
+      whenEnded: (next) => next(),
+    };
+    pending.set(handshake, claim);
+    claims.set(identity, claim);
+    if (previous === undefined) return accept(handshake, claim, subprotocol, offer);
+    previous.replace();
+    previous.whenEnded(() => {
+      if (!handshake.done) accept(handshake, claim, subprotocol, offer);
+    });
+  };
+
+  const stop = server.listen(upgrade);
+  return closable(Object.freeze({}) as WebSocketListener, async () => {
+    closing = true;
+    stop();
+    for (const claim of Array.from(pending.values())) claim.replace();
+    const ended = Array.from(live, (connection) => {
+      connection.close();
+      return connection.ended;
+    });
+    await Promise.all(ended);
+  });
+}

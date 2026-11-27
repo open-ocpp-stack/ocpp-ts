@@ -87,6 +87,10 @@
       "import": "./dist/validation/v21.js"
     }
   },
+  "devDependencies": {
+    "@types/ws": "8.18.2",
+    "ws": "8.23.0"
+  },
   "engines": {
     "node": "^22.13.0 || ^24.0.0 || ^26.0.0"
   }

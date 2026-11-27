@@ -1,0 +1,86 @@
+// A session over a WebSocket whose handshake succeeded, inside its connection:
+// `connection-opened` before `session-opened`, `connection-closed` after
+// `session-ended` (ADR 0016).
+import type { Role } from "../../model/index.js";
+import type { OfferInternals } from "../../rpc/actions.js";
+import type { EndpointInternals } from "../../rpc/endpoint.js";
+import { openSession } from "../../rpc/session.js";
+import { bridgeSocket } from "./core/bridge.js";
+import type { SocketEnd, SocketLimits } from "./core/bridge.js";
+import type { Socket } from "./core/socket.js";
+
+/** A connection with its session. */
+export interface OpenConnection {
+  readonly connectionId: string;
+  readonly session: unknown;
+  /** Closes it with 1000. */
+  close(): void;
+  /** Resolves once `connection-closed` was told. */
+  readonly ended: Promise<SocketEnd>;
+}
+
+/**
+ * Opens the session of `socket` on `offer`.
+ *
+ * @throws Error when the ids of the endpoint give 16 ids in a row that its live
+ * connections have, and what they throw.
+ */
+export function openConnection(
+  endpoint: EndpointInternals,
+  options: {
+    readonly role: Role;
+    readonly offer: OfferInternals;
+    readonly socket: Socket;
+    readonly identity: string;
+    readonly limits: SocketLimits | undefined;
+  },
+): OpenConnection {
+  const { events } = endpoint;
+  const { role, offer, socket, identity, limits } = options;
+  let connectionId: string;
+  try {
+    // Before the first message id of the session.
+    connectionId = events.connectionId();
+  } catch (error) {
+    // 1011 is implementation policy: OCPP names no close code (J16, J201, J21).
+    socket.close(1011);
+    throw error;
+  }
+  const of = { connectionId, identity };
+  let end: SocketEnd | undefined;
+  let resolve: (end: SocketEnd) => void = () => {};
+  const ended = new Promise<SocketEnd>((done) => (resolve = done));
+  const transport = bridgeSocket(socket, {
+    scheduler: endpoint.scheduler,
+    ...(limits !== undefined && { limits }),
+    limit: (bound) => events.report({ type: "limit", bound, ...of }),
+    closing: (given) => (end = given),
+    ended(given) {
+      events.report({ type: "connection-closed", ...of, ...given });
+      resolve(given);
+    },
+  });
+  events.report({ type: "connection-opened", ...of });
+  const { clock, scheduler, ids, deadlines, historyOf, orphansOf, middleware, handlers } = endpoint;
+  const { history, release } = historyOf(identity);
+  const session = openSession({
+    offer,
+    binding: "json",
+    role,
+    clock,
+    scheduler,
+    ids,
+    limits: endpoint.limits,
+    deadlines,
+    history,
+    ended: release,
+    middleware,
+    handlers,
+    orphans: orphansOf(identity),
+    identity,
+    transport,
+    // Known before the session is told its end.
+    endpoint: { events, connectionId, initiator: () => end?.initiator ?? "network" },
+  });
+  return { connectionId, session, close: () => transport.close(), ended };
+}

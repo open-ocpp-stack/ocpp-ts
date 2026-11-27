@@ -26,5 +26,10 @@ export type HandshakeFailure =
   | { readonly kind: "timeout" }
   | { readonly kind: "aborted" }
   | { readonly kind: "limit"; readonly bound: "handshakes" | "connections" }
+  /**
+   * The identity already has a connection, and the listener refuses a second
+   * one: implementation policy, as no edition says what to do (ADR 0016).
+   */
+  | { readonly kind: "duplicate-identity" }
   /** The connection failed: no detail of the runtime is kept. */
   | { readonly kind: "network" };

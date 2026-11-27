@@ -28,6 +28,7 @@ export type Kinds = Expect<
     | "aborted"
     | "limit"
     | "network"
+    | "duplicate-identity"
   >
 >;
 
@@ -39,6 +40,9 @@ export const mismatch: HandshakeFailure = {
 export const identity: HandshakeFailure = { kind: "identity", reason: "too-long" };
 // @ts-expect-error An identity failure says why.
 export const noReason: HandshakeFailure = { kind: "identity" };
+export const duplicate: HandshakeFailure = { kind: "duplicate-identity" };
+// @ts-expect-error A duplicate names no other connection.
+export const withOther: HandshakeFailure = { kind: "duplicate-identity", connectionId: "c1" };
 // @ts-expect-error A failure carries no message of the runtime.
 export const withMessage: HandshakeFailure = { kind: "network", message: "ECONNRESET" };
 

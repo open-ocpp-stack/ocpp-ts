@@ -92,6 +92,8 @@ export function bridgeSocket(
     readonly limits?: SocketLimits;
     /** Told when a limit closes the connection, before it ends. */
     readonly limit?: (bound: FrameBound) => void;
+    /** Told the end before the listener is: a session reads its initiator then. */
+    readonly closing?: (end: SocketEnd) => void;
     /** Told once the listener was told the end. */
     readonly ended?: (end: SocketEnd) => void;
   },
@@ -128,8 +130,9 @@ export function bridgeSocket(
       if (raw !== undefined) return listener.message(raw);
       if (end === undefined || toldEnd) return;
       toldEnd = true;
-      const { ended } = options;
+      const { closing, ended } = options;
       try {
+        closing?.(end);
         listener.closed(undefined);
       } finally {
         ended?.(end);

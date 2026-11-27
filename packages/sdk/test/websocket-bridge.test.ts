@@ -278,6 +278,21 @@ describe("the end of a connection", () => {
     await settle();
     expect(order).toEqual(["closed", "ended"]);
   });
+
+  it("is known before the session is told, for the initiator of its end", async () => {
+    const socket = fake();
+    const order: unknown[] = [];
+    const transport = bridgeSocket(socket, {
+      scheduler: createVirtualTime().scheduler,
+      limits: { maxFrameBytes: 1 },
+      closing: (end) => order.push(end),
+    });
+    transport.subscribe({ message: () => {}, closed: () => order.push("closed") });
+    socket.peer.text("too long");
+    socket.peer.close(1005, true);
+    await settle();
+    expect(order).toEqual([{ code: 1009, clean: true, initiator: "limit" }, "closed"]);
+  });
 });
 
 describe("the keepalive", () => {
