@@ -13,7 +13,10 @@ import { close } from "../src/transports/websocket/close.js";
 import { connectWebSocket } from "../src/transports/websocket/connect.js";
 import type { WebSocketConnection } from "../src/transports/websocket/connect.js";
 import { listenWebSocket } from "../src/transports/websocket/listen.js";
-import type { WebSocketListener } from "../src/transports/websocket/listen.js";
+import type {
+  AcceptedWebSocketConnection,
+  WebSocketListener,
+} from "../src/transports/websocket/listen.js";
 import { offer16, offer21 } from "./session-peer.js";
 
 type Equal<A, B> =
@@ -23,6 +26,7 @@ type Expect<T extends true> = T;
 declare const http: Server;
 const station = createStation({ offers: [offer21, offer16] });
 const csms = createCsms({ offers: [offer16] });
+const csms21 = createCsms({ offers: [offer21] });
 
 const connecting = connectWebSocket(station, {
   url: "wss://csms.example/ocpp",
@@ -55,6 +59,30 @@ const listener: WebSocketListener = listenWebSocket(csms, {
 export const stopping: Promise<void> = close(listener);
 // @ts-expect-error A station does not listen.
 listenWebSocket(station, { server: wsServerAdapter(WebSocketServer, http) });
+listenWebSocket(csms, {
+  server: wsServerAdapter(WebSocketServer, http),
+  onConnection(accepted) {
+    type Given = typeof accepted;
+    type Typed = Expect<Equal<Given["session"]["version"], "1.6">>;
+    type Fields = Expect<Equal<keyof Given, "connectionId" | "identity" | "session">>;
+    const checks: [Typed, Fields] = [true, true];
+    void checks;
+    // @ts-expect-error The connection is read-only.
+    accepted.identity = "CP2";
+  },
+});
+// What it returns is ignored: an async function is one too.
+listenWebSocket(csms, {
+  server: wsServerAdapter(WebSocketServer, http),
+  onConnection: async () => {},
+});
+// @ts-expect-error A CSMS of 1.6 gives no session of 2.1.
+listenWebSocket(csms, {
+  server: wsServerAdapter(WebSocketServer, http),
+  onConnection: (accepted: AcceptedWebSocketConnection<typeof csms21>) => void accepted,
+});
+// @ts-expect-error onConnection is a function.
+listenWebSocket(csms, { server: wsServerAdapter(WebSocketServer, http), onConnection: true });
 // @ts-expect-error Duplicates are replaced or refused.
 listenWebSocket(csms, { server: wsServerAdapter(WebSocketServer, http), duplicates: "keep" });
 // @ts-expect-error The adapter takes the HTTP server whose upgrades it answers.

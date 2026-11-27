@@ -25,6 +25,7 @@ export type { ClientAdapter } from "./core/client.js";
 export type { ServerAdapter } from "./core/server.js";
 export { listenWebSocket } from "./listen.js";
 export type {
+  AcceptedWebSocketConnection,
   ListenWebSocketOptions,
   WebSocketListener,
   WebSocketListenerLimits,

@@ -173,3 +173,89 @@ describe("a frame that comes with the handshake", () => {
     await until(() => Buffer.concat(answers).includes('[3,"m1"'));
   });
 });
+
+describe("the connection a CSMS is given", () => {
+  /** A CSMS on the loopback, whose listener gives each connection to `onConnection`. */
+  async function accepting(onConnection: (connection: unknown) => unknown) {
+    const csms = createCsms({ offers: [offer16] });
+    const told: string[] = [];
+    onEvent(csms, "session-opened", ({ connectionId }) => void told.push(`opened ${connectionId}`));
+    const { server, url } = await loopback();
+    const listener = listenWebSocket(csms, {
+      server,
+      limits: noPing,
+      onConnection: (connection) => {
+        told.push(`given ${connection.connectionId}`);
+        return onConnection(connection);
+      },
+    });
+    later(() => close(listener));
+    return { url, told };
+  }
+
+  /** A station that answers ClearCache from its first CALL on. */
+  const answering = (identity: string, url: string) => {
+    const clear: Middleware = (context, next) => {
+      untyped(onCall, context.session, "ClearCache", () => ({ status: "Accepted" }));
+      return next();
+    };
+    const station = createStation({ offers: [offer16], middleware: [clear] });
+    return connectWebSocket(station, {
+      url: `${url}/ocpp`,
+      identity,
+      client: wsClient(WebSocket),
+      limits: noPing,
+    });
+  };
+
+  it("lets the CSMS call a station that has sent nothing yet", async () => {
+    const given: { connectionId: string; identity: string; session: unknown }[] = [];
+    const calls: Promise<unknown>[] = [];
+    const csms = await accepting((connection) => {
+      const handle = connection as (typeof given)[number];
+      given.push(handle);
+      calls.push(untyped(call, handle.session, "ClearCache", {}) as Promise<unknown>);
+    });
+    const connection = unwrap(await answering("CP1", csms.url));
+    later(() => close(connection));
+    await until(() => calls.length === 1);
+    expect(await calls[0]).toStrictEqual({ ok: true, value: { status: "Accepted" } });
+    const [handle] = given;
+    expect(handle).toMatchObject({ identity: "CP1" });
+    expect(Object.keys(handle ?? {}).toSorted()).toStrictEqual([
+      "connectionId",
+      "identity",
+      "session",
+    ]);
+    expect(Object.isFrozen(handle)).toBe(true);
+    // Once per connection, after its session-opened.
+    expect(csms.told).toStrictEqual([
+      `opened ${handle?.connectionId}`,
+      `given ${handle?.connectionId}`,
+    ]);
+  });
+
+  it.each([
+    [
+      "throws",
+      () => {
+        throw new Error("Faulty");
+      },
+    ],
+    ["rejects", () => Promise.reject(new Error("Faulty"))],
+  ])("keeps the listener and its connections when it %s", async (_name, faulty) => {
+    const csms = await accepting(faulty);
+    const first = unwrap(await answering("CP1", csms.url));
+    later(() => close(first));
+    const second = unwrap(await answering("CP2", csms.url));
+    later(() => close(second));
+    await until(() => csms.told.length === 4);
+    // The CSMS has no Heartbeat handler: its CALLERROR comes over a live connection.
+    for (const { session } of [first, second]) {
+      expect(await untyped(call, session, "Heartbeat", {})).toMatchObject({
+        ok: false,
+        error: { kind: "remote" },
+      });
+    }
+  });
+});

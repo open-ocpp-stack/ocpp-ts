@@ -273,6 +273,14 @@ describe("the limits of a listener", () => {
     expect(() => fake.request("/CP1", ["ocpp1.6"])).toThrow("Not listening");
   });
 
+  it("throws a TypeError on an onConnection that is not a function", () => {
+    const { csms } = setup();
+    const fake = adapter();
+    expect(() => listen(csms, { server: fake.server, onConnection: true as never })).toThrow(
+      "The onConnection of a listener must be a function",
+    );
+  });
+
   it("throws a TypeError on limits that are not an object", () => {
     const { csms } = setup();
     const fake = adapter();

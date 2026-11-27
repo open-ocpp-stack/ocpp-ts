@@ -7,7 +7,8 @@ import {
   endpointInternals,
   offerOfConnection,
 } from "../../rpc/endpoint.js";
-import type { Endpoint, Offers } from "../../rpc/endpoint.js";
+import type { Endpoint, Offers, SessionOf } from "../../rpc/endpoint.js";
+import { observe } from "../../rpc/events.js";
 import type { HandshakeFailure } from "../../rpc/handshake.js";
 import type { Scheduler } from "../../rpc/ports.js";
 import { closable } from "./close.js";
@@ -45,8 +46,19 @@ export interface WebSocketListenerLimits extends SocketLimits {
   readonly maxConnections?: number;
 }
 
+/** A connection that a listener accepted, with its session: read-only. */
+export interface AcceptedWebSocketConnection<C extends Endpoint<"csms", Offers>> {
+  /** The id of the connection, which its events carry. */
+  readonly connectionId: string;
+  /** The identity of the station, from the last segment of its path. */
+  readonly identity: string;
+  readonly session: SessionOf<C>;
+}
+
 /** What `listenWebSocket` takes besides its CSMS. */
-export interface ListenWebSocketOptions {
+export interface ListenWebSocketOptions<
+  C extends Endpoint<"csms", Offers> = Endpoint<"csms", Offers>,
+> {
   /** The server adapter of the runtime, whose upgrades the listener answers. */
   readonly server: ServerAdapter;
   readonly limits?: WebSocketListenerLimits;
@@ -54,6 +66,13 @@ export interface ListenWebSocketOptions {
   readonly compatibility?: CompatibilityOptions;
   /** What becomes of a second connection of an identity. Default: `"replace"`. */
   readonly duplicates?: "replace" | "refuse";
+  /**
+   * Called once for each connection accepted, after its `session-opened`: the
+   * CSMS may call the station from there, before it sends anything. What it
+   * returns is ignored, and so is what it throws or rejects with: the
+   * connection, the others and the listener go on.
+   */
+  readonly onConnection?: (connection: AcceptedWebSocketConnection<C>) => void;
 }
 
 declare const listener: unique symbol;
@@ -199,25 +218,30 @@ const NO_SUBPROTOCOL = 1002;
  * §3.2, J201 §3.2, J21 §3.3): no version was negotiated, so no identity is
  * told. An accepted connection is told as `connection-opened` before its
  * `session-opened`, and `connection-closed` after its `session-ended`.
+ * `onConnection` is given each one after its `session-opened`.
  *
  * `close(listener)` stops it: see {@link close}.
  *
  * @throws TypeError when `csms` was not created by `createCsms`, `duplicates`
- * is neither `"replace"` nor `"refuse"`, or `compatibility` is malformed, as
+ * is neither `"replace"` nor `"refuse"`, `onConnection` is not a function, or
+ * `compatibility` is malformed, as
  * that of `defineOffer`, or has a profile that does not list the version of an
  * offer of the CSMS, or a limit is invalid: `maxFrameBytes` not an integer from
  * 1 to 2^31 - 1, `maxPendingHandshakes` or `maxConnections` (but Infinity) not
  * one from 0, `pingIntervalMs` or `pongTimeoutMs` not a finite number from 0,
  * `handshakeTimeoutMs` not one above 0.
  */
-export function listenWebSocket(
-  csms: Endpoint<"csms", Offers>,
-  options: ListenWebSocketOptions,
+export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
+  csms: C,
+  options: ListenWebSocketOptions<C>,
 ): WebSocketListener {
   const endpoint = endpointInternals(csms, "csms");
-  const { server, compatibility, duplicates = "replace" } = options;
+  const { server, compatibility, duplicates = "replace", onConnection } = options;
   if (duplicates !== "replace" && duplicates !== "refuse") {
     throw new TypeError('The duplicates of a listener are "replace" or "refuse"');
+  }
+  if (onConnection !== undefined && typeof onConnection !== "function") {
+    throw new TypeError("The onConnection of a listener must be a function");
   }
   const limits = checkSocketLimits(options.limits, "listener");
   checkCount(limits.maxPendingHandshakes, "maxPendingHandshakes");
@@ -423,6 +447,13 @@ export function listenWebSocket(
           live.delete(opened);
           unclaim(identity, claim);
         });
+        // As an event listener: what it throws or rejects with cannot reach
+        // the connection, the others or the listener.
+        if (onConnection !== undefined) {
+          const { connectionId, session } = opened;
+          const given = { connectionId, identity, session: session as SessionOf<C> };
+          observe(onConnection, Object.freeze(given));
+        }
       };
       // Before `replaceAll`, which may end them all at once: `settle` cancels it.
       if (found.length > 0) {
