@@ -273,10 +273,11 @@ export function listenWebSocket(
     reject(failure, identity);
   };
 
-  // A socket accepted for a handshake that failed: closed with `code`, it
-  // stays pending until it has closed, under the handshake timeout, beyond
-  // which, or at the close of the listener, it is terminated.
-  const dismiss = (socket: AcceptedSocket, code: number): void => {
+  // A socket accepted for a handshake that failed: closed with `code` unless
+  // already closing, it stays pending until it has closed, under the
+  // handshake timeout, beyond which, or at the close of the listener, it is
+  // terminated.
+  const dismiss = (socket: AcceptedSocket, code?: number): void => {
     const entry = {};
     const forget = (): void => {
       cancel();
@@ -297,7 +298,7 @@ export function listenWebSocket(
       pong: ignore,
       close: forget,
     });
-    socket.close(code);
+    if (code !== undefined) socket.close(code);
     if (closing && pending.has(entry)) drop();
   };
 
@@ -413,13 +414,22 @@ export function listenWebSocket(
       const open = (): void => {
         if (!settle(handshake)) return;
         claim.previous = undefined;
-        const opened = openConnection(endpoint, {
-          role: "csms",
-          offer,
-          socket: kept,
-          identity,
-          limits,
-        });
+        let opened: OpenConnection;
+        try {
+          opened = openConnection(endpoint, {
+            role: "csms",
+            offer,
+            socket: kept,
+            identity,
+            limits,
+          });
+        } catch {
+          // The ids of the endpoint failed: it closed the socket with 1011.
+          // Nothing reaches the runtime's upgrade listener.
+          unclaim(identity, claim);
+          dismiss(kept);
+          return reject({ kind: "aborted" }, identity);
+        }
         connection = opened;
         live.add(opened);
         void opened.ended.then(() => {

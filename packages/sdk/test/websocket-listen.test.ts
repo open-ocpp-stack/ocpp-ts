@@ -173,6 +173,46 @@ describe("a request to upgrade", () => {
   });
 });
 
+describe("a session that fails to open", () => {
+  it("closes with 1011 when the ids port throws, and releases its identity and slot", async () => {
+    const time = createVirtualTime();
+    const seeded = createSeededIds(1);
+    let broken = true;
+    const csms = createCsms({
+      offers: [offer16],
+      clock: time.clock,
+      scheduler: time.scheduler,
+      ids: {
+        next() {
+          if (broken) throw new Error("No id");
+          return seeded.next();
+        },
+      },
+    });
+    const told: EndpointEvent[] = [];
+    endpointInternals(csms, "csms").events.on((event) => told.push(event));
+    const fake = adapter();
+    listen(csms, {
+      server: fake.server,
+      duplicates: "refuse",
+      limits: { maxPendingHandshakes: 1 },
+    });
+    let request: FakeRequest | undefined;
+    expect(() => (request = fake.request("/CP1", ["ocpp1.6"]))).not.toThrow();
+    expect(request?.complete().closes).toStrictEqual([1011]);
+    expect(told).toMatchObject([
+      { type: "handshake-rejected", failure: { kind: "aborted" }, identity: "CP1" },
+    ]);
+    await settle();
+    broken = false;
+    expect(fake.request("/CP1", ["ocpp1.6"]).answer).toStrictEqual({ accepted: "ocpp1.6" });
+    expect(told.slice(1).map(({ type }) => type)).toStrictEqual([
+      "connection-opened",
+      "session-opened",
+    ]);
+  });
+});
+
 describe("the limits of a listener", () => {
   it("refuses a handshake beyond the pending ones with 503", () => {
     const { csms, told } = setup();
