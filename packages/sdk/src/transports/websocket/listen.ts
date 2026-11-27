@@ -14,6 +14,7 @@ import { DEFAULT_MAX_FRAME_BYTES } from "./core/bridge.js";
 import type { SocketLimits } from "./core/bridge.js";
 import { decodeIdentity } from "./core/identity.js";
 import type { ServerAdapter, UpgradeRequest } from "./core/server.js";
+import type { AcceptedSocket } from "./core/socket.js";
 import { selectSubprotocol } from "./core/subprotocol.js";
 import { openConnection } from "./open.js";
 import type { OpenConnection } from "./open.js";
@@ -45,14 +46,40 @@ interface Handshake {
   /** Once it gave a connection, or failed. */
   done: boolean;
   readonly cancel: () => void;
+  /** Its socket, once accepted, while it waits for the claims it replaces to end. */
+  socket?: AcceptedSocket;
 }
 
-/** What an identity has: a handshake in progress, or a connection. */
+/**
+ * What an identity has: a handshake in progress, then the connection it gave.
+ * `previous` is the claim it found, which it replaces once its socket is
+ * accepted, and which takes the identity back when it fails before.
+ */
 interface Claim {
   /** Ends it, to make way for a new connection of the identity. */
   replace(): void;
   /** Calls `next` once it has ended. */
   whenEnded(next: () => void): void;
+  /** Once its handshake failed, or its connection ended. */
+  readonly ended: boolean;
+  previous: Claim | undefined;
+}
+
+/** The claims before `claim` that have not ended, the latest first. */
+function predecessors(claim: Claim): Claim[] {
+  const found: Claim[] = [];
+  for (let next = claim.previous; next !== undefined; next = next.previous) {
+    if (!next.ended) found.push(next);
+  }
+  return found;
+}
+
+/** Replaces each of `claims`, then calls `next` once all have ended. */
+function replaceAll(claims: readonly Claim[], next: () => void): void {
+  let left = claims.length;
+  if (left === 0) return next();
+  for (const claim of claims) claim.replace();
+  for (const claim of claims) claim.whenEnded(() => (left -= 1) === 0 && next());
 }
 
 // HTTP statuses: 404 for an identity is a SHOULD (J16 §3.2, J201 §3.2, J21
@@ -67,8 +94,10 @@ const NO_SUBPROTOCOL = 1002;
  * of the station among those that the CSMS offers, then the identity of the
  * last path segment, valid for the version of that subprotocol. Then a second
  * connection of an identity replaces the first (`duplicates: "replace"`, by
- * default: its session ends before the new one opens) or is refused with 409
- * (`"refuse"`); OCPP says nothing of it, so both are implementation policy.
+ * default, once the runtime accepted the new handshake: its session ends
+ * before the new one opens) or is refused with 409 (`"refuse"`); OCPP says
+ * nothing of it, so both are implementation policy. A handshake refused at
+ * any point before its socket is accepted leaves the first untouched.
  *
  * Each refusal is told as `handshake-rejected` to the endpoint, with the
  * identity only when it was valid. With no acceptable subprotocol, the
@@ -137,37 +166,17 @@ export function listenWebSocket(
   };
   const fail = (handshake: Handshake, claim: Claim, failure: HandshakeFailure): void => {
     if (!settle(handshake)) return;
-    unclaim(handshake.identity, claim);
-    handshake.request.abort();
-    reject(failure, handshake.identity);
+    const { identity } = handshake;
+    // A refused handshake replaced nothing: the claim it found takes the identity back.
+    if (claims.get(identity) === claim) {
+      const found = predecessors(claim)[0];
+      if (found === undefined) claims.delete(identity);
+      else claims.set(identity, found);
+    }
+    if (handshake.socket === undefined) handshake.request.abort();
+    else handshake.socket.close(1000);
+    reject(failure, identity);
   };
-
-  const accept = (handshake: Handshake, claim: Claim, subprotocol: string, offer: OfferInternals) =>
-    handshake.request.accept(subprotocol, (socket) => {
-      if (handshake.done || socket === undefined) {
-        socket?.close(1000);
-        return fail(handshake, claim, { kind: "network" });
-      }
-      settle(handshake);
-      const { identity } = handshake;
-      const connection = openConnection(endpoint, {
-        role: "csms",
-        offer,
-        socket,
-        identity,
-        limits,
-      });
-      live.add(connection);
-      const own: Claim = {
-        replace: () => connection.close(),
-        whenEnded: (next) => void connection.ended.then(next),
-      };
-      claims.set(identity, own);
-      void connection.ended.then(() => {
-        live.delete(connection);
-        unclaim(identity, own);
-      });
-    });
 
   const refuseBeyond = (request: UpgradeRequest, bound: "handshakes" | "connections"): void => {
     events.report({ type: "limit", bound });
@@ -204,16 +213,41 @@ export function listenWebSocket(
         fail(handshake, claim, { kind: "timeout" }),
       ),
     };
+    let connection: OpenConnection | undefined;
+    let closed = false;
     const claim: Claim = {
-      replace: () => fail(handshake, claim, { kind: "aborted" }),
-      whenEnded: (next) => next(),
+      replace: () =>
+        connection === undefined ? fail(handshake, claim, { kind: "aborted" }) : connection.close(),
+      whenEnded: (next) => (connection === undefined ? next() : void connection.ended.then(next)),
+      get ended() {
+        return connection === undefined ? handshake.done : closed;
+      },
+      previous,
     };
     pending.set(handshake, claim);
     claims.set(identity, claim);
-    if (previous === undefined) return accept(handshake, claim, subprotocol, offer);
-    previous.replace();
-    previous.whenEnded(() => {
-      if (!handshake.done) accept(handshake, claim, subprotocol, offer);
+    // #26: `authorize` runs here, after every check above and before anything
+    // replaces `previous`: a handshake it refuses never touches that claim.
+    request.accept(subprotocol, (socket) => {
+      if (handshake.done || socket === undefined) {
+        socket?.close(1000);
+        return fail(handshake, claim, { kind: "network" });
+      }
+      handshake.socket = socket;
+      // Accepted: only now do the claims it found end, before its session
+      // opens. It stays pending, under its timeout, while they end.
+      replaceAll(predecessors(claim), () => {
+        if (!settle(handshake)) return;
+        claim.previous = undefined;
+        const opened = openConnection(endpoint, { role: "csms", offer, socket, identity, limits });
+        connection = opened;
+        live.add(opened);
+        void opened.ended.then(() => {
+          closed = true;
+          live.delete(opened);
+          unclaim(identity, claim);
+        });
+      });
     });
   };
 

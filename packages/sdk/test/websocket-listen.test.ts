@@ -206,17 +206,19 @@ describe("the limits of a listener", () => {
 });
 
 describe("a second connection of an identity", () => {
-  it("replaces the first by default: its session ends before the new one opens", async () => {
+  it("replaces the first by default, once accepted: its session ends before the new one opens", async () => {
     const { csms, told, types } = setup();
-    const fake = adapter();
+    const fake = adapter({ hold: true });
     listen(csms, { server: fake.server });
     const first = fake.request("/CP1", ["ocpp1.6"]).complete();
     const second = fake.request("/CP1", ["ocpp1.6"]);
-    expect(first.closes).toStrictEqual([1000]);
-    expect(second.answer).toBeUndefined();
-    first.peer.close(1000, true);
-    await settle();
     expect(second.answer).toStrictEqual({ accepted: "ocpp1.6" });
+    expect(first.closes).toStrictEqual([]);
+    second.complete();
+    // Its peer answers the close in a microtask: the new session waits for it.
+    expect(first.closes).toStrictEqual([1000]);
+    expect(types()).toStrictEqual(["connection-opened", "session-opened"]);
+    await settle();
     expect(types()).toStrictEqual([
       "connection-opened",
       "session-opened",
@@ -230,6 +232,53 @@ describe("a second connection of an identity", () => {
       event !== undefined && "connectionId" in event ? event.connectionId : undefined;
     expect(idOf(told[4])).not.toBe(idOf(told[0]));
     expect(idOf(told[4])).toBeDefined();
+  });
+
+  it("leaves the first untouched when it is refused, and the next one still replaces it", async () => {
+    const { csms, time, told, types } = setup();
+    const fake = adapter({ hold: true });
+    listen(csms, {
+      server: fake.server,
+      limits: { handshakeTimeoutMs: 50, maxPendingHandshakes: 1 },
+    });
+    const first = fake.request("/CP1", ["ocpp1.6"]).complete();
+    // Over a limit, with no subprotocol, then one that never completes.
+    const other = fake.request("/CP2", ["ocpp1.6"]);
+    expect(fake.request("/CP1", ["ocpp1.6"]).answer).toStrictEqual({ refused: 503 });
+    other.complete();
+    const unnegotiated = fake.request("/CP1", ["chat"]);
+    expect(unnegotiated.answer).toStrictEqual({ accepted: undefined });
+    unnegotiated.complete();
+    await settle();
+    const late = fake.request("/CP1", ["ocpp1.6"]);
+    await time.advance(50);
+    expect(late.answer).toBe("aborted");
+    expect(first.closes).toStrictEqual([]);
+    expect(types()).not.toContain("session-ended");
+    expect(types()).not.toContain("connection-closed");
+    // The first still holds its identity: a third handshake replaces it.
+    fake.request("/CP1", ["ocpp1.6"]).complete();
+    expect(first.closes).toStrictEqual([1000]);
+    await settle();
+    expect(told.filter(({ type }) => type === "connection-closed")).toHaveLength(1);
+  });
+
+  it("replaces every earlier claim once a third is accepted first", async () => {
+    const { csms, told } = setup();
+    const fake = adapter({ hold: true });
+    listen(csms, { server: fake.server });
+    const first = fake.request("/CP1", ["ocpp1.6"]).complete();
+    const second = fake.request("/CP1", ["ocpp1.6"]);
+    const third = fake.request("/CP1", ["ocpp1.6"]);
+    third.complete();
+    expect(first.closes).toStrictEqual([1000]);
+    expect(told.at(-1)).toMatchObject({ failure: { kind: "aborted" }, identity: "CP1" });
+    await settle();
+    expect(second.complete().closes).toStrictEqual([1000]);
+    await settle();
+    const types = told.map(({ type }) => type);
+    expect(types.filter((type) => type === "connection-opened")).toHaveLength(2);
+    expect(types.filter((type) => type === "connection-closed")).toHaveLength(1);
   });
 
   it("is refused with 409 by the refuse policy", () => {

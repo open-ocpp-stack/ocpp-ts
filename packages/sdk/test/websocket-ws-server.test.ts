@@ -103,6 +103,21 @@ describe("the ws server adapter", () => {
     expect(received.slice(0, 4)).toStrictEqual([0x88, 0x02, 0x03, 0xf1]);
   });
 
+  it("leaves a connection untouched by a duplicate that ws refuses after the core's checks", async () => {
+    const { url, told } = await listening();
+    const ws = new WebSocket(`${url}/CP1`, ["ocpp1.6"], { perMessageDeflate: false });
+    later(() => ws.terminate());
+    await new Promise((resolve) => ws.once("open", resolve));
+    const answer = await rawUpgrade(url, "/CP1", {
+      "Sec-WebSocket-Protocol": "ocpp1.6",
+      "Sec-WebSocket-Version": "12",
+    });
+    expect(answer.status).toBe(400);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(ws.readyState).toBe(WebSocket.OPEN);
+    expect(told.map(({ type }) => type)).toStrictEqual(["connection-opened", "session-opened"]);
+  });
+
   it("opens a session that answers a CALL, inside its connection", async () => {
     const { url, told } = await listening();
     const ws = new WebSocket(`${url}/ocpp/CP1`, ["ocpp1.6"], { perMessageDeflate: false });
