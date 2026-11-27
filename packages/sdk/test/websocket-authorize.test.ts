@@ -39,8 +39,8 @@ interface FakeRequest extends UpgradeRequest {
 
 interface Connection {
   readonly headers?: Readonly<Record<string, string>>;
-  readonly secure?: boolean;
-  readonly peerCertificate?: PeerCertificate;
+  readonly secure?: boolean | undefined;
+  readonly peerCertificate?: PeerCertificate | undefined;
   readonly protocols?: readonly string[];
 }
 
@@ -61,10 +61,9 @@ function adapter(options: { hold?: boolean } = {}) {
       path,
       header: (name: string) => headers.get(name.toLowerCase()),
       remoteAddress: "192.0.2.1",
-      ...(connection.secure !== undefined && { secure: connection.secure }),
-      ...(connection.peerCertificate !== undefined && {
-        peerCertificate: connection.peerCertificate,
-      }),
+      // Given as written, an explicit undefined included: some adapters write it.
+      ...("secure" in connection && { secure: connection.secure }),
+      ...("peerCertificate" in connection && { peerCertificate: connection.peerCertificate }),
     };
     let peer: SocketListener | undefined;
     const made: FakeSocket = {
@@ -291,6 +290,7 @@ describe("the security of listenWebSocket", () => {
   it.each<readonly [string, Connection]>([
     ["an adapter that does not tell", {}],
     ["a connection that is not secure", { secure: false }],
+    ["an adapter that writes secure: undefined", { secure: undefined, peerCertificate: undefined }],
   ])("aborts with no answer, from profile 2, %s", async (_case, connection) => {
     for (const profile of [2, 3] as const) {
       const { csms, told } = setup();
@@ -314,6 +314,10 @@ describe("the security of listenWebSocket", () => {
 
   it.each<readonly [string, Connection]>([
     ["no client certificate", { secure: true }],
+    [
+      "an adapter that writes peerCertificate: undefined",
+      { secure: true, peerCertificate: undefined },
+    ],
     [
       "a client certificate the TLS layer did not verify",
       { secure: true, peerCertificate: certificate(false) },

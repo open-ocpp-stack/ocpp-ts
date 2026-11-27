@@ -70,6 +70,8 @@ export const info: ConnectionInfo = {
   header: () => undefined,
 };
 export const accepted: AcceptedSocket = { ...ws, connection: info };
+// An adapter may write the optional fields as undefined: read as not secure.
+export const undecided: ConnectionInfo = { ...info, secure: undefined, peerCertificate: undefined };
 // @ts-expect-error A certificate is summarized, not given as a subject line.
 export const certified: ConnectionInfo = { ...info, peerCertificate: { subject: "CN=CP1" } };
 // @ts-expect-error A socket sends text only.

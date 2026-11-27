@@ -58,13 +58,13 @@ export interface ConnectionInfo {
    * Whether the connection runs over TLS. Only `true` counts: an adapter that
    * does not tell is taken as insecure, and refused from security profile 2.
    */
-  readonly secure?: boolean;
+  readonly secure?: boolean | undefined;
   /**
    * A summary of the client certificate the peer presented, when it presented
    * one. Only `verified: true` counts: security profile 3 refuses a connection
    * without it.
    */
-  readonly peerCertificate?: PeerCertificate;
+  readonly peerCertificate?: PeerCertificate | undefined;
 }
 
 /**
