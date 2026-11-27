@@ -14,6 +14,7 @@
 // `WebSocketServer` built by the host could not guarantee either.
 import type { ServerAdapter, UpgradeRequest } from "../core/server.js";
 import type { AcceptedSocket, ConnectionInfo } from "../core/socket.js";
+import { parseProtocols } from "../core/subprotocol.js";
 import { fromWs } from "./ws-socket.js";
 import type { WsSocket } from "./ws-socket.js";
 
@@ -71,16 +72,6 @@ function header(request: IncomingRequest, name: string): string | undefined {
   return typeof value === "string" ? value : value?.join(", ");
 }
 
-/** The tokens of a Sec-WebSocket-Protocol header, in order. */
-function protocolsOf(request: IncomingRequest): readonly string[] {
-  const value = header(request, "sec-websocket-protocol");
-  if (value === undefined) return [];
-  return value
-    .split(",")
-    .map((token) => token.trim())
-    .filter((token) => token !== "");
-}
-
 /**
  * The server adapter of `ws`: give it the `WebSocketServer` class of `ws` and
  * the HTTP server whose upgrades it takes. It builds the `WebSocketServer`
@@ -116,7 +107,7 @@ export function wsServerAdapter(WebSocketServer: WsServerClass, http: WsHttpServ
         const once = (): boolean => !answered && (answered = true);
         const given: UpgradeRequest = {
           connection,
-          protocols: protocolsOf(request),
+          protocols: parseProtocols(header(request, "sec-websocket-protocol")),
           accept(protocol, done) {
             if (!once()) return;
             if (protocol !== undefined) chosen.set(request, protocol);

@@ -25,6 +25,7 @@
 //   the identity of such a path differs between the two adapters.
 import type { ServerAdapter, UpgradeRequest } from "../core/server.js";
 import { relay } from "../core/socket.js";
+import { parseProtocols } from "../core/subprotocol.js";
 import type { AcceptedSocket, ConnectionInfo, Socket, SocketListener } from "../core/socket.js";
 
 /** The part of a `Request` that the adapter reads. */
@@ -111,16 +112,6 @@ function fromBun(ws: BunServerWebSocket, upgraded: Upgraded): AcceptedSocket {
   return Object.assign(socket, { connection: upgraded.connection });
 }
 
-/** The tokens of a Sec-WebSocket-Protocol header, in order. */
-function protocolsOf(request: BunRequest): readonly string[] {
-  const value = request.headers.get("sec-websocket-protocol");
-  if (value === null) return [];
-  return value
-    .split(",")
-    .map((token) => token.trim())
-    .filter((token) => token !== "");
-}
-
 /** An answer that ends the connection: Bun cannot end one without answering. */
 const answer = (status: number, headers: Record<string, string> = {}): Response =>
   new Response(null, { status, headers: { Connection: "close", ...headers } });
@@ -200,7 +191,7 @@ export function bunServerAdapter(): BunServerAdapter {
         const once = (): boolean => !answered && (answered = true);
         given({
           connection,
-          protocols: protocolsOf(request),
+          protocols: parseProtocols(request.headers.get("sec-websocket-protocol")),
           accept(protocol, done) {
             if (!once()) return;
             const data = {};

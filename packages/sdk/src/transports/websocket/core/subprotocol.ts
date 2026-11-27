@@ -27,6 +27,15 @@ export function subprotocolOf(version: JsonVersion): string {
   return tokens[version];
 }
 
+/** The tokens of a Sec-WebSocket-Protocol header, in order; none without one. */
+export function parseProtocols(value: string | null | undefined): readonly string[] {
+  if (value === null || value === undefined) return [];
+  return value
+    .split(",")
+    .map((token) => token.trim())
+    .filter((token) => token !== "");
+}
+
 /**
  * CSMS side: the first token of `offered`, in the station's order, whose version
  * the CSMS offers too, by the order rule of `negotiate`. Tokens this SDK does not
