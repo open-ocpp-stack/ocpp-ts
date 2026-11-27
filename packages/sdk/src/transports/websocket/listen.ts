@@ -269,8 +269,36 @@ export function listenWebSocket(
       else claims.set(identity, found);
     }
     if (handshake.socket === undefined) handshake.request.abort();
-    else handshake.socket.close(1000);
+    else dismiss(handshake.socket, 1000);
     reject(failure, identity);
+  };
+
+  // A socket accepted for a handshake that failed: closed with `code`, it
+  // stays pending until it has closed, under the handshake timeout, beyond
+  // which, or at the close of the listener, it is terminated.
+  const dismiss = (socket: AcceptedSocket, code: number): void => {
+    const entry = {};
+    const forget = (): void => {
+      cancel();
+      pending.delete(entry);
+    };
+    const drop = (): void => {
+      forget();
+      socket.terminate?.();
+    };
+    const cancel = scheduler.schedule(bounds.handshakeTimeoutMs, drop);
+    pending.set(entry, drop);
+    const ignore = (): void => {};
+    socket.listen({
+      text: ignore,
+      binary: ignore,
+      oversized: ignore,
+      error: ignore,
+      pong: ignore,
+      close: forget,
+    });
+    socket.close(code);
+    if (closing && pending.has(entry)) drop();
   };
 
   const refuseBeyond = (request: UpgradeRequest, bound: "handshakes" | "connections"): void => {
@@ -368,10 +396,9 @@ export function listenWebSocket(
     // replaces `previous`: a handshake it refuses never touches that claim.
     request.accept(subprotocol, (socket) => {
       if (handshake.done || socket === undefined) {
-        socket?.close(1000);
+        if (socket !== undefined) dismiss(socket, 1000);
         return fail(handshake, claim, { kind: "network" });
       }
-      handshake.socket = socket;
       // Accepted: nothing may refuse it any more, so its timeout is disarmed
       // before the claims it found end, which they do before its session
       // opens. It stays pending while they end, watched: when it ends first,
@@ -380,6 +407,8 @@ export function listenWebSocket(
       // drops it.
       handshake.cancel();
       const kept = watched(socket, () => fail(handshake, claim, { kind: "network" }));
+      // The relay: once it fails, `dismiss` still hears a close it kept.
+      handshake.socket = kept;
       const found = predecessors(claim);
       const open = (): void => {
         if (!settle(handshake)) return;

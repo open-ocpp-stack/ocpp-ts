@@ -465,4 +465,42 @@ describe("closing a listener", () => {
     expect(unnegotiated.terminated).toBe(true);
     expect(told.map(({ type }) => type)).toStrictEqual(["handshake-rejected"]);
   });
+
+  it("terminates a socket it aborted while it waited for the claim it replaces", async () => {
+    const { csms } = setup();
+    const fake = adapter({ hold: true, silent: true });
+    const listener = listenWebSocket(csms, { server: fake.server });
+    const first = fake.request("/CP1", ["ocpp1.6"]).complete();
+    const waiting = fake.request("/CP1", ["ocpp1.6"]).complete();
+    const closed = close(listener);
+    first.peer.close(1000, true);
+    await closed;
+    expect(waiting.closes).toStrictEqual([1000]);
+    expect(waiting.terminated).toBe(true);
+  });
+
+  it("terminates the late socket of a handshake that timed out, and bounds its close", async () => {
+    const { csms, time } = setup();
+    const fake = adapter({ hold: true, silent: true });
+    const listener = listenWebSocket(csms, {
+      server: fake.server,
+      limits: { handshakeTimeoutMs: 50, maxPendingHandshakes: 1 },
+    });
+    const request = fake.request("/CP1", ["ocpp1.6"]);
+    await time.advance(50);
+    const late = request.complete();
+    expect(late.closes).toStrictEqual([1000]);
+    // Open until it closes: it holds its slot, under the handshake timeout.
+    expect(fake.request("/CP2", ["ocpp1.6"]).answer).toStrictEqual({ refused: 503 });
+    await time.advance(49);
+    expect(late.terminated).toBe(false);
+    await time.advance(1);
+    expect(late.terminated).toBe(true);
+    await settle();
+    const again = fake.request("/CP1", ["ocpp1.6"]);
+    await time.advance(50);
+    const lateAgain = again.complete();
+    await close(listener);
+    expect(lateAgain.terminated).toBe(true);
+  });
 });
