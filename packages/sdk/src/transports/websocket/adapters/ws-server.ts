@@ -28,7 +28,7 @@ interface IncomingRequest {
 interface NetworkSocket {
   write(data: string): unknown;
   destroy(): unknown;
-  on(event: "error", listener: () => void): unknown;
+  on(event: "error" | "close", listener: () => void): unknown;
 }
 
 type Upgrade = (request: IncomingRequest, socket: NetworkSocket, head: unknown) => void;
@@ -120,7 +120,18 @@ export function wsServerAdapter(WebSocketServer: WsServerClass, http: WsHttpServ
           accept(protocol, done) {
             if (!once()) return;
             if (protocol !== undefined) chosen.set(request, protocol);
+            // ws may refuse the request after the core's checks (method,
+            // headers, key, version, a closed server) and then never calls
+            // back: it ends the network socket, whose close fails it at once.
+            let settled = false;
+            socket.on("close", () => {
+              if (settled) return;
+              settled = true;
+              done(undefined);
+            });
             wss.handleUpgrade(request, socket, head, (ws) => {
+              if (settled) return;
+              settled = true;
               const accepted: AcceptedSocket = Object.assign(fromWs(ws), { connection });
               done(accepted);
             });

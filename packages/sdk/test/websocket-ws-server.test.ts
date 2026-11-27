@@ -129,7 +129,32 @@ describe("the ws server adapter", () => {
     expect(answer.status).toBe(400);
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(ws.readyState).toBe(WebSocket.OPEN);
-    expect(told.map(({ type }) => type)).toStrictEqual(["connection-opened", "session-opened"]);
+    expect(told.map(({ type }) => type)).toStrictEqual([
+      "connection-opened",
+      "session-opened",
+      "handshake-rejected",
+    ]);
+    expect(told[2]).toMatchObject({ failure: { kind: "network" }, identity: "CP1" });
+  });
+
+  it("fails a handshake that ws refuses after the core's checks at once, and frees its slot", async () => {
+    const { url, told } = await listening([offer16], {
+      handshakeTimeoutMs: 60_000,
+      maxPendingHandshakes: 1,
+    });
+    const answer = await rawUpgrade(url, "/CP1", {
+      "Sec-WebSocket-Protocol": "ocpp1.6",
+      "Sec-WebSocket-Version": "12",
+    });
+    expect(answer.status).toBe(400);
+    await until(() => told.length > 0);
+    expect(told).toMatchObject([
+      { type: "handshake-rejected", failure: { kind: "network" }, identity: "CP1" },
+    ]);
+    const ws = new WebSocket(`${url}/CP1`, ["ocpp1.6"], { perMessageDeflate: false });
+    later(() => ws.terminate());
+    await new Promise((resolve) => ws.once("open", resolve));
+    expect(ws.protocol).toBe("ocpp1.6");
   });
 
   it("opens a session that answers a CALL, inside its connection", async () => {
