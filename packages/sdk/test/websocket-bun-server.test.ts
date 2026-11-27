@@ -1,0 +1,314 @@
+// The `Bun.serve` server adapter (ADR 0016), over a fake Bun server and fake
+// sockets under Node; `websocket-bun-runtime.ts` runs it under Bun itself.
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+import { afterEach, describe, expect, it } from "vite-plus/test";
+
+import { createCsms } from "../src/index.js";
+import type { EndpointEvent } from "../src/index.js";
+import { endpointInternals } from "../src/rpc/endpoint.js";
+import { bunServerAdapter } from "../src/transports/websocket/adapters/bun-server.js";
+import type {
+  BunServer,
+  BunServerWebSocket,
+} from "../src/transports/websocket/adapters/bun-server.js";
+import { close } from "../src/transports/websocket/close.js";
+import type { UpgradeRequest } from "../src/transports/websocket/core/server.js";
+import type { AcceptedSocket, SocketListener } from "../src/transports/websocket/core/socket.js";
+import { listenWebSocket } from "../src/transports/websocket/listen.js";
+import { offer16 } from "./session-peer.js";
+
+const cleanups: (() => unknown)[] = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+
+/** A request to upgrade, as Bun hands it to `fetch`. */
+function upgradeRequest(path: string, headers: Record<string, string> = {}): Request {
+  return new Request("http://127.0.0.1:8080" + path, {
+    headers: { Connection: "Upgrade", Upgrade: "websocket", ...headers },
+  });
+}
+
+interface Upgraded {
+  readonly headers: Readonly<Record<string, string>>;
+  readonly data: unknown;
+}
+
+/** A Bun server that records its upgrades, or refuses them when `fails`. */
+function fakeServer(fails = false) {
+  const upgrades: Upgraded[] = [];
+  const server: BunServer = {
+    upgrade(_request, options) {
+      upgrades.push(options);
+      return !fails;
+    },
+    requestIP: () => ({ address: "127.0.0.1" }),
+  };
+  return { server, upgrades };
+}
+
+interface FakeBunSocket extends BunServerWebSocket {
+  readonly sent: string[];
+  readonly closes: (number | undefined)[];
+  pings: number;
+  terminated: boolean;
+}
+
+/** A Bun socket; `closed` is told each `close`, as a peer that answers would be. */
+function fakeSocket(
+  data: unknown,
+  sends = 10,
+  closed?: (ws: FakeBunSocket, code: number | undefined) => void,
+): FakeBunSocket {
+  const fake: FakeBunSocket = {
+    data,
+    readyState: 1,
+    sent: [],
+    closes: [],
+    pings: 0,
+    terminated: false,
+    send(text) {
+      fake.sent.push(text);
+      return sends;
+    },
+    close(code) {
+      fake.closes.push(code);
+      closed?.(fake, code);
+    },
+    ping: () => void (fake.pings += 1),
+    terminate: () => void (fake.terminated = true),
+    getBufferedAmount: () => 7,
+  };
+  return fake;
+}
+
+/** The adapter listening with `upgrade`, which records the requests. */
+function listening(maxFrameBytes = 1024) {
+  const adapter = bunServerAdapter();
+  const requests: UpgradeRequest[] = [];
+  const stop = adapter.listen((request) => requests.push(request), { maxFrameBytes });
+  cleanups.push(stop);
+  return { adapter, requests, stop };
+}
+
+/** A listener that records the events of the requests it is given. */
+function recorder(): SocketListener & { readonly seen: string[] } {
+  const seen: string[] = [];
+  return {
+    seen,
+    text: (data) => void seen.push("text " + data),
+    binary: () => void seen.push("binary"),
+    oversized: () => void seen.push("oversized"),
+    close: (code, clean) => void seen.push(`close ${code} ${clean}`),
+    error: () => void seen.push("error"),
+    pong: () => void seen.push("pong"),
+  };
+}
+
+describe("the Bun server adapter", () => {
+  it("configures Bun so that the core alone negotiates, bounds frames and keeps alive", () => {
+    const adapter = bunServerAdapter();
+    expect(() => adapter.websocket.maxPayloadLength).toThrow(TypeError);
+    cleanups.push(adapter.listen(() => {}, { maxFrameBytes: 2048 }));
+    expect(adapter.websocket).toMatchObject({
+      maxPayloadLength: 2048,
+      perMessageDeflate: false,
+      idleTimeout: 0,
+      sendPings: false,
+    });
+  });
+
+  it("hands the core the path, the headers, the address and the offered subprotocols", async () => {
+    const { adapter, requests } = listening();
+    const { server } = fakeServer();
+    const answer = adapter.fetch(
+      upgradeRequest("/ocpp/CP%201?token=secret", {
+        "Sec-WebSocket-Protocol": "ocpp2.1, , ocpp1.6",
+        Authorization: "Basic x",
+      }),
+      server,
+    );
+    const [request] = requests;
+    expect(request?.protocols).toStrictEqual(["ocpp2.1", "ocpp1.6"]);
+    expect(request?.connection).toMatchObject({
+      path: "/ocpp/CP%201?token=secret",
+      remoteAddress: "127.0.0.1",
+      peerCertificate: undefined,
+    });
+    expect(request?.connection.header("authorization")).toBe("Basic x");
+    expect(request?.connection.header("x-absent")).toBeUndefined();
+    request?.refuse(404);
+    expect((await answer)?.status).toBe(404);
+  });
+
+  it("selects the subprotocol, or sends an empty one so that Bun writes none", async () => {
+    const { adapter, requests } = listening();
+    const { server, upgrades } = fakeServer();
+    const selected = adapter.fetch(upgradeRequest("/CP1"), server);
+    requests[0]?.accept("ocpp1.6", () => {});
+    expect(await selected).toBeUndefined();
+    const none = adapter.fetch(
+      upgradeRequest("/CP1", { "Sec-WebSocket-Protocol": "chat" }),
+      server,
+    );
+    requests[1]?.accept(undefined, () => {});
+    expect(await none).toBeUndefined();
+    expect(upgrades.map(({ headers }) => headers)).toStrictEqual([
+      { "Sec-WebSocket-Protocol": "ocpp1.6" },
+      { "Sec-WebSocket-Protocol": "" },
+    ]);
+  });
+
+  it("answers each refusal with its status, and an abort with 503", async () => {
+    const { adapter, requests } = listening();
+    const { server } = fakeServer();
+    const statuses: (number | undefined)[] = [];
+    for (const answer of [409, 503, "abort"] as const) {
+      const pending = adapter.fetch(upgradeRequest("/CP1"), server);
+      const request = requests.at(-1);
+      if (answer === "abort") request?.abort();
+      else request?.refuse(answer);
+      // A second answer changes nothing.
+      request?.refuse(404);
+      const response = await pending;
+      statuses.push(response?.status);
+      expect(response?.headers.get("connection")).toBe("close");
+    }
+    expect(statuses).toStrictEqual([409, 503, 503]);
+  });
+
+  it("answers 426 to a request that is no upgrade, and 503 when nothing listens", async () => {
+    const { adapter, stop } = listening();
+    const { server } = fakeServer();
+    const plain = await adapter.fetch(new Request("http://127.0.0.1/CP1"), server);
+    expect(plain?.status).toBe(426);
+    expect(plain?.headers.get("upgrade")).toBe("websocket");
+    stop();
+    const stopped = await adapter.fetch(upgradeRequest("/CP1"), server);
+    expect(stopped?.status).toBe(503);
+    expect(() => adapter.websocket.maxPayloadLength).toThrow(TypeError);
+  });
+
+  it("answers 400 when Bun cannot upgrade, and tells the core it has no socket", async () => {
+    const { adapter, requests } = listening();
+    const { server } = fakeServer(true);
+    const answer = adapter.fetch(upgradeRequest("/CP1"), server);
+    const given: (AcceptedSocket | undefined)[] = [];
+    requests[0]?.accept("ocpp1.6", (socket) => given.push(socket));
+    expect((await answer)?.status).toBe(400);
+    expect(given).toStrictEqual([undefined]);
+  });
+
+  it("gives the core a socket on open, which relays the events of Bun", async () => {
+    const { adapter, requests } = listening();
+    const { server, upgrades } = fakeServer();
+    void adapter.fetch(upgradeRequest("/CP1"), server);
+    let accepted: AcceptedSocket | undefined;
+    requests[0]?.accept("ocpp1.6", (socket) => (accepted = socket));
+    const ws = fakeSocket(upgrades[0]?.data);
+    const { websocket } = adapter;
+    websocket.open(ws);
+    // Before the core listens: kept.
+    websocket.message(ws, "early");
+    const listener = recorder();
+    if (accepted === undefined) throw new Error("No socket");
+    expect(accepted.connection.path).toBe("/CP1");
+    accepted.listen(listener);
+    websocket.message(ws, new Uint8Array(2));
+    websocket.pong(ws);
+    websocket.close(ws, 1000, "");
+    expect(listener.seen).toStrictEqual(["text early", "binary", "pong", "close 1000 true"]);
+    expect(accepted.readyState).toBe(1);
+    expect(accepted.bufferedAmount).toBe(7);
+    accepted.send("[2]");
+    accepted.ping?.();
+    accepted.close(1002, "no");
+    accepted.terminate?.();
+    expect(ws).toMatchObject({ sent: ["[2]"], pings: 1, closes: [1002], terminated: true });
+  });
+
+  it("tells a frame Bun refused for its size, and a close without a close frame", async () => {
+    const { adapter, requests } = listening();
+    const { server, upgrades } = fakeServer();
+    const listeners: ReturnType<typeof recorder>[] = [];
+    for (const [code, reason] of [
+      [1006, "Received too big message"],
+      [1006, ""],
+    ] as const) {
+      void adapter.fetch(upgradeRequest("/CP1"), server);
+      requests.at(-1)?.accept("ocpp1.6", (socket) => {
+        const listener = recorder();
+        socket?.listen(listener);
+        listeners.push(listener);
+      });
+      const ws = fakeSocket(upgrades.at(-1)?.data);
+      adapter.websocket.open(ws);
+      adapter.websocket.close(ws, code, reason);
+    }
+    expect(listeners.map(({ seen }) => seen)).toStrictEqual([
+      ["oversized", "close 1006 false"],
+      ["close 1006 false"],
+    ]);
+  });
+
+  it("throws when Bun drops a frame it was given", async () => {
+    const { adapter, requests } = listening();
+    const { server, upgrades } = fakeServer();
+    void adapter.fetch(upgradeRequest("/CP1"), server);
+    let accepted: AcceptedSocket | undefined;
+    requests[0]?.accept("ocpp1.6", (socket) => (accepted = socket));
+    adapter.websocket.open(fakeSocket(upgrades[0]?.data, 0));
+    expect(() => accepted?.send("[2]")).toThrow(Error);
+  });
+
+  it("opens a session for listenWebSocket", async () => {
+    const csms = createCsms({ offers: [offer16] });
+    const told: EndpointEvent[] = [];
+    endpointInternals(csms, "csms").events.on((event) => told.push(event));
+    const adapter = bunServerAdapter();
+    const listener = listenWebSocket(csms, { server: adapter, limits: { pingIntervalMs: 0 } });
+    cleanups.push(() => close(listener));
+    expect(adapter.websocket.maxPayloadLength).toBe(1_048_576);
+    const { server, upgrades } = fakeServer();
+    const answer = adapter.fetch(
+      upgradeRequest("/ocpp/CP1", { "Sec-WebSocket-Protocol": "ocpp1.6" }),
+      server,
+    );
+    expect(await answer).toBeUndefined();
+    const answers = (ws: FakeBunSocket, code: number | undefined): void =>
+      queueMicrotask(() => adapter.websocket.close(ws, code ?? 1005, ""));
+    adapter.websocket.open(fakeSocket(upgrades[0]?.data, 10, answers));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(told.map(({ type }) => type)).toStrictEqual(["connection-opened", "session-opened"]);
+  });
+});
+
+// The wire facts that only Bun can show, from `websocket-bun-runtime.ts` run by
+// `bun`, which CI installs with mise.
+describe("the Bun server adapter under Bun", () => {
+  it("writes what OCPP requires on the raw HTTP answers", () => {
+    const script = fileURLToPath(new URL("websocket-bun-runtime.ts", import.meta.url));
+    const ran = spawnSync("bun", [script], { encoding: "utf8", timeout: 20_000 });
+    expect(ran.stderr).toBe("");
+    expect(ran.status).toBe(0);
+    expect(JSON.parse(ran.stdout)).toStrictEqual({
+      selected: { status: 101, protocol: "ocpp1.6", extensions: null },
+      foreign: { status: 101, protocol: null, extensions: null },
+      absent: { status: 101, protocol: null, extensions: null },
+      identity: { status: 404 },
+      duplicate: { status: 409 },
+      plain: { status: 426 },
+      // Delivered whole: the bridge refuses it as no OCPP frame, and the station closes.
+      atLimit: { delivered: 1, events: ["refused-frame", "session-ended", "connection-closed"] },
+      // Refused by Bun from its header: the core never reads it.
+      beyondLimit: {
+        code: 1009,
+        delivered: 0,
+        events: ["limit", "session-ended", "connection-closed"],
+      },
+      paths: ["/ocpp/", "/ocpp/", "/ocpp/C%2FP9?token=a"],
+    });
+  });
+});

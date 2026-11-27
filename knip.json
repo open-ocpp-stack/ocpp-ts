@@ -24,7 +24,8 @@
         "src/validation/v16.ts",
         "src/validation/v201.ts",
         "src/validation/v21.ts",
-        "test/**/*.{test,types}.{ts,mjs}"
+        "test/**/*.{test,types}.{ts,mjs}",
+        "test/websocket-bun-runtime.ts"
       ],
       "project": ["src/**/*.ts", "test/**/*.{ts,mjs}"]
     }
