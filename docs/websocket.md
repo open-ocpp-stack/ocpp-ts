@@ -151,7 +151,8 @@ parsers and runtimes remove from a path, percent-encoded or not (RFC 3986
 (implementation policy).
 
 The CSMS checks the identity for the version it selected, and refuses an
-invalid one with 404 before any upgrade:
+invalid one with 404 before any upgrade. The specifications ask for 404 only
+for an identity the CSMS does not recognize:
 
 > "If the Central System does not recognize the charge point identifier in the
 > URL path, it SHOULD send an HTTP response with status 404 and abort the
@@ -159,7 +160,9 @@ invalid one with 404 before any upgrade:
 > in J201 §3.2 and J21 §3.3.
 
 The SDK does not know which identities a CSMS recognizes: it refuses only those
-the version forbids. The station checks its identity before any I/O, for every
+the version forbids (missing, malformed or too long). Answering those with the
+same 404 is an interpretation of that SHOULD (implementation policy), not what
+it states. The station checks its identity before any I/O, for every
 version it offers, as the CSMS may select any of them (implementation policy).
 
 ### Failures
@@ -180,9 +183,15 @@ query or userinfo, the headers or the runtime's error message.
 | `network`              | the connection failed, or the runtime cannot tell why                    |
 | `auth-refused`, `tls`  | not given yet: the security profiles of [#26][i26]                       |
 
-The CSMS answers before any upgrade, all statuses but 404 being implementation
-policy: 404 for an invalid identity, 409 for a refused duplicate and 503 beyond
-a limit. An accepted connection is told as
+The CSMS answers before any upgrade, every status being implementation policy:
+404 for an invalid identity (the interpretation above), 409 for a refused
+duplicate and 503 beyond a limit. A request that passed these checks and that
+the runtime refuses itself (with `ws`, a bad `Sec-WebSocket-Version` or
+`Sec-WebSocket-Key`, for instance) is told at once as `network`, and its
+pending slot is released. When the `ids` port of the endpoint throws while the
+CSMS opens the session of an accepted connection, the socket closes with 1011,
+the handshake is told as `aborted`, and the identity and the slot are released.
+An accepted connection is told as
 `connection-opened` before its `session-opened`, and `connection-closed` after
 its `session-ended` ([events](rpc.md#events)).
 
@@ -206,6 +215,14 @@ without a default).
 | `handshakeTimeoutMs`   | 10,000        | `timeout`; also bounds the close of a replaced connection  |
 | `maxPendingHandshakes` | 64            | 503 (listener)                                             |
 | `maxConnections`       | none          | 503 (listener); counts the pending handshakes and the live |
+
+An invalid limit is a programmer error: `listenWebSocket` and
+`connectWebSocket` throw a `TypeError` before any I/O. `maxFrameBytes` is an
+integer from 1 to 2^31 − 1; `maxPendingHandshakes` and `maxConnections` are
+integers from 0 to 2^31 − 1, and `maxConnections` may also be `Infinity`, its
+default; `pingIntervalMs` and `pongTimeoutMs` are finite and at least 0;
+`handshakeTimeoutMs` is finite and above 0. A limit given as `undefined` takes
+its default.
 
 The outbound queue keeps the `QueueLimits` of the [session](rpc.md#limits).
 
