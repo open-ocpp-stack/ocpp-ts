@@ -1,9 +1,14 @@
 // The events of an endpoint (ADR 0016): the start and the end of its sessions,
 // and every event of its sessions with the connection it came from.
 import { observe, timestamp } from "./events.js";
-import type { EndpointEvent, Initiator, SessionEvent, SessionLife } from "./events.js";
+import type { EndpointEvent, Initiator, SessionEvent } from "./events.js";
 import { drawUnused } from "./outbound.js";
 import type { Clock, IdGenerator } from "./ports.js";
+
+/** What became of a session, before it is numbered and dated. */
+type Life =
+  | { readonly type: "session-opened" }
+  | { readonly type: "session-ended"; readonly initiator: Initiator };
 
 /** One session, as its endpoint follows it. */
 interface Connection {
@@ -62,7 +67,7 @@ export function createEndpointEvents(clock: Clock, ids: IdGenerator): EndpointEv
     open({ connectionId, identity }) {
       live.add(connectionId);
       const of = { connectionId, identity };
-      const own = (life: SessionLife) => {
+      const own = (life: Life) => {
         // Read first: a clock may have the session emit.
         const at = timestamp(clock);
         tell(Object.freeze({ ...life, ...of, sequence: ++last, at }));

@@ -176,7 +176,7 @@ type ConnectionOf = {
  * the transport of this endpoint closed it, `peer` when the other side did,
  * `network` when it was lost with neither side closing it.
  */
-export type SessionLife =
+type SessionLife =
   | { readonly type: "session-opened" }
   | { readonly type: "session-ended"; readonly initiator: "local" | "peer" | "network" };
 
