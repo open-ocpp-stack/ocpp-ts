@@ -64,19 +64,19 @@ describe("connectWebSocket", () => {
   it("offers every version of the station in its order, at the URL of the identity", () => {
     const { client, opened } = fakeClient();
     void connectWebSocket(station([offer21, offer16, offer201]), {
-      url: "wss://user:pass@csms.example/ocpp?token=t",
+      url: "wss://csms.example/ocpp?token=t",
       identity: "CP 1",
       client,
     });
     expect(opened).toHaveLength(0);
     void connectWebSocket(station([offer21, offer16]), {
-      url: "wss://user:pass@csms.example/ocpp/?token=t",
+      url: "wss://csms.example/ocpp/?token=t",
       identity: "CP1",
       client,
       limits: { maxFrameBytes: 512 },
     });
     expect(opened[0]).toMatchObject({
-      url: "wss://user:pass@csms.example/ocpp/CP1?token=t",
+      url: "wss://csms.example/ocpp/CP1?token=t",
       protocols: ["ocpp2.1", "ocpp1.6"],
       limits: { maxFrameBytes: 512 },
     });
@@ -260,7 +260,8 @@ describe("the ws client adapter", () => {
     http.on("upgrade", (_request, socket) => {
       socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
     });
-    const secret = url.replace("ws://", "ws://user:pass@") + "/ocpp?token=secret";
+    // Userinfo is refused before any I/O: see websocket-security.test.ts.
+    const secret = `${url}/ocpp?token=secret`;
     const refused = await connectWebSocket(station(), {
       url: secret,
       identity: "CP1",
@@ -275,7 +276,7 @@ describe("the ws client adapter", () => {
     // The WHATWG WebSocket tells no HTTP status.
     expect(viaGlobal).toStrictEqual({ ok: false, error: { kind: "network" } });
     for (const failure of [refused, viaGlobal]) {
-      expect(JSON.stringify(failure)).not.toMatch(/user|pass|token|secret|ocpp/);
+      expect(JSON.stringify(failure)).not.toMatch(/token|secret|ocpp/);
     }
   });
 

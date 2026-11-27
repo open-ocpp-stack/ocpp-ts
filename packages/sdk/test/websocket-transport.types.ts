@@ -17,6 +17,7 @@ import type {
   AcceptedWebSocketConnection,
   WebSocketListener,
 } from "../src/transports/websocket/listen.js";
+import type { WebSocketConfigurationError } from "../src/transports/websocket/security.js";
 import { offer16, offer21 } from "./session-peer.js";
 
 type Equal<A, B> =
@@ -36,7 +37,10 @@ const connecting = connectWebSocket(station, {
 });
 type Connection = WebSocketConnection<typeof station>;
 export type Connects = Expect<
-  Equal<typeof connecting, Promise<Result<Connection, HandshakeFailure>>>
+  Equal<
+    typeof connecting,
+    Promise<Result<Connection, HandshakeFailure | WebSocketConfigurationError>>
+  >
 >;
 declare const connection: Connection;
 export type Versions = Expect<Equal<Connection["session"]["version"], "2.1" | "1.6">>;

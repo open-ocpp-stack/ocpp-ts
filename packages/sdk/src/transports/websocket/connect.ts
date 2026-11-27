@@ -16,12 +16,14 @@ import { globalClient } from "./adapters/global-client.js";
 import { closable } from "./close.js";
 import { DEFAULT_MAX_FRAME_BYTES } from "./core/bridge.js";
 import type { SocketLimits } from "./core/bridge.js";
-import type { ClientAdapter, ClientOutcome } from "./core/client.js";
+import type { ClientAdapter, ClientOpenOptions, ClientOutcome } from "./core/client.js";
 import { encodeIdentity } from "./core/identity.js";
 import { checkDelay, checkSocketLimits } from "./core/limits.js";
 import { checkSelected, subprotocolOf } from "./core/subprotocol.js";
 import { openConnection } from "./open.js";
 import type { OpenConnection } from "./open.js";
+import { authorizationHeaders, planSecurity } from "./security.js";
+import type { WebSocketConfigurationError, WebSocketSecurity } from "./security.js";
 
 /** The limits of a station connection. All are implementation policy: OCPP gives none. */
 export interface WebSocketClientLimits extends SocketLimits {
@@ -39,6 +41,8 @@ export interface ConnectWebSocketOptions {
   readonly limits?: WebSocketClientLimits;
   /** What replaces the compatibility of the offers on this connection. */
   readonly compatibility?: CompatibilityOptions;
+  /** The security profile: 0 by default. */
+  readonly security?: WebSocketSecurity;
 }
 
 declare const connection: unique symbol;
@@ -82,6 +86,10 @@ function urlOf(url: string, segment: string): string {
  * `HandshakeFailure` that carries nothing of the URL, the answer or the
  * runtime: no session opens. `client` is `globalClient()` by default.
  *
+ * `security` is profile 0 by default. A configuration it refuses, also before
+ * any I/O, is a `WebSocketConfigurationError` (see `planSecurity`). A password
+ * provider is called once, within `handshakeTimeoutMs`, before the handshake.
+ *
  * `close(connection)` closes the connection with 1000: see {@link close}.
  *
  * @throws TypeError when `station` was not created by `createStation`, `url` is
@@ -94,7 +102,7 @@ function urlOf(url: string, segment: string): string {
 export function connectWebSocket<const S extends Endpoint<"station", Offers>>(
   station: S,
   options: ConnectWebSocketOptions,
-): Promise<Result<WebSocketConnection<S>, HandshakeFailure>> {
+): Promise<Result<WebSocketConnection<S>, HandshakeFailure | WebSocketConfigurationError>> {
   const endpoint = endpointInternals(station, "station");
   const { url, identity, client = globalClient(), compatibility } = options;
   const limits = checkSocketLimits(options.limits, "connection");
@@ -115,6 +123,10 @@ export function connectWebSocket<const S extends Endpoint<"station", Offers>>(
   }
   const target = urlOf(url, segment);
   const { handshakeTimeoutMs = 10_000, ...socketLimits } = limits;
+  const versions = offers.map(({ version }) => version);
+  const plan = planSecurity(options.security, { url, identity, versions, client });
+  if (!plan.ok) return Promise.resolve(plan);
+  const security = plan.value;
 
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -176,19 +188,30 @@ export function connectWebSocket<const S extends Endpoint<"station", Offers>>(
       abort?.();
       fail({ kind: "timeout" });
     });
-    try {
-      abort = client.open(
-        target,
-        protocols,
-        { maxFrameBytes: socketLimits.maxFrameBytes ?? DEFAULT_MAX_FRAME_BYTES },
-        done,
-      );
-    } catch {
-      // A client adapter that throws opened nothing: what it says is not kept.
+    const open = (headers?: ClientOpenOptions): void => {
+      try {
+        abort = client.open(
+          target,
+          protocols,
+          { maxFrameBytes: socketLimits.maxFrameBytes ?? DEFAULT_MAX_FRAME_BYTES },
+          done,
+          headers,
+        );
+      } catch {
+        // A client adapter that throws opened nothing: what it says is not kept.
+        if (settled) return;
+        settled = true;
+        cancel();
+        fail({ kind: "network" });
+      }
+    };
+    if (security === undefined) return open();
+    void authorizationHeaders(security).then((headers) => {
       if (settled) return;
+      if (headers.ok) return open({ headers: headers.value });
       settled = true;
       cancel();
-      fail({ kind: "network" });
-    }
+      resolve(headers);
+    });
   });
 }

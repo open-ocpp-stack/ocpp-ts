@@ -7,7 +7,11 @@
 // - a message is buffered whole before it is delivered: only the bridge's own
 //   check of `maxFrameBytes` bounds it, after the runtime read it;
 // - no ping, no completion of a write, and no close code but 1000 and
-//   3000–4999: another code closes with none.
+//   3000–4999: another code closes with none;
+// - headers: the `WebSocket` of Node 22 and later (undici) and that of Bun take
+//   `{ protocols, headers }` (probed on Node 26.13.1 and Bun 1.4.5, 2026-11, with
+//   an `Authorization` header that reached a loopback server); a browser takes
+//   none (not probed), nor does any runtime this adapter cannot tell apart.
 import type { ClientAdapter, ClientOutcome } from "../core/client.js";
 import { relay } from "../core/socket.js";
 import type { ClientSocket } from "../core/socket.js";
@@ -28,9 +32,35 @@ interface WhatwgSocket {
   ): void;
 }
 
-/** The WHATWG `WebSocket` class. */
+/** The WHATWG `WebSocket` class, with the options of undici and Bun. */
 interface WhatwgSocketClass {
-  new (url: string, protocols: string[]): WhatwgSocket;
+  new (
+    url: string,
+    protocols:
+      | string[]
+      | { readonly protocols: string[]; readonly headers: Record<string, string> },
+  ): WhatwgSocket;
+}
+
+/** The globals that tell the runtimes apart, read without importing any. */
+interface RuntimeScope {
+  readonly Bun?: unknown;
+  readonly Deno?: unknown;
+  readonly process?: { readonly versions?: { readonly node?: unknown } };
+}
+
+/**
+ * Whether the global `WebSocket` of `scope` takes headers: on Bun, and on
+ * Node 22 and later. Anything else, Deno and browsers included, is refused:
+ * not probed.
+ */
+export function globalTakesHeaders(scope: RuntimeScope): boolean {
+  if (scope.Bun !== undefined) return true;
+  if (scope.Deno !== undefined) return false;
+  const node = scope.process?.versions?.node;
+  if (typeof node !== "string") return false;
+  const major = Number(/^(\d+)\./.exec(node)?.[1]);
+  return major >= 22;
 }
 
 /** Whether a WHATWG `WebSocket` lets a script close with `code`. */
@@ -74,7 +104,8 @@ export function globalClient(): ClientAdapter {
     throw new TypeError("The runtime has no global WebSocket: give connectWebSocket a client");
   }
   return {
-    open(url, protocols, _limits, done) {
+    capabilities: { headers: globalTakesHeaders(globalThis as RuntimeScope) },
+    open(url, protocols, _limits, done, options) {
       let finished = false;
       const once = (outcome: ClientOutcome): void => {
         if (finished) return;
@@ -83,7 +114,10 @@ export function globalClient(): ClientAdapter {
       };
       let ws: WhatwgSocket;
       try {
-        ws = new WebSocket(url, [...protocols]);
+        ws =
+          options?.headers === undefined
+            ? new WebSocket(url, [...protocols])
+            : new WebSocket(url, { protocols: [...protocols], headers: { ...options.headers } });
       } catch {
         // What the runtime says of the URL is not kept.
         queueMicrotask(() => once({ kind: "network" }));

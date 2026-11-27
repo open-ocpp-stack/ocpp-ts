@@ -6,7 +6,8 @@
 // `haveLength`); the events `upgrade` (response), emitted before ws checks the
 // subprotocol the server selected and fails the handshake when it was not
 // offered, `unexpected-response` (request, response), after which ws aborts
-// nothing by itself, and `open`.
+// nothing by itself, and `open`; and the option `headers`, added to the
+// upgrade request.
 import type { ClientAdapter, ClientOutcome } from "../core/client.js";
 import { fromWs } from "./ws-socket.js";
 import type { WsSocket } from "./ws-socket.js";
@@ -31,18 +32,24 @@ export interface WsClientClass {
   new (
     address: string,
     protocols: string[],
-    options: { readonly perMessageDeflate: false; readonly maxPayload: number },
+    options: {
+      readonly perMessageDeflate: false;
+      readonly maxPayload: number;
+      readonly headers?: Record<string, string>;
+    },
   ): WsClientSocket;
 }
 
 /**
  * The client adapter of `ws`: give it the `WebSocket` class of `ws`. It never
  * offers `permessage-deflate`, and ws refuses a frame beyond `maxFrameBytes`
- * from its header. A refused upgrade gives its HTTP status alone.
+ * from its header. A refused upgrade gives its HTTP status alone. It sends
+ * the headers of the security profiles.
  */
 export function wsClient(WebSocket: WsClientClass): ClientAdapter {
   return {
-    open(url, protocols, limits, done) {
+    capabilities: { headers: true },
+    open(url, protocols, limits, done, options) {
       let finished = false;
       const once = (outcome: ClientOutcome): void => {
         if (finished) return;
@@ -54,6 +61,7 @@ export function wsClient(WebSocket: WsClientClass): ClientAdapter {
         ws = new WebSocket(url, [...protocols], {
           perMessageDeflate: false,
           maxPayload: limits.maxFrameBytes,
+          ...(options?.headers === undefined ? {} : { headers: { ...options.headers } }),
         });
       } catch {
         // What ws says of the URL is not kept.
