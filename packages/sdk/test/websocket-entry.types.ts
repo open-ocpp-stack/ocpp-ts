@@ -11,6 +11,7 @@ import {
   connectWebSocket,
   globalClient,
   listenWebSocket,
+  retryBackOff,
   wsClient,
   wsServerAdapter,
 } from "../src/transports/websocket/index.js";
@@ -29,11 +30,17 @@ import type {
   ClientCapabilities,
   ClientOpenOptions,
   ClientTlsOptions,
+  CloseOptions,
+  ConnectFailure,
   ConnectionInfo,
+  ConnectorState,
   ConnectWebSocketOptions,
   HandshakeFailure,
+  InvalidState,
+  ListenerState,
   ListenWebSocketOptions,
   PeerCertificate,
+  RetryBackOffOptions,
   Secret,
   ServerAdapter,
   WebSocketClientLimits,
@@ -51,7 +58,6 @@ import type {
   WsHttpServer,
   WsServerClass,
 } from "../src/transports/websocket/index.js";
-import type { ConnectFailure } from "../src/transports/websocket/connect.js";
 import * as entry from "../src/transports/websocket/index.js";
 import { offer16 } from "./session-peer.js";
 
@@ -91,7 +97,22 @@ const listenOptions: ListenWebSocketOptions = {
   duplicates: "replace",
 };
 export const listener: WebSocketListener = listenWebSocket(csms, listenOptions);
-export const stopping: Promise<void> = close(listener);
+const closeOptions: CloseOptions = { drain: 5000 };
+export const stopping: Promise<void> = close(listener, closeOptions);
+
+// The lifecycle: the states, the failures and the reconnection backoff.
+export type Failures = Expect<Equal<ConnectFailure, HandshakeFailure | InvalidState>>;
+export type Connector = Expect<
+  Equal<ConnectorState, "connecting" | "connected" | "reconnect-wait" | "closed">
+>;
+export type Listening = Expect<Equal<ListenerState, WebSocketListener["state"]>>;
+export type Invalid = Expect<Equal<InvalidState["state"], ConnectorState>>;
+const backoffOptions: RetryBackOffOptions = { waitMinimum: 1000, randomRange: 500, repeatTimes: 3 };
+export const backoff: (attempt: number) => number = retryBackOff(backoffOptions);
+export const reconnecting: ConnectWebSocketOptions = {
+  ...connectOptions,
+  reconnect: { backoff: retryBackOff(backoffOptions) },
+};
 
 // What `Bun.serve` gets.
 export type Fetch = Expect<
@@ -107,6 +128,14 @@ export type Opened = Expect<Equal<Parameters<BunWebSocketHandler["open"]>[0], Bu
 export const noIdentity: ConnectWebSocketOptions = { url: "ws://h" };
 // @ts-expect-error A listener needs a server adapter.
 export const noServer: ListenWebSocketOptions = {};
+// @ts-expect-error A drain is a number of milliseconds.
+export const drainFlag: CloseOptions = { drain: true };
+// @ts-expect-error A listener has no reconnect-wait.
+export const waiting: ListenerState = "reconnect-wait";
+// @ts-expect-error A connector is never "open": its connection is.
+export const opened: ConnectorState = "open";
+// @ts-expect-error A backoff needs its repeat times.
+export const noRepeat: RetryBackOffOptions = { waitMinimum: 1000, randomRange: 500 };
 
 // The modules behind the adapters stay internal.
 // @ts-expect-error The session of a connection opens inside the transport.
@@ -117,6 +146,14 @@ export const closing = entry.closable;
 export const bridging = entry.bridgeSocket;
 // @ts-expect-error The default frame limit is documented, not exported.
 export const limit = entry.DEFAULT_MAX_FRAME_BYTES;
+// @ts-expect-error The connector behind connectWebSocket is internal.
+export const connector = entry.connectStation;
+// @ts-expect-error So is its attempt.
+export const attempt = entry.attemptConnection;
+// @ts-expect-error The state machines are internal: a state is read, never moved.
+export const machine = entry.stateMachine;
+// @ts-expect-error So are the transitions of a listener.
+export const moves = entry.listenerTransitions;
 // @ts-expect-error The adapter of a ws socket is internal.
 export const socket = entry.fromWs;
 
