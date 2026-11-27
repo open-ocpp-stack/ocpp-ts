@@ -83,6 +83,24 @@ void connectWebSocket(station, {
   identity: "CP1",
   signal: new AbortController().signal,
 });
+void connectWebSocket(station, {
+  url: "ws://h",
+  identity: "CP1",
+  reconnect: { backoff: retryBackOff({ waitMinimum: 1000, randomRange: 0, repeatTimes: 3 }) },
+});
+void connectWebSocket(station, {
+  url: "ws://h",
+  identity: "CP1",
+  reconnect: { backoff: (attempt) => attempt * 1000 },
+});
+// @ts-expect-error A reconnection needs its backoff.
+void connectWebSocket(station, { url: "ws://h", identity: "CP1", reconnect: {} });
+void connectWebSocket(station, {
+  url: "ws://h",
+  identity: "CP1",
+  // @ts-expect-error A backoff gives a delay, not a promise of one.
+  reconnect: { backoff: async () => 1000 },
+});
 // @ts-expect-error A signal is an AbortSignal, not its controller.
 void connectWebSocket(station, { url: "ws://h", identity: "CP1", signal: new AbortController() });
 // @ts-expect-error Nor a flag.

@@ -1,0 +1,342 @@
+// The reconnection of a station connector (ADR 0016, J201 §5.4): once its
+// connection is lost, it waits the delay of its backoff, then makes a new
+// attempt, with a new connection id and session, until one opens or `close`
+// ends it. Over a fake client adapter on virtual time.
+import { describe, expect, it } from "vite-plus/test";
+
+import { createStation } from "../src/index.js";
+import type { EndpointEvent } from "../src/index.js";
+import type { IdGenerator } from "../src/rpc/ports.js";
+import { endpointInternals } from "../src/rpc/endpoint.js";
+import { createSeededIds, createVirtualTime } from "../src/testing/index.js";
+import { close } from "../src/transports/websocket/close.js";
+import type { ClientAdapter, ClientOutcome } from "../src/transports/websocket/core/client.js";
+import type { ClientSocket, SocketListener } from "../src/transports/websocket/core/socket.js";
+import { connectWebSocket } from "../src/transports/websocket/connect.js";
+import { offer16 } from "./session-peer.js";
+
+interface Opened {
+  readonly done: (outcome: ClientOutcome) => void;
+  aborted: boolean;
+}
+
+/** An adapter whose handshakes a test settles. */
+function fakeClient() {
+  const opened: Opened[] = [];
+  const client: ClientAdapter = {
+    open(_url, _protocols, _limits, done) {
+      const entry: Opened = { done, aborted: false };
+      opened.push(entry);
+      return () => void (entry.aborted = true);
+    },
+  };
+  return { client, opened };
+}
+
+/** A socket the server opened with 1.6; its peer answers a close, or ends it. */
+function clientSocket() {
+  let peer: SocketListener | undefined;
+  const closes: number[] = [];
+  const socket: ClientSocket = {
+    readyState: 1,
+    protocol: "ocpp1.6",
+    send: () => {},
+    close(code) {
+      closes.push(code);
+      queueMicrotask(() => peer?.close(code, true));
+    },
+    listen: (listener) => void (peer = listener),
+  };
+  return { socket, closes, ends: (code: number, clean: boolean) => peer?.close(code, clean) };
+}
+
+function setup(
+  options: { readonly backoff?: (attempt: number) => number; readonly ids?: IdGenerator } = {},
+) {
+  const time = createVirtualTime();
+  const { backoff = (attempt: number) => attempt * 1000, ids } = options;
+  const station = createStation({ offers: [offer16], ...time, ...(ids !== undefined && { ids }) });
+  const told: EndpointEvent[] = [];
+  endpointInternals(station, "station").events.on((event) => told.push(event));
+  const { client, opened } = fakeClient();
+  const connect = () =>
+    connectWebSocket(station, { url: "ws://h", identity: "CP1", client, reconnect: { backoff } });
+  /** Opens the handshake `index` with a new socket. */
+  const open = (index: number) => {
+    const made = clientSocket();
+    opened[index]?.done({ kind: "open", socket: made.socket });
+    return made;
+  };
+  const flush = () => time.advance(0);
+  const scheduled = () => told.filter(({ type }) => type === "reconnect-scheduled");
+  const opens = () =>
+    told.flatMap((event) => (event.type === "connection-opened" ? [event.connectionId] : []));
+  return { time, told, opened, connect, open, flush, scheduled, opens };
+}
+
+async function connected(options: Parameters<typeof setup>[0] = {}) {
+  const context = setup(options);
+  const connecting = context.connect();
+  const socket = context.open(0);
+  const result = await connecting;
+  if (!result.ok) throw new Error("Not connected");
+  return { ...context, connection: result.value, socket };
+}
+
+describe("a connector with reconnect, once its connection is lost", () => {
+  it.each([
+    ["the peer closed it", 1000, true],
+    ["the network lost it", 1006, false],
+  ])("waits, then connects again when %s", async (_, code, clean) => {
+    const { time, opened, open, flush, scheduled, connection, socket } = await connected();
+    const { connectionId, session } = connection;
+    socket.ends(code, clean);
+    await flush();
+    expect(connection.state).toBe("reconnect-wait");
+    expect(scheduled()).toMatchObject([
+      { type: "reconnect-scheduled", attempt: 1, delay: 1000, identity: "CP1" },
+    ]);
+    // The handle gives the ended connection until another one opens.
+    expect(connection.connectionId).toBe(connectionId);
+    expect(connection.session).toBe(session);
+    await time.advance(999);
+    expect(opened).toHaveLength(1);
+    await time.advance(1);
+    expect(opened).toHaveLength(2);
+    expect(connection.state).toBe("connecting");
+    open(1);
+    await flush();
+    expect(connection.state).toBe("connected");
+    expect(connection.connectionId).not.toBe(connectionId);
+    expect(connection.session).not.toBe(session);
+    await close(connection);
+    expect(connection.state).toBe("closed");
+    expect(time.pending).toBe(0);
+  });
+
+  it("tells reconnect-scheduled after the connection-closed of the lost connection", async () => {
+    const { told, flush, connection, socket } = await connected();
+    socket.ends(1000, true);
+    await flush();
+    expect(told.map(({ type }) => type).slice(-3)).toStrictEqual([
+      "session-ended",
+      "connection-closed",
+      "reconnect-scheduled",
+    ]);
+    await close(connection);
+  });
+
+  it("waits longer after each failed attempt, and from 1 again once connected", async () => {
+    const { time, opened, open, flush, scheduled, connection, socket } = await connected();
+    socket.ends(1006, false);
+    await flush();
+    await time.advance(1000);
+    opened[1]?.done({ kind: "network" });
+    await flush();
+    expect(connection.state).toBe("reconnect-wait");
+    await time.advance(2000);
+    opened[2]?.done({ kind: "http-status", status: 503 });
+    await flush();
+    await time.advance(3000);
+    opened[3]?.done({ kind: "network" });
+    await flush();
+    await time.advance(4000);
+    const next = open(4);
+    await flush();
+    expect(connection.state).toBe("connected");
+    next.ends(1006, false);
+    await flush();
+    expect(
+      scheduled().map((event) => [event.type === "reconnect-scheduled" && event.attempt]),
+    ).toStrictEqual([[1], [2], [3], [4], [1]]);
+    await close(connection);
+    expect(time.pending).toBe(0);
+  });
+
+  it("times a reconnection handshake out as any other", async () => {
+    const { time, opened, flush, scheduled, connection, socket } = await connected();
+    socket.ends(1006, false);
+    await flush();
+    await time.advance(1000);
+    await time.advance(10_000);
+    expect(opened[1]?.aborted).toBe(true);
+    expect(connection.state).toBe("reconnect-wait");
+    expect(scheduled()).toHaveLength(2);
+    await close(connection);
+  });
+});
+
+describe("a connector with reconnect, closed", () => {
+  it("while connected, schedules nothing", async () => {
+    const { time, flush, scheduled, connection, socket } = await connected();
+    await close(connection);
+    await flush();
+    expect(socket.closes).toStrictEqual([1000]);
+    expect(connection.state).toBe("closed");
+    expect(scheduled()).toStrictEqual([]);
+    expect(time.pending).toBe(0);
+  });
+
+  it("while it waits, cancels the attempt and frees the identity", async () => {
+    const { time, opened, connect, flush, connection, socket } = await connected();
+    socket.ends(1000, true);
+    await flush();
+    await close(connection);
+    expect(connection.state).toBe("closed");
+    expect(time.pending).toBe(0);
+    await time.advance(60_000);
+    expect(opened).toHaveLength(1);
+    const again = connect();
+    expect(opened).toHaveLength(2);
+    opened[1]?.done({ kind: "network" });
+    expect(await again).toStrictEqual({ ok: false, error: { kind: "network" } });
+  });
+
+  it("while it reconnects, aborts the attempt and closes a late socket", async () => {
+    const { time, told, opened, open, connect, flush, scheduled, connection, socket } =
+      await connected();
+    socket.ends(1006, false);
+    await flush();
+    await time.advance(1000);
+    expect(connection.state).toBe("connecting");
+    await close(connection);
+    expect(opened[1]?.aborted).toBe(true);
+    expect(connection.state).toBe("closed");
+    expect(time.pending).toBe(0);
+    const late = open(1);
+    expect(late.closes).toStrictEqual([1000]);
+    expect(told.filter(({ type }) => type === "connection-opened")).toHaveLength(1);
+    await time.advance(60_000);
+    expect(opened).toHaveLength(2);
+    expect(scheduled()).toHaveLength(1);
+    const again = connect();
+    expect(opened).toHaveLength(3);
+    opened[2]?.done({ kind: "network" });
+    await again;
+  });
+
+  it("right as its attempt opened, closes that connection", async () => {
+    const { time, open, flush, connection, socket } = await connected();
+    socket.ends(1006, false);
+    await flush();
+    await time.advance(1000);
+    const next = open(1);
+    await close(connection);
+    expect(next.closes).toStrictEqual([1000]);
+    expect(connection.state).toBe("closed");
+    expect(time.pending).toBe(0);
+  });
+});
+
+describe("a connector with reconnect, whose first attempt fails", () => {
+  it("resolves the failure, and makes no other attempt", async () => {
+    const { time, opened, connect, scheduled } = setup();
+    const connecting = connect();
+    opened[0]?.done({ kind: "http-status", status: 404 });
+    expect(await connecting).toStrictEqual({
+      ok: false,
+      error: { kind: "http-status", status: 404 },
+    });
+    expect(time.pending).toBe(0);
+    await time.advance(60_000);
+    expect(opened).toHaveLength(1);
+    expect(scheduled()).toStrictEqual([]);
+  });
+});
+
+describe("a backoff that fails", () => {
+  const failing = new Error("backoff failed");
+  it.each<[string, () => number, Error | typeof TypeError]>([
+    [
+      "throws",
+      () => {
+        throw failing;
+      },
+      failing,
+    ],
+    ["gives a negative delay", () => -1, TypeError],
+    ["gives NaN", () => Number.NaN, TypeError],
+    ["gives an infinite delay", () => Infinity, TypeError],
+    ["gives no number", () => "1000" as unknown as number, TypeError],
+  ])("%s: closes the connector, whose close rejects with it", async (_, backoff, expected) => {
+    const { time, opened, connect, flush, scheduled, connection, socket } = await connected({
+      backoff,
+    });
+    socket.ends(1006, false);
+    await flush();
+    expect(connection.state).toBe("closed");
+    expect(scheduled()).toStrictEqual([]);
+    expect(time.pending).toBe(0);
+    if (expected instanceof Error) await expect(close(connection)).rejects.toBe(expected);
+    else await expect(close(connection)).rejects.toThrow(expected);
+    const again = connect();
+    expect(opened).toHaveLength(2);
+    opened[1]?.done({ kind: "network" });
+    await again;
+  });
+
+  it("is refused before any I/O when it is not a function", () => {
+    const { opened } = setup();
+    const station = createStation({ offers: [offer16] });
+    const options = { url: "ws://h", identity: "CP1", reconnect: { backoff: 1000 } };
+    // @ts-expect-error A backoff is a function of the attempt.
+    expect(() => connectWebSocket(station, options)).toThrow(TypeError);
+    expect(opened).toHaveLength(0);
+  });
+});
+
+describe("the connection ids of a connector", () => {
+  it("differ over three reconnections, with seeded ids", async () => {
+    const { time, open, flush, opens, connection, socket } = await connected({
+      ids: createSeededIds(7),
+    });
+    let current = socket;
+    for (let index = 1; index <= 3; index += 1) {
+      current.ends(1006, false);
+      await flush();
+      await time.advance(1000);
+      current = open(index);
+      await flush();
+    }
+    expect(opens()).toHaveLength(4);
+    expect(new Set(opens()).size).toBe(4);
+    await close(connection);
+  });
+
+  it("are drawn again when the ids repeat one of a past connection", async () => {
+    const given = ["a", "a", "b"];
+    const ids: IdGenerator = { next: () => given.shift() ?? "z" };
+    const { time, open, flush, opens, connection, socket } = await connected({ ids });
+    socket.ends(1006, false);
+    await flush();
+    await time.advance(1000);
+    open(1);
+    await flush();
+    expect(opens()).toStrictEqual(["a", "b"]);
+    expect(connection.connectionId).toBe("b");
+    await close(connection);
+  });
+
+  it("close the connector, whose close rejects, when the ids fail", async () => {
+    const failing = new Error("ids failed");
+    let fail = false;
+    const seeded = createSeededIds(3);
+    const ids: IdGenerator = {
+      next() {
+        if (fail) throw failing;
+        return seeded.next();
+      },
+    };
+    const { time, open, flush, connection, socket } = await connected({ ids });
+    socket.ends(1006, false);
+    await flush();
+    await time.advance(1000);
+    fail = true;
+    const next = open(1);
+    await flush();
+    expect(next.closes).toStrictEqual([1011]);
+    expect(connection.state).toBe("closed");
+    expect(time.pending).toBe(0);
+    await expect(close(connection)).rejects.toBe(failing);
+  });
+});

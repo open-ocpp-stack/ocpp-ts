@@ -244,6 +244,17 @@ export type ConnectionLife =
       readonly clean: boolean;
       readonly initiator: Initiator;
     } & ConnectionOf)
+  /**
+   * A station connector of `identity` makes its next attempt to reconnect in
+   * `delay` milliseconds: `attempt` is 1 after its connection was lost, and one
+   * more after each failed attempt.
+   */
+  | {
+      readonly type: "reconnect-scheduled";
+      readonly attempt: number;
+      readonly delay: number;
+      readonly identity: string;
+    }
   /** A limit of this endpoint refused a handshake or closed a connection, which it names when known. */
   | ({
       readonly type: "limit";

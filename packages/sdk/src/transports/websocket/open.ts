@@ -42,7 +42,7 @@ export interface OpenConnection {
  * Opens the session of `socket` on `offer`.
  *
  * @throws Error when the ids of the endpoint give 16 ids in a row that its live
- * connections have, and what they throw.
+ * connections or `past` have, and what they throw.
  */
 export function openConnection(
   endpoint: EndpointInternals,
@@ -54,14 +54,16 @@ export function openConnection(
     /** What keys its history and orphans on the endpoint. Default: `identity`. */
     readonly key?: string;
     readonly limits: SocketLimits | undefined;
+    /** Ids the connection may not have: those of the past connections of its connector. */
+    readonly past?: ReadonlySet<string> | undefined;
   },
 ): OpenConnection {
   const { events } = endpoint;
-  const { role, offer, socket, identity, key = identity, limits } = options;
+  const { role, offer, socket, identity, key = identity, limits, past } = options;
   let connectionId: string;
   try {
     // Before the first message id of the session.
-    connectionId = events.connectionId();
+    connectionId = events.connectionId(past);
   } catch (error) {
     // 1011 is implementation policy: OCPP names no close code (J16, J201, J21).
     socket.close(1011);

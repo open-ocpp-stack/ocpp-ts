@@ -13,6 +13,7 @@ import type { HandshakeFailure } from "../../rpc/handshake.js";
 import { globalClient } from "./adapters/global-client.js";
 import { attemptConnection } from "./attempt.js";
 import { connectStation } from "./connector.js";
+import type { Attempting } from "./connector.js";
 import type { SocketLimits } from "./core/bridge.js";
 import type { ClientAdapter } from "./core/client.js";
 import { encodeIdentity } from "./core/identity.js";
@@ -37,6 +38,11 @@ export interface ConnectWebSocketOptions {
   readonly compatibility?: CompatibilityOptions;
   /** Aborts the handshake; once connected, it does nothing. */
   readonly signal?: AbortSignal;
+  /**
+   * Connects again once the connection is lost: `backoff` gives the delay, in
+   * milliseconds, before each attempt (see `retryBackOff`).
+   */
+  readonly reconnect?: { readonly backoff: (attempt: number) => number };
 }
 /**
  * The states of a station connector: `connecting` during an attempt,
@@ -109,19 +115,38 @@ function urlOf(url: string, segment: string): string {
  * makes no I/O and holds no identity. Once connected, the signal does nothing:
  * `close(connection)` closes the connection with 1000, see {@link close}.
  *
+ * With `reconnect`, once a connection that opened ends other than by `close`
+ * (the peer closed it, the network lost it, a limit closed it), the connector
+ * waits in `reconnect-wait` the delay that `backoff(attempt)` gives, told by a
+ * `reconnect-scheduled` event, then makes a new attempt in `connecting`:
+ * `attempt` is 1 after the loss, and one more after each failed attempt, until
+ * one opens a new connection, with a new connection id, never one of its past
+ * connections, and a new session. The handle then gives them; until then, it
+ * gives the ended ones. The calls of an ended session settle as at any end of a
+ * connection and are never sent again. A failed first attempt is resolved at
+ * once, as without `reconnect`: J201 §5.4 reconnects "When the connection is
+ * lost", and retrying a first attempt is left to the application. `close`
+ * ends a reconnection for good: it cancels the wait, or aborts the attempt.
+ *
+ * A backoff that throws, or gives a delay that is not a finite number of at
+ * least 0, is a programmer error: the connector closes, frees the identity,
+ * and `close(connection)` rejects with what it threw, or a `TypeError`. So
+ * does an ids port that throws while a reconnection opens.
+ *
  * @throws TypeError when `station` was not created by `createStation`, `url` is
  * not a `ws:` or `wss:` URL, or `compatibility` is malformed, as that of
  * `defineOffer`, or has a profile that does not list the version of an offer,
  * or a limit is invalid: `maxFrameBytes` not an integer from 1 to 2^31 - 1,
  * `pingIntervalMs` or `pongTimeoutMs` not a finite number from 0,
- * `handshakeTimeoutMs` not one above 0.
+ * `handshakeTimeoutMs` not one above 0, or the backoff of `reconnect` is not
+ * a function.
  */
 export function connectWebSocket<const S extends Endpoint<"station", Offers>>(
   station: S,
   options: ConnectWebSocketOptions,
 ): Promise<Result<WebSocketConnection<S>, ConnectFailure>> {
   const endpoint = endpointInternals(station, "station");
-  const { url, identity, client = globalClient(), compatibility, signal } = options;
+  const { url, identity, client = globalClient(), compatibility, signal, reconnect } = options;
   const limits = checkSocketLimits(options.limits, "connection");
   checkDelay(limits.handshakeTimeoutMs, "handshakeTimeoutMs", 0, true);
   const overrides = checkConnectionCompatibility(
@@ -140,10 +165,13 @@ export function connectWebSocket<const S extends Endpoint<"station", Offers>>(
   }
   const target = urlOf(url, segment);
   const { handshakeTimeoutMs = 10_000, ...socketLimits } = limits;
+  if (reconnect !== undefined && typeof reconnect.backoff !== "function") {
+    throw new TypeError("The backoff of a reconnection is a function of the attempt");
+  }
   // Before the connector: an aborted signal holds no identity.
   if (signal?.aborted) return Promise.resolve({ ok: false, error: { kind: "aborted" } });
 
-  const attempt = () =>
+  const attempt: Attempting = (attemptSignal, past) =>
     attemptConnection(endpoint, {
       client,
       target,
@@ -152,10 +180,18 @@ export function connectWebSocket<const S extends Endpoint<"station", Offers>>(
       identity,
       socketLimits,
       handshakeTimeoutMs,
-      signal,
+      signal: attemptSignal,
+      past,
     });
   // The handle of the connector is that of its type.
-  return connectStation(station, identity, attempt) as Promise<
-    Result<WebSocketConnection<S>, ConnectFailure>
-  >;
+  return connectStation(station, identity, attempt, {
+    signal,
+    ...(reconnect !== undefined && {
+      reconnect: {
+        backoff: reconnect.backoff,
+        scheduler: endpoint.scheduler,
+        events: endpoint.events,
+      },
+    }),
+  }) as Promise<Result<WebSocketConnection<S>, ConnectFailure>>;
 }

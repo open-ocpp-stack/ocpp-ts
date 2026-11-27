@@ -1,8 +1,10 @@
 // The station connector behind `connectWebSocket` (ADR 0016): its state, the
-// handle that gives its current connection, and the identities of a station
-// that one of its connectors holds until it is closed.
+// handle that gives its current connection, its reconnection, and the
+// identities of a station that one of its connectors holds until it is closed.
 import type { Result } from "../../model/index.js";
+import type { EndpointEvents } from "../../rpc/endpoint-events.js";
 import type { HandshakeFailure } from "../../rpc/handshake.js";
+import type { Scheduler } from "../../rpc/ports.js";
 import { closable } from "./close.js";
 import type { ConnectFailure, ConnectorState } from "./connect.js";
 import type { OpenConnection } from "./open.js";
@@ -30,17 +32,44 @@ export interface ConnectorHandle {
   readonly session: unknown;
 }
 
+/** One attempt, aborted by `signal`, whose connection has none of the `past` ids. */
+export type Attempting = (
+  signal: AbortSignal | undefined,
+  past: ReadonlySet<string>,
+) => Promise<Result<OpenConnection, HandshakeFailure>>;
+
+/** How a connector connects again once its connection is lost. */
+export interface Reconnection {
+  readonly backoff: (attempt: number) => number;
+  readonly scheduler: Scheduler;
+  readonly events: EndpointEvents;
+}
+
+/** The delay `backoff` gives for `attempt`. @throws TypeError on one that is not a delay. */
+function delayOf(backoff: (attempt: number) => number, attempt: number): number {
+  const delay: unknown = backoff(attempt);
+  if (typeof delay !== "number" || !Number.isFinite(delay) || delay < 0) {
+    const given = typeof delay === "number" ? String(delay) : "no number";
+    throw new TypeError(`The backoff gave ${given}, not a finite delay of at least 0`);
+  }
+  return delay;
+}
+
 /**
  * Starts the connector of `identity` for `station` with `attempt`, unless one
  * of that identity is not closed yet: that is an `invalid-state` failure, with
  * its state, and no attempt is made. A failed first attempt closes the
- * connector; so does the end of its connection. `close(handle)` closes its
- * connection and resolves once the connector is closed.
+ * connector. The end of its connection closes it too, unless `reconnect` is
+ * given and `close` did not end it: it then makes attempts after the delays of
+ * the backoff until one opens. `close(handle)` closes its connection, cancels
+ * the wait or aborts the attempt, and resolves once the connector is closed;
+ * it rejects with what the backoff or the ids threw when that closed it.
  */
 export function connectStation(
   station: object,
   identity: string,
-  attempt: () => Promise<Result<OpenConnection, HandshakeFailure>>,
+  attempt: Attempting,
+  options: { readonly signal?: AbortSignal | undefined; readonly reconnect?: Reconnection },
 ): Promise<Result<ConnectorHandle, ConnectFailure>> {
   let held = connectors.get(station);
   const existing = held?.get(identity);
@@ -49,21 +78,84 @@ export function connectStation(
   }
   if (held === undefined) connectors.set(station, (held = new Map()));
   const of = held;
+  const { reconnect } = options;
   const machine = stateMachine(connectorTransitions, "connecting");
   of.set(identity, machine);
+  const past = new Set<string>();
+  let closing = false;
+  // What closed the connector other than `close`: `close` rejects with it.
+  let failure: { readonly error: unknown } | undefined;
+  // Cancels the wait, or aborts the attempt, of a reconnection.
+  let stop: (() => void) | undefined;
+  // The attempt of a reconnection, until the connector has handled it.
+  let attempting: Promise<void> | undefined;
+
   const closed = (): void => {
+    if (machine.state === "closed") return;
     machine.to("closed");
     of.delete(identity);
   };
-  return attempt().then(
+  const fail = (error: unknown): void => {
+    failure = { error };
+    closed();
+  };
+
+  return attempt(options.signal, past).then(
     (attempted) => {
       if (!attempted.ok) {
         closed();
         return attempted;
       }
-      const current = attempted.value;
-      machine.to("connected");
-      void current.ended.then(closed);
+      let current = attempted.value;
+
+      const lost = (): void => {
+        if (closing || reconnect === undefined) return closed();
+        schedule(reconnect, 1);
+      };
+      const adopt = (opened: OpenConnection): Promise<void> | void => {
+        past.add(opened.connectionId);
+        current = opened;
+        if (closing) {
+          // `close` came once the attempt had opened it.
+          opened.close();
+          return opened.ended.then(closed);
+        }
+        machine.to("connected");
+        void opened.ended.then(lost);
+      };
+      const schedule = (given: Reconnection, number: number): void => {
+        let delay: number;
+        try {
+          delay = delayOf(given.backoff, number);
+        } catch (error) {
+          return fail(error);
+        }
+        machine.to("reconnect-wait");
+        // Before the event: a listener may close the connector.
+        stop = given.scheduler.schedule(delay, () => retry(given, number));
+        given.events.report({ type: "reconnect-scheduled", attempt: number, delay, identity });
+      };
+      const retry = (given: Reconnection, number: number): void => {
+        machine.to("connecting");
+        const controller = new AbortController();
+        stop = () => controller.abort();
+        attempting = attempt(controller.signal, past).then(
+          (outcome) => {
+            stop = undefined;
+            attempting = undefined;
+            if (outcome.ok) return adopt(outcome.value);
+            if (closing) return closed();
+            schedule(given, number + 1);
+          },
+          (error: unknown) => {
+            stop = undefined;
+            attempting = undefined;
+            fail(error);
+          },
+        );
+      };
+
+      adopt(current);
       const handle: ConnectorHandle = Object.freeze({
         get state() {
           return machine.state;
@@ -76,8 +168,18 @@ export function connectStation(
         },
       });
       closable(handle, async () => {
-        current.close();
-        await current.ended;
+        closing = true;
+        if (machine.state === "connected") {
+          current.close();
+          await current.ended;
+        } else if (machine.state === "reconnect-wait") {
+          stop?.();
+          closed();
+        } else if (machine.state === "connecting") {
+          stop?.();
+          await attempting;
+        }
+        if (failure !== undefined) throw failure.error;
       });
       return { ok: true, value: handle };
     },

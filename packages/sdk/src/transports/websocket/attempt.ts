@@ -28,6 +28,8 @@ export interface Attempt {
   readonly handshakeTimeoutMs: number;
   /** Aborts the handshake: the attempt resolves `aborted`. */
   readonly signal?: AbortSignal | undefined;
+  /** The ids of the past connections of the connector, which its connection may not have. */
+  readonly past?: ReadonlySet<string> | undefined;
 }
 
 /**
@@ -40,8 +42,17 @@ export function attemptConnection(
   endpoint: EndpointInternals,
   attempt: Attempt,
 ): Promise<Result<OpenConnection, HandshakeFailure>> {
-  const { client, target, offers, protocols, identity, socketLimits, handshakeTimeoutMs, signal } =
-    attempt;
+  const {
+    client,
+    target,
+    offers,
+    protocols,
+    identity,
+    socketLimits,
+    handshakeTimeoutMs,
+    signal,
+    past,
+  } = attempt;
   if (signal?.aborted) return Promise.resolve({ ok: false, error: { kind: "aborted" } });
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -78,6 +89,7 @@ export function attemptConnection(
               socket,
               identity,
               limits: socketLimits,
+              past,
             });
           } catch (error) {
             // The ids of the endpoint failed: it closed the socket.
