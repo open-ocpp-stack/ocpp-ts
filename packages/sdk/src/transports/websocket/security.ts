@@ -1,11 +1,11 @@
 // The security profiles of a station connection (#26, ADR 0016): profiles 0
-// to 2 (profile 3 comes with its TLS material). A configuration that would
+// to 3. A configuration that would
 // lower the profile, or send credentials where they do not belong, is refused
 // before any I/O with a `WebSocketConfigurationError`, never by falling back:
 // no path of this module turns a configured profile into a lower one.
 import type { Result, Version } from "../../model/index.js";
 import { encodeBasicAuthorization } from "./core/basic-auth.js";
-import type { ClientAdapter } from "./core/client.js";
+import type { ClientAdapter, ClientOpenOptions, ClientTlsOptions } from "./core/client.js";
 
 /**
  * A secret: its value, or a function that gives it, called once per
@@ -14,24 +14,57 @@ import type { ClientAdapter } from "./core/client.js";
 export type Secret = string | (() => string | PromiseLike<string>);
 
 /**
+ * How a station checks the TLS server of profiles 2 and 3. The server
+ * certificate is always verified (SW16 A00.FR.307, P2-201 A00.FR.308): there is
+ * no option to turn that off.
+ *
+ * The runtime checks the host name as RFC 2818 does: against the SAN dNSName
+ * (or iPAddress) entries, and the CN only when there is no SAN. OCPP wants the
+ * CN to match the FQDN of the CSMS (SW16 A00.FR.308, P2-201 A00.FR.309 and
+ * A00.FR.510), and says a SAN dNSName SHOULD NOT be used (A00.FR.511 note).
+ * The SDK leaves that check to the runtime and does not re-implement it.
+ */
+export interface WebSocketTls {
+  /**
+   * The trust anchors, as PEM, that replace the default store of the runtime:
+   * the private CA of the CSMS, for instance.
+   */
+  readonly ca?: Secret;
+  /** The host name sent as SNI and checked against the server certificate, instead of the URL's. */
+  readonly servername?: string;
+}
+
+/** The TLS material of profile 3: that of profile 2, and the client certificate. */
+export interface WebSocketClientTls extends WebSocketTls {
+  /** The client certificate, as PEM, whose CN is the serial number of the station (A00.FR.511). */
+  readonly cert: Secret;
+  /** The private key of `cert`, as PEM. */
+  readonly key: Secret;
+}
+
+/**
  * The security profile of a station connection: 0 (none, the default), 1
- * (Basic authentication, `ws:` or `wss:`) or 2 (TLS and Basic authentication,
- * `wss:` only). `password` is the 1.6 `AuthorizationKey` as 32 to 40
- * hexadecimal digits, or the 2.0.1 and 2.1 `BasicAuthPassword`.
+ * (Basic authentication, `ws:` or `wss:`), 2 (TLS and Basic authentication,
+ * `wss:` only) or 3 (TLS with a client certificate, `wss:` only, without Basic
+ * authentication). `password` is the 1.6 `AuthorizationKey` as 32 to 40
+ * hexadecimal digits, or the 2.0.1 and 2.1 `BasicAuthPassword`. TLS material,
+ * like a password, is a value or a provider called once per attempt.
  */
 export type WebSocketSecurity =
-  | { readonly profile: 0; readonly password?: never }
-  | { readonly profile: 1 | 2; readonly password: Secret };
+  | { readonly profile: 0; readonly password?: never; readonly tls?: never }
+  | { readonly profile: 1; readonly password: Secret; readonly tls?: never }
+  | { readonly profile: 2; readonly password: Secret; readonly tls?: WebSocketTls }
+  | { readonly profile: 3; readonly password?: never; readonly tls: WebSocketClientTls };
 
 /** Why a connection was refused before any I/O. */
 export type WebSocketConfigurationReason =
   /** A profile the SDK does not support, or a `security` that is not one. */
   | "unsupported-profile"
-  /** A password given with profile 0. */
+  /** A password given with profile 0 or 3. */
   | "unexpected-password"
   /** No password given with profile 1 or 2. */
   | "missing-password"
-  /** Profile 2 over `ws:`: TLS needs `wss:`. */
+  /** Profile 2 or 3 over `ws:`: TLS needs `wss:`. */
   | "insecure-scheme"
   /** The URL holds a username or a password: credentials go through `security` alone. */
   | "url-userinfo"
@@ -47,7 +80,20 @@ export type WebSocketConfigurationReason =
   /** The password provider threw or rejected: nothing of its error is kept. */
   | "unavailable-password"
   /** The client adapter cannot send the headers the profile needs. */
-  | "headers-unsupported";
+  | "headers-unsupported"
+  /**
+   * TLS material given with profile 0 or 1, even over `wss:`, or a client
+   * certificate with profile 2: TLS is profile 2's, a client certificate 3's.
+   */
+  | "unexpected-tls"
+  /** Profile 3 without its client certificate or the key of it. */
+  | "missing-certificate"
+  /** TLS material that is not an object of PEM strings or of providers of one. */
+  | "malformed-tls"
+  /** A provider of TLS material threw or rejected: nothing of its error is kept. */
+  | "unavailable-tls"
+  /** The client adapter cannot honour the TLS material given: dropping it would widen trust. */
+  | "tls-unsupported";
 
 /** A configuration `connectWebSocket` refuses before any I/O. Carries no secret. */
 export interface WebSocketConfigurationError {
@@ -55,11 +101,25 @@ export interface WebSocketConfigurationError {
   readonly reason: WebSocketConfigurationReason;
 }
 
-/** What a connection needs to authenticate: none at profile 0. */
-export interface SecurityPlan {
+/** What the Basic header of profiles 1 and 2 needs. */
+interface BasicPlan {
   readonly identity: string;
   readonly password: Secret;
   readonly family: "1.6" | "2";
+}
+
+/** The TLS material of profiles 2 and 3, not yet asked of its providers. */
+interface TlsPlan {
+  readonly ca?: Secret;
+  readonly cert?: Secret;
+  readonly key?: Secret;
+  readonly servername?: string;
+}
+
+/** What a connection needs to authenticate: none at profile 0. */
+export interface SecurityPlan {
+  readonly basic?: BasicPlan;
+  readonly tls?: TlsPlan;
 }
 
 const refuse = (
@@ -71,8 +131,8 @@ const refuse = (
 
 /**
  * Checks `security` against the URL, the identity, the versions offered and
- * the client adapter, before any I/O. Gives the plan of the Basic header, or
- * `undefined` at profile 0.
+ * the client adapter, before any I/O. Gives the plan of the Basic header and
+ * of the TLS material, or `undefined` at profile 0.
  */
 export function planSecurity(
   security: unknown,
@@ -85,12 +145,22 @@ export function planSecurity(
 ): Result<SecurityPlan | undefined, WebSocketConfigurationError> {
   const profile = security === undefined ? 0 : profileOf(security);
   if (profile === undefined) return refuse("unsupported-profile");
-  const { password } = (security ?? {}) as { readonly password?: unknown };
-  if (profile === 0 && password !== undefined) return refuse("unexpected-password");
+  const { password, tls } = (security ?? {}) as {
+    readonly password?: unknown;
+    readonly tls?: unknown;
+  };
+  if ((profile === 0 || profile === 3) && password !== undefined) {
+    return refuse("unexpected-password");
+  }
+  if (profile <= 1 && tls !== undefined) return refuse("unexpected-tls");
   const url = new URL(connection.url);
   if (url.username !== "" || url.password !== "") return refuse("url-userinfo");
   if (profile === 0) return { ok: true, value: undefined };
   if (profile >= 2 && url.protocol !== "wss:") return refuse("insecure-scheme");
+  const tlsPlan = planTls(profile, tls, connection.client);
+  if (tlsPlan !== undefined && !tlsPlan.ok) return tlsPlan;
+  const tlsPart = tlsPlan === undefined ? {} : { tls: tlsPlan.value };
+  if (profile === 3) return { ok: true, value: tlsPart };
   if (connection.client.capabilities?.headers !== true) return refuse("headers-unsupported");
   const families = new Set(connection.versions.map((version) => (version === "1.6" ? "1.6" : "2")));
   if (families.size !== 1) return refuse("mixed-password-encodings");
@@ -100,18 +170,51 @@ export function planSecurity(
   if (typeof password !== "string" && typeof password !== "function") {
     return refuse("malformed-password");
   }
-  const [family] = families;
-  return {
-    ok: true,
-    value: { identity: connection.identity, password: password as Secret, family: family ?? "2" },
+  const family: BasicPlan["family"] = families.has("1.6") ? "1.6" : "2";
+  const basic = {
+    identity: connection.identity,
+    password: password as Secret,
+    family,
   };
+  return { ok: true, value: { basic, ...tlsPart } };
+}
+
+const isSecret = (value: unknown): boolean =>
+  value === undefined || typeof value === "string" || typeof value === "function";
+
+/**
+ * The TLS plan of profile 2 or 3: `undefined` at profile 2 without `tls`,
+ * which the runtime checks against its default store.
+ */
+function planTls(
+  profile: 1 | 2 | 3,
+  tls: unknown,
+  client: ClientAdapter,
+): Result<TlsPlan, WebSocketConfigurationError> | undefined {
+  if (profile !== 3 && tls === undefined) return undefined;
+  if (profile === 3 && tls === undefined) return refuse("missing-certificate");
+  if (typeof tls !== "object" || tls === null) return refuse("malformed-tls");
+  const { ca, cert, key, servername } = tls as Readonly<Record<keyof TlsPlan, unknown>>;
+  if (profile === 3 && (cert === undefined || key === undefined)) {
+    return refuse("missing-certificate");
+  }
+  if (profile !== 3 && (cert !== undefined || key !== undefined)) return refuse("unexpected-tls");
+  if (![ca, cert, key].every(isSecret)) return refuse("malformed-tls");
+  if (servername !== undefined && typeof servername !== "string") return refuse("malformed-tls");
+  // An adapter that dropped `ca` would trust the default store instead.
+  if (client.capabilities?.tls !== true) return refuse("tls-unsupported");
+  const plan: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries({ ca, cert, key, servername })) {
+    if (value !== undefined) plan[name] = value;
+  }
+  return { ok: true, value: plan as TlsPlan };
 }
 
 /** The profile of `security`, when it is one the SDK supports. */
-function profileOf(security: unknown): 0 | 1 | 2 | undefined {
+function profileOf(security: unknown): 0 | 1 | 2 | 3 | undefined {
   if (typeof security !== "object" || security === null) return undefined;
   const { profile } = security as { readonly profile?: unknown };
-  return profile === 0 || profile === 1 || profile === 2 ? profile : undefined;
+  return profile === 0 || profile === 1 || profile === 2 || profile === 3 ? profile : undefined;
 }
 
 // 1.6: "Minimal 16-bytes long, [...] Hexadecimal represented (20 bytes maximum,
@@ -125,7 +228,7 @@ const AUTHORIZATION_KEY = /^(?:[0-9A-Fa-f]{2}){16,20}$/;
 const PASSWORD_STRING = new RegExp("^[a-zA-Z0-9*\\-_=:+|@.]{16,64}$");
 
 /** The bytes of `password` for `family`, or `undefined` when it is not one. */
-function passwordBytes(password: unknown, family: SecurityPlan["family"]): Uint8Array | undefined {
+function passwordBytes(password: unknown, family: BasicPlan["family"]): Uint8Array | undefined {
   if (typeof password !== "string") return undefined;
   if (family === "1.6") {
     if (!AUTHORIZATION_KEY.test(password)) return undefined;
@@ -140,8 +243,8 @@ function passwordBytes(password: unknown, family: SecurityPlan["family"]): Uint8
  * then encoded. A provider that throws or rejects is `unavailable-password`,
  * without its error.
  */
-export async function authorizationHeaders(
-  plan: SecurityPlan,
+async function authorizationHeaders(
+  plan: BasicPlan,
 ): Promise<Result<Readonly<Record<string, string>>, WebSocketConfigurationError>> {
   let password: unknown;
   try {
@@ -152,4 +255,50 @@ export async function authorizationHeaders(
   const bytes = passwordBytes(password, plan.family);
   if (bytes === undefined) return refuse("malformed-password");
   return { ok: true, value: { Authorization: encodeBasicAuthorization(plan.identity, bytes) } };
+}
+
+/**
+ * The TLS options of `plan`: each material asked of its provider now. A
+ * provider that throws or rejects is `unavailable-tls`, without its error; one
+ * that gives no string is `malformed-tls`.
+ */
+async function tlsOptions(
+  plan: TlsPlan,
+): Promise<Result<ClientTlsOptions, WebSocketConfigurationError>> {
+  const options: Record<string, string> = {};
+  for (const name of ["ca", "cert", "key"] as const) {
+    const secret = plan[name];
+    if (secret === undefined) continue;
+    let value: unknown;
+    try {
+      value = typeof secret === "function" ? await secret() : secret;
+    } catch {
+      return refuse("unavailable-tls");
+    }
+    if (typeof value !== "string") return refuse("malformed-tls");
+    options[name] = value;
+  }
+  if (plan.servername !== undefined) options.servername = plan.servername;
+  return { ok: true, value: options };
+}
+
+/**
+ * What `plan` adds to the handshake, asked of its providers now: the
+ * `Authorization` header of profiles 1 and 2, the TLS material of profiles 2
+ * and 3. Nothing of it is kept past the call to the adapter.
+ */
+export async function openOptions(
+  plan: SecurityPlan,
+): Promise<Result<ClientOpenOptions, WebSocketConfigurationError>> {
+  const headers = plan.basic === undefined ? undefined : await authorizationHeaders(plan.basic);
+  if (headers !== undefined && !headers.ok) return headers;
+  const tls = plan.tls === undefined ? undefined : await tlsOptions(plan.tls);
+  if (tls !== undefined && !tls.ok) return tls;
+  return {
+    ok: true,
+    value: {
+      ...(headers === undefined ? {} : { headers: headers.value }),
+      ...(tls === undefined ? {} : { tls: tls.value }),
+    },
+  };
 }

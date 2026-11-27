@@ -22,7 +22,7 @@ import { checkDelay, checkSocketLimits } from "./core/limits.js";
 import { checkSelected, subprotocolOf } from "./core/subprotocol.js";
 import { openConnection } from "./open.js";
 import type { OpenConnection } from "./open.js";
-import { authorizationHeaders, planSecurity } from "./security.js";
+import { openOptions, planSecurity } from "./security.js";
 import type { WebSocketConfigurationError, WebSocketSecurity } from "./security.js";
 
 /** The limits of a station connection. All are implementation policy: OCPP gives none. */
@@ -87,8 +87,10 @@ function urlOf(url: string, segment: string): string {
  * runtime: no session opens. `client` is `globalClient()` by default.
  *
  * `security` is profile 0 by default. A configuration it refuses, also before
- * any I/O, is a `WebSocketConfigurationError` (see `planSecurity`). A password
- * provider is called once, within `handshakeTimeoutMs`, before the handshake.
+ * any I/O, is a `WebSocketConfigurationError` (see `planSecurity`). A provider
+ * of a password or of TLS material is called once, within
+ * `handshakeTimeoutMs`, before the handshake. A TLS failure is a `tls`
+ * `HandshakeFailure` when the adapter can tell it apart.
  *
  * `close(connection)` closes the connection with 1000: see {@link close}.
  *
@@ -143,6 +145,8 @@ export function connectWebSocket<const S extends Endpoint<"station", Offers>>(
           return fail({ kind: "http-status", status: outcome.status });
         case "network":
           return fail({ kind: "network" });
+        case "tls":
+          return fail({ kind: "tls", reason: outcome.reason });
         case "upgraded": {
           const checked = checkSelected(outcome.selected, offers);
           return fail(checked.ok ? { kind: "network" } : checked.error);
@@ -188,14 +192,14 @@ export function connectWebSocket<const S extends Endpoint<"station", Offers>>(
       abort?.();
       fail({ kind: "timeout" });
     });
-    const open = (headers?: ClientOpenOptions): void => {
+    const open = (options?: ClientOpenOptions): void => {
       try {
         abort = client.open(
           target,
           protocols,
           { maxFrameBytes: socketLimits.maxFrameBytes ?? DEFAULT_MAX_FRAME_BYTES },
           done,
-          headers,
+          options,
         );
       } catch {
         // A client adapter that throws opened nothing: what it says is not kept.
@@ -206,12 +210,12 @@ export function connectWebSocket<const S extends Endpoint<"station", Offers>>(
       }
     };
     if (security === undefined) return open();
-    void authorizationHeaders(security).then((headers) => {
+    void openOptions(security).then((options) => {
       if (settled) return;
-      if (headers.ok) return open({ headers: headers.value });
+      if (options.ok) return open(options.value);
       settled = true;
       cancel();
-      resolve(headers);
+      resolve(options);
     });
   });
 }

@@ -1,6 +1,6 @@
 // Compiled by `check`, not run. The `security` option of `connectWebSocket`
-// (#26): the profiles it takes, and the password each one needs or refuses;
-// the `security` and `authorize` of `listenWebSocket`.
+// (#26): the profiles it takes, and the password and TLS material each one
+// needs or refuses; the `security` and `authorize` of `listenWebSocket`.
 import { createServer } from "node:http";
 
 import WebSocket, { WebSocketServer } from "ws";
@@ -21,8 +21,10 @@ import type { WebSocketListener } from "../src/transports/websocket/listen.js";
 import type {
   Secret,
   WebSocketConfigurationError,
+  WebSocketClientTls,
   WebSocketConfigurationReason,
   WebSocketSecurity,
+  WebSocketTls,
 } from "../src/transports/websocket/security.js";
 import { offer16 } from "./session-peer.js";
 
@@ -50,8 +52,59 @@ void connectWebSocket(station, { ...base, security: { profile: 0, password: KEY 
 void connectWebSocket(station, { ...base, security: { profile: 1 } });
 // @ts-expect-error Profile 2 needs a password.
 void connectWebSocket(station, { ...base, security: { profile: 2 } });
-// @ts-expect-error Profile 3 is not supported yet.
+const CA = "-----BEGIN CERTIFICATE-----";
+void connectWebSocket(station, { ...base, security: { profile: 2, password: KEY, tls: {} } });
+void connectWebSocket(station, {
+  ...base,
+  security: { profile: 2, password: KEY, tls: { ca: CA, servername: "csms.example" } },
+});
+void connectWebSocket(station, {
+  ...base,
+  security: {
+    profile: 3,
+    tls: { cert: CA, key: () => "key", ca: async () => Promise.resolve(CA) },
+  },
+});
+
+export type Profile2Tls = Expect<
+  Equal<Extract<WebSocketSecurity, { profile: 2 }>["tls"], WebSocketTls | undefined>
+>;
+export type Profile3Tls = Expect<
+  Equal<Extract<WebSocketSecurity, { profile: 3 }>["tls"], WebSocketClientTls>
+>;
+// @ts-expect-error Profile 2 takes no client certificate: that is profile 3.
+export const profile2Cert: WebSocketTls = { cert: CA };
+
+// @ts-expect-error Profile 3 needs its TLS material.
 void connectWebSocket(station, { ...base, security: { profile: 3 } });
+// @ts-expect-error Profile 3 needs a client certificate.
+void connectWebSocket(station, { ...base, security: { profile: 3, tls: { key: "key" } } });
+// @ts-expect-error Profile 3 needs the key of its client certificate.
+void connectWebSocket(station, { ...base, security: { profile: 3, tls: { cert: CA } } });
+void connectWebSocket(station, {
+  ...base,
+  // @ts-expect-error Profile 3 sends no Basic credentials.
+  security: { profile: 3, password: KEY, tls: { cert: CA, key: "key" } },
+});
+void connectWebSocket(station, {
+  ...base,
+  // @ts-expect-error The server certificate is always verified: no switch turns it off.
+  security: { profile: 2, password: KEY, tls: { rejectUnauthorized: false } },
+});
+void connectWebSocket(station, {
+  ...base,
+  // @ts-expect-error The server certificate is always verified, at profile 3 too.
+  security: { profile: 3, tls: { cert: CA, key: "key", rejectUnauthorized: false } },
+});
+// @ts-expect-error Profile 0 has no TLS material.
+void connectWebSocket(station, { ...base, security: { profile: 0, tls: { ca: CA } } });
+void connectWebSocket(station, {
+  ...base,
+  // @ts-expect-error Profile 1 has no TLS material: TLS is profile 2.
+  security: { profile: 1, password: KEY, tls: { ca: CA } },
+});
+// @ts-expect-error TLS material is a string or a function that gives one.
+void connectWebSocket(station, { ...base, security: { profile: 3, tls: { cert: 1, key: "key" } } });
 // @ts-expect-error No profile 4.
 void connectWebSocket(station, { ...base, security: { profile: 4, password: KEY } });
 // @ts-expect-error A password is a string or a function that gives one.
@@ -73,14 +126,33 @@ export type Refusals = Expect<
     | "malformed-password"
     | "unavailable-password"
     | "headers-unsupported"
+    | "unexpected-tls"
+    | "missing-certificate"
+    | "malformed-tls"
+    | "unavailable-tls"
+    | "tls-unsupported"
   >
 >;
 export type Capabilities = Expect<
   Equal<ClientAdapter["capabilities"], ClientCapabilities | undefined>
 >;
-export const declared: ClientCapabilities = { headers: true };
+export const declared: ClientCapabilities = { headers: true, tls: true };
 // @ts-expect-error A capability is a boolean.
 export const misdeclared: ClientCapabilities = { headers: "yes" };
+// @ts-expect-error The TLS capability is a boolean too.
+export const misdeclaredTls: ClientCapabilities = { tls: "yes" };
+export type OpenTls = Expect<
+  Equal<
+    NonNullable<Parameters<ClientAdapter["open"]>[4]>["tls"],
+    | {
+        readonly ca?: string;
+        readonly cert?: string;
+        readonly key?: string;
+        readonly servername?: string;
+      }
+    | undefined
+  >
+>;
 export type Secrets = Expect<Equal<Secret, string | (() => string | PromiseLike<string>)>>;
 // @ts-expect-error The headers an adapter is given are strings.
 export const headers: Parameters<ClientAdapter["open"]>[4] = { headers: { Authorization: 1 } };

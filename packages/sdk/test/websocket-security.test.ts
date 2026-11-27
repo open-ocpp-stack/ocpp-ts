@@ -11,7 +11,7 @@ import {
 } from "../src/transports/websocket/adapters/global-client.js";
 import { wsClient } from "../src/transports/websocket/adapters/ws-client.js";
 import { close } from "../src/transports/websocket/close.js";
-import type { ClientAdapter } from "../src/transports/websocket/core/client.js";
+import type { ClientAdapter, ClientOpenOptions } from "../src/transports/websocket/core/client.js";
 import { connectWebSocket } from "../src/transports/websocket/connect.js";
 import type { WebSocketSecurity } from "../src/transports/websocket/security.js";
 import { closeAll, later, loopback } from "./websocket-loopback.js";
@@ -22,10 +22,17 @@ afterEach(closeAll);
 const KEY = "0001020304050607FFFFFFFFFFFFFFFFFFFFFFFF";
 const HEADER = "Basic QUwxMDAwOgABAgMEBQYH////////////////";
 const PASSWORD = "s3cret-Pass_word.0123";
+// Stand-ins: the adapter is a fake, so the material is never parsed.
+const CA = "-----BEGIN CERTIFICATE-----\ntrust anchor\n-----END CERTIFICATE-----\n";
+const CLIENT_CERT = "-----BEGIN CERTIFICATE-----\nclient\n-----END CERTIFICATE-----\n";
+const CLIENT_KEY = "-----BEGIN PRIVATE KEY-----\nclient key\n-----END PRIVATE KEY-----\n";
+const TLS = { headers: true, tls: true } as const;
+const PROFILE_3 = { profile: 3, tls: { cert: CLIENT_CERT, key: CLIENT_KEY } } as const;
 
 interface Opened {
   readonly url: string;
   readonly headers: Readonly<Record<string, string>> | undefined;
+  readonly tls?: ClientOpenOptions["tls"];
 }
 
 /** An adapter that records its handshakes and never settles them. */
@@ -34,7 +41,11 @@ function fakeClient(capabilities: ClientAdapter["capabilities"]) {
   const client: ClientAdapter = {
     ...(capabilities === undefined ? {} : { capabilities }),
     open(url, _protocols, _limits, _done, options) {
-      opened.push({ url, headers: options?.headers });
+      opened.push({
+        url,
+        headers: options?.headers,
+        ...(options?.tls === undefined ? {} : { tls: options.tls }),
+      });
       return () => {};
     },
   };
@@ -114,7 +125,6 @@ describe("the security of connectWebSocket", () => {
   });
 
   it.each<readonly [string, Parameters<typeof attempt>[0], string]>([
-    ["profile 3, not yet supported", { security: { profile: 3 } }, "unsupported-profile"],
     ["an unknown profile", { security: { profile: 4, password: KEY } }, "unsupported-profile"],
     ["a security that is not an object", { security: "1" }, "unsupported-profile"],
     ["a password at profile 0", { security: { profile: 0, password: KEY } }, "unexpected-password"],
@@ -153,6 +163,102 @@ describe("the security of connectWebSocket", () => {
       "an adapter that says it cannot send headers",
       { capabilities: { headers: false }, security: { profile: 1, password: KEY } },
       "headers-unsupported",
+    ],
+    ["profile 3 without TLS material", { security: { profile: 3 } }, "missing-certificate"],
+    [
+      "profile 3 without a client certificate",
+      { capabilities: TLS, security: { profile: 3, tls: { key: CLIENT_KEY } } },
+      "missing-certificate",
+    ],
+    [
+      "profile 3 without the key of its certificate",
+      { capabilities: TLS, security: { profile: 3, tls: { cert: CLIENT_CERT } } },
+      "missing-certificate",
+    ],
+    [
+      "profile 3 over ws:",
+      { url: "ws://csms.example", capabilities: TLS, security: PROFILE_3 },
+      "insecure-scheme",
+    ],
+    [
+      "a password at profile 3",
+      { capabilities: TLS, security: { ...PROFILE_3, password: KEY } },
+      "unexpected-password",
+    ],
+    [
+      "TLS material at profile 0",
+      { capabilities: TLS, security: { profile: 0, tls: { ca: CA } } },
+      "unexpected-tls",
+    ],
+    [
+      "a client certificate at profile 2",
+      { capabilities: TLS, security: { profile: 2, password: KEY, tls: { cert: CLIENT_CERT } } },
+      "unexpected-tls",
+    ],
+    [
+      "TLS material at profile 1, even over wss:",
+      { capabilities: TLS, security: { profile: 1, password: KEY, tls: { ca: CA } } },
+      "unexpected-tls",
+    ],
+    [
+      "TLS material that is not an object",
+      { capabilities: TLS, security: { profile: 2, password: KEY, tls: CA } },
+      "malformed-tls",
+    ],
+    [
+      "a certificate that is not a string or a function",
+      { capabilities: TLS, security: { profile: 3, tls: { cert: 1, key: CLIENT_KEY } } },
+      "malformed-tls",
+    ],
+    [
+      "a servername that is not a string",
+      { capabilities: TLS, security: { profile: 2, password: KEY, tls: { servername: 1 } } },
+      "malformed-tls",
+    ],
+    [
+      "a certificate provider that throws",
+      {
+        capabilities: TLS,
+        security: {
+          profile: 3,
+          tls: {
+            cert: () => {
+              throw new Error(CLIENT_KEY);
+            },
+            key: CLIENT_KEY,
+          },
+        },
+      },
+      "unavailable-tls",
+    ],
+    [
+      "a key provider that rejects",
+      {
+        capabilities: TLS,
+        security: {
+          profile: 3,
+          tls: { cert: CLIENT_CERT, key: () => Promise.reject(new Error(CLIENT_KEY)) },
+        },
+      },
+      "unavailable-tls",
+    ],
+    [
+      "a trust anchor provider that gives no string",
+      { capabilities: TLS, security: { profile: 2, password: KEY, tls: { ca: () => 1 } } },
+      "malformed-tls",
+    ],
+    [
+      "profile 3 with an adapter that does not take TLS material",
+      { capabilities: { headers: true }, security: PROFILE_3 },
+      "tls-unsupported",
+    ],
+    [
+      "profile 2 trust anchors with an adapter that says it cannot take them",
+      {
+        capabilities: { headers: true, tls: false },
+        security: { profile: 2, password: KEY, tls: { ca: CA } },
+      },
+      "tls-unsupported",
     ],
   ])("refuses %s before any I/O", async (_case, options, reason) => {
     const { opened, settled } = await attempt(options);
@@ -240,6 +346,102 @@ describe("the security of connectWebSocket", () => {
       { offers: [offer201], identity: "CP1", security: { profile: 1, password: `${PASSWORD} ` } },
       { security: { profile: 1, password: () => Promise.reject(new Error(KEY)) } },
       { capabilities: { headers: false }, security: { profile: 1, password: PASSWORD } },
+    ];
+    for (const options of cases) {
+      const { settled } = await attempt(options);
+      expect(settled).toHaveLength(1);
+      for (const text of [JSON.stringify(settled), String(settled[0]), String(settled)]) {
+        for (const secret of secrets) expect(text).not.toContain(secret);
+      }
+    }
+  });
+});
+
+describe("the TLS material of connectWebSocket", () => {
+  it("gives profile 3 its client certificate and no Authorization header", async () => {
+    const { opened, settled } = await attempt({
+      capabilities: { tls: true },
+      security: { profile: 3, tls: { cert: CLIENT_CERT, key: CLIENT_KEY, ca: CA } },
+    });
+    expect(settled).toStrictEqual([]);
+    expect(opened).toStrictEqual([
+      {
+        url: "wss://csms.example/ocpp/AL1000",
+        headers: undefined,
+        tls: { cert: CLIENT_CERT, key: CLIENT_KEY, ca: CA },
+      },
+    ]);
+  });
+
+  it("gives profile 2 its trust anchors and servername with the Authorization header", async () => {
+    const { opened } = await attempt({
+      capabilities: TLS,
+      security: {
+        profile: 2,
+        password: KEY,
+        // Never forwarded: the server certificate is always verified.
+        tls: { ca: CA, servername: "csms.example", rejectUnauthorized: false } as never,
+      },
+    });
+    expect(opened).toStrictEqual([
+      {
+        url: "wss://csms.example/ocpp/AL1000",
+        headers: { Authorization: HEADER },
+        tls: { ca: CA, servername: "csms.example" },
+      },
+    ]);
+  });
+
+  it("needs no TLS capability at profile 2 without TLS material", async () => {
+    const { opened } = await attempt({
+      capabilities: { headers: true },
+      security: { profile: 2, password: KEY },
+    });
+    expect(opened).toStrictEqual([
+      { url: "wss://csms.example/ocpp/AL1000", headers: { Authorization: HEADER } },
+    ]);
+  });
+
+  it("calls each provider once per attempt, sync or async", async () => {
+    const calls: string[] = [];
+    const tls = {
+      cert: () => (calls.push("cert"), CLIENT_CERT),
+      key: async () => (calls.push("key"), CLIENT_KEY),
+      ca: () => (calls.push("ca"), CA),
+    };
+    await attempt({ capabilities: TLS, security: { profile: 3, tls } });
+    const { opened } = await attempt({ capabilities: TLS, security: { profile: 3, tls } });
+    expect(calls.toSorted()).toStrictEqual(["ca", "ca", "cert", "cert", "key", "key"]);
+    expect(opened).toMatchObject([{ tls: { cert: CLIENT_CERT, key: CLIENT_KEY, ca: CA } }]);
+  });
+
+  it("is refused by the global WebSocket of Node, which takes no client TLS options", async () => {
+    const result = await connectWebSocket(station(), {
+      url: "wss://127.0.0.1:1",
+      identity: "AL1000",
+      client: globalClient(),
+      security: PROFILE_3,
+    });
+    expect(result).toStrictEqual({
+      ok: false,
+      error: { kind: "configuration", reason: "tls-unsupported" },
+    });
+  });
+
+  it("carries no TLS material in any error it gives", async () => {
+    const secrets = [CLIENT_CERT, CLIENT_KEY, CA, "PRIVATE KEY"];
+    const cases: Parameters<typeof attempt>[0][] = [
+      { security: { profile: 0, tls: { key: CLIENT_KEY } } },
+      { url: "ws://csms.example", capabilities: TLS, security: PROFILE_3 },
+      { capabilities: { headers: true }, security: PROFILE_3 },
+      { capabilities: TLS, security: { profile: 3, tls: { key: CLIENT_KEY } } },
+      {
+        capabilities: TLS,
+        security: {
+          profile: 3,
+          tls: { cert: () => Promise.reject(new Error(CLIENT_KEY)), key: CLIENT_KEY },
+        },
+      },
     ];
     for (const options of cases) {
       const { settled } = await attempt(options);

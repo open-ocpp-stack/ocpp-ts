@@ -13,6 +13,16 @@ export type ClientOutcome =
   | { readonly kind: "upgraded"; readonly selected: string | undefined }
   /** The server refused the upgrade with this HTTP status. */
   | { readonly kind: "http-status"; readonly status: number }
+  /**
+   * TLS failed: the server certificate was not trusted or the server
+   * refused the client one (`certificate`), it is not that of the host
+   * (`identity-mismatch`), or no TLS version of 1.2 or above was agreed
+   * (`protocol`). Told from the runtime's error code, never its message.
+   */
+  | {
+      readonly kind: "tls";
+      readonly reason: "certificate" | "identity-mismatch" | "protocol";
+    }
   /** The connection failed, or the runtime cannot tell why. */
   | { readonly kind: "network" };
 
@@ -20,12 +30,33 @@ export type ClientOutcome =
 export interface ClientCapabilities {
   /** It sends the `headers` given to `open`, as the security profiles 1 and 2 need. */
   readonly headers?: boolean;
+  /**
+   * It honours every member of the `tls` given to `open` (the trust anchors,
+   * the client certificate and its key, the servername), always verifies the
+   * server certificate, and uses no TLS version below 1.2, as the security
+   * profiles 2 and 3 need.
+   */
+  readonly tls?: boolean;
+}
+
+/** The TLS material of a handshake, asked of its providers: PEM strings. */
+export interface ClientTlsOptions {
+  /** The trust anchors that replace the default store of the runtime. */
+  readonly ca?: string;
+  /** The client certificate of profile 3. */
+  readonly cert?: string;
+  /** The private key of `cert`. */
+  readonly key?: string;
+  /** The host name of SNI and of the check of the server certificate. */
+  readonly servername?: string;
 }
 
 /** What `connectWebSocket` adds to a handshake. */
 export interface ClientOpenOptions {
   /** Headers of the upgrade request: `Authorization` at profiles 1 and 2. */
   readonly headers?: Readonly<Record<string, string>>;
+  /** TLS material of profiles 2 and 3, given only to an adapter with the `tls` capability. */
+  readonly tls?: ClientTlsOptions;
 }
 
 /** The client side of a runtime, as `connectWebSocket` takes it. */
@@ -40,7 +71,8 @@ export interface ClientAdapter {
    * `permessage-deflate` where the runtime allows it. A runtime that can refuse
    * a frame from its header refuses those beyond `limits.maxFrameBytes`, before
    * buffering them. It sends `options.headers`, when it declares the
-   * `headers` capability. `done` is called once, unless the core aborts first.
+   * `headers` capability, and uses `options.tls`, when it declares the `tls`
+   * one. `done` is called once, unless the core aborts first.
    * @returns Aborts the handshake: `done` is not called after it.
    */
   open(
