@@ -2,7 +2,7 @@
 // and the Basic header a request needs before `authorize` is asked. One
 // profile per listener: "there is only one security profile in use per port"
 // (SW16 A00.FR.006, P2-201 A00.FR.006).
-import type { Version } from "../../model/index.js";
+import type { Result, Version } from "../../model/index.js";
 import type { HandshakeFailure } from "../../rpc/handshake.js";
 import { decodeBasicAuthorization } from "./core/basic-auth.js";
 import type { BasicCredentials } from "./core/basic-auth.js";
@@ -83,21 +83,15 @@ export function checkListenerSecurity(options: {
   return { profile, ...(authorize !== undefined && { authorize: authorize as Authorize }) };
 }
 
-/** Why a request is refused before any session: with no HTTP answer when `status` is absent. */
-export interface SecurityRefusal {
-  readonly failure: HandshakeFailure;
-  readonly status?: number;
-}
-
-// 401 is implementation policy: only the sequence diagrams of the editions
-// show "HTTP/401 Authorization Required" (SW16 Fig. 1, P2-201 and P2-21
-// Fig. 2); no normative text names a status for a refused authentication.
-const UNAUTHORIZED = 401;
-
-/** The refusal of an authentication that failed: 401, `auth-refused`. */
-export const authRefused: SecurityRefusal = Object.freeze({
+/**
+ * The refusal of an authentication that failed: 401, `auth-refused`. 401 is
+ * implementation policy: only the sequence diagrams of the editions show
+ * "HTTP/401 Authorization Required" (SW16 Fig. 1, P2-201 and P2-21 Fig. 2);
+ * no normative text names a status for a refused authentication.
+ */
+export const authRefused = Object.freeze({
   failure: Object.freeze({ kind: "auth-refused" }),
-  status: UNAUTHORIZED,
+  status: 401,
 });
 
 /**
@@ -148,19 +142,14 @@ export function checkSecurity(
     readonly version: Version;
     readonly subprotocol: string;
   },
-):
-  | { readonly ok: false; readonly error: SecurityRefusal }
-  | {
-      readonly ok: true;
-      readonly value: Promise<boolean> | undefined;
-    } {
+): Result<Promise<boolean> | undefined, HandshakeFailure> {
   const { profile, authorize } = security;
   const secure = connection.secure === true;
   const { peerCertificate } = connection;
   const header = connection.header("authorization");
   const credentials = header === undefined ? undefined : decodeBasicAuthorization(header);
   if ((profile === 1 || profile === 2) && credentials?.username !== negotiated.identity) {
-    return { ok: false, error: authRefused };
+    return { ok: false, error: authRefused.failure };
   }
   if (authorize === undefined) return { ok: true, value: undefined };
   const request: AuthorizeRequest = {

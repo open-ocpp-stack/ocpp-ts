@@ -129,10 +129,11 @@ export function globalClient(): ClientAdapter {
   if (typeof WebSocket !== "function") {
     throw new TypeError("The runtime has no global WebSocket: give connectWebSocket a client");
   }
-  const tls = globalTakesTls(globalThis as RuntimeScope);
+  const scope = globalThis as RuntimeScope;
+  const tls = globalTakesTls(scope);
   return {
     capabilities: {
-      headers: globalTakesHeaders(globalThis as RuntimeScope),
+      headers: globalTakesHeaders(scope),
       ...(tls ? { tls: true } : {}),
     },
     open(url, protocols, _limits, done, options) {

@@ -115,12 +115,7 @@ interface BasicPlan {
 }
 
 /** The TLS material of profiles 2 and 3, not yet asked of its providers. */
-interface TlsPlan {
-  readonly ca?: Secret;
-  readonly cert?: Secret;
-  readonly key?: Secret;
-  readonly servername?: string;
-}
+type TlsPlan = Partial<WebSocketClientTls>;
 
 /** What a connection needs to authenticate: none at profile 0. */
 export interface SecurityPlan {

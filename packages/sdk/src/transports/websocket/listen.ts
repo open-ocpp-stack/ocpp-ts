@@ -415,9 +415,8 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
       subprotocol,
     });
     if (!checked.ok) {
-      const { failure, status } = checked.error;
-      reject(failure, identity);
-      return status === undefined ? request.abort() : request.refuse(status);
+      reject(checked.error, identity);
+      return request.refuse(authRefused.status);
     }
     const handshake: Handshake = {
       request,
