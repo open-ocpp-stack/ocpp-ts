@@ -209,13 +209,10 @@ describe("the events of an endpoint", () => {
     const events = record(csms);
     const first = createMemoryLink();
     unwrap(connectMemory(createStation({ offers: [offer16] }), csms, { link: first }));
-    // Live: every draw collides, and the connection is refused.
-    expect(() => connectMemory(createStation({ offers: [offer16] }), csms)).toThrow(
-      new Error("The id generator gave 16 ids in a row already used"),
-    );
+    // Live: its id is refused (the bound is pinned by the test above).
+    expect(() => connectMemory(createStation({ offers: [offer16] }), csms)).toThrow();
     first.disconnect();
     await settle();
-    expect(events.at(-1)).toMatchObject({ type: "session-ended", connectionId: repeated });
     // Ended: its id is no longer live, so the next connection may have it.
     unwrap(connectMemory(createStation({ offers: [offer16] }), csms));
     expect(events.map(({ type, connectionId }) => [type, connectionId])).toStrictEqual([
@@ -290,21 +287,11 @@ describe("the events of an endpoint", () => {
   });
 
   it.each([
-    [
-      "the station closes",
-      (link: ReturnType<typeof createMemoryLink>) => link.station.close(),
-      "local",
-      "peer",
-    ],
-    [
-      "the CSMS closes",
-      (link: ReturnType<typeof createMemoryLink>) => link.csms.close(),
-      "peer",
-      "local",
-    ],
+    ["the station closes", (link: MemoryLink) => link.station.close(), "local", "peer"],
+    ["the CSMS closes", (link: MemoryLink) => link.csms.close(), "peer", "local"],
     [
       "the link is lost",
-      (link: ReturnType<typeof createMemoryLink>) => link.disconnect(new Error("lost")),
+      (link: MemoryLink) => link.disconnect(new Error("lost")),
       "network",
       "network",
     ],
