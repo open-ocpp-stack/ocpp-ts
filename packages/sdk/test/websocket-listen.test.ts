@@ -3,7 +3,7 @@
 // over a fake adapter on virtual time.
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { createCsms, onCall } from "../src/index.js";
+import { call, createCsms, onCall } from "../src/index.js";
 import type { EndpointEvent } from "../src/index.js";
 import { endpointInternals } from "../src/rpc/endpoint.js";
 import { createSeededIds, createVirtualTime } from "../src/testing/index.js";
@@ -696,6 +696,68 @@ describe("the case of an identity", () => {
       { identity: "CP1" },
       { identity: "cp1" },
     ]);
+  });
+
+  it("is ignored by the replace policy from 2.0.1, and the identity given stays as received", async () => {
+    const { csms, types } = setup([offer201]);
+    const fake = adapter();
+    const given: string[] = [];
+    listen(csms, {
+      server: fake.server,
+      duplicates: "replace",
+      onConnection: ({ identity }) => void given.push(identity),
+    });
+    const first = fake.request("/CP1", ["ocpp2.0.1"]).complete();
+    expect(fake.request("/cp1", ["ocpp2.0.1"]).answer).toStrictEqual({ accepted: "ocpp2.0.1" });
+    expect(first.closes).toStrictEqual([1000]);
+    await settle();
+    expect(types()).toStrictEqual([
+      "connection-opened",
+      "session-opened",
+      "session-ended",
+      "connection-closed",
+      "connection-opened",
+      "session-opened",
+    ]);
+    expect(given).toStrictEqual(["CP1", "cp1"]);
+  });
+
+  /**
+   * A CSMS whose ids are `c1`, `m1`, `c2`, `m1`, `m2`: connects `/CP1` and
+   * `second`, sends a DataTransfer on each, and gives the ids of the CALLs.
+   */
+  async function callIds(offer: typeof offer16 | typeof offer201, second: string) {
+    const time = createVirtualTime();
+    const queue = ["c1", "m1", "c2", "m1", "m2"];
+    const csms = createCsms({
+      offers: [offer],
+      clock: time.clock,
+      scheduler: time.scheduler,
+      ids: { next: () => queue.shift() ?? "spare" },
+    });
+    const sessions: unknown[] = [];
+    const fake = adapter();
+    listen(csms, { server: fake.server, onConnection: ({ session }) => sessions.push(session) });
+    const protocol = offer === offer16 ? "ocpp1.6" : "ocpp2.0.1";
+    const ids: string[] = [];
+    for (const path of ["/CP1", second]) {
+      const made = fake.request(path, [protocol]).complete();
+      made.send = (text) => void ids.push(JSON.parse(text)[1]);
+      untyped(call, sessions.at(-1), "DataTransfer", { vendorId: "v" });
+      await settle();
+      made.peer.close(1000, true);
+      await settle();
+    }
+    return ids;
+  }
+
+  it("shares the message-id history between cases from 2.0.1", async () => {
+    // cp1 skips m1, which CP1 used.
+    expect(await callIds(offer201, "/cp1")).toStrictEqual(["m1", "m2"]);
+  });
+
+  it("keeps the message-id histories apart between cases on 1.6", async () => {
+    expect(await callIds(offer16, "/cp1")).toStrictEqual(["m1", "m1"]);
   });
 
   /**

@@ -55,15 +55,39 @@ const served = Bun.serve({
   },
 });
 let delivered = 0;
+// A second CSMS whose listener refuses compression: Bun reads whole frames.
+const plainCsms = createCsms({ offers: [offer16] });
+const plainTold: EndpointEvent[] = [];
+endpointInternals(plainCsms, "csms").events.on((event) => plainTold.push(event));
+const plainAdapter = bunServerAdapter();
+const plainListener = listenWebSocket(plainCsms, {
+  server: plainAdapter,
+  compression: false,
+  limits: { pingIntervalMs: 0, maxFrameBytes },
+});
+let plainDelivered = 0;
+const plainServed = Bun.serve({
+  port: 0,
+  hostname: "127.0.0.1",
+  fetch: plainAdapter.fetch,
+  websocket: {
+    ...plainAdapter.websocket,
+    message(ws, message) {
+      plainDelivered += 1;
+      plainAdapter.websocket.message(ws, message);
+    },
+  },
+});
 const sockets: { destroy(): void }[] = [];
 
 /** The status line and headers of the answer to a request written by hand. */
 function raw(
   path: string,
   headers: Readonly<Record<string, string>>,
+  port = served.port,
 ): Promise<{ status: number; headers: Map<string, string> }> {
   return new Promise((resolve, reject) => {
-    const socket = connect(served.port, "127.0.0.1");
+    const socket = connect(port, "127.0.0.1");
     sockets.push(socket);
     let received = "";
     socket.on("error", reject);
@@ -93,11 +117,15 @@ const upgrade = {
   "Sec-WebSocket-Version": "13",
   "Sec-WebSocket-Extensions": "permessage-deflate; client_max_window_bits",
 };
-const handshake = async (path: string, protocols?: string) => {
-  const answer = await raw(path, {
-    ...upgrade,
-    ...(protocols !== undefined && { "Sec-WebSocket-Protocol": protocols }),
-  });
+const handshake = async (path: string, protocols?: string, port = served.port) => {
+  const answer = await raw(
+    path,
+    {
+      ...upgrade,
+      ...(protocols !== undefined && { "Sec-WebSocket-Protocol": protocols }),
+    },
+    port,
+  );
   return {
     status: answer.status,
     protocol: answer.headers.get("sec-websocket-protocol") ?? null,
@@ -113,21 +141,36 @@ const until = async (check: () => boolean): Promise<void> => {
 
 /** Sends `size` bytes of text on a new connection, and tells what became of it. */
 async function frame(path: string, size: number) {
-  const ws = new WebSocket(`ws://127.0.0.1:${served.port}${path}`, ["ocpp1.6"]);
+  return sent(path, size, served.port, told, () => delivered);
+}
+
+/** The same on the listener that refuses compression. */
+async function plainFrame(path: string, size: number) {
+  return sent(path, size, plainServed.port, plainTold, () => plainDelivered);
+}
+
+async function sent(
+  path: string,
+  size: number,
+  port: number,
+  log: readonly EndpointEvent[],
+  count: () => number,
+) {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}${path}`, ["ocpp1.6"]);
   const closed = new Promise<number>((resolve) =>
     ws.addEventListener("close", (e) => resolve(e.code)),
   );
   await new Promise((resolve) => ws.addEventListener("open", resolve));
   // Bun's client offers permessage-deflate, and compresses what it sends.
   const compressed = ws.extensions.includes("permessage-deflate");
-  const from = told.length;
-  const before = delivered;
+  const from = log.length;
+  const before = count();
   ws.send(" ".repeat(size));
   const code = await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, 200))]);
   ws.close();
   await closed;
-  const events = told.slice(from).map(({ type }) => type);
-  return { compressed, code, delivered: delivered - before, events };
+  const events = log.slice(from).map(({ type }) => type);
+  return { compressed, code, delivered: count() - before, events };
 }
 
 try {
@@ -150,11 +193,19 @@ try {
       }
       return paths.slice(from);
     })(),
+    // `compression: false`: no extension in the answer, and an oversized
+    // frame refused by Bun at its header, uncompressed.
+    uncompressed: {
+      selected: await handshake("/ocpp/CP10", "ocpp1.6", plainServed.port),
+      beyondLimit: await plainFrame("/ocpp/CP11", maxFrameBytes + 1),
+    },
   };
   await until(() => told.some(({ type }) => type === "session-opened"));
   process.stdout.write(JSON.stringify(result));
 } finally {
   for (const socket of sockets) socket.destroy();
   await close(listener);
+  await close(plainListener);
   served.stop(true);
+  plainServed.stop(true);
 }

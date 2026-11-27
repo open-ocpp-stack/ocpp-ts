@@ -327,6 +327,17 @@ describe("the Bun server adapter under Bun", () => {
         events: ["limit", "session-ended", "connection-closed"],
       },
       paths: ["/ocpp/", "/ocpp/", "/ocpp/C%2FP9?token=a"],
+      // `compression: false`: Bun answers with no extension, and refuses an
+      // oversized frame at its header, before the core reads it.
+      uncompressed: {
+        selected: { status: 101, protocol: "ocpp1.6", extensions: null },
+        beyondLimit: {
+          compressed: false,
+          code: 1009,
+          delivered: 0,
+          events: ["limit", "session-ended", "connection-closed"],
+        },
+      },
     });
   });
 });
