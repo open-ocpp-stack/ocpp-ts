@@ -119,11 +119,19 @@ record.
   subprotocol, matched against the offers of the endpoint by the existing negotiation
   order. There is no fallback to a default version, and no session without a known
   subprotocol selected.
-- **Lifecycle** (#25 opens and closes, #27 the rest): a connection goes
-  `connecting → open → closing → closed`, or `connecting → failed`. A station connector
-  goes `connecting → connected → (reconnect-wait → connecting)* → closed`, and a voluntary
+- **Lifecycle** (#25 opens and closes, #27 the rest): a connection is born `open`, once
+  its handshake succeeded, and goes `open → closing → closed`; `connecting` and `failed`
+  are states of an attempt and of its connector, never of a connection, and a failed
+  attempt is a `HandshakeFailure`. A station connector goes
+  `connecting → connected → (reconnect-wait → connecting)* → closed`, and a voluntary
   `close` ends its reconnection for good. A listener goes `listening → closing → closed`.
-  A call in the wrong state is a `Result` error `invalid-state`; `close` is idempotent.
+  A second connect of a station and an identity whose connector is not `closed` is a
+  `Result` error `invalid-state`, so `connectWebSocket` resolves a `ConnectFailure`
+  (`HandshakeFailure | InvalidState`); `close` is idempotent. `close` resolves for every
+  expected outcome, and rejects only with a programmer error thrown by an injected port
+  (the backoff, the ids, the scheduler) or by the drain of a session, as
+  [ADR 0001](0001-functional-session-api.md) says; a backoff that throws during a
+  reconnection surfaces through `close`, a documented limitation.
   Reconnection is opt-in, station side only, with an injected backoff and the endpoint's
   scheduler and clock. Each attempt is a new connection, a new `connectionId` and a new
   session. The CALLs of the old session settle as at any end of a connection, with an
