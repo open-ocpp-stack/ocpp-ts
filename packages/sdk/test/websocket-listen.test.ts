@@ -17,15 +17,24 @@ import { offer16, offer201 } from "./session-peer.js";
 interface FakeSocket extends AcceptedSocket {
   readonly peer: SocketListener;
   readonly closes: number[];
+  readonly terminated: boolean;
 }
 
 /** A socket whose peer answers a close at once, unless `silent`. */
 function socket(path: string, silent = false): FakeSocket {
   let peer: SocketListener | undefined;
   const closes: number[] = [];
+  let terminated = false;
   return {
     readyState: 1,
     closes,
+    get terminated() {
+      return terminated;
+    },
+    terminate() {
+      terminated = true;
+      queueMicrotask(() => peer?.close(1006, false));
+    },
     connection: { path, header: () => undefined, peerCertificate: undefined },
     get peer() {
       if (peer === undefined) throw new Error("Nothing listens");
@@ -188,6 +197,44 @@ describe("the limits of a listener", () => {
     ]);
   });
 
+  it("counts the pending handshakes and the live connections against maxConnections", () => {
+    // Besides a live connection: a handshake in progress, then a socket
+    // accepted with no subprotocol, not closed yet.
+    for (const negotiated of [true, false]) {
+      const { csms, told } = setup();
+      const fake = adapter({ hold: true, silent: true });
+      // Not closed after the test: its silent peers would never end.
+      listenWebSocket(csms, { server: fake.server, limits: { maxConnections: 2 } });
+      fake.request("/CP1", ["ocpp1.6"]).complete();
+      if (negotiated) fake.request("/CP2", ["ocpp1.6"]);
+      else fake.request("/CP2", ["chat"]).complete();
+      expect(fake.request("/CP3", ["ocpp1.6"]).answer).toStrictEqual({ refused: 503 });
+      expect(told.slice(-2)).toMatchObject([
+        { type: "limit", bound: "connections" },
+        { type: "handshake-rejected", failure: { kind: "limit", bound: "connections" } },
+      ]);
+    }
+  });
+
+  it("terminates a socket accepted with no subprotocol that is still open after the timeout", async () => {
+    const { csms, time } = setup();
+    const fake = adapter({ silent: true });
+    // Not closed after the test: its silent peers would never end.
+    listenWebSocket(csms, {
+      server: fake.server,
+      limits: { handshakeTimeoutMs: 50, maxPendingHandshakes: 1 },
+    });
+    const unnegotiated = fake.request("/CP1", ["chat"]).complete();
+    expect(unnegotiated.closes).toStrictEqual([1002]);
+    expect(fake.request("/CP2", ["ocpp1.6"]).answer).toStrictEqual({ refused: 503 });
+    await time.advance(49);
+    expect(unnegotiated.terminated).toBe(false);
+    await time.advance(1);
+    expect(unnegotiated.terminated).toBe(true);
+    await settle();
+    expect(fake.request("/CP2", ["ocpp1.6"]).answer).toStrictEqual({ accepted: "ocpp1.6" });
+  });
+
   it("aborts a handshake still pending after its timeout, and closes its late socket", async () => {
     const { csms, time, told } = setup();
     const fake = adapter({ hold: true });
@@ -317,5 +364,17 @@ describe("closing a listener", () => {
     live.peer.close(1000, true);
     await closed;
     expect(told.at(-1)).toMatchObject({ type: "connection-closed", initiator: "local" });
+  });
+
+  it("terminates the sockets accepted with no subprotocol that are still open", async () => {
+    const { csms, told } = setup();
+    const fake = adapter({ silent: true });
+    const listener = listenWebSocket(csms, { server: fake.server });
+    const unnegotiated = fake.request("/CP1", ["chat"]).complete();
+    await settle();
+    expect(unnegotiated.terminated).toBe(false);
+    await close(listener);
+    expect(unnegotiated.terminated).toBe(true);
+    expect(told.map(({ type }) => type)).toStrictEqual(["handshake-rejected"]);
   });
 });

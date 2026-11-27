@@ -26,9 +26,15 @@ import type { OpenConnection } from "./open.js";
 export interface WebSocketListenerLimits extends SocketLimits {
   /** Milliseconds a handshake may take before it is aborted: 10,000 by default. */
   readonly handshakeTimeoutMs?: number;
-  /** The most handshakes in progress at once: 64 by default. Beyond, 503. */
+  /**
+   * The most handshakes in progress at once, sockets accepted with no
+   * subprotocol and not closed yet included: 64 by default. Beyond, 503.
+   */
   readonly maxPendingHandshakes?: number;
-  /** The most connections open at once: no cap by default. Beyond, 503. */
+  /**
+   * The most connections open at once, the handshakes in progress included:
+   * no cap by default. Beyond, 503.
+   */
   readonly maxConnections?: number;
 }
 
@@ -143,7 +149,8 @@ export function listenWebSocket(
     ...limits,
   };
   const { events, scheduler } = endpoint;
-  const pending = new Map<Handshake, Claim>();
+  /** The handshakes in progress and the sockets accepted with no subprotocol, open yet: what drops each. */
+  const pending = new Map<object, () => void>();
   const live = new Set<OpenConnection>();
   const claims = new Map<string, Claim>();
   let closing = false;
@@ -184,14 +191,51 @@ export function listenWebSocket(
     request.refuse(statuses.limit);
   };
 
+  // With no subprotocol, the handshake completes, then the socket closes at
+  // once. It stays pending until it has closed, under the handshake timeout,
+  // beyond which, or at the close of the listener, it is terminated.
+  const unnegotiated = (request: UpgradeRequest): void => {
+    const entry = {};
+    let socket: AcceptedSocket | undefined;
+    const forget = (): void => {
+      cancel();
+      pending.delete(entry);
+    };
+    const drop = (): void => {
+      forget();
+      if (socket === undefined) request.abort();
+      else if (socket.terminate) socket.terminate();
+      else socket.close(NO_SUBPROTOCOL);
+    };
+    const cancel = scheduler.schedule(bounds.handshakeTimeoutMs, drop);
+    pending.set(entry, drop);
+    request.accept(undefined, (accepted) => {
+      if (accepted === undefined) return forget();
+      socket = accepted;
+      if (!pending.has(entry)) return drop();
+      const ignore = (): void => {};
+      accepted.listen({
+        text: ignore,
+        binary: ignore,
+        oversized: ignore,
+        error: ignore,
+        pong: ignore,
+        close: forget,
+      });
+      accepted.close(NO_SUBPROTOCOL);
+    });
+  };
+
   const upgrade = (request: UpgradeRequest): void => {
     if (closing) return request.abort();
     if (pending.size >= bounds.maxPendingHandshakes) return refuseBeyond(request, "handshakes");
-    if (live.size >= bounds.maxConnections) return refuseBeyond(request, "connections");
+    if (pending.size + live.size >= bounds.maxConnections) {
+      return refuseBeyond(request, "connections");
+    }
     const selected = selectSubprotocol(request.protocols, offers);
     if (!selected.ok) {
       reject(selected.error);
-      return request.accept(undefined, (socket) => socket?.close(NO_SUBPROTOCOL));
+      return unnegotiated(request);
     }
     const { subprotocol, offer } = selected.value;
     const decoded = decodeIdentity(request.connection.path, offer.version);
@@ -224,7 +268,7 @@ export function listenWebSocket(
       },
       previous,
     };
-    pending.set(handshake, claim);
+    pending.set(handshake, () => claim.replace());
     claims.set(identity, claim);
     // #26: `authorize` runs here, after every check above and before anything
     // replaces `previous`: a handshake it refuses never touches that claim.
@@ -257,7 +301,7 @@ export function listenWebSocket(
   return closable(Object.freeze({}) as WebSocketListener, async () => {
     closing = true;
     stop();
-    for (const claim of Array.from(pending.values())) claim.replace();
+    for (const drop of Array.from(pending.values())) drop();
     const ended = Array.from(live, (connection) => {
       connection.close();
       return connection.ended;
