@@ -12,18 +12,17 @@ import type { Socket } from "./core/socket.js";
 import { stateMachine, transitions } from "./states.js";
 
 /**
- * The states of a connection: `connecting` during its handshake, which ends
- * `open` or `failed`; `closing` once this side closed it; `closed` once it
- * ended. Internal: a station sees that of its connector.
+ * The states of a connection: `open` once its handshake succeeded (a failed
+ * handshake is a `HandshakeFailure`, never a connection); `closing` once this
+ * side closed it; `closed` once it ended. Internal: a station sees that of its
+ * connector.
  */
-export type ConnectionState = "connecting" | "open" | "closing" | "failed" | "closed";
+export type ConnectionState = "open" | "closing" | "closed";
 
 /** What each state of a connection moves to: a peer's close ends an open one at once. */
 export const connectionTransitions = transitions<ConnectionState>({
-  connecting: ["open", "failed"],
   open: ["closing", "closed"],
   closing: ["closed"],
-  failed: [],
   closed: [],
 });
 

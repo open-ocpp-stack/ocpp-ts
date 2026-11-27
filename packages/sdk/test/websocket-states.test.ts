@@ -29,10 +29,8 @@ describe("the transition tables", () => {
 
   it("lists the transitions of a connection", () => {
     expect(connectionTransitions).toStrictEqual({
-      connecting: ["open", "failed"],
       open: ["closing", "closed"],
       closing: ["closed"],
-      failed: [],
       closed: [],
     });
   });
@@ -71,13 +69,10 @@ describe("stateMachine", () => {
     expect(connector.state).toBe("closed");
   });
 
-  it("closes a connection, or fails one that never opened", () => {
-    const opened = stateMachine(connectionTransitions, "connecting");
-    for (const next of ["open", "closing", "closed"] as const) opened.to(next);
-    expect(opened.state).toBe("closed");
-    const failed = stateMachine(connectionTransitions, "connecting");
-    failed.to("failed");
-    expect(failed.state).toBe("failed");
+  it("closes a connection, which starts open: a failed handshake makes none", () => {
+    const closed = stateMachine(connectionTransitions, "open");
+    for (const next of ["closing", "closed"] as const) closed.to(next);
+    expect(closed.state).toBe("closed");
   });
 
   it.each([

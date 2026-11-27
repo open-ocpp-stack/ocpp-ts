@@ -33,9 +33,9 @@ Each `connectWebSocket` call starts one **station connector**. Its handle, a
 | `reconnect-wait` | With `reconnect`, it waits before its next attempt.                                       | `connecting`, `closed`                  |
 | `closed`         | `close` ended it, its first attempt failed or, without `reconnect`, its connection ended. | none                                    |
 
-A **connection** goes `connecting → open → closing → closed`, or `connecting → failed` when its
-handshake fails; a peer's close ends an open connection at once. That state is internal: a station
-sees the state of its connector.
+A **connection** exists once its handshake succeeded, and goes `open → closing → closed`; a peer's
+close ends an open connection at once. A failed handshake is a `HandshakeFailure`, never a
+connection. That state is internal: a station sees the state of its connector.
 
 A **listener** of `listenWebSocket` has a read-only `state`: `listening` until `close`, `closing`
 while its connections end, then `closed`.
@@ -133,8 +133,9 @@ The ping/pong of the WebSocket transport is the liveness check. `limits.pingInte
 default; 0 disables it, as a `WebSocketPingInterval` of 0 does, J16 §7 Table 8, J201 §8.4) sets the
 interval between pings, and `limits.pongTimeoutMs` (10,000 by default) how long to wait for a pong
 before dropping the connection, ended with the initiator `network`. With `reconnect`, the connector
-then reconnects. Both defaults are implementation policy: no edition gives a default for
-`WebSocketPingInterval`, nor any pong timeout.
+then reconnects. Both defaults are implementation policy: no edition gives a default
+`WebSocketPingInterval` (J16 §7 Table 8, J201 §8.4, J21 §8.4), and none was found that defines a
+pong timeout (unverified).
 
 There is no idle timeout: "The Client (Charging Station) SHALL keep this WebSocket connection open
 all the time." — J201 §3.1, J21 §3.1.

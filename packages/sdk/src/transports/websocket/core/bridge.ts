@@ -1,7 +1,8 @@
 // From a WebSocket to the `Transport` of a session (ADR 0016). The limits, the
 // close codes and the keepalive are implementation policy: OCPP names no close
 // code and no transport size limit (J16, J201, J21: none found), and gives no
-// default ping interval nor any pong timeout. RFC 6455 was not consulted.
+// default ping interval (J16 §7, J201 §8.4); no pong timeout was found
+// (unverified). RFC 6455 was not consulted.
 import type { Initiator, LimitBound } from "../../../rpc/events.js";
 import type { HandshakeFailure } from "../../../rpc/handshake.js";
 import { NotTransmittedError } from "../../../rpc/ports.js";
