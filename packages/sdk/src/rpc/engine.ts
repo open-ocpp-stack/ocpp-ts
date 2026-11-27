@@ -80,6 +80,12 @@ export interface Engine {
   register(frame: ActionMessage["kind"], entries: readonly HandlerEntry[]): () => void;
   readonly onEvent: SessionEvents["on"];
   readonly sinkEvents: SessionEvents["sink"];
+  /**
+   * Takes no more CALL nor SEND of the application, which fail as after the
+   * end, and resolves once nothing is in flight: no operation of the
+   * application, no message received being handled or answered. Or at the end.
+   */
+  drain(): Promise<void>;
 }
 
 /** What replaces an error that cannot be encoded or does not fit, as for a handler. */
@@ -169,13 +175,14 @@ export function createEngine({
     raw: string,
     options?: Pick<OutboundText, "signal" | "writeMs" | "started">,
   ) {
-    return outbound.post({
+    const { outcome } = outbound.post({
       ...options,
       raw,
       ...(message.kind === "send" && { messageId: message.messageId }),
       queued: queued(message),
       written: written(message),
-    }).outcome;
+    });
+    return track(outcome);
   }
 
   /** Not async: what a validator throws reaches the caller at once. */
@@ -201,6 +208,22 @@ export function createEngine({
   }
 
   let ended = false;
+  // What is in flight, and what resolves the drain once nothing is.
+  let busy = 0;
+  let quiet: (() => void) | undefined;
+  let drained: Promise<void> | undefined;
+  const settled = (): void => {
+    if (busy === 0 || ended) quiet?.();
+  };
+  const track = <T>(task: Promise<T>): Promise<T> => {
+    busy += 1;
+    const done = (): void => {
+      busy -= 1;
+      settled();
+    };
+    task.then(done, done);
+    return task;
+  };
   const inbound = createInbound({
     scope,
     handlers,
@@ -223,7 +246,7 @@ export function createEngine({
   });
   channel.subscribe({
     message(message) {
-      if (!ended) inbound.receive(message);
+      if (!ended) void track(inbound.receive(message));
     },
     closed(cause) {
       if (ended) return;
@@ -232,6 +255,7 @@ export function createEngine({
       outbound.close(cause);
       inbound.abort(cause);
       onEnd?.();
+      settled();
     },
   });
 
@@ -239,7 +263,12 @@ export function createEngine({
     submit(action, payload, given) {
       // First: what throws takes no id.
       const options = resolveCallOptions(given, deadlines);
-      return exchange({ kind: "call", messageId: outbound.nextId(), action, payload }, options);
+      const operation = exchange(
+        { kind: "call", messageId: outbound.nextId(), action, payload },
+        options,
+      );
+      void track(operation.outcome);
+      return operation;
     },
     async send(action, payload, given) {
       // First, as those of a CALL.
@@ -289,5 +318,11 @@ export function createEngine({
     },
     onEvent: (listener) => events.on(listener),
     sinkEvents: (sink) => events.sink(sink),
+    drain() {
+      outbound.refuse();
+      drained ??= new Promise<void>((resolve) => (quiet = resolve));
+      settled();
+      return drained;
+    },
   };
 }

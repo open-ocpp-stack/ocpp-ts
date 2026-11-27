@@ -212,6 +212,14 @@ export function openSession<
 }
 
 /**
+ * Internal, for a transport that closes its connection (#27): see
+ * {@link Engine.drain}. Not part of the public API.
+ */
+export function drainSession(session: NegotiatedSession): Promise<void> {
+  return engineOf(session).drain();
+}
+
+/**
  * Sends a CALL. Its payload is encoded and checked before this returns: a later
  * change of `request` does not change the message.
  *
