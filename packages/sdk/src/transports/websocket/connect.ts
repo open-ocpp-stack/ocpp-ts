@@ -132,21 +132,17 @@ export function connectWebSocket<const S extends Endpoint<"station", Offers>>(
         case "network":
           return fail({ kind: "network" });
         case "upgraded": {
-          const checked = checkSelected(outcome.selected, protocols);
+          const checked = checkSelected(outcome.selected, offers);
           return fail(checked.ok ? { kind: "network" } : checked.error);
         }
         case "open": {
           const { socket } = outcome;
-          const checked = checkSelected(socket.protocol, protocols);
+          const checked = checkSelected(socket.protocol, offers);
           if (!checked.ok) {
             socket.close(NO_SUBPROTOCOL);
             return fail(checked.error);
           }
-          const offer = offers.find(({ version }) => version === checked.value);
-          if (offer === undefined) {
-            socket.close(NO_SUBPROTOCOL);
-            return fail({ kind: "network" });
-          }
+          const offer = checked.value;
           let opened: OpenConnection;
           try {
             opened = openConnection(endpoint, {

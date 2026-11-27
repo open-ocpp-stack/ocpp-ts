@@ -10,7 +10,7 @@ import {
   subprotocolOf,
 } from "../src/transports/websocket/core/subprotocol.js";
 
-const offers = (...versions: Version[]) => versions.map((version) => ({ version }));
+const offers = <V extends Version>(...versions: V[]) => versions.map((version) => ({ version }));
 
 describe("the subprotocol a CSMS selects", () => {
   it("is the first offer of the station that the CSMS offers too", () => {
@@ -96,16 +96,14 @@ describe("the subprotocol a CSMS selects", () => {
 });
 
 describe("the subprotocol a server selected, on the station side", () => {
-  it("gives the version of a token the station offered", () => {
-    expect(checkSelected("ocpp2.0.1", ["ocpp2.1", "ocpp2.0.1"])).toEqual({
-      ok: true,
-      value: "2.0.1",
-    });
+  it("gives the offer of a token the station offered", () => {
+    const station = offers("2.1", "2.0.1");
+    expect(checkSelected("ocpp2.0.1", station)).toEqual({ ok: true, value: station[1] });
   });
 
   it("is absent when the server selected none", () => {
     for (const selected of [undefined, ""]) {
-      expect(checkSelected(selected, ["ocpp1.6"])).toEqual({
+      expect(checkSelected(selected, offers("1.6"))).toEqual({
         ok: false,
         error: { kind: "subprotocol-absent" },
       });
@@ -113,13 +111,13 @@ describe("the subprotocol a server selected, on the station side", () => {
   });
 
   it("is a mismatch when the station did not offer it, or it is unknown", () => {
-    expect(checkSelected("ocpp2.1", ["ocpp1.6"])).toEqual({
+    expect(checkSelected("ocpp2.1", offers("1.6"))).toEqual({
       ok: false,
       error: { kind: "subprotocol-mismatch", offered: ["ocpp1.6"], selected: "ocpp2.1" },
     });
-    expect(checkSelected("ocpp1.5", ["ocpp1.5", "ocpp1.6"])).toEqual({
+    expect(checkSelected("ocpp1.5", offers("1.6", "2.1"))).toEqual({
       ok: false,
-      error: { kind: "subprotocol-mismatch", offered: ["ocpp1.5", "ocpp1.6"], selected: "ocpp1.5" },
+      error: { kind: "subprotocol-mismatch", offered: ["ocpp1.6", "ocpp2.1"], selected: "ocpp1.5" },
     });
   });
 });

@@ -69,21 +69,22 @@ function reported(offered: readonly string[]): string[] {
 }
 
 /**
- * Station side: the version of the token the server selected, which must be one
- * of `offered`. Implementation policy: what a client does when the server
- * selects none, or another one, is "Not found" in the pinned sources.
+ * Station side: the first of `offers` whose token the server selected, which
+ * must be one of them. Implementation policy: what a client does when the
+ * server selects none, or another one, is "Not found" in the pinned sources.
  */
-export function checkSelected(
+export function checkSelected<O extends { readonly version: JsonVersion }>(
   selected: string | undefined,
-  offered: readonly string[],
-): Result<Version, HandshakeFailure> {
+  offers: readonly O[],
+): Result<O, HandshakeFailure> {
   if (selected === undefined || selected === "") {
     return { ok: false, error: { kind: "subprotocol-absent" } };
   }
-  const version = offered.includes(selected) ? versionOf(selected) : undefined;
-  if (version !== undefined) return { ok: true, value: version };
+  const offer = offers.find(({ version }) => tokens[version] === selected);
+  if (offer !== undefined) return { ok: true, value: offer };
+  const offered = offers.map(({ version }) => tokens[version]);
   return {
     ok: false,
-    error: { kind: "subprotocol-mismatch", offered: Object.freeze([...offered]), selected },
+    error: { kind: "subprotocol-mismatch", offered: Object.freeze(offered), selected },
   };
 }
