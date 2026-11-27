@@ -62,4 +62,35 @@ describe("the compatibility event", () => {
       );
     },
   );
+
+  it("keeps only the known fields of a diagnostic, not one a validator adds", async () => {
+    const compatibility = {
+      mode: "audit" as const,
+      profiles: [profile("2.0.1", [removeNull("/chargingStation/serialNumber")])],
+    };
+    const offer = internalsOf("2.0.1", compatibility, { customData });
+    const { validator } = offer;
+    // A diagnostic field that a later validator could add, carrying peer content.
+    const validate: typeof validator.validate = (...args) => {
+      const checked = validator.validate(...args);
+      if (checked.ok) return checked;
+      const diagnostics = checked.error.diagnostics.map((diagnostic) => ({
+        ...diagnostic,
+        value: "secret-value-xyz",
+      }));
+      return { ...checked, error: { ...checked.error, diagnostics } };
+    };
+    const peer = open({ ...offer, validator: { ...validator, validate } } as never);
+    await peer.receive("BootNotification", payload);
+    const [event] = peer.events;
+    const diagnostics = event?.failure?.diagnostics ?? [];
+    expect(diagnostics.length).toBeGreaterThan(0);
+    for (const diagnostic of diagnostics) {
+      expect(Object.keys(diagnostic).toSorted()).toEqual(
+        ["category", "code", "keyword", ...("rule" in diagnostic ? ["rule"] : [])].toSorted(),
+      );
+    }
+    expect(JSON.stringify(peer.events)).not.toContain("secret-value-xyz");
+    expect(JSON.stringify(peer.captured)).toContain("secret-value-xyz");
+  });
 });

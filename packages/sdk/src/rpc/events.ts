@@ -34,12 +34,18 @@ type RejectedRule = RuleOfProfile & {
 
 type SessionFailure = ValidationFailure<ProtocolProfile["version"]>;
 
+/** The fields of a diagnostic that an event keeps: none built from the peer's payload. */
+type ToldField = "keyword" | "category" | "code" | "rule";
+
+type ToldDiagnostic<D> = D extends unknown ? Pick<D, Extract<keyof D, ToldField>> : never;
+
 /**
- * A validation failure as an event tells it: each diagnostic without its
- * `instancePath`, which the keys of the peer's payload make.
+ * A validation failure as an event tells it: each diagnostic with only its
+ * `keyword`, `category`, `code` and `rule`, never its `instancePath`, which the
+ * keys of the peer's payload make, nor any field a later version adds.
  */
 type ToldFailure = Omit<SessionFailure, "diagnostics"> & {
-  readonly diagnostics: readonly Omit<SessionFailure["diagnostics"][number], "instancePath">[];
+  readonly diagnostics: readonly ToldDiagnostic<SessionFailure["diagnostics"][number]>[];
 };
 
 /** What happened, before its event is numbered and dated. */
@@ -234,7 +240,8 @@ export type CapturedContent =
       /** The code as the peer sent it, which the event may tell as `non-standard`. */
       readonly code: string;
       readonly description: string;
-      readonly details: Payload;
+      /** Absent when beyond the bounds of a payload. */
+      readonly details?: Payload;
     }
   /** Of a CALL or a CALLRESULT: a CALLERROR has no payload to capture. */
   | {

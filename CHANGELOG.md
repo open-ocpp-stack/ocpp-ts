@@ -24,7 +24,9 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 - The compatibility profiles of an offer, or of one side of a connection, hold at most 256 rules in all: `defineOffer` and the connection throw a `TypeError` beyond, whatever the mode.
 - The compatibility rules selected for a message, times the values of its payload, are at most 300,000 rule-value pairs. Beyond, no rule runs and the message gets its strict answer, in `apply` as in `audit`. The cost measured at this budget is in [Sessions and RPC](docs/rpc.md#when-rules-run).
 - **Breaking for readers of events:** the `code` of a `call-result-error` event is one of the RPC Framework error codes of 2.1, or `non-standard` for any other string of the peer. The capture of the offer keeps the code as sent.
-- **Breaking for readers of events:** the diagnostics of the `failure` of a `compatibility` event have no `instancePath`, which the keys of the peer's payload make. The capture of the offer keeps the failure with its paths.
+- **Breaking for readers of events:** the diagnostics of the `failure` of a `compatibility` event have no `instancePath`, which the keys of the peer's payload make, and keep only `keyword`, `category`, `code` and `rule`. The capture of the offer keeps the failure with its paths.
+- **Breaking for readers of events:** a session emits a `message-queued` event for each outgoing message it queues, so every later event of a session that sends has a higher `sequence` than before.
+- **Breaking for readers of captures:** the `details` of a captured `call-result-error` are optional: absent when beyond the bounds of a payload, where the `code` as sent and the `description` are now captured instead of nothing.
 
 ### Fixed
 

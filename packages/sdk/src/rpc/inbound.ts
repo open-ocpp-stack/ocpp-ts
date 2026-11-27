@@ -164,14 +164,16 @@ function refusedPayload({
 /**
  * A failure without the paths of its diagnostics. Every producer of a diagnostic
  * builds its path from the keys of the payload, open objects included: no segment
- * can be kept on the word of the schema alone.
+ * can be kept on the word of the schema alone. Each diagnostic keeps the fields
+ * it names and no other, so that a field added later goes to no event unseen.
  */
 function withoutPaths({ diagnostics, ...failure }: Failure) {
   return deepFreeze({
     ...failure,
-    diagnostics: diagnostics.map(({ instancePath, ...diagnostic }) => {
-      void instancePath;
-      return diagnostic;
+    diagnostics: diagnostics.map((diagnostic) => {
+      const { keyword, category, code } = diagnostic;
+      const rule = "rule" in diagnostic ? diagnostic.rule : undefined;
+      return { keyword, category, code, ...(rule !== undefined && { rule }) };
     }),
   });
 }
@@ -620,10 +622,13 @@ export function createInbound({
     const told = version === "2.1" && isRpcErrorCode(version, code) ? code : "non-standard";
     emit(
       { type: "call-result-error", messageId, ...(action !== undefined && { action }), code: told },
-      // Within the bounds of a payload, which make them safe to freeze. Implementation
-      // policy: beyond them, the event goes alone.
-      () =>
-        isBeyondLimits(details) ? undefined : { code, description, details: deepFreeze(details) },
+      // Details within the bounds of a payload, which make them safe to freeze.
+      // Implementation policy: beyond them, the code and the description go alone.
+      () => ({
+        code,
+        description,
+        ...(!isBeyondLimits(details) && { details: deepFreeze(details) }),
+      }),
     );
   }
 
