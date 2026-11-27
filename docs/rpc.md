@@ -1402,9 +1402,9 @@ export async function watch(): Promise<number> {
 
 ## Not yet
 
-- The lifecycle of a WebSocket connector and of a listener, reconnection, the drain of a
-  `close`, a stuck write, and any retry after a reconnection ([#27][i27]). The
-  [WebSocket transport](websocket.md) opens and closes connections, and no more.
+- Closing a connection whose write never ends, and any retry after a reconnection: the
+  [WebSocket transport](websocket.md#lifecycle) reconnects a station and drains a `close`,
+  but never sends again what a lost connection had.
 - Security profiles over WebSocket: authentication and TLS ([#26][i26]).
 - Events for the pressure of the queue ([#28][i28]).
 - Signed messages ([#54][i54]).
