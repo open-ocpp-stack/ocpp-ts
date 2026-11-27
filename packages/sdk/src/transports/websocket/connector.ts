@@ -45,7 +45,6 @@ export type Attempting = (
 /** How a connector connects again once its connection is lost. */
 export interface Reconnection {
   readonly backoff: (attempt: number) => number;
-  readonly scheduler: Scheduler;
   readonly events: EndpointEvents;
 }
 
@@ -78,7 +77,7 @@ export function connectStation(
   options: {
     readonly signal?: AbortSignal | undefined;
     readonly reconnect?: Reconnection;
-    /** That of the drain of `close`. */
+    /** That of the drain of `close` and of the waits of a reconnection. */
     readonly scheduler: Scheduler;
   },
 ): Promise<Result<ConnectorHandle, ConnectFailure>> {
@@ -147,17 +146,13 @@ export function connectStation(
           },
         };
       };
+      // `opening` took the connection of the attempt, unless `close` came
+      // during it: the connector then closes it.
       const adopt = (opened: OpenConnection): Promise<void> | void => {
-        past.add(opened.connectionId);
         if (current === opened) return;
         current = opened;
-        if (closing) {
-          // `close` came once the attempt had opened it.
-          opened.close();
-          return opened.ended.then(closed);
-        }
-        session = opened.session;
-        take(opened);
+        opened.close();
+        return opened.ended.then(closed);
       };
       // What the backoff, the scheduler or the events throw closes the
       // connector, whose `close` rejects with it, and cancels the wait.
@@ -166,7 +161,7 @@ export function connectStation(
           const delay = delayOf(given.backoff, number);
           machine.to("reconnect-wait");
           // Before the event: a listener may close the connector.
-          stop = given.scheduler.schedule(delay, () => retry(given, number));
+          stop = options.scheduler.schedule(delay, () => retry(given, number));
           given.events.report({ type: "reconnect-scheduled", attempt: number, delay, identity });
         } catch (error) {
           stop?.();

@@ -195,7 +195,6 @@ export function connectWebSocket<const S extends Endpoint<"station", Offers>>(
     ...(reconnect !== undefined && {
       reconnect: {
         backoff: reconnect.backoff,
-        scheduler: endpoint.scheduler,
         events: endpoint.events,
       },
     }),

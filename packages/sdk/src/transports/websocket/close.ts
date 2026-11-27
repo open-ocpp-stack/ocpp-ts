@@ -44,13 +44,8 @@ export function shutdown(
   return new Promise<void>((resolve, reject) => {
     const cancel = scheduler.schedule(drain, resolve);
     // At once: the session takes no CALL of the application from here on.
-    let draining: Promise<void>;
-    try {
-      draining = connection.drain();
-    } catch (error) {
-      draining = Promise.reject(error);
-    }
-    void draining.then(
+    // A drain that throws rejects it.
+    void new Promise<void>((done) => done(connection.drain())).then(
       () => {
         cancel();
         resolve();
