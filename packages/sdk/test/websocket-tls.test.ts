@@ -2,9 +2,7 @@
 // anchors and the client certificate of profiles 2 and 3 reach the server,
 // and a TLS failure is a `tls` HandshakeFailure that carries nothing of the
 // runtime or of the material.
-import { createServer } from "node:https";
 import type { ServerOptions } from "node:https";
-import type { AddressInfo } from "node:net";
 import type { TLSSocket } from "node:tls";
 
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -21,6 +19,7 @@ import { close } from "../src/transports/websocket/close.js";
 import { connectWebSocket } from "../src/transports/websocket/connect.js";
 import type { WebSocketSecurity } from "../src/transports/websocket/security.js";
 import { closeAll, later } from "./websocket-loopback.js";
+import { httpsLoopback } from "./websocket-security-fixtures.js";
 import { offer16 } from "./session-peer.js";
 import { CLIENT_SERIAL, tlsFixtures } from "./tls-fixtures.js";
 
@@ -31,24 +30,15 @@ const fixtures = tlsFixtures();
 
 /** A `ws` server over HTTPS on the loopback, which records the CN of each client certificate. */
 async function secureLoopback(options: ServerOptions) {
-  const https = createServer(options);
+  const { https, url } = await httpsLoopback(options);
   const server = new WebSocketServer({ server: https, handleProtocols: () => "ocpp1.6" });
+  later(() => void server.close());
   const peers: unknown[] = [];
   server.on("connection", (_socket, request) => {
     const { subject } = (request.socket as TLSSocket).getPeerCertificate();
     peers.push(subject?.CN);
   });
-  await new Promise<void>((resolve) => https.listen(0, "127.0.0.1", resolve));
-  later(
-    () =>
-      new Promise<void>((resolve) => {
-        https.closeAllConnections();
-        server.close();
-        https.close(() => resolve());
-      }),
-  );
-  const { port } = https.address() as AddressInfo;
-  return { url: `wss://127.0.0.1:${port}`, peers };
+  return { url, peers };
 }
 
 /** The options each `ws` WebSocket of the adapter was given. */

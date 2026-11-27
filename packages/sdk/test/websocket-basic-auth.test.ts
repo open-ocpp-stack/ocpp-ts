@@ -6,11 +6,10 @@ import {
   decodeBasicAuthorization,
   encodeBasicAuthorization,
 } from "../src/transports/websocket/core/basic-auth.js";
+import { fromHex } from "./websocket-security-fixtures.js";
 
 const hex = (bytes: Uint8Array): string =>
   [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-const fromHex = (text: string): Uint8Array =>
-  Uint8Array.from(text.match(/../g) ?? [], (pair) => Number.parseInt(pair, 16));
 
 // J16 §6.2.2 (1.6): identity AL1000, key 0001020304050607FFFFFFFFFFFFFFFFFFFFFFFF.
 const KEY = "0001020304050607FFFFFFFFFFFFFFFFFFFFFFFF";

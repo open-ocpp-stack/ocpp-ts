@@ -17,6 +17,7 @@ import { connectWebSocket } from "../src/transports/websocket/connect.js";
 import { listenWebSocket } from "../src/transports/websocket/listen.js";
 import type { WebSocketSecurity } from "../src/transports/websocket/security.js";
 import { closeAll, later, loopback, rawUpgrade } from "./websocket-loopback.js";
+import { fromHex, until } from "./websocket-security-fixtures.js";
 import { offer16 } from "./session-peer.js";
 
 afterEach(closeAll);
@@ -24,15 +25,13 @@ afterEach(closeAll);
 // A 1.6 AuthorizationKey holding 0x3A, the colon of Basic, and 0xFF, not UTF-8.
 const KEY = "3AFF3A00010203040506070809FF3A3A0A0B0C0D";
 const WRONG = "00000000000000000000000000000000000000FF";
-const bytes = (hex: string) =>
-  Uint8Array.from(hex.match(/../g) ?? [], (pair) => parseInt(pair, 16));
 
 async function listening(
   security: { readonly profile: 1 | 2 },
   authorize: (request: AuthorizeRequest) => unknown = (request) => ({
     ok:
       request.credentials !== undefined &&
-      request.credentials.password.join() === bytes(KEY).join(),
+      request.credentials.password.join() === fromHex(KEY).join(),
   }),
 ) {
   const csms = createCsms({ offers: [offer16] });
@@ -64,13 +63,6 @@ async function station(url: string, security?: WebSocketSecurity) {
   return result;
 }
 
-const until = async (check: () => boolean): Promise<void> => {
-  for (let tries = 0; !check(); tries += 1) {
-    if (tries > 200) throw new Error("Timed out");
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-};
-
 describe("a profile 1 listener over ws", () => {
   it("accepts a profile 1 station whose 1.6 key holds 0x3A and 0xFF", async () => {
     const asked: Uint8Array[] = [];
@@ -82,7 +74,7 @@ describe("a profile 1 listener over ws", () => {
     expect(result.ok).toBe(true);
     await until(() => csms.told.length > 0);
     expect(csms.told.map(({ type }) => type)).toStrictEqual(["connection-opened"]);
-    expect(asked).toStrictEqual([bytes(KEY)]);
+    expect(asked).toStrictEqual([fromHex(KEY)]);
   });
 
   it.each<readonly [string, WebSocketSecurity | undefined]>([
@@ -102,7 +94,7 @@ describe("a profile 1 listener over ws", () => {
   });
 
   it.each<readonly [string, string]>([
-    ["a username other than the identity", encodeBasicAuthorization("AL1001", bytes(KEY))],
+    ["a username other than the identity", encodeBasicAuthorization("AL1001", fromHex(KEY))],
     ["a malformed header", "Basic QUwxMDAw"],
   ])("refuses a raw upgrade with %s with 401", async (_case, authorization) => {
     const csms = await listening({ profile: 1 });
@@ -150,7 +142,7 @@ describe("a profile 2 listener over ws", () => {
     await expect(
       rawUpgrade(csms.url, "/ocpp/AL%", {
         "Sec-WebSocket-Protocol": "ocpp1.6",
-        Authorization: encodeBasicAuthorization("AL1000", bytes(KEY)),
+        Authorization: encodeBasicAuthorization("AL1000", fromHex(KEY)),
       }),
     ).rejects.toThrow();
     await until(() => csms.told.length > 0);
@@ -186,7 +178,7 @@ describe("a station that leaves while authorize runs", () => {
         "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==",
         "Sec-WebSocket-Version: 13",
         "Sec-WebSocket-Protocol: ocpp1.6",
-        `Authorization: ${encodeBasicAuthorization("AL1000", bytes(KEY))}`,
+        `Authorization: ${encodeBasicAuthorization("AL1000", fromHex(KEY))}`,
         "",
         "",
       ].join("\r\n"),

@@ -5,9 +5,7 @@
 // fails verification (`rejectUnauthorized: false`), so that the guard of the
 // SDK, not the TLS layer, refuses it. TLS 1.2 or above is the host's option
 // of `https.createServer`, whose `minVersion` defaults to TLSv1.2 on Node.
-import { createServer } from "node:https";
 import type { ServerOptions } from "node:https";
-import type { AddressInfo } from "node:net";
 import { DEFAULT_MIN_VERSION } from "node:tls";
 
 import { afterEach, describe, expect, it } from "vite-plus/test";
@@ -24,6 +22,7 @@ import { connectWebSocket } from "../src/transports/websocket/connect.js";
 import { listenWebSocket } from "../src/transports/websocket/listen.js";
 import type { WebSocketSecurity } from "../src/transports/websocket/security.js";
 import { closeAll, later } from "./websocket-loopback.js";
+import { fromHex, httpsLoopback, until } from "./websocket-security-fixtures.js";
 import { offer16 } from "./session-peer.js";
 import { CLIENT_SERIAL, tlsFixtures } from "./tls-fixtures.js";
 
@@ -32,8 +31,6 @@ afterEach(closeAll);
 // A 1.6 AuthorizationKey, in hexadecimal.
 const KEY = "0001020304050607FFFFFFFFFFFFFFFFFFFFFFFF";
 const WRONG = "00000000000000000000000000000000000000FF";
-const bytes = (hex: string) =>
-  Uint8Array.from(hex.match(/../g) ?? [], (pair) => parseInt(pair, 16));
 const fixtures = tlsFixtures();
 
 /** The serial number each station identity owns, as the application knows it. */
@@ -41,7 +38,7 @@ const serials: Readonly<Record<string, string>> = { AL1000: CLIENT_SERIAL, AL100
 
 type Decide = (request: AuthorizeRequest) => boolean;
 const passwordMatches: Decide = (request) =>
-  request.credentials?.password.join() === bytes(KEY).join();
+  request.credentials?.password.join() === fromHex(KEY).join();
 const serialMatches: Decide = (request) =>
   request.peerCertificate?.subjectCN === serials[request.identity];
 
@@ -59,15 +56,7 @@ async function csmsOverTls(profile: 2 | 3, decide: Decide, record: Seen = seen()
     profile === 2
       ? fixtures.server
       : { ...fixtures.server, ca: fixtures.ca, requestCert: true, rejectUnauthorized: false };
-  const https = createServer(tls);
-  await new Promise<void>((resolve) => https.listen(0, "127.0.0.1", resolve));
-  later(
-    () =>
-      new Promise<void>((resolve) => {
-        https.closeAllConnections();
-        https.close(() => resolve());
-      }),
-  );
+  const { https, url } = await httpsLoopback(tls);
   const csms = createCsms({ offers: [offer16] });
   onEvent(csms, "handshake-rejected", (event) => void record.told.push(event));
   onEvent(csms, "connection-opened", (event) => void record.told.push(event));
@@ -81,8 +70,7 @@ async function csmsOverTls(profile: 2 | 3, decide: Decide, record: Seen = seen()
     },
   });
   later(() => close(listener));
-  const { port } = https.address() as AddressInfo;
-  return { url: `wss://127.0.0.1:${port}/ocpp`, ...record };
+  return { url: `${url}/ocpp`, ...record };
 }
 
 async function station(
@@ -101,13 +89,6 @@ async function station(
   else csms.failures.push(result.error);
   return result;
 }
-
-const until = async (check: () => boolean): Promise<void> => {
-  for (let tries = 0; !check(); tries += 1) {
-    if (tries > 200) throw new Error("Timed out");
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-};
 
 const profile2 = (password = KEY): WebSocketSecurity => ({
   profile: 2,
@@ -250,7 +231,7 @@ describe("the runs of a listener over TLS", () => {
         expect(secret.length).toBeGreaterThan(100);
         expect(text).not.toContain(secret.slice(0, 64));
       }
-      for (const password of [KEY, KEY.toLowerCase(), WRONG, bytes(KEY).join()]) {
+      for (const password of [KEY, KEY.toLowerCase(), WRONG, fromHex(KEY).join()]) {
         expect(text).not.toContain(password);
       }
       expect(text).not.toMatch(/BEGIN|PRIVATE|unable to|UNABLE_TO/);

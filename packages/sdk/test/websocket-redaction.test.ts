@@ -6,9 +6,7 @@
 // connectWebSocket and listenWebSocket, then serializes each with
 // JSON.stringify, String and util.inspect and looks for the secrets. Each test
 // is self-contained, and checks that it collected every kind it is about.
-import { createServer } from "node:https";
 import type { ServerOptions } from "node:https";
-import type { AddressInfo } from "node:net";
 import { inspect } from "node:util";
 
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -30,6 +28,7 @@ import type {
   WebSocketSecurity,
 } from "../src/transports/websocket/security.js";
 import { closeAll, later, loopback, rawUpgrade } from "./websocket-loopback.js";
+import { fromHex, httpsLoopback, until as waitUntil } from "./websocket-security-fixtures.js";
 import { offer16, offer201 } from "./session-peer.js";
 import { tlsFixtures } from "./tls-fixtures.js";
 
@@ -47,8 +46,6 @@ const PASSWORD = "Redact*Me-Pass_word=0123|@.";
 const WRONG_PASSWORD = "Wrong*Pass-word_0123456789";
 const USERINFO = "Userinfo-Secret-42";
 
-const hexBytes = (hex: string) =>
-  Uint8Array.from(hex.match(/../g) ?? [], (pair) => Number.parseInt(pair, 16));
 const utf8 = (text: string) => new TextEncoder().encode(text);
 const base64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
 const hex = (bytes: Uint8Array) =>
@@ -76,8 +73,8 @@ function formsOf(password: string, bytes: Uint8Array): string[] {
 const pemLines = (pem: string): string[] => pem.split("\n").filter((line) => line.length === 64);
 
 const SECRETS: readonly string[] = [
-  ...formsOf(KEY, hexBytes(KEY)),
-  ...formsOf(WRONG_KEY, hexBytes(WRONG_KEY)),
+  ...formsOf(KEY, fromHex(KEY)),
+  ...formsOf(WRONG_KEY, fromHex(WRONG_KEY)),
   ...formsOf(PASSWORD, utf8(PASSWORD)),
   ...formsOf(WRONG_PASSWORD, utf8(WRONG_PASSWORD)),
   USERINFO,
@@ -92,7 +89,7 @@ const PASSWORDS: Readonly<Record<"1.6" | "2.0.1", { right: string; wrong: string
 };
 const offerOf = (version: "1.6" | "2.0.1") => (version === "1.6" ? offer16 : offer201);
 const passwordOf = (version: "1.6" | "2.0.1", password: Uint8Array): boolean =>
-  password.join() === (version === "1.6" ? hexBytes(KEY) : utf8(PASSWORD)).join();
+  password.join() === (version === "1.6" ? fromHex(KEY) : utf8(PASSWORD)).join();
 
 const TYPES = [
   "session-opened",
@@ -166,12 +163,7 @@ function listenAll(into: Collected, endpoint: Parameters<typeof onEvent>[0]) {
   return told;
 }
 
-const until = async (check: () => boolean): Promise<void> => {
-  for (let tries = 0; !check(); tries += 1) {
-    if (tries > 400) throw new Error("Timed out");
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-};
+const until = (check: () => boolean) => waitUntil(check, 400);
 
 /** A CSMS of `version` at `profile`, over ws or, with `tls`, over HTTPS. */
 async function csms(
@@ -187,17 +179,9 @@ async function csms(
   if (options.tls === undefined) {
     ({ server, url } = await loopback());
   } else {
-    const https = createServer(options.tls);
-    await new Promise<void>((resolve) => https.listen(0, "127.0.0.1", resolve));
-    later(
-      () =>
-        new Promise<void>((resolve) => {
-          https.closeAllConnections();
-          https.close(() => resolve());
-        }),
-    );
-    server = wsServerAdapter(WebSocketServer, https);
-    url = `wss://127.0.0.1:${(https.address() as AddressInfo).port}`;
+    const https = await httpsLoopback(options.tls);
+    server = wsServerAdapter(WebSocketServer, https.https);
+    url = https.url;
   }
   const authorize: Authorize =
     options.authorize ??
@@ -308,7 +292,7 @@ describe("the secrets of a run over ws, at profiles 0 and 1", () => {
       // A username other than the identity, with the right password.
       const other = encodeBasicAuthorization(
         OTHER_IDENTITY,
-        version === "1.6" ? hexBytes(KEY) : utf8(PASSWORD),
+        version === "1.6" ? fromHex(KEY) : utf8(PASSWORD),
       );
       const before = one.told.length;
       keep(
