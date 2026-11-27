@@ -17,7 +17,7 @@ import { decodeIdentity } from "./core/identity.js";
 import { checkCount, checkDelay, checkSocketLimits } from "./core/limits.js";
 import type { ServerAdapter, UpgradeRequest } from "./core/server.js";
 import { relay } from "./core/socket.js";
-import type { AcceptedSocket } from "./core/socket.js";
+import type { AcceptedSocket, SocketListener } from "./core/socket.js";
 import { selectSubprotocol } from "./core/subprotocol.js";
 import { openConnection } from "./open.js";
 import type { OpenConnection } from "./open.js";
@@ -130,6 +130,13 @@ function boundClose(
     for (const claim of claims) if (!claim.ended && !claim.terminate()) stuck = true;
     if (stuck) next();
   });
+}
+
+const ignore = (): void => {};
+
+/** A listener that only hears the close of its socket. */
+function ignoring(close: () => void): SocketListener {
+  return { text: ignore, binary: ignore, oversized: ignore, error: ignore, pong: ignore, close };
 }
 
 /**
@@ -269,11 +276,9 @@ export function listenWebSocket(
     reject(failure, identity);
   };
 
-  // A socket accepted for a handshake that failed: closed with `code` unless
-  // already closing, it stays pending until it has closed, under the
-  // handshake timeout, beyond which, or at the close of the listener, it is
-  // terminated.
-  const dismiss = (socket: AcceptedSocket, code?: number): void => {
+  // A socket that is closing, pending until `forget`, under the handshake
+  // timeout, beyond which, or at the close of the listener, `end` ends it.
+  const hold = (end: () => void) => {
     const entry = {};
     const forget = (): void => {
       cancel();
@@ -281,21 +286,22 @@ export function listenWebSocket(
     };
     const drop = (): void => {
       forget();
-      socket.terminate?.();
+      end();
     };
     const cancel = scheduler.schedule(bounds.handshakeTimeoutMs, drop);
     pending.set(entry, drop);
-    const ignore = (): void => {};
-    socket.listen({
-      text: ignore,
-      binary: ignore,
-      oversized: ignore,
-      error: ignore,
-      pong: ignore,
-      close: forget,
-    });
+    return { forget, drop, held: (): boolean => pending.has(entry) };
+  };
+
+  // A socket accepted for a handshake that failed: closed with `code` unless
+  // already closing, it stays pending until it has closed, under the
+  // handshake timeout, beyond which, or at the close of the listener, it is
+  // terminated.
+  const dismiss = (socket: AcceptedSocket, code?: number): void => {
+    const { forget, drop, held } = hold(() => socket.terminate?.());
+    socket.listen(ignoring(forget));
     if (code !== undefined) socket.close(code);
-    if (closing && pending.has(entry)) drop();
+    if (closing && held()) drop();
   };
 
   const refuseBeyond = (request: UpgradeRequest, bound: "handshakes" | "connections"): void => {
@@ -308,33 +314,17 @@ export function listenWebSocket(
   // once. It stays pending until it has closed, under the handshake timeout,
   // beyond which, or at the close of the listener, it is terminated.
   const unnegotiated = (request: UpgradeRequest): void => {
-    const entry = {};
     let socket: AcceptedSocket | undefined;
-    const forget = (): void => {
-      cancel();
-      pending.delete(entry);
-    };
-    const drop = (): void => {
-      forget();
+    const { forget, drop, held } = hold(() => {
       if (socket === undefined) request.abort();
       else if (socket.terminate) socket.terminate();
       else socket.close(NO_SUBPROTOCOL);
-    };
-    const cancel = scheduler.schedule(bounds.handshakeTimeoutMs, drop);
-    pending.set(entry, drop);
+    });
     request.accept(undefined, (accepted) => {
       if (accepted === undefined) return forget();
       socket = accepted;
-      if (!pending.has(entry)) return drop();
-      const ignore = (): void => {};
-      accepted.listen({
-        text: ignore,
-        binary: ignore,
-        oversized: ignore,
-        error: ignore,
-        pong: ignore,
-        close: forget,
-      });
+      if (!held()) return drop();
+      accepted.listen(ignoring(forget));
       accepted.close(NO_SUBPROTOCOL);
     });
   };
