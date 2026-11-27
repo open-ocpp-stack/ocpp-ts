@@ -1098,7 +1098,8 @@ test fails when a schema has a signed property that it misses:
 ### The compatibility event
 
 One `compatibility` [event](#events) at most for each message, and only when at least one rule
-ran. Its content is deeply frozen.
+ran, or when none did because of the [budget](#when-rules-run) (`over-budget`). Its content is
+deeply frozen.
 
 | Field         | Content                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
