@@ -586,17 +586,21 @@ describe("a second connection of an identity", () => {
     await time.advance(49);
     expect(types()).toStrictEqual(["connection-opened", "session-opened"]);
     await time.advance(1);
-    // The new session overlaps the end of the first, which is still open.
+    // The new session opens; the first, which cannot terminate, is ended
+    // without its runtime at the bound of its own closing handshake (#27).
     expect(types()).toStrictEqual([
       "connection-opened",
       "session-opened",
       "connection-opened",
       "session-opened",
+      "session-ended",
+      "connection-closed",
     ]);
+    expect(told.at(-1)).toMatchObject({ identity: "CP1", code: 1006, initiator: "local" });
+    // What its runtime tells afterwards is ignored.
     first.peer.close(1000, true);
     await settle();
-    expect(types().slice(-2)).toStrictEqual(["session-ended", "connection-closed"]);
-    expect(told.at(-1)).toMatchObject({ identity: "CP1", code: 1000 });
+    expect(types()).toHaveLength(6);
     // Its peer is silent: answer the close of the listener.
     const closed = close(listener);
     accepted.peer.close(1000, true);

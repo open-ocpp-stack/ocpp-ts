@@ -33,9 +33,13 @@ type Frame = readonly [type: number, messageId: string, ...rest: unknown[]];
 /**
  * A socket that logs what this side does with it, in order: each text, each
  * close and terminate. Its peer answers a close unless `silent`; with `held`,
- * its writes complete only when `release` is called.
+ * its writes complete only when `release` is called; with `untermable`, it has
+ * no `terminate`, as a WHATWG `WebSocket`.
  */
-function fakeSocket(protocol: string, options: { silent?: boolean; held?: boolean } = {}) {
+function fakeSocket(
+  protocol: string,
+  options: { silent?: boolean; held?: boolean; untermable?: boolean } = {},
+) {
   let peer: SocketListener | undefined;
   const log: string[] = [];
   const pending: (() => void)[] = [];
@@ -59,6 +63,7 @@ function fakeSocket(protocol: string, options: { silent?: boolean; held?: boolea
     },
     listen: (listener) => void (peer = listener),
   };
+  if (options.untermable) delete socket.terminate;
   const frames = () =>
     log.filter((entry) => entry.startsWith("[")).map((raw) => JSON.parse(raw) as Frame);
   return {
@@ -66,6 +71,8 @@ function fakeSocket(protocol: string, options: { silent?: boolean; held?: boolea
     log,
     frames,
     receive: (frame: Frame) => peer?.text(JSON.stringify(frame)),
+    /** The runtime ends the socket on its own. */
+    giveUp: (code: number, clean: boolean) => peer?.close(code, clean),
     release: () => pending.splice(0).forEach((done) => done()),
   };
 }
@@ -208,6 +215,34 @@ describe("closing a station connector", () => {
     await closing;
     expect(log.slice(-2)).toStrictEqual(["close 1000", "terminate"]);
     expect(time.pending).toBe(0);
+  });
+
+  it("ends a socket without terminate whose peer does not answer its close, after the handshake timeout", async () => {
+    const { time, told, connection, log, giveUp } = await station(offer16, {
+      silent: true,
+      untermable: true,
+    });
+    let closed = false;
+    const closing = close(connection).then(() => (closed = true));
+    await time.advance(9999);
+    expect(closed).toBe(false);
+    await time.advance(1);
+    expect(closed).toBe(true);
+    await closing;
+    expect(log.at(-1)).toBe("close 1000");
+    const ends = () => told.filter((event) => event.type === "connection-closed");
+    expect(ends()).toStrictEqual([
+      expect.objectContaining({ code: 1006, clean: false, initiator: "local" }),
+    ]);
+    expect(told.filter((event) => event.type === "session-ended")).toHaveLength(1);
+    expect(connection.state).toBe("closed");
+    expect(time.pending).toBe(0);
+    // The runtime gives up later: nothing of that socket is told again.
+    const count = told.length;
+    giveUp(1006, false);
+    await time.advance(0);
+    expect(told).toHaveLength(count);
+    expect(ends()).toHaveLength(1);
   });
 });
 

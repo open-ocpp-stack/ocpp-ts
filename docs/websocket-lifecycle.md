@@ -157,11 +157,15 @@ all the time." — J201 §3.1, J21 §3.1.
    the connection then settles what is left (ADR 0012): a CALL whose reply has not come is
    `outcome-unknown`, and a reply that comes later is too late.
 4. **Bound.** A peer that does not complete the closing handshake within `handshakeTimeoutMs` (of
-   the connector's or the listener's `limits`, 10,000 by default) is terminated.
+   the connector's or the listener's `limits`, 10,000 by default) is terminated when the socket
+   can be (`ws`). A socket that cannot, such as a WHATWG `WebSocket` (the default client), is
+   ended by the SDK at that bound: `connection-closed` with the code 1006, `clean: false` and the
+   initiator `local`, and nothing that socket tells afterwards is heard. Its runtime may keep the
+   socket until it gives up on its own: the WHATWG `WebSocket` has no way to terminate it.
 
 `close` is idempotent: every call gives the same promise, which resolves once every connection it
-closed has ended. The options of a later call, its `drain` included, are ignored. No timer,
-listener or socket survives it.
+closed has ended. The options of a later call, its `drain` included, are ignored. No timer or
+listener of the SDK survives it, and no socket it can terminate.
 
 ## Duplicate identity
 

@@ -79,7 +79,10 @@ export function shutdown(
  * policy: OCPP names no close code). The end of the connection then settles
  * what is left, as any end does (ADR 0012): a CALL whose reply has not come is
  * `outcome-unknown`. A peer that does not complete the closing handshake within
- * the handshake timeout is terminated.
+ * the handshake timeout is terminated; a socket without `terminate`, such as a
+ * WHATWG `WebSocket`, is ended there (1006, not clean, initiator `local`) and
+ * what it tells afterwards is ignored, though its runtime may keep it until it
+ * gives up.
  *
  * Idempotent: every call gives the same promise, which resolves once every
  * connection closed has ended; the options of a later call are ignored.

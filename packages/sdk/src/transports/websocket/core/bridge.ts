@@ -122,7 +122,8 @@ export function bridgeSocket(
     readonly ended?: (end: SocketEnd) => void;
     /**
      * Milliseconds a closing handshake this side started may take before the
-     * socket is terminated, when it can be: none by default.
+     * socket is terminated or, without `terminate`, the connection ended here
+     * (1006, not clean, initiator `local`): none by default.
      */
     readonly closeBoundMs?: number;
   },
@@ -181,14 +182,22 @@ export function bridgeSocket(
     if (why === "local" && closeBoundMs !== undefined) {
       // Canceled with the other timers once the socket has closed, so armed
       // before `close`, within which a runtime may tell it. A socket without
-      // `terminate` is left to its runtime.
+      // `terminate` (a WHATWG `WebSocket`) is ended here: what its runtime
+      // tells afterwards is ignored.
       const terminate = (): boolean => {
         socket.terminate?.();
         return socket.terminate !== undefined;
       };
-      timers.add(boundClose(scheduler, closeBoundMs, terminate));
+      timers.add(boundClose(scheduler, closeBoundMs, terminate, abandon));
     }
     socket.close(code);
+  };
+  /** Ends the connection without the runtime, which may keep the socket until it gives up. */
+  const abandon = (): void => {
+    if (end !== undefined) return;
+    stopTimers();
+    end = Object.freeze({ code: codes.dropped, clean: false, initiator: "local" as const });
+    wake();
   };
   const refuse = (bound: FrameBound): void => {
     if (ours !== undefined || end !== undefined) return;
