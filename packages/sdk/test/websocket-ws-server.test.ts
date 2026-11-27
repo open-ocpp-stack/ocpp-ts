@@ -164,6 +164,25 @@ describe("the ws server adapter", () => {
     expect(told.map(({ type }) => type)).toStrictEqual(["connection-opened", "session-opened"]);
   });
 
+  it("reads a header of the request whatever its case, and none when absent", async () => {
+    const { server, url } = await loopback();
+    const read: (string | undefined)[] = [];
+    const stop = server.listen(
+      (request) => {
+        read.push(
+          request.connection.header("Authorization"),
+          request.connection.header("x-absent"),
+        );
+        request.refuse(404);
+      },
+      { maxFrameBytes: 1024 },
+    );
+    later(stop);
+    const answer = await rawUpgrade(url, "/CP1", { Authorization: "Basic x" });
+    expect(answer.status).toBe(404);
+    expect(read).toStrictEqual(["Basic x", undefined]);
+  });
+
   it("takes an error of the network socket of a request refused before ws saw it", async () => {
     const { url, http } = await listening([offer201]);
     const handled: boolean[] = [];
