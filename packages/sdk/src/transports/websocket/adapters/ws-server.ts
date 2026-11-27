@@ -41,6 +41,8 @@ interface IncomingRequest {
 
 /** The part of the network socket of an upgrade that the adapter uses. */
 interface NetworkSocket {
+  readonly readable: boolean;
+  readonly writable: boolean;
   write(data: string): unknown;
   destroy(): unknown;
   on(event: "error" | "close", listener: () => void): unknown;
@@ -137,6 +139,15 @@ export function wsServerAdapter(WebSocketServer: WsServerClass, http: WsHttpServ
           protocols: parseProtocols(header(request, "sec-websocket-protocol")),
           accept(protocol, done) {
             if (!once()) return;
+            // A peer gone while the core decided (an `authorize` that took its
+            // time): ws would destroy the socket without calling back
+            // (lib/websocket-server.js `completeUpgrade`: "Destroy the socket
+            // if the client has already sent a FIN packet."), and the
+            // handshake would hold its slot until its timeout.
+            if (!socket.readable || !socket.writable) {
+              socket.destroy();
+              return done(undefined);
+            }
             if (protocol !== undefined) chosen.set(request, protocol);
             // ws may refuse the request after the core's checks (method,
             // headers, key, version, a closed server) and then never calls

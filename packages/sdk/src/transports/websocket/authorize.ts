@@ -107,16 +107,34 @@ export const authRefused: SecurityRefusal = Object.freeze({
 });
 
 /**
- * Checks a request against the profile of its listener, after its
- * subprotocol and identity, in this order:
+ * Checks the transport of a request against the profile of its listener,
+ * before its subprotocol and identity are looked at, so that a peer refused
+ * here gets no HTTP answer at all and learns nothing of the listener:
  * - from profile 2, a connection its adapter does not tell `secure` is
- *   dropped with no answer: "The CSMS SHALL terminate the connection" (P2-201
- *   A00.FR.002; SW16 A00.FR.002 "SHALL reject the connection"), with no status;
+ *   dropped: "The CSMS SHALL terminate the connection" (P2-201 A00.FR.002;
+ *   SW16 A00.FR.002 "SHALL reject the connection");
  * - at profile 3, a connection whose client certificate is absent, or was not
- *   verified by the TLS layer, is dropped with no answer: "If the Charging
- *   Station does not own a valid certificate, or if the certification path is
- *   invalid → The CSMS SHALL terminate the connection" (P2-201 A00.FR.407,
- *   SW16 A00.FR.407);
+ *   verified by the TLS layer, is dropped: "If the Charging Station does not
+ *   own a valid certificate, or if the certification path is invalid → The
+ *   CSMS SHALL terminate the connection" (P2-201 A00.FR.407, SW16 A00.FR.407).
+ *
+ * Gives the failure of a request to drop with no answer, or `undefined`.
+ */
+export function checkTransport(
+  security: ListenerSecurity,
+  connection: ConnectionInfo,
+): HandshakeFailure | undefined {
+  const { profile } = security;
+  if (profile >= 2 && connection.secure !== true) return { kind: "tls", reason: "protocol" };
+  if (profile === 3 && connection.peerCertificate?.verified !== true) {
+    return { kind: "tls", reason: "certificate" };
+  }
+  return undefined;
+}
+
+/**
+ * Checks a request whose transport passed {@link checkTransport} against the
+ * profile of its listener, after its subprotocol and identity, in this order:
  * - at profiles 1 and 2, a request with no well-formed Basic header, or whose
  *   username is not the identity, is refused with 401: the CSMS "SHALL
  *   validate that Charging Station identity and the Basic Authentication
@@ -144,13 +162,7 @@ export function checkSecurity(
     } {
   const { profile, authorize } = security;
   const secure = connection.secure === true;
-  if (profile >= 2 && !secure) {
-    return { ok: false, error: { failure: { kind: "tls", reason: "protocol" } } };
-  }
   const { peerCertificate } = connection;
-  if (profile === 3 && peerCertificate?.verified !== true) {
-    return { ok: false, error: { failure: { kind: "tls", reason: "certificate" } } };
-  }
   const header = connection.header("authorization");
   const credentials = header === undefined ? undefined : decodeBasicAuthorization(header);
   if ((profile === 1 || profile === 2) && credentials?.username !== negotiated.identity) {
@@ -167,12 +179,27 @@ export function checkSecurity(
   return { ok: true, value: ask(authorize, Object.freeze(request)) };
 }
 
-/** Credentials whose JSON leaves the password out. */
+// The symbol of Node's `util.inspect`, from the global registry: no `node:`
+// import, and runtimes without it ignore it.
+const INSPECT = Symbol.for("nodejs.util.inspect.custom");
+
+/**
+ * Credentials that read their password but never render it: the password is
+ * not enumerable, so that keys, values, spreads and JSON leave it out, and
+ * `util.inspect` (so `console.log`) shows it redacted.
+ */
 function redacted(credentials: WebSocketCredentials): WebSocketCredentials {
   const { username, password } = credentials;
   return Object.freeze(
-    Object.defineProperty({ username, password }, "toJSON", { value: () => ({ username }) }),
-  );
+    Object.defineProperties(
+      { username },
+      {
+        password: { value: password },
+        toJSON: { value: () => ({ username }) },
+        [INSPECT]: { value: () => ({ username, password: "[redacted]" }) },
+      },
+    ),
+  ) as WebSocketCredentials;
 }
 
 /** Asks `authorize`: `true` only for `{ ok: true }`. */

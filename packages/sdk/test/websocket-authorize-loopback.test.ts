@@ -1,6 +1,8 @@
 // The refusals of a listener with a security profile (#26), over real
 // sockets on the loopback: a station of this SDK, or a raw upgrade, against
 // listenWebSocket through the ws server adapter. Each refusal opens no session.
+import { connect } from "node:net";
+
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import WebSocket from "ws";
@@ -135,13 +137,69 @@ describe("a profile 2 listener over ws", () => {
     });
     await until(() => csms.told.length > 0);
     expect(csms.told).toMatchObject([
-      {
-        type: "handshake-rejected",
-        failure: { kind: "tls", reason: "protocol" },
-        identity: "AL1000",
-      },
+      { type: "handshake-rejected", failure: { kind: "tls", reason: "protocol" } },
     ]);
+    expect(csms.told[0]).not.toHaveProperty("identity");
     expect(csms.told).toHaveLength(1);
     expect(asked).toBe(0);
+  });
+
+  it("drops an insecure raw upgrade with a malformed identity with no 404", async () => {
+    const csms = await listening({ profile: 2 });
+    await expect(
+      rawUpgrade(csms.url, "/ocpp/AL%", {
+        "Sec-WebSocket-Protocol": "ocpp1.6",
+        Authorization: encodeBasicAuthorization("AL1000", bytes(KEY)),
+      }),
+    ).rejects.toThrow();
+    await until(() => csms.told.length > 0);
+    expect(csms.told).toMatchObject([{ failure: { kind: "tls", reason: "protocol" } }]);
+    expect(csms.told).toHaveLength(1);
+  });
+});
+
+describe("a station that leaves while authorize runs", () => {
+  it("releases its handshake as soon as authorize answers, not at the timeout", async () => {
+    const csms = createCsms({ offers: [offer16] });
+    const told: EndpointEvent[] = [];
+    onEvent(csms, "handshake-rejected", (event) => void told.push(event));
+    const { server, url } = await loopback();
+    const answers: ((decision: { ok: true }) => void)[] = [];
+    const listener = listenWebSocket(csms, {
+      server,
+      limits: { pingIntervalMs: 0, handshakeTimeoutMs: 60_000 },
+      duplicates: "refuse",
+      security: { profile: 1 },
+      authorize: () => new Promise((resolve) => answers.push(resolve)),
+    });
+    later(() => close(listener));
+    const { port } = new URL(url);
+    const left = connect(Number(port), "127.0.0.1");
+    later(() => void left.destroy());
+    left.write(
+      [
+        "GET /ocpp/AL1000 HTTP/1.1",
+        `Host: 127.0.0.1:${port}`,
+        "Connection: Upgrade",
+        "Upgrade: websocket",
+        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==",
+        "Sec-WebSocket-Version: 13",
+        "Sec-WebSocket-Protocol: ocpp1.6",
+        `Authorization: ${encodeBasicAuthorization("AL1000", bytes(KEY))}`,
+        "",
+        "",
+      ].join("\r\n"),
+    );
+    await until(() => answers.length === 1);
+    left.destroy();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    answers[0]?.({ ok: true });
+    await until(() => told.length > 0);
+    expect(told).toMatchObject([{ failure: { kind: "network" }, identity: "AL1000" }]);
+    // Its slot and its claim are free: the reconnection is not refused with 409.
+    const next = station(url, { profile: 1, password: KEY });
+    await until(() => answers.length === 2);
+    answers[1]?.({ ok: true });
+    expect((await next).ok).toBe(true);
   });
 });

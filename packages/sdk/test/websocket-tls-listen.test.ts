@@ -208,12 +208,10 @@ describe("a profile 3 listener over TLS", () => {
     const { csms, result } = await runs[run]();
     expect(result).toStrictEqual({ ok: false, error: { kind: "network" } });
     expect(csms.told).toMatchObject([
-      {
-        type: "handshake-rejected",
-        failure: { kind: "tls", reason: "certificate" },
-        identity: "AL1000",
-      },
+      { type: "handshake-rejected", failure: { kind: "tls", reason: "certificate" } },
     ]);
+    // Dropped before the identity is read: none is told.
+    expect(csms.told[0]).not.toHaveProperty("identity");
     expect(csms.told).toHaveLength(1);
     expect(csms.asked).toStrictEqual([]);
   });

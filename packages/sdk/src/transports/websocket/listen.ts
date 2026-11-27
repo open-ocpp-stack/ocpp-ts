@@ -11,7 +11,7 @@ import type { Endpoint, Offers, SessionOf } from "../../rpc/endpoint.js";
 import { observe } from "../../rpc/events.js";
 import type { HandshakeFailure } from "../../rpc/handshake.js";
 import type { Scheduler } from "../../rpc/ports.js";
-import { authRefused, checkListenerSecurity, checkSecurity } from "./authorize.js";
+import { authRefused, checkListenerSecurity, checkSecurity, checkTransport } from "./authorize.js";
 import type { WebSocketListenerSecurity } from "./authorize.js";
 import { closable } from "./close.js";
 import { DEFAULT_MAX_FRAME_BYTES } from "./core/bridge.js";
@@ -218,7 +218,8 @@ const NO_SUBPROTOCOL = 1002;
 
 /**
  * Listens for stations on `server`, for `csms`. Each request to upgrade is
- * checked in this order: the limits, then the subprotocol, chosen by the order
+ * checked in this order: the limits, then the transport security of its
+ * profile (see `checkTransport`), then the subprotocol, chosen by the order
  * of the station among those that the CSMS offers, then the identity of the
  * last path segment, valid for the version of that subprotocol, then the
  * security of its profile and `authorize` (see `checkSecurity`). Only then
@@ -383,6 +384,12 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
     if (pending.size >= bounds.maxPendingHandshakes) return refuseBeyond(request, "handshakes");
     if (pending.size + live.size >= bounds.maxConnections) {
       return refuseBeyond(request, "connections");
+    }
+    // Before the subprotocol and the identity: a TLS refusal has no HTTP answer.
+    const insecure = checkTransport(security, request.connection);
+    if (insecure !== undefined) {
+      reject(insecure);
+      return request.abort();
     }
     const selected = selectSubprotocol(request.protocols, offers);
     if (!selected.ok) {

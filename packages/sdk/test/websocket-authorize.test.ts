@@ -2,6 +2,8 @@
 // Basic header it requires at profiles 1 and 2, the transport security it
 // requires from profile 2, and `authorize`, over a fake adapter on virtual
 // time.
+import { inspect } from "node:util";
+
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { createCsms } from "../src/index.js";
@@ -39,6 +41,7 @@ interface Connection {
   readonly headers?: Readonly<Record<string, string>>;
   readonly secure?: boolean;
   readonly peerCertificate?: PeerCertificate;
+  readonly protocols?: readonly string[];
 }
 
 /** An adapter whose requests a test makes; `hold` keeps their accept pending. */
@@ -84,7 +87,7 @@ function adapter(options: { hold?: boolean } = {}) {
     let done: ((socket: AcceptedSocket | undefined) => void) | undefined;
     const fake: FakeRequest = {
       connection: info,
-      protocols: ["ocpp1.6", "ocpp2.0.1"],
+      protocols: connection.protocols ?? ["ocpp1.6", "ocpp2.0.1"],
       accept(protocol, next) {
         fake.answer = { accepted: protocol };
         done = next;
@@ -178,18 +181,53 @@ describe("the security of listenWebSocket", () => {
     await settle();
     expect(request.answer).toStrictEqual({ accepted: "ocpp2.0.1" });
     expect(types()).toStrictEqual(["connection-opened", "session-opened"]);
-    expect(asked).toStrictEqual([
+    expect(asked).toMatchObject([
       {
         identity: "CP1",
         version: "2.0.1",
         subprotocol: "ocpp2.0.1",
-        credentials: { username: "CP1", password: new TextEncoder().encode(PASSWORD) },
+        credentials: { username: "CP1" },
         secure: false,
         remoteAddress: "192.0.2.1",
       },
     ]);
+    expect(Object.keys(asked[0] ?? {}).sort()).toStrictEqual(
+      ["credentials", "identity", "remoteAddress", "secure", "subprotocol", "version"].sort(),
+    );
+    expect(asked[0]?.credentials?.password).toStrictEqual(new TextEncoder().encode(PASSWORD));
     expect(JSON.stringify(asked)).not.toContain(PASSWORD);
     expect(JSON.stringify(asked)).not.toContain(String(PASSWORD.charCodeAt(0)));
+  });
+
+  it("keeps the password out of every rendering of the request, and readable", async () => {
+    const { csms } = setup();
+    const fake = adapter();
+    const { asked, authorize } = recording();
+    listen(csms, { server: fake.server, authorize });
+    fake.request("/CP1", { headers: { Authorization: basic("CP1") } });
+    await settle();
+    const [request] = asked;
+    const credentials = request?.credentials;
+    const password = new TextEncoder().encode(PASSWORD);
+    expect(credentials?.password).toStrictEqual(password);
+    expect(credentials?.username).toBe("CP1");
+    const renderings = [
+      inspect(request, { depth: Infinity }),
+      inspect(credentials, { depth: Infinity, showHidden: false }),
+      JSON.stringify(request),
+      String(credentials),
+      `${Object.keys(credentials ?? {}).join()}`,
+      Object.values(credentials ?? {})
+        .map(String)
+        .join(),
+    ];
+    for (const rendering of renderings) {
+      expect(rendering).not.toContain(PASSWORD);
+      expect(rendering).not.toContain(password.join(", "));
+      expect(rendering).not.toContain(password.join());
+    }
+    expect(Object.keys(credentials ?? {})).toStrictEqual(["username"]);
+    expect(inspect(credentials)).toContain("[redacted]");
   });
 
   it.each<readonly [string, Connection]>([
@@ -267,12 +305,9 @@ describe("the security of listenWebSocket", () => {
       expect(request.answer).toBe("aborted");
       expect(asked).toStrictEqual([]);
       expect(told).toMatchObject([
-        {
-          type: "handshake-rejected",
-          failure: { kind: "tls", reason: "protocol" },
-          identity: "CP1",
-        },
+        { type: "handshake-rejected", failure: { kind: "tls", reason: "protocol" } },
       ]);
+      expect(told[0]).not.toHaveProperty("identity");
       expect(told).toHaveLength(1);
     }
   });
@@ -300,12 +335,39 @@ describe("the security of listenWebSocket", () => {
     expect(request.answer).toBe("aborted");
     expect(asked).toStrictEqual([]);
     expect(told).toMatchObject([
-      {
-        type: "handshake-rejected",
-        failure: { kind: "tls", reason: "certificate" },
-        identity: "CP1",
-      },
+      { type: "handshake-rejected", failure: { kind: "tls", reason: "certificate" } },
     ]);
+    expect(told[0]).not.toHaveProperty("identity");
+    expect(told).toHaveLength(1);
+  });
+
+  // TLS refusals abort with no HTTP answer, before the subprotocol and the
+  // identity are looked at: an unverified peer learns nothing of the listener.
+  it.each<readonly [string, 2 | 3, string, Connection, string]>([
+    [
+      "an unverified certificate and no subprotocol it offers, at profile 3",
+      3,
+      "/CP1",
+      { secure: true, peerCertificate: certificate(false), protocols: ["ocpp9.9"] },
+      "certificate",
+    ],
+    [
+      "an insecure connection and a malformed identity, at profile 2",
+      2,
+      "/CP%",
+      { secure: false, headers: { Authorization: basic("CP1") } },
+      "protocol",
+    ],
+  ])("aborts with no answer %s", async (_case, profile, path, connection, reason) => {
+    const { csms, told } = setup();
+    const fake = adapter();
+    const { asked, authorize } = recording();
+    listen(csms, { server: fake.server, security: { profile }, authorize });
+    const request = fake.request(path, connection);
+    await settle();
+    expect(request.answer).toBe("aborted");
+    expect(asked).toStrictEqual([]);
+    expect(told).toMatchObject([{ type: "handshake-rejected", failure: { kind: "tls", reason } }]);
     expect(told).toHaveLength(1);
   });
 
