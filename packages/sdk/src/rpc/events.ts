@@ -32,6 +32,16 @@ type RejectedRule = RuleOfProfile & {
   readonly reason: "signed-data" | "target-exists";
 };
 
+type SessionFailure = ValidationFailure<ProtocolProfile["version"]>;
+
+/**
+ * A validation failure as an event tells it: each diagnostic without its
+ * `instancePath`, which the keys of the peer's payload make.
+ */
+type ToldFailure = Omit<SessionFailure, "diagnostics"> & {
+  readonly diagnostics: readonly Omit<SessionFailure["diagnostics"][number], "instancePath">[];
+};
+
 /** What happened, before its event is numbered and dated. */
 type Occurrence =
   /**
@@ -87,8 +97,11 @@ type Occurrence =
        * as in strict.
        */
       readonly verdict: "accepted" | "refused" | "too-many-matches" | "over-budget";
-      /** Why strict validation refuses it. Absent for a CALLERROR. */
-      readonly failure?: ValidationFailure<ProtocolProfile["version"]>;
+      /**
+       * Why strict validation refuses it, without the paths of its diagnostics: only
+       * the capture of the offer gets them. Absent for a CALLERROR.
+       */
+      readonly failure?: ToldFailure;
       /**
        * What became of each rule for the action and direction, in the order they
        * ran. Empty for `too-many-matches` and `over-budget`.
@@ -229,6 +242,8 @@ export type CapturedContent =
       readonly event: Extract<SessionEvent, { readonly type: "compatibility" }>;
       /** The payload as received. */
       readonly original: Payload;
+      /** Why strict validation refuses it, as validation gave it: paths included. */
+      readonly failure: SessionFailure;
       /** What the rules make of it, in audit too. Absent when no rule changes it. */
       readonly normalized?: Payload;
     };

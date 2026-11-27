@@ -63,3 +63,15 @@ onEvent(session, "call-result-error", ({ code }) => {
   const legacy: typeof code = "FormationViolation";
   void [chosen, legacy];
 });
+
+// A compatibility event names no path of the peer's payload: the capture has them.
+onEvent(session, "compatibility", ({ failure }) => {
+  const keywords: readonly string[] = failure?.diagnostics.map(({ keyword }) => keyword) ?? [];
+  void keywords;
+  // @ts-expect-error The paths are built from the keys of the peer's payload.
+  void failure?.diagnostics[0]?.instancePath;
+});
+export const capture = (content: CapturedContent): readonly string[] =>
+  content.type === "compatibility"
+    ? content.failure.diagnostics.map(({ instancePath }) => instancePath)
+    : [];

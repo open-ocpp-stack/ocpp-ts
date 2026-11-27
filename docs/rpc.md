@@ -1109,12 +1109,20 @@ deeply frozen.
 | `action`      | That of the CALL, also for a reply.                                                                                                                                                                                                                                                                                                                                                                                       |
 | `mode`        | `audit` or `apply`.                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `verdict`     | `accepted` when what the rules make of the message is valid, else `refused`. In `audit` it is what `apply` would do. It says nothing of the handler: an accepted CALL can still be refused, above the [bound](#limits) for example. `too-many-matches` when the rules would change more than 256 objects: none is applied. `over-budget` when the rules times the values of the payload are more than 300,000: none runs. |
-| `failure`     | Why strict validation refuses it. Absent for a CALLERROR.                                                                                                                                                                                                                                                                                                                                                                 |
+| `failure`     | Why strict validation refuses it, each diagnostic without its `instancePath`. Absent for a CALLERROR.                                                                                                                                                                                                                                                                                                                     |
 | `rules`       | Empty for `too-many-matches` and `over-budget`. Else one entry for each rule that ran, in order: `profile`, `rule` and its `status`: `applied`, `would-apply`, `skipped` or `rejected`. For the first two, `matches` counts the objects that it changed or would change. For `skipped`, `reason` is `no-match`. For `rejected`, it is `signed-data` or `target-exists`.                                                   |
 
 The event carries no payload. The [capture](#captured-content) of the offer gets the payload as
-received, `original`, and as the rules make it, `normalized`, in `audit` too, when a rule changes
-it. A CALLERROR gives nothing to capture.
+received, `original`, the `failure` as validation gave it, paths included, and the payload as the
+rules make it, `normalized`, in `audit` too, when a rule changes it. A CALLERROR gives nothing to
+capture.
+
+The diagnostics of the event have no `instancePath`, structural ones included: a path is made of
+the keys of the peer's payload. The schema alone cannot tell which segments are safe to keep: the
+CustomData walk builds its paths from every key on the way to a `customData` object, keys of open
+objects included, as does the depth bound, and a registry schema checks free-form areas
+(implementation policy: [#28][i28]). The failure in the `Result` of an operation and in a
+`ValidationError` keeps its paths.
 
 The event comes before the handler, and before `invalid-payload`. For a reply it comes after the
 CALL has settled, and before `invalid-response`. For a late CALLRESULT it comes after `late-response`,
@@ -1285,8 +1293,9 @@ whose `type` is that of the event. Without it, nothing is captured.
   hold. Details beyond the bounds of a compatibility review (64 levels, 50,000 values) are not
   captured, and the event goes alone (implementation policy: the session does not limit the text
   it receives, and freezing walks every value).
-- `compatibility`: `original` and `normalized`, as the [event](#the-compatibility-event) says. They
-  are within the same bounds: no rule runs beyond them.
+- `compatibility`: `original`, `failure` with its paths, and `normalized`, as the
+  [event](#the-compatibility-event) says. The payloads are within the same bounds: no rule runs
+  beyond them.
 - What it captures is frozen. A capture that throws or rejects changes nothing, as a listener.
 - The session redacts nothing in what it captures: that is for the application ([#28][i28]).
 

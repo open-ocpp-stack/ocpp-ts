@@ -170,6 +170,7 @@ describe("the compatibility of a connection", () => {
           rules: [expect.objectContaining({ profile: "connection-profile" })],
         }),
         original: misspelled,
+        failure: expect.anything(),
         normalized: { ...boot, iccid: "1" },
       },
     ]);

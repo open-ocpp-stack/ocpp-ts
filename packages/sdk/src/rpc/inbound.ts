@@ -162,18 +162,39 @@ function refusedPayload({
 }
 
 /**
- * Tells of the rules that ran on a message, with `send`. Its payloads are left
- * out of the event, for the capture of the offer: frozen and bounded already.
+ * A failure without the paths of its diagnostics. Every producer of a diagnostic
+ * builds its path from the keys of the payload, open objects included: no segment
+ * can be kept on the word of the schema alone.
+ */
+function withoutPaths({ diagnostics, ...failure }: Failure) {
+  return deepFreeze({
+    ...failure,
+    diagnostics: diagnostics.map(({ instancePath, ...diagnostic }) => {
+      void instancePath;
+      return diagnostic;
+    }),
+  });
+}
+
+/**
+ * Tells of the rules that ran on a message, with `send`. Its payloads and the paths
+ * of its failure are left out of the event, for the capture of the offer: frozen
+ * and bounded already.
  */
 function tellRules(
   send: SessionEvents["emit"],
   message: { readonly messageType: 2 | 3 | 4; readonly messageId: string; readonly action: string },
-  { original, normalized, ...report }: CompatibilityReport,
+  { original, normalized, failure, ...report }: CompatibilityReport,
 ): void {
   send(
-    { type: "compatibility", ...message, ...report },
-    // A CALLERROR has no payload.
-    original && (() => ({ original, ...(normalized && { normalized }) })),
+    {
+      type: "compatibility",
+      ...message,
+      ...report,
+      ...(failure && { failure: withoutPaths(failure) }),
+    },
+    // A CALLERROR has no payload, and no failure.
+    original && failure && (() => ({ original, failure, ...(normalized && { normalized }) })),
   );
 }
 

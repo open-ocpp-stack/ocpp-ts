@@ -109,7 +109,13 @@ describe.each(everywhere)("on $version, a $role", ({ version, role, answers }) =
       },
     ]);
     expect(x.captured).toEqual([
-      { type: "compatibility", event: x.events()[0], original: received, normalized: response },
+      {
+        type: "compatibility",
+        event: x.events()[0],
+        original: received,
+        failure: expect.objectContaining({ version, action, kind: "response" }),
+        normalized: response,
+      },
     ]);
   });
 
@@ -134,7 +140,13 @@ describe.each(everywhere)("on $version, a $role", ({ version, role, answers }) =
       rules: [{ status: "would-apply", matches: 1 }],
     });
     expect(audit.captured).toEqual([
-      { type: "compatibility", event: audit.events()[0], original: received, normalized: response },
+      {
+        type: "compatibility",
+        event: audit.events()[0],
+        original: received,
+        failure: expect.anything(),
+        normalized: response,
+      },
     ]);
     expect(strict.captured).toEqual([]);
   });
@@ -314,6 +326,7 @@ describe.each(everywhere)("on $version, a $role", ({ version, role, answers }) =
               type: "compatibility",
               event: x.events()[0],
               original: received,
+              failure: expect.anything(),
               normalized: response,
             },
           ]
@@ -543,7 +556,16 @@ describe.each(roles)("the rules of a CALLRESULT times its values, to a %s", (rol
       expect.objectContaining({ mode, verdict: "over-budget", rules: [] }),
     ]);
     expect(x.captured).toEqual([
-      { type: "compatibility", event: x.events()[0], original: payload },
+      {
+        type: "compatibility",
+        event: x.events()[0],
+        original: payload,
+        failure: expect.objectContaining({
+          version: "2.1",
+          action: "DataTransfer",
+          kind: "response",
+        }),
+      },
     ]);
   });
 });
