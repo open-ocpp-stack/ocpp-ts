@@ -9,6 +9,7 @@ import type { EndpointEvent } from "../src/index.js";
 import type { IdGenerator, Scheduler } from "../src/rpc/ports.js";
 import { endpointInternals } from "../src/rpc/endpoint.js";
 import { createSeededIds, createVirtualTime } from "../src/testing/index.js";
+import { retryBackOff } from "../src/transports/websocket/backoff.js";
 import { close } from "../src/transports/websocket/close.js";
 import { connectWebSocket } from "../src/transports/websocket/connect.js";
 import { offer16 } from "./session-peer.js";
@@ -318,7 +319,7 @@ describe("a connector with reconnect, whose first attempt fails", () => {
 
 describe("a backoff that fails", () => {
   const failing = new Error("backoff failed");
-  it.each<[string, () => number, Error | typeof TypeError]>([
+  it.each<[string, (attempt: number) => number, Error | typeof TypeError]>([
     [
       "throws",
       () => {
@@ -330,6 +331,11 @@ describe("a backoff that fails", () => {
     ["gives NaN", () => Number.NaN, TypeError],
     ["gives an infinite delay", () => Infinity, TypeError],
     ["gives no number", () => "1000" as unknown as number, TypeError],
+    [
+      "draws a random part outside [0, 1)",
+      retryBackOff({ waitMinimum: 1000, randomRange: 400, repeatTimes: 0, random: () => 1 }),
+      TypeError,
+    ],
   ])("%s: closes the connector, whose close rejects with it", async (_, backoff, expected) => {
     const { time, opened, connect, flush, scheduled, connection, socket } = await connected({
       backoff,

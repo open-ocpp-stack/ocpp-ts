@@ -351,6 +351,9 @@ doubled; the connector starts again at attempt 1 after a connection opens.
 - All values are in **milliseconds**, as the `Scheduler`. The `RetryBackOff*`
   keys are in seconds, "Required yes" and without default (J201 §8.1–8.3, J21
   §8.1–8.3): multiply them by 1000. The SDK gives no default.
+- `random` draws in `[0, 1)`, from `globalThis.crypto` by default. A draw
+  outside it, `NaN` included, throws a `TypeError`, which closes the connector
+  as any backoff that throws.
 - `random` draws in `[0, 1)`, from `globalThis.crypto.getRandomValues` by
   default; inject it for deterministic tests.
 - OCPP 1.6 has no back-off keys. J16E §3.4 only says, after a 404, "The Charge

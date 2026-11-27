@@ -44,7 +44,8 @@ function checkNumber(value: unknown, name: string): number {
  * @throws TypeError when `waitMinimum` or `randomRange` is negative or not
  * finite, `repeatTimes` is not an integer of at least 0, the longest delay is
  * not finite, or `random` is not a function; the function it returns throws a
- * `TypeError` when `attempt` is not an integer of at least 1.
+ * `TypeError` when `attempt` is not an integer of at least 1, or `random` draws
+ * anything but a number in `[0, 1)`, and what `random` throws.
  */
 export function retryBackOff(options: RetryBackOffOptions): (attempt: number) => number {
   const waitMinimum = checkNumber(options.waitMinimum, "waitMinimum");
@@ -63,6 +64,12 @@ export function retryBackOff(options: RetryBackOffOptions): (attempt: number) =>
     if (!Number.isSafeInteger(attempt) || attempt < 1) {
       throw new TypeError("The attempt of a backoff is an integer of at least 1");
     }
-    return waitMinimum * 2 ** Math.min(attempt - 1, repeatTimes) + random() * randomRange;
+    const draw: unknown = random();
+    // `-0 >= 0` holds: -0 draws like 0.
+    if (typeof draw !== "number" || !(draw >= 0 && draw < 1)) {
+      const given = typeof draw === "number" ? String(draw) : "no number";
+      throw new TypeError(`The random of a backoff drew ${given}, not a number in [0, 1)`);
+    }
+    return waitMinimum * 2 ** Math.min(attempt - 1, repeatTimes) + draw * randomRange;
   };
 }

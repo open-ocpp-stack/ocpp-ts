@@ -93,6 +93,29 @@ describe("retryBackOff", () => {
     expect(() => retryBackOff(options)).toThrow(TypeError);
   });
 
+  it.each([1, 1.5, -0.5, -Number.MIN_VALUE, Number.NaN, Infinity, "0.5" as unknown as number])(
+    "throws a TypeError on a random that draws %s, outside [0, 1)",
+    (draw) => {
+      const backoff = retryBackOff({
+        waitMinimum: 1000,
+        randomRange: 400,
+        repeatTimes: 0,
+        random: () => draw,
+      });
+      expect(() => backoff(1)).toThrow(TypeError);
+    },
+  );
+
+  it.each([0, -0, 1 - Number.EPSILON / 2])("accepts a random that draws %s", (draw) => {
+    const backoff = retryBackOff({
+      waitMinimum: 1000,
+      randomRange: 400,
+      repeatTimes: 0,
+      random: () => draw,
+    });
+    expect(backoff(1)).toBe(1000 + draw * 400);
+  });
+
   it.each([0, -1, 1.5, Number.NaN, Infinity])("throws a TypeError on attempt %s", (attempt) => {
     const backoff = retryBackOff({ waitMinimum: 1, randomRange: 0, repeatTimes: 0 });
     expect(() => backoff(attempt)).toThrow(TypeError);
