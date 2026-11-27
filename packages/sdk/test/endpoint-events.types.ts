@@ -25,7 +25,7 @@ export type EndedKeys = Expect<
   >
 >;
 export type Initiators = Expect<
-  Equal<EventOf<"session-ended">["initiator"], "local" | "peer" | "network">
+  Equal<EventOf<"session-ended">["initiator"], "local" | "peer" | "network" | "limit">
 >;
 export type ForwardedFrameKeys = Expect<
   Equal<
@@ -66,10 +66,10 @@ const unsubscribe: () => void = onEvent(station, "session-opened", (opened) => {
 });
 unsubscribe();
 onEvent(csms, "session-ended", ({ initiator, connectionId, identity }) => {
-  const known: "local" | "peer" | "network" = initiator;
+  const known: "local" | "peer" | "network" | "limit" = initiator;
   const strings: readonly string[] = [connectionId, identity];
   void [known, strings];
-  // @ts-expect-error An initiator is local, peer or network, never derived from a cause.
+  // @ts-expect-error An initiator is local, peer, network or limit, never derived from a cause.
   const closed: "closed" = initiator;
   void closed;
 });

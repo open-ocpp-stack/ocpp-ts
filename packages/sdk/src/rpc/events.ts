@@ -208,10 +208,11 @@ type ConnectionOf = {
  * `session-ended` says which side ended the connection, never why: `local` when
  * the transport of this endpoint closed it, `peer` when the other side did,
  * `network` when it was lost with neither side closing it.
+ * `limit` when a limit of this endpoint's transport closed it.
  */
 type SessionLife =
   | { readonly type: "session-opened" }
-  | { readonly type: "session-ended"; readonly initiator: "local" | "peer" | "network" };
+  | { readonly type: "session-ended"; readonly initiator: "local" | "peer" | "network" | "limit" };
 
 /**
  * Which side ended a connection, as its endpoint sees it. Derived, not named in

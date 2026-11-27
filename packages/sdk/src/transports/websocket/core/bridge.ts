@@ -1,0 +1,225 @@
+// From a WebSocket to the `Transport` of a session (ADR 0016). The limits, the
+// close codes and the keepalive are implementation policy: OCPP names no close
+// code and no transport size limit (J16, J201, J21: none found), and gives no
+// default ping interval nor any pong timeout. RFC 6455 was not consulted.
+import type { Initiator } from "../../../rpc/events.js";
+import { NotTransmittedError } from "../../../rpc/ports.js";
+import type { Scheduler, Transport, TransportListener } from "../../../rpc/ports.js";
+import type { Socket } from "./socket.js";
+
+/** The limits of a connection. */
+export interface SocketLimits {
+  /** The most UTF-8 bytes a text received may have: 1 MiB by default. Beyond, close 1009. */
+  readonly maxFrameBytes?: number;
+  /**
+   * Milliseconds between two pings, 30,000 by default; 0 disables them, as a
+   * `WebSocketPingInterval` of 0 does (J16 §7, J201 §8.4). A socket without
+   * `ping` has no keepalive.
+   */
+  readonly pingIntervalMs?: number;
+  /** Milliseconds to wait for a pong before dropping the connection: 10,000 by default. */
+  readonly pongTimeoutMs?: number;
+}
+
+/** How a connection ended. */
+export interface SocketEnd {
+  /** The close code: ours when we closed it, else the one received. */
+  readonly code: number;
+  /** Whether the peer's close frame was received. */
+  readonly clean: boolean;
+  readonly initiator: Initiator;
+}
+
+/** Why this side ended a connection. */
+type Ours = "local" | "limit" | "pong-timeout";
+
+/** A limit that closed a connection. */
+type FrameBound = "frame-bytes" | "binary-frame";
+
+const OPEN = 1;
+const defaults = { maxFrameBytes: 1_048_576, pingIntervalMs: 30_000, pongTimeoutMs: 10_000 };
+const codes = { local: 1000, "frame-bytes": 1009, "binary-frame": 1003, dropped: 1006 };
+
+/**
+ * Which side ended a connection: ours when we closed it, the network when the
+ * pong did not come, else the peer when its close frame came, the network when not.
+ */
+export function initiatorOf(ours: Ours | undefined, clean: boolean): Initiator {
+  if (ours === "local" || ours === "limit") return ours;
+  if (ours === "pong-timeout") return "network";
+  return clean ? "peer" : "network";
+}
+
+/** Whether `text` has more than `max` bytes in UTF-8. */
+function exceeds(text: string, max: number): boolean {
+  // A UTF-16 unit takes 1 to 3 bytes, and a surrogate pair 4.
+  if (text.length > max) return true;
+  if (text.length * 3 <= max) return false;
+  let bytes = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const unit = text.charCodeAt(index);
+    if (unit < 0x80) bytes += 1;
+    else if (unit < 0x800) bytes += 2;
+    else if (unit >= 0xd800 && unit < 0xdc00 && index + 1 < text.length) {
+      bytes += 4;
+      index += 1;
+    } else bytes += 3;
+    if (bytes > max) return true;
+  }
+  return false;
+}
+
+/**
+ * The `Transport` of `socket`. What arrives before `subscribe` is kept, and
+ * every call of the listener comes from a microtask: never during `subscribe`.
+ * Texts received before the end are delivered before it, then `ended` is told
+ * once, after the listener. Nothing of the runtime reaches what it produces: no
+ * error message, header or URL.
+ *
+ * A write resolves once the socket took the text, or wrote it when it tells. It
+ * rejects with a `NotTransmittedError` when the socket is not open, has started
+ * to close or throws on `send`, and with another error, outcome unknown, when
+ * the socket tells that the write failed. Nothing is sent again.
+ */
+export function bridgeSocket(
+  socket: Socket,
+  options: {
+    readonly scheduler: Scheduler;
+    readonly limits?: SocketLimits;
+    /** Told when a limit closes the connection, before it ends. */
+    readonly limit?: (bound: FrameBound) => void;
+    /** Told once the listener was told the end. */
+    readonly ended?: (end: SocketEnd) => void;
+  },
+): Transport {
+  const { scheduler } = options;
+  const limits = { ...defaults, ...options.limits };
+  const frames: string[] = [];
+  let listener: TransportListener | undefined;
+  let ours: { readonly why: Ours; readonly code: number } | undefined;
+  let end: SocketEnd | undefined;
+  let toldEnd = false;
+  /** Cancels the wait for a pong, while one is awaited. */
+  let awaiting: (() => void) | undefined;
+  const timers = new Set<() => void>();
+
+  const later = (ms: number, task: () => void): (() => void) => {
+    const cancel = scheduler.schedule(ms, () => {
+      timers.delete(cancel);
+      task();
+    });
+    timers.add(cancel);
+    return cancel;
+  };
+  const stopTimers = (): void => {
+    for (const cancel of timers) cancel();
+    timers.clear();
+  };
+
+  // One call per microtask, as the memory link: a listener that throws holds nothing back.
+  const wake = (): void =>
+    queueMicrotask(() => {
+      if (listener === undefined) return;
+      const raw = frames.shift();
+      if (raw !== undefined) return listener.message(raw);
+      if (end === undefined || toldEnd) return;
+      toldEnd = true;
+      const { ended } = options;
+      try {
+        listener.closed(undefined);
+      } finally {
+        ended?.(end);
+      }
+    });
+
+  const closeBy = (why: Ours, code: number): void => {
+    if (ours !== undefined || end !== undefined) return;
+    ours = { why, code };
+    stopTimers();
+    if (why === "pong-timeout") {
+      if (socket.terminate) socket.terminate();
+      else socket.close(1001);
+    } else socket.close(code);
+  };
+  const refuse = (bound: FrameBound): void => {
+    if (ours !== undefined || end !== undefined) return;
+    options.limit?.(bound);
+    closeBy("limit", codes[bound]);
+  };
+
+  socket.listen({
+    text(data) {
+      if (ours !== undefined || end !== undefined) return;
+      if (exceeds(data, limits.maxFrameBytes)) return refuse("frame-bytes");
+      frames.push(data);
+      wake();
+    },
+    binary: () => refuse("binary-frame"),
+    close(code, clean) {
+      if (end !== undefined) return;
+      stopTimers();
+      end = Object.freeze({
+        code: ours?.code ?? code,
+        clean,
+        initiator: initiatorOf(ours?.why, clean),
+      });
+      wake();
+    },
+    // The close that follows tells the end: what the runtime says is not kept.
+    error: () => {},
+    pong: () => {
+      awaiting?.();
+      awaiting = undefined;
+    },
+  });
+
+  const ping = socket.ping?.bind(socket);
+  if (ping !== undefined && limits.pingIntervalMs > 0) {
+    const tick = (): void => {
+      later(limits.pingIntervalMs, tick);
+      try {
+        ping();
+      } catch {
+        // The end of the connection follows.
+        return;
+      }
+      awaiting ??= later(limits.pongTimeoutMs, () => {
+        awaiting = undefined;
+        closeBy("pong-timeout", codes.dropped);
+      });
+    };
+    later(limits.pingIntervalMs, tick);
+  }
+
+  const notTransmitted = (): NotTransmittedError =>
+    new NotTransmittedError("The WebSocket is not open");
+
+  return Object.freeze({
+    write(raw: string): Promise<void> {
+      if (ours !== undefined || end !== undefined || socket.readyState !== OPEN) {
+        return Promise.reject(notTransmitted());
+      }
+      return new Promise<void>((resolve, reject) => {
+        const send = socket.sendWithCompletion?.bind(socket);
+        try {
+          if (send === undefined) {
+            socket.send(raw);
+            return resolve();
+          }
+          send(raw, (error) => {
+            if (error === undefined || error === null) resolve();
+            else reject(new Error("The WebSocket failed to write the text"));
+          });
+        } catch {
+          reject(notTransmitted());
+        }
+      });
+    },
+    subscribe(next: TransportListener) {
+      listener = next;
+      // The frames kept so far, then the end. A call too many finds nothing to tell.
+      for (let calls = frames.length + (end ? 1 : 0); calls > 0; calls -= 1) wake();
+    },
+    close: () => closeBy("local", codes.local),
+  });
+}
