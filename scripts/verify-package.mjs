@@ -478,6 +478,43 @@ const memoryLinkErrorsResult = [
 // Run by each consumer: a station and a CSMS exchange messages on each JSON
 // edition, on virtual time. Only 2.1 has SEND and CALLRESULTERROR.
 const rpcExchange = readFileSync(join(root, "scripts", "consumer-rpc-exchange.mjs"), "utf8");
+// Run by each consumer once its dependency tree is checked: the WebSocket
+// examples, compiled, exchange a BootNotification over a loopback port. Node
+// runs them with `ws`, installed then, and Bun with `Bun.serve` and its global
+// WebSocket. The port is left out of what they print.
+const websocketExamples = ["websocket-csms.ts", "websocket-station.ts"];
+const websocketExchange = {
+  node: {
+    csms: [
+      "csms: listening on ws://127.0.0.1:<port>/ocpp (Node with ws, all)",
+      "csms: connection opened (CP1)",
+      "csms: BootNotification answered on 1.6",
+      "csms: connection closed (1000)",
+    ],
+    station: [
+      "station: connecting to ws://127.0.0.1:<port>/ocpp/CP1 offering ocpp1.6 (Node, ws)",
+      "station: connected with ocpp1.6",
+      "station: BootNotification Accepted",
+    ],
+  },
+  bun: {
+    csms: [
+      "csms: listening on ws://127.0.0.1:<port>/ocpp (Bun.serve, all)",
+      "csms: connection opened (CP1)",
+      "csms: BootNotification answered on 1.6",
+      "csms: connection closed (1000)",
+    ],
+    station: [
+      "station: connecting to ws://127.0.0.1:<port>/ocpp/CP1 offering ocpp1.6 (Bun, global WebSocket)",
+      "station: connected with ocpp1.6",
+      "station: BootNotification Accepted",
+    ],
+  },
+};
+const exchangeResult = ({ csms, station }) => ({
+  csms: { code: 0, lines: csms, errors: "" },
+  station: { code: 0, lines: station, errors: "" },
+});
 const heartbeatAt = (seconds) => ({ currentTime: "2026-01-01T00:00:0" + seconds + "Z" });
 const exchanged = (send, callResultError) => ({
   concurrent: [heartbeatAt("0.000"), heartbeatAt("0.000"), { status: "Accepted" }],
@@ -596,7 +633,44 @@ function run(binary, arguments_, cwd = root, env = process.env) {
   }
 }
 
-function verifyConsumer(directory, archive, runtime, node = process.execPath) {
+/** `ws` as the SDK develops against it, packed: Node consumers install it offline. */
+function packWs(destination) {
+  const manifest = createRequire(join(sdk, "package.json")).resolve("ws/package.json");
+  const [packed] = JSON.parse(
+    run(
+      "npm",
+      ["pack", "--json", "--ignore-scripts", "--pack-destination", destination, dirname(manifest)],
+      sdk,
+    ),
+  );
+  return join(destination, packed.filename);
+}
+
+/** Runs the WebSocket examples of a consumer, whose dependencies are checked. */
+function exchangeOverWebSocket(directory, runtime, executable, env, wsArchive) {
+  if (runtime === "node") {
+    run(
+      "npm",
+      ["install", "--no-save", "--ignore-scripts", "--no-audit", "--no-fund", wsArchive],
+      directory,
+      env,
+    );
+  }
+  const ran = spawnSync(executable, ["websocket-exchange.mjs"], {
+    cwd: directory,
+    env,
+    encoding: "utf8",
+    timeout: consumerScriptTimeoutMs,
+  });
+  const cause = ran.error?.message ?? ran.signal ?? "exit code " + ran.status;
+  assert.equal(ran.status, 0, "websocket-exchange.mjs failed: " + cause + "\n" + ran.stderr);
+  assert.equal(ran.stderr, "", "websocket-exchange.mjs must print no warning");
+  const result = JSON.parse(ran.stdout);
+  assert.deepEqual(result, exchangeResult(websocketExchange[runtime]), "websocket-exchange.mjs");
+  return result;
+}
+
+function verifyConsumer(directory, archive, runtime, node = process.execPath, wsArchive) {
   const env = { ...process.env, PATH: [dirname(node), process.env.PATH].join(delimiter) };
   mkdirSync(directory);
   writeFileSync(
@@ -610,6 +684,13 @@ function verifyConsumer(directory, archive, runtime, node = process.execPath) {
   copyFileSync(
     join(root, "examples", "boot-notification.ts"),
     join(directory, "boot-notification.ts"),
+  );
+  for (const example of websocketExamples) {
+    copyFileSync(join(root, "examples", example), join(directory, example));
+  }
+  copyFileSync(
+    join(root, "scripts", "consumer-websocket-exchange.mjs"),
+    join(directory, "websocket-exchange.mjs"),
   );
   writeFileSync(join(directory, "payload-types.ts"), payloadTypes);
   writeFileSync(join(directory, "wire-types.ts"), wireTypes);
@@ -666,7 +747,13 @@ function verifyConsumer(directory, archive, runtime, node = process.execPath) {
         declaration: true,
         outDir: "compiled",
       },
-      files: ["boot-notification.ts", "declaration-types.ts", "payload-types.ts", "wire-types.ts"],
+      files: [
+        "boot-notification.ts",
+        "declaration-types.ts",
+        "payload-types.ts",
+        "wire-types.ts",
+        ...websocketExamples,
+      ],
     }),
   );
   run(node, [tsc, "-p", "."], directory, env);
@@ -734,6 +821,7 @@ function verifyConsumer(directory, archive, runtime, node = process.execPath) {
     );
     console.log(run("bun", ["pm", "ls", "--all"], directory));
   }
+  const websocket = exchangeOverWebSocket(directory, runtime, executable, env, wsArchive);
   console.log(
     JSON.stringify(
       {
@@ -741,6 +829,7 @@ function verifyConsumer(directory, archive, runtime, node = process.execPath) {
         runtimeVersion,
         response,
         scripts: Object.fromEntries(results),
+        websocket,
         dependencies: { [name]: manifest.version },
       },
       null,
@@ -883,12 +972,14 @@ try {
       2,
     ),
   );
-  verifyConsumer(join(scratch, "node-consumer"), archive, "node");
+  const wsArchive = packWs(scratch);
+  verifyConsumer(join(scratch, "node-consumer"), archive, "node", process.execPath, wsArchive);
   for (const version of process.argv.slice(2)) {
     assert.match(version, /^\d+\.\d+\.\d+$/, "Expected an exact Node.js version");
     const node = join(run("mise", ["where", "node@" + version]), "bin", "node");
     assert.equal(run(node, ["--version"]), "v" + version);
-    verifyConsumer(join(scratch, "node-" + version + "-consumer"), archive, "node", node);
+    const consumer = join(scratch, "node-" + version + "-consumer");
+    verifyConsumer(consumer, archive, "node", node, wsArchive);
   }
   verifyConsumer(join(scratch, "bun-consumer"), archive, "bun");
   if (destination !== scratch) {
