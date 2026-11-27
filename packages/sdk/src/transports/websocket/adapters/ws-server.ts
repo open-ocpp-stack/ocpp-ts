@@ -168,7 +168,11 @@ export function wsServerAdapter(WebSocketServer: WsServerClass, http: WsHttpServ
           refuse(status) {
             if (!once()) return;
             const reason = reasons[status] ?? "Error";
-            socket.write(`HTTP/1.1 ${status} ${reason}\r\nConnection: close\r\n\r\n`);
+            // HTTP's rule, not OCPP's: a 401 MUST carry WWW-Authenticate
+            // (RFC 7235 §3.1), and Basic requires its realm (RFC 7617 §2).
+            // No charset parameter: a 1.6 AuthorizationKey need not be UTF-8.
+            const challenge = status === 401 ? 'WWW-Authenticate: Basic realm="OCPP"\r\n' : "";
+            socket.write(`HTTP/1.1 ${status} ${reason}\r\n${challenge}Connection: close\r\n\r\n`);
             socket.destroy();
           },
           abort() {

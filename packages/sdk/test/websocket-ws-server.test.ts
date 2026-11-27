@@ -138,6 +138,7 @@ describe("the ws server adapter", () => {
       "Sec-WebSocket-Protocol": "ocpp2.0.1",
     });
     expect(answer.status).toBe(404);
+    expect(answer.headers).not.toHaveProperty("www-authenticate");
     expect(told).toMatchObject([
       { type: "handshake-rejected", failure: { kind: "identity", reason: "malformed" } },
     ]);
@@ -148,6 +149,24 @@ describe("the ws server adapter", () => {
     const { url } = await listening([offer16], { maxConnections: 0 });
     const answer = await rawUpgrade(url, "/CP1", { "Sec-WebSocket-Protocol": "ocpp1.6" });
     expect(answer.status).toBe(503);
+    expect(answer.headers).not.toHaveProperty("www-authenticate");
+  });
+
+  it("answers 409 to a duplicate identity it refuses, without WWW-Authenticate", async () => {
+    const csms = createCsms({ offers: [offer16] });
+    const { server, url } = await loopback();
+    const listener = listenWebSocket(csms, {
+      server,
+      limits: { pingIntervalMs: 0 },
+      duplicates: "refuse",
+    });
+    later(() => close(listener));
+    const ws = new WebSocket(`${url}/CP1`, ["ocpp1.6"], { perMessageDeflate: false });
+    later(() => ws.terminate());
+    await new Promise((resolve) => ws.once("open", resolve));
+    const answer = await rawUpgrade(url, "/CP1", { "Sec-WebSocket-Protocol": "ocpp1.6" });
+    expect(answer.status).toBe(409);
+    expect(answer.headers).not.toHaveProperty("www-authenticate");
   });
 
   it("refuses a frame beyond maxFrameBytes from its header, before buffering it", async () => {

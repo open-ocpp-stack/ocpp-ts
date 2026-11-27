@@ -111,6 +111,7 @@ describe("a profile 1 listener over ws", () => {
       Authorization: authorization,
     });
     expect(answer.status).toBe(401);
+    expect(answer.headers["www-authenticate"]).toBe('Basic realm="OCPP"');
     expect(csms.told).toMatchObject([{ failure: { kind: "auth-refused" } }]);
     expect(csms.told).toHaveLength(1);
   });
