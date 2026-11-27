@@ -295,7 +295,7 @@ describe("scheduler that fails", () => {
     });
     expect(admit("first", "1")).toEqual({ kind: "closed" });
     // No handler ran: none outlived the registry.
-    expect(orphans.full()).toBeUndefined();
+    expect(orphans.full(0)).toBeUndefined();
   });
 
   it("holds the bound while the scheduler has another message admitted", () => {
@@ -469,37 +469,56 @@ describe("abort listeners that throw", () => {
 });
 
 describe("overshoot of the orphan bounds", () => {
+  /** A registry that holds three handlers, the first one overdue. */
+  async function fill(orphans: Orphans) {
+    const { enter, admit, time, inFlight } = open({ orphans });
+    const overdue = enter("overdue");
+    await time.advance(1000);
+    // The overdue one last: it is the one that a count of those in flight misses.
+    const filled = [enter("b"), enter("c"), overdue];
+    expect(admit("d")).toEqual({ kind: "full", bound: "in-flight" });
+    return { filled, inFlight };
+  }
+
   // Checked at admission, counted at the end of a registry: each registry open at
-  // once may add up to maxInFlight + maxOverdue - 1 past a count one below a bound.
-  it.each([
-    ["of an identity", { maxOrphanedPerIdentity: 2, maxOrphaned: 100 }, ["x", "x", "x"]],
-    ["of the endpoint", { maxOrphanedPerIdentity: 100, maxOrphaned: 2 }, ["a", "b", "c"]],
-  ])("reaches (bound - 1) + registries × 3 %s", async (_, bounds, [first, left, right]) => {
-    const orphansOf = createOrphans(bounds);
-    const below = open({ orphans: orphansOf(first!) });
+  // once may add up to maxInFlight + maxOverdue - 1 past a count one below the bound.
+  it("reaches (bound - 1) + registries × 3 of the endpoint", async () => {
+    const orphansOf = createOrphans({ maxOrphanedPerIdentity: 100, maxOrphaned: 2 });
+    const below = open({ orphans: orphansOf("a") });
     below.enter("below");
     below.inFlight.abortAll();
     // Two registries admit while the count is one below the bound, then end together.
-    const entries = [];
-    for (const identity of [left!, right!]) {
-      const { enter, admit, time, inFlight } = open({ orphans: orphansOf(identity) });
-      const overdue = enter("overdue");
-      await time.advance(1000);
-      // The overdue one last: it is the one that a count of those in flight misses.
-      const filled = [enter("b"), enter("c"), overdue];
-      expect(admit("d")).toEqual({ kind: "full", bound: "in-flight" });
-      entries.push({ filled, inFlight });
-    }
+    const entries = [await fill(orphansOf("b")), await fill(orphansOf("c"))];
     for (const { inFlight } of entries) inFlight.abortAll();
     // 1 + 2 × 3 = 7 are counted: refused until 6 have ended.
-    const next = orphansOf(right!);
+    const next = orphansOf("c");
     const handlers = entries.flatMap(({ filled }) => filled);
     expect(handlers).toHaveLength(6);
     for (const entry of handlers.slice(0, 5)) {
       entry.settle();
-      expect(next.full()).toBeDefined();
+      expect(next.full(0)).toBe("orphaned");
     }
     handlers[5]!.settle();
-    expect(next.full()).toBeUndefined();
+    expect(next.full(0)).toBeUndefined();
+  });
+
+  // The handlers that run in the other registries of an identity count as well:
+  // its count reaches at most maxInFlight + maxOverdue - 1 past one below its bound.
+  it("reaches (bound - 1) + 3 of an identity, whatever its registries", async () => {
+    const orphansOf = createOrphans({ maxOrphanedPerIdentity: 2, maxOrphaned: 100 });
+    const below = open({ orphans: orphansOf("x") });
+    below.enter("below");
+    below.inFlight.abortAll();
+    const { filled, inFlight } = await fill(orphansOf("x"));
+    const other = open({ orphans: orphansOf("x") });
+    expect(other.admit("refused")).toEqual({ kind: "full", bound: "orphaned-per-identity" });
+    inFlight.abortAll();
+    // 1 + 3 = 4 are counted: refused until 3 have ended.
+    for (const entry of filled.slice(0, 2)) {
+      entry.settle();
+      expect(other.admit("refused")).toEqual({ kind: "full", bound: "orphaned-per-identity" });
+    }
+    filled[2]!.settle();
+    expect(other.admit("admitted").kind).toBe("admitted");
   });
 });

@@ -1,5 +1,5 @@
 // The received CALLs and SENDs that are being handled.
-import type { OrphanBound, Orphans } from "./orphans.js";
+import type { HeldHandler, OrphanBound, Orphans } from "./orphans.js";
 import type { Scheduler } from "./ports.js";
 
 /** A message in flight: from its admission to its settlement, deadline or abort. */
@@ -53,8 +53,8 @@ interface InFlight {
 interface Held {
   readonly controller: AbortController;
   cancel?: () => void;
-  /** Releases the handler orphaned by the end of the registry. */
-  release?: () => void;
+  /** The count of its handler by its station identity, until it ends. */
+  readonly count: HeldHandler | undefined;
 }
 
 /** A deadline that cannot be canceled finds its message ended. */
@@ -107,9 +107,10 @@ export function createInFlight({
       if (closed) return { kind: "closed" };
       if (messages.size >= maxInFlight) return { kind: "full", bound: "in-flight" };
       if (overdue.size >= maxOverdue) return { kind: "full", bound: "overdue" };
-      const orphaned = orphans?.full();
+      // The handlers of this registry that have not ended: its own bounds hold them.
+      const orphaned = orphans?.full(messages.size + overdue.size);
       if (orphaned !== undefined) return { kind: "full", bound: orphaned };
-      const held: Held = { controller: new AbortController() };
+      const held: Held = { controller: new AbortController(), count: orphans?.hold() };
       const { signal } = held.controller;
       const free = (): boolean => {
         if (!messages.delete(held)) return false;
@@ -118,7 +119,7 @@ export function createInFlight({
         return true;
       };
       const settle = (): boolean => {
-        held.release?.();
+        held.count?.release();
         overdue.delete(held);
         return free();
       };
@@ -157,8 +158,8 @@ export function createInFlight({
         };
       }
       cancelDeadline(held);
-      // Orphaned by a scheduler that ended the registry: no handler runs.
-      held.release?.();
+      // No handler runs, orphaned by a scheduler that ended the registry or not.
+      held.count?.release();
       return { kind: closed ? "closed" : "failed" };
     },
     hasCall: (messageId) => calls.has(messageId),
@@ -166,7 +167,7 @@ export function createInFlight({
       closed = true;
       const ended = [...messages];
       // Complete before any listener runs, whose handler may end at once.
-      if (orphans) for (const held of [...ended, ...overdue]) held.release = orphans.adopt();
+      for (const held of [...ended, ...overdue]) held.count?.orphan();
       messages.clear();
       overdue.clear();
       calls.clear();

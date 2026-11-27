@@ -18,6 +18,7 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 
 ### Fixed
 
+- The sessions of one station identity open at once share `handlers.maxOrphanedPerIdentity`: the handlers still running in the other open sessions of an identity count against it, besides those that outlived their connection. One identity alone no longer reaches `handlers.maxOrphaned` and has every other station refused: with the defaults, its count passes its bound by at most 79, however many sessions it opens. A single session behaves as before.
 - `onCall` and `onSend` throw a `TypeError` for a handler that is not a function, as `onCalls` does, and register nothing.
 - `createTimerScheduler` and `systemScheduler` arm no timer for a task with an infinite delay. The task never runs, as before, and no longer keeps the process alive.
 - A `rename-property` compatibility rule no longer renames a valid property beside the one that strict validation finds one too many, or whose new name it finds missing. Diagnostics and `compatibility` events still name no property.
