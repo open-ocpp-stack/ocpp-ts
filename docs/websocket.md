@@ -1,0 +1,291 @@
+# WebSocket transport
+
+`/transports/websocket` carries [sessions](rpc.md) over OCPP-J: a station
+connects to a CSMS, a CSMS listens for stations, and each side opens a session
+on the version of the subprotocol the handshake selected. It supports 1.6,
+2.0.1 and 2.1 over JSON. The design is recorded in
+[ADR 0016](decisions/0016-websocket-transport-and-endpoint-events.md).
+
+This is the minimal transport of [#25][i25]. The lifecycle of a connector,
+reconnection and the drain of a `close` come with [#27][i27], the security
+profiles with [#26][i26], and the events of the queue with [#28][i28].
+
+Section references use these abbreviations for the pinned OCA documents (see
+[normative provenance](normative-provenance.md)):
+
+| Abbreviation | Document                              |
+| ------------ | ------------------------------------- |
+| J16          | OCPP-J 1.6 specification              |
+| J201         | OCPP 2.0.1 Edition 4, Part 4 (OCPP-J) |
+| P2-201       | OCPP 2.0.1 Edition 4, Part 2          |
+| J21          | OCPP 2.1 Edition 2, Part 4 (OCPP-J)   |
+| P2-21        | OCPP 2.1 Edition 2, Part 2            |
+
+What OCPP leaves open is labelled **implementation policy**: the choice this
+SDK made, which a later edition or [#29][i29] may change.
+
+## API
+
+The entry point imports no runtime. Each side takes the adapter of its runtime,
+which the host builds from its own objects:
+
+| Function                                 | Side    | Runtime                                                 |
+| ---------------------------------------- | ------- | ------------------------------------------------------- |
+| `wsClient(WebSocket)`                    | station | Node.js, with the `ws` package                          |
+| `globalClient()`                         | station | the WHATWG `WebSocket` of browsers, Node.js 22+ and Bun |
+| `wsServerAdapter(WebSocketServer, http)` | CSMS    | Node.js, with the `ws` package and a `node:http` server |
+| `bunServerAdapter()`                     | CSMS    | `Bun.serve`                                             |
+
+`wsServerAdapter` takes the `WebSocketServer` class of `ws` and the HTTP server
+whose upgrades it answers, not a `WebSocketServer` instance as ADR 0016 writes:
+it builds its own `noServer` server, with `perMessageDeflate: false`, a
+`maxPayload` of `maxFrameBytes` and its own subprotocol selection, and refuses a
+request before the upgrade by writing its status line.
+
+```ts
+import { WebSocketServer } from "ws";
+import { createServer } from "node:http";
+import {
+  listenWebSocket,
+  wsServerAdapter,
+  close,
+} from "@open-ocpp-stack/ocpp-ts/transports/websocket";
+
+const http = createServer();
+const listener = listenWebSocket(csms, { server: wsServerAdapter(WebSocketServer, http) });
+http.listen(9000);
+// ...
+await close(listener);
+```
+
+Under Bun, call `listenWebSocket` before `Bun.serve`, which reads the frame
+limit of the adapter once:
+
+```ts
+const server = bunServerAdapter();
+const listener = listenWebSocket(csms, { server });
+Bun.serve({ port: 9000, fetch: server.fetch, websocket: server.websocket });
+```
+
+`fetch` answers every request it gets: a host that serves other requests calls
+it for the upgrades only.
+
+A station connects as one identity, appended to the URL, and gets its session:
+
+```ts
+import WebSocket from "ws";
+import { connectWebSocket, wsClient, close } from "@open-ocpp-stack/ocpp-ts/transports/websocket";
+
+const connected = await connectWebSocket(station, {
+  url: "ws://127.0.0.1:9000/ocpp",
+  identity: "CP1",
+  client: wsClient(WebSocket), // globalClient() by default
+});
+if (connected.ok) {
+  const { session, connectionId } = connected.value;
+  // ...
+  await close(connected.value);
+}
+```
+
+- `connectWebSocket(station, options)` resolves a `Result` of a
+  `WebSocketConnection` (its `connectionId` and its `session`) or a
+  `HandshakeFailure`. A failed handshake creates no session.
+- `listenWebSocket(csms, options)` returns a `WebSocketListener`. A listener has
+  no handle on its sessions: they reach the application through the events and
+  the middleware of the CSMS endpoint (`context.session`), as the
+  [CSMS example](../examples/websocket-csms.ts) does.
+- `close(target)` closes a connection with 1000, or stops a listener: it stops
+  accepting, aborts the handshakes in progress and closes its connections with 1000. Every call gives the same promise.
+
+The options are `ConnectWebSocketOptions` and `ListenWebSocketOptions`. Both take
+`limits` and a `compatibility` that replaces that of the offers on the
+connection. A listener also takes `duplicates`.
+
+## Handshake
+
+### Subprotocol
+
+The station offers the subprotocol of each of its offers (`ocpp1.6`,
+`ocpp2.0.1`, `ocpp2.1`), in their order. The CSMS selects the first one offered
+that it offers too, in the station's order, and skips the tokens it does not
+know.
+
+> "The exact OCPP version MUST be specified in the Sec-Websocket-Protocol
+> field." — J16 §3.1.2. "The client lists the OCPP version(s) it supports in
+> order of preference." — J201 §3.1.2, J21 §3.1.2.
+
+When none is acceptable, the CSMS completes the handshake without the header,
+then closes at once with 1002 (the code is implementation policy):
+
+> "If the Central System does not agree to using one of the subprotocols offered
+> by the client, it MUST complete the WebSocket handshake with a response without
+> a Sec-WebSocket-Protocol header and then immediately close the WebSocket
+> connection." — J16 §3.2; the same MUST for the CSMS in J201 §3.2 and J21 §3.3.
+
+A station that offered none falls under the same rule: no edition names it, so
+this is an interpretation. No edition says what a station does when the server
+selects none, or one it did not offer. The station closes such a socket with
+1002 and gets `subprotocol-absent` or `subprotocol-mismatch` (implementation
+policy).
+
+### Identity
+
+The station appends its identity to the path of the URL, percent-encoded. The
+CSMS takes the last path segment, percent-decoded; the query and the fragment
+are left out.
+
+> "the Charge Point modifies the OCPP-J endpoint URL by appending to the path
+> first a '/' (U+002F SOLIDUS) and then a string uniquely identifying the Charge
+> Point. This uniquely identifying string has to be percent-encoded as necessary
+> as described in [RFC3986]." — J16 §3.1.1; the same rule in J201 §3.1.1 and
+> J21 §3.1.1.
+
+From 2.0.1, the identity is an identifierString (P2-201 §2.1.4, P2-21 §2.1.4)
+where "the colon ":" character SHALL NOT be used", and "The maximum length of
+the Charging Station identity is: 48 characters." (J201 §3.1.1, J21 §3.1.1). 1.6
+gives neither a charset nor a length, and none is invented: any non-empty
+identity passes on 1.6.
+
+The CSMS checks the identity for the version it selected, and refuses an
+invalid one with 404 before any upgrade:
+
+> "If the Central System does not recognize the charge point identifier in the
+> URL path, it SHOULD send an HTTP response with status 404 and abort the
+> WebSocket connection as described in [RFC6455]." — J16 §3.2; the same SHOULD
+> in J201 §3.2 and J21 §3.3.
+
+The SDK does not know which identities a CSMS recognizes: it refuses only those
+the version forbids. The station checks its identity before any I/O, for every
+version it offers, as the CSMS may select any of them (implementation policy).
+
+### Failures
+
+A refused handshake is a `HandshakeFailure`, returned to the station and told to
+the CSMS as a `handshake-rejected` event. It carries nothing of the URL, its
+query or userinfo, the headers or the runtime's error message.
+
+| `kind`                 | When                                                                     |
+| ---------------------- | ------------------------------------------------------------------------ |
+| `subprotocol-absent`   | the station offered none, or the server selected none                    |
+| `subprotocol-mismatch` | none is acceptable, or the server selected one the station did not offer |
+| `identity`             | `missing`, `malformed` or `too-long` for the version                     |
+| `http-status`          | the server refused the upgrade with this status (station side)           |
+| `duplicate-identity`   | the identity has a connection, and the listener refuses duplicates       |
+| `timeout`, `aborted`   | the handshake took longer than `handshakeTimeoutMs`, or was aborted      |
+| `limit`                | beyond `maxPendingHandshakes` (`handshakes`) or `maxConnections`         |
+| `network`              | the connection failed, or the runtime cannot tell why                    |
+| `auth-refused`, `tls`  | not given yet: the security profiles of [#26][i26]                       |
+
+The CSMS answers before any upgrade, all statuses but 404 being implementation
+policy: 404 for an invalid identity, 409 for a refused duplicate and 503 beyond
+a limit. An accepted connection is told as
+`connection-opened` before its `session-opened`, and `connection-closed` after
+its `session-ended` ([events](rpc.md#events)).
+
+## Limits
+
+Every limit is implementation policy: OCPP gives no transport message size, no
+ping default and no ping timeout (J16 §7, J201 §8.4 give `WebSocketPingInterval`
+without a default).
+
+| Limit                  | Default       | Beyond                                                     |
+| ---------------------- | ------------- | ---------------------------------------------------------- |
+| `maxFrameBytes`        | 1 MiB (UTF-8) | close 1009                                                 |
+| binary frames          | refused       | close 1003                                                 |
+| `pingIntervalMs`       | 30,000        | 0 disables the pings, as a `WebSocketPingInterval` of 0    |
+| `pongTimeoutMs`        | 10,000        | the connection is dropped                                  |
+| `handshakeTimeoutMs`   | 10,000        | `timeout`; also bounds the close of a replaced connection  |
+| `maxPendingHandshakes` | 64            | 503 (listener)                                             |
+| `maxConnections`       | none          | 503 (listener); counts the pending handshakes and the live |
+
+The outbound queue keeps the `QueueLimits` of the [session](rpc.md#limits).
+
+### Close codes
+
+OCPP names no close code (J16, J201, J21). These are implementation policy:
+
+| Code | When                                                           |
+| ---- | -------------------------------------------------------------- |
+| 1000 | `close`, of a connection or of a listener                      |
+| 1002 | a handshake completed without a subprotocol                    |
+| 1003 | a binary frame                                                 |
+| 1009 | a text beyond `maxFrameBytes`                                  |
+| 1011 | the `ids` port of the endpoint threw while opening the session |
+
+### Compression
+
+The server never negotiates `permessage-deflate`, and `wsClient` does not offer
+it: nothing received is decompressed, so no small frame can expand beyond the
+limit. This is a known deviation (decision D4, under "Limits" in ADR 0016) from
+2.0.1 and 2.1:
+
+> "The CSMS (and Local Controller) SHALL support RFC 7692, WebSocket
+> compression" — J201 §3.3, J21 §3.4.
+
+For the station, compression is optional and recommended there, and "When the
+Charging Station detects that compression is not used, it is RECOMMENDED not to
+close the connection". 1.6 recommends "not to use compression in any other form
+than allowed as part of the WebSocket [RFC6455] specification." (J16 §5.1).
+
+## A second connection of an identity
+
+No edition says what a CSMS does with a second connection of an identity that
+is connected. `duplicates` decides (implementation policy):
+
+- `"replace"` (default): once the new handshake is accepted, the first
+  connection is closed, its session ends, then the new one opens. A first
+  connection that does not close within `handshakeTimeoutMs` is terminated.
+- `"refuse"`: the new handshake is refused with 409 and `duplicate-identity`.
+
+Without authentication (profile 0), any peer that knows an identity can take over that identity's connection; profile 0 is a test setup only, as `docs/specification/README.md` says.
+See the [specification](specification/README.md); the security profiles come
+with [#26][i26].
+
+## Runtimes
+
+What each runtime can do, from the tests of this repository and probes of
+Node.js 24 and Bun 1.4.5. No browser is tested here.
+
+| Capability                                   | Node.js, `ws`            | Node.js, global `WebSocket` | Bun                               | Browser (untested)  |
+| -------------------------------------------- | ------------------------ | --------------------------- | --------------------------------- | ------------------- |
+| Station adapter                              | `wsClient`               | `globalClient`              | `globalClient`                    | `globalClient`      |
+| CSMS adapter                                 | `wsServerAdapter`        | none                        | `bunServerAdapter`                | none                |
+| Station offers `permessage-deflate`          | no                       | yes, cannot be disabled     | yes, cannot be disabled           | as the browser does |
+| Frame limit before buffering                 | yes (station and CSMS)   | no: whole message first     | CSMS: yes; station: no            | no                  |
+| Refused upgrade, station side                | `http-status` and status | `network`                   | `network`                         | `network`           |
+| Absent and mismatched subprotocol told apart | yes                      | no: both `network`          | no: both `network`                | no                  |
+| Station keepalive pings                      | yes                      | none                        | none                              | none                |
+| CSMS keepalive pings                         | yes                      | -                           | yes, by the SDK (`idleTimeout` 0) | -                   |
+
+What `Bun.serve` adds, from probes of Bun 1.4.5:
+
+- Without a `Sec-WebSocket-Protocol` value, Bun echoes the first subprotocol
+  offered, which the MUST above forbids. The adapter passes an empty value,
+  with which Bun writes no header; a test reads the raw HTTP answer to prove it.
+- The frame limit is read once, by `Bun.serve`: call `listenWebSocket` first.
+  Beyond it, Bun closes the connection itself and the CSMS sees 1006.
+- Bun cannot drop a request without answering: an aborted handshake gets 503,
+  as does a request while nothing listens. A request that is not an upgrade gets
+  426, and one Bun cannot upgrade 400.
+- Bun resolves dot segments of the path, even percent-encoded, before `fetch`:
+  `/ocpp/CP9/..` reaches the CSMS as `/ocpp/`, a missing identity, where `ws`
+  gives the path as sent. The identity of such a path differs between the two
+  adapters.
+
+## Examples
+
+[`websocket-csms.ts`](../examples/websocket-csms.ts) and
+[`websocket-station.ts`](../examples/websocket-station.ts) exchange a
+BootNotification: `ws` under Node.js, `Bun.serve` and the global `WebSocket`
+under Bun. Each prints one line per step and exits with 0 on success.
+`--subprotocol` restricts the CSMS to one version, or changes the one the
+station offers, to show a refused handshake. The
+[package verifier](package-boundaries.md#verification) runs them in each
+consumer.
+
+[i25]: https://github.com/open-ocpp-stack/ocpp-ts/issues/25
+[i26]: https://github.com/open-ocpp-stack/ocpp-ts/issues/26
+[i27]: https://github.com/open-ocpp-stack/ocpp-ts/issues/27
+[i28]: https://github.com/open-ocpp-stack/ocpp-ts/issues/28
+[i29]: https://github.com/open-ocpp-stack/ocpp-ts/issues/29
