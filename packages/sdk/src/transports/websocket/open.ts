@@ -48,7 +48,7 @@ export function openConnection(
   }
   const of = { connectionId, identity };
   let end: SocketEnd | undefined;
-  let resolve: (end: SocketEnd) => void = () => {};
+  let resolve: (end: SocketEnd) => void;
   const ended = new Promise<SocketEnd>((done) => (resolve = done));
   // Before the bridge: it may refuse a frame kept while a replaced connection ended.
   events.report({ type: "connection-opened", ...of });

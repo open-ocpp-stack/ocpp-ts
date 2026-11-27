@@ -159,7 +159,7 @@ function watched(socket: AcceptedSocket, ended: () => void): AcceptedSocket {
   const sendWithCompletion = socket.sendWithCompletion?.bind(socket);
   const ping = socket.ping?.bind(socket);
   const terminate = socket.terminate?.bind(socket);
-  const relay: AcceptedSocket = {
+  return {
     get readyState() {
       return socket.readyState;
     },
@@ -174,14 +174,6 @@ function watched(socket: AcceptedSocket, ended: () => void): AcceptedSocket {
       for (const event of kept.splice(0)) event(next);
     },
   };
-  // Only when the runtime tells it, as the socket it relays.
-  if ("bufferedAmount" in socket) {
-    Object.defineProperty(relay, "bufferedAmount", {
-      get: () => socket.bufferedAmount,
-      enumerable: true,
-    });
-  }
-  return relay;
 }
 
 // HTTP statuses: 404 for an identity is a SHOULD (J16 §3.2, J201 §3.2, J21

@@ -172,11 +172,12 @@ export function connectWebSocket<const S extends Endpoint<"station", Offers>>(
         }
       }
     };
-    let abort = (): void => {};
+    // Set once `client.open` returns; when it throws, the timer is cancelled.
+    let abort: (() => void) | undefined;
     const cancel = endpoint.scheduler.schedule(handshakeTimeoutMs, () => {
       if (settled) return;
       settled = true;
-      abort();
+      abort?.();
       fail({ kind: "timeout" });
     });
     try {
