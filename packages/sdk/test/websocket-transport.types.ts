@@ -9,6 +9,7 @@ import type { HandshakeFailure, Result } from "../src/index.js";
 import { globalClient } from "../src/transports/websocket/adapters/global-client.js";
 import { wsClient } from "../src/transports/websocket/adapters/ws-client.js";
 import { wsServerAdapter } from "../src/transports/websocket/adapters/ws-server.js";
+import { retryBackOff } from "../src/transports/websocket/backoff.js";
 import { close } from "../src/transports/websocket/close.js";
 import { connectWebSocket } from "../src/transports/websocket/connect.js";
 import type {
@@ -138,6 +139,16 @@ listenWebSocket(csms, { server: wsServerAdapter(WebSocketServer, http), duplicat
 wsServerAdapter(WebSocketServer);
 // @ts-expect-error wsClient takes the WebSocket class of ws, not its server.
 wsClient(WebSocketServer);
+
+const backoff = retryBackOff({ waitMinimum: 1000, randomRange: 500, repeatTimes: 3 });
+export type Backoff = Expect<Equal<typeof backoff, (attempt: number) => number>>;
+void retryBackOff({ waitMinimum: 0, randomRange: 0, repeatTimes: 0, random: () => 0.5 });
+// @ts-expect-error Each of the three keys is given: OCPP has no default.
+void retryBackOff({ waitMinimum: 1000, randomRange: 500 });
+// @ts-expect-error The random part is drawn by a function, not given.
+void retryBackOff({ waitMinimum: 0, randomRange: 0, repeatTimes: 0, random: 0.5 });
+// @ts-expect-error Milliseconds are numbers, not strings.
+void retryBackOff({ waitMinimum: "1s", randomRange: 0, repeatTimes: 0 });
 
 // @ts-expect-error A connection is one connectWebSocket gave, not a copy.
 void close({ connectionId: connection.connectionId, session: connection.session });
