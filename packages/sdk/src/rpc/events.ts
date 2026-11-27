@@ -307,21 +307,52 @@ export function createEvents(
   const listeners = new Set<(event: SessionEvent) => void>();
   let sunk: ((event: SessionEvent) => void) | undefined;
   let last = 0;
+  // What is emitted while a listener or the capture runs waits for the events
+  // emitted before it: every listener gets the events in `sequence` order, and
+  // none is entered again. The sink is not deferred: it gets each event as it
+  // is emitted.
+  const pending: {
+    readonly event: SessionEvent;
+    readonly observers: readonly ((event: SessionEvent) => void)[];
+    readonly content: (() => Content | undefined) | undefined;
+  }[] = [];
+  let telling = false;
+
+  const tell = (
+    event: SessionEvent,
+    observers: readonly ((event: SessionEvent) => void)[],
+    content: (() => Content | undefined) | undefined,
+  ): void => {
+    // `observe` never throws.
+    for (const listener of observers) observe(listener, event);
+    if (capture === undefined || content === undefined) return;
+    const captured = content();
+    if (captured === undefined) return;
+    observe(
+      capture,
+      Object.freeze({ type: event.type, event, ...captured }) as unknown as CapturedContent,
+    );
+  };
+
   return {
     emit(occurrence, content) {
-      // Read first: a clock may have the session emit.
+      // Read first: a clock may have the session emit, and what it emits is
+      // numbered, and told, before this event.
       const at = timestamp(clock);
       const event = Object.freeze({ ...occurrence, sequence: ++last, at });
-      const observers = [...listeners];
+      // The listeners of when it is emitted, as before it waited: one added
+      // meanwhile gets the next events, one removed meanwhile still gets it.
+      pending.push({ event, observers: [...listeners], content });
       sunk?.(event);
-      for (const listener of observers) observe(listener, event);
-      if (capture === undefined || content === undefined) return;
-      const captured = content();
-      if (captured === undefined) return;
-      observe(
-        capture,
-        Object.freeze({ type: event.type, event, ...captured }) as unknown as CapturedContent,
-      );
+      if (telling) return;
+      telling = true;
+      try {
+        for (let next = pending.shift(); next !== undefined; next = pending.shift()) {
+          tell(next.event, next.observers, next.content);
+        }
+      } finally {
+        telling = false;
+      }
     },
     on(listener) {
       listeners.add(listener);

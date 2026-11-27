@@ -2,7 +2,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { call, createCsms, createStation, events, onCall, onEvent } from "../src/index.js";
-import type { EndpointEvent, SessionEvent } from "../src/index.js";
+import type { Clock, EndpointEvent, SessionEvent } from "../src/index.js";
+import { createEvents } from "../src/rpc/events.js";
+import type { SessionEvents } from "../src/rpc/events.js";
 import { connectMemory, createMemoryLink } from "../src/transports/memory.js";
 import type { MemoryLink } from "../src/transports/memory.js";
 import { offer16, unwrap } from "./session-peer.js";
@@ -79,7 +81,7 @@ describe("listeners of events", () => {
     await stream.return();
   });
 
-  it("that call from a session event are entered again, as deep as the queue lets them", async () => {
+  it("that call from a session event are not entered again, and stop at the queue", async () => {
     const station = createStation({ offers: [offer16], limits: { maxMessages: 4 } });
     const csms = createCsms({ offers: [offer16] });
     const sessions = unwrap(connectMemory(station, csms));
@@ -98,9 +100,10 @@ describe("listeners of events", () => {
     void call(sessions.station, "BootNotification", boot);
     await settle();
 
-    // A full queue refuses the next CALL, which tells no `message-queued`.
-    expect(deepest).toBe(4);
-    expect(queued).toBe(4);
+    expect(deepest).toBe(1);
+    // The queue holds 4: the first CALL leaves it for its write once the second is
+    // taken, so 4 more get in and the sixth, refused, tells no `message-queued`.
+    expect(queued).toBe(5);
   });
 
   it("that call from an endpoint event are not entered again, and stop at the queue", async () => {
@@ -123,9 +126,9 @@ describe("listeners of events", () => {
     await settle();
 
     expect(deepest).toBe(1);
-    // Bounded by the queue all the same: one more than it holds, the first having left it.
-    expect(queued).toBeGreaterThan(1);
-    expect(queued).toBeLessThanOrEqual(5);
+    // The queue holds 4: the first CALL leaves it for its write once the second is
+    // taken, so 4 more get in and the sixth, refused, tells no `message-queued`.
+    expect(queued).toBe(5);
   });
 
   it("leave a stream nothing of a session after its end, and each session in its order", async () => {
@@ -181,5 +184,87 @@ describe("listeners of events", () => {
       [],
     );
     expect(read.map(({ type }) => type)).not.toContain("write-failure");
+  });
+
+  it("of a session get its events in their order when one of them calls", async () => {
+    const station = createStation({ offers: [offer16], limits: { maxMessages: 16 } });
+    const csms = createCsms({ offers: [offer16] });
+    const sessions = unwrap(connectMemory(station, csms));
+    onCall(sessions.csms, "BootNotification", () => accepted);
+    let calls = 0;
+    onEvent(sessions.station, "message-queued", () => {
+      if (calls >= 2) return;
+      calls += 1;
+      void call(sessions.station, "BootNotification", boot);
+      void call(sessions.station, "BootNotification", boot);
+    });
+    const seen: number[] = [];
+    onEvent(sessions.station, "message-queued", ({ sequence }) => void seen.push(sequence));
+
+    void call(sessions.station, "BootNotification", boot);
+    await settle();
+
+    expect(seen).toStrictEqual([1, 2, 3, 4, 5]);
+  });
+});
+
+describe("events of a session, as they are emitted", () => {
+  const start = "2026-01-01T00:00:00.000Z";
+  const occurrence = (messageId: string) =>
+    ({ type: "late-response", messageId }) as unknown as Parameters<SessionEvents["emit"]>[0];
+
+  it("are given to the listeners in their order when the clock emits while one is told", () => {
+    let emitted: SessionEvents | undefined;
+    let inner = false;
+    const clock: Clock = {
+      now: () => 0,
+      date: () => {
+        if (inner) {
+          inner = false;
+          emitted?.emit(occurrence("from-clock"));
+        }
+        return new Date(start);
+      },
+    };
+    const events = createEvents(clock);
+    emitted = events;
+    const told: string[] = [];
+    events.on(({ sequence }) => {
+      told.push(`first ${sequence}`);
+      if (sequence === 1) {
+        inner = true;
+        events.emit(occurrence("from-listener"));
+      }
+    });
+    events.on(({ sequence }) => void told.push(`second ${sequence}`));
+
+    events.emit(occurrence("outer"));
+
+    // The clock dates the event of the listener after its own: 2 before 3.
+    expect(told).toStrictEqual([
+      "first 1",
+      "second 1",
+      "first 2",
+      "second 2",
+      "first 3",
+      "second 3",
+    ]);
+  });
+
+  it("are captured right after their own listeners", () => {
+    const told: string[] = [];
+    const events = createEvents(
+      { now: () => 0, date: () => new Date(start) },
+      ({ event }) => void told.push(`capture ${event.sequence}`),
+    );
+    const content = () => ({ code: "x", description: "", details: {} });
+    events.on(({ sequence }) => {
+      told.push(`listener ${sequence}`);
+      if (sequence === 1) events.emit(occurrence("inner"), content);
+    });
+
+    events.emit(occurrence("outer"), content);
+
+    expect(told).toStrictEqual(["listener 1", "capture 1", "listener 2", "capture 2"]);
   });
 });

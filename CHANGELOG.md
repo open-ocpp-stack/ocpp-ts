@@ -19,6 +19,7 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 ### Changed
 
 - **Breaking:** the `compatibility` event has a new verdict, `over-budget`, with no rule: the rules selected for the message, times the values of its payload, are more than 300,000. An exhaustive `switch` over the verdicts needs a case for it.
+- Listeners of a session are no longer entered again by the events emitted from inside a listener: those wait until every listener has had the current event, so that each listener gets the events of the session in `sequence` order, as the listeners of an endpoint do.
 - A session draws its `connectionId` from the `ids` of its endpoint before its first message id: with `createSeededIds`, its message ids come one draw later than before.
 - The compatibility profiles of an offer, or of one side of a connection, hold at most 256 rules in all: `defineOffer` and the connection throw a `TypeError` beyond, whatever the mode.
 - The compatibility rules selected for a message, times the values of its payload, are at most 300,000 rule-value pairs. Beyond, no rule runs and the message gets its strict answer, in `apply` as in `audit`. The cost measured at this budget is in [Sessions and RPC](docs/rpc.md#when-rules-run).

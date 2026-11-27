@@ -1281,9 +1281,12 @@ has these fields:
   go on, and no rejection is left unhandled. Listeners run synchronously on the stack of the
   session, so a slow one delays it, and a slow synchronous one blocks the event loop of the
   whole process: hand long work to a [stream](#event-streams) or a later task.
-- A listener of a session that calls `call`, `send` or `submit` is entered again, on the same
-  stack, by the events of that call: one that calls from every `message-queued` goes as deep
-  as the [outgoing queue](#bounds) lets it, and stops when the queue refuses the message.
+- An event emitted while a listener of the session runs, such as the `message-queued` of a
+  `call`, `send` or `submit` it makes, waits until every listener, and the capture, has had
+  the current one: listeners get the events in `sequence` order, as those of an endpoint do,
+  and are not entered again. One that calls from every `message-queued` still stops when the
+  [outgoing queue](#bounds) refuses the message. Each event goes to the listeners there were
+  when it was emitted.
 
 ### Captured content
 
@@ -1390,8 +1393,9 @@ export async function watch(): Promise<number> {
 - It uses no timer and holds the endpoint's events only through its listener: a stream that is
   neither read nor ended keeps at most `buffer` events, and counts the rest.
 - The stream is a listener like the others. That of an endpoint gets the events of each
-  session in their order, and nothing of a session after its `session-ended`; that of a session
-  gets what `onEvent(session, …)` gets, late events included.
+  session in `sequence` order, and nothing of a session after its `session-ended`; that of a
+  session gets what `onEvent(session, …)` gets, in `sequence` order, late events included, even
+  when another listener calls from an event.
 
 ## Not yet
 
