@@ -46,7 +46,9 @@ type Connection = WebSocketConnection<typeof station>;
 export type Connects = Expect<
   Equal<typeof connecting, Promise<Result<Connection, ConnectFailure>>>
 >;
-export type Failures = Expect<Equal<ConnectFailure, HandshakeFailure | InvalidState>>;
+export type Failures = Expect<
+  Equal<ConnectFailure, HandshakeFailure | InvalidState | WebSocketConfigurationError>
+>;
 export type States = Expect<
   Equal<ConnectorState, "connecting" | "connected" | "reconnect-wait" | "closed">
 >;

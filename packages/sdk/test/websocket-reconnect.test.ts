@@ -12,6 +12,7 @@ import { createSeededIds, createVirtualTime } from "../src/testing/index.js";
 import { retryBackOff } from "../src/transports/websocket/backoff.js";
 import { close } from "../src/transports/websocket/close.js";
 import { connectWebSocket } from "../src/transports/websocket/connect.js";
+import type { ClientAdapter } from "../src/transports/websocket/core/client.js";
 import { offer16 } from "./session-peer.js";
 import { clientSocket, fakeClient } from "./websocket-fake-client.js";
 
@@ -486,5 +487,61 @@ describe("the connection ids of a connector", () => {
     const result = await second;
     expect(result.ok).toBe(true);
     if (result.ok) await close(result.value);
+  });
+});
+
+describe("a connector with reconnect and a security profile", () => {
+  it("asks its providers at each attempt, and waits again when one fails", async () => {
+    const time = createVirtualTime();
+    const station = createStation({ offers: [offer16], ...time });
+    const told: EndpointEvent[] = [];
+    endpointInternals(station, "station").events.on((event) => told.push(event));
+    const fake = fakeClient();
+    const headers: (Readonly<Record<string, string>> | undefined)[] = [];
+    const client: ClientAdapter = {
+      capabilities: { headers: true },
+      open(url, protocols, limits, done, options) {
+        headers.push(options?.headers);
+        return fake.client.open(url, protocols, limits, done);
+      },
+    };
+    let calls = 0;
+    const password = (): string => {
+      calls += 1;
+      if (calls === 2) throw new Error("vault unavailable");
+      return "0123456789abcdef0123456789abcdef";
+    };
+    const connecting = connectWebSocket(station, {
+      url: "ws://h",
+      identity: "CP1",
+      client,
+      security: { profile: 1, password },
+      reconnect: { backoff: (attempt) => attempt * 1000 },
+    });
+    await time.advance(0);
+    const first = clientSocket();
+    fake.opened[0]?.done({ kind: "open", socket: first.socket });
+    const result = await connecting;
+    if (!result.ok) throw new Error("Not connected");
+    first.ends(1006, false);
+    await time.advance(1000);
+    // The provider of the second attempt failed: no handshake, a new wait.
+    expect(calls).toBe(2);
+    expect(fake.opened).toHaveLength(1);
+    expect(result.value.state).toBe("reconnect-wait");
+    await time.advance(2000);
+    expect(calls).toBe(3);
+    expect(fake.opened).toHaveLength(2);
+    fake.opened[1]?.done({ kind: "open", socket: clientSocket().socket });
+    await time.advance(0);
+    expect(result.value.state).toBe("connected");
+    expect(told.filter(({ type }) => type === "reconnect-scheduled")).toMatchObject([
+      { attempt: 1, delay: 1000 },
+      { attempt: 2, delay: 2000 },
+    ]);
+    expect(headers).toHaveLength(2);
+    for (const sent of headers) expect(sent?.["Authorization"]).toMatch(/^Basic /);
+    expect(JSON.stringify(told)).not.toContain("vault");
+    await close(result.value);
   });
 });

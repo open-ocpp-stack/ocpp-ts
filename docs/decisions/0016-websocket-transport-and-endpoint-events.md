@@ -127,7 +127,7 @@ record.
   `close` ends its reconnection for good. A listener goes `listening → closing → closed`.
   A second connect of a station and an identity whose connector is not `closed` is a
   `Result` error `invalid-state`, so `connectWebSocket` resolves a `ConnectFailure`
-  (`HandshakeFailure | InvalidState`); `close` is idempotent. `close` resolves for every
+  (`HandshakeFailure | InvalidState | WebSocketConfigurationError`); `close` is idempotent. `close` resolves for every
   expected outcome, and rejects only with a programmer error thrown by an injected port
   (the backoff, the ids, the scheduler) or by the drain of a session, as
   [ADR 0001](0001-functional-session-api.md) says; a backoff that throws during a

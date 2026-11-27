@@ -7,10 +7,12 @@ import type { EndpointInternals } from "../../rpc/endpoint.js";
 import type { HandshakeFailure } from "../../rpc/handshake.js";
 import { DEFAULT_MAX_FRAME_BYTES } from "./core/bridge.js";
 import type { SocketLimits } from "./core/bridge.js";
-import type { ClientAdapter, ClientOutcome } from "./core/client.js";
+import type { ClientAdapter, ClientOpenOptions, ClientOutcome } from "./core/client.js";
 import { checkSelected } from "./core/subprotocol.js";
 import { openConnection } from "./open.js";
 import type { OpenConnection, Opening } from "./open.js";
+import { openOptions } from "./security.js";
+import type { SecurityPlan, WebSocketConfigurationError } from "./security.js";
 
 // Implementation policy, as in `listen.ts`: OCPP names no close code.
 const NO_SUBPROTOCOL = 1002;
@@ -26,6 +28,8 @@ export interface Attempt {
   readonly identity: string;
   readonly socketLimits: SocketLimits;
   readonly handshakeTimeoutMs: number;
+  /** What the handshake authenticates with, asked of its providers at each attempt. */
+  readonly security?: SecurityPlan | undefined;
   /** Aborts the handshake: the attempt resolves `aborted`. */
   readonly signal?: AbortSignal | undefined;
   /** The id of the last connection of the connector, which its connection may not have. */
@@ -37,13 +41,15 @@ export interface Attempt {
 /**
  * Makes one handshake to `target` and opens the connection it gives, or
  * resolves the `HandshakeFailure` that stopped it: no session opens then.
+ * With `security`, its providers are asked first, under the handshake
+ * timeout: one that fails resolves its `WebSocketConfigurationError`.
  *
  * Rejects with what the ids of the endpoint throw (see `openConnection`).
  */
 export function attemptConnection(
   endpoint: EndpointInternals,
   attempt: Attempt,
-): Promise<Result<OpenConnection, HandshakeFailure>> {
+): Promise<Result<OpenConnection, HandshakeFailure | WebSocketConfigurationError>> {
   const {
     client,
     target,
@@ -52,6 +58,7 @@ export function attemptConnection(
     identity,
     socketLimits,
     handshakeTimeoutMs,
+    security,
     signal,
     past,
     opening,
@@ -72,6 +79,8 @@ export function attemptConnection(
           return fail({ kind: "http-status", status: outcome.status });
         case "network":
           return fail({ kind: "network" });
+        case "tls":
+          return fail({ kind: "tls", reason: outcome.reason });
         case "upgraded": {
           const checked = checkSelected(outcome.selected, offers);
           return fail(checked.ok ? { kind: "network" } : checked.error);
@@ -123,19 +132,32 @@ export function attemptConnection(
       unschedule();
       signal?.removeEventListener("abort", onAbort);
     };
-    try {
-      abort = client.open(
-        target,
-        protocols,
-        { maxFrameBytes: socketLimits.maxFrameBytes ?? DEFAULT_MAX_FRAME_BYTES },
-        done,
-      );
-    } catch {
-      // A client adapter that throws opened nothing: what it says is not kept.
-      if (settled) return;
-      settled = true;
-      cancel();
-      fail({ kind: "network" });
+    const open = (options?: ClientOpenOptions): void => {
+      try {
+        abort = client.open(
+          target,
+          protocols,
+          { maxFrameBytes: socketLimits.maxFrameBytes ?? DEFAULT_MAX_FRAME_BYTES },
+          done,
+          options,
+        );
+      } catch {
+        // A client adapter that throws opened nothing: what it says is not kept.
+        if (settled) return;
+        settled = true;
+        cancel();
+        fail({ kind: "network" });
+      }
+    };
+    if (security === undefined) open();
+    else {
+      void openOptions(security).then((options) => {
+        if (settled) return;
+        if (options.ok) return open(options.value);
+        settled = true;
+        cancel();
+        resolve(options);
+      });
     }
     // An adapter may have settled the handshake already: no listener is left then.
     if (!settled) signal?.addEventListener("abort", onAbort);

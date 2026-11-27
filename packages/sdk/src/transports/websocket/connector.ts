@@ -8,6 +8,7 @@ import type { Scheduler } from "../../rpc/ports.js";
 import { closable, shutdown } from "./close.js";
 import type { ConnectFailure, ConnectorState } from "./connect.js";
 import type { OpenConnection, Opening } from "./open.js";
+import type { WebSocketConfigurationError } from "./security.js";
 import { stateMachine, transitions } from "./states.js";
 import type { StateMachine } from "./states.js";
 
@@ -40,7 +41,7 @@ export type Attempting = (
   signal: AbortSignal | undefined,
   past: ReadonlySet<string>,
   opening?: Opening,
-) => Promise<Result<OpenConnection, HandshakeFailure>>;
+) => Promise<Result<OpenConnection, HandshakeFailure | WebSocketConfigurationError>>;
 
 /** How a connector connects again once its connection is lost. */
 export interface Reconnection {

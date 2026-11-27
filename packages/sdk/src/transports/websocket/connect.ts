@@ -19,6 +19,8 @@ import type { ClientAdapter } from "./core/client.js";
 import { encodeIdentity } from "./core/identity.js";
 import { checkDelay, checkSocketLimits } from "./core/limits.js";
 import { subprotocolOf } from "./core/subprotocol.js";
+import { planSecurity } from "./security.js";
+import type { WebSocketConfigurationError, WebSocketSecurity } from "./security.js";
 
 /** The limits of a station connection. All are implementation policy: OCPP gives none. */
 export interface WebSocketClientLimits extends SocketLimits {
@@ -43,6 +45,8 @@ export interface ConnectWebSocketOptions {
    * milliseconds, before each attempt (see `retryBackOff`).
    */
   readonly reconnect?: { readonly backoff: (attempt: number) => number };
+  /** The security profile: 0 by default. */
+  readonly security?: WebSocketSecurity;
 }
 /**
  * The states of a station connector: `connecting` during an attempt,
@@ -59,7 +63,7 @@ export interface InvalidState {
 }
 
 /** Why `connectWebSocket` gave no connection. */
-export type ConnectFailure = HandshakeFailure | InvalidState;
+export type ConnectFailure = HandshakeFailure | InvalidState | WebSocketConfigurationError;
 
 declare const connection: unique symbol;
 
@@ -82,7 +86,10 @@ export interface WebSocketConnection<S extends Endpoint<"station", Offers>> {
   readonly session: SessionOf<S>;
 }
 
-/** The URL of `identity` under `url`: the query, userinfo included, stays as is. */
+/**
+ * The URL of `identity` under `url`: the query stays as is. Userinfo, kept
+ * here, is refused at every profile by `planSecurity`, before any I/O.
+ */
 function urlOf(url: string, segment: string): string {
   let parsed: URL;
   try {
@@ -109,6 +116,13 @@ function urlOf(url: string, segment: string): string {
  * server may select any of them (implementation policy). Each failure is a
  * `HandshakeFailure` that carries nothing of the URL, the answer or the
  * runtime: no session opens. `client` is `globalClient()` by default.
+ *
+ * `security` is profile 0 by default. A configuration it refuses, also before
+ * any I/O, is a `WebSocketConfigurationError` (see `planSecurity`). A provider
+ * of a password or of TLS material is called once per attempt, within
+ * `handshakeTimeoutMs`, before its handshake: one that fails fails that
+ * attempt with a `WebSocketConfigurationError`. A TLS failure is a `tls`
+ * `HandshakeFailure` when the adapter can tell it apart.
  *
  * While a connector of the same station and identity is not closed, the
  * connector is not started: the failure is `invalid-state`, with its state,
@@ -172,6 +186,10 @@ export function connectWebSocket<const S extends Endpoint<"station", Offers>>(
   if (reconnect !== undefined && typeof reconnect.backoff !== "function") {
     throw new TypeError("The backoff of a reconnection is a function of the attempt");
   }
+  const versions = offers.map(({ version }) => version);
+  const plan = planSecurity(options.security, { url, identity, versions, client });
+  if (!plan.ok) return Promise.resolve(plan);
+  const security = plan.value;
   // Before the connector: an aborted signal holds no identity.
   if (signal?.aborted) return Promise.resolve({ ok: false, error: { kind: "aborted" } });
 
@@ -184,6 +202,7 @@ export function connectWebSocket<const S extends Endpoint<"station", Offers>>(
       identity,
       socketLimits,
       handshakeTimeoutMs,
+      security,
       signal: attemptSignal,
       past,
       opening,

@@ -101,7 +101,9 @@ const closeOptions: CloseOptions = { drain: 5000 };
 export const stopping: Promise<void> = close(listener, closeOptions);
 
 // The lifecycle: the states, the failures and the reconnection backoff.
-export type Failures = Expect<Equal<ConnectFailure, HandshakeFailure | InvalidState>>;
+export type Failures = Expect<
+  Equal<ConnectFailure, HandshakeFailure | InvalidState | WebSocketConfigurationError>
+>;
 export type Connector = Expect<
   Equal<ConnectorState, "connecting" | "connected" | "reconnect-wait" | "closed">
 >;
@@ -237,7 +239,7 @@ export const info: ConnectionInfo = {
 // @ts-expect-error The plan of a configuration is internal.
 export const planning = entry.planSecurity;
 // @ts-expect-error The options a handshake opens with are internal.
-export const opened = entry.openOptions;
+export const openingOptions = entry.openOptions;
 // @ts-expect-error The checks of a listener are internal.
 export const checking = entry.checkSecurity;
 // @ts-expect-error The check of the transport is internal.

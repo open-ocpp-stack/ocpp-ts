@@ -610,7 +610,9 @@ Per edition:
 `password`, `ca`, `cert` and `key` are a value or a provider, a function giving
 a string or a promise of one. A provider is called once per connection
 attempt, within `handshakeTimeoutMs`, before the handshake; nothing it gives is
-kept on any object the SDK returns.
+kept on any object the SDK returns. One that fails fails that attempt with a
+`WebSocketConfigurationError`: a [reconnection](#lifecycle) then waits and tries
+again, as after any failed attempt.
 
 #### Passwords per edition
 
