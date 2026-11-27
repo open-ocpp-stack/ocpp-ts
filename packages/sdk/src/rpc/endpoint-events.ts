@@ -1,7 +1,7 @@
 // The events of an endpoint (ADR 0016): the start and the end of its sessions,
 // and every event of its sessions with the connection it came from.
 import { observe, timestamp } from "./events.js";
-import type { EndpointEvent, Initiator, SessionEvent } from "./events.js";
+import type { ConnectionLife, EndpointEvent, Initiator, SessionEvent } from "./events.js";
 import { drawUnused } from "./outbound.js";
 import type { Clock, IdGenerator } from "./ports.js";
 
@@ -14,7 +14,7 @@ type Life =
 type Report<E = Extract<EndpointEvent, { readonly type: ReportType }>> = E extends unknown
   ? Omit<E, "sequence" | "at">
   : never;
-type ReportType = "handshake-rejected" | "connection-opened" | "connection-closed" | "limit";
+type ReportType = ConnectionLife["type"];
 
 /** One session, as its endpoint follows it. */
 interface Connection {

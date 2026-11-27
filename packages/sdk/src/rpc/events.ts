@@ -228,7 +228,7 @@ export type Initiator = Extract<SessionLife, { readonly type: "session-ended" }>
  * session, `connection-closed` after its `session-ended`, and nothing of the
  * connection after it. The initiator is that of {@link SessionLife}.
  */
-type ConnectionLife =
+export type ConnectionLife =
   /** A handshake gave no session. `identity` only when the connection URL had a valid one. */
   | {
       readonly type: "handshake-rejected";
@@ -242,7 +242,7 @@ type ConnectionLife =
       readonly code: number;
       /** Whether the close frame of the peer was received. */
       readonly clean: boolean;
-      readonly initiator: Extract<SessionLife, { readonly type: "session-ended" }>["initiator"];
+      readonly initiator: Initiator;
     } & ConnectionOf)
   /** A limit of this endpoint refused a handshake or closed a connection, which it names when known. */
   | ({
