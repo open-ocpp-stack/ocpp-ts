@@ -7,6 +7,7 @@ import { watchRejections } from "./rpc-integration-pair.js";
 import { offer16, openPeer, unwrap } from "./session-peer.js";
 
 const types = [
+  "message-queued",
   "frame",
   "handler-error",
   "invalid-payload",
@@ -47,10 +48,12 @@ describe("events of a session", () => {
     expect(events.map(({ type, sequence, at }) => [type, sequence, at])).toEqual([
       ["frame", 1, start],
       ["handler-error", 2, start],
-      ["frame", 3, start],
-      ["frame", 4, "2026-01-01T00:00:01.500Z"],
-      ["invalid-payload", 5, "2026-01-01T00:00:01.500Z"],
-      ["frame", 6, "2026-01-01T00:00:01.500Z"],
+      ["message-queued", 3, start],
+      ["frame", 4, start],
+      ["frame", 5, "2026-01-01T00:00:01.500Z"],
+      ["invalid-payload", 6, "2026-01-01T00:00:01.500Z"],
+      ["message-queued", 7, "2026-01-01T00:00:01.500Z"],
+      ["frame", 8, "2026-01-01T00:00:01.500Z"],
     ]);
     expect(events.every((event) => Object.isFrozen(event))).toBe(true);
   });
@@ -81,8 +84,8 @@ describe("events of a session", () => {
     const [seen, others] = [observe(station), observe(csms)];
     await submit(station, "BootNotification", boot).outcome;
     await turn();
-    expect(seen.map(({ at }) => at)).toEqual([times[0], times[0]]);
-    expect(others.map(({ at }) => at)).toEqual([times[1], times[1]]);
+    expect(seen.map(({ at }) => at)).toEqual([times[0], times[0], times[0]]);
+    expect(others.map(({ at }) => at)).toEqual([times[1], times[1], times[1]]);
   });
 
   it.each<[string, () => unknown]>([
@@ -108,7 +111,7 @@ describe("events of a session", () => {
     listener.message('[2,"call-1","Reset",{"type":"Soft"}]');
     await turn();
     expect(written).toEqual([[3, "call-1", { status: "Accepted" }]]);
-    expect(sequences(events)).toEqual([1, 2]);
+    expect(sequences(events)).toEqual([1, 2, 3]);
     for (const { at } of events) {
       expect(at).toBe(new Date(at).toISOString());
       expect(Date.parse(at)).toBeGreaterThanOrEqual(before);

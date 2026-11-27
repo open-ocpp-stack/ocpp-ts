@@ -34,6 +34,16 @@ type RejectedRule = RuleOfProfile & {
 
 /** What happened, before its event is numbered and dated. */
 type Occurrence =
+  /**
+   * An outgoing message was taken into the queue of the session, before its write
+   * starts. A message refused before it has none: its operation tells why. The
+   * outgoing `frame` event follows once the transport took the text.
+   */
+  | {
+      readonly type: "message-queued";
+      readonly messageType: OcppFrame[0];
+      readonly messageId: string;
+    }
   | {
       readonly type: "frame";
       readonly direction: "incoming" | "outgoing";

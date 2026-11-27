@@ -84,7 +84,7 @@ describe.each(roles)("on 2.1, a %s", (role) => {
       "incoming 5",
       "call-result-error",
     ]);
-    expect(x.all.map(({ sequence }) => sequence)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(x.all.map(({ sequence }) => sequence)).toEqual([1, 2, 3, 4, 5, 6, 7]);
     // Its id is free, and its handler still there.
     await x.receive(incoming("a-1"));
     expect(x.written).toHaveLength(2);

@@ -70,7 +70,8 @@ interface OutboundOperation<Value, Failure = never> {
 interface OutboundCall<Context> extends CallOptions {
   readonly messageId: string;
   readonly raw: string;
-  /** As that of {@link OutboundText}. */
+  /** As those of {@link OutboundText}. */
+  readonly queued?: (() => void) | undefined;
   readonly written?: (() => void) | undefined;
   /** What reading the reply takes. The history keeps it from the start of the write. */
   readonly context: Context;
@@ -84,6 +85,11 @@ export interface OutboundText {
    * tells the bounds that apply to it.
    */
   readonly messageId?: string | undefined;
+  /**
+   * Called once the text is taken into the queue, before its write starts: never
+   * for one refused or after the end. What it throws is ignored.
+   */
+  readonly queued?: (() => void) | undefined;
   /** Called when the write starts, before the transport has the text. As {@link written}. */
   readonly started?: (() => void) | undefined;
   /**
@@ -565,7 +571,7 @@ export function createOutbound<Context, Value, Failure>(
   /** Takes a job in, unless it fails at once. Leaves nothing of it when it throws. */
   function enqueue(
     { job, abort }: { readonly job: Job; readonly abort: () => void },
-    { messageId, signal }: Pick<OutboundText, "messageId" | "signal">,
+    { messageId, signal, queued }: Pick<OutboundText, "messageId" | "signal" | "queued">,
     armTimers: () => void,
   ): void {
     if (closed !== undefined) return job.fail({ kind: "closed", cause: closed.cause });
@@ -596,6 +602,8 @@ export function createOutbound<Context, Value, Failure>(
       job.fail({ kind: "canceled", cause: error });
       throw error;
     }
+    // Before the write may start. It may have ended meanwhile, as the scheduler can.
+    if (queued && live.has(job)) ignoreErrors(queued);
     pump();
   }
 

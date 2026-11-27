@@ -22,6 +22,7 @@ export type Types = Expect<
     | "invalid-payload"
     | "invalid-response"
     | "late-response"
+    | "message-queued"
     | "overload"
     | "receive-error"
     | "refused-frame"

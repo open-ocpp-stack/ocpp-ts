@@ -1226,6 +1226,7 @@ has these fields:
 
 | `type`              | Other fields                                                                 | When                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `message-queued`    | `messageType`, `messageId`                                                   | An outgoing message was taken into the queue of the session, before its write starts: a CALL, a SEND, or a reply (CALLRESULT, CALLERROR, CALLRESULTERROR). One refused before, by its encoding, its validation, a bound or the end of the session, has none: its `Result` tells why.                                                                                                                                |
 | `frame`             | `direction`, `messageType`, `messageId`                                      | A message that the codec accepts was received, or a message was handed to the transport. Signed CALLs give none.                                                                                                                                                                                                                                                                                                    |
 | `refused-frame`     | `reason`, `messageType?`, `messageId?`                                       | The codec refused a text. `messageType` is absent when it cannot be read or is none of OCPP-J. `messageId` is as it was read: it can be empty or too long.                                                                                                                                                                                                                                                          |
 | `invalid-payload`   | `messageType`, `messageId`, `action`                                         | The payload of a CALL or a SEND that passed steps 1 and 2 is not an object or is refused.                                                                                                                                                                                                                                                                                                                           |
@@ -1259,6 +1260,14 @@ has these fields:
 - An `outgoing` `frame` event comes once the transport has taken the text, even of a CALL that
   was canceled or timed out meanwhile. The reply can
   already have been received then: `sequence` is the order of emission.
+- An outgoing message goes through four stages, each told once: `message-queued` when the
+  session takes it into its queue; the outgoing `frame` once the transport has taken the text
+  (the write is complete then: there is no separate event for it); for a CALL, the incoming
+  `frame` of its reply, with `invalid-response` or `late-response` when the reply settles
+  nothing or is refused; and its business outcome, which is the `Result` of the operation and
+  never an event. `message-queued` always comes before the outgoing `frame` of the same
+  message; a message ended while it waits (canceled, a deadline, the end of the connection)
+  has `message-queued` and no outgoing `frame`.
 - A listener that throws or rejects changes nothing: the other listeners and the protocol
   go on. Listeners run on the stack of the session, so a slow one delays it.
 

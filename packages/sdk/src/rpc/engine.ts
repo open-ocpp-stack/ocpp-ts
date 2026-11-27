@@ -144,6 +144,11 @@ export function createEngine({
         messageId,
       });
 
+  const queued =
+    ({ kind, messageId }: OutboundMessage) =>
+    () =>
+      events.emit({ type: "message-queued", messageType: messageTypes[kind], messageId });
+
   /**
    * Encodes a CALL or a SEND, then checks the text: what the caller's object
    * returns to another read, or later, does not change the message.
@@ -168,6 +173,7 @@ export function createEngine({
       ...options,
       raw,
       ...(message.kind === "send" && { messageId: message.messageId }),
+      queued: queued(message),
       written: written(message),
     }).outcome;
   }
@@ -189,6 +195,7 @@ export function createEngine({
       messageId,
       raw,
       context: { action, context: responseContext(action, payload) },
+      queued: queued(message),
       written: written(message),
     });
   }

@@ -92,7 +92,9 @@ function openPlayed(version: Edition, role: Role, compatibility?: Compatibility)
     ids: createSeededIds(24),
     handlers: { maxInFlight: 2, deadlineMs: 5000 },
   });
-  for (const type of eventTypes) onEvent(session, type, (event) => note({ event }));
+  for (const type of [...eventTypes, "message-queued"] as const) {
+    onEvent(session, type, (event) => note({ event }));
+  }
 
   let slow: Deferred = deferred();
   const behaviors: Readonly<Record<string, () => unknown>> = {
@@ -403,11 +405,13 @@ describe.each(everywhere)("the traffic of a $version $role", ({ version, role })
     expect(events.map(({ sequence }) => sequence)).toEqual(events.map((_, index) => index + 1));
     expect(new Set(events.map(({ at: time }) => time)).size).toBeGreaterThan(40);
     expect([...new Set(events.map(({ type }) => type))].sort()).toEqual(
-      eventTypes.filter(
-        (type) =>
-          !["compatibility", "receive-error", "write-failure"].includes(type) &&
-          (type !== "call-result-error" || version === "2.1"),
-      ),
+      [...eventTypes, "message-queued"]
+        .sort()
+        .filter(
+          (type) =>
+            !["compatibility", "receive-error", "write-failure"].includes(type) &&
+            (type !== "call-result-error" || version === "2.1"),
+        ),
     );
     const of = <K extends string>(key: K) =>
       all.filter((seen) => key in seen) as unknown as Record<K, unknown>[];

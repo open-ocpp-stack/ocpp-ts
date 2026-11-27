@@ -266,7 +266,9 @@ describe.each(roles)("on 2.1, a %s", (role) => {
       "late-response",
       "outgoing 5",
     ]);
-    expect(x.all.map(({ sequence }) => sequence)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(x.all.map(({ sequence }) => sequence)).toEqual(
+      Array.from({ length: 12 }, (_, index) => index + 1),
+    );
   });
 
   it("answers an invalid response of a DataTransfer by its descriptor", async () => {

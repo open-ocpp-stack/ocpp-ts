@@ -81,7 +81,9 @@ export function open(
       },
     },
   );
-  for (const type of eventTypes) onEvent(session, type, (event) => void all.push(event));
+  for (const type of [...eventTypes, "message-queued"] as const) {
+    onEvent(session, type, (event) => void all.push(event));
+  }
   const { action, request } = exchanges[role](version);
   return {
     session,
@@ -91,13 +93,16 @@ export function open(
     /** The frames written by type and id. */
     sent: (type: number) => written.filter((frame) => frame[0] === type),
     all,
-    /** The events but those of the frames. */
-    faults: () => all.map(reported).filter(({ type }) => type !== "frame"),
-    /** The events in short, frames included. */
+    /** The events but those of the frames, and of the messages queued. */
+    faults: () =>
+      all.map(reported).filter(({ type }) => type !== "frame" && type !== "message-queued"),
+    /** The events in short, frames included, but those of the messages queued. */
     trace: () =>
-      all.map((event) =>
-        event.type === "frame" ? `${event.direction} ${event.messageType}` : event.type,
-      ),
+      all
+        .filter(({ type }) => type !== "message-queued")
+        .map((event) =>
+          event.type === "frame" ? `${event.direction} ${event.messageType}` : event.type,
+        ),
     receive: async (...frames: readonly unknown[]) => {
       for (const frame of frames) listener.message(JSON.stringify(frame));
       await turn();

@@ -300,10 +300,10 @@ describe.each(everywhere)("on $version, a $role", ({ version, role, answers }) =
       ...(reported ? ["compatibility"] : []),
       "late-response",
     ]);
-    expect(x.others().filter(({ type }) => type !== "frame")).toEqual([
-      late(action),
-      late(action, "duplicate"),
-    ]);
+    const notFrames = x
+      .others()
+      .filter(({ type }) => type !== "frame" && type !== "message-queued");
+    expect(notFrames).toEqual([late(action), late(action, "duplicate")]);
     expect(x.events().map((event) => [event.messageType, event.action, event.verdict])).toEqual(
       reported ? [[3, action, "accepted"]] : [],
     );
