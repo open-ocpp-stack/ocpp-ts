@@ -8,13 +8,15 @@ import type { SessionEvents } from "../src/rpc/events.js";
 import { connectMemory, createMemoryLink } from "../src/transports/memory.js";
 import type { MemoryLink } from "../src/transports/memory.js";
 import { sessionEventTypes } from "./rpc-integration-pair.js";
-import { accepted, boot, offer16, settle, unwrap } from "./session-peer.js";
+import { accepted, boot, offer16, unwrap } from "./session-peer.js";
 
 const endpointTypes = [
   "session-opened",
   "session-ended",
   ...sessionEventTypes,
 ] as const satisfies readonly EndpointEvent["type"][];
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 const unhandled: unknown[] = [];
 const probe = (reason: unknown) => void unhandled.push(reason);

@@ -41,9 +41,6 @@ export const accepted = {
   interval: 60,
 } as const;
 
-/** Lets the memory link deliver what was written. */
-export const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-
 const internals = {
   "1.6": offerInternals(offer16),
   "2.0.1": offerInternals(offer201),
