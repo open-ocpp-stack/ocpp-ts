@@ -106,6 +106,7 @@ errors throw ([ADR 0001](decisions/0001-functional-session-api.md)).
 | `onCall`                      | A function that removes the handler.                                                                                                               | `TypeError`: not negotiated, the handler is not a function, or the peer may not send the action. `Error`: it already has a handler.                                                                                                         | Not a promise                  |
 | `onSend`                      | As `onCall`.                                                                                                                                       | As `onCall`.                                                                                                                                                                                                                                | Not a promise                  |
 | `onEvent`                     | A function that removes the listener.                                                                                                              | `TypeError`: not negotiated.                                                                                                                                                                                                                | Not a promise                  |
+| `events`                      | At once, a bounded [stream](#event-streams) of the events.                                                                                         | `TypeError`: neither a session nor an endpoint, or an option is not of its type. `RangeError`: the buffer.                                                                                                                                  | Not a promise                  |
 
 - `call`, `submit` and `send` encode the payload, then check the text, before they
   return. A later change of the caller's object does not change the message.
@@ -1277,7 +1278,12 @@ has these fields:
   message; a message ended while it waits (canceled, a deadline, the end of the connection)
   has `message-queued` and no outgoing `frame`.
 - A listener that throws or rejects changes nothing: the other listeners and the protocol
-  go on. Listeners run on the stack of the session, so a slow one delays it.
+  go on, and no rejection is left unhandled. Listeners run synchronously on the stack of the
+  session, so a slow one delays it, and a slow synchronous one blocks the event loop of the
+  whole process: hand long work to a [stream](#event-streams) or a later task.
+- A listener of a session that calls `call`, `send` or `submit` is entered again, on the same
+  stack, by the events of that call: one that calls from every `message-queued` goes as deep
+  as the [outgoing queue](#bounds) lets it, and stops when the queue refuses the message.
 
 ### Captured content
 
@@ -1337,6 +1343,55 @@ from:
 - Listeners are isolated as those of a session: one that throws or rejects changes nothing for
   the protocol or for the other listeners. A slow one delays every session of the endpoint,
   not only the one whose event it gets.
+- An event told while a listener of the endpoint runs waits until every listener has had the
+  current one: a listener that calls from an event is not entered again, and its calls are
+  bounded by the outgoing queue all the same.
+
+### Event streams
+
+`events(endpoint, { buffer })` gives the events of an endpoint from now on, the same as
+`onEvent(endpoint, …)` gets, as an `AsyncIterable` to read with `for await`. It may be called
+before any connection. `events(session, { buffer })` does the same for one session.
+
+```ts
+import { createCsms, defineOffer, events } from "@open-ocpp-stack/ocpp-ts";
+import { schemas } from "@open-ocpp-stack/ocpp-ts/validation/v16";
+
+export const csms = createCsms({
+  offers: [defineOffer({ version: "1.6", binding: "json", schemas })],
+});
+
+/** Tells each session that ends, until the stream has dropped an event. */
+export async function watch(): Promise<number> {
+  const stream = events(csms, { buffer: 1024, types: ["session-opened", "session-ended"] });
+  for await (const event of stream) {
+    // `event.type` is "session-opened" or "session-ended".
+    if (event.type === "session-ended") console.warn(event.identity, event.initiator);
+    // `break` ends the stream: it stops listening.
+    if (stream.dropped > 0) break;
+  }
+  return stream.dropped;
+}
+```
+
+- `buffer` is how many events the stream keeps for its reader: a safe integer from 1, or
+  `events` throws a `RangeError`. It is required: a stream is always bounded. Options that are
+  not an object, or `types` that is not an array, throw a `TypeError`.
+- When the buffer is full, the stream drops each **new** event and counts it in `dropped`, a
+  read-only count that only grows. What it kept is never taken back, as a full outgoing queue
+  refuses the new message rather than one already queued: the reader gets the events in their
+  order, up to a gap that `dropped` measures. A read that waits gets the next event directly,
+  outside the buffer.
+- `types`, optional, keeps only the events of those types, and narrows the type of the events
+  read. Events of other types are neither kept nor counted.
+- The stream is its own iterator, for one reader. It never ends by itself, not even when a
+  session ends: `return()`, which `break` calls in a `for await`, removes its listener, drops
+  what it kept and ends every read that waits. Calling it again does nothing.
+- It uses no timer and holds the endpoint's events only through its listener: a stream that is
+  neither read nor ended keeps at most `buffer` events, and counts the rest.
+- The stream is a listener like the others. That of an endpoint gets the events of each
+  session in their order, and nothing of a session after its `session-ended`; that of a session
+  gets what `onEvent(session, …)` gets, late events included.
 
 ## Not yet
 

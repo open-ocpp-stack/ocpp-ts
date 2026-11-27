@@ -10,6 +10,9 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 ### Added
 
 - Endpoint events: `onEvent(endpoint, type, listener)` listens to a station or a CSMS, from before its first connection. It gets `session-opened` and `session-ended`, whose `initiator` is `local`, `peer` or `network`, and every event of its sessions, each with the `connectionId` and the `identity` of its connection. No event of a session reaches the endpoint after its `session-ended`.
+- A `message-queued` event, with `messageType` and `messageId`, tells when a session takes an outgoing CALL, SEND or reply into its queue, before its outgoing `frame`. A message refused before has none: its `Result` tells why.
+- Event streams: `events(endpoint, { buffer })` and `events(session, { buffer })` give the events as an `AsyncIterable`. The stream keeps at most `buffer` events, then drops each new one and counts it in a read-only `dropped`. `return()`, or `break` in a `for await`, removes its listener and ends a pending read. An optional `types` keeps only some types and narrows the events read.
+- The capture of an offer gets the code of a received CALLRESULTERROR as the peer sent it, and the validation failure of a `compatibility` event with its paths.
 - The memory link simulates a write whose outcome is unknown: the `reject` delivery delivers the frame or not, then rejects the write without a `NotTransmittedError`, so the message ends as `outcome-unknown`, `transport`. Other refused writes still reject with a `NotTransmittedError`.
 - Handlers that ignore their signal and outlive their connection keep counting across reconnections, against `handlers.maxOrphanedPerIdentity` (64 by default) and `handlers.maxOrphaned` (4,096) of `createStation` and `createCsms`. At either bound, the sessions of the station identity or of the endpoint refuse new CALLs and SENDs, with an `overload` event whose `bound` is `orphaned-per-identity` or `orphaned`. These are not hard limits: the sessions open at once can pass them together, by what they run when they end.
 
@@ -19,6 +22,8 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 - A session draws its `connectionId` from the `ids` of its endpoint before its first message id: with `createSeededIds`, its message ids come one draw later than before.
 - The compatibility profiles of an offer, or of one side of a connection, hold at most 256 rules in all: `defineOffer` and the connection throw a `TypeError` beyond, whatever the mode.
 - The compatibility rules selected for a message, times the values of its payload, are at most 300,000 rule-value pairs. Beyond, no rule runs and the message gets its strict answer, in `apply` as in `audit`. The cost measured at this budget is in [Sessions and RPC](docs/rpc.md#when-rules-run).
+- **Breaking for readers of events:** the `code` of a `call-result-error` event is one of the RPC Framework error codes of 2.1, or `non-standard` for any other string of the peer. The capture of the offer keeps the code as sent.
+- **Breaking for readers of events:** the diagnostics of the `failure` of a `compatibility` event have no `instancePath`, which the keys of the peer's payload make. The capture of the offer keeps the failure with its paths.
 
 ### Fixed
 
