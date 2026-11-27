@@ -94,6 +94,7 @@ const passwordOf = (version: "1.6" | "2.0.1", password: Uint8Array): boolean =>
 const TYPES = [
   "session-opened",
   "session-ended",
+  "message-queued",
   "frame",
   "handler-error",
   "invalid-payload",
