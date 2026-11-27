@@ -906,6 +906,7 @@ try {
     "transports/websocket/core/bridge",
     "transports/websocket/core/client",
     "transports/websocket/core/identity",
+    "transports/websocket/core/limits",
     "transports/websocket/core/server",
     "transports/websocket/core/socket",
     "transports/websocket/core/subprotocol",
