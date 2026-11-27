@@ -11,10 +11,16 @@ import { wsClient } from "../src/transports/websocket/adapters/ws-client.js";
 import { wsServerAdapter } from "../src/transports/websocket/adapters/ws-server.js";
 import { close } from "../src/transports/websocket/close.js";
 import { connectWebSocket } from "../src/transports/websocket/connect.js";
-import type { WebSocketConnection } from "../src/transports/websocket/connect.js";
+import type {
+  ConnectFailure,
+  ConnectorState,
+  InvalidState,
+  WebSocketConnection,
+} from "../src/transports/websocket/connect.js";
 import { listenWebSocket } from "../src/transports/websocket/listen.js";
 import type {
   AcceptedWebSocketConnection,
+  ListenerState,
   WebSocketListener,
 } from "../src/transports/websocket/listen.js";
 import type { WebSocketConfigurationError } from "../src/transports/websocket/security.js";
@@ -37,15 +43,37 @@ const connecting = connectWebSocket(station, {
 });
 type Connection = WebSocketConnection<typeof station>;
 export type Connects = Expect<
-  Equal<
-    typeof connecting,
-    Promise<Result<Connection, HandshakeFailure | WebSocketConfigurationError>>
-  >
+  Equal<typeof connecting, Promise<Result<Connection, ConnectFailure>>>
+>;
+export type Failures = Expect<Equal<ConnectFailure, HandshakeFailure | InvalidState>>;
+export type States = Expect<
+  Equal<ConnectorState, "connecting" | "connected" | "reconnect-wait" | "closed">
 >;
 declare const connection: Connection;
 export type Versions = Expect<Equal<Connection["session"]["version"], "2.1" | "1.6">>;
 export type Id = Expect<Equal<Connection["connectionId"], string>>;
 export const closing: Promise<void> = close(connection);
+export const state: ConnectorState = connection.state;
+// @ts-expect-error The state of a connector moves only by itself.
+connection.state = "closed";
+// @ts-expect-error The session is that of the current connection, never set.
+connection.session = {} as Connection["session"];
+// @ts-expect-error So is its connection id.
+connection.connectionId = "c1";
+
+declare const connected: Awaited<typeof connecting>;
+if (!connected.ok) {
+  // @ts-expect-error Only an invalid-state failure has a state.
+  void connected.error.state;
+  if (connected.error.kind === "invalid-state") {
+    const held: ConnectorState = connected.error.state;
+    void held;
+  } else {
+    // @ts-expect-error The other failures are those of a handshake.
+    const other: InvalidState = connected.error;
+    void other;
+  }
+}
 
 void connectWebSocket(station, { url: "ws://h", identity: "CP1", client: globalClient() });
 // @ts-expect-error A CSMS does not connect.
@@ -61,6 +89,10 @@ const listener: WebSocketListener = listenWebSocket(csms, {
   duplicates: "refuse",
 });
 export const stopping: Promise<void> = close(listener);
+export type Listens = Expect<Equal<WebSocketListener["state"], ListenerState>>;
+export type ListenerStates = Expect<Equal<ListenerState, "listening" | "closing" | "closed">>;
+// @ts-expect-error The state of a listener moves only by itself.
+listener.state = "closed";
 // @ts-expect-error A station does not listen.
 listenWebSocket(station, { server: wsServerAdapter(WebSocketServer, http) });
 listenWebSocket(csms, {

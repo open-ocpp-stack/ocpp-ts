@@ -51,6 +51,7 @@ import type {
   WsHttpServer,
   WsServerClass,
 } from "../src/transports/websocket/index.js";
+import type { ConnectFailure } from "../src/transports/websocket/connect.js";
 import * as entry from "../src/transports/websocket/index.js";
 import { offer16 } from "./session-peer.js";
 
@@ -72,9 +73,8 @@ const connectOptions: ConnectWebSocketOptions = {
   client,
   limits: { maxFrameBytes: 1024, handshakeTimeoutMs: 1000 } satisfies WebSocketClientLimits,
 };
-export const connecting: Promise<
-  Result<WebSocketConnection<typeof station>, HandshakeFailure | WebSocketConfigurationError>
-> = connectWebSocket(station, connectOptions);
+export const connecting: Promise<Result<WebSocketConnection<typeof station>, ConnectFailure>> =
+  connectWebSocket(station, connectOptions);
 export type Refused = Expect<
   Equal<
     WebSocketConfigurationError,

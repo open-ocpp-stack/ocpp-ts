@@ -1,7 +1,5 @@
-// The station side of the WebSocket transport (ADR 0016): one handshake, then
-// a session inside its connection. Minimal (#25): reconnection and the states
-// of a connector are #27's, which replaces the closure of `connectWebSocket`
-// and the registry of `close.ts`.
+// The station side of the WebSocket transport (ADR 0016): a connector, whose
+// attempt is a handshake, then a session inside its connection.
 import type { Result } from "../../model/index.js";
 import type { OfferInternals } from "../../rpc/actions.js";
 import type { CompatibilityOptions } from "../../rpc/compatibility.js";
@@ -14,7 +12,7 @@ import type { Endpoint, Offers, SessionOf } from "../../rpc/endpoint.js";
 import type { HandshakeFailure } from "../../rpc/handshake.js";
 import { globalClient } from "./adapters/global-client.js";
 import { attemptConnection } from "./attempt.js";
-import { closable } from "./close.js";
+import { connectStation } from "./connector.js";
 import type { SocketLimits } from "./core/bridge.js";
 import type { ClientAdapter } from "./core/client.js";
 import { encodeIdentity } from "./core/identity.js";
@@ -38,14 +36,37 @@ export interface ConnectWebSocketOptions {
   /** What replaces the compatibility of the offers on this connection. */
   readonly compatibility?: CompatibilityOptions;
 }
+/**
+ * The states of a station connector: `connecting` during an attempt,
+ * `connected` while its connection is open, `reconnect-wait` between the
+ * attempts of a reconnection, and `closed` once `close` ended it, its first
+ * attempt failed or its connection ended.
+ */
+export type ConnectorState = "connecting" | "connected" | "reconnect-wait" | "closed";
+
+/** A connector of the same station and identity is not closed: its state. */
+export interface InvalidState {
+  readonly kind: "invalid-state";
+  readonly state: ConnectorState;
+}
+
+/** Why `connectWebSocket` gave no connection. */
+export type ConnectFailure = HandshakeFailure | InvalidState;
 
 declare const connection: unique symbol;
 
-/** A station connection and its session: `close` it to end both. */
+/**
+ * The handle of a station connector: its state, and its current connection
+ * and session. `close` it to end them. A session read from it, then kept,
+ * stays that of its connection: once that connection ended, its calls settle
+ * as at any end of a connection, and are never sent again.
+ */
 export interface WebSocketConnection<S extends Endpoint<"station", Offers>> {
   readonly [connection]: true;
-  /** The id of the connection, which its events carry. */
+  readonly state: ConnectorState;
+  /** The id of the current connection, which its events carry. */
   readonly connectionId: string;
+  /** The session of the current connection. */
   readonly session: SessionOf<S>;
 }
 
@@ -77,6 +98,10 @@ function urlOf(url: string, segment: string): string {
  * `HandshakeFailure` that carries nothing of the URL, the answer or the
  * runtime: no session opens. `client` is `globalClient()` by default.
  *
+ * While a connector of the same station and identity is not closed, the
+ * connector is not started: the failure is `invalid-state`, with its state,
+ * before any I/O. Other identities connect as they would.
+ *
  * `close(connection)` closes the connection with 1000: see {@link close}.
  *
  * @throws TypeError when `station` was not created by `createStation`, `url` is
@@ -89,7 +114,7 @@ function urlOf(url: string, segment: string): string {
 export function connectWebSocket<const S extends Endpoint<"station", Offers>>(
   station: S,
   options: ConnectWebSocketOptions,
-): Promise<Result<WebSocketConnection<S>, HandshakeFailure>> {
+): Promise<Result<WebSocketConnection<S>, ConnectFailure>> {
   const endpoint = endpointInternals(station, "station");
   const { url, identity, client = globalClient(), compatibility } = options;
   const limits = checkSocketLimits(options.limits, "connection");
@@ -111,25 +136,18 @@ export function connectWebSocket<const S extends Endpoint<"station", Offers>>(
   const target = urlOf(url, segment);
   const { handshakeTimeoutMs = 10_000, ...socketLimits } = limits;
 
-  return attemptConnection(endpoint, {
-    client,
-    target,
-    offers,
-    protocols,
-    identity,
-    socketLimits,
-    handshakeTimeoutMs,
-  }).then((attempted) => {
-    if (!attempted.ok) return attempted;
-    const opened = attempted.value;
-    const value = Object.freeze({
-      connectionId: opened.connectionId,
-      session: opened.session,
-    }) as unknown as WebSocketConnection<S>;
-    closable(value, async () => {
-      opened.close();
-      await opened.ended;
+  const attempt = () =>
+    attemptConnection(endpoint, {
+      client,
+      target,
+      offers,
+      protocols,
+      identity,
+      socketLimits,
+      handshakeTimeoutMs,
     });
-    return { ok: true, value };
-  });
+  // The handle of the connector is that of its type.
+  return connectStation(station, identity, attempt) as Promise<
+    Result<WebSocketConnection<S>, ConnectFailure>
+  >;
 }

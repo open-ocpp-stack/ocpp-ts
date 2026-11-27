@@ -8,10 +8,29 @@ import { openSession } from "../../rpc/session.js";
 import { bridgeSocket } from "./core/bridge.js";
 import type { SocketEnd, SocketLimits } from "./core/bridge.js";
 import type { Socket } from "./core/socket.js";
+import { stateMachine, transitions } from "./states.js";
+
+/**
+ * The states of a connection: `connecting` during its handshake, which ends
+ * `open` or `failed`; `closing` once this side closed it; `closed` once it
+ * ended. Internal: a station sees that of its connector.
+ */
+export type ConnectionState = "connecting" | "open" | "closing" | "failed" | "closed";
+
+/** What each state of a connection moves to: a peer's close ends an open one at once. */
+export const connectionTransitions = transitions<ConnectionState>({
+  connecting: ["open", "failed"],
+  open: ["closing", "closed"],
+  closing: ["closed"],
+  failed: [],
+  closed: [],
+});
 
 /** A connection with its session. */
 export interface OpenConnection {
   readonly connectionId: string;
+  /** `open`, `closing` or `closed`: its handshake succeeded. */
+  readonly state: ConnectionState;
   readonly session: unknown;
   /** Closes it with 1000. */
   close(): void;
@@ -49,6 +68,7 @@ export function openConnection(
     throw error;
   }
   const of = { connectionId, identity };
+  const machine = stateMachine(connectionTransitions, "open");
   let end: SocketEnd | undefined;
   let resolve: (end: SocketEnd) => void;
   const ended = new Promise<SocketEnd>((done) => (resolve = done));
@@ -60,6 +80,7 @@ export function openConnection(
     limit: (bound) => events.report({ type: "limit", bound, ...of }),
     closing: (given) => (end = given),
     ended(given) {
+      machine.to("closed");
       events.report({ type: "connection-closed", ...of, ...given });
       resolve(given);
     },
@@ -85,5 +106,16 @@ export function openConnection(
     // Known before the session is told its end.
     endpoint: { events, connectionId, initiator: () => end?.initiator ?? "network" },
   });
-  return { connectionId, session, close: () => transport.close(), ended };
+  return {
+    connectionId,
+    session,
+    get state() {
+      return machine.state;
+    },
+    close() {
+      if (machine.state === "open") machine.to("closing");
+      transport.close();
+    },
+    ended,
+  };
 }

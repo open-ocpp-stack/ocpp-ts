@@ -24,6 +24,7 @@ import type { AcceptedSocket, SocketListener } from "./core/socket.js";
 import { selectSubprotocol } from "./core/subprotocol.js";
 import { openConnection } from "./open.js";
 import type { OpenConnection } from "./open.js";
+import { stateMachine, transitions } from "./states.js";
 
 /**
  * The limits of a listener, besides those of each connection. All are
@@ -88,9 +89,23 @@ interface ListenerOptions<C extends Endpoint<"csms", Offers>> {
 
 declare const listener: unique symbol;
 
+/**
+ * The states of a listener: `listening` until `close`, `closing` while its
+ * connections end, then `closed`.
+ */
+export type ListenerState = "listening" | "closing" | "closed";
+
+/** What each state of a listener moves to. */
+export const listenerTransitions = transitions<ListenerState>({
+  listening: ["closing"],
+  closing: ["closed"],
+  closed: [],
+});
+
 /** A CSMS listening for stations: `close` it to stop. */
 export interface WebSocketListener {
   readonly [listener]: true;
+  readonly state: ListenerState;
 }
 
 /** One handshake in progress, which has an identity. */
@@ -298,7 +313,7 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
   const pending = new Map<object, () => void>();
   const live = new Set<OpenConnection>();
   const claims = new Map<string, Claim>();
-  let closing = false;
+  const machine = stateMachine(listenerTransitions, "listening");
 
   const reject = (failure: HandshakeFailure, identity?: string): void =>
     events.report({
@@ -356,7 +371,7 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
     const { forget, drop, held } = hold(() => socket.terminate?.());
     socket.listen(ignoring(forget));
     if (code !== undefined) socket.close(code);
-    if (closing && held()) drop();
+    if (machine.state !== "listening" && held()) drop();
   };
 
   const refuseBeyond = (request: UpgradeRequest, bound: "handshakes" | "connections"): void => {
@@ -385,7 +400,7 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
   };
 
   const upgrade = (request: UpgradeRequest): void => {
-    if (closing) return request.abort();
+    if (machine.state !== "listening") return request.abort();
     if (pending.size >= bounds.maxPendingHandshakes) return refuseBeyond(request, "handshakes");
     if (pending.size + live.size >= bounds.maxConnections) {
       return refuseBeyond(request, "connections");
@@ -530,8 +545,13 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
     maxFrameBytes: limits.maxFrameBytes ?? DEFAULT_MAX_FRAME_BYTES,
     compression,
   });
-  return closable(Object.freeze({}) as WebSocketListener, async () => {
-    closing = true;
+  const handle = Object.freeze({
+    get state() {
+      return machine.state;
+    },
+  }) as WebSocketListener;
+  return closable(handle, async () => {
+    machine.to("closing");
     stop();
     for (const drop of Array.from(pending.values())) drop();
     const ended = Array.from(live, (connection) => {
@@ -539,5 +559,6 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
       return connection.ended;
     });
     await Promise.all(ended);
+    machine.to("closed");
   });
 }
