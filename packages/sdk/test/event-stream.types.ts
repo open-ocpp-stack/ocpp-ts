@@ -1,11 +1,10 @@
-// Compiled by `check`, not run. A stream of the events of an endpoint or a session.
+// Compiled by `check`, not run. A stream of the events of an endpoint.
 import { createCsms, createStation, defineOffer, events } from "../src/index.js";
 import type {
   EndpointEvent,
   EventStream,
   EventStreamOptions,
   NegotiatedSession,
-  SessionEvent,
 } from "../src/index.js";
 import { schemas as schemas16 } from "../src/validation/v16.js";
 
@@ -21,15 +20,11 @@ declare const session: NegotiatedSession;
 
 const all = events(station, { buffer: 16 });
 const opened = events(csms, { buffer: 16, types: ["session-opened", "frame"] });
-const ofSession = events(session, { buffer: 16 });
-const frames = events(session, { buffer: 16, types: ["frame"] });
 
 export type Every = Expect<Equal<Read<typeof all>, EndpointEvent>>;
 export type Narrowed = Expect<
   Equal<Read<typeof opened>, Extract<EndpointEvent, { type: "session-opened" | "frame" }>>
 >;
-export type OfSession = Expect<Equal<Read<typeof ofSession>, SessionEvent>>;
-export type Frames = Expect<Equal<Read<typeof frames>, Extract<SessionEvent, { type: "frame" }>>>;
 export type Iterable = Expect<
   Equal<typeof all extends AsyncIterable<EndpointEvent> ? true : false, true>
 >;
@@ -47,10 +42,6 @@ export async function read(): Promise<void> {
   all.dropped = 0;
   const ended: IteratorReturnResult<undefined> = await all.return();
   void ended;
-  for await (const frame of frames) {
-    // @ts-expect-error The event of a session does not name its connection.
-    void frame.connectionId;
-  }
 }
 
 // @ts-expect-error The buffer is required: a stream is always bounded.
@@ -59,8 +50,10 @@ events(station, {});
 events(station, { buffer: "16" });
 // @ts-expect-error An endpoint has no such event.
 events(station, { buffer: 1, types: ["connection-lost"] });
-// @ts-expect-error A session has no session-opened event: its endpoint has.
-events(session, { buffer: 1, types: ["session-opened"] });
+// @ts-expect-error A session has no stream: it would never end.
+events(session, { buffer: 1 });
+// @ts-expect-error At least one type: no event has none.
+events(station, { buffer: 1, types: [] });
 // @ts-expect-error The options are required.
 events(station);
 // @ts-expect-error An offer is neither a session nor an endpoint.

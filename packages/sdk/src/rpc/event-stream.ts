@@ -1,12 +1,11 @@
-// The events of an endpoint or a session as an `AsyncIterable` with a bounded
-// buffer (ADR 0016).
+// The events of an endpoint as an `AsyncIterable` with a bounded buffer
+// (ADR 0016).
 import { expect } from "../validation/extensions.js";
 import { isObject } from "../wire/frames.js";
 import type { Role } from "../model/index.js";
+import { endpointEventsOf } from "./endpoint.js";
 import type { Endpoint, Offers } from "./endpoint.js";
-import type { EndpointEvent, SessionEvent } from "./events.js";
-import { listen } from "./session.js";
-import type { NegotiatedSession } from "./session.js";
+import type { EndpointEvent } from "./events.js";
 
 /** The options of {@link events}. */
 export interface EventStreamOptions<T extends string> {
@@ -15,13 +14,14 @@ export interface EventStreamOptions<T extends string> {
    * it holds that many, it drops each new one, and counts it in `dropped`.
    */
   readonly buffer: number;
-  /** The types of the events to keep. Every type when absent. */
-  readonly types?: readonly T[];
+  /** The types of the events to keep, at least one. Every type when absent. */
+  readonly types?: readonly [T, ...T[]];
 }
 
 /**
  * Events as an `AsyncIterable`, which is its own iterator: one reader. It never
- * ends by itself, only by `return()`, which `break` calls in a `for await`.
+ * ends by itself, only by `return()`, which `break` calls in a `for await`:
+ * the close of an endpoint does not end it yet (#27).
  */
 export interface EventStream<E> extends AsyncIterable<E> {
   /** How many events the stream dropped because its buffer was full. */
@@ -38,30 +38,35 @@ export interface EventStream<E> extends AsyncIterable<E> {
  * them. It may be called before any connection.
  *
  * @throws RangeError when `buffer` is not a safe integer from 1, and TypeError
- * when the options are not of their types or `endpoint` is not an endpoint.
+ * when the options are not of their types, `types` is empty or `endpoint` is not
+ * an endpoint.
  */
 export function events<T extends EndpointEvent["type"] = EndpointEvent["type"]>(
   endpoint: Endpoint<Role, Offers>,
   options: EventStreamOptions<T>,
 ): EventStream<Extract<EndpointEvent, { type: T }>>;
-/** Streams the events of a session from now on, as `onEvent(session, …)` gets them. */
-export function events<T extends SessionEvent["type"] = SessionEvent["type"]>(
-  session: NegotiatedSession,
-  options: EventStreamOptions<T>,
-): EventStream<Extract<SessionEvent, { type: T }>>;
 export function events(
-  target: NegotiatedSession | Endpoint<Role, Offers>,
+  endpoint: Endpoint<Role, Offers>,
   options: EventStreamOptions<string>,
-): EventStream<SessionEvent | EndpointEvent> {
-  type Event = SessionEvent | EndpointEvent;
+): EventStream<EndpointEvent> {
+  type Event = EndpointEvent;
   expect(isObject(options), "The options of an event stream must be an object");
   const { buffer, types } = options;
   if (!Number.isSafeInteger(buffer) || buffer < 1) {
     throw new RangeError("The buffer of an event stream must be a safe integer from 1");
   }
+  // No list of known types: a stream of a type no event has is the caller's.
   expect(
-    types === undefined || Array.isArray(types),
-    "The types of an event stream must be an array",
+    types === undefined ||
+      (Array.isArray(types) &&
+        types.length > 0 &&
+        types.every((type: unknown) => typeof type === "string")),
+    "The types of an event stream must be a non-empty array of strings",
+  );
+  const bus = endpointEventsOf(endpoint);
+  expect(
+    bus !== undefined,
+    "An event stream needs an endpoint that createStation or createCsms created",
   );
   const wanted = types === undefined ? undefined : new Set<string>(types);
   const done: IteratorReturnResult<undefined> = Object.freeze({ done: true, value: undefined });
@@ -70,7 +75,7 @@ export function events(
   let dropped = 0;
   let ended = false;
 
-  const stop = listen(target, (event) => {
+  const stop = bus.on((event) => {
     // A listener removed while an event is told still gets that one.
     if (ended || (wanted !== undefined && !wanted.has(event.type))) return;
     const reader = readers.shift();

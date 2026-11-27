@@ -106,7 +106,7 @@ errors throw ([ADR 0001](decisions/0001-functional-session-api.md)).
 | `onCall`                      | A function that removes the handler.                                                                                                               | `TypeError`: not negotiated, the handler is not a function, or the peer may not send the action. `Error`: it already has a handler.                                                                                                         | Not a promise                  |
 | `onSend`                      | As `onCall`.                                                                                                                                       | As `onCall`.                                                                                                                                                                                                                                | Not a promise                  |
 | `onEvent`                     | A function that removes the listener.                                                                                                              | `TypeError`: not negotiated.                                                                                                                                                                                                                | Not a promise                  |
-| `events`                      | At once, a bounded [stream](#event-streams) of the events.                                                                                         | `TypeError`: neither a session nor an endpoint, or an option is not of its type. `RangeError`: the buffer.                                                                                                                                  | Not a promise                  |
+| `events`                      | At once, a bounded [stream](#event-streams) of the events of an endpoint.                                                                          | `TypeError`: not an endpoint, or an option is not of its type. `RangeError`: the buffer.                                                                                                                                                    | Not a promise                  |
 
 - `call`, `submit` and `send` encode the payload, then check the text, before they
   return. A later change of the caller's object does not change the message.
@@ -1354,7 +1354,8 @@ from:
 
 `events(endpoint, { buffer })` gives the events of an endpoint from now on, the same as
 `onEvent(endpoint, …)` gets, as an `AsyncIterable` to read with `for await`. It may be called
-before any connection. `events(session, { buffer })` does the same for one session.
+before any connection. A session has no stream: it would never end, and `events` throws a
+`TypeError` for one; listen to it with `onEvent`.
 
 ```ts
 import { createCsms, defineOffer, events } from "@open-ocpp-stack/ocpp-ts";
@@ -1379,7 +1380,8 @@ export async function watch(): Promise<number> {
 
 - `buffer` is how many events the stream keeps for its reader: a safe integer from 1, or
   `events` throws a `RangeError`. It is required: a stream is always bounded. Options that are
-  not an object, or `types` that is not an array, throw a `TypeError`.
+  not an object, or `types` that is not a non-empty array of strings, throw a `TypeError`.
+  The strings are not checked against the known types: a type no event has keeps nothing.
 - When the buffer is full, the stream drops each **new** event and counts it in `dropped`, a
   read-only count that only grows. What it kept is never taken back, as a full outgoing queue
   refuses the new message rather than one already queued: the reader gets the events in their
@@ -1388,14 +1390,13 @@ export async function watch(): Promise<number> {
 - `types`, optional, keeps only the events of those types, and narrows the type of the events
   read. Events of other types are neither kept nor counted.
 - The stream is its own iterator, for one reader. It never ends by itself, not even when a
-  session ends: `return()`, which `break` calls in a `for await`, removes its listener, drops
-  what it kept and ends every read that waits. Calling it again does nothing.
+  session ends, and the close of an endpoint does not end it yet ([#27][i27]): `return()`,
+  which `break` calls in a `for await`, removes its listener, drops what it kept and ends
+  every read that waits. Calling it again does nothing.
 - It uses no timer and holds the endpoint's events only through its listener: a stream that is
   neither read nor ended keeps at most `buffer` events, and counts the rest.
-- The stream is a listener like the others. That of an endpoint gets the events of each
-  session in `sequence` order, and nothing of a session after its `session-ended`; that of a
-  session gets what `onEvent(session, …)` gets, in `sequence` order, late events included, even
-  when another listener calls from an event.
+- The stream is a listener of the endpoint like the others: it gets the events of each
+  session in `sequence` order, and nothing of a session after its `session-ended`.
 
 ## Not yet
 

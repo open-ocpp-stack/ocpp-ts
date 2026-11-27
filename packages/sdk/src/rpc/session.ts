@@ -383,24 +383,12 @@ export function onEvent(
   type: string,
   handler: (event: never) => void,
 ): () => void {
-  return listen(session, (event) => {
+  const listener = (event: SessionEvent | EndpointEvent) => {
     if (event.type === type) return handler(event as never);
-  });
-}
-
-/**
- * Gives `listener` every event of a session or an endpoint.
- *
- * @returns Removes the listener.
- * @throws TypeError when `target` is neither.
- */
-export function listen(
-  target: NegotiatedSession | Endpoint<Role, Offers>,
-  listener: (event: SessionEvent | EndpointEvent) => void,
-): () => void {
+  };
   // Only an endpoint has these: a session is none.
-  const events = endpointEventsOf(target);
+  const events = endpointEventsOf(session);
   if (events !== undefined) return events.on(listener);
   // A session keeps its path, and anything else its error.
-  return engineOf(target as NegotiatedSession).onEvent(listener);
+  return engineOf(session as NegotiatedSession).onEvent(listener);
 }

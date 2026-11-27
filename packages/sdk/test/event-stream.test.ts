@@ -1,9 +1,9 @@
-// The events of an endpoint or a session as an `AsyncIterable` with a bounded
+// The events of an endpoint as an `AsyncIterable` with a bounded
 // buffer (ADR 0016, #28).
 import { describe, expect, it } from "vite-plus/test";
 
 import { call, createCsms, createStation, events, onCall, onEvent } from "../src/index.js";
-import type { EndpointEvent, SessionEvent } from "../src/index.js";
+import type { EndpointEvent } from "../src/index.js";
 import { endpointEventsOf } from "../src/rpc/endpoint.js";
 import { connectMemory, createMemoryLink } from "../src/transports/memory.js";
 import { offer16, unwrap } from "./session-peer.js";
@@ -182,20 +182,12 @@ describe("a stream of events", () => {
     expect(stream.dropped).toBe(0);
   });
 
-  it("streams the events of one session", async () => {
+  it("refuses a session: its stream would never end", () => {
     const { station, csms } = endpoints();
     const sessions = unwrap(connectMemory(station, csms));
-    const told: SessionEvent[] = [];
-    onEvent(sessions.station, "frame", (event) => {
-      told.push(event);
-    });
-    const stream = events(sessions.station, { buffer: 8, types: ["frame"] });
-    onCall(sessions.csms, "BootNotification", () => accepted);
-    await call(sessions.station, "BootNotification", boot);
-    await settle();
-
-    expect(told).toHaveLength(2);
-    expect(await drain(stream, 2)).toStrictEqual(told);
+    expect(() => events(sessions.station as never, { buffer: 8 })).toThrow(
+      new TypeError("An event stream needs an endpoint that createStation or createCsms created"),
+    );
   });
 
   it("is its own iterator, frozen, with a dropped count that cannot be set", () => {
@@ -219,9 +211,11 @@ describe("a stream of events", () => {
     expect(() => events(station, undefined as never)).toThrow(
       new TypeError("The options of an event stream must be an object"),
     );
-    expect(() => events(station, { buffer: 1, types: "frame" as never })).toThrow(
-      new TypeError("The types of an event stream must be an array"),
-    );
+    for (const types of ["frame", [], [1], ["frame", null], [["frame"]]]) {
+      expect(() => events(station, { buffer: 1, types: types as never })).toThrow(
+        new TypeError("The types of an event stream must be a non-empty array of strings"),
+      );
+    }
     expect(() => events({} as never, { buffer: 1 })).toThrow(TypeError);
   });
 });
