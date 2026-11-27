@@ -51,8 +51,21 @@ export function selectSubprotocol<O extends { readonly version: Version }>(
   if (offered.length === 0) return { ok: false, error: { kind: "subprotocol-absent" } };
   return {
     ok: false,
-    error: { kind: "subprotocol-mismatch", offered: Object.freeze([...offered]) },
+    error: { kind: "subprotocol-mismatch", offered: Object.freeze(reported(offered)) },
   };
+}
+
+// An RFC 7230 §3.2.6 token, of at most 32 characters.
+const reportedToken = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,32}$/;
+const MAX_REPORTED_TOKENS = 8;
+
+/**
+ * Implementation policy: the tokens of a peer's header reported in an event are
+ * metadata, bounded. At most 8 are kept, each only when it is a token of at most
+ * 32 characters; the others are dropped, never truncated.
+ */
+function reported(offered: readonly string[]): string[] {
+  return offered.filter((token) => reportedToken.test(token)).slice(0, MAX_REPORTED_TOKENS);
 }
 
 /**

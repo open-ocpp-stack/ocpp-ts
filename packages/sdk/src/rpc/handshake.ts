@@ -10,7 +10,9 @@ export type HandshakeFailure =
   | { readonly kind: "subprotocol-absent" }
   /**
    * No subprotocol of `offered` is acceptable or, on the station side, the
-   * server selected `selected`, which is none of them.
+   * server selected `selected`, which is none of them. On the CSMS side,
+   * `offered` keeps at most 8 of the station's tokens, those of at most 32
+   * characters of the token charset.
    */
   | {
       readonly kind: "subprotocol-mismatch";

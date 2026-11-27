@@ -186,6 +186,11 @@ a limit. An accepted connection is told as
 `connection-opened` before its `session-opened`, and `connection-closed` after
 its `session-ended` ([events](rpc.md#events)).
 
+On the CSMS side, the `offered` of a `subprotocol-mismatch` holds what the
+station sent, bounded (implementation policy): at most 8 tokens, each kept only
+when it is an RFC 7230 token of at most 32 characters, the others dropped,
+never truncated.
+
 ## Limits
 
 Every limit is implementation policy: OCPP gives no transport message size, no

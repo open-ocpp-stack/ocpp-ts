@@ -55,6 +55,30 @@ describe("the subprotocol a CSMS selects", () => {
     expect(selectSubprotocol(["ocpp1.6"], offers())).toMatchObject({ ok: false });
   });
 
+  it("keeps at most 8 offered tokens, each a token of at most 32 characters", () => {
+    const many = Array.from({ length: 100 }, (_, index) => "chat" + index);
+    expect(selectSubprotocol(many, offers("1.6"))).toEqual({
+      ok: false,
+      error: { kind: "subprotocol-mismatch", offered: many.slice(0, 8) },
+    });
+    const long = "a".repeat(10_000);
+    const offered = [
+      long,
+      "a".repeat(33),
+      "a".repeat(32),
+      "bad token",
+      "xé",
+      "v1.0!#$%&'*+-.^_`|~",
+    ];
+    expect(selectSubprotocol(offered, offers("1.6"))).toEqual({
+      ok: false,
+      error: {
+        kind: "subprotocol-mismatch",
+        offered: ["a".repeat(32), "v1.0!#$%&'*+-.^_`|~"],
+      },
+    });
+  });
+
   it("keeps a copy of what was offered", () => {
     const offered = ["ocpp1.5"];
     const result = selectSubprotocol(offered, offers("1.6"));
