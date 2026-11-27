@@ -1312,7 +1312,10 @@ from:
   With `connectMemory`, `link.station.close()` and `link.csms.close()` are the station and the
   CSMS, and `link.disconnect(cause)` is neither.
 - A connection that fails to open (no common offer, a link that has ended, a refused
-  compatibility) gives no event and draws no id.
+  compatibility) gives no event and draws no id. One whose `ids` throw, or give 16 ids in a
+  row that live connections have, throws what they threw or an `Error`, gives no event and
+  leaves the link free, but the ids already drawn are spent: the station draws before the
+  CSMS.
 - Listeners are isolated as those of a session: one that throws or rejects changes nothing for
   the protocol or for the other listeners, and a slow one delays the session it listens to.
 

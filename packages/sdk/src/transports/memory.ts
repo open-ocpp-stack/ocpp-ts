@@ -48,7 +48,10 @@ export interface MemorySessions<S extends Station, C extends Csms> {
  * before any message id, and tells its endpoint of its start and its end. Its
  * end has the `initiator` of the side that ended the link: `local` for the
  * `close` of its own transport, `peer` for that of the other, `network` for
- * `disconnect`. A connection that fails draws no id and tells nothing.
+ * `disconnect`. A failed negotiation, a link that has ended or a refused
+ * compatibility draws no id and tells nothing. When the ids of an endpoint
+ * throw or keep giving ids of live connections, nothing is told and the link
+ * stays free, but the ids already drawn are spent: the station draws first.
  *
  * `compatibility` replaces, for this connection alone, the `compatibility` of
  * the offer that a side negotiated: its profiles and its mode, `strict` by
@@ -61,6 +64,8 @@ export interface MemorySessions<S extends Station, C extends Csms> {
  * when sessions were already opened on it, even if it has ended since. Also
  * when the compatibility of the connection is malformed, as that of
  * `defineOffer`, or has a profile that does not list the version negotiated.
+ * @throws Error when the ids of an endpoint give 16 ids in a row that its live
+ * connections have, and what they throw.
  */
 export function connectMemory<const S extends Station, const C extends Csms>(
   station: S,

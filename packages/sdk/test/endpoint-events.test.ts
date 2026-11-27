@@ -173,6 +173,100 @@ describe("the events of an endpoint", () => {
     expect(events.map(({ connectionId }) => connectionId)).toStrictEqual([repeated, fresh]);
   });
 
+  it("refuse a connection when the ids keep giving one of a live connection", () => {
+    const repeated = createSeededIds(3).next();
+    let given = 0;
+    const csms = createCsms({
+      offers: [offer16],
+      ids: {
+        next() {
+          given += 1;
+          return repeated;
+        },
+      },
+    });
+    const stationIds = counting(createSeededIds(5));
+    const station = createStation({ offers: [offer16], ids: stationIds });
+    unwrap(connectMemory(createStation({ offers: [offer16] }), csms));
+    const events = [record(station), record(csms)];
+    const link = createMemoryLink();
+    expect(() => connectMemory(station, csms, { link })).toThrow(
+      new Error("The id generator gave 16 ids in a row already used"),
+    );
+    // One for the live connection, 16 for the refused one.
+    expect(given).toBe(17);
+    // The station had drawn its own before: that draw is spent.
+    expect(stationIds.drawn).toBe(1);
+    expect(events.flat()).toStrictEqual([]);
+    expect(link.connected).toBe(true);
+    // The link is still free.
+    expect(connectMemory(station, createCsms({ offers: [offer16] }), { link }).ok).toBe(true);
+  });
+
+  it("tell every listener the events in their order, even those told from a listener", async () => {
+    const { station, csms } = endpoints();
+    const before = record(csms);
+    const first = createMemoryLink();
+    let reconnected = false;
+    onEvent(csms, "session-ended", () => {
+      if (reconnected) return;
+      reconnected = true;
+      unwrap(connectMemory(station, csms));
+    });
+    const after = record(csms);
+    unwrap(connectMemory(station, csms, { link: first }));
+    first.disconnect();
+    await settle();
+    for (const events of [before, after]) {
+      expect(events.map(({ type, sequence }) => [type, sequence])).toStrictEqual([
+        ["session-opened", 1],
+        ["session-ended", 2],
+        ["session-opened", 3],
+      ]);
+      expect(events[1]?.connectionId).toBe(events[0]?.connectionId);
+      expect(events[2]?.connectionId).not.toBe(events[0]?.connectionId);
+    }
+  });
+
+  it("give a listener added while an event is told the next events, not that one", async () => {
+    // As the listeners of a session: each event goes to those listening when it is told.
+    const { station, csms } = endpoints();
+    const added: EndpointEvent[] = [];
+    const removed: EndpointEvent[] = [];
+    let stop = () => {};
+    let reconnected = false;
+    onEvent(csms, "session-ended", () => {
+      if (reconnected) return;
+      reconnected = true;
+      for (const type of ["session-opened", "session-ended"] as const) {
+        onEvent(csms, type, (event: EndpointEvent) => {
+          added.push(event);
+        });
+      }
+      stop();
+      // Told after this one, to the listeners of then.
+      unwrap(connectMemory(station, csms));
+    });
+    for (const type of ["session-opened", "session-ended"] as const) {
+      const remove = onEvent(csms, type, (event: EndpointEvent) => {
+        removed.push(event);
+      });
+      if (type === "session-ended") stop = remove;
+    }
+    const first = createMemoryLink();
+    unwrap(connectMemory(station, csms, { link: first }));
+    first.disconnect();
+    await settle();
+    const seen = (events: EndpointEvent[]) => events.map(({ type, sequence }) => [type, sequence]);
+    expect(seen(added)).toStrictEqual([["session-opened", 3]]);
+    // Removed while `session-ended` was told: it still gets that one.
+    expect(seen(removed)).toStrictEqual([
+      ["session-opened", 1],
+      ["session-ended", 2],
+      ["session-opened", 3],
+    ]);
+  });
+
   it.each([
     [
       "the station closes",

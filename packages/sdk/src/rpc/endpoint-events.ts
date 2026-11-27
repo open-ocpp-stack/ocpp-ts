@@ -32,15 +32,32 @@ export interface EndpointEvents {
   on(listener: (event: EndpointEvent) => void): () => void;
 }
 
-/** Listeners can neither throw nor reject: what they do is ignored. */
+/**
+ * Listeners can neither throw nor reject: what they do is ignored. An event told
+ * while a listener runs is given to the listeners once the one being told has
+ * been, so that every listener gets them in the order they were told.
+ */
 export function createEndpointEvents(clock: Clock, ids: IdGenerator): EndpointEvents {
   const listeners = new Set<(event: EndpointEvent) => void>();
   const live = new Set<string>();
   let last = 0;
+  // What is told while a listener runs waits for the events told before it:
+  // every listener gets the events in the order they were told.
+  const pending: EndpointEvent[] = [];
+  let telling = false;
 
   const tell = (event: EndpointEvent): void => {
-    // A copy: a listener may add or remove one.
-    for (const listener of Array.from(listeners)) observe(listener, event);
+    pending.push(event);
+    if (telling) return;
+    telling = true;
+    // `observe` never throws.
+    for (let next = pending.shift(); next !== undefined; next = pending.shift()) {
+      // A copy, as for a session: an event goes to the listeners of when it
+      // starts to be told. One added meanwhile gets the next events, and one
+      // removed meanwhile still gets this one.
+      for (const listener of Array.from(listeners)) observe(listener, next);
+    }
+    telling = false;
   };
 
   return {

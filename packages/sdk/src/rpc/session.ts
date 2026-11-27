@@ -158,9 +158,10 @@ export function openSession<
   /**
    * The endpoint that the session reports to, with the id of its connection,
    * which the transport drew from {@link EndpointEvents.connectionId}, and which
-   * side ended the connection, read once when the session ends. Default: none.
+   * side ended the connection, read once when the session ends. Every session
+   * has one.
    */
-  readonly endpoint?: {
+  readonly endpoint: {
     readonly events: EndpointEvents;
     readonly connectionId: string;
     readonly initiator: () => Initiator;
@@ -170,20 +171,15 @@ export function openSession<
   const { history, identity, transport, middleware, handlers, orphans } = options;
   const { version } = offer;
   const session = Object.freeze({ version, binding, role }) as unknown as Session<V, B, R>;
-  let { ended } = options;
-  let forward: ((event: SessionEvent) => void) | undefined;
-  if (endpoint !== undefined) {
-    const { events, connectionId, initiator } = endpoint;
-    // Before the engine, which may subscribe to a transport that has frames.
-    const connection = events.open({ connectionId, identity });
-    const release = ended;
-    ended = () => {
-      release?.();
-      // Nothing of the session reaches the endpoint after this.
-      connection.end(initiator());
-    };
-    forward = (event) => connection.forward(event);
-  }
+  const { events, connectionId, initiator } = endpoint;
+  // Before the engine, which may subscribe to a transport that has frames.
+  const connection = events.open({ connectionId, identity });
+  const release = options.ended;
+  const ended = () => {
+    release?.();
+    // Nothing of the session reaches the endpoint after this.
+    connection.end(initiator());
+  };
   const engine = createEngine({
     scope: { version, binding, role, offer: offer as unknown as OfferInternals },
     channel: createJsonChannel(transport, version),
@@ -191,7 +187,7 @@ export function openSession<
     clock,
     scheduler,
     history,
-    ...(ended && { ended }),
+    ended,
     limits,
     deadlines,
     handling: {
@@ -203,7 +199,7 @@ export function openSession<
       orphans,
     },
   });
-  if (forward !== undefined) engine.onEvent(forward);
+  engine.onEvent((event) => connection.forward(event));
   states.set(session, { engine, identity });
   return session;
 }
