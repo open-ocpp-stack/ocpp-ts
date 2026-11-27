@@ -233,7 +233,7 @@ function planTls(
 }
 
 /** The profile of `security`, when it is one the SDK supports. */
-function profileOf(security: unknown): 0 | 1 | 2 | 3 | undefined {
+export function profileOf(security: unknown): 0 | 1 | 2 | 3 | undefined {
   if (typeof security !== "object" || security === null) return undefined;
   const { profile } = security as { readonly profile?: unknown };
   return profile === 0 || profile === 1 || profile === 2 || profile === 3 ? profile : undefined;
@@ -261,6 +261,21 @@ function passwordBytes(password: unknown, family: BasicPlan["family"]): Uint8Arr
 }
 
 /**
+ * The value of `secret`, asked of its provider now. A provider that throws or
+ * rejects is `reason`: nothing of its error is kept. The value is not checked.
+ */
+async function resolveSecret(
+  secret: Secret,
+  reason: "unavailable-password" | "unavailable-tls",
+): Promise<Result<unknown, WebSocketConfigurationError>> {
+  try {
+    return { ok: true, value: typeof secret === "function" ? await secret() : secret };
+  } catch {
+    return refuse(reason);
+  }
+}
+
+/**
  * The headers of `plan`: its password, asked of its provider now, checked,
  * then encoded. A provider that throws or rejects is `unavailable-password`,
  * without its error.
@@ -268,13 +283,9 @@ function passwordBytes(password: unknown, family: BasicPlan["family"]): Uint8Arr
 async function authorizationHeaders(
   plan: BasicPlan,
 ): Promise<Result<Readonly<Record<string, string>>, WebSocketConfigurationError>> {
-  let password: unknown;
-  try {
-    password = typeof plan.password === "function" ? await plan.password() : plan.password;
-  } catch {
-    return refuse("unavailable-password");
-  }
-  const bytes = passwordBytes(password, plan.family);
+  const password = await resolveSecret(plan.password, "unavailable-password");
+  if (!password.ok) return password;
+  const bytes = passwordBytes(password.value, plan.family);
   if (bytes === undefined) return refuse("malformed-password");
   return { ok: true, value: { Authorization: encodeBasicAuthorization(plan.identity, bytes) } };
 }
@@ -291,14 +302,10 @@ async function tlsOptions(
   for (const name of ["ca", "cert", "key"] as const) {
     const secret = plan[name];
     if (secret === undefined) continue;
-    let value: unknown;
-    try {
-      value = typeof secret === "function" ? await secret() : secret;
-    } catch {
-      return refuse("unavailable-tls");
-    }
-    if (typeof value !== "string") return refuse("malformed-tls");
-    options[name] = value;
+    const value = await resolveSecret(secret, "unavailable-tls");
+    if (!value.ok) return value;
+    if (typeof value.value !== "string") return refuse("malformed-tls");
+    options[name] = value.value;
   }
   if (plan.servername !== undefined) options.servername = plan.servername;
   return { ok: true, value: options };

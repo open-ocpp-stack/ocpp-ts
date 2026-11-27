@@ -5,13 +5,12 @@
 import type { Version } from "../../model/index.js";
 import type { HandshakeFailure } from "../../rpc/handshake.js";
 import { decodeBasicAuthorization } from "./core/basic-auth.js";
+import type { BasicCredentials } from "./core/basic-auth.js";
 import type { ConnectionInfo, PeerCertificate } from "./core/socket.js";
+import { profileOf } from "./security.js";
 
 /** The decoded Basic credentials of a request: the password stays bytes, as a 1.6 key is not UTF-8. */
-export interface WebSocketCredentials {
-  readonly username: string;
-  readonly password: Uint8Array;
-}
+export type WebSocketCredentials = BasicCredentials;
 
 /**
  * What `authorize` is told of a request to upgrade, built for that call only.
@@ -71,13 +70,8 @@ export function checkListenerSecurity(options: {
   readonly authorize?: unknown;
 }): ListenerSecurity {
   const { security, authorize } = options;
-  const profile =
-    security === undefined
-      ? 0
-      : typeof security === "object" && security !== null
-        ? (security as { readonly profile?: unknown }).profile
-        : undefined;
-  if (profile !== 0 && profile !== 1 && profile !== 2 && profile !== 3) {
+  const profile = security === undefined ? 0 : profileOf(security);
+  if (profile === undefined) {
     throw new TypeError("The security of a listener is a profile from 0 to 3");
   }
   if (authorize !== undefined && typeof authorize !== "function") {
