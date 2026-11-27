@@ -1,0 +1,97 @@
+// Compiled by `check`, not run. The events of an endpoint: its own, and those of
+// its sessions with the connection they came from (ADR 0016).
+import { createCsms, createStation, defineOffer, onEvent } from "../src/index.js";
+import type { EndpointEvent, NegotiatedSession, SessionEvent } from "../src/index.js";
+import type { EndpointEvent as RpcEndpointEvent } from "../src/rpc/index.js";
+import { schemas as schemas16 } from "../src/validation/v16.js";
+import { schemas as schemas21 } from "../src/validation/v21.js";
+
+type Equal<A, B> =
+  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
+type Expect<T extends true> = T;
+type EventOf<T extends EndpointEvent["type"]> = Extract<EndpointEvent, { type: T }>;
+
+export type SameUnion = Expect<Equal<EndpointEvent, RpcEndpointEvent>>;
+export type Types = Expect<
+  Equal<EndpointEvent["type"], SessionEvent["type"] | "session-opened" | "session-ended">
+>;
+export type OpenedKeys = Expect<
+  Equal<keyof EventOf<"session-opened">, "type" | "sequence" | "at" | "connectionId" | "identity">
+>;
+export type EndedKeys = Expect<
+  Equal<
+    keyof EventOf<"session-ended">,
+    "type" | "sequence" | "at" | "connectionId" | "identity" | "initiator"
+  >
+>;
+export type Initiators = Expect<
+  Equal<EventOf<"session-ended">["initiator"], "local" | "peer" | "network">
+>;
+export type ForwardedFrameKeys = Expect<
+  Equal<
+    keyof EventOf<"frame">,
+    | "type"
+    | "direction"
+    | "messageType"
+    | "messageId"
+    | "sequence"
+    | "at"
+    | "connectionId"
+    | "identity"
+  >
+>;
+// Each event of a session reaches its endpoint whole, with its connection.
+export type Forwarded = Expect<
+  Equal<
+    Exclude<EndpointEvent, EventOf<"session-opened" | "session-ended">>,
+    SessionEvent & { readonly connectionId: string; readonly identity: string }
+  >
+>;
+
+const station = createStation({
+  offers: [defineOffer({ version: "1.6", binding: "json", schemas: schemas16 })],
+});
+const csms = createCsms({
+  offers: [defineOffer({ version: "2.1", binding: "json", schemas: schemas21 })],
+});
+declare const session: NegotiatedSession;
+
+const unsubscribe: () => void = onEvent(station, "session-opened", (opened) => {
+  const type: "session-opened" = opened.type;
+  const strings: readonly string[] = [opened.at, opened.connectionId, opened.identity];
+  const sequence: number = opened.sequence;
+  void [type, strings, sequence];
+  // @ts-expect-error A session-opened event is of no message.
+  void opened.messageId;
+});
+unsubscribe();
+onEvent(csms, "session-ended", ({ initiator, connectionId, identity }) => {
+  const known: "local" | "peer" | "network" = initiator;
+  const strings: readonly string[] = [connectionId, identity];
+  void [known, strings];
+  // @ts-expect-error An initiator is local, peer or network, never derived from a cause.
+  const closed: "closed" = initiator;
+  void closed;
+});
+onEvent(csms, "frame", ({ connectionId, identity, direction, messageType, messageId }) => {
+  const strings: readonly string[] = [connectionId, identity, messageId];
+  const way: "incoming" | "outgoing" = direction;
+  const type: 2 | 3 | 4 | 5 | 6 = messageType;
+  void [strings, way, type];
+});
+onEvent(station, "overload", ({ bound, connectionId }) => {
+  void [bound, connectionId];
+});
+
+onEvent(session, "frame", (frame) => {
+  // @ts-expect-error The event of a session does not name its connection.
+  void frame.connectionId;
+});
+// @ts-expect-error A session has no session-opened event: its endpoint has.
+onEvent(session, "session-opened", () => {});
+// @ts-expect-error An endpoint has no such event.
+onEvent(station, "connection-lost", () => {});
+// @ts-expect-error An endpoint has no such event.
+onEvent(csms, "session-closed", () => {});
+// @ts-expect-error An offer is neither a session nor an endpoint.
+onEvent(defineOffer({ version: "1.6", binding: "json", schemas: schemas16 }), "frame", () => {});

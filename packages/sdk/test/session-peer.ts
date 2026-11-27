@@ -16,6 +16,7 @@ import type {
   TransportListener,
 } from "../src/index.js";
 import { offerInternals } from "../src/rpc/endpoint.js";
+import { createEndpointEvents } from "../src/rpc/endpoint-events.js";
 import type { CallHistory } from "../src/rpc/engine.js";
 import { createHistory } from "../src/rpc/history.js";
 import { resolveDeadlines, resolveLimits } from "../src/rpc/outbound.js";
@@ -116,6 +117,12 @@ export function openPeer<
         options.onSubscribe?.(subscribed);
       },
       close: () => {},
+    },
+    // Its own clock and ids: the session alone reads `options.clock` and `options.ids`.
+    endpoint: {
+      events: createEndpointEvents(systemClock, countingIds()),
+      connectionId: "connection",
+      initiator: () => "network",
     },
   });
   return { session, listener };

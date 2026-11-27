@@ -79,6 +79,7 @@ export interface Engine {
    */
   register(frame: ActionMessage["kind"], entries: readonly HandlerEntry[]): () => void;
   readonly onEvent: SessionEvents["on"];
+  readonly sinkEvents: SessionEvents["sink"];
 }
 
 /** What replaces an error that cannot be encoded or does not fit, as for a handler. */
@@ -280,5 +281,6 @@ export function createEngine({
       };
     },
     onEvent: (listener) => events.on(listener),
+    sinkEvents: (sink) => events.sink(sink),
   };
 }

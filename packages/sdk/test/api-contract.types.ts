@@ -26,6 +26,7 @@ import * as wire from "../src/wire/index.js";
 import { createHistory } from "../src/rpc/history.js";
 import { resolveDeadlines, resolveLimits } from "../src/rpc/outbound.js";
 import { offerInternals } from "../src/rpc/endpoint.js";
+import { createEndpointEvents } from "../src/rpc/endpoint-events.js";
 import { offer16 } from "./session-peer.js";
 
 type Equal<A, B> =
@@ -210,10 +211,11 @@ function legacyOffers() {
   const json12: JsonProfile = { version: "1.2", binding: "json" };
   // @ts-expect-error OCPP 1.5 is not a JSON profile.
   const json15: JsonProfile = { version: "1.5", binding: "json" };
+  const clock = { now: () => 0, date: () => new Date(0) };
   const connection = {
     role: "station",
     binding: "json",
-    clock: { now: () => 0, date: () => new Date(0) },
+    clock,
     scheduler: { schedule: () => () => {} },
     middleware: [],
     handlers: { maxInFlight: 1, maxOverdue: 1, deadlineMs: null },
@@ -223,9 +225,17 @@ function legacyOffers() {
     history: createHistory<never>(),
     identity: "station",
     transport: { write: async () => {}, subscribe: () => {}, close: () => {} },
+    endpoint: {
+      events: createEndpointEvents(clock, { next: () => "1" }),
+      connectionId: "1",
+      initiator: () => "network" as const,
+    },
   } as const;
   const offer = offerInternals(offer16);
   openSession({ ...connection, offer });
+  const { endpoint: _, ...unconnected } = connection;
+  // @ts-expect-error Every session has a connection of its endpoint.
+  openSession({ ...unconnected, offer });
   // @ts-expect-error No session can be opened on OCPP 1.2.
   openSession({ ...connection, offer: { ...offer, version: "1.2" } });
   // @ts-expect-error No session can be opened on OCPP 1.5.

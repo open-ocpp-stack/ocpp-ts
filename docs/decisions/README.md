@@ -25,3 +25,4 @@ recommends. A decision that is replaced is not edited away: its status becomes
 | [0013](0013-send-and-callresulterror.md)                          | accepted                                    | SEND and CALLRESULTERROR                                            |
 | [0014](0014-opt-in-compatibility-profiles.md)                     | accepted                                    | Opt-in compatibility profiles                                       |
 | [0015](0015-handlers-and-middleware.md)                           | accepted                                    | Handlers and middleware of the sessions                             |
+| [0016](0016-websocket-transport-and-endpoint-events.md)           | accepted                                    | WebSocket transport and endpoint events                             |

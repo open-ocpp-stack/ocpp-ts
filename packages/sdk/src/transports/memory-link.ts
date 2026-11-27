@@ -51,6 +51,8 @@ interface Inbox {
 /** The end of a link. */
 interface End {
   readonly cause: unknown;
+  /** The side whose transport closed the link. Absent for `disconnect`. */
+  readonly by?: Role;
 }
 
 /** What `connectMemory` knows of a link. */
@@ -148,9 +150,9 @@ export function createMemoryLink(
     csms: createInbox(() => end),
   };
 
-  const disconnect = (cause?: unknown): void => {
+  const disconnect = (cause?: unknown, by?: Role): void => {
     if (end !== undefined) return;
-    end = { cause };
+    end = { cause, ...(by && { by }) };
     inboxes.station.wake();
     inboxes.csms.wake();
     for (const cancel of scheduled) cancel();
@@ -237,14 +239,14 @@ export function createMemoryLink(
         }
       },
       subscribe: inboxes[from].subscribe,
-      close: () => disconnect(),
+      close: () => disconnect(undefined, from),
     });
   };
 
   const link = Object.freeze({
     station: createTransport("station", "csms"),
     csms: createTransport("csms", "station"),
-    disconnect,
+    disconnect: (cause?: unknown) => disconnect(cause),
     get connected() {
       return end === undefined;
     },

@@ -412,7 +412,13 @@ describe("message ids", () => {
   it("come from the generator of the endpoint that calls, over all its connections", () => {
     const connect = pair({ station: createSeededIds(1), csms: createSeededIds(2) });
     const [expectedStation, expectedCsms] = [createSeededIds(1), createSeededIds(2)];
-    for (const { station, csms } of [connect(), connect()]) {
+    const connections = [connect(), connect()];
+    // Each connection took its id first.
+    for (const expected of [expectedStation, expectedCsms]) {
+      expected.next();
+      expected.next();
+    }
+    for (const { station, csms } of connections) {
       expect(submit(station, "BootNotification", boot).messageId).toBe(expectedStation.next());
       expect(submit(csms, "Reset", { type: "Soft" }).messageId).toBe(expectedCsms.next());
     }
@@ -427,9 +433,12 @@ describe("message ids", () => {
     );
     const data = [{ t: 0, v: "10" }] as const;
     const stream = { id: 0, pending: 0, basetime: "2026-01-01T00:00:00Z", data };
+    const expected = createSeededIds(1);
+    // The id of the connection.
+    expected.next();
     await expect(send(station, "NotifyPeriodicEventStream", stream)).resolves.toEqual({
       ok: true,
-      value: { messageId: createSeededIds(1).next(), written: true },
+      value: { messageId: expected.next(), written: true },
     });
   });
 
@@ -441,7 +450,8 @@ describe("message ids", () => {
       }
     }
     const { station } = pair({ station: new Counter(), csms: new Counter() })();
-    expect(submit(station, "BootNotification", boot).messageId).toBe("counter-1");
+    // The connection took "counter-1".
+    expect(submit(station, "BootNotification", boot).messageId).toBe("counter-2");
   });
 });
 

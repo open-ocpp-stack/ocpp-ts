@@ -474,7 +474,10 @@ describe("an operation given a value that is not a session", () => {
     expect(() => untyped(onSend, value, "NotifyPeriodicEventStream", () => {})).toThrow(
       notASession,
     );
-    expect(() => untyped(onEvent, value, "frame", () => {})).toThrow(notASession);
+    // An endpoint has events of its own (ADR 0016).
+    if (value !== station) {
+      expect(() => untyped(onEvent, value, "frame", () => {})).toThrow(notASession);
+    }
     await expect(untyped(send, value, "NotifyPeriodicEventStream", {})).rejects.toThrow(
       notASession,
     );

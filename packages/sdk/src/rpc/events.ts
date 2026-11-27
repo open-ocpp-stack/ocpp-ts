@@ -159,6 +159,42 @@ export interface EventBase {
 
 export type SessionEvent = EventBase & Occurrence;
 
+/** The connection of a session, as its endpoint reports it. */
+type ConnectionOf = {
+  /**
+   * Opaque, and held by no other live connection of the endpoint: a reconnection gets a new
+   * one. That it is never reused over time is what the `ids` port of the endpoint promises.
+   */
+  readonly connectionId: string;
+  /** The station identity of the connection. */
+  readonly identity: string;
+};
+
+/**
+ * What became of a session, numbered among the events of its endpoint.
+ * `session-ended` says which side ended the connection, never why: `local` when
+ * the transport of this endpoint closed it, `peer` when the other side did,
+ * `network` when it was lost with neither side closing it.
+ */
+type SessionLife =
+  | { readonly type: "session-opened" }
+  | { readonly type: "session-ended"; readonly initiator: "local" | "peer" | "network" };
+
+/**
+ * Which side ended a connection, as its endpoint sees it. Derived, not named in
+ * {@link SessionLife}: the entry point does not give it, so the declarations of a
+ * consumer could not name it.
+ */
+export type Initiator = Extract<SessionLife, { readonly type: "session-ended" }>["initiator"];
+
+/**
+ * The events of an endpoint, through `onEvent(endpoint, …)`: the start and the
+ * end of each of its sessions, numbered by `sequence` among those of the
+ * endpoint, and every {@link SessionEvent} of its sessions with the connection
+ * it came from, which keeps the `sequence` it has in its session.
+ */
+export type EndpointEvent = EventBase & ConnectionOf & (SessionLife | Occurrence);
+
 /**
  * What the peer sent with an event, which the event leaves out: given only to the
  * capture of an offer, right after the event. What it holds is frozen, and all
@@ -194,6 +230,12 @@ export interface SessionEvents {
   emit(occurrence: Occurrence, content?: () => Content | undefined): void;
   /** @returns Removes the listener. */
   on(listener: (event: SessionEvent) => void): () => void;
+  /**
+   * Gives every event emitted from now on to `sink` first, before the listeners,
+   * and replaces any sink set before. Unlike a listener, `sink` is called as is:
+   * it must neither throw nor return a promise that rejects.
+   */
+  sink(sink: (event: SessionEvent) => void): void;
 }
 
 /** Keeps the rejection of what may be a promise from being unhandled. Never rejects. */
@@ -206,7 +248,7 @@ async function ignoreRejection(value: unknown): Promise<void> {
 }
 
 /** Gives `value` to `observer`, which can neither throw nor reject. */
-function observe<T>(observer: (value: T) => unknown, value: T): void {
+export function observe<T>(observer: (value: T) => unknown, value: T): void {
   try {
     void ignoreRejection(observer(value));
   } catch {
@@ -232,6 +274,7 @@ export function createEvents(
   capture?: (content: CapturedContent) => void,
 ): SessionEvents {
   const listeners = new Set<(event: SessionEvent) => void>();
+  let sunk: ((event: SessionEvent) => void) | undefined;
   let last = 0;
   return {
     emit(occurrence, content) {
@@ -239,6 +282,7 @@ export function createEvents(
       const at = timestamp(clock);
       const event = Object.freeze({ ...occurrence, sequence: ++last, at });
       const observers = [...listeners];
+      sunk?.(event);
       for (const listener of observers) observe(listener, event);
       if (capture === undefined || content === undefined) return;
       const captured = content();
@@ -253,6 +297,9 @@ export function createEvents(
       return () => {
         listeners.delete(listener);
       };
+    },
+    sink(sink) {
+      sunk = sink;
     },
   };
 }

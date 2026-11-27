@@ -3,6 +3,7 @@
 import { connectMemory, createCsms, createStation, defineOffer } from "../src/index.js";
 import type {
   EndpointBrand,
+  EndpointEvent,
   EventBase,
   Offer,
   OfferBrand,
@@ -33,6 +34,7 @@ export type SessionsNamed = Expect<
   Equal<typeof connected.value, MemorySessions<typeof station, typeof csms>>
 >;
 export type EventHasBase = Expect<SessionEvent extends EventBase ? true : false>;
+export type EndpointEventHasBase = Expect<EndpointEvent extends EventBase ? true : false>;
 
 export const offers: Offers = [offer];
 export const sessionBrand: SessionBrand<never> = connected.value.station;
