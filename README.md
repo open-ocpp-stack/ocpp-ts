@@ -40,7 +40,7 @@ Verify the npm tarball from external Node and Bun projects with
 specifications and WSDLs disagree.
 [Sessions and RPC](docs/rpc.md) describes what a session does with each message, its
 failures, its events and the answers it sends.
-[WebSocket security](docs/websocket-security.md) describes the security profiles 0 to 3
+[WebSocket security](docs/websocket.md#security-profiles) describes the security profiles 0 to 3
 of a station and of a listener, client certificates, and what each runtime and the
 host must do.
 [OCPP 1.2 and 1.5 over JSON](docs/legacy-ocpp-json.md) describes the JSON binding

@@ -329,7 +329,7 @@ determinism. T110 combines fidelity with release evidence.
 [ws-tls-listen]: ../../packages/sdk/test/websocket-tls-listen.test.ts
 [ws-peer-certificate]: ../../packages/sdk/test/websocket-peer-certificate.test.ts
 [ws-redaction]: ../../packages/sdk/test/websocket-redaction.test.ts
-[ws-security-doc]: ../websocket-security.md
+[ws-security-doc]: ../websocket.md#what-the-host-does
 [i4]: https://github.com/open-ocpp-stack/ocpp-ts/issues/4
 [i12]: https://github.com/open-ocpp-stack/ocpp-ts/issues/12
 [i18]: https://github.com/open-ocpp-stack/ocpp-ts/issues/18

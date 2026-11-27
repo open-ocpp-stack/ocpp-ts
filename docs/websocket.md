@@ -6,9 +6,10 @@ on the version of the subprotocol the handshake selected. It supports 1.6,
 2.0.1 and 2.1 over JSON. The design is recorded in
 [ADR 0016](decisions/0016-websocket-transport-and-endpoint-events.md).
 
-This is the minimal transport of [#25][i25]. The lifecycle of a connector,
-reconnection and the drain of a `close` come with [#27][i27], the security
-profiles with [#26][i26], and the events of the queue with [#28][i28].
+This is the transport of [#25][i25] with the
+[security profiles](#security-profiles) of [#26][i26]. The lifecycle of a
+connector, reconnection and the drain of a `close` come with [#27][i27], and the
+events of the queue with [#28][i28].
 
 Section references use these abbreviations for the pinned OCA documents (see
 [normative provenance](normative-provenance.md)):
@@ -16,13 +17,19 @@ Section references use these abbreviations for the pinned OCA documents (see
 | Abbreviation | Document                              |
 | ------------ | ------------------------------------- |
 | J16          | OCPP-J 1.6 specification              |
+| SW16         | OCPP 1.6 Security Whitepaper          |
 | J201         | OCPP 2.0.1 Edition 4, Part 4 (OCPP-J) |
 | P2-201       | OCPP 2.0.1 Edition 4, Part 2          |
+| E201         | the errata of OCPP 2.0.1              |
 | J21          | OCPP 2.1 Edition 2, Part 4 (OCPP-J)   |
 | P2-21        | OCPP 2.1 Edition 2, Part 2            |
+| E21          | the errata of OCPP 2.1                |
 
-What OCPP leaves open is labelled **implementation policy**: the choice this
-SDK made, which a later edition or [#29][i29] may change.
+Each rule is labelled as in [reference sources](reference-sources.md): a
+**normative** rule cites the pinned edition, its section and its requirement
+level. What OCPP leaves open is labelled **implementation policy**: the choice
+this SDK made, which a later edition or [#29][i29] may change. An
+**interpretation** or an **unverified** claim says what is still owed.
 
 ## API
 
@@ -95,11 +102,13 @@ if (connected.ok) {
 ```
 
 - `connectWebSocket(station, options)` resolves a `Result` of a
-  `WebSocketConnection` (its `connectionId` and its `session`) or a
-  `HandshakeFailure`. A failed handshake creates no session.
+  `WebSocketConnection` (its `connectionId` and its `session`), a
+  `HandshakeFailure`, or a `WebSocketConfigurationError` for a
+  [security configuration](#configuration-errors) it refuses before any I/O.
+  A failed handshake creates no session.
 - `listenWebSocket(csms, options)` returns a `WebSocketListener`. Its
-  `onConnection` is called once for each connection it accepts, after its
-  `session-opened`, with a frozen `AcceptedWebSocketConnection`: its
+  `onConnection` is called once for each connection it accepts, after
+  `authorize` allowed it and after its `session-opened`, with a frozen `AcceptedWebSocketConnection`: its
   `connectionId`, the station's `identity` and its `session`, typed by the
   offers of the CSMS. The CSMS may call the station from there, before the
   station sends anything:
@@ -124,8 +133,10 @@ if (connected.ok) {
 
 The options are `ConnectWebSocketOptions` and `ListenWebSocketOptions`. Both take
 `limits` and a `compatibility` that replaces that of the offers on the
-connection. A listener also takes `duplicates`, `compression` and
-`onConnection`.
+connection. A station also takes `security` (its
+[profile and credentials](#station-the-security-option)). A listener also takes
+`duplicates`, `compression`, `onConnection`, and `security` and `authorize`
+([its profile and who it lets in](#listener-security-and-authorize)).
 
 ## Handshake
 
@@ -206,14 +217,21 @@ query or userinfo, the headers or the runtime's error message.
 | `timeout`, `aborted`   | the handshake took longer than `handshakeTimeoutMs`, or was aborted      |
 | `limit`                | beyond `maxPendingHandshakes` (`handshakes`) or `maxConnections`         |
 | `network`              | the connection failed, or the runtime cannot tell why                    |
-| `auth-refused`, `tls`  | not given yet: the security profiles of [#26][i26]                       |
+| `auth-refused`         | the Basic header or `authorize` refused the request (CSMS side)          |
+| `tls`                  | `certificate`, `identity-mismatch` or `protocol`: see below              |
 
-`duplicate-identity` is told on the CSMS side only: the station sees the 409 as
-`http-status`.
+`duplicate-identity` and `auth-refused` are told on the CSMS side only: the
+station sees the 409 or the 401 as `http-status`. A station on `wsClient` gets
+`tls` when TLS fails; a CSMS tells `tls` when a request at profile 2 or 3 is not
+over TLS (`protocol`) or has no verified client certificate at profile 3
+(`certificate`), as [the order of the checks](#listener-security-and-authorize)
+says.
 
 The CSMS answers before any upgrade, every status being implementation policy:
-404 for an invalid identity (the interpretation above), 409 for a refused
-duplicate and 503 beyond a limit. A request that passed these checks and that
+404 for an invalid identity (the interpretation above), 401 for a refused
+authentication, 409 for a refused duplicate and 503 beyond a limit, and drops a
+request that fails its transport security without an answer. A request that
+passed these checks and that
 the runtime refuses itself (with `ws`, a bad `Sec-WebSocket-Version` or
 `Sec-WebSocket-Key`, for instance) is told at once as `network`, and its
 pending slot is released. When the `ids` port of the endpoint throws while the
@@ -326,25 +344,317 @@ listener that offers 1.6 and 2.x keys an identity alike whatever the version
 of each connection. Only ASCII letters fold: U+212A KELVIN SIGN, which 1.6
 accepts, stays apart from `k`.
 
-Without authentication (profile 0), any peer that knows an identity can take over that identity's connection; profile 0 is a test setup only, as `docs/specification/README.md` says.
-See the [specification](specification/README.md); the security profiles come
-with [#26][i26].
+A second connection is considered only once `authorize` allowed it
+([duplicates after `authorize`](#listener-security-and-authorize)): an
+unauthorized peer never reaches, nor closes, the live connection, whatever the
+case of the identity it gives. Without authentication (profile 0), any peer
+that knows an identity can take over that identity's connection; profile 0 is
+a test setup only, as the [specification](specification/README.md) says.
+
+## Security profiles
+
+This section covers the `security` option of `connectWebSocket` (station), the
+`security` and `authorize` options of `listenWebSocket` (CSMS), client
+certificates and what stays with the host. What each runtime can do is in
+[Runtimes](#runtimes).
+
+### Profiles
+
+| Profile | Name (SW16 Table 2, P2-201 Table 11)          | Station                                         | Listener                                  |
+| ------- | --------------------------------------------- | ----------------------------------------------- | ----------------------------------------- |
+| 0       | none                                          | `ws:` or `wss:`, no credentials                 | no check; `authorize` optional            |
+| 1       | Unsecured Transport with Basic Authentication | Basic header, `ws:` or `wss:`                   | Basic header, then `authorize`            |
+| 2       | TLS with Basic Authentication                 | Basic header over `wss:`, server verified       | TLS connection, Basic header, `authorize` |
+| 3       | TLS with Client Side Certificates             | client certificate over `wss:`, no Basic header | verified client certificate, `authorize`  |
+
+Per edition:
+
+- **1.6.** J16 alone has no profiles: "a Central System SHOULD NOT listen for
+  incoming unencrypted OCPP-J connections from the internet" (J16 §6). The
+  profiles come from SW16, whose `SecurityProfile` key defaults to 0 "when no
+  security profile is yet configured" (SW16 §7.6).
+- **2.0.1 and 2.1.** Using OCPP without security "is NOT considered a valid
+  OCPP 2.0.1 implementation" (P2-201 §1.3). Profile 0 is for fixtures and lab
+  set-ups.
+- **All editions.** "The Charge Point and Central System SHALL only use one
+  security profile at a time" (SW16 A00.FR.001); a peer connecting with another
+  profile is rejected: "The CSMS SHALL terminate the connection" (P2-201 and
+  P2-21 A00.FR.002; SW16 A00.FR.002 "SHALL reject the connection"). One
+  listener has one profile: "there is only one security profile in use per
+  port" (SW16 and P2-201 A00.FR.006).
+- Profile 1 "SHOULD only be used in trusted networks" (SW16, P2-201 and P2-21
+  A00.FR.201).
+- **Downgrade.** A station "SHALL only allow to downgrade from profile 3 to
+  profile 2" and only when `AllowSecurityProfileDowngrade` is true (SW16 and
+  P2-201 A00.FR.005). The SDK never lowers a configured profile by itself
+  (implementation policy): a configuration that would is refused, and nothing
+  falls back to a lower profile. Changing the profile, and the fallback of SW16
+  A05.FR.08, are the application's.
+
+### Station: the `security` option
+
+`connectWebSocket(station, { url, identity, client, security })` takes one of:
+
+```ts
+{ profile: 0 } // the default
+{ profile: 1, password }
+{ profile: 2, password, tls?: { ca?, servername? } }
+{ profile: 3, tls: { ca?, servername?, cert, key } }
+```
+
+`password`, `ca`, `cert` and `key` are a value or a provider, a function giving
+a string or a promise of one. A provider is called once per connection
+attempt, within `handshakeTimeoutMs`, before the handshake; nothing it gives is
+kept on any object the SDK returns.
+
+#### Passwords per edition
+
+- **1.6.** The password is the `AuthorizationKey`, as 32 to 40 hexadecimal
+  digits: "Minimal 16-bytes long, [...] Hexadecimal represented (20 bytes
+  maximum, represented as a string of up to 40 hexadecimal digits)" (SW16
+  A00.FR.205 / A00.FR.304). The Basic header carries the **raw bytes** of the
+  key, not its hexadecimal text. This is an **interpretation** of the example
+  of J16 §6.2.2, whose header decodes to `AL1000:` followed by the octets
+  `00 01 … 07 ff …`; the text does not state it.
+- **2.0.1 and 2.1.** The password is the `BasicAuthPassword`: "The password
+  SHALL be sent as a UTF-8 encoded string" (P2-201 A00.FR.205 / A00.FR.304), of
+  the passwordString characters `a-z A-Z 0-9 * - _ = : + | @ .` (P2-201 §2.1.4),
+  "minimum 16 and a maximum as defined by the maxLimit of configuration variable
+  BasicAuthPassword, which must be at least 40 characters and at most 64". The
+  SDK accepts 16 to 64 characters, the largest a CSMS may configure
+  (implementation policy).
+- The username is the identity (SW16, P2-201 A00.FR.204 / A00.FR.303). From
+  2.0.1, "the Charging Station identity may not contain the character ':'"; the
+  SDK refuses it for 1.6 too, as the header could not be split (implementation
+  policy).
+- **Mixed offers.** A station that offers 1.6 and 2.0.1 or 2.1 at profile 1 or 2
+  is refused: the header is sent before the server selects a version, and the
+  two editions encode the password differently (P2-201 §1.3.2, Table 13 row 7).
+  Connect once per edition instead.
+
+#### Configuration errors
+
+A configuration the SDK refuses is a `{ kind: "configuration", reason }`
+failure, before any I/O, never a fallback. It carries no secret.
+
+| `reason`                    | When                                                                                                                                                               |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `unsupported-profile`       | `security` is not a profile from 0 to 3                                                                                                                            |
+| `unexpected-password`       | a password at profile 0 or 3                                                                                                                                       |
+| `missing-password`          | no password at profile 1 or 2                                                                                                                                      |
+| `insecure-scheme`           | profile 2 or 3 over `ws:`                                                                                                                                          |
+| `url-userinfo`              | the URL holds a username or a password: credentials go through `security` alone                                                                                    |
+| `mixed-password-encodings`  | 1.6 offered with 2.0.1 or 2.1 at profile 1 or 2                                                                                                                    |
+| `identity-colon`            | an identity holding `:` at profile 1 or 2                                                                                                                          |
+| `malformed-password`        | a password that is not one of the edition offered, or a provider giving no string                                                                                  |
+| `unavailable-password`      | the password provider threw or rejected: nothing of its error is kept                                                                                              |
+| `headers-unsupported`       | the client adapter cannot send the `Authorization` header                                                                                                          |
+| `unexpected-tls`            | `tls` at profile 0 or 1, even over `wss:`, or a client certificate at profile 2                                                                                    |
+| `missing-certificate`       | profile 3 without `cert` or `key`                                                                                                                                  |
+| `malformed-tls`             | `tls` that is not an object of PEM strings or providers, or a provider giving none                                                                                 |
+| `unavailable-tls`           | a TLS provider threw or rejected: nothing of its error is kept                                                                                                     |
+| `tls-unsupported`           | the client adapter cannot honour the TLS material given                                                                                                            |
+| `tls-verification-disabled` | profile 2 or 3 while `NODE_TLS_REJECT_UNAUTHORIZED` is `0`, over an adapter that cannot force the check of the server certificate (the global `WebSocket` of Node) |
+
+### Listener: `security` and `authorize`
+
+`listenWebSocket(csms, { server, security, authorize })` has profile 0 by
+default. From profile 1, `authorize(request)` is required; at profile 0 it is
+optional. It gets the identity, the version and subprotocol negotiated, the
+decoded Basic credentials (the password as bytes, since a 1.6 key is not
+UTF-8), `secure`, the summary of the client certificate and the remote
+address, never the `Authorization` header. Anything but `{ ok: true }`
+refuses, and so does a throw or a rejection, of which nothing is kept.
+Comparing the password is `authorize`'s part: the CSMS "SHALL validate that
+Charging Station identity and the Basic Authentication password match" (P2-201
+A00.FR.207 / A00.FR.324; SW16 alike).
+
+Each request is checked in this order. Every refusal is told as a
+`handshake-rejected` endpoint event, and opens no session.
+
+| Step | Check                                                       | Refusal                                  | Label                                                                           |
+| ---- | ----------------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------- |
+| 1    | limits of the listener                                      | 503, `limit`                             | implementation policy                                                           |
+| 2    | profile 2 or 3: the connection is TLS (`secure`)            | aborted, no answer, `tls`/`protocol`     | normative, SHALL terminate (A00.FR.002); no status in any edition               |
+| 3    | profile 3: a client certificate the TLS layer verified      | aborted, no answer, `tls`/`certificate`  | normative, SHALL terminate (P2-201 and SW16 A00.FR.407)                         |
+| 4    | a subprotocol offered by both                               | handshake without one, then close 1002   | normative to complete and close (J16 §3.2, J201 §3.2, J21 §3.3); 1002 is policy |
+| 5    | a well-formed identity, for the negotiated version          | 404                                      | policy, after the 404 SHOULD of J16 §3.2, J201 §3.2, J21 §3.3                   |
+| 6    | profile 1 or 2: a well-formed Basic header for the identity | 401, `auth-refused`                      | validation normative (A00.FR.207); 401 is policy                                |
+| 7    | `authorize`                                                 | 401, `auth-refused`                      | 401 is policy                                                                   |
+| 8    | a second connection of the identity                         | `replace` (default) or 409 with `refuse` | implementation policy                                                           |
+
+Steps 2 and 3 come before the subprotocol and the identity: the connection is
+dropped without any HTTP answer (503 under `Bun.serve`, which cannot drop a
+request), and its `handshake-rejected` event carries no identity. Only
+`secure: true` and `verified: true` count, so an adapter that leaves either
+out, or writes it as `undefined`, is refused. `onConnection` comes last, once
+the connection is accepted and its session opened: a request `authorize`
+refuses never reaches it.
+
+**401.** No normative text names a status for a refused authentication: 401
+appears only in the sequence diagrams ("HTTP/401 Authorization Required", SW16
+Fig. 1, P2-201 and P2-21 Fig. 2). The SDK answers 401 to every refusal of
+steps 6 and 7: a wrong password and an identity the application does not know
+look alike, and a refused peer cannot learn which identities are connected
+(implementation policy). Step 5 refuses only an identity that is malformed for
+the version. This departs from the editions, where a CSMS that "does not
+recognize the charge point identifier in the URL path [...] SHOULD send an HTTP
+response with status 404" (J16 §3.2, J201 §3.2; J21 §3.3): `authorize` can only
+accept or refuse, so an identity it does not know gets 401.
+The 401 answer carries `WWW-Authenticate: Basic realm="OCPP"`: HTTP's rule,
+not OCPP's, since a 401 "MUST send a WWW-Authenticate header field" (RFC 7235
+§3.1), and Basic requires a realm (RFC 7617 §2). It has no `charset`
+parameter, since a 1.6 key is not UTF-8. The other refusals carry none.
+
+**Duplicates after `authorize`.** A second connection of an identity is
+considered only once `authorize` accepted it: an unauthorized peer never
+reaches, nor closes, the live connection. With `replace`, the predecessor ends
+before the new session opens. **At profile 0 with `replace`, any peer that
+knows an identity can take its connection over**: use a profile, or
+`duplicates: "refuse"`.
+
+### Certificates
+
+#### The client certificate (profile 3)
+
+`authorize` gets `peerCertificate`, frozen: `subjectCN`, `subjectO`,
+`subjectAltNames`, `issuerCN`, `serialNumber`, `fingerprint256`, `validFrom`,
+`validTo` and `verified`. It never holds the certificate bytes, its public key
+nor the error of its verification. At profile 3 it is always there with
+`verified: true`; the SDK checks nothing else of it.
+
+- **CN is the serial number, not the identity.** "The CSMS SHALL verify that
+  the certificate belongs to this Charging Station by checking that the CN
+  (commonName) RDN in the subject field of the certificate contains the unique
+  serial number of the Charging Station" (P2-201 A00.FR.405; SW16 A00.FR.405).
+  The SDK cannot know the serial number: `authorize` compares `subjectCN` with
+  the serial number the application holds for `identity`.
+- **O is the operator.** The CSMS "SHALL verify [...] that the O
+  (organizationName) RDN in the subject field of the certificate contains the
+  CPO name" (SW16 A00.FR.404; "CSO" in P2-201 A00.FR.404): `authorize` checks
+  `subjectO`.
+- **Expired certificates are refused.** The TLS layer does not verify an
+  expired certificate, so the profile 3 check refuses it, as it refuses one of
+  another CA. **Unverified** by a test: the tests cover a certificate of another
+  CA, not an expired one. The option of
+  accepting it in a pending BootNotification ("CSMS MAY accept", P2-201
+  A00.FR.429, SW16 A00.FR.430) is not offered.
+- Revocation is the host's TLS configuration (CRLs given to the HTTPS server);
+  the SDK does not check it.
+
+#### The server certificate (profiles 2 and 3)
+
+The station always verifies the server certificate: "The Charging Station
+SHALL verify the certification path" (SW16 A00.FR.307, P2-201 A00.FR.308, as
+amended by E201 and E21 §2.3). There is no option to turn that off. `tls.ca`
+replaces the default trust store of the runtime; `tls.servername` replaces the
+host name of the URL for SNI and for the host name check.
+
+- **CN against SAN.** OCPP wants the CN to match the FQDN: "The Charging
+  Station SHALL verify that the commonName matches the CSMS's FQDN" (P2-201
+  A00.FR.309; SW16 A00.FR.308), and says a SAN dNSName "SHOULD NOT be used"
+  (A00.FR.511 note), except for a CSMS with several network paths. The runtime
+  checks the host name as RFC 2818 does: against the SAN entries, and against
+  the CN only when there is no SAN. The SDK leaves that check to the runtime
+  and does not compare the CN itself: a CSMS certificate meant for OCPP should
+  carry its FQDN in the CN, and the station passes the runtime's check, not
+  the OCPP one.
+- **Wildcards.** The OCPP-compliant default "is that a Charge Point rejects a
+  connection from a Central System that presents a wildcard certificate" (SW16
+  §7.7 `AllowCentralSystemTLSWildcards`; `AllowCSMSTLSWildcards` in 2.0.1 and
+  2.1). The SDK does not refuse wildcards itself. **Unverified:** whether the
+  host name check of each runtime accepts a wildcard name was not tested.
+- A TLS failure is a `{ kind: "tls", reason }` failure with `wsClient`:
+  `certificate`, `identity-mismatch` or `protocol`.
+
+#### TLS version
+
+"The Charging Station and CSMS SHALL only use TLS v1.2 or above" (P2-201
+A00.FR.313 / A00.FR.416; SW16 A00.FR.312 / A00.FR.416).
+
+- **Station.** `wsClient` pins `minVersion: "TLSv1.2"`; a server offering TLS 1.1
+  at most fails with `tls`/`protocol`.
+- **Server.** TLS is the HTTPS server of the host: its `minVersion` option. Node
+  defaults to TLS 1.2 (`tls.DEFAULT_MIN_VERSION`, checked by a test on Node
+  26.13.1); a host that lowers it breaks A00.FR.313.
+- The security events of the station (`InvalidTLSVersion`,
+  `InvalidCsmsCertificate`, SW16 A00.FR.309 and A00.FR.315, P2-201 A00.FR.310
+  and A00.FR.316) are the application's, from the `tls` failure.
+
+### What the host does
+
+- **TLS policy.** The certificates, trust anchors, minimum version, cipher
+  suites (SW16 A00.FR.317, P2-201 A00.FR.318) and revocation of the server are
+  options of the HTTPS server the host creates. Profile 3 needs
+  `requestCert: true`; the SDK refuses a certificate the TLS layer did not
+  verify, whether or not `rejectUnauthorized` let the connection through.
+- **CN against serial number.** `authorize` maps the identity to its serial
+  number and compares it with `subjectCN`, and checks `subjectO`.
+- **Reverse proxies.** `secure` is whether the socket of the request is a TLS
+  socket. A proxy that terminates TLS in front of the listener makes `secure`
+  false: profiles 2 and 3 then refuse every connection, and a client
+  certificate never reaches the SDK. The SDK does not trust `X-Forwarded-*`
+  headers, which any peer can send. Terminate TLS in the Node process (TLS
+  passthrough at the proxy), or give `listenWebSocket` a server adapter of your
+  own whose `secure` and `peerCertificate` come from a channel the proxy alone
+  can write, such as a mutually authenticated link to it.
+- **Secrets.** Passwords and keys are values or providers given to the SDK.
+  They never appear in events, failures, `cause` chains, or the JSON, `String`
+  or `util.inspect` of any object the SDK returns: a
+  [redaction test](../packages/sdk/test/websocket-redaction.test.ts) checks it
+  over every profile.
+
+### Tests
+
+- Station: [Basic header and configuration](../packages/sdk/test/websocket-security.test.ts),
+  [TLS with `wsClient`](../packages/sdk/test/websocket-tls.test.ts).
+- Listener: [checks and `authorize`](../packages/sdk/test/websocket-authorize.test.ts),
+  [refusals over the loopback](../packages/sdk/test/websocket-authorize-loopback.test.ts),
+  [profiles 2 and 3 over TLS](../packages/sdk/test/websocket-tls-listen.test.ts),
+  [client certificate summary](../packages/sdk/test/websocket-peer-certificate.test.ts).
+- [Redaction](../packages/sdk/test/websocket-redaction.test.ts).
 
 ## Runtimes
 
 What each runtime can do, from the tests of this repository and probes of
-Node.js 24 and Bun 1.4.5. No browser is tested here.
+Node.js 24, Node.js 26.13.1 and Bun 1.4.5 (see `global-client.ts` and
+`bun-server.ts`). No browser is tested here.
 
-| Capability                                   | Node.js, `ws`            | Node.js, global `WebSocket` | Bun                               | Browser (untested)  |
-| -------------------------------------------- | ------------------------ | --------------------------- | --------------------------------- | ------------------- |
-| Station adapter                              | `wsClient`               | `globalClient`              | `globalClient`                    | `globalClient`      |
-| CSMS adapter                                 | `wsServerAdapter`        | none                        | `bunServerAdapter`                | none                |
-| Station offers `permessage-deflate`          | no                       | yes, cannot be disabled     | yes, cannot be disabled           | as the browser does |
-| Frame limit before buffering                 | yes (station and CSMS)   | no: whole message first     | CSMS: yes; station: no            | no                  |
-| Refused upgrade, station side                | `http-status` and status | `network`                   | `network`                         | `network`           |
-| Absent and mismatched subprotocol told apart | yes                      | no: both `network`          | no: both `network`                | no                  |
-| Station keepalive pings                      | yes                      | none                        | none                              | none                |
-| CSMS keepalive pings                         | yes                      | -                           | yes, by the SDK (`idleTimeout` 0) | -                   |
+| Capability                                               | Node.js, `ws`            | Node.js, global `WebSocket`             | Bun                                    | Browser (untested)  |
+| -------------------------------------------------------- | ------------------------ | --------------------------------------- | -------------------------------------- | ------------------- |
+| Station adapter                                          | `wsClient`               | `globalClient`                          | `globalClient`                         | `globalClient`      |
+| CSMS adapter                                             | `wsServerAdapter`        | none                                    | `bunServerAdapter`                     | none                |
+| Station offers `permessage-deflate`                      | no                       | yes, cannot be disabled                 | yes, cannot be disabled                | as the browser does |
+| Frame limit before buffering                             | yes (station and CSMS)   | no: whole message first                 | CSMS: yes; station: no                 | no                  |
+| Refused upgrade, station side                            | `http-status` and status | `network`                               | `network`                              | `network`           |
+| Absent and mismatched subprotocol told apart             | yes                      | no: both `network`                      | no: both `network`                     | no                  |
+| Station keepalive pings                                  | yes                      | none                                    | none                                   | none                |
+| CSMS keepalive pings                                     | yes                      | -                                       | yes, by the SDK (`idleTimeout` 0)      | -                   |
+| Station `Authorization` header (profiles 1-2)            | yes                      | yes                                     | yes                                    | no (not probed)     |
+| Station TLS material (`ca`, `cert`, `key`, `servername`) | yes                      | no: profile 3 and `tls` need `wsClient` | yes                                    | no (not probed)     |
+| Station TLS failures                                     | `tls` with its reason    | —                                       | `network`: the event has no code       | —                   |
+| CSMS tells `secure` (profiles 2-3)                       | yes, over `node:https`   | -                                       | yes, from the scheme `Bun.serve` gives | -                   |
+| CSMS client certificate (profile 3)                      | yes, over `node:https`   | -                                       | no: profile 3 refuses every station    | -                   |
+
+A profile the adapter cannot honour is refused with `headers-unsupported` or
+`tls-unsupported` before any I/O: dropping the material would widen trust.
+`wsClient` and the Bun global `WebSocket` always verify the server
+certificate, whatever `NODE_TLS_REJECT_UNAUTHORIZED` says; the Node global
+`WebSocket` cannot be told to, so profiles 2 and 3 over it are refused with
+`tls-verification-disabled` while the variable is `0` (SW16 A00.FR.307,
+P2-201 A00.FR.308).
+
+On the CSMS side, profile 3 needs the `ws` server adapter over a `node:https`
+server on Node, which tells `secure` and the client certificate. Under Bun
+1.4.5, neither CSMS adapter gives a peer certificate: `bunServerAdapter` has
+none to give, and the `ws` server adapter over Bun's `node:https`, with
+`requestCert: true`, gets no field from `getPeerCertificate()` for a client that
+presented a CA-signed certificate (probed 2026-11-27). Profile 3 then refuses
+every station with `tls`/`certificate`, failing closed rather than accepting a
+certificate the SDK cannot see. Profiles 0 to 2 work there: `bunServerAdapter`
+takes `secure` from the `https:` scheme of the URL `Bun.serve({ tls })` gives
+`fetch`, which no request header changes (probe of Bun 1.4.5, 2026-11-27,
+pinned by a unit test over a fake server, not by a TLS run of `Bun.serve`).
 
 What `Bun.serve` adds, from probes of Bun 1.4.5:
 
@@ -355,7 +665,8 @@ What `Bun.serve` adds, from probes of Bun 1.4.5:
   `listenWebSocket` first. Beyond the limit, compressed or not, Bun closes the
   connection itself and the CSMS sees 1006.
 - Bun cannot drop a request without answering: an aborted handshake gets 503,
-  as does a request while nothing listens. A request that is not an upgrade gets
+  as does a request while nothing listens, or one a listener at profile 2 or 3
+  refuses for its transport security. A request that is not an upgrade gets
   426, and one Bun cannot upgrade 400.
 - Bun resolves dot segments of the path, even percent-encoded, before `fetch`:
   `/ocpp/CP9/..` reaches the CSMS as `/ocpp/`, a missing identity, where `ws`
