@@ -37,6 +37,7 @@ import type {
   SendFailure,
   WriteReceipt,
 } from "./operations.js";
+import type { Orphans } from "./orphans.js";
 import type { CallOptions, QueueLimits, ResolvedDeadlines, SendOptions } from "./outbound.js";
 import type { Clock, IdGenerator, Scheduler, Transport } from "./ports.js";
 
@@ -141,6 +142,8 @@ export function openSession<
   readonly scheduler: Scheduler;
   readonly middleware: readonly Middleware[];
   readonly handlers: Handling["limits"];
+  /** Default: the handlers that outlive the session are not counted. */
+  readonly orphans?: Orphans;
   readonly ids: IdGenerator;
   readonly limits: QueueLimits;
   readonly deadlines: ResolvedDeadlines;
@@ -151,7 +154,7 @@ export function openSession<
   readonly transport: Transport;
 }): Session<V, B, R> {
   const { offer, binding, role, clock, scheduler, ids, limits, deadlines } = options;
-  const { history, ended, identity, transport, middleware, handlers } = options;
+  const { history, ended, identity, transport, middleware, handlers, orphans } = options;
   const { version } = offer;
   const session = Object.freeze({ version, binding, role }) as unknown as Session<V, B, R>;
   const engine = createEngine({
@@ -170,6 +173,7 @@ export function openSession<
       // Their contexts are those of this session.
       middleware: middleware as unknown as Handling["middleware"],
       limits: handlers,
+      orphans,
     },
   });
   states.set(session, { engine, identity });

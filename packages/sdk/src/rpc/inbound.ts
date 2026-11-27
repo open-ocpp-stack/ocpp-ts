@@ -12,6 +12,7 @@ import { messageTypes, timestamp } from "./events.js";
 import type { SessionEvents } from "./events.js";
 import { createHistory } from "./history.js";
 import { createInFlight } from "./in-flight.js";
+import type { Orphans } from "./orphans.js";
 import type { Channel, InboundMessage, OutboundMessage, RefusedMessage } from "./messages.js";
 import { compose } from "./middleware.js";
 import type { ReplyFailure } from "./operations.js";
@@ -58,6 +59,8 @@ export interface Handling {
     readonly maxOverdue: number;
     readonly deadlineMs: number | null;
   };
+  /** The handlers that outlived the connections of its station identity. */
+  readonly orphans?: Orphans | undefined;
 }
 
 export type Handler = (payload: Payload, context: MessageContext) => unknown;
@@ -218,9 +221,9 @@ export function createInbound({
   readonly claimResult: (messageId: unknown) => boolean;
 } {
   const { version, offer, role } = scope;
-  const { session, connection, middleware, limits } = handling;
+  const { session, connection, middleware, limits, orphans } = handling;
   const { callResultError, payloadCode } = versionRules[version];
-  const inFlight = createInFlight({ scheduler, ...limits });
+  const inFlight = createInFlight({ scheduler, ...limits, orphans });
   /** The actions of the CALLRESULTs given to the peer, by the ids of its CALLs. */
   const results = createHistory<string>();
   /** The ids of the CALLs settled with a value that the application has not refused. */

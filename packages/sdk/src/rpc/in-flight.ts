@@ -1,4 +1,5 @@
 // The received CALLs and SENDs that are being handled.
+import type { OrphanBound, Orphans } from "./orphans.js";
 import type { Scheduler } from "./ports.js";
 
 /** A message in flight: from its admission to its settlement, deadline or abort. */
@@ -20,10 +21,11 @@ interface InFlightEntry {
 type Admission =
   | { readonly kind: "admitted"; readonly entry: InFlightEntry }
   /**
-   * A bound is reached: of the messages in flight, or of those past their
-   * deadline whose handler has not ended.
+   * A bound is reached: of the messages in flight, of those past their deadline
+   * whose handler has not ended, or of the handlers that outlived their
+   * connection.
    */
-  | { readonly kind: "full"; readonly bound: "in-flight" | "overdue" }
+  | { readonly kind: "full"; readonly bound: "in-flight" | "overdue" | OrphanBound }
   /** The registry was aborted. */
   | { readonly kind: "closed" }
   /** The scheduler did not take the deadline. */
@@ -41,13 +43,18 @@ interface InFlight {
   }): Admission;
   /** Whether a CALL in flight has this id. */
   hasCall(messageId: string): boolean;
-  /** Ends every message in flight, without a word, and admits none afterwards. */
+  /**
+   * Ends every message in flight, without a word, and admits none afterwards.
+   * The handlers that have not ended, overdue ones included, are orphaned then.
+   */
   abortAll(cause?: unknown): void;
 }
 
 interface Held {
   readonly controller: AbortController;
   cancel?: () => void;
+  /** Releases the handler orphaned by the end of the registry. */
+  release?: () => void;
 }
 
 /** A deadline that cannot be canceled finds its message ended. */
@@ -69,17 +76,22 @@ function abort({ controller }: Held, reason: unknown): void {
   }
 }
 
-/** `deadlineMs` is positive; `null` or `Infinity` for no deadline. */
+/**
+ * `deadlineMs` is positive; `null` or `Infinity` for no deadline. Without
+ * `orphans`, the handlers that outlive the registry are not counted.
+ */
 export function createInFlight({
   scheduler,
   maxInFlight,
   maxOverdue,
   deadlineMs,
+  orphans,
 }: {
   readonly scheduler: Scheduler;
   readonly maxInFlight: number;
   readonly maxOverdue: number;
   readonly deadlineMs: number | null;
+  readonly orphans?: Orphans | undefined;
 }): InFlight {
   const messages = new Set<Held>();
   const calls = new Set<string>();
@@ -95,6 +107,8 @@ export function createInFlight({
       if (closed) return { kind: "closed" };
       if (messages.size >= maxInFlight) return { kind: "full", bound: "in-flight" };
       if (overdue.size >= maxOverdue) return { kind: "full", bound: "overdue" };
+      const orphaned = orphans?.full();
+      if (orphaned !== undefined) return { kind: "full", bound: orphaned };
       const held: Held = { controller: new AbortController() };
       const { signal } = held.controller;
       const free = (): boolean => {
@@ -104,6 +118,7 @@ export function createInFlight({
         return true;
       };
       const settle = (): boolean => {
+        held.release?.();
         overdue.delete(held);
         return free();
       };
@@ -142,13 +157,16 @@ export function createInFlight({
         };
       }
       cancelDeadline(held);
+      // Orphaned by a scheduler that ended the registry: no handler runs.
+      held.release?.();
       return { kind: closed ? "closed" : "failed" };
     },
     hasCall: (messageId) => calls.has(messageId),
     abortAll(cause) {
       closed = true;
       const ended = [...messages];
-      // Complete before any listener runs.
+      // Complete before any listener runs, whose handler may end at once.
+      if (orphans) for (const held of [...ended, ...overdue]) held.release = orphans.adopt();
       messages.clear();
       overdue.clear();
       calls.clear();

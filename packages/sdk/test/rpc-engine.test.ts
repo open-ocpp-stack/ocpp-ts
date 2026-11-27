@@ -541,6 +541,7 @@ it("the engine reaches no session, no binding and nothing of its consumers", () 
       "messages",
       "middleware",
       "operations",
+      "orphans",
       "outbound",
       "ports",
     ].map((name) => `rpc/${name}.ts`),
