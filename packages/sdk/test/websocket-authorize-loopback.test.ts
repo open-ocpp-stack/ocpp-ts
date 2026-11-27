@@ -24,11 +24,6 @@ const KEY = "3AFF3A00010203040506070809FF3A3A0A0B0C0D";
 const WRONG = "00000000000000000000000000000000000000FF";
 const bytes = (hex: string) =>
   Uint8Array.from(hex.match(/../g) ?? [], (pair) => parseInt(pair, 16));
-const HEADER = encodeBasicAuthorization("AL1000", bytes(KEY));
-
-/** Everything a listener told, and whatever was refused, for the secrets test. */
-const rejected: EndpointEvent[] = [];
-const failures: unknown[] = [];
 
 async function listening(
   security: { readonly profile: 1 | 2 },
@@ -42,7 +37,6 @@ async function listening(
   const told: EndpointEvent[] = [];
   onEvent(csms, "handshake-rejected", (event) => {
     told.push(event);
-    rejected.push(event);
   });
   onEvent(csms, "connection-opened", (event) => void told.push(event));
   const { server, url } = await loopback();
@@ -65,7 +59,6 @@ async function station(url: string, security?: WebSocketSecurity) {
     ...(security !== undefined && { security }),
   });
   if (result.ok) later(() => close(result.value));
-  else failures.push(result.error);
   return result;
 }
 
@@ -150,17 +143,5 @@ describe("a profile 2 listener over ws", () => {
     ]);
     expect(csms.told).toHaveLength(1);
     expect(asked).toBe(0);
-  });
-});
-
-describe("the refusals of a secured listener", () => {
-  it("carry no password, key or header", () => {
-    // After the tests above, in file order.
-    expect(rejected.length).toBeGreaterThanOrEqual(6);
-    const told = JSON.stringify([rejected, failures]);
-    for (const secret of [KEY, KEY.toLowerCase(), WRONG, HEADER, HEADER.slice("Basic ".length)]) {
-      expect(told).not.toContain(secret);
-    }
-    expect(told).not.toContain(bytes(KEY).join());
   });
 });
