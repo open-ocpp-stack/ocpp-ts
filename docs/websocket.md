@@ -430,7 +430,15 @@ kept on any object the SDK returns.
 - **Mixed offers.** A station that offers 1.6 and 2.0.1 or 2.1 at profile 1 or 2
   is refused: the header is sent before the server selects a version, and the
   two editions encode the password differently (P2-201 §1.3.2, Table 13 row 7).
-  Connect once per edition instead.
+  Connect once per edition instead, in an order the application chooses: offer
+  2.0.1 or 2.1 with its password, and offer 1.6 with its `AuthorizationKey`, at
+  the same profile, only when that attempt fails with `subprotocol-absent` or
+  `subprotocol-mismatch`. Do not fall back on `http-status` or `tls`: a 401 or a
+  certificate failure is a refusal, not a missing edition, and the next attempt
+  would send another password to the server that refused the first. The SDK
+  never makes that second attempt by itself (implementation policy). On
+  `globalClient`, both subprotocol failures are `network` (see
+  [Runtimes](#runtimes)), which a lost network gives too.
 
 #### Configuration errors
 
