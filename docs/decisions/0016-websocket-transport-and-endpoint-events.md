@@ -20,7 +20,9 @@ The published SDK keeps zero runtime dependencies
 [ADR 0004](0004-in-house-json-schema-subset-engine.md),
 [ADR 0009](0009-project-semgrep-rules-and-offline-dependency-scan.md) and
 [ADR 0010](0010-self-contained-coverage-gate.md) rest on. Node has no WebSocket server of
-its own, and the browsers cannot set the headers of a WebSocket handshake. How does the SDK
+its own (`globalThis.WebSocketServer` is undefined: probed on Node 26.13.1, 2026-11,
+re-verified by #25), and the browsers cannot set the headers of a WebSocket handshake (not
+probed: to be verified by #25 and #26). How does the SDK
 speak WebSocket on Node, Bun and in a browser without a dependency, and how does an
 application observe what happens on the connections of an endpoint?
 
@@ -90,7 +92,9 @@ record.
   encodes it. Its length and its characters are bounded as the pinned sources say, cited by
   #25; anything else is a handshake failure, never a session. `connectionId` is opaque,
   unique per endpoint, taken from the endpoint's `ids` port (deterministic with the seeded
-  ids of `/testing`) and never reused: a reconnection gets a new one. Every session has one,
+  ids of `/testing`). No live connection of the endpoint has it; that it is never reused
+  over time is what the `ids` port promises (`IdGenerator` must not repeat an id), as for
+  the message ids, and a reconnection gets a new one. Every session has one,
   those of the memory transport included. Events carry both once they are known, never
   before.
 - **Handshake outcome** (#25, #26 for the security causes): `connectWebSocket` resolves a
@@ -122,7 +126,8 @@ record.
   from the pinned sources.
 - **Limits** (#25, #27): a frame received is at most 1 MiB by default; binary frames are
   refused; the server never negotiates `permessage-deflate`, and our clients do not offer it
-  where the adapter allows; a handshake lasts at most 10,000 ms; at most 64 handshakes are
+  where the adapter allows (the global `WebSocket` of Node, undici 8.12.4, and that of Bun
+  offer it by default: probed on Node 26.13.1 and Bun 1.4.5, 2026-11, re-verified by #25); a handshake lasts at most 10,000 ms; at most 64 handshakes are
   pending; the endpoint sets `maxConnections`; a ping interval and a pong timeout come from
   the pinned sources, or are documented as policy; the outbound queue keeps its existing
   `QueueLimits`. All are configurable and documented in the WebSocket guide, and each limit
@@ -137,8 +142,11 @@ record.
   credentials and a summary of the peer certificate, never its private key, and refuses
   before any session. A redaction test serializes every event and error of a refused and an
   accepted run and searches them for the secrets. The capabilities of each runtime are
-  documented: a browser can set neither headers nor a client certificate, and the global
-  `WebSocket` of Node takes no client TLS options.
+  documented: a browser can set neither headers nor a client certificate (not probed: to
+  be verified by #25 and #26), and the global `WebSocket` of Node takes no client TLS
+  options without the `undici` package, while it and that of Bun take `headers` and
+  `protocols` (probed on Node 26.13.1, undici 8.12.4, and Bun 1.4.5, 2026-11, re-verified
+  by #25 and #26).
 - **Compatibility** (#25): a WebSocket connection that is accepted takes a bare
   `CompatibilityOptions`, as [ADR 0014](0014-opt-in-compatibility-profiles.md) leaves open.
 
@@ -194,8 +202,8 @@ that removes the listener, and may be called before any connect or listen.
 
 ### Confirmation
 
-- `endpoint-events.types.ts` and `session-events.types.ts` check the types of the events
-  and of both `onEvent` signatures, positive and negative.
+- `endpoint-events.types.ts` checks the types of the events and of both `onEvent`
+  signatures, positive and negative.
 - `endpoint-events.test.ts` checks the endpoint bus and `connectionId` on the memory
   transport: the order of the events, the `initiator` of each side, no event after
   `session-ended`, isolated listeners, the seeded ids, and nothing on a failed connection.

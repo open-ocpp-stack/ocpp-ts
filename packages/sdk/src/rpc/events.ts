@@ -161,7 +161,10 @@ export type SessionEvent = EventBase & Occurrence;
 
 /** The connection of a session, as its endpoint reports it. */
 type ConnectionOf = {
-  /** Opaque, unique per endpoint and never reused: a reconnection gets a new one. */
+  /**
+   * Opaque, and held by no other live connection of the endpoint: a reconnection gets a new
+   * one. That it is never reused over time is what the `ids` port of the endpoint promises.
+   */
   readonly connectionId: string;
   /** The station identity of the connection. */
   readonly identity: string;

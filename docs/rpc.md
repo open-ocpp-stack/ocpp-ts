@@ -1317,7 +1317,8 @@ from:
   leaves the link free, but the ids already drawn are spent: the station draws before the
   CSMS.
 - Listeners are isolated as those of a session: one that throws or rejects changes nothing for
-  the protocol or for the other listeners, and a slow one delays the session it listens to.
+  the protocol or for the other listeners. A slow one delays every session of the endpoint,
+  not only the one whose event it gets.
 
 ## Not yet
 
