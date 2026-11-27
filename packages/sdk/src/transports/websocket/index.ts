@@ -21,8 +21,29 @@ export type {
   WebSocketClientLimits,
   WebSocketConnection,
 } from "./connect.js";
-export type { ClientAdapter } from "./core/client.js";
+export type {
+  Authorize,
+  AuthorizeDecision,
+  AuthorizeRequest,
+  WebSocketCredentials,
+  WebSocketListenerSecurity,
+} from "./authorize.js";
+export type {
+  ClientAdapter,
+  ClientCapabilities,
+  ClientOpenOptions,
+  ClientTlsOptions,
+} from "./core/client.js";
 export type { ServerAdapter } from "./core/server.js";
+export type { ConnectionInfo, PeerCertificate } from "./core/socket.js";
+export type {
+  Secret,
+  WebSocketClientTls,
+  WebSocketConfigurationError,
+  WebSocketConfigurationReason,
+  WebSocketSecurity,
+  WebSocketTls,
+} from "./security.js";
 export { listenWebSocket } from "./listen.js";
 export type {
   AcceptedWebSocketConnection,

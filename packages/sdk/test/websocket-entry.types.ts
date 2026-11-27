@@ -15,20 +15,36 @@ import {
   wsServerAdapter,
 } from "../src/transports/websocket/index.js";
 import type {
+  Authorize,
+  AuthorizeDecision,
+  AuthorizeRequest,
   BunRequest,
   BunServer,
   BunServerAdapter,
   BunServerWebSocket,
   BunWebSocketHandler,
   ClientAdapter,
+  ClientCapabilities,
+  ClientOpenOptions,
+  ClientTlsOptions,
+  ConnectionInfo,
   ConnectWebSocketOptions,
   HandshakeFailure,
   ListenWebSocketOptions,
+  PeerCertificate,
+  Secret,
   ServerAdapter,
   WebSocketClientLimits,
+  WebSocketClientTls,
+  WebSocketConfigurationError,
+  WebSocketConfigurationReason,
   WebSocketConnection,
+  WebSocketCredentials,
   WebSocketListener,
   WebSocketListenerLimits,
+  WebSocketListenerSecurity,
+  WebSocketSecurity,
+  WebSocketTls,
   WsClientClass,
   WsHttpServer,
   WsServerClass,
@@ -54,8 +70,15 @@ const connectOptions: ConnectWebSocketOptions = {
   client,
   limits: { maxFrameBytes: 1024, handshakeTimeoutMs: 1000 } satisfies WebSocketClientLimits,
 };
-export const connecting: Promise<Result<WebSocketConnection<typeof station>, HandshakeFailure>> =
-  connectWebSocket(station, connectOptions);
+export const connecting: Promise<
+  Result<WebSocketConnection<typeof station>, HandshakeFailure | WebSocketConfigurationError>
+> = connectWebSocket(station, connectOptions);
+export type Refused = Expect<
+  Equal<
+    WebSocketConfigurationError,
+    { readonly kind: "configuration"; readonly reason: WebSocketConfigurationReason }
+  >
+>;
 
 const fromWs: ServerAdapter = wsServerAdapter(WebSocketServer satisfies WsServerClass, http);
 const bun: BunServerAdapter = bunServerAdapter();
@@ -94,3 +117,79 @@ export const bridging = entry.bridgeSocket;
 export const limit = entry.DEFAULT_MAX_FRAME_BYTES;
 // @ts-expect-error The adapter of a ws socket is internal.
 export const socket = entry.fromWs;
+
+// A station at a security profile, its secrets given as values or providers.
+const password: Secret = () => Promise.resolve("0123456789abcdef0123456789abcdef");
+const serverTls: WebSocketTls = { ca: "-----BEGIN CERTIFICATE-----", servername: "csms.example" };
+const clientTls: WebSocketClientTls = { ...serverTls, cert: () => "cert", key: "key" };
+export const profile2: ConnectWebSocketOptions = {
+  url: "wss://csms.example/ocpp",
+  identity: "CP1",
+  client,
+  security: { profile: 2, password, tls: serverTls } satisfies WebSocketSecurity,
+};
+export const profile3: WebSocketSecurity = { profile: 3, tls: clientTls };
+// @ts-expect-error Profile 2 needs a password.
+export const noPassword: WebSocketSecurity = { profile: 2 };
+// @ts-expect-error Profile 3 authenticates with its certificate, never a password.
+export const certAndPassword: WebSocketSecurity = { profile: 3, password, tls: clientTls };
+// @ts-expect-error Profile 3 needs the client certificate and its key.
+export const noCertificate: WebSocketSecurity = { profile: 3, tls: serverTls };
+// @ts-expect-error A configuration error names a reason of the union.
+export const unknownReason: WebSocketConfigurationReason = "expired-password";
+
+// What a custom client adapter declares and is given.
+export const capabilities: ClientCapabilities = { headers: true, tls: true };
+export type OpenOptions = Expect<
+  Equal<
+    Parameters<ClientAdapter["open"]>[4],
+    | { readonly headers?: Readonly<Record<string, string>>; readonly tls?: ClientTlsOptions }
+    | undefined
+  >
+>;
+export type SameOpenOptions = Expect<Equal<ClientOpenOptions["tls"], ClientTlsOptions | undefined>>;
+
+// A listener at a profile, whose `authorize` reads the request.
+const authorize: Authorize = async (request: AuthorizeRequest): Promise<AuthorizeDecision> => {
+  const credentials: WebSocketCredentials | undefined = request.credentials;
+  const certificate: PeerCertificate | undefined = request.peerCertificate;
+  const secure: boolean = request.secure;
+  return { ok: secure && (credentials !== undefined || certificate?.verified === true) };
+};
+const security: WebSocketListenerSecurity = { security: { profile: 2 }, authorize };
+export const secured: ListenWebSocketOptions = { server: fromWs, ...security };
+export const profile0: ListenWebSocketOptions = { server: fromWs, security: { profile: 0 } };
+// @ts-expect-error From profile 1, a listener needs `authorize`.
+export const unauthorized: ListenWebSocketOptions = { server: fromWs, security: { profile: 1 } };
+export const profile4: ListenWebSocketOptions = {
+  server: fromWs,
+  // @ts-expect-error Profile 4 does not exist.
+  security: { profile: 4 },
+  authorize,
+};
+// @ts-expect-error A decision is `ok: true` or `ok: false`, nothing else.
+export const maybe: AuthorizeDecision = { ok: "yes" };
+
+// What a custom server adapter tells the core of a connection.
+export const info: ConnectionInfo = {
+  path: "/ocpp/CP1",
+  header: () => undefined,
+  secure: true,
+  peerCertificate: undefined,
+};
+
+// The internals of the security profiles stay internal.
+// @ts-expect-error The plan of a configuration is internal.
+export const planning = entry.planSecurity;
+// @ts-expect-error The options a handshake opens with are internal.
+export const opened = entry.openOptions;
+// @ts-expect-error The checks of a listener are internal.
+export const checking = entry.checkSecurity;
+// @ts-expect-error The check of the transport is internal.
+export const transport = entry.checkTransport;
+// @ts-expect-error The refusal of a request is internal.
+export const refusing = entry.authRefused;
+// @ts-expect-error The summary of a certificate is built inside the adapters.
+export const summary = entry.peerCertificateOf;
+// @ts-expect-error The Basic codec is internal.
+export const decoding = entry.decodeBasicAuthorization;
