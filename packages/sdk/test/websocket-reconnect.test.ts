@@ -116,6 +116,25 @@ describe("a connector with reconnect, once its connection is lost", () => {
     await close(connection);
   });
 
+  it("closes from the connection-opened of the new connection", async () => {
+    const { station, time, told, open, flush, connection, socket } = await connected();
+    let closing: Promise<void> | undefined;
+    socket.ends(1000, true);
+    await flush();
+    endpointInternals(station, "station").events.on((event) => {
+      if (event.type === "connection-opened" && closing === undefined) closing = close(connection);
+    });
+    await time.advance(1000);
+    const next = open(1);
+    await flush();
+    expect(next.closes).toStrictEqual([1000]);
+    next.ends(1000, true);
+    await closing;
+    expect(connection.state).toBe("closed");
+    expect(told.at(-1)).toMatchObject({ type: "connection-closed", code: 1000 });
+    expect(time.pending).toBe(0);
+  });
+
   it("tells reconnect-scheduled after the connection-closed of the lost connection", async () => {
     const { told, flush, connection, socket } = await connected();
     socket.ends(1000, true);

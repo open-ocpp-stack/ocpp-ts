@@ -402,6 +402,21 @@ describe("closing a listener", () => {
     },
   );
 
+  it("from connection-opened of a connection, closes it with 1001 and gives it to no onConnection", async () => {
+    const { endpoint, time, listener, given, flush, request } = csms();
+    let closing: Promise<void> | undefined;
+    endpointInternals(endpoint, "csms").events.on((event) => {
+      if (event.type === "connection-opened" && closing === undefined) closing = close(listener);
+    });
+    const live = request("/CP1");
+    await flush();
+    await closing;
+    expect(given).toStrictEqual([]);
+    expect(live.log).toStrictEqual(["close 1001"]);
+    expect(listener.state).toBe("closed");
+    expect(time.pending).toBe(0);
+  });
+
   it("from session-opened of a connection, gives it to no onConnection", async () => {
     const { endpoint, time, listener, given, flush, request } = csms();
     let closing: Promise<void> | undefined;

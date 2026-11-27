@@ -100,6 +100,8 @@ export function openConnection(
   let end: SocketEnd | undefined;
   let resolve: (end: SocketEnd) => void;
   const ended = new Promise<SocketEnd>((done) => (resolve = done));
+  let transport: ReturnType<typeof bridgeSocket> | undefined;
+  let early: { readonly code: number | undefined } | undefined;
   let session: unknown;
   // Whether `openSession` returned: the session API knows the session only then,
   // while `session-opened` is told before. A drain asked from its listeners
@@ -119,7 +121,10 @@ export function openConnection(
     },
     close(code) {
       if (machine.state === "open") machine.to("closing");
-      transport.close(code);
+      // From a `connection-opened` listener, the bridge does not exist yet:
+      // it takes the close once created.
+      if (transport === undefined) early ??= { code };
+      else transport.close(code);
     },
     drain: () => (ready ? drained() : Promise.resolve().then(drained)),
     ended,
@@ -127,7 +132,7 @@ export function openConnection(
   opening?.opened(connection);
   // Before the bridge: it may refuse a frame kept while a replaced connection ended.
   events.report({ type: "connection-opened", ...of });
-  const transport = bridgeSocket(socket, {
+  const bridged = bridgeSocket(socket, {
     scheduler: endpoint.scheduler,
     ...(limits !== undefined && { limits }),
     closeBoundMs,
@@ -139,6 +144,8 @@ export function openConnection(
       resolve(given);
     },
   });
+  transport = bridged;
+  if (early !== undefined) bridged.close(early.code);
   const { clock, scheduler, ids, deadlines, historyOf, orphansOf, middleware, handlers } = endpoint;
   const { history, release } = historyOf(key);
   openSession({
@@ -160,7 +167,7 @@ export function openConnection(
     handlers,
     orphans: orphansOf(key),
     identity,
-    transport,
+    transport: bridged,
     // Known before the session is told its end.
     endpoint: { events, connectionId, initiator: () => end?.initiator ?? "network" },
   });
