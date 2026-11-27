@@ -54,6 +54,11 @@ export interface ConnectionInfo {
   /** A header of the request, read-only. */
   header(name: string): string | undefined;
   readonly remoteAddress?: string;
+  /**
+   * Whether the connection runs over TLS. Only `true` counts: an adapter that
+   * does not tell is taken as insecure, and refused from security profile 2.
+   */
+  readonly secure?: boolean;
   /** A summary of the certificate of the peer: none before #26. */
   readonly peerCertificate: undefined;
 }

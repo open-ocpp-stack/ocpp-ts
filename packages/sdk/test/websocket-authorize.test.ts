@@ -1,0 +1,402 @@
+// The security profiles of a listener (#26): the order of its checks, the
+// Basic header it requires at profiles 1 and 2, the transport security it
+// requires from profile 2, and `authorize`, over a fake adapter on virtual
+// time.
+import { afterEach, describe, expect, it } from "vite-plus/test";
+
+import { createCsms } from "../src/index.js";
+import type { EndpointEvent } from "../src/index.js";
+import { endpointInternals } from "../src/rpc/endpoint.js";
+import { createSeededIds, createVirtualTime } from "../src/testing/index.js";
+import type { AuthorizeRequest } from "../src/transports/websocket/authorize.js";
+import { close } from "../src/transports/websocket/close.js";
+import { encodeBasicAuthorization } from "../src/transports/websocket/core/basic-auth.js";
+import type { ServerAdapter, UpgradeRequest } from "../src/transports/websocket/core/server.js";
+import type { AcceptedSocket, SocketListener } from "../src/transports/websocket/core/socket.js";
+import { listenWebSocket } from "../src/transports/websocket/listen.js";
+import type { WebSocketListener } from "../src/transports/websocket/listen.js";
+import { offer16, offer201 } from "./session-peer.js";
+
+const PASSWORD = "s3cret-Pass_word.0123";
+const basic = (username: string, password = PASSWORD) =>
+  encodeBasicAuthorization(username, new TextEncoder().encode(password));
+
+interface FakeSocket extends AcceptedSocket {
+  readonly closes: number[];
+  readonly peer: SocketListener;
+}
+
+interface FakeRequest extends UpgradeRequest {
+  answer?: { accepted: string | undefined } | { refused: number } | "aborted";
+  complete(): FakeSocket;
+}
+
+interface Connection {
+  readonly headers?: Readonly<Record<string, string>>;
+  readonly secure?: boolean;
+}
+
+/** An adapter whose requests a test makes; `hold` keeps their accept pending. */
+function adapter(options: { hold?: boolean } = {}) {
+  let upgrade: ((request: UpgradeRequest) => void) | undefined;
+  const server: ServerAdapter = {
+    listen(next) {
+      upgrade = next;
+      return () => {};
+    },
+  };
+  const request = (path: string, connection: Connection = {}): FakeRequest => {
+    const headers = new Map(
+      Object.entries(connection.headers ?? {}).map(([name, value]) => [name.toLowerCase(), value]),
+    );
+    const info = {
+      path,
+      header: (name: string) => headers.get(name.toLowerCase()),
+      remoteAddress: "192.0.2.1",
+      peerCertificate: undefined,
+      ...(connection.secure !== undefined && { secure: connection.secure }),
+    };
+    let peer: SocketListener | undefined;
+    const made: FakeSocket = {
+      readyState: 1,
+      closes: [],
+      connection: info,
+      get peer() {
+        if (peer === undefined) throw new Error("Nothing listens");
+        return peer;
+      },
+      send: () => {},
+      close(code) {
+        made.closes.push(code);
+        queueMicrotask(() => peer?.close(code, true));
+      },
+      listen(listener) {
+        peer = listener;
+      },
+    };
+    let done: ((socket: AcceptedSocket | undefined) => void) | undefined;
+    const fake: FakeRequest = {
+      connection: info,
+      protocols: ["ocpp1.6", "ocpp2.0.1"],
+      accept(protocol, next) {
+        fake.answer = { accepted: protocol };
+        done = next;
+        if (!options.hold) next(made);
+      },
+      refuse: (status) => void (fake.answer = { refused: status }),
+      abort: () => void (fake.answer = "aborted"),
+      complete() {
+        if (options.hold) done?.(made);
+        return made;
+      },
+    };
+    if (upgrade === undefined) throw new Error("Not listening");
+    upgrade(fake);
+    return fake;
+  };
+  return { server, request };
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+function setup(offers: Parameters<typeof createCsms>[0]["offers"] = [offer16]) {
+  const time = createVirtualTime();
+  const csms = createCsms({
+    offers,
+    clock: time.clock,
+    scheduler: time.scheduler,
+    ids: createSeededIds(1),
+  });
+  const told: EndpointEvent[] = [];
+  endpointInternals(csms, "csms").events.on((event) => told.push(event));
+  const types = () => told.map(({ type }) => type);
+  return { time, csms, told, types };
+}
+
+/** An `authorize` that records each request and answers with `answer`. */
+function recording(answer: (request: AuthorizeRequest) => unknown = () => ({ ok: true })) {
+  const asked: AuthorizeRequest[] = [];
+  const authorize = (request: AuthorizeRequest) => {
+    asked.push(request);
+    return answer(request) as { ok: true };
+  };
+  return { asked, authorize };
+}
+
+const listeners: WebSocketListener[] = [];
+afterEach(async () => {
+  await Promise.all(listeners.splice(0).map((listener) => close(listener)));
+});
+function listen(...args: Parameters<typeof listenWebSocket>): WebSocketListener {
+  const listener = listenWebSocket(...args);
+  listeners.push(listener);
+  return listener;
+}
+
+describe("the security of listenWebSocket", () => {
+  it.each([1, 2, 3])("throws a TypeError at profile %i without authorize", (profile) => {
+    const { csms } = setup();
+    const { server } = adapter();
+    const options = { server, security: { profile } } as Parameters<typeof listenWebSocket>[1];
+    expect(() => listenWebSocket(csms, options)).toThrow(TypeError);
+  });
+
+  it.each<readonly [string, object]>([
+    ["profile 4", { security: { profile: 4 }, authorize: () => ({ ok: true }) }],
+    ["a security that is not one", { security: "1", authorize: () => ({ ok: true }) }],
+    ["an authorize that is not a function", { security: { profile: 1 }, authorize: true }],
+  ])("throws a TypeError with %s", (_case, security) => {
+    const { csms } = setup();
+    const { server } = adapter();
+    const options = { server, ...security } as Parameters<typeof listenWebSocket>[1];
+    expect(() => listenWebSocket(csms, options)).toThrow(TypeError);
+  });
+
+  it("asks authorize, at profile 0, with what it knows and never the header", async () => {
+    const { csms, types } = setup([offer201]);
+    const fake = adapter();
+    const { asked, authorize } = recording();
+    listen(csms, { server: fake.server, authorize });
+    const request = fake.request("/ocpp/CP1", { headers: { Authorization: basic("CP1") } });
+    expect(request.answer).toBeUndefined();
+    await settle();
+    expect(request.answer).toStrictEqual({ accepted: "ocpp2.0.1" });
+    expect(types()).toStrictEqual(["connection-opened", "session-opened"]);
+    expect(asked).toStrictEqual([
+      {
+        identity: "CP1",
+        version: "2.0.1",
+        subprotocol: "ocpp2.0.1",
+        credentials: { username: "CP1", password: new TextEncoder().encode(PASSWORD) },
+        secure: false,
+        peerCertificate: undefined,
+        remoteAddress: "192.0.2.1",
+      },
+    ]);
+    expect(JSON.stringify(asked)).not.toContain(PASSWORD);
+    expect(JSON.stringify(asked)).not.toContain(String(PASSWORD.charCodeAt(0)));
+  });
+
+  it.each<readonly [string, Connection]>([
+    ["no header at profile 0", {}],
+    ["a malformed header at profile 0", { headers: { Authorization: "Basic !!" } }],
+  ])("asks authorize without credentials with %s", async (_case, connection) => {
+    const { csms } = setup();
+    const fake = adapter();
+    const { asked, authorize } = recording();
+    listen(csms, { server: fake.server, authorize });
+    fake.request("/CP1", connection);
+    await settle();
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).not.toHaveProperty("credentials");
+  });
+
+  it("passes the credentials at profile 3, without requiring them", async () => {
+    const { csms } = setup();
+    const fake = adapter();
+    const { asked, authorize } = recording();
+    listen(csms, { server: fake.server, security: { profile: 3 }, authorize });
+    fake.request("/CP1", { secure: true });
+    fake.request("/CP2", { secure: true, headers: { Authorization: basic("other") } });
+    await settle();
+    expect(asked.map((request) => request.credentials?.username)).toStrictEqual([
+      undefined,
+      "other",
+    ]);
+    expect(asked.map(({ secure }) => secure)).toStrictEqual([true, true]);
+  });
+
+  it.each<readonly [string, Connection]>([
+    ["no Authorization header", {}],
+    ["a header that is not Basic", { headers: { Authorization: "Bearer abc" } }],
+    ["a malformed Basic header", { headers: { Authorization: "Basic Q1AxOg=" } }],
+    ["a username other than the identity", { headers: { Authorization: basic("CP2") } }],
+  ])("refuses with 401, without asking authorize, %s at profile 1", async (_case, connection) => {
+    const { csms, told } = setup();
+    const fake = adapter();
+    const { asked, authorize } = recording();
+    listen(csms, { server: fake.server, security: { profile: 1 }, authorize });
+    const request = fake.request("/CP1", connection);
+    await settle();
+    expect(request.answer).toStrictEqual({ refused: 401 });
+    expect(asked).toStrictEqual([]);
+    expect(told).toStrictEqual([
+      {
+        type: "handshake-rejected",
+        failure: { kind: "auth-refused" },
+        identity: "CP1",
+        sequence: 1,
+        at: expect.any(String),
+      },
+    ]);
+  });
+
+  it.each<readonly [string, Connection]>([
+    ["an adapter that does not tell", {}],
+    ["a connection that is not secure", { secure: false }],
+  ])("aborts with no answer, from profile 2, %s", async (_case, connection) => {
+    for (const profile of [2, 3] as const) {
+      const { csms, told } = setup();
+      const fake = adapter();
+      const { asked, authorize } = recording();
+      listen(csms, { server: fake.server, security: { profile }, authorize });
+      const request = fake.request("/CP1", {
+        ...connection,
+        headers: { Authorization: basic("CP1") },
+      });
+      await settle();
+      expect(request.answer).toBe("aborted");
+      expect(asked).toStrictEqual([]);
+      expect(told).toMatchObject([
+        {
+          type: "handshake-rejected",
+          failure: { kind: "tls", reason: "protocol" },
+          identity: "CP1",
+        },
+      ]);
+      expect(told).toHaveLength(1);
+    }
+  });
+
+  it("accepts a secure connection at profile 2 with the Basic header of its identity", async () => {
+    const { csms, types } = setup();
+    const fake = adapter();
+    const { asked, authorize } = recording();
+    listen(csms, { server: fake.server, security: { profile: 2 }, authorize });
+    const request = fake.request("/CP1", {
+      secure: true,
+      headers: { Authorization: basic("CP1") },
+    });
+    await settle();
+    expect(request.answer).toStrictEqual({ accepted: "ocpp1.6" });
+    expect(asked).toMatchObject([{ secure: true, credentials: { username: "CP1" } }]);
+    expect(types()).toStrictEqual(["connection-opened", "session-opened"]);
+  });
+
+  it.each<readonly [string, () => unknown]>([
+    ["refuses", () => ({ ok: false })],
+    [
+      "throws",
+      () => {
+        throw new Error(`leak ${PASSWORD}`);
+      },
+    ],
+    ["rejects", () => Promise.reject(new Error(`leak ${PASSWORD}`))],
+    ["answers something else", () => ({ ok: "yes" })],
+    ["answers nothing", () => undefined],
+  ])("refuses with 401 when authorize %s", async (_case, answer) => {
+    const { csms, told } = setup();
+    const fake = adapter();
+    const { authorize } = recording(answer);
+    listen(csms, { server: fake.server, security: { profile: 1 }, authorize });
+    const request = fake.request("/CP1", { headers: { Authorization: basic("CP1") } });
+    await settle();
+    expect(request.answer).toStrictEqual({ refused: 401 });
+    expect(told).toMatchObject([
+      { type: "handshake-rejected", failure: { kind: "auth-refused" }, identity: "CP1" },
+    ]);
+    expect(told).toHaveLength(1);
+    expect(JSON.stringify(told)).not.toContain("leak");
+  });
+});
+
+describe("a handshake waiting for authorize", () => {
+  /** An `authorize` whose answers the test gives. */
+  function deferred() {
+    const answers: ((decision: { ok: boolean }) => void)[] = [];
+    const authorize = () =>
+      new Promise<{ ok: true }>((resolve) => answers.push(resolve as (d: { ok: boolean }) => void));
+    return { answers, authorize };
+  }
+
+  it("stays pending under its timeout, and an answer after it opens nothing", async () => {
+    const { csms, time, told } = setup();
+    const fake = adapter();
+    const { answers, authorize } = deferred();
+    listen(csms, { server: fake.server, authorize, limits: { handshakeTimeoutMs: 50 } });
+    const request = fake.request("/CP1");
+    await time.advance(50);
+    expect(request.answer).toBe("aborted");
+    expect(told).toMatchObject([{ failure: { kind: "timeout" }, identity: "CP1" }]);
+    answers[0]?.({ ok: true });
+    await settle();
+    expect(request.answer).toBe("aborted");
+    expect(told).toHaveLength(1);
+  });
+
+  it("is aborted by the close of the listener, and an answer after it opens nothing", async () => {
+    const { csms, told } = setup();
+    const fake = adapter();
+    const { answers, authorize } = deferred();
+    const listener = listenWebSocket(csms, { server: fake.server, authorize });
+    const request = fake.request("/CP1");
+    await close(listener);
+    expect(request.answer).toBe("aborted");
+    answers[0]?.({ ok: true });
+    await settle();
+    expect(request.answer).toBe("aborted");
+    expect(told).toMatchObject([{ failure: { kind: "aborted" }, identity: "CP1" }]);
+    expect(told).toHaveLength(1);
+  });
+
+  it("counts against the pending handshakes", async () => {
+    const { csms } = setup();
+    const fake = adapter();
+    const { authorize } = deferred();
+    listen(csms, { server: fake.server, authorize, limits: { maxPendingHandshakes: 1 } });
+    fake.request("/CP1");
+    expect(fake.request("/CP2").answer).toStrictEqual({ refused: 503 });
+  });
+});
+
+describe("a second connection of an identity, with authorize", () => {
+  /** Lets in only the password of the test. */
+  const authorize = (request: AuthorizeRequest) => ({
+    ok:
+      request.credentials !== undefined &&
+      new TextDecoder().decode(request.credentials.password) === PASSWORD,
+  });
+
+  it.each(["replace", "refuse"] as const)(
+    "is refused with 401, not 409, when unauthorized, leaving the first untouched (%s)",
+    async (duplicates) => {
+      const { csms, told, types } = setup();
+      const fake = adapter();
+      listen(csms, { server: fake.server, security: { profile: 1 }, authorize, duplicates });
+      const first = fake.request("/CP1", { headers: { Authorization: basic("CP1") } });
+      await settle();
+      const wrong = basic("CP1", "not-the-password-0123");
+      const second = fake.request("/CP1", { headers: { Authorization: wrong } });
+      await settle();
+      expect(second.answer).toStrictEqual({ refused: 401 });
+      expect(first.complete().closes).toStrictEqual([]);
+      expect(types()).toStrictEqual(["connection-opened", "session-opened", "handshake-rejected"]);
+      expect(told.at(-1)).toMatchObject({ failure: { kind: "auth-refused" }, identity: "CP1" });
+    },
+  );
+
+  it("replaces the first once authorized, or is refused with 409 after authorize", async () => {
+    for (const duplicates of ["replace", "refuse"] as const) {
+      const { csms, told } = setup();
+      const fake = adapter();
+      listen(csms, { server: fake.server, security: { profile: 1 }, authorize, duplicates });
+      const header = { Authorization: basic("CP1") };
+      const first = fake.request("/CP1", { headers: header });
+      await settle();
+      const second = fake.request("/CP1", { headers: header });
+      // Nothing happens to the first while authorize has not answered.
+      expect(second.answer).toBeUndefined();
+      expect(first.complete().closes).toStrictEqual([]);
+      await settle();
+      if (duplicates === "replace") {
+        expect(second.answer).toStrictEqual({ accepted: "ocpp1.6" });
+        expect(first.complete().closes).toStrictEqual([1000]);
+        expect(told.filter(({ type }) => type === "connection-opened")).toHaveLength(2);
+      } else {
+        expect(second.answer).toStrictEqual({ refused: 409 });
+        expect(first.complete().closes).toStrictEqual([]);
+        expect(told.at(-1)).toMatchObject({ failure: { kind: "duplicate-identity" } });
+      }
+    }
+  });
+});

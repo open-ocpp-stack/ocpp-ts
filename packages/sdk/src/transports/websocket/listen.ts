@@ -11,6 +11,8 @@ import type { Endpoint, Offers, SessionOf } from "../../rpc/endpoint.js";
 import { observe } from "../../rpc/events.js";
 import type { HandshakeFailure } from "../../rpc/handshake.js";
 import type { Scheduler } from "../../rpc/ports.js";
+import { authRefused, checkListenerSecurity, checkSecurity } from "./authorize.js";
+import type { WebSocketListenerSecurity } from "./authorize.js";
 import { closable } from "./close.js";
 import { DEFAULT_MAX_FRAME_BYTES } from "./core/bridge.js";
 import type { SocketLimits } from "./core/bridge.js";
@@ -55,10 +57,12 @@ export interface AcceptedWebSocketConnection<C extends Endpoint<"csms", Offers>>
   readonly session: SessionOf<C>;
 }
 
-/** What `listenWebSocket` takes besides its CSMS. */
-export interface ListenWebSocketOptions<
-  C extends Endpoint<"csms", Offers> = Endpoint<"csms", Offers>,
-> {
+/** What `listenWebSocket` takes besides its CSMS: its security profile too. */
+export type ListenWebSocketOptions<C extends Endpoint<"csms", Offers> = Endpoint<"csms", Offers>> =
+  ListenerOptions<C> & WebSocketListenerSecurity;
+
+/** What `listenWebSocket` takes besides its CSMS and its security profile. */
+interface ListenerOptions<C extends Endpoint<"csms", Offers>> {
   /** The server adapter of the runtime, whose upgrades the listener answers. */
   readonly server: ServerAdapter;
   readonly limits?: WebSocketListenerLimits;
@@ -101,6 +105,8 @@ interface Handshake {
   cancel: () => void;
   /** Its socket, once accepted, while it waits for the claims it replaces to end. */
   socket?: AcceptedSocket;
+  /** Its claim on the identity, once authorized. */
+  claim?: Claim;
 }
 
 /**
@@ -205,7 +211,7 @@ function watched(socket: AcceptedSocket, ended: () => void): AcceptedSocket {
 }
 
 // HTTP statuses: 404 for an identity is a SHOULD (J16 §3.2, J201 §3.2, J21
-// §3.3); 409 and 503 are implementation policy. So is 1002, the close code
+// §3.3); 409 and 503 are implementation policy, as is 401 (`authorize.ts`). So is 1002, the close code
 // after a handshake with no subprotocol, which OCPP does not name.
 const statuses = { identity: 404, duplicate: 409, limit: 503 };
 const NO_SUBPROTOCOL = 1002;
@@ -214,12 +220,14 @@ const NO_SUBPROTOCOL = 1002;
  * Listens for stations on `server`, for `csms`. Each request to upgrade is
  * checked in this order: the limits, then the subprotocol, chosen by the order
  * of the station among those that the CSMS offers, then the identity of the
- * last path segment, valid for the version of that subprotocol. Then a second
- * connection of an identity replaces the first (`duplicates: "replace"`, by
+ * last path segment, valid for the version of that subprotocol, then the
+ * security of its profile and `authorize` (see `checkSecurity`). Only then
+ * does a second connection of an identity replace the first (`duplicates: "replace"`, by
  * default, once the runtime accepted the new handshake: its session ends
  * before the new one opens) or is refused with 409 (`"refuse"`); OCPP says
  * nothing of it, so both are implementation policy. A handshake refused at
- * any point before its socket is accepted leaves the first untouched.
+ * any point before its socket is accepted leaves the first untouched, and a
+ * peer refused by `authorize` cannot learn which identities are connected.
  *
  * Each refusal is told as `handshake-rejected` to the endpoint, with the
  * identity only when it was valid. With no acceptable subprotocol, the
@@ -233,7 +241,8 @@ const NO_SUBPROTOCOL = 1002;
  *
  * @throws TypeError when `csms` was not created by `createCsms`, `duplicates`
  * is neither `"replace"` nor `"refuse"`, `compression` is not a boolean,
- * `onConnection` is not a function, or
+ * `onConnection` is not a function, `security` is not a profile from 0 to 3
+ * or comes without `authorize` from profile 1, or
  * `compatibility` is malformed, as
  * that of `defineOffer`, or has a profile that does not list the version of an
  * offer of the CSMS, or a limit is invalid: `maxFrameBytes` not an integer from
@@ -264,6 +273,7 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
     checkCount(limits.maxConnections, "maxConnections");
   }
   checkDelay(limits.handshakeTimeoutMs, "handshakeTimeoutMs", 0, true);
+  const security = checkListenerSecurity(options);
   const overrides = checkConnectionCompatibility(
     compatibility === undefined ? undefined : { csms: compatibility },
   );
@@ -300,17 +310,18 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
     pending.delete(handshake);
     return true;
   };
-  const fail = (handshake: Handshake, claim: Claim, failure: HandshakeFailure): void => {
+  const fail = (handshake: Handshake, failure: HandshakeFailure, status?: number): void => {
     if (!settle(handshake)) return;
-    const { identity, key } = handshake;
+    const { identity, key, claim } = handshake;
     // A refused handshake replaced nothing: the claim it found takes the identity back.
-    if (claims.get(key) === claim) {
+    if (claim !== undefined && claims.get(key) === claim) {
       const found = predecessors(claim)[0];
       if (found === undefined) claims.delete(key);
       else claims.set(key, found);
     }
-    if (handshake.socket === undefined) handshake.request.abort();
-    else dismiss(handshake.socket, 1000);
+    if (handshake.socket !== undefined) dismiss(handshake.socket, 1000);
+    else if (status === undefined) handshake.request.abort();
+    else handshake.request.refuse(status);
     reject(failure, identity);
   };
 
@@ -388,10 +399,15 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
     // ASCII lowercase on every version: normative from 2.0.1, implementation
     // policy on 1.6, so the versions of two connections never split a station.
     const key = identityKey(identity);
-    const previous = claims.get(key);
-    if (previous !== undefined && duplicates === "refuse") {
-      reject({ kind: "duplicate-identity" }, identity);
-      return request.refuse(statuses.duplicate);
+    const checked = checkSecurity(security, request.connection, {
+      identity,
+      version: offer.version,
+      subprotocol,
+    });
+    if (!checked.ok) {
+      const { failure, status } = checked.error;
+      reject(failure, identity);
+      return status === undefined ? request.abort() : request.refuse(status);
     }
     const handshake: Handshake = {
       request,
@@ -399,14 +415,32 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
       key,
       done: false,
       cancel: scheduler.schedule(bounds.handshakeTimeoutMs, () =>
-        fail(handshake, claim, { kind: "timeout" }),
+        fail(handshake, { kind: "timeout" }),
       ),
     };
+    pending.set(handshake, () => fail(handshake, { kind: "aborted" }));
+    const authorized = checked.value;
+    if (authorized === undefined) return admit(handshake, subprotocol, offer);
+    // Pending meanwhile, under its timeout: an answer after it ended is ignored.
+    void authorized.then((accepted) => {
+      if (handshake.done) return;
+      if (!accepted) return fail(handshake, authRefused.failure, authRefused.status);
+      admit(handshake, subprotocol, offer);
+    });
+  };
+
+  // After `authorize`: an unauthorized peer never reaches the duplicates.
+  const admit = (handshake: Handshake, subprotocol: string, offer: OfferInternals): void => {
+    const { request, identity, key } = handshake;
+    const previous = claims.get(key);
+    if (previous !== undefined && duplicates === "refuse") {
+      return fail(handshake, { kind: "duplicate-identity" }, statuses.duplicate);
+    }
     let connection: OpenConnection | undefined;
     let closed = false;
     const claim: Claim = {
       replace: () =>
-        connection === undefined ? fail(handshake, claim, { kind: "aborted" }) : connection.close(),
+        connection === undefined ? fail(handshake, { kind: "aborted" }) : connection.close(),
       whenEnded: (next) => (connection === undefined ? next() : void connection.ended.then(next)),
       terminate() {
         const terminate = handshake.socket?.terminate;
@@ -419,14 +453,12 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
       },
       previous,
     };
-    pending.set(handshake, () => claim.replace());
+    handshake.claim = claim;
     claims.set(key, claim);
-    // #26: `authorize` runs here, after every check above and before anything
-    // replaces `previous`: a handshake it refuses never touches that claim.
     request.accept(subprotocol, (socket) => {
       if (handshake.done || socket === undefined) {
         if (socket !== undefined) dismiss(socket, 1000);
-        return fail(handshake, claim, { kind: "network" });
+        return fail(handshake, { kind: "network" });
       }
       // Accepted: nothing may refuse it any more, so its timeout is disarmed
       // before the claims it found end, which they do before its session
@@ -435,7 +467,7 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
       // after `handshakeTimeoutMs` are terminated, and closing the listener
       // drops it.
       handshake.cancel();
-      const kept = watched(socket, () => fail(handshake, claim, { kind: "network" }));
+      const kept = watched(socket, () => fail(handshake, { kind: "network" }));
       // The relay: once it fails, `dismiss` still hears a close it kept.
       handshake.socket = kept;
       const found = predecessors(claim);

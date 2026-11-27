@@ -27,7 +27,8 @@ import type { WsSocket } from "./ws-socket.js";
 interface IncomingRequest {
   readonly url?: string | undefined;
   readonly headers: Readonly<Record<string, string | readonly string[] | undefined>>;
-  readonly socket: { readonly remoteAddress?: string | undefined };
+  /** `encrypted` is `true` on the TLS socket of an `https.Server`. */
+  readonly socket: { readonly remoteAddress?: string | undefined; readonly encrypted?: unknown };
 }
 
 /** The part of the network socket of an upgrade that the adapter uses. */
@@ -73,6 +74,7 @@ export interface WsServerClass {
 
 // The reason phrases of the statuses the core refuses with.
 const reasons: Readonly<Record<number, string>> = {
+  401: "Unauthorized",
   404: "Not Found",
   409: "Conflict",
   503: "Service Unavailable",
@@ -115,6 +117,7 @@ export function wsServerAdapter(WebSocketServer: WsServerClass, http: WsHttpServ
           ...(request.socket.remoteAddress !== undefined && {
             remoteAddress: request.socket.remoteAddress,
           }),
+          secure: request.socket.encrypted === true,
           peerCertificate: undefined,
         });
         let answered = false;

@@ -1,11 +1,23 @@
 // Compiled by `check`, not run. The `security` option of `connectWebSocket`
-// (#26): the profiles it takes, and the password each one needs or refuses.
-import WebSocket from "ws";
+// (#26): the profiles it takes, and the password each one needs or refuses;
+// the `security` and `authorize` of `listenWebSocket`.
+import { createServer } from "node:http";
 
-import { createStation } from "../src/index.js";
+import WebSocket, { WebSocketServer } from "ws";
+
+import { createCsms, createStation } from "../src/index.js";
 import { wsClient } from "../src/transports/websocket/adapters/ws-client.js";
+import { wsServerAdapter } from "../src/transports/websocket/adapters/ws-server.js";
+import type {
+  Authorize,
+  AuthorizeDecision,
+  AuthorizeRequest,
+  WebSocketCredentials,
+} from "../src/transports/websocket/authorize.js";
 import type { ClientAdapter, ClientCapabilities } from "../src/transports/websocket/core/client.js";
 import { connectWebSocket } from "../src/transports/websocket/connect.js";
+import { listenWebSocket } from "../src/transports/websocket/listen.js";
+import type { WebSocketListener } from "../src/transports/websocket/listen.js";
 import type {
   Secret,
   WebSocketConfigurationError,
@@ -72,3 +84,44 @@ export const misdeclared: ClientCapabilities = { headers: "yes" };
 export type Secrets = Expect<Equal<Secret, string | (() => string | PromiseLike<string>)>>;
 // @ts-expect-error The headers an adapter is given are strings.
 export const headers: Parameters<ClientAdapter["open"]>[4] = { headers: { Authorization: 1 } };
+
+// The `security` and `authorize` options of `listenWebSocket`.
+const csms = createCsms({ offers: [offer16] });
+const server = wsServerAdapter(WebSocketServer, createServer());
+const allow: Authorize = () => ({ ok: true });
+const decide: Authorize = async (request) =>
+  Promise.resolve({ ok: request.credentials?.username === request.identity });
+
+export const plain: WebSocketListener = listenWebSocket(csms, { server });
+listenWebSocket(csms, { server, security: { profile: 0 } });
+listenWebSocket(csms, { server, authorize: allow });
+listenWebSocket(csms, { server, security: { profile: 1 }, authorize: allow });
+listenWebSocket(csms, { server, security: { profile: 2 }, authorize: decide });
+listenWebSocket(csms, {
+  server,
+  security: { profile: 3 },
+  authorize: decide,
+  duplicates: "refuse",
+});
+
+// @ts-expect-error Profile 1 needs authorize.
+listenWebSocket(csms, { server, security: { profile: 1 } });
+// @ts-expect-error Profile 2 needs authorize.
+listenWebSocket(csms, { server, security: { profile: 2 } });
+// @ts-expect-error Profile 3 needs authorize.
+listenWebSocket(csms, { server, security: { profile: 3 } });
+// @ts-expect-error No profile 4.
+listenWebSocket(csms, { server, security: { profile: 4 }, authorize: allow });
+// @ts-expect-error A decision is { ok }, not a boolean.
+listenWebSocket(csms, { server, security: { profile: 1 }, authorize: () => true });
+
+export type Credentials = Expect<
+  Equal<AuthorizeRequest["credentials"], WebSocketCredentials | undefined>
+>;
+export type Password = Expect<Equal<WebSocketCredentials["password"], Uint8Array>>;
+export type Certificate = Expect<Equal<AuthorizeRequest["peerCertificate"], undefined>>;
+export type Decision = Expect<
+  Equal<AuthorizeDecision, { readonly ok: true } | { readonly ok: false }>
+>;
+// @ts-expect-error The request never carries the header.
+export const header: AuthorizeRequest["authorization"] = "Basic";
