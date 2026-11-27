@@ -10,7 +10,7 @@ import type { SocketLimits } from "./core/bridge.js";
 import type { ClientAdapter, ClientOutcome } from "./core/client.js";
 import { checkSelected } from "./core/subprotocol.js";
 import { openConnection } from "./open.js";
-import type { OpenConnection } from "./open.js";
+import type { OpenConnection, Opening } from "./open.js";
 
 // Implementation policy, as in `listen.ts`: OCPP names no close code.
 const NO_SUBPROTOCOL = 1002;
@@ -30,6 +30,8 @@ export interface Attempt {
   readonly signal?: AbortSignal | undefined;
   /** The ids of the past connections of the connector, which its connection may not have. */
   readonly past?: ReadonlySet<string> | undefined;
+  /** Told of the connection before its events (see `openConnection`). */
+  readonly opening?: Opening | undefined;
 }
 
 /**
@@ -52,6 +54,7 @@ export function attemptConnection(
     handshakeTimeoutMs,
     signal,
     past,
+    opening,
   } = attempt;
   if (signal?.aborted) return Promise.resolve({ ok: false, error: { kind: "aborted" } });
   return new Promise((resolve, reject) => {
@@ -90,6 +93,7 @@ export function attemptConnection(
               identity,
               limits: socketLimits,
               past,
+              opening,
             });
           } catch (error) {
             // The ids of the endpoint failed: it closed the socket.

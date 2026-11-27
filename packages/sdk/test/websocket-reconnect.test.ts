@@ -71,7 +71,7 @@ function setup(
   const scheduled = () => told.filter(({ type }) => type === "reconnect-scheduled");
   const opens = () =>
     told.flatMap((event) => (event.type === "connection-opened" ? [event.connectionId] : []));
-  return { time, told, opened, connect, open, flush, scheduled, opens };
+  return { station, time, told, opened, connect, open, flush, scheduled, opens };
 }
 
 async function connected(options: Parameters<typeof setup>[0] = {}) {
@@ -112,6 +112,34 @@ describe("a connector with reconnect, once its connection is lost", () => {
     await close(connection);
     expect(connection.state).toBe("closed");
     expect(time.pending).toBe(0);
+  });
+
+  // The session of the new connection exists from `session-opened` on.
+  it("gives the new connection to the listeners of its opening events", async () => {
+    const { station, time, open, flush, connection, socket } = await connected();
+    const { connectionId, session } = connection;
+    const seen: { type: string; id: string; current: boolean; state: string }[] = [];
+    endpointInternals(station, "station").events.on((event) => {
+      if (event.type !== "connection-opened" && event.type !== "session-opened") return;
+      seen.push({
+        type: event.type,
+        id: connection.connectionId,
+        current: connection.session !== session,
+        state: connection.state,
+      });
+    });
+    socket.ends(1000, true);
+    await flush();
+    await time.advance(1000);
+    open(1);
+    await flush();
+    const id = connection.connectionId;
+    expect(id).not.toBe(connectionId);
+    expect(seen).toStrictEqual([
+      { type: "connection-opened", id, current: false, state: "connected" },
+      { type: "session-opened", id, current: true, state: "connected" },
+    ]);
+    await close(connection);
   });
 
   it("tells reconnect-scheduled after the connection-closed of the lost connection", async () => {

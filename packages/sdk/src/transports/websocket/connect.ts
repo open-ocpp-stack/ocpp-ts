@@ -68,6 +68,10 @@ declare const connection: unique symbol;
  * and session. `close` it to end them. A session read from it, then kept,
  * stays that of its connection: once that connection ended, its calls settle
  * as at any end of a connection, and are never sent again.
+ *
+ * Once a reconnection opens, the listeners of its `connection-opened` read
+ * its new `connectionId` and `connected` state, but still the session of the
+ * previous connection: read `session` from its `session-opened` on.
  */
 export interface WebSocketConnection<S extends Endpoint<"station", Offers>> {
   readonly [connection]: true;
@@ -171,7 +175,7 @@ export function connectWebSocket<const S extends Endpoint<"station", Offers>>(
   // Before the connector: an aborted signal holds no identity.
   if (signal?.aborted) return Promise.resolve({ ok: false, error: { kind: "aborted" } });
 
-  const attempt: Attempting = (attemptSignal, past) =>
+  const attempt: Attempting = (attemptSignal, past, opening) =>
     attemptConnection(endpoint, {
       client,
       target,
@@ -182,6 +186,7 @@ export function connectWebSocket<const S extends Endpoint<"station", Offers>>(
       handshakeTimeoutMs,
       signal: attemptSignal,
       past,
+      opening,
     });
   // The handle of the connector is that of its type.
   return connectStation(station, identity, attempt, {

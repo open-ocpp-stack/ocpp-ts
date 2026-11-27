@@ -7,7 +7,7 @@ import type { HandshakeFailure } from "../../rpc/handshake.js";
 import type { Scheduler } from "../../rpc/ports.js";
 import { closable } from "./close.js";
 import type { ConnectFailure, ConnectorState } from "./connect.js";
-import type { OpenConnection } from "./open.js";
+import type { OpenConnection, Opening } from "./open.js";
 import { stateMachine, transitions } from "./states.js";
 import type { StateMachine } from "./states.js";
 
@@ -32,10 +32,14 @@ export interface ConnectorHandle {
   readonly session: unknown;
 }
 
-/** One attempt, aborted by `signal`, whose connection has none of the `past` ids. */
+/**
+ * One attempt, aborted by `signal`, whose connection has none of the `past`
+ * ids, and of which `opening` is told before its events.
+ */
 export type Attempting = (
   signal: AbortSignal | undefined,
   past: ReadonlySet<string>,
+  opening?: Opening,
 ) => Promise<Result<OpenConnection, HandshakeFailure>>;
 
 /** How a connector connects again once its connection is lost. */
@@ -107,21 +111,45 @@ export function connectStation(
         return attempted;
       }
       let current = attempted.value;
+      let session = current.session;
 
       const lost = (): void => {
         if (closing || reconnect === undefined) return closed();
         schedule(reconnect, 1);
       };
+      const take = (opened: OpenConnection): void => {
+        current = opened;
+        machine.to("connected");
+        void opened.ended.then(lost);
+      };
+      // A reconnection takes its connection before its events are told: their
+      // listeners read it from the handle, its session from `session-opened`.
+      const opening = (): Opening => {
+        let taken = false;
+        return {
+          opened(opened) {
+            past.add(opened.connectionId);
+            // Unless `close` came during the attempt: `adopt` closes it.
+            if (closing) return;
+            taken = true;
+            take(opened);
+          },
+          created(created) {
+            if (taken) session = created;
+          },
+        };
+      };
       const adopt = (opened: OpenConnection): Promise<void> | void => {
         past.add(opened.connectionId);
+        if (current === opened) return;
         current = opened;
         if (closing) {
           // `close` came once the attempt had opened it.
           opened.close();
           return opened.ended.then(closed);
         }
-        machine.to("connected");
-        void opened.ended.then(lost);
+        session = opened.session;
+        take(opened);
       };
       const schedule = (given: Reconnection, number: number): void => {
         let delay: number;
@@ -139,7 +167,7 @@ export function connectStation(
         machine.to("connecting");
         const controller = new AbortController();
         stop = () => controller.abort();
-        attempting = attempt(controller.signal, past).then(
+        attempting = attempt(controller.signal, past, opening()).then(
           (outcome) => {
             stop = undefined;
             attempting = undefined;
@@ -155,7 +183,8 @@ export function connectStation(
         );
       };
 
-      adopt(current);
+      past.add(current.connectionId);
+      take(current);
       const handle: ConnectorHandle = Object.freeze({
         get state() {
           return machine.state;
@@ -164,7 +193,7 @@ export function connectStation(
           return current.connectionId;
         },
         get session() {
-          return current.session;
+          return session;
         },
       });
       closable(handle, async () => {

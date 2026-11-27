@@ -153,6 +153,11 @@ export function openSession<
   readonly history: CallHistory;
   /** Called once, when the session ends. */
   readonly ended?: () => void;
+  /**
+   * Called with the session before `session-opened` is told, so that a
+   * listener of that event can already reach it (a reconnecting connector).
+   */
+  readonly created?: (session: Session<V, B, R>) => void;
   readonly identity: string;
   readonly transport: Transport;
   /**
@@ -172,6 +177,7 @@ export function openSession<
   const { version } = offer;
   const session = Object.freeze({ version, binding, role }) as unknown as Session<V, B, R>;
   const { events, connectionId, initiator } = endpoint;
+  options.created?.(session);
   // Before the engine, which may subscribe to a transport that has frames.
   const connection = events.open({ connectionId, identity });
   const release = options.ended;

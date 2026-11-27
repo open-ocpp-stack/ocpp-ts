@@ -38,6 +38,14 @@ export interface OpenConnection {
   readonly ended: Promise<SocketEnd>;
 }
 
+/** What a connector learns of a connection before its events are told. */
+export interface Opening {
+  /** Before `connection-opened`: its session is not created yet. */
+  readonly opened: (connection: OpenConnection) => void;
+  /** Before `session-opened`. */
+  readonly created: (session: unknown) => void;
+}
+
 /**
  * Opens the session of `socket` on `offer`.
  *
@@ -56,10 +64,11 @@ export function openConnection(
     readonly limits: SocketLimits | undefined;
     /** Ids the connection may not have: those of the past connections of its connector. */
     readonly past?: ReadonlySet<string> | undefined;
+    readonly opening?: Opening | undefined;
   },
 ): OpenConnection {
   const { events } = endpoint;
-  const { role, offer, socket, identity, key = identity, limits, past } = options;
+  const { role, offer, socket, identity, key = identity, limits, past, opening } = options;
   let connectionId: string;
   try {
     // Before the first message id of the session.
@@ -74,6 +83,22 @@ export function openConnection(
   let end: SocketEnd | undefined;
   let resolve: (end: SocketEnd) => void;
   const ended = new Promise<SocketEnd>((done) => (resolve = done));
+  let session: unknown;
+  const connection: OpenConnection = {
+    connectionId,
+    get session() {
+      return session;
+    },
+    get state() {
+      return machine.state;
+    },
+    close() {
+      if (machine.state === "open") machine.to("closing");
+      transport.close();
+    },
+    ended,
+  };
+  opening?.opened(connection);
   // Before the bridge: it may refuse a frame kept while a replaced connection ended.
   events.report({ type: "connection-opened", ...of });
   const transport = bridgeSocket(socket, {
@@ -89,7 +114,11 @@ export function openConnection(
   });
   const { clock, scheduler, ids, deadlines, historyOf, orphansOf, middleware, handlers } = endpoint;
   const { history, release } = historyOf(key);
-  const session = openSession({
+  openSession({
+    created(created) {
+      session = created;
+      opening?.created(created);
+    },
     offer,
     binding: "json",
     role,
@@ -108,16 +137,5 @@ export function openConnection(
     // Known before the session is told its end.
     endpoint: { events, connectionId, initiator: () => end?.initiator ?? "network" },
   });
-  return {
-    connectionId,
-    session,
-    get state() {
-      return machine.state;
-    },
-    close() {
-      if (machine.state === "open") machine.to("closing");
-      transport.close();
-    },
-    ended,
-  };
+  return connection;
 }
