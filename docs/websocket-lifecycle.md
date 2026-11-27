@@ -26,12 +26,12 @@ Section references use these abbreviations for the pinned OCA documents (see
 Each `connectWebSocket` call starts one **station connector**. Its handle, a
 `WebSocketConnection`, has a read-only `state`:
 
-| State            | Meaning                                                                                   | Moves to                                |
-| ---------------- | ----------------------------------------------------------------------------------------- | --------------------------------------- |
-| `connecting`     | An attempt is in progress.                                                                | `connected`, `reconnect-wait`, `closed` |
-| `connected`      | Its connection is open.                                                                   | `reconnect-wait`, `closed`              |
-| `reconnect-wait` | With `reconnect`, it waits before its next attempt.                                       | `connecting`, `closed`                  |
-| `closed`         | `close` ended it, its first attempt failed or, without `reconnect`, its connection ended. | none                                    |
+| State            | Meaning                                                                                                                                                                                                                                                                | Moves to                                |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| `connecting`     | An attempt is in progress.                                                                                                                                                                                                                                             | `connected`, `reconnect-wait`, `closed` |
+| `connected`      | Its connection is open.                                                                                                                                                                                                                                                | `reconnect-wait`, `closed`              |
+| `reconnect-wait` | With `reconnect`, it waits before its next attempt.                                                                                                                                                                                                                    | `connecting`, `closed`                  |
+| `closed`         | `close` ended it, its first attempt failed, without `reconnect` its connection ended, or a `backoff`, an ids port or the scheduler threw during a reconnection ([reconnection](#reconnection)): it frees the identity and `close(connection)` rejects with that error. | none                                    |
 
 A **connection** exists once its handshake succeeded, and goes `open → closing → closed`; a peer's
 close ends an open connection at once. A failed handshake is a `HandshakeFailure`, never a
