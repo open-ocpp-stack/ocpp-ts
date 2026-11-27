@@ -145,7 +145,10 @@ From 2.0.1, the identity is an identifierString (P2-201 §2.1.4, P2-21 §2.1.4)
 where "the colon ":" character SHALL NOT be used", and "The maximum length of
 the Charging Station identity is: 48 characters." (J201 §3.1.1, J21 §3.1.1). 1.6
 gives neither a charset nor a length, and none is invented: any non-empty
-identity passes on 1.6.
+identity passes on 1.6, but `.` and `..`. These two are dot segments, which URL
+parsers and runtimes remove from a path, percent-encoded or not (RFC 3986
+§5.2.4): both sides refuse them as `malformed`, on every version
+(implementation policy).
 
 The CSMS checks the identity for the version it selected, and refuses an
 invalid one with 404 before any upgrade:

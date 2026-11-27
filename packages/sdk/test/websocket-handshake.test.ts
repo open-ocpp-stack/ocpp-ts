@@ -134,6 +134,18 @@ describe("the station identity of a path", () => {
     }
   });
 
+  it("is malformed as a dot segment, on every version", () => {
+    for (const version of ["1.6", "2.0.1", "2.1"] as const) {
+      for (const path of ["/ocpp/.", "/ocpp/..", "/ocpp/%2e", "/ocpp/%2E%2e", "/ocpp/.%2E"]) {
+        expect(decodeIdentity(path, version)).toEqual({
+          ok: false,
+          error: { kind: "identity", reason: "malformed" },
+        });
+      }
+      expect(decodeIdentity("/ocpp/...", version)).toMatchObject({ ok: true, value: "..." });
+    }
+  });
+
   it("takes any character on 1.6, with no bound on its length", () => {
     const long = "é:".repeat(100);
     expect(decodeIdentity("/" + encodeURIComponent(long), "1.6")).toEqual({
@@ -195,6 +207,14 @@ describe("the path segment of a station identity", () => {
       ok: false,
       error: { kind: "identity", reason: "malformed" },
     });
+    for (const version of ["1.6", "2.0.1", "2.1"] as const) {
+      for (const identity of [".", ".."]) {
+        expect(encodeIdentity(identity, version)).toEqual({
+          ok: false,
+          error: { kind: "identity", reason: "malformed" },
+        });
+      }
+    }
     expect(encodeIdentity("CP:1", "2.1")).toEqual({
       ok: false,
       error: { kind: "identity", reason: "malformed" },

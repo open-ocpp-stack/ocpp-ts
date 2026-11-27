@@ -21,8 +21,17 @@ const failure = (reason: IdentityFailure["reason"]): Result<never, IdentityFailu
 const identifierString = new RegExp("^[A-Za-z0-9*\\-_=+|@.]*$");
 const MAX_IDENTITY_LENGTH = 48;
 
+/**
+ * Implementation policy, not normative: "." and ".." are dot segments, which
+ * URL parsers and runtimes remove from a path (RFC 3986 §5.2.4), "%2e" included,
+ * so the CSMS would not see the identity the station sent. Refused on every
+ * version.
+ */
+const DOT_SEGMENTS: ReadonlySet<string> = new Set([".", ".."]);
+
 function check(identity: string, version: Version): Result<string, IdentityFailure> {
   if (identity === "") return failure("missing");
+  if (DOT_SEGMENTS.has(identity)) return failure("malformed");
   if (version === "2.0.1" || version === "2.1") {
     if (!identifierString.test(identity)) return failure("malformed");
     if (identity.length > MAX_IDENTITY_LENGTH) return failure("too-long");
