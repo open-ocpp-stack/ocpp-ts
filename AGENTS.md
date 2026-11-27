@@ -38,9 +38,12 @@ Import boundaries are checked by `package:verify` only, not by `check` or `test`
 check them alone with `mise exec -- node scripts/check-boundaries.mjs`.
 
 For the complete runtime matrix, see [package verification](docs/package-boundaries.md).
-A new entry point or `dist` file needs `packages/sdk/package.json` `exports`,
-`knip.json` entries, `scripts/verify-package.mjs` (entry points, exports and the
-exact tarball allowlist) and `docs/package-boundaries.md` updated together.
+A new entry point needs `packages/sdk/package.json` `exports`, `knip.json`
+entries, `scripts/verify-package.mjs` (entry points, exports and the exact
+tarball allowlist) and `docs/package-boundaries.md` updated together. A new
+internal module under `packages/sdk/src/` changes the tarball allowlist only.
+Before pushing, run `build` and `package:verify` as well as `check` and `test`:
+nothing else catches either.
 
 ## Layout
 
@@ -97,7 +100,9 @@ are not (#146): change neither in passing.
 A keyword added to the engine also goes into `ASSERTIONS` (with its mutations in
 `replacements`) or `NEUTRAL` in `packages/sdk/test/differential/instances.ts`.
 Keep relative imports out of that file and `ajv-reference.ts`: the benchmark
-loads both under Node.
+loads both under Node. Under parallel load (several verifies on one machine),
+`json-schema-differential.test.ts` can exceed its 5 s timeout: rerun the file
+alone before investigating.
 
 [Property tests](docs/property-tests.md) explains how to replay a failure. CI runs
 `test:coverage` and checks the changed lines: see [coverage](docs/coverage.md).
@@ -111,6 +116,9 @@ the owner (`juherr`) reviews, until the first distributable version, and the mer
 looks at the [required checks](docs/merge-policy.md#interim-policy). Merge by squash. The job
 `title` requires a pull request title that is a Conventional Commit header, without
 its number. Update a branch by rebase. Never push to `main` or rewrite it.
+The squash message keeps every commit body: when a later commit corrects an
+earlier body, reword that commit before the last push, or merge with a message
+that drops the wrong claim and keeps every trailer.
 A new or renamed CI job: `.github/rulesets/main.json` (not applied) and
 `scripts/ruleset.test.mjs`.
 
