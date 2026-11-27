@@ -22,6 +22,7 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 - `createTimerScheduler` and `systemScheduler` arm no timer for a task with an infinite delay. The task never runs, as before, and no longer keeps the process alive.
 - A `rename-property` compatibility rule no longer renames a valid property beside the one that strict validation finds one too many, or whose new name it finds missing. Diagnostics and `compatibility` events still name no property.
 - A session no longer writes a text that ended while its write deadline was set: it ends as `canceled` or `closed`, and a scheduler that throws there leaves no CALL in flight, so a reply in the same turn is `unmatched` and answered with no CALLRESULTERROR. With a bound of 0, what a scheduler sends while a CALL that starts at once sets its deadlines is refused as `queue-full`, and no `late-response` follows the end of the connection.
+- A reply that settles a CALL tells no `compatibility` report and no `invalid-response` once the connection has ended, whether a listener of its report or the write of the next CALL ended it. The CALL still settles.
 
 ## [0.0.1-alpha.2] - 2026-11-26
 

@@ -392,10 +392,11 @@ export function createInbound({
       // Before any listener, which may refuse it at once.
       if (result.ok) values.record(messageId, true);
       if (report) {
-        tellRules(emit, { messageType: messageTypes[kind], messageId, action }, report);
+        tellRules(tell, { messageType: messageTypes[kind], messageId, action }, report);
       }
+      // A listener of its report, or the write of the next CALL, may have ended the connection.
       if (!result.ok && result.error.kind === "invalid-response") {
-        emit({ type: "invalid-response", messageId, action });
+        tell({ type: "invalid-response", messageId, action });
       }
       ({ refusal } = reading);
     }
