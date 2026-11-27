@@ -679,6 +679,24 @@ describe.each(modern)(
       ]);
     });
 
+    it("is not held to the budget: its rule does not walk the details", async () => {
+      const x = open(version, role, offer("apply", rule));
+      const outcome = x.outcome();
+      const wide = { list: Array.from({ length: MAX_RULE_VALUES }, () => 0) };
+      await x.receive([4, "1", "InternalError", long, wide]);
+      await expect(outcome).resolves.toEqual({
+        ok: false,
+        error: { kind: "remote", code: "InternalError", description: long, details: wide },
+      });
+      expect(x.events()).toEqual([
+        expect.objectContaining({
+          messageType: 4,
+          verdict: "accepted",
+          rules: [{ profile: "test-profile", rule: "long", status: "applied", matches: 1 }],
+        }),
+      ]);
+    });
+
     it.each<[string, readonly unknown[], (readonly object[])?]>([
       ["of 255 characters", frame("x".repeat(255))],
       ["of 255 UTF-16 code units", frame("\u{1F50C}".repeat(127) + "x")],
