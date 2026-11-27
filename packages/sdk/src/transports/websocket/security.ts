@@ -93,7 +93,13 @@ export type WebSocketConfigurationReason =
   /** A provider of TLS material threw or rejected: nothing of its error is kept. */
   | "unavailable-tls"
   /** The client adapter cannot honour the TLS material given: dropping it would widen trust. */
-  | "tls-unsupported";
+  | "tls-unsupported"
+  /**
+   * Profile 2 or 3 while `NODE_TLS_REJECT_UNAUTHORIZED` is "0", with a client
+   * adapter that cannot force the check of the server certificate the
+   * variable turns off (SW16 A00.FR.307, P2-201 A00.FR.308).
+   */
+  | "tls-verification-disabled";
 
 /** A configuration `connectWebSocket` refuses before any I/O. Carries no secret. */
 export interface WebSocketConfigurationError {
@@ -159,6 +165,11 @@ export function planSecurity(
   if (profile >= 2 && url.protocol !== "wss:") return refuse("insecure-scheme");
   const tlsPlan = planTls(profile, tls, connection.client);
   if (tlsPlan !== undefined && !tlsPlan.ok) return tlsPlan;
+  // An adapter with the `tls` capability forces the check; another one leaves
+  // it to the runtime, which this variable turns off on Node.
+  if (profile >= 2 && connection.client.capabilities?.tls !== true && verificationDisabled()) {
+    return refuse("tls-verification-disabled");
+  }
   const tlsPart = tlsPlan === undefined ? {} : { tls: tlsPlan.value };
   if (profile === 3) return { ok: true, value: tlsPart };
   if (connection.client.capabilities?.headers !== true) return refuse("headers-unsupported");
@@ -177,6 +188,17 @@ export function planSecurity(
     family,
   };
   return { ok: true, value: { basic, ...tlsPart } };
+}
+
+/**
+ * Whether `NODE_TLS_REJECT_UNAUTHORIZED` turns off the check of server
+ * certificates, read from the global `process` without importing it.
+ */
+function verificationDisabled(): boolean {
+  const scope = globalThis as {
+    readonly process?: { readonly env?: Readonly<Record<string, string | undefined>> };
+  };
+  return scope.process?.env?.NODE_TLS_REJECT_UNAUTHORIZED === "0";
 }
 
 const isSecret = (value: unknown): boolean =>

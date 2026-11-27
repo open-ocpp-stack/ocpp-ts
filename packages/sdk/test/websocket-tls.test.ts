@@ -7,12 +7,15 @@ import type { ServerOptions } from "node:https";
 import type { AddressInfo } from "node:net";
 import type { TLSSocket } from "node:tls";
 
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import WebSocket, { WebSocketServer } from "ws";
 
 import { createStation } from "../src/index.js";
-import { globalTakesTls } from "../src/transports/websocket/adapters/global-client.js";
+import {
+  globalClient,
+  globalTakesTls,
+} from "../src/transports/websocket/adapters/global-client.js";
 import { tlsFailureOf, wsClient } from "../src/transports/websocket/adapters/ws-client.js";
 import { close } from "../src/transports/websocket/close.js";
 import { connectWebSocket } from "../src/transports/websocket/connect.js";
@@ -57,6 +60,10 @@ class SpyWebSocket extends WebSocket {
   }
 }
 afterEach(() => void given.splice(0));
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
 
 async function connect(url: string, security: WebSocketSecurity) {
   const result = await connectWebSocket(createStation({ offers: [offer16] }), {
@@ -88,8 +95,17 @@ describe("a station over TLS with wsClient", () => {
     const { url } = await secureLoopback(fixtures.server);
     const result = await connect(url, profile2({ ca: fixtures.ca }));
     expect(result.ok).toBe(true);
-    expect(given).toMatchObject([{ ca: fixtures.ca, minVersion: "TLSv1.2" }]);
-    expect(given[0]).not.toHaveProperty("rejectUnauthorized");
+    expect(given).toMatchObject([
+      { ca: fixtures.ca, minVersion: "TLSv1.2", rejectUnauthorized: true },
+    ]);
+  });
+
+  it("verifies the server certificate even when NODE_TLS_REJECT_UNAUTHORIZED is 0", async () => {
+    vi.stubEnv("NODE_TLS_REJECT_UNAUTHORIZED", "0");
+    const { url, peers } = await secureLoopback(fixtures.server);
+    const result = await connect(url, profile2(undefined));
+    expect(result).toStrictEqual({ ok: false, error: { kind: "tls", reason: "certificate" } });
+    expect(peers).toStrictEqual([]);
   });
 
   it("checks the servername it is given instead of the URL's host", async () => {
@@ -205,5 +221,36 @@ describe("whether the global WebSocket takes client TLS options", () => {
     ["a browser", { navigator: {} }, false],
   ])("on %s: %s", (_case, scope, expected) => {
     expect(globalTakesTls(scope)).toBe(expected);
+  });
+});
+
+describe("the global WebSocket of Bun", () => {
+  it.each<readonly [string, { readonly tls?: { readonly ca: string } } | undefined]>([
+    ["without TLS material", undefined],
+    ["with trust anchors", { tls: { ca: "anchors" } }],
+  ])("is told to verify the server certificate %s", (_case, options) => {
+    const inits: unknown[] = [];
+    vi.stubGlobal("Bun", {});
+    vi.stubGlobal(
+      "WebSocket",
+      class {
+        binaryType = "";
+        constructor(_url: string, init: unknown) {
+          inits.push(init);
+        }
+        addEventListener(): void {}
+        close(): void {}
+      },
+    );
+    globalClient().open(
+      "wss://csms.example/AL1000",
+      ["ocpp1.6"],
+      { maxFrameBytes: 1 },
+      () => {},
+      options,
+    );
+    expect(inits).toStrictEqual([
+      { protocols: ["ocpp1.6"], tls: { ...options?.tls, rejectUnauthorized: true } },
+    ]);
   });
 });

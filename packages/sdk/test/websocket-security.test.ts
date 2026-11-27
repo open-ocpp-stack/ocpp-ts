@@ -1,10 +1,11 @@
 // The security profiles of a station connection (#26): the configurations it
 // refuses before any I/O, and the Basic `Authorization` header it sends.
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import WebSocket, { WebSocketServer } from "ws";
 
 import { createStation } from "../src/index.js";
+import { createVirtualTime } from "../src/testing/index.js";
 import {
   globalClient,
   globalTakesHeaders,
@@ -426,6 +427,60 @@ describe("the TLS material of connectWebSocket", () => {
       ok: false,
       error: { kind: "configuration", reason: "tls-unsupported" },
     });
+  });
+
+  describe("when NODE_TLS_REJECT_UNAUTHORIZED is 0", () => {
+    afterEach(() => vi.unstubAllEnvs());
+
+    it("refuses profile 2 over the global WebSocket of Node, which cannot verify anyway", async () => {
+      vi.stubEnv("NODE_TLS_REJECT_UNAUTHORIZED", "0");
+      const result = await connectWebSocket(station(), {
+        url: "wss://127.0.0.1:1",
+        identity: "AL1000",
+        client: globalClient(),
+        security: { profile: 2, password: KEY },
+      });
+      expect(result).toStrictEqual({
+        ok: false,
+        error: { kind: "configuration", reason: "tls-verification-disabled" },
+      });
+    });
+
+    it.each<readonly [string, ClientAdapter["capabilities"], WebSocketSecurity, number]>([
+      [
+        "refuses profile 2 without the TLS capability",
+        { headers: true },
+        { profile: 2, password: KEY },
+        0,
+      ],
+      ["opens profile 2 with the TLS capability", TLS, { profile: 2, password: KEY }, 1],
+      ["opens profile 1, which has no TLS", { headers: true }, { profile: 1, password: KEY }, 1],
+    ])("%s", async (_case, capabilities, security, count) => {
+      vi.stubEnv("NODE_TLS_REJECT_UNAUTHORIZED", "0");
+      const { opened, settled } = await attempt({ capabilities, security });
+      expect(opened).toHaveLength(count);
+      expect(settled).toStrictEqual(count === 0 ? refused("tls-verification-disabled") : []);
+    });
+  });
+
+  it("fails as network when the adapter throws once the providers answered", async () => {
+    const time = createVirtualTime();
+    const client: ClientAdapter = {
+      capabilities: { headers: true },
+      open() {
+        throw new Error(`adapter ${PASSWORD}`);
+      },
+    };
+    const outcome = await connectWebSocket(createStation({ offers: [offer201], ...time }), {
+      url: "ws://csms.example/ocpp",
+      identity: "AL1000",
+      client,
+      limits: { handshakeTimeoutMs: 60_000 },
+      security: { profile: 1, password: async () => PASSWORD },
+    });
+    // As without security (#25): what the adapter threw is not kept.
+    expect(outcome).toStrictEqual({ ok: false, error: { kind: "network" } });
+    expect(time.pending).toBe(0);
   });
 
   it("carries no TLS material in any error it gives", async () => {

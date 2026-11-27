@@ -132,6 +132,7 @@ export type Refusals = Expect<
     | "malformed-tls"
     | "unavailable-tls"
     | "tls-unsupported"
+    | "tls-verification-disabled"
   >
 >;
 export type Capabilities = Expect<

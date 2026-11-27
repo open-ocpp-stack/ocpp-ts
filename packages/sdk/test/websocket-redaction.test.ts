@@ -11,7 +11,7 @@ import type { ServerOptions } from "node:https";
 import type { AddressInfo } from "node:net";
 import { inspect } from "node:util";
 
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import WebSocket, { WebSocketServer } from "ws";
 
@@ -135,6 +135,7 @@ const REASONS = {
   "malformed-tls": true,
   "unavailable-tls": true,
   "tls-unsupported": true,
+  "tls-verification-disabled": true,
 } as const satisfies { readonly [R in WebSocketConfigurationReason]: true };
 
 /** What a test collected, to serialize, and the kinds it saw. */
@@ -499,6 +500,25 @@ describe("the configuration errors of connectWebSocket", () => {
       expect(result, reason).toStrictEqual({ ok: false, error: { kind: "configuration", reason } });
       keep(into, result);
       if (!result.ok && result.error.kind === "configuration") into.kinds.add(result.error.reason);
+    }
+    vi.stubEnv("NODE_TLS_REJECT_UNAUTHORIZED", "0");
+    try {
+      const endpoint = createStation({ offers: [offer16] });
+      listenAll(into, endpoint);
+      const result = await connectWebSocket(endpoint, {
+        url: "wss://csms.invalid/ocpp",
+        identity: IDENTITY,
+        client: noTls,
+        security: { profile: 2, password: PASSWORDS["1.6"].right },
+      });
+      expect(result).toStrictEqual({
+        ok: false,
+        error: { kind: "configuration", reason: "tls-verification-disabled" },
+      });
+      keep(into, result);
+      into.kinds.add("tls-verification-disabled");
+    } finally {
+      vi.unstubAllEnvs();
     }
     // A URL that is not one, or not ws:, throws: its userinfo is not in the error.
     for (const url of [

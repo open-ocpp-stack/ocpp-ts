@@ -93,23 +93,24 @@ kept on any object the SDK returns.
 A configuration the SDK refuses is a `{ kind: "configuration", reason }`
 failure, before any I/O, never a fallback. It carries no secret.
 
-| `reason`                   | When                                                                               |
-| -------------------------- | ---------------------------------------------------------------------------------- |
-| `unsupported-profile`      | `security` is not a profile from 0 to 3                                            |
-| `unexpected-password`      | a password at profile 0 or 3                                                       |
-| `missing-password`         | no password at profile 1 or 2                                                      |
-| `insecure-scheme`          | profile 2 or 3 over `ws:`                                                          |
-| `url-userinfo`             | the URL holds a username or a password: credentials go through `security` alone    |
-| `mixed-password-encodings` | 1.6 offered with 2.0.1 or 2.1 at profile 1 or 2                                    |
-| `identity-colon`           | an identity holding `:` at profile 1 or 2                                          |
-| `malformed-password`       | a password that is not one of the edition offered, or a provider giving no string  |
-| `unavailable-password`     | the password provider threw or rejected: nothing of its error is kept              |
-| `headers-unsupported`      | the client adapter cannot send the `Authorization` header                          |
-| `unexpected-tls`           | `tls` at profile 0 or 1, even over `wss:`, or a client certificate at profile 2    |
-| `missing-certificate`      | profile 3 without `cert` or `key`                                                  |
-| `malformed-tls`            | `tls` that is not an object of PEM strings or providers, or a provider giving none |
-| `unavailable-tls`          | a TLS provider threw or rejected: nothing of its error is kept                     |
-| `tls-unsupported`          | the client adapter cannot honour the TLS material given                            |
+| `reason`                    | When                                                                                                                                                               |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `unsupported-profile`       | `security` is not a profile from 0 to 3                                                                                                                            |
+| `unexpected-password`       | a password at profile 0 or 3                                                                                                                                       |
+| `missing-password`          | no password at profile 1 or 2                                                                                                                                      |
+| `insecure-scheme`           | profile 2 or 3 over `ws:`                                                                                                                                          |
+| `url-userinfo`              | the URL holds a username or a password: credentials go through `security` alone                                                                                    |
+| `mixed-password-encodings`  | 1.6 offered with 2.0.1 or 2.1 at profile 1 or 2                                                                                                                    |
+| `identity-colon`            | an identity holding `:` at profile 1 or 2                                                                                                                          |
+| `malformed-password`        | a password that is not one of the edition offered, or a provider giving no string                                                                                  |
+| `unavailable-password`      | the password provider threw or rejected: nothing of its error is kept                                                                                              |
+| `headers-unsupported`       | the client adapter cannot send the `Authorization` header                                                                                                          |
+| `unexpected-tls`            | `tls` at profile 0 or 1, even over `wss:`, or a client certificate at profile 2                                                                                    |
+| `missing-certificate`       | profile 3 without `cert` or `key`                                                                                                                                  |
+| `malformed-tls`             | `tls` that is not an object of PEM strings or providers, or a provider giving none                                                                                 |
+| `unavailable-tls`           | a TLS provider threw or rejected: nothing of its error is kept                                                                                                     |
+| `tls-unsupported`           | the client adapter cannot honour the TLS material given                                                                                                            |
+| `tls-verification-disabled` | profile 2 or 3 while `NODE_TLS_REJECT_UNAUTHORIZED` is `0`, over an adapter that cannot force the check of the server certificate (the global `WebSocket` of Node) |
 
 ## Listener: `security` and `authorize`
 
@@ -235,7 +236,11 @@ A00.FR.313 / A00.FR.416; SW16 A00.FR.312 / A00.FR.416).
 
 A profile the adapter cannot honour is refused with `headers-unsupported` or
 `tls-unsupported` before any I/O: dropping the material would widen trust.
-The probes of the global `WebSocket` were run on Node 26.13.1 and Bun 1.4.5
+`wsClient` and the Bun global `WebSocket` always verify the server
+certificate, whatever `NODE_TLS_REJECT_UNAUTHORIZED` says; the Node global
+`WebSocket` cannot be told to, so profiles 2 and 3 over it are refused with
+`tls-verification-disabled` while the variable is `0` (SW16 A00.FR.307,
+P2-201 A00.FR.308). The probes of the global `WebSocket` were run on Node 26.13.1 and Bun 1.4.5
 (see `global-client.ts`).
 
 On the server side, this pull request covers the `ws` server adapter over a

@@ -58,7 +58,10 @@ export interface WebSocketConnection<S extends Endpoint<"station", Offers>> {
 // Implementation policy, as in `listen.ts`: OCPP names no close code.
 const NO_SUBPROTOCOL = 1002;
 
-/** The URL of `identity` under `url`: the query, userinfo included, stays as is. */
+/**
+ * The URL of `identity` under `url`: the query stays as is. Userinfo, kept
+ * here, is refused at every profile by `planSecurity`, before any I/O.
+ */
 function urlOf(url: string, segment: string): string {
   let parsed: URL;
   try {

@@ -9,7 +9,9 @@
 // nothing by itself, `error`, before `close`, and `open`; the option
 // `headers`, added to the upgrade request; and, for `wss:`, the options of
 // Node's `tls.connect` it passes through: `ca`, `cert`, `key`, `servername`
-// (both SNI and the name `checkServerIdentity` checks) and `minVersion`.
+// (both SNI and the name `checkServerIdentity` checks), `minVersion` and
+// `rejectUnauthorized`, always `true`, which `NODE_TLS_REJECT_UNAUTHORIZED`
+// would otherwise set.
 import type { ClientAdapter, ClientOutcome } from "../core/client.js";
 import { fromWs } from "./ws-socket.js";
 import type { WsSocket } from "./ws-socket.js";
@@ -43,6 +45,7 @@ export interface WsClientClass {
       readonly cert?: string;
       readonly key?: string;
       readonly servername?: string;
+      readonly rejectUnauthorized: true;
     },
   ): WsClientSocket;
 }
@@ -123,6 +126,8 @@ export function wsClient(WebSocket: WsClientClass): ClientAdapter {
           ...(options?.headers === undefined ? {} : { headers: { ...options.headers } }),
           minVersion: "TLSv1.2",
           ...options?.tls,
+          // Last, and always: Node otherwise takes it from NODE_TLS_REJECT_UNAUTHORIZED.
+          rejectUnauthorized: true,
         });
       } catch {
         // What ws says of the URL is not kept.
