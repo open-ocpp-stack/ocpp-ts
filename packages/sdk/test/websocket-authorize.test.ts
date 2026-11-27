@@ -489,6 +489,29 @@ describe("a handshake waiting for authorize", () => {
     fake.request("/CP1");
     expect(fake.request("/CP2").answer).toStrictEqual({ refused: 503 });
   });
+
+  it("calls onConnection only once authorize allows, and never when it refuses", async () => {
+    const { csms, types } = setup();
+    const fake = adapter();
+    const { answers, authorize } = deferred();
+    const given: string[] = [];
+    const onConnection = (connection: { readonly identity: string }) =>
+      void given.push(connection.identity);
+    listen(csms, { server: fake.server, authorize, onConnection });
+    const allowed = fake.request("/CP1");
+    const refused = fake.request("/CP2");
+    await settle();
+    expect([allowed.answer, refused.answer, given]).toStrictEqual([undefined, undefined, []]);
+    answers[1]?.({ ok: false });
+    await settle();
+    expect(refused.answer).toStrictEqual({ refused: 401 });
+    expect(given).toStrictEqual([]);
+    answers[0]?.({ ok: true });
+    await settle();
+    expect(allowed.answer).toStrictEqual({ accepted: "ocpp1.6" });
+    expect(given).toStrictEqual(["CP1"]);
+    expect(types()).toStrictEqual(["handshake-rejected", "connection-opened", "session-opened"]);
+  });
 });
 
 describe("a second connection of an identity, with authorize", () => {
@@ -514,6 +537,26 @@ describe("a second connection of an identity, with authorize", () => {
       expect(first.complete().closes).toStrictEqual([]);
       expect(types()).toStrictEqual(["connection-opened", "session-opened", "handshake-rejected"]);
       expect(told.at(-1)).toMatchObject({ failure: { kind: "auth-refused" }, identity: "CP1" });
+    },
+  );
+
+  it.each([
+    ["2.0.1", offer201, "ocpp2.0.1"],
+    ["1.6", offer16, "ocpp1.6"],
+  ] as const)(
+    "leaves a live CP1 untouched when another case of it is refused by authorize (%s)",
+    async (_version, offer, protocol) => {
+      const { csms, told } = setup([offer]);
+      const fake = adapter();
+      const byIdentity = (request: AuthorizeRequest) => ({ ok: request.identity === "CP1" });
+      listen(csms, { server: fake.server, authorize: byIdentity, duplicates: "replace" });
+      const first = fake.request("/CP1", { protocols: [protocol] });
+      await settle();
+      const second = fake.request("/cp1", { protocols: [protocol] });
+      await settle();
+      expect(second.answer).toStrictEqual({ refused: 401 });
+      expect(first.complete().closes).toStrictEqual([]);
+      expect(told.at(-1)).toMatchObject({ failure: { kind: "auth-refused" }, identity: "cp1" });
     },
   );
 
