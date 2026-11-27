@@ -32,11 +32,13 @@ export function openConnection(
     readonly offer: OfferInternals;
     readonly socket: Socket;
     readonly identity: string;
+    /** What keys its history and orphans on the endpoint. Default: `identity`. */
+    readonly key?: string;
     readonly limits: SocketLimits | undefined;
   },
 ): OpenConnection {
   const { events } = endpoint;
-  const { role, offer, socket, identity, limits } = options;
+  const { role, offer, socket, identity, key = identity, limits } = options;
   let connectionId: string;
   try {
     // Before the first message id of the session.
@@ -63,7 +65,7 @@ export function openConnection(
     },
   });
   const { clock, scheduler, ids, deadlines, historyOf, orphansOf, middleware, handlers } = endpoint;
-  const { history, release } = historyOf(identity);
+  const { history, release } = historyOf(key);
   const session = openSession({
     offer,
     binding: "json",
@@ -77,7 +79,7 @@ export function openConnection(
     ended: release,
     middleware,
     handlers,
-    orphans: orphansOf(identity),
+    orphans: orphansOf(key),
     identity,
     transport,
     // Known before the session is told its end.

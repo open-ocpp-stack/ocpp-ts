@@ -303,6 +303,16 @@ is connected. `duplicates` decides (implementation policy):
   connection that does not close within `handshakeTimeoutMs` is terminated.
 - `"refuse"`: the new handshake is refused with 409 and `duplicate-identity`.
 
+From 2.0.1, the identity is an identifierString, which "is a case-insensitive
+dataType" (P2-201 §2.1.4, P2-21 §2.1.4): `CP1` and `cp1` are one station. Its
+duplicates, its message-id history and the bound on its orphaned handlers
+(ADR 0015) are keyed on the identity in ASCII lowercase, while every event and
+the connection given to `onConnection` carry the identity as received. 1.6
+gives no case rule: there the key is the identity exactly as received. A
+listener that offers 1.6 and 2.x compares a 1.6 identity, exact, with the
+lowercase key of a 2.x one: 1.6 `cp1` and 2.x `CP1` are one station, 1.6
+`CP1` and 2.x `cp1` are two (open question).
+
 Without authentication (profile 0), any peer that knows an identity can take over that identity's connection; profile 0 is a test setup only, as `docs/specification/README.md` says.
 See the [specification](specification/README.md); the security profiles come
 with [#26][i26].

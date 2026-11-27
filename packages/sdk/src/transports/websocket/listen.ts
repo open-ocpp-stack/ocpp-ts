@@ -14,7 +14,7 @@ import type { Scheduler } from "../../rpc/ports.js";
 import { closable } from "./close.js";
 import { DEFAULT_MAX_FRAME_BYTES } from "./core/bridge.js";
 import type { SocketLimits } from "./core/bridge.js";
-import { decodeIdentity } from "./core/identity.js";
+import { decodeIdentity, identityKey } from "./core/identity.js";
 import { checkCount, checkDelay, checkSocketLimits } from "./core/limits.js";
 import type { ServerAdapter, UpgradeRequest } from "./core/server.js";
 import { relay } from "./core/socket.js";
@@ -93,6 +93,8 @@ export interface WebSocketListener {
 interface Handshake {
   readonly request: UpgradeRequest;
   readonly identity: string;
+  /** Its {@link identityKey}, which its claim is under. */
+  readonly key: string;
   /** Once it gave a connection, or failed. */
   done: boolean;
   /** Cancels its timer: the timeout, then, once accepted, the close bound. */
@@ -288,8 +290,8 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
       failure,
       ...(identity !== undefined && { identity }),
     });
-  const unclaim = (identity: string, claim: Claim): void => {
-    if (claims.get(identity) === claim) claims.delete(identity);
+  const unclaim = (key: string, claim: Claim): void => {
+    if (claims.get(key) === claim) claims.delete(key);
   };
   const settle = (handshake: Handshake): boolean => {
     if (handshake.done) return false;
@@ -300,12 +302,12 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
   };
   const fail = (handshake: Handshake, claim: Claim, failure: HandshakeFailure): void => {
     if (!settle(handshake)) return;
-    const { identity } = handshake;
+    const { identity, key } = handshake;
     // A refused handshake replaced nothing: the claim it found takes the identity back.
-    if (claims.get(identity) === claim) {
+    if (claims.get(key) === claim) {
       const found = predecessors(claim)[0];
-      if (found === undefined) claims.delete(identity);
-      else claims.set(identity, found);
+      if (found === undefined) claims.delete(key);
+      else claims.set(key, found);
     }
     if (handshake.socket === undefined) handshake.request.abort();
     else dismiss(handshake.socket, 1000);
@@ -383,7 +385,11 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
       return request.refuse(statuses.identity);
     }
     const identity = decoded.value;
-    const previous = claims.get(identity);
+    // After `decodeIdentity`: the key of a 2.x identity lowercases a validated
+    // ASCII charset. The 1.6 key is exact, so one listener on 1.6 and 2.x
+    // compares an exact 1.6 identity with the lowercase key of a 2.x one.
+    const key = identityKey(identity, offer.version);
+    const previous = claims.get(key);
     if (previous !== undefined && duplicates === "refuse") {
       reject({ kind: "duplicate-identity" }, identity);
       return request.refuse(statuses.duplicate);
@@ -391,6 +397,7 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
     const handshake: Handshake = {
       request,
       identity,
+      key,
       done: false,
       cancel: scheduler.schedule(bounds.handshakeTimeoutMs, () =>
         fail(handshake, claim, { kind: "timeout" }),
@@ -414,7 +421,7 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
       previous,
     };
     pending.set(handshake, () => claim.replace());
-    claims.set(identity, claim);
+    claims.set(key, claim);
     // #26: `authorize` runs here, after every check above and before anything
     // replaces `previous`: a handshake it refuses never touches that claim.
     request.accept(subprotocol, (socket) => {
@@ -443,12 +450,13 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
             offer,
             socket: kept,
             identity,
+            key,
             limits,
           });
         } catch {
           // The ids of the endpoint failed: it closed the socket with 1011.
           // Nothing reaches the runtime's upgrade listener.
-          unclaim(identity, claim);
+          unclaim(key, claim);
           dismiss(kept);
           return reject({ kind: "aborted" }, identity);
         }
@@ -457,7 +465,7 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
         void opened.ended.then(() => {
           closed = true;
           live.delete(opened);
-          unclaim(identity, claim);
+          unclaim(key, claim);
         });
         // As an event listener: what it throws or rejects with cannot reach
         // the connection, the others or the listener.

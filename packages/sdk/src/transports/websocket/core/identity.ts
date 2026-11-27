@@ -60,6 +60,19 @@ export function decodeIdentity(path: string, version: Version): Result<string, I
 }
 
 /**
+ * The key under which the CSMS tells the connections of one station apart: its
+ * duplicate claims, histories and orphans. From 2.0.1, an identifierString "is a
+ * case-insensitive dataType" (P2-201 §2.1.4, P2-21 §2.1.4): the key is the
+ * identity in ASCII lowercase. 1.6 gives no case rule: the key is the identity
+ * itself. Only for an identity {@link decodeIdentity} gave for `version`: its
+ * charset is ASCII from 2.0.1, so no Unicode case mapping aliases two of them.
+ */
+export function identityKey(identity: string, version: Version): string {
+  if (version !== "2.0.1" && version !== "2.1") return identity;
+  return identity.replace(/[A-Z]/g, (letter) => String.fromCharCode(letter.charCodeAt(0) + 32));
+}
+
+/**
  * Station side: the path segment of `identity`, refused as the CSMS would refuse
  * it, so that an invalid identity never reaches the network.
  */
