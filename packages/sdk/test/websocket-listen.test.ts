@@ -160,6 +160,33 @@ describe("a request to upgrade", () => {
     expect(told[1]).not.toHaveProperty("identity");
   });
 
+  it("opens nothing on the frames of a socket accepted with no subprotocol", async () => {
+    const { csms, types } = setup();
+    const fake = adapter({ silent: true });
+    listen(csms, { server: fake.server });
+    const made = fake.request("/CP1", []).complete();
+    made.peer.text('[2,"m1","Heartbeat",{}]');
+    made.peer.binary();
+    made.peer.oversized();
+    made.peer.pong();
+    made.peer.error();
+    await settle();
+    expect(made.closes).toStrictEqual([1002]);
+    expect(types()).toStrictEqual(["handshake-rejected"]);
+  });
+
+  it("writes through a socket that tells no completion of a write", async () => {
+    const { csms } = setup();
+    const fake = adapter();
+    listen(csms, { server: fake.server });
+    const made = fake.request("/CP1", ["ocpp1.6"]).complete();
+    const sent: string[] = [];
+    made.send = (text) => void sent.push(text);
+    made.peer.text('[2,"m1","Heartbeat",{}]');
+    await settle();
+    expect(sent.map((text) => JSON.parse(text).slice(0, 2))).toStrictEqual([[4, "m1"]]);
+  });
+
   it("refuses an identity invalid for the version with 404, before any upgrade", () => {
     const { csms, told } = setup([offer201]);
     const fake = adapter();

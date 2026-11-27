@@ -103,8 +103,9 @@ export function rawUpgrade(
 }
 
 /**
- * What the runtime tells a socket's core listener, as `text:<length>` and
- * `oversized`: proves which side refused a frame, ws or the bridge.
+ * What the runtime tells a socket's core listener, as `text:<length>`,
+ * `oversized`, `error` and `pong`: proves which side refused a frame, ws or
+ * the bridge.
  */
 function spied(socket: Socket, seen: string[]): void {
   const listen = socket.listen.bind(socket);
@@ -120,8 +121,14 @@ function spied(socket: Socket, seen: string[]): void {
       },
       binary: () => next.binary(),
       close: (code, clean) => next.close(code, clean),
-      error: () => next.error(),
-      pong: () => next.pong(),
+      error: () => {
+        seen.push("error");
+        next.error();
+      },
+      pong: () => {
+        seen.push("pong");
+        next.pong();
+      },
     });
 }
 

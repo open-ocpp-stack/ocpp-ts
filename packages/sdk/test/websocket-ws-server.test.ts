@@ -1,5 +1,7 @@
 // The `ws` server adapter over real sockets on the loopback (ADR 0016): what
 // a station reads on the wire of each handshake.
+import type { Duplex } from "node:stream";
+
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import WebSocket from "ws";
@@ -29,11 +31,11 @@ async function listening(
   const csms = createCsms({ offers });
   const told: EndpointEvent[] = [];
   endpointInternals(csms, "csms").events.on((event) => told.push(event));
-  const { server: given, url } = await loopback();
+  const { http, server: given, url } = await loopback();
   const server = seen === undefined ? given : spyServer(given, seen);
   const listener = listenWebSocket(csms, { server, limits: { pingIntervalMs: 0, ...limits } });
   later(() => close(listener));
-  return { csms, told, url };
+  return { csms, told, url, http };
 }
 
 const until = async (check: () => boolean): Promise<void> => {
@@ -115,6 +117,65 @@ describe("the ws server adapter", () => {
     expect(told[4]).toMatchObject({ code: 1009, initiator: "limit" });
     // The close frame the station reads: code 1009.
     expect(received.slice(0, 4)).toStrictEqual([0x88, 0x02, 0x03, 0xf1]);
+  });
+
+  it("ends a connection on a frame that ws refuses, which is no limit", async () => {
+    const seen: string[] = [];
+    const { url, told } = await listening([offer16], {}, seen);
+    const socket = await rawSocket(url, "/CP1", { "Sec-WebSocket-Protocol": "ocpp1.6" });
+    const received: number[] = [];
+    // Drops the connection once the close frame of ws came.
+    socket.on("data", (data: Buffer) => {
+      received.push(...data);
+      socket.destroy();
+    });
+    await until(() => told.some(({ type }) => type === "session-opened"));
+    // Opcode 3 is reserved: ws errs, then closes with 1002.
+    socket.write(Buffer.from([0x83, 0x80, 0, 0, 0, 0]));
+    await until(() => told.at(-1)?.type === "connection-closed");
+    expect(seen).toStrictEqual(["error"]);
+    expect(told.map(({ type }) => type)).toStrictEqual([
+      "connection-opened",
+      "session-opened",
+      "session-ended",
+      "connection-closed",
+    ]);
+    expect(told[3]).toMatchObject({ code: 1006, clean: false, initiator: "network" });
+    expect(received.slice(0, 4)).toStrictEqual([0x88, 0x02, 0x03, 0xea]);
+  });
+
+  it("keeps a connection whose station answers each ping", async () => {
+    const seen: string[] = [];
+    const { url, told } = await listening(
+      [offer16],
+      { pingIntervalMs: 20, pongTimeoutMs: 100 },
+      seen,
+    );
+    const ws = new WebSocket(`${url}/CP1`, ["ocpp1.6"], { perMessageDeflate: false });
+    later(() => ws.terminate());
+    let pings = 0;
+    ws.on("ping", () => (pings += 1));
+    await new Promise((resolve) => ws.once("open", resolve));
+    await until(() => seen.filter((event) => event === "pong").length >= 3);
+    // Beyond the pong timeout.
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(pings).toBeGreaterThanOrEqual(3);
+    expect(ws.readyState).toBe(WebSocket.OPEN);
+    expect(told.map(({ type }) => type)).toStrictEqual(["connection-opened", "session-opened"]);
+  });
+
+  it("takes an error of the network socket of a request refused before ws saw it", async () => {
+    const { url, http } = await listening([offer201]);
+    const handled: boolean[] = [];
+    // After the listener of the adapter, which refused the request: ws, which
+    // listens to the errors of the sockets it upgrades, never saw it, and an
+    // error that no one listens to would throw.
+    http.on("upgrade", (_request, socket: Duplex) => {
+      handled.push(socket.emit("error", new Error("reset")));
+    });
+    const answer = await rawUpgrade(url, "/ocpp/a%3Ab", { "Sec-WebSocket-Protocol": "ocpp2.0.1" });
+    expect(answer.status).toBe(404);
+    expect(handled).toStrictEqual([true]);
   });
 
   it("leaves a connection untouched by a duplicate that ws refuses after the core's checks", async () => {
