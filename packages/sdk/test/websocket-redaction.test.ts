@@ -109,6 +109,7 @@ const TYPES = [
   "handshake-rejected",
   "connection-opened",
   "connection-closed",
+  "reconnect-scheduled",
   "limit",
 ] as const satisfies readonly EndpointEvent["type"][];
 // Every type of event is listened to: a new one fails to compile here.
