@@ -194,14 +194,16 @@ describe("closing a listener", () => {
     expect(time.pending).toBe(0);
   });
 
-  it("aborts an upgrade that comes while it closes", async () => {
+  it("aborts an upgrade that comes while it closes, and tells it as aborted", async () => {
     const { time, told, listener, request } = csms();
     const closing = close(listener);
     const late = request("/CP1");
     expect(late.answer).toBe("aborted");
     await closing;
     expect(listener.state).toBe("closed");
-    expect(told).toStrictEqual([]);
+    // Before its identity is decoded: the event has none.
+    expect(told).toMatchObject([{ type: "handshake-rejected", failure: { kind: "aborted" } }]);
+    expect(told[0]).not.toHaveProperty("identity");
     expect(time.pending).toBe(0);
   });
 });

@@ -400,7 +400,12 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
   };
 
   const upgrade = (request: UpgradeRequest): void => {
-    if (machine.state !== "listening") return request.abort();
+    if (machine.state !== "listening") {
+      // A runtime may still give one while the listener closes: refused, as any
+      // handshake in progress then. Once closed, the listener tells nothing more.
+      if (machine.state === "closing") reject({ kind: "aborted" });
+      return request.abort();
+    }
     if (pending.size >= bounds.maxPendingHandshakes) return refuseBeyond(request, "handshakes");
     if (pending.size + live.size >= bounds.maxConnections) {
       return refuseBeyond(request, "connections");
