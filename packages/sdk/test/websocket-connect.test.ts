@@ -1,0 +1,283 @@
+// What a station does to open a WebSocket (ADR 0016): the URL and the
+// subprotocols it offers, the identity it checks before any I/O, and how each
+// outcome of a client adapter becomes a connection or a HandshakeFailure.
+import { afterEach, describe, expect, it } from "vite-plus/test";
+
+import WebSocket, { WebSocketServer } from "ws";
+
+import { createStation, onCall, onEvent } from "../src/index.js";
+import type { EndpointEvent } from "../src/index.js";
+import { createVirtualTime } from "../src/testing/index.js";
+import { globalClient } from "../src/transports/websocket/adapters/global-client.js";
+import { wsClient } from "../src/transports/websocket/adapters/ws-client.js";
+import { close } from "../src/transports/websocket/close.js";
+import type { ClientAdapter, ClientOutcome } from "../src/transports/websocket/core/client.js";
+import type { ClientSocket, SocketListener } from "../src/transports/websocket/core/socket.js";
+import { connectWebSocket } from "../src/transports/websocket/connect.js";
+import { closeAll, later, loopback } from "./websocket-loopback.js";
+import { offer16, offer201, offer21 } from "./session-peer.js";
+
+afterEach(closeAll);
+
+interface Opened {
+  readonly url: string;
+  readonly protocols: readonly string[];
+  readonly limits: { readonly maxFrameBytes: number };
+  readonly done: (outcome: ClientOutcome) => void;
+  aborted: boolean;
+}
+
+/** An adapter whose handshakes a test settles. */
+function fakeClient() {
+  const opened: Opened[] = [];
+  const client: ClientAdapter = {
+    open(url, protocols, limits, done) {
+      const entry: Opened = { url, protocols, limits, done, aborted: false };
+      opened.push(entry);
+      return () => void (entry.aborted = true);
+    },
+  };
+  return { client, opened };
+}
+
+/** A socket the server opened, selecting `protocol`; its peer answers a close. */
+function clientSocket(protocol: string) {
+  let peer: SocketListener | undefined;
+  const closes: number[] = [];
+  const socket: ClientSocket = {
+    readyState: 1,
+    protocol,
+    send: () => {},
+    close(code) {
+      closes.push(code);
+      queueMicrotask(() => peer?.close(code, true));
+    },
+    listen: (listener) => void (peer = listener),
+  };
+  return { socket, closes };
+}
+
+const station = (offers = [offer16] as Parameters<typeof createStation>[0]["offers"]) =>
+  createStation({ offers });
+
+describe("connectWebSocket", () => {
+  it("offers every version of the station in its order, at the URL of the identity", () => {
+    const { client, opened } = fakeClient();
+    void connectWebSocket(station([offer21, offer16, offer201]), {
+      url: "wss://user:pass@csms.example/ocpp?token=t",
+      identity: "CP 1",
+      client,
+    });
+    expect(opened).toHaveLength(0);
+    void connectWebSocket(station([offer21, offer16]), {
+      url: "wss://user:pass@csms.example/ocpp/?token=t",
+      identity: "CP1",
+      client,
+      limits: { maxFrameBytes: 512 },
+    });
+    expect(opened[0]).toMatchObject({
+      url: "wss://user:pass@csms.example/ocpp/CP1?token=t",
+      protocols: ["ocpp2.1", "ocpp1.6"],
+      limits: { maxFrameBytes: 512 },
+    });
+    void connectWebSocket(station(), { url: "ws://csms.example", identity: "CP 1", client });
+    expect(opened[1]).toMatchObject({
+      url: "ws://csms.example/CP%201",
+      limits: { maxFrameBytes: 1_048_576 },
+    });
+  });
+
+  it("refuses an identity invalid for any version offered, before any I/O", async () => {
+    const { client, opened } = fakeClient();
+    // Valid in 1.6, not in 2.0.1: the server may select either.
+    const colon = await connectWebSocket(station([offer16, offer201]), {
+      url: "ws://csms.example",
+      identity: "CP:1",
+      client,
+    });
+    expect(colon).toStrictEqual({ ok: false, error: { kind: "identity", reason: "malformed" } });
+    const empty = await connectWebSocket(station(), { url: "ws://h", identity: "", client });
+    expect(empty).toStrictEqual({ ok: false, error: { kind: "identity", reason: "missing" } });
+    expect(opened).toHaveLength(0);
+  });
+
+  it("throws on a URL that is not a WebSocket one, without the URL", () => {
+    const { client } = fakeClient();
+    for (const url of ["http://user:secret@h/x", "not a url secret"]) {
+      expect(() => connectWebSocket(station(), { url, identity: "CP1", client })).toThrow(
+        expect.objectContaining({ message: expect.not.stringContaining("secret") }),
+      );
+    }
+  });
+
+  it.each<readonly [ClientOutcome, unknown]>([
+    [
+      { kind: "http-status", status: 401 },
+      { kind: "http-status", status: 401 },
+    ],
+    [{ kind: "network" }, { kind: "network" }],
+    [{ kind: "upgraded", selected: undefined }, { kind: "subprotocol-absent" }],
+    [
+      { kind: "upgraded", selected: "ocpp2.1" },
+      { kind: "subprotocol-mismatch", offered: ["ocpp1.6"], selected: "ocpp2.1" },
+    ],
+  ])("gives %o as a failure", async (outcome, failure) => {
+    const { client, opened } = fakeClient();
+    const connecting = connectWebSocket(station(), { url: "ws://h", identity: "CP1", client });
+    opened[0]?.done(outcome);
+    expect(await connecting).toStrictEqual({ ok: false, error: failure });
+  });
+
+  it("closes a socket whose subprotocol was not offered, and opens no session", async () => {
+    const told: EndpointEvent[] = [];
+    const endpoint = station();
+    onEvent(endpoint, "session-opened", (event) => told.push(event));
+    const { client, opened } = fakeClient();
+    const connecting = connectWebSocket(endpoint, { url: "ws://h", identity: "CP1", client });
+    const { socket, closes } = clientSocket("");
+    opened[0]?.done({ kind: "open", socket });
+    expect(await connecting).toStrictEqual({ ok: false, error: { kind: "subprotocol-absent" } });
+    expect(closes).toStrictEqual([1002]);
+    expect(told).toStrictEqual([]);
+  });
+
+  it("aborts a handshake beyond handshakeTimeoutMs", async () => {
+    const time = createVirtualTime();
+    const endpoint = createStation({ offers: [offer16], ...time });
+    const { client, opened } = fakeClient();
+    const outcomes: unknown[] = [];
+    void connectWebSocket(endpoint, {
+      url: "ws://h",
+      identity: "CP1",
+      client,
+      limits: { handshakeTimeoutMs: 500 },
+    }).then((outcome) => outcomes.push(outcome));
+    await time.advance(499);
+    expect(opened[0]?.aborted).toBe(false);
+    await time.advance(1);
+    expect(outcomes).toStrictEqual([{ ok: false, error: { kind: "timeout" } }]);
+    expect(opened[0]?.aborted).toBe(true);
+  });
+
+  it("opens a session in its connection, which close ends once with 1000", async () => {
+    const endpoint = station([offer21, offer16]);
+    const told: string[] = [];
+    for (const type of ["connection-opened", "session-opened", "connection-closed"] as const) {
+      onEvent(endpoint, type, () => void told.push(type));
+    }
+    const { client, opened } = fakeClient();
+    const connecting = connectWebSocket(endpoint, { url: "ws://h", identity: "CP1", client });
+    const { socket, closes } = clientSocket("ocpp1.6");
+    opened[0]?.done({ kind: "open", socket });
+    const result = await connecting;
+    if (!result.ok) throw new Error("Not connected");
+    const connection = result.value;
+    expect(connection.session.version).toBe("1.6");
+    expect(typeof connection.connectionId).toBe("string");
+    expect(told).toStrictEqual(["connection-opened", "session-opened"]);
+    const closing = close(connection);
+    expect(close(connection)).toBe(closing);
+    await closing;
+    expect(closes).toStrictEqual([1000]);
+    expect(told.at(-1)).toBe("connection-closed");
+  });
+});
+
+describe("the ws client adapter", () => {
+  /** The options each `ws` WebSocket was built with. */
+  const built: Record<string, unknown>[] = [];
+  class Recording extends WebSocket {
+    constructor(url: string, protocols: string[], options: Record<string, unknown>) {
+      super(url, protocols, options);
+      built.push(options);
+    }
+  }
+
+  it("offers no permessage-deflate, and gives ws maxPayload from maxFrameBytes", async () => {
+    const { http, url } = await loopback();
+    const extensions: (string | undefined)[] = [];
+    http.on("upgrade", (request, socket) => {
+      extensions.push(request.headers["sec-websocket-extensions"]);
+      socket.destroy();
+    });
+    const client = wsClient(Recording);
+    await connectWebSocket(station(), { url, identity: "CP1", client });
+    await connectWebSocket(station(), {
+      url,
+      identity: "CP1",
+      client,
+      limits: { maxFrameBytes: 64 },
+    });
+    expect(built.splice(0)).toMatchObject([
+      { perMessageDeflate: false, maxPayload: 1_048_576 },
+      { perMessageDeflate: false, maxPayload: 64 },
+    ]);
+    expect(extensions).toStrictEqual([undefined, undefined]);
+  });
+
+  it("gives the HTTP status of a refused upgrade, and nothing of the URL", async () => {
+    const { http, url } = await loopback();
+    http.on("upgrade", (_request, socket) => {
+      socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+    });
+    const secret = url.replace("ws://", "ws://user:pass@") + "/ocpp?token=secret";
+    const refused = await connectWebSocket(station(), {
+      url: secret,
+      identity: "CP1",
+      client: wsClient(WebSocket),
+    });
+    expect(refused).toStrictEqual({ ok: false, error: { kind: "http-status", status: 403 } });
+    const viaGlobal = await connectWebSocket(station(), {
+      url: secret,
+      identity: "CP1",
+      client: globalClient(),
+    });
+    // The WHATWG WebSocket tells no HTTP status.
+    expect(viaGlobal).toStrictEqual({ ok: false, error: { kind: "network" } });
+    for (const failure of [refused, viaGlobal]) {
+      expect(JSON.stringify(failure)).not.toMatch(/user|pass|token|secret|ocpp/);
+    }
+  });
+
+  it("refuses a frame beyond maxFrameBytes with 1009, before the session reads it", async () => {
+    const { http, url } = await loopback();
+    const server = new WebSocketServer({
+      server: http,
+      perMessageDeflate: false,
+      handleProtocols: () => "ocpp1.6",
+    });
+    later(() => new Promise<void>((resolve) => server.close(() => resolve())));
+    // A Reset of 300 bytes, beyond the 256 the station takes, once its handler is set.
+    const reset = `[2,"m1","Reset",{"type":"Soft"}${" ".repeat(270)}]`;
+    server.on("connection", (ws) => setTimeout(() => ws.send(reset), 20));
+    const endpoint = createStation({ offers: [offer16] });
+    const told: EndpointEvent[] = [];
+    for (const type of ["limit", "session-ended", "connection-closed"] as const) {
+      onEvent(endpoint, type, (event) => void told.push(event));
+    }
+    const handled: string[] = [];
+    const result = await connectWebSocket(endpoint, {
+      url,
+      identity: "CP1",
+      client: wsClient(WebSocket),
+      limits: { maxFrameBytes: 256 },
+    });
+    if (!result.ok) throw new Error("Not connected");
+    later(() => close(result.value));
+    onCall(result.value.session, "Reset", () => {
+      handled.push("Reset");
+      return { status: "Accepted" };
+    });
+    for (let tries = 0; told.length < 3 && tries < 200; tries += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    expect(told.map(({ type }) => type)).toStrictEqual([
+      "limit",
+      "session-ended",
+      "connection-closed",
+    ]);
+    expect(told[0]).toMatchObject({ bound: "frame-bytes" });
+    expect(told[2]).toMatchObject({ code: 1009, initiator: "limit" });
+    expect(handled).toStrictEqual([]);
+  });
+});
