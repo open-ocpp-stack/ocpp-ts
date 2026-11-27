@@ -310,7 +310,7 @@ describe("a second connection of an identity", () => {
     expect(told.filter(({ type }) => type === "connection-closed")).toHaveLength(1);
   });
 
-  it("is no longer refused once accepted, however long the first takes to end", async () => {
+  it("is no longer refused once accepted, while the first ends", async () => {
     const { csms, time, told, types } = setup();
     const fake = adapter({ hold: true, silent: true });
     const listener = listenWebSocket(csms, {
@@ -341,6 +341,61 @@ describe("a second connection of an identity", () => {
     const closed = close(listener);
     accepted.peer.close(1000, true);
     await closed;
+  });
+
+  it("terminates a first that never answers the close at the handshake timeout, then opens", async () => {
+    const { csms, time, told, types } = setup();
+    const fake = adapter({ hold: true, silent: true });
+    const listener = listenWebSocket(csms, {
+      server: fake.server,
+      limits: { handshakeTimeoutMs: 50 },
+    });
+    const first = fake.request("/CP1", ["ocpp1.6"]).complete();
+    const accepted = fake.request("/CP1", ["ocpp1.6"]).complete();
+    expect(first.closes).toStrictEqual([1000]);
+    await time.advance(49);
+    expect(first.terminated).toBe(false);
+    await time.advance(1);
+    expect(first.terminated).toBe(true);
+    await settle();
+    expect(types()).toStrictEqual([
+      "connection-opened",
+      "session-opened",
+      "session-ended",
+      "connection-closed",
+      "connection-opened",
+      "session-opened",
+    ]);
+    expect(told[3]).toMatchObject({ code: 1000, clean: false, initiator: "local" });
+    // Its peer is silent: answer the close of the listener.
+    const closed = close(listener);
+    accepted.peer.close(1000, true);
+    await closed;
+  });
+
+  it("releases the slot of a second that closes while the first ends, and opens nothing", async () => {
+    const { csms, told, types } = setup();
+    const fake = adapter({ hold: true, silent: true });
+    // Not closed after the test: its silent peers would never end.
+    listenWebSocket(csms, {
+      server: fake.server,
+      limits: { handshakeTimeoutMs: 50, maxConnections: 2 },
+    });
+    const first = fake.request("/CP1", ["ocpp1.6"]).complete();
+    const accepted = fake.request("/CP1", ["ocpp1.6"]).complete();
+    expect(fake.request("/CP2", ["ocpp1.6"]).answer).toStrictEqual({ refused: 503 });
+    expect(() => accepted.peer.close(1006, false)).not.toThrow();
+    await settle();
+    expect(told.at(-1)).toMatchObject({
+      type: "handshake-rejected",
+      failure: { kind: "network" },
+      identity: "CP1",
+    });
+    expect(fake.request("/CP3", ["ocpp1.6"]).answer).toStrictEqual({ accepted: "ocpp1.6" });
+    first.peer.close(1000, true);
+    await settle();
+    expect(types().filter((type) => type === "connection-opened")).toHaveLength(1);
+    expect(types().filter((type) => type === "session-opened")).toHaveLength(1);
   });
 
   it("replaces every earlier claim once a third is accepted first", async () => {

@@ -9,12 +9,13 @@ import {
 } from "../../rpc/endpoint.js";
 import type { Endpoint, Offers } from "../../rpc/endpoint.js";
 import type { HandshakeFailure } from "../../rpc/handshake.js";
+import type { Scheduler } from "../../rpc/ports.js";
 import { closable } from "./close.js";
 import { DEFAULT_MAX_FRAME_BYTES } from "./core/bridge.js";
 import type { SocketLimits } from "./core/bridge.js";
 import { decodeIdentity } from "./core/identity.js";
 import type { ServerAdapter, UpgradeRequest } from "./core/server.js";
-import type { AcceptedSocket } from "./core/socket.js";
+import type { AcceptedSocket, SocketListener } from "./core/socket.js";
 import { selectSubprotocol } from "./core/subprotocol.js";
 import { openConnection } from "./open.js";
 import type { OpenConnection } from "./open.js";
@@ -24,7 +25,11 @@ import type { OpenConnection } from "./open.js";
  * implementation policy: OCPP gives none (J16, J201, J21).
  */
 export interface WebSocketListenerLimits extends SocketLimits {
-  /** Milliseconds a handshake may take before it is aborted: 10,000 by default. */
+  /**
+   * Milliseconds a handshake may take before it is aborted: 10,000 by default.
+   * Once a handshake that replaces a connection is accepted, as long again for
+   * that connection to close, beyond which it is terminated.
+   */
   readonly handshakeTimeoutMs?: number;
   /**
    * The most handshakes in progress at once, sockets accepted with no
@@ -51,7 +56,8 @@ interface Handshake {
   readonly identity: string;
   /** Once it gave a connection, or failed. */
   done: boolean;
-  readonly cancel: () => void;
+  /** Cancels its timer: the timeout, then, once accepted, the close bound. */
+  cancel: () => void;
   /** Its socket, once accepted, while it waits for the claims it replaces to end. */
   socket?: AcceptedSocket;
 }
@@ -66,6 +72,11 @@ interface Claim {
   replace(): void;
   /** Calls `next` once it has ended. */
   whenEnded(next: () => void): void;
+  /**
+   * Drops its connection without a closing handshake, once `replace` did not
+   * end it in time: false when its socket cannot terminate.
+   */
+  terminate(): boolean;
   /** Once its handshake failed, or its connection ended. */
   readonly ended: boolean;
   previous: Claim | undefined;
@@ -86,6 +97,79 @@ function replaceAll(claims: readonly Claim[], next: () => void): void {
   if (left === 0) return next();
   for (const claim of claims) claim.replace();
   for (const claim of claims) claim.whenEnded(() => (left -= 1) === 0 && next());
+}
+
+/**
+ * The close bound of a replacement (#27 generalises the close timeouts): after
+ * `ms`, terminates each of `claims` that has not ended, whose end then calls
+ * the `next` that `replaceAll` was given. Calls `next` itself when one cannot
+ * terminate: the new session then overlaps the end of the old one. Returns
+ * what cancels it.
+ */
+function boundClose(
+  scheduler: Scheduler,
+  ms: number,
+  claims: readonly Claim[],
+  next: () => void,
+): () => void {
+  return scheduler.schedule(ms, () => {
+    let stuck = false;
+    for (const claim of claims) if (!claim.ended && !claim.terminate()) stuck = true;
+    if (stuck) next();
+  });
+}
+
+/**
+ * `socket`, watched until something listens to it: `ended` is called when it
+ * closes or errs before. What it tells meanwhile is kept for that listener.
+ */
+function watched(socket: AcceptedSocket, ended: () => void): AcceptedSocket {
+  let target: SocketListener | undefined;
+  const kept: ((to: SocketListener) => void)[] = [];
+  const tell = (event: (to: SocketListener) => void): void => {
+    if (target === undefined) kept.push(event);
+    else event(target);
+  };
+  socket.listen({
+    text: (data) => tell((to) => to.text(data)),
+    binary: () => tell((to) => to.binary()),
+    oversized: () => tell((to) => to.oversized()),
+    pong: () => tell((to) => to.pong()),
+    error() {
+      if (target === undefined) ended();
+      tell((to) => to.error());
+    },
+    close(code, clean) {
+      if (target === undefined) ended();
+      tell((to) => to.close(code, clean));
+    },
+  });
+  const sendWithCompletion = socket.sendWithCompletion?.bind(socket);
+  const ping = socket.ping?.bind(socket);
+  const terminate = socket.terminate?.bind(socket);
+  const relay: AcceptedSocket = {
+    get readyState() {
+      return socket.readyState;
+    },
+    connection: socket.connection,
+    send: (text) => socket.send(text),
+    ...(sendWithCompletion !== undefined && { sendWithCompletion }),
+    close: (code, reason) => socket.close(code, reason),
+    ...(ping !== undefined && { ping }),
+    ...(terminate !== undefined && { terminate }),
+    listen(next) {
+      target = next;
+      for (const event of kept.splice(0)) event(next);
+    },
+  };
+  // Only when the runtime tells it, as the socket it relays.
+  if ("bufferedAmount" in socket) {
+    Object.defineProperty(relay, "bufferedAmount", {
+      get: () => socket.bufferedAmount,
+      enumerable: true,
+    });
+  }
+  return relay;
 }
 
 // HTTP statuses: 404 for an identity is a SHOULD (J16 §3.2, J201 §3.2, J21
@@ -263,6 +347,12 @@ export function listenWebSocket(
       replace: () =>
         connection === undefined ? fail(handshake, claim, { kind: "aborted" }) : connection.close(),
       whenEnded: (next) => (connection === undefined ? next() : void connection.ended.then(next)),
+      terminate() {
+        const terminate = handshake.socket?.terminate;
+        if (terminate === undefined) return false;
+        terminate.call(handshake.socket);
+        return true;
+      },
       get ended() {
         return connection === undefined ? handshake.done : closed;
       },
@@ -280,13 +370,23 @@ export function listenWebSocket(
       handshake.socket = socket;
       // Accepted: nothing may refuse it any more, so its timeout is disarmed
       // before the claims it found end, which they do before its session
-      // opens. It stays pending while they end: the runtime bounds a close
-      // (ws: `closeTimeout`), and closing the listener drops it.
+      // opens. It stays pending while they end, watched: when it ends first,
+      // its slot is released and no session opens. Those that have not ended
+      // after `handshakeTimeoutMs` are terminated, and closing the listener
+      // drops it.
       handshake.cancel();
-      replaceAll(predecessors(claim), () => {
+      const kept = watched(socket, () => fail(handshake, claim, { kind: "network" }));
+      const found = predecessors(claim);
+      const open = (): void => {
         if (!settle(handshake)) return;
         claim.previous = undefined;
-        const opened = openConnection(endpoint, { role: "csms", offer, socket, identity, limits });
+        const opened = openConnection(endpoint, {
+          role: "csms",
+          offer,
+          socket: kept,
+          identity,
+          limits,
+        });
         connection = opened;
         live.add(opened);
         void opened.ended.then(() => {
@@ -294,7 +394,12 @@ export function listenWebSocket(
           live.delete(opened);
           unclaim(identity, claim);
         });
-      });
+      };
+      // Before `replaceAll`, which may end them all at once: `settle` cancels it.
+      if (found.length > 0) {
+        handshake.cancel = boundClose(scheduler, bounds.handshakeTimeoutMs, found, open);
+      }
+      replaceAll(found, open);
     });
   };
 
