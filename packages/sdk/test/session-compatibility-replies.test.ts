@@ -367,7 +367,8 @@ describe.each(roles)("on 2.1, a %s", (role) => {
     expect(x.sent(5)).toEqual([]);
   });
 
-  it("tells of the one whose settlement has the next CALL end the connection", async () => {
+  // #193: its report and its `invalid-response` followed the end.
+  it("tells nothing of the one whose settlement has the next CALL end the connection", async () => {
     let close = () => {};
     const x = open("2.1", role, offer("audit", rule), {
       write: async ([, id]) => {
@@ -379,18 +380,21 @@ describe.each(roles)("on 2.1, a %s", (role) => {
     const next = x.submit();
     close = () => x.listener.closed();
     await x.receive([3, "1", received]);
+    // The write of the next CALL ends it before the reply is reported: it still settles.
     await expect(outcome).resolves.toMatchObject({ error: { kind: "invalid-response" } });
-    expect(x.types()).toEqual(["compatibility", "invalid-response"]);
+    expect(x.types()).toEqual([]);
+    expect(x.sent(5)).toEqual([]);
     expect(next.state).toBe("outcome-unknown");
   });
 
-  it("settles and reports alike when a listener of the event ends the connection", async () => {
+  // #193, reproduced: an `invalid-response` followed the end.
+  it("settles and reports no more when a listener of the event ends the connection", async () => {
     const x = open("2.1", role, offer("audit", rule));
     const outcome = x.outcome();
     onEvent(x.session, "compatibility", () => x.listener.closed());
     await x.receive([3, "1", received]);
     await expect(outcome).resolves.toMatchObject({ error: { kind: "invalid-response" } });
-    expect(x.types()).toEqual(["compatibility", "invalid-response"]);
+    expect(x.types()).toEqual(["compatibility"]);
     expect(x.sent(5)).toEqual([]);
   });
 

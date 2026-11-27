@@ -364,6 +364,9 @@ still works, without effect.
   `refused-frame`, `compatibility`, `invalid-payload`, `overload` or `handler-error` event, is
   given up: no handler starts, nothing answers it, and no other event tells it. The memory link
   tells its end later: a reply made meanwhile is a `write-failure`.
+- A reply that settles a CALL still settles it when the write of the next CALL, which starts at
+  once, ends the connection, but no event tells it: no `compatibility` report and no
+  `invalid-response`.
 - A reply that was handed over before the end, and not written yet, is a `write-failure`.
 - To reconnect, open other sessions. Nothing is sent again, and a reply to a CALL of the connection
   before is a `late-response` that settles nothing.
