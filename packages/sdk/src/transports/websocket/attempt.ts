@@ -28,7 +28,7 @@ export interface Attempt {
   readonly handshakeTimeoutMs: number;
   /** Aborts the handshake: the attempt resolves `aborted`. */
   readonly signal?: AbortSignal | undefined;
-  /** The ids of the past connections of the connector, which its connection may not have. */
+  /** The id of the last connection of the connector, which its connection may not have. */
   readonly past?: ReadonlySet<string> | undefined;
   /** Told of the connection before its events (see `openConnection`). */
   readonly opening?: Opening | undefined;

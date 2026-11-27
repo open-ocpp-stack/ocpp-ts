@@ -124,8 +124,8 @@ function urlOf(url: string, segment: string): string {
  * waits in `reconnect-wait` the delay that `backoff(attempt)` gives, told by a
  * `reconnect-scheduled` event, then makes a new attempt in `connecting`:
  * `attempt` is 1 after the loss, and one more after each failed attempt, until
- * one opens a new connection, with a new connection id, never one of its past
- * connections, and a new session. The handle then gives them; until then, it
+ * one opens a new connection, with a new connection id, never that of the
+ * connection it follows, and a new session. The handle then gives them; until then, it
  * gives the ended ones. The calls of an ended session settle as at any end of a
  * connection and are never sent again. A failed first attempt is resolved at
  * once, as without `reconnect`: J201 §5.4 reconnects "When the connection is

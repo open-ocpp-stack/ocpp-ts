@@ -421,6 +421,25 @@ describe("the connection ids of a connector", () => {
     await close(connection);
   });
 
+  // Only the previous connection is held, so that a connector that runs for
+  // years does not keep the id of every connection it ever had.
+  it("may repeat the id of a connection older than the previous one", async () => {
+    const given = ["a", "b", "b", "a"];
+    const ids: IdGenerator = { next: () => given.shift() ?? "z" };
+    const { time, open, flush, opens, connection, socket } = await connected({ ids });
+    let current = socket;
+    for (let index = 1; index <= 2; index += 1) {
+      current.ends(1006, false);
+      await flush();
+      await time.advance(1000);
+      current = open(index);
+      await flush();
+    }
+    expect(opens()).toStrictEqual(["a", "b", "a"]);
+    expect(connection.connectionId).toBe("a");
+    await close(connection);
+  });
+
   it("close the connector, whose close rejects, when the ids fail", async () => {
     const failing = new Error("ids failed");
     let fail = false;

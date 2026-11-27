@@ -34,7 +34,7 @@ export interface ConnectorHandle {
 
 /**
  * One attempt, aborted by `signal`, whose connection has none of the `past`
- * ids, and of which `opening` is told before its events.
+ * ids (that of the last connection that opened), and of which `opening` is told before its events.
  */
 export type Attempting = (
   signal: AbortSignal | undefined,
@@ -91,7 +91,13 @@ export function connectStation(
   const { reconnect } = options;
   const machine = stateMachine(connectorTransitions, "connecting");
   of.set(identity, machine);
+  // The id of the last connection that opened, and of it only: a connector
+  // that reconnects for years keeps no id of every connection it had.
   const past = new Set<string>();
+  const remember = (connectionId: string): void => {
+    past.clear();
+    past.add(connectionId);
+  };
   let closing = false;
   // What closed the connector other than `close`: `close` rejects with it.
   let failure: { readonly error: unknown } | undefined;
@@ -135,7 +141,7 @@ export function connectStation(
         let taken = false;
         return {
           opened(opened) {
-            past.add(opened.connectionId);
+            remember(opened.connectionId);
             // Unless `close` came during the attempt: `adopt` closes it.
             if (closing) return;
             taken = true;
@@ -189,7 +195,7 @@ export function connectStation(
         );
       };
 
-      past.add(current.connectionId);
+      remember(current.connectionId);
       take(current);
       const handle: ConnectorHandle = Object.freeze({
         get state() {

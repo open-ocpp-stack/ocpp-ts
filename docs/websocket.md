@@ -377,8 +377,10 @@ connection; once it opens, the new one.
   a CALL whose write had started when the connection dropped ends as
   `outcome-unknown`, `closed`; one still queued ends as `closed`. None is
   written on the next connection.
-- Each connection has a new `connectionId`, never one of the connector's past
-  connections: the connector draws again when the ids port repeats one.
+- Each connection has a new `connectionId`, never that of the connection it
+  follows: the connector draws again when the ids port repeats it. Only that
+  id is held, so a connector that reconnects for years keeps no id of every
+  connection it had; older ids are as unique as the ids port makes them.
 - The SDK sends no BootNotification on its own. "When reconnecting, a Charging
   Station SHOULD NOT send a BootNotification unless one or more of the elements
   in the BootNotification have changed since the last connection" (J201 §5.4;

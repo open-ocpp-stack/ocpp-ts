@@ -69,7 +69,7 @@ export function openConnection(
     readonly limits: SocketLimits | undefined;
     /** Milliseconds the closing handshake this side starts may take: then terminated. */
     readonly closeBoundMs: number;
-    /** Ids the connection may not have: those of the past connections of its connector. */
+    /** Ids the connection may not have: that of the last connection of its connector. */
     readonly past?: ReadonlySet<string> | undefined;
     readonly opening?: Opening | undefined;
   },
