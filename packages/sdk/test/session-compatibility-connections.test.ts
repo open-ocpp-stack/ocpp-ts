@@ -9,7 +9,7 @@ import type { CapturedContent, CompatibilityOptions, Role } from "../src/index.j
 import { connectMemory, createMemoryLink } from "../src/transports/memory.js";
 import { schemas as schemas16 } from "../src/validation/v16.js";
 import { schemas as schemas201 } from "../src/validation/v201.js";
-import { profile, rulesOf } from "./compatibility-offer.js";
+import { profile, profilesOf, rulesOf } from "./compatibility-offer.js";
 import { untyped, unwrap } from "./session-peer.js";
 
 const at = "2026-01-01T00:00:00Z";
@@ -252,6 +252,20 @@ describe("a malformed compatibility of a connection", () => {
     );
     expect(connectMemory(station, csms, { link }).ok).toBe(true);
   });
+
+  it.each(["station", "csms"] as const)(
+    "takes 256 rules in all for the %s, and refuses 257",
+    (role) => {
+      const accepted = { [role]: { mode: "apply", profiles: profilesOf("1.6", 256) } };
+      expect(connectMemory(station, csms, { compatibility: accepted }).ok).toBe(true);
+      const link = createMemoryLink();
+      const refused = { [role]: { mode: "apply", profiles: profilesOf("1.6", 257) } };
+      expect(() => untyped(connectMemory, station, csms, { link, compatibility: refused })).toThrow(
+        new TypeError("The compatibility profiles must hold at most 256 rules in all"),
+      );
+      expect(connectMemory(station, csms, { link }).ok).toBe(true);
+    },
+  );
 
   it("is checked against the version negotiated", () => {
     const both = createCsms({
