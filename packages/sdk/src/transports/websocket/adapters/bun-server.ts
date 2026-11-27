@@ -27,7 +27,10 @@
 //   `Response.error()` both answer 500;
 // - the URL `fetch` gets has its dot segments resolved, even percent-encoded
 //   (`/ocpp/CP1/..` is `/ocpp/`), where `ws` gives the path as it was sent:
-//   the identity of such a path differs between the two adapters.
+//   the identity of such a path differs between the two adapters;
+// - the URL `fetch` gets is `https:` under `Bun.serve({ tls })` and `http:`
+//   without, whatever the Host or X-Forwarded-Proto headers say (probe of Bun
+//   1.4.5, 2026-11-27, a self-signed certificate on the loopback).
 import type { ServerAdapter, UpgradeRequest } from "../core/server.js";
 import { relay } from "../core/socket.js";
 import { parseProtocols } from "../core/subprotocol.js";
@@ -199,6 +202,9 @@ export function bunServerAdapter(): BunServerAdapter {
           path: url.pathname + url.search,
           header: (name: string) => request.headers.get(name) ?? undefined,
           ...(ip !== null && { remoteAddress: ip.address }),
+          // Bun serves TLS itself: the scheme of the URL is its own (probe above).
+          secure: url.protocol === "https:",
+          // Bun does not give the client certificate: profile 3 needs the `ws` adapter.
           peerCertificate: undefined,
         });
         let answered = false;
