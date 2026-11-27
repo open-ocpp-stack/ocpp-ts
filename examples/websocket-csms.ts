@@ -68,9 +68,10 @@ const answer = {
   status: "Accepted",
 } as const;
 
-// The listener gives no handle on its sessions: the CSMS takes each one from
-// the context of the first message it receives, through a middleware, and
-// registers its handlers there, before the message reaches them.
+// The CSMS takes each session from the context of the first message it
+// receives, through a middleware, and registers its handlers there, before the
+// message reaches them. The `onConnection` of the listener gives each session
+// as soon as it opens, for a CSMS that calls the station first.
 const bound = new WeakSet<NegotiatedSession>();
 const bind: Middleware = (context, next) => {
   const { session } = context;

@@ -37,10 +37,12 @@ which the host builds from its own objects:
 | `bunServerAdapter()`                     | CSMS    | `Bun.serve`                                             |
 
 `wsServerAdapter` takes the `WebSocketServer` class of `ws` and the HTTP server
-whose upgrades it answers, not a `WebSocketServer` instance as ADR 0016 writes:
-it builds its own `noServer` server, with `perMessageDeflate: false`, a
-`maxPayload` of `maxFrameBytes` and its own subprotocol selection, and refuses a
-request before the upgrade by writing its status line.
+whose upgrades it answers, not a `WebSocketServer` instance (ADR 0016, as
+amended): it builds its own `noServer` server, with the `perMessageDeflate` of
+[Compression](#compression), a `maxPayload` of `maxFrameBytes` and its own
+subprotocol selection, and refuses a request before the upgrade by writing its
+status line. A server built by the host could not guarantee a 101 without
+`Sec-WebSocket-Protocol`, nor a 404 before the upgrade.
 
 ```ts
 import { WebSocketServer } from "ws";
@@ -59,7 +61,7 @@ await close(listener);
 ```
 
 Under Bun, call `listenWebSocket` before `Bun.serve`, which reads the frame
-limit of the adapter once:
+limit and the compression of the adapter once:
 
 ```ts
 const server = bunServerAdapter();
@@ -91,16 +93,35 @@ if (connected.ok) {
 - `connectWebSocket(station, options)` resolves a `Result` of a
   `WebSocketConnection` (its `connectionId` and its `session`) or a
   `HandshakeFailure`. A failed handshake creates no session.
-- `listenWebSocket(csms, options)` returns a `WebSocketListener`. A listener has
-  no handle on its sessions: they reach the application through the events and
-  the middleware of the CSMS endpoint (`context.session`), as the
+- `listenWebSocket(csms, options)` returns a `WebSocketListener`. Its
+  `onConnection` is called once for each connection it accepts, after its
+  `session-opened`, with a frozen `AcceptedWebSocketConnection`: its
+  `connectionId`, the station's `identity` and its `session`, typed by the
+  offers of the CSMS. The CSMS may call the station from there, before the
+  station sends anything:
+
+  ```ts
+  listenWebSocket(csms, {
+    server,
+    onConnection: ({ identity, session }) => {
+      void call(session, "GetConfiguration", {});
+    },
+  });
+  ```
+
+  What `onConnection` returns is ignored, and so is what it throws or rejects
+  with, as for an event listener: the connection, the others and the listener
+  go on. Sessions also reach the application through the events and the
+  middleware of the CSMS endpoint (`context.session`), as the
   [CSMS example](../examples/websocket-csms.ts) does.
+
 - `close(target)` closes a connection with 1000, or stops a listener: it stops
   accepting, aborts the handshakes in progress and closes its connections with 1000. Every call gives the same promise.
 
 The options are `ConnectWebSocketOptions` and `ListenWebSocketOptions`. Both take
 `limits` and a `compatibility` that replaces that of the offers on the
-connection. A listener also takes `duplicates`.
+connection. A listener also takes `duplicates`, `compression` and
+`onConnection`.
 
 ## Handshake
 
@@ -183,6 +204,9 @@ query or userinfo, the headers or the runtime's error message.
 | `network`              | the connection failed, or the runtime cannot tell why                    |
 | `auth-refused`, `tls`  | not given yet: the security profiles of [#26][i26]                       |
 
+`duplicate-identity` is told on the CSMS side only: the station sees the 409 as
+`http-status`.
+
 The CSMS answers before any upgrade, every status being implementation policy:
 404 for an invalid identity (the interpretation above), 409 for a refused
 duplicate and 503 beyond a limit. A request that passed these checks and that
@@ -235,23 +259,39 @@ OCPP names no close code (J16, J201, J21). These are implementation policy:
 | 1000 | `close`, of a connection or of a listener                      |
 | 1002 | a handshake completed without a subprotocol                    |
 | 1003 | a binary frame                                                 |
-| 1009 | a text beyond `maxFrameBytes`                                  |
+| 1009 | a text beyond `maxFrameBytes`, once inflated when compressed   |
 | 1011 | the `ids` port of the endpoint threw while opening the session |
 
 ### Compression
 
-The server never negotiates `permessage-deflate`, and `wsClient` does not offer
-it: nothing received is decompressed, so no small frame can expand beyond the
-limit. This is a known deviation (decision D4, under "Limits" in ADR 0016) from
-2.0.1 and 2.1:
+2.0.1 and 2.1 require the CSMS to support compression:
 
 > "The CSMS (and Local Controller) SHALL support RFC 7692, WebSocket
 > compression" — J201 §3.3, J21 §3.4.
+
+A listener accepts the `permessage-deflate` a station offers, with no context
+takeover either way. `compression: false` negotiates none. A compressed message
+is bounded by `maxFrameBytes` once inflated: beyond it, the connection closes
+with 1009 and a `limit` event, and nothing beyond the bound is kept. Both
+adapters do it, as probes of `ws` 8.23 and Bun 1.4.5 show and the tests pin:
+
+- `wsServerAdapter`: `maxPayload` bounds the message as `ws` inflates it. The
+  adapter sets no window size of its own: `ws` answers 400 to an offer that
+  asks for a smaller window than one it is given, so the window the station
+  asks for, at most 15 bits (RFC 7692), stands.
+- `bunServerAdapter`: `perMessageDeflate: true`, whose `maxPayloadLength`
+  bounds the inflated message. Bun declines an offer it cannot honour, without
+  refusing the handshake.
 
 For the station, compression is optional and recommended there, and "When the
 Charging Station detects that compression is not used, it is RECOMMENDED not to
 close the connection". 1.6 recommends "not to use compression in any other form
 than allowed as part of the WebSocket [RFC6455] specification." (J16 §5.1).
+Whether `permessage-deflate` (RFC 7692, an extension negotiated through RFC 6455) is such a form is not said (unverified interpretation): a 1.6 listener
+accepts it too, as only a station that offers it gets it, and the probes gave no
+reason not to (implementation policy). The station
+clients are unchanged: `wsClient` does not offer it, `globalClient` does as its
+runtime does.
 
 ## A second connection of an identity
 
@@ -288,8 +328,9 @@ What `Bun.serve` adds, from probes of Bun 1.4.5:
 - Without a `Sec-WebSocket-Protocol` value, Bun echoes the first subprotocol
   offered, which the MUST above forbids. The adapter passes an empty value,
   with which Bun writes no header; a test reads the raw HTTP answer to prove it.
-- The frame limit is read once, by `Bun.serve`: call `listenWebSocket` first.
-  Beyond it, Bun closes the connection itself and the CSMS sees 1006.
+- The frame limit and the compression are read once, by `Bun.serve`: call
+  `listenWebSocket` first. Beyond the limit, compressed or not, Bun closes the
+  connection itself and the CSMS sees 1006.
 - Bun cannot drop a request without answering: an aborted handshake gets 503,
   as does a request while nothing listens. A request that is not an upgrade gets
   426, and one Bun cannot upgrade 400.

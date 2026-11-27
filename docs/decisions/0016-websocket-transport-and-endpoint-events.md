@@ -79,10 +79,20 @@ record.
     of the identity in the path, the bridge from a socket to a `Transport`, the limits, the
     mapping of close codes and the handshake outcome;
   - structural adapters, which take the host's objects as arguments and type them
-    structurally: `wsServerAdapter(wss)` and `wsClient(WebSocket)` for the `ws` package,
-    `bunServerAdapter()` for `Bun.serve`, and `globalClient()` for the WHATWG `WebSocket`
-    of browsers, Node 22 and later, and Bun;
-  - `connectWebSocket` on the station side and `listenWebSocket` on the CSMS side.
+    structurally: `wsServerAdapter(WebSocketServer, httpServer)` and `wsClient(WebSocket)`
+    for the `ws` package, `bunServerAdapter()` for `Bun.serve`, and `globalClient()` for
+    the WHATWG `WebSocket` of browsers, Node 22 and later, and Bun. The `ws` adapter takes
+    the `WebSocketServer` class and the HTTP server, not a `WebSocketServer` instance, and
+    builds its own `noServer` server: a 101 without `Sec-WebSocket-Protocol` and a 404
+    before the upgrade need control of the upgrade, which a server the host built does not
+    give;
+  - `connectWebSocket` on the station side and `listenWebSocket` on the CSMS side. The
+    station gets a `WebSocketConnection` (`connectionId`, `session`). The CSMS gets each
+    connection it accepts through the `onConnection` of the listener, once, after its
+    `session-opened`: a read-only `connectionId`, `identity` and `session`, from which it
+    may call a station that has sent nothing yet. What `onConnection` throws or rejects
+    with is ignored, as for an event listener: it cannot end the connection, the others or
+    the listener.
 
   `ws` and `@types/ws` are development dependencies only. `scripts/check-boundaries.mjs`
   decides where a `node:*` import is allowed, and is extended, never bypassed.
@@ -100,7 +110,8 @@ record.
 - **Handshake outcome** (#25, #26 for the security causes): `connectWebSocket` resolves a
   `Result` whose failure is a `HandshakeFailure`, a discriminated union of causes:
   `subprotocol-absent`, `subprotocol-mismatch` (offered and selected), `identity`
-  (`missing`, `malformed` or `too-long`), `http-status`, `auth-refused`, `tls`
+  (`missing`, `malformed` or `too-long`), `http-status`, `duplicate-identity` (a
+  listener that refuses duplicates, CSMS side only), `auth-refused`, `tls`
   (`certificate`, `identity-mismatch` or `protocol`), `timeout`, `aborted`, `limit`
   (`handshakes` or `connections`) and `network`. A failure carries no header, query,
   userinfo, certificate body or runtime message. On the CSMS side, each refusal emits
@@ -125,8 +136,11 @@ record.
   session ends), with `refuse` as the alternative; #27 confirms or changes that default
   from the pinned sources.
 - **Limits** (#25, #27): a frame received is at most 1 MiB by default; binary frames are
-  refused; the server never negotiates `permessage-deflate`, and our clients do not offer it
-  where the adapter allows (the global `WebSocket` of Node, undici 8.12.4, and that of Bun
+  refused; the listener accepts the `permessage-deflate` a station offers (RFC 7692, which
+  2.0.1 and 2.1 require a CSMS to support), with no context takeover, unless its
+  `compression` is false, and bounds each message by the frame limit once inflated (1009
+  beyond; probed on `ws` 8.23 and Bun 1.4.5 by #25); our clients do not offer it where the
+  adapter allows (the global `WebSocket` of Node, undici 8.12.4, and that of Bun
   offer it by default: probed on Node 26.13.1 and Bun 1.4.5, 2026-11, re-verified by #25); a handshake lasts at most 10,000 ms; at most 64 handshakes are
   pending; the endpoint sets `maxConnections`; a ping interval and a pong timeout come from
   the pinned sources, or are documented as policy; the outbound queue keeps its existing
