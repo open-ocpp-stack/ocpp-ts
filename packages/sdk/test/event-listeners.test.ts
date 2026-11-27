@@ -141,10 +141,12 @@ describe("listeners of events", () => {
     }
     await stream.return();
     expect(stream.dropped).toBe(0);
-    const byConnection = new Map<string, EndpointEvent[]>();
+    const connectionOf = (event: EndpointEvent) =>
+      "connectionId" in event ? event.connectionId : undefined;
+    const byConnection = new Map<string | undefined, EndpointEvent[]>();
     for (const event of read) {
-      byConnection.set(event.connectionId, [
-        ...(byConnection.get(event.connectionId) ?? []),
+      byConnection.set(connectionOf(event), [
+        ...(byConnection.get(connectionOf(event)) ?? []),
         event,
       ]);
     }
@@ -157,8 +159,9 @@ describe("listeners of events", () => {
     }
     const endedAt = read.findIndex(({ type }) => type === "session-ended");
     expect(endedAt).toBeGreaterThan(0);
-    const { connectionId } = read[endedAt] as EndpointEvent;
-    expect(read.slice(endedAt + 1).filter((event) => event.connectionId === connectionId)).toEqual(
+    const connectionId = connectionOf(read[endedAt] as EndpointEvent);
+    expect(connectionId).toEqual(expect.any(String));
+    expect(read.slice(endedAt + 1).filter((event) => connectionOf(event) === connectionId)).toEqual(
       [],
     );
     expect(read.map(({ type }) => type)).not.toContain("write-failure");
