@@ -532,8 +532,9 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
           return reject({ kind: "aborted" }, identity);
         }
         // As an event listener: what it throws or rejects with cannot reach
-        // the connection, the others or the listener.
-        if (onConnection !== undefined) {
+        // the connection, the others or the listener. Not once a listener of
+        // the opening events has closed the listener, which closes it too.
+        if (onConnection !== undefined && machine.state === "listening") {
           const { connectionId, session } = opened;
           const given = { connectionId, identity, session: session as SessionOf<C> };
           observe(onConnection, Object.freeze(given));

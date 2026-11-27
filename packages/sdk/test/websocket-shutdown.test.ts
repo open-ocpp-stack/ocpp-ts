@@ -258,17 +258,21 @@ function fakeServer() {
   const request = (path: string, hold = false) => {
     const fake = fakeSocket("ocpp1.6");
     const answers: string[] = [];
+    let held: ((socket: AcceptedSocket) => void) | undefined;
     upgrade?.({
       connection: { path, header: () => undefined, peerCertificate: undefined },
       protocols: ["ocpp1.6"],
       accept(_protocol, next) {
         answers.push("accepted");
-        if (!hold) next(fake.socket);
+        if (hold) held = next;
+        else next(fake.socket);
       },
       refuse: (status) => void answers.push(`refused ${status}`),
       abort: () => void answers.push("aborted"),
     });
-    return { ...fake, answers };
+    /** Completes a held handshake, as a runtime late on its abort would. */
+    const complete = () => held?.(fake.socket);
+    return { ...fake, answers, complete };
   };
   return { server, request };
 }
@@ -297,9 +301,14 @@ function csms() {
   const told: EndpointEvent[] = [];
   endpointInternals(endpoint, "csms").events.on((event) => told.push(event));
   const fake = fakeServer();
-  const listener = listenWebSocket(endpoint, { server: fake.server, limits: noPing });
+  const given: string[] = [];
+  const listener = listenWebSocket(endpoint, {
+    server: fake.server,
+    limits: noPing,
+    onConnection: ({ identity }) => void given.push(identity),
+  });
   const flush = () => time.advance(0);
-  return { endpoint, time, told, listener, gate, flush, request: fake.request };
+  return { endpoint, time, told, listener, gate, flush, given, request: fake.request };
 }
 
 /** The events of the connection `id` after its `connection-closed`. */
@@ -392,6 +401,37 @@ describe("closing a listener", () => {
       expect(time.pending).toBe(0);
     },
   );
+
+  it("from session-opened of a connection, gives it to no onConnection", async () => {
+    const { endpoint, time, listener, given, flush, request } = csms();
+    let closing: Promise<void> | undefined;
+    endpointInternals(endpoint, "csms").events.on((event) => {
+      if (event.type === "session-opened" && closing === undefined) closing = close(listener);
+    });
+    const live = request("/CP1");
+    await flush();
+    await closing;
+    expect(given).toStrictEqual([]);
+    expect(live.log).toStrictEqual(["close 1001"]);
+    expect(time.pending).toBe(0);
+  });
+
+  it("rejects a handshake that completes once it closes, and gives it to no onConnection", async () => {
+    const { time, told, listener, given, flush, request } = csms();
+    const handshake = request("/CP1", true);
+    const closing = close(listener);
+    handshake.complete();
+    await flush();
+    await closing;
+    expect(given).toStrictEqual([]);
+    expect(told.filter((event) => event.type === "handshake-rejected")).toStrictEqual([
+      expect.objectContaining({ failure: { kind: "aborted" }, identity: "CP1" }),
+    ]);
+    expect(told.some((event) => event.type === "connection-opened")).toBe(false);
+    // Its socket is closed, then terminated at once: the listener is closing.
+    expect(handshake.log).toStrictEqual(["close 1000", "terminate"]);
+    expect(time.pending).toBe(0);
+  });
 
   it("closes its connections with 1001 at once without drain", async () => {
     const { time, listener, flush, request } = csms();
