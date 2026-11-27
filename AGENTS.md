@@ -49,8 +49,11 @@ nothing else catches either.
 
 `packages/sdk/src/`: `wire` (OCPP-J codec), `rpc` (session, ports), `testing`
 (virtual time, seeded ids), `model` (generated types, action maps),
-`validation`, `transports/memory`; each is a public entry point in `packages/sdk/package.json` `exports`. `json-schema` is
-internal and not exported. See [validation](docs/validation.md) for the payload
+`validation`, `compatibility` (profiles and rules, see
+[rpc](docs/rpc.md#compatibility)), `transports/memory`; each is a public entry
+point in `packages/sdk/package.json` `exports`, and `model` and `validation`
+also export one subpath per edition (`./model/v16`). `json-schema` is internal
+and not exported. See [validation](docs/validation.md) for the payload
 checks and their error codes, and [wire inspection](docs/wire-inspection.md) for
 passive relays.
 
