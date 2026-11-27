@@ -10,6 +10,7 @@ import {
 import type { Endpoint, Offers } from "../../rpc/endpoint.js";
 import type { HandshakeFailure } from "../../rpc/handshake.js";
 import { closable } from "./close.js";
+import { DEFAULT_MAX_FRAME_BYTES } from "./core/bridge.js";
 import type { SocketLimits } from "./core/bridge.js";
 import { decodeIdentity } from "./core/identity.js";
 import type { ServerAdapter, UpgradeRequest } from "./core/server.js";
@@ -216,7 +217,9 @@ export function listenWebSocket(
     });
   };
 
-  const stop = server.listen(upgrade);
+  const stop = server.listen(upgrade, {
+    maxFrameBytes: limits.maxFrameBytes ?? DEFAULT_MAX_FRAME_BYTES,
+  });
   return closable(Object.freeze({}) as WebSocketListener, async () => {
     closing = true;
     stop();

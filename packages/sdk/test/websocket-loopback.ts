@@ -5,6 +5,7 @@ import { randomBytes } from "node:crypto";
 import { createServer, request } from "node:http";
 import type { IncomingHttpHeaders, Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import type { Duplex } from "node:stream";
 
 import { WebSocketServer } from "ws";
 
@@ -41,6 +42,32 @@ export async function loopback() {
 export interface RawAnswer {
   readonly status: number;
   readonly headers: IncomingHttpHeaders;
+}
+
+/** Upgrades by hand, and gives the raw socket, to write frames as they are. */
+export function rawSocket(
+  url: string,
+  path: string,
+  headers: Readonly<Record<string, string>> = {},
+): Promise<Duplex> {
+  return new Promise((resolve, reject) => {
+    const sent = request(`${url.replace(/^ws/, "http")}${path}`, {
+      headers: {
+        Connection: "Upgrade",
+        Upgrade: "websocket",
+        "Sec-WebSocket-Key": randomBytes(16).toString("base64"),
+        "Sec-WebSocket-Version": "13",
+        ...headers,
+      },
+    });
+    sent.on("upgrade", (_response, socket) => {
+      later(() => void socket.destroy());
+      resolve(socket);
+    });
+    sent.on("response", () => reject(new Error("Not upgraded")));
+    sent.on("error", reject);
+    sent.end();
+  });
 }
 
 /** Sends an upgrade request by hand, to read the answer as it is. */

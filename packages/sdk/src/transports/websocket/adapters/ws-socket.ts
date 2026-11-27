@@ -19,7 +19,8 @@ export interface WsSocket {
     listener: (data: { toString(): string }, isBinary: boolean) => void,
   ): unknown;
   on(event: "close", listener: (code: number) => void): unknown;
-  on(event: "error" | "pong", listener: () => void): unknown;
+  on(event: "error", listener: (error?: { readonly code?: unknown }) => void): unknown;
+  on(event: "pong", listener: () => void): unknown;
 }
 
 /**
@@ -42,7 +43,12 @@ export function fromWs(ws: WsSocket): Socket {
   });
   // ws closes with 1006 when no close frame came, and 1005 when it had no code.
   ws.on("close", (code) => tell((to) => to.close(code, code !== 1006)));
-  ws.on("error", () => tell((to) => to.error()));
+  // Beyond `maxPayload`, ws closes with 1009, then emits this error (lib/receiver.js
+  // `haveLength`, lib/websocket.js `receiverOnError`): only its code is read.
+  ws.on("error", (error) => {
+    if (error?.code === "WS_ERR_UNSUPPORTED_MESSAGE_LENGTH") tell((to) => to.oversized());
+    else tell((to) => to.error());
+  });
   ws.on("pong", () => tell((to) => to.pong()));
   return {
     get readyState() {

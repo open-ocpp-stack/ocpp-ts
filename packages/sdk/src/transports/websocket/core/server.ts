@@ -21,6 +21,13 @@ export interface UpgradeRequest {
 
 /** The server side of a runtime, as `listenWebSocket` takes it. */
 export interface ServerAdapter {
-  /** Gives each request to upgrade to `upgrade`. @returns Stops giving them. */
-  listen(upgrade: (request: UpgradeRequest) => void): () => void;
+  /**
+   * Gives each request to upgrade to `upgrade`. A runtime that can refuse a
+   * frame from its header refuses those beyond `limits.maxFrameBytes`, before
+   * buffering them. @returns Stops giving them.
+   */
+  listen(
+    upgrade: (request: UpgradeRequest) => void,
+    limits: { readonly maxFrameBytes: number },
+  ): () => void;
 }

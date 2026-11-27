@@ -41,7 +41,13 @@ type FrameBound = Exclude<
 >;
 
 const OPEN = 1;
-const defaults = { maxFrameBytes: 1_048_576, pingIntervalMs: 30_000, pongTimeoutMs: 10_000 };
+/** The most UTF-8 bytes a text received may have, when `maxFrameBytes` is not given. */
+export const DEFAULT_MAX_FRAME_BYTES = 1_048_576;
+const defaults = {
+  maxFrameBytes: DEFAULT_MAX_FRAME_BYTES,
+  pingIntervalMs: 30_000,
+  pongTimeoutMs: 10_000,
+};
 const codes = { local: 1000, "frame-bytes": 1009, "binary-frame": 1003, dropped: 1006 };
 
 /**
@@ -162,6 +168,7 @@ export function bridgeSocket(
       wake();
     },
     binary: () => refuse("binary-frame"),
+    oversized: () => refuse("frame-bytes"),
     close(code, clean) {
       if (end !== undefined) return;
       stopTimers();

@@ -9,7 +9,7 @@ import type { EndpointEvent } from "../src/index.js";
 import { endpointInternals } from "../src/rpc/endpoint.js";
 import { close } from "../src/transports/websocket/close.js";
 import { listenWebSocket } from "../src/transports/websocket/listen.js";
-import { closeAll, later, loopback, rawUpgrade } from "./websocket-loopback.js";
+import { closeAll, later, loopback, rawSocket, rawUpgrade } from "./websocket-loopback.js";
 import { offer16, offer201 } from "./session-peer.js";
 
 afterEach(closeAll);
@@ -78,6 +78,29 @@ describe("the ws server adapter", () => {
     const { url } = await listening([offer16], { maxConnections: 0 });
     const answer = await rawUpgrade(url, "/CP1", { "Sec-WebSocket-Protocol": "ocpp1.6" });
     expect(answer.status).toBe(503);
+  });
+
+  it("refuses a frame beyond maxFrameBytes from its header, before buffering it", async () => {
+    const { url, told } = await listening([offer16], { maxFrameBytes: 1024 });
+    const socket = await rawSocket(url, "/CP1", { "Sec-WebSocket-Protocol": "ocpp1.6" });
+    const received: number[] = [];
+    socket.on("data", (data: Buffer) => received.push(...data));
+    await until(() => told.some(({ type }) => type === "session-opened"));
+    // A masked text frame announcing 2,048 bytes, whose payload never comes.
+    socket.write(Buffer.from([0x81, 0xfe, 0x08, 0x00, 1, 2, 3, 4]));
+    await until(() => told.at(-1)?.type === "connection-closed");
+    expect(told.map(({ type }) => type)).toStrictEqual([
+      "connection-opened",
+      "session-opened",
+      "limit",
+      "session-ended",
+      "connection-closed",
+    ]);
+    expect(told[2]).toMatchObject({ bound: "frame-bytes" });
+    expect(told[3]).toMatchObject({ initiator: "limit" });
+    expect(told[4]).toMatchObject({ code: 1009, initiator: "limit" });
+    // The close frame the station reads: code 1009.
+    expect(received.slice(0, 4)).toStrictEqual([0x88, 0x02, 0x03, 0xf1]);
   });
 
   it("opens a session that answers a CALL, inside its connection", async () => {

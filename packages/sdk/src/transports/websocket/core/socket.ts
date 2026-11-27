@@ -9,6 +9,11 @@ export interface SocketListener {
   /** A binary frame arrived: what it holds is never read. */
   binary(): void;
   /**
+   * The runtime refused a frame beyond the most bytes it was given (as `ws`
+   * does with `maxPayload`), before reading it, and closes with 1009.
+   */
+  oversized(): void;
+  /**
    * The connection ended, once. `code` is the one received, 1005 without one and
    * 1006 when no close frame came; `clean` when the peer's close frame was received.
    */

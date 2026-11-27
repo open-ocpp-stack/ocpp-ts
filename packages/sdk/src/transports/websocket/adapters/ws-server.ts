@@ -8,7 +8,8 @@
 // `wss.handleUpgrade(request, socket, head, done)`. It builds the
 // `WebSocketServer` itself, with options that lib/websocket-server.js documents:
 // `noServer: true`; `perMessageDeflate: false`, so that it is never negotiated;
-// and `handleProtocols(protocols, request)`, whose falsy value completes the
+// `maxPayload`, the `maxFrameBytes` of the listener; and
+// `handleProtocols(protocols, request)`, whose falsy value completes the
 // handshake without a Sec-WebSocket-Protocol header (`completeUpgrade`). A
 // `WebSocketServer` built by the host could not guarantee either.
 import type { ServerAdapter, UpgradeRequest } from "../core/server.js";
@@ -53,6 +54,7 @@ export interface WsServerClass {
   new (options: {
     readonly noServer: true;
     readonly perMessageDeflate: false;
+    readonly maxPayload: number;
     readonly handleProtocols: (protocols: Set<string>, request: IncomingRequest) => string | false;
   }): WsServerInstance;
 }
@@ -88,13 +90,17 @@ function protocolsOf(request: IncomingRequest): readonly string[] {
 export function wsServerAdapter(WebSocketServer: WsServerClass, http: WsHttpServer): ServerAdapter {
   // The subprotocol the core chose for a request: `handleProtocols` reads it.
   const chosen = new WeakMap<IncomingRequest, string>();
-  const wss = new WebSocketServer({
-    noServer: true,
-    perMessageDeflate: false,
-    handleProtocols: (_offered, request) => chosen.get(request) ?? false,
-  });
   return {
-    listen(upgrade) {
+    listen(upgrade, limits) {
+      // Built for the listener, which knows its limits: `maxPayload` makes ws
+      // refuse a frame from its header with 1009, before buffering it
+      // (lib/receiver.js `haveLength`).
+      const wss = new WebSocketServer({
+        noServer: true,
+        perMessageDeflate: false,
+        maxPayload: limits.maxFrameBytes,
+        handleProtocols: (_offered, request) => chosen.get(request) ?? false,
+      });
       const onUpgrade: Upgrade = (request, socket, head) => {
         // Errors of the network socket before the upgrade: the end follows.
         socket.on("error", () => {});
