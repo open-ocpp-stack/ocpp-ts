@@ -1,6 +1,7 @@
 import type { ProtocolProfile } from "../model/index.js";
 import type { ValidationFailure } from "../validation/index.js";
 import type { DiagnosticReason, OcppFrame, Payload, RpcErrorCode } from "../wire/index.js";
+import type { HandshakeFailure } from "./handshake.js";
 import type { OutboundMessage } from "./messages.js";
 import { systemClock } from "./ports.js";
 import type { Clock } from "./ports.js";
@@ -208,10 +209,11 @@ type ConnectionOf = {
  * `session-ended` says which side ended the connection, never why: `local` when
  * the transport of this endpoint closed it, `peer` when the other side did,
  * `network` when it was lost with neither side closing it.
+ * `limit` when a limit of this endpoint's transport closed it.
  */
 type SessionLife =
   | { readonly type: "session-opened" }
-  | { readonly type: "session-ended"; readonly initiator: "local" | "peer" | "network" };
+  | { readonly type: "session-ended"; readonly initiator: "local" | "peer" | "network" | "limit" };
 
 /**
  * Which side ended a connection, as its endpoint sees it. Derived, not named in
@@ -221,12 +223,50 @@ type SessionLife =
 export type Initiator = Extract<SessionLife, { readonly type: "session-ended" }>["initiator"];
 
 /**
+ * What became of a connection outside of its session, numbered among the events
+ * of its endpoint: `connection-opened` comes before the `session-opened` of its
+ * session, `connection-closed` after its `session-ended`, and nothing of the
+ * connection after it. The initiator is that of {@link SessionLife}.
+ */
+export type ConnectionLife =
+  /** A handshake gave no session. `identity` only when the connection URL had a valid one. */
+  | {
+      readonly type: "handshake-rejected";
+      readonly failure: HandshakeFailure;
+      readonly identity?: string;
+    }
+  | ({ readonly type: "connection-opened" } & ConnectionOf)
+  | ({
+      readonly type: "connection-closed";
+      /** The close code: ours when this side closed it, else the one received. */
+      readonly code: number;
+      /** Whether the close frame of the peer was received. */
+      readonly clean: boolean;
+      readonly initiator: Initiator;
+    } & ConnectionOf)
+  /** A limit of this endpoint refused a handshake or closed a connection, which it names when known. */
+  | ({
+      readonly type: "limit";
+      readonly bound:
+        | "frame-bytes"
+        | "binary-frame"
+        | Extract<HandshakeFailure, { readonly kind: "limit" }>["bound"];
+    } & Partial<ConnectionOf>);
+
+/** A limit of an endpoint, as its `limit` events name it. */
+export type LimitBound = Extract<ConnectionLife, { readonly type: "limit" }>["bound"];
+
+/**
  * The events of an endpoint, through `onEvent(endpoint, …)`: the start and the
  * end of each of its sessions, numbered by `sequence` among those of the
  * endpoint, and every {@link SessionEvent} of its sessions with the connection
  * it came from, which keeps the `sequence` it has in its session.
+ * What became of its connections outside of a session ({@link ConnectionLife})
+ * is numbered with the start and the end of its sessions.
  */
-export type EndpointEvent = EventBase & ConnectionOf & (SessionLife | Occurrence);
+export type EndpointEvent =
+  | (EventBase & ConnectionOf & (SessionLife | Occurrence))
+  | (EventBase & ConnectionLife);
 
 /**
  * What the peer sent with an event, which the event leaves out: given only to the

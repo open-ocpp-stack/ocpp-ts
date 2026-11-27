@@ -13,6 +13,7 @@
         "src/testing/index.ts",
         "src/wire/index.ts",
         "src/transports/memory.ts",
+        "src/transports/websocket/index.ts",
         "src/model/v12.ts",
         "src/model/v15.ts",
         "src/model/v16.ts",
@@ -24,7 +25,8 @@
         "src/validation/v16.ts",
         "src/validation/v201.ts",
         "src/validation/v21.ts",
-        "test/**/*.{test,types}.{ts,mjs}"
+        "test/**/*.{test,types}.{ts,mjs}",
+        "test/websocket-bun-runtime.ts"
       ],
       "project": ["src/**/*.ts", "test/**/*.{ts,mjs}"]
     }

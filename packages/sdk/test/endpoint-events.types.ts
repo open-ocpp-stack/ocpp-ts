@@ -1,7 +1,12 @@
 // Compiled by `check`, not run. The events of an endpoint: its own, and those of
 // its sessions with the connection they came from (ADR 0016).
 import { createCsms, createStation, defineOffer, onEvent } from "../src/index.js";
-import type { EndpointEvent, NegotiatedSession, SessionEvent } from "../src/index.js";
+import type {
+  EndpointEvent,
+  HandshakeFailure,
+  NegotiatedSession,
+  SessionEvent,
+} from "../src/index.js";
 import type { EndpointEvent as RpcEndpointEvent } from "../src/rpc/index.js";
 import { schemas as schemas16 } from "../src/validation/v16.js";
 import { schemas as schemas21 } from "../src/validation/v21.js";
@@ -12,8 +17,40 @@ type Expect<T extends true> = T;
 type EventOf<T extends EndpointEvent["type"]> = Extract<EndpointEvent, { type: T }>;
 
 export type SameUnion = Expect<Equal<EndpointEvent, RpcEndpointEvent>>;
+type ConnectionType = "handshake-rejected" | "connection-opened" | "connection-closed" | "limit";
 export type Types = Expect<
-  Equal<EndpointEvent["type"], SessionEvent["type"] | "session-opened" | "session-ended">
+  Equal<
+    EndpointEvent["type"],
+    SessionEvent["type"] | "session-opened" | "session-ended" | ConnectionType
+  >
+>;
+export type RejectedKeys = Expect<
+  Equal<keyof EventOf<"handshake-rejected">, "type" | "sequence" | "at" | "failure" | "identity">
+>;
+export type RejectedFailure = Expect<
+  Equal<EventOf<"handshake-rejected">["failure"], HandshakeFailure>
+>;
+export type ConnectionOpenedKeys = Expect<
+  Equal<
+    keyof EventOf<"connection-opened">,
+    "type" | "sequence" | "at" | "connectionId" | "identity"
+  >
+>;
+export type ConnectionClosedKeys = Expect<
+  Equal<
+    keyof EventOf<"connection-closed">,
+    "type" | "sequence" | "at" | "connectionId" | "identity" | "code" | "clean" | "initiator"
+  >
+>;
+// One initiator, for the end of a session and of a connection.
+export type OneInitiator = Expect<
+  Equal<EventOf<"connection-closed">["initiator"], EventOf<"session-ended">["initiator"]>
+>;
+export type LimitKeys = Expect<
+  Equal<keyof EventOf<"limit">, "type" | "sequence" | "at" | "bound" | "connectionId" | "identity">
+>;
+export type LimitBounds = Expect<
+  Equal<EventOf<"limit">["bound"], "frame-bytes" | "binary-frame" | "handshakes" | "connections">
 >;
 export type OpenedKeys = Expect<
   Equal<keyof EventOf<"session-opened">, "type" | "sequence" | "at" | "connectionId" | "identity">
@@ -25,7 +62,7 @@ export type EndedKeys = Expect<
   >
 >;
 export type Initiators = Expect<
-  Equal<EventOf<"session-ended">["initiator"], "local" | "peer" | "network">
+  Equal<EventOf<"session-ended">["initiator"], "local" | "peer" | "network" | "limit">
 >;
 export type ForwardedFrameKeys = Expect<
   Equal<
@@ -43,7 +80,7 @@ export type ForwardedFrameKeys = Expect<
 // Each event of a session reaches its endpoint whole, with its connection.
 export type Forwarded = Expect<
   Equal<
-    Exclude<EndpointEvent, EventOf<"session-opened" | "session-ended">>,
+    Exclude<EndpointEvent, EventOf<"session-opened" | "session-ended" | ConnectionType>>,
     SessionEvent & { readonly connectionId: string; readonly identity: string }
   >
 >;
@@ -66,10 +103,10 @@ const unsubscribe: () => void = onEvent(station, "session-opened", (opened) => {
 });
 unsubscribe();
 onEvent(csms, "session-ended", ({ initiator, connectionId, identity }) => {
-  const known: "local" | "peer" | "network" = initiator;
+  const known: "local" | "peer" | "network" | "limit" = initiator;
   const strings: readonly string[] = [connectionId, identity];
   void [known, strings];
-  // @ts-expect-error An initiator is local, peer or network, never derived from a cause.
+  // @ts-expect-error An initiator is local, peer, network or limit, never derived from a cause.
   const closed: "closed" = initiator;
   void closed;
 });
@@ -81,6 +118,33 @@ onEvent(csms, "frame", ({ connectionId, identity, direction, messageType, messag
 });
 onEvent(station, "overload", ({ bound, connectionId }) => {
   void [bound, connectionId];
+});
+
+onEvent(csms, "handshake-rejected", ({ failure, identity, sequence }) => {
+  const kind: HandshakeFailure["kind"] = failure.kind;
+  const named: string | undefined = identity;
+  void [kind, named, sequence];
+});
+onEvent(csms, "handshake-rejected", (rejected) => {
+  // @ts-expect-error A refused handshake opened no connection.
+  void rejected.connectionId;
+});
+onEvent(csms, "connection-closed", ({ code, clean, initiator, connectionId, identity }) => {
+  const values: [number, boolean, string, string] = [code, clean, connectionId, identity];
+  const known: "local" | "peer" | "network" | "limit" = initiator;
+  void [values, known];
+  // @ts-expect-error An initiator is local, peer, network or limit.
+  const timeout: "timeout" = initiator;
+  void timeout;
+});
+onEvent(station, "limit", ({ bound, connectionId, identity }) => {
+  const known: "frame-bytes" | "binary-frame" | "handshakes" | "connections" = bound;
+  // Known only when a connection was open.
+  const maybe: readonly (string | undefined)[] = [connectionId, identity];
+  void [known, maybe];
+  // @ts-expect-error The connection of a limit may be unknown.
+  const id: string = connectionId;
+  void id;
 });
 
 onEvent(session, "frame", (frame) => {

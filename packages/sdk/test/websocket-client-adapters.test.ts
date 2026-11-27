@@ -1,0 +1,161 @@
+// The client adapters over real sockets on the loopback (ADR 0016): what the
+// socket of each runtime tells the core, what it sends, and how a handshake
+// ends when the URL is refused or the station gives up.
+import { createHash } from "node:crypto";
+import type { Duplex } from "node:stream";
+
+import { afterEach, describe, expect, it } from "vite-plus/test";
+
+import WebSocket, { WebSocketServer } from "ws";
+
+import { globalClient } from "../src/transports/websocket/adapters/global-client.js";
+import { wsClient } from "../src/transports/websocket/adapters/ws-client.js";
+import type { ClientAdapter, ClientOutcome } from "../src/transports/websocket/core/client.js";
+import { closeAll, later, loopback } from "./websocket-loopback.js";
+
+afterEach(closeAll);
+
+const clients: [string, () => ClientAdapter][] = [
+  ["ws", () => wsClient(WebSocket)],
+  ["globalClient", () => globalClient()],
+];
+
+const limits = { maxFrameBytes: 1_048_576 };
+
+const until = async (check: () => boolean): Promise<void> => {
+  for (let tries = 0; !check(); tries += 1) {
+    if (tries > 400) throw new Error("Timed out");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+};
+
+/** A `ws` server on the loopback that selects ocpp1.6. */
+async function server() {
+  const { http, url } = await loopback();
+  const wss = new WebSocketServer({
+    server: http,
+    perMessageDeflate: false,
+    handleProtocols: () => "ocpp1.6",
+  });
+  later(() => new Promise<void>((resolve) => wss.close(() => resolve())));
+  return { wss, url };
+}
+
+/** Opens `client` on `url`, and records what its socket tells. */
+async function opened(client: ClientAdapter, url: string) {
+  const outcome = await new Promise<ClientOutcome>((resolve) =>
+    client.open(url, ["ocpp1.6"], limits, resolve),
+  );
+  if (outcome.kind !== "open") throw new Error(`Not opened: ${outcome.kind}`);
+  const { socket } = outcome;
+  later(() => socket.close(1000));
+  const told: string[] = [];
+  socket.listen({
+    text: (data) => void told.push(`text:${data}`),
+    binary: () => void told.push("binary"),
+    oversized: () => void told.push("oversized"),
+    close: (code, clean) => void told.push(`close:${code}:${clean}`),
+    error: () => void told.push("error"),
+    pong: () => void told.push("pong"),
+  });
+  return { socket, told };
+}
+
+describe.each(clients)("the socket of the %s client adapter", (_name, make) => {
+  it("tells a binary frame without its content", async () => {
+    const { wss, url } = await server();
+    wss.on("connection", (ws) => setTimeout(() => ws.send(Buffer.from([1, 2, 3])), 20));
+    const { told } = await opened(make(), url);
+    await until(() => told.length > 0);
+    expect(told).toStrictEqual(["binary"]);
+  });
+
+  it("tells an error, then an end without a close frame, on a frame the runtime refuses", async () => {
+    const { http, url } = await loopback();
+    http.on("upgrade", (request, socket: Duplex) => {
+      const key = request.headers["sec-websocket-key"] ?? "";
+      const accept = createHash("sha1")
+        .update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+        .digest("base64");
+      socket.write(
+        "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
+          `Sec-WebSocket-Accept: ${accept}\r\nSec-WebSocket-Protocol: ocpp1.6\r\n\r\n`,
+      );
+      // Opcode 3 is reserved: the runtime fails the connection.
+      setTimeout(() => socket.write(Buffer.from([0x83, 0x00])), 20);
+      socket.on("data", () => socket.destroy());
+      socket.on("error", () => {});
+    });
+    const { told } = await opened(make(), url);
+    await until(() => told.some((event) => event.startsWith("close")));
+    expect(told).toStrictEqual(["error", "close:1006:false"]);
+  });
+
+  it("sends a text, and tells the bytes not written yet", async () => {
+    const { wss, url } = await server();
+    const received: string[] = [];
+    wss.on("connection", (ws) => ws.on("message", (data) => received.push(String(data))));
+    const { socket } = await opened(make(), url);
+    expect(socket.bufferedAmount).toBe(0);
+    socket.send("hello");
+    const large = "x".repeat(8 * 1_048_576);
+    socket.send(large);
+    expect(socket.bufferedAmount).toBeGreaterThan(0);
+    await until(() => received.length === 2);
+    expect(received[0]).toBe("hello");
+    expect(received[1]?.length).toBe(large.length);
+    await until(() => socket.bufferedAmount === 0);
+  });
+});
+
+describe("the socket of the ws client adapter", () => {
+  it("pings, and tells the pong", async () => {
+    const { wss, url } = await server();
+    const pinged: number[] = [];
+    wss.on("connection", (ws) => ws.on("ping", () => pinged.push(1)));
+    const { socket, told } = await opened(wsClient(WebSocket), url);
+    socket.ping?.();
+    await until(() => told.length > 0);
+    expect(pinged).toStrictEqual([1]);
+    expect(told).toStrictEqual(["pong"]);
+  });
+});
+
+describe.each(clients)("a handshake of the %s client adapter", (_name, make) => {
+  it("fails as network on a URL the runtime refuses, unless aborted at once", async () => {
+    const outcomes: ClientOutcome[] = [];
+    const client = make();
+    client.open("foo://127.0.0.1/CP1", ["ocpp1.6"], limits, (outcome) => outcomes.push(outcome));
+    const abort = client.open("foo://127.0.0.1/CP2", ["ocpp1.6"], limits, (outcome) =>
+      outcomes.push(outcome),
+    );
+    abort();
+    expect(outcomes).toStrictEqual([]);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(outcomes).toStrictEqual([{ kind: "network" }]);
+  });
+
+  it("tells nothing once aborted while pending, and drops the connection", async () => {
+    const { http, url } = await loopback();
+    const held: Duplex[] = [];
+    let dropped = false;
+    // Never answers the upgrade.
+    http.on("upgrade", (_request, socket: Duplex) => {
+      held.push(socket);
+      later(() => void socket.destroy());
+      socket.on("error", () => {});
+      socket.on("end", () => (dropped = true));
+      // Reads, to see the end of the connection.
+      socket.resume();
+    });
+    const outcomes: ClientOutcome[] = [];
+    const abort = make().open(`${url}/CP1`, ["ocpp1.6"], limits, (outcome) =>
+      outcomes.push(outcome),
+    );
+    await until(() => held.length > 0);
+    abort();
+    await until(() => dropped);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(outcomes).toStrictEqual([]);
+  });
+});

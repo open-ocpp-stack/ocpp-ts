@@ -183,6 +183,26 @@ test("rejects a validation dependency on SOAP", () => {
   assert.throws(() => checkGraph(graph, []), /Validation dependency forbidden/);
 });
 
+test("allows the WebSocket transport to reach the RPC and model layers", () => {
+  checkGraph(
+    new Map([
+      ["transports/websocket/index.ts", ["transports/websocket/listen.ts"]],
+      ["transports/websocket/listen.ts", ["rpc/endpoint.ts", "model/index.ts"]],
+    ]),
+    ["transports/websocket/index.ts"],
+  );
+});
+
+for (const target of ["ws", "node:http", "bun", "undici", "@vendor/websocket"]) {
+  test("rejects a WebSocket transport dependency on " + target, () => {
+    const graph = new Map([
+      ["transports/websocket/index.ts", ["transports/websocket/adapters/ws-server.ts"]],
+      ["transports/websocket/adapters/ws-server.ts", [target]],
+    ]);
+    assert.throws(() => checkGraph(graph, []), /WebSocket transport dependency forbidden/);
+  });
+}
+
 test("rejects runtime, optional, peer and bundled dependencies", () => {
   checkRuntimeDependencies({ devDependencies: { typescript: "6.0.3" } });
   for (const key of [

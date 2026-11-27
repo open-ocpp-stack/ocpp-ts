@@ -412,15 +412,31 @@ export function endpointEventsOf(value: unknown): EndpointEvents | undefined {
   return (endpoints.station.get(value) ?? endpoints.csms.get(value))?.events;
 }
 
+/**
+ * The first offer of the station whose version the CSMS offers too, with that
+ * offer of the CSMS: the order of the station decides. Undefined when there is none.
+ */
+export function firstCommonOffer<
+  S extends { readonly version: Version },
+  C extends { readonly version: Version },
+>(
+  station: readonly S[],
+  csms: readonly C[],
+): { readonly station: S; readonly csms: C } | undefined {
+  for (const offer of station) {
+    const peer = csms.find(({ version }) => version === offer.version);
+    if (peer) return { station: offer, csms: peer };
+  }
+  return undefined;
+}
+
 /** The first offer of the station whose version the CSMS offers too; all are JSON. */
 export function negotiate(
   station: EndpointInternals,
   csms: EndpointInternals,
 ): Result<{ readonly station: OfferInternals; readonly csms: OfferInternals }, NegotiationFailure> {
-  for (const offer of station.offers) {
-    const peer = csms.offers.find(({ version }) => version === offer.version);
-    if (peer) return { ok: true, value: { station: offer, csms: peer } };
-  }
+  const common = firstCommonOffer(station.offers, csms.offers);
+  if (common) return { ok: true, value: common };
   const versions = (endpoint: EndpointInternals): readonly Version[] =>
     Object.freeze(endpoint.offers.map(({ version }) => version));
   return {

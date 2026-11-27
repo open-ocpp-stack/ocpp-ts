@@ -3,26 +3,27 @@
 The prerelease is one ESM package, `@open-ocpp-stack/ocpp-ts`. Runtime imports are
 side-effect free and portable across Node.js 22.13+, 24.x, 26.x and Bun 1.4.5. Its public exports are:
 
-| Import suffix        | Responsibility                                               |
-| -------------------- | ------------------------------------------------------------ |
-| none                 | Functional SDK facade                                        |
-| `/model`             | Version, binding, role, message contracts and action catalog |
-| `/model/v12`         | OCPP 1.2 payload types and CALL maps, types only             |
-| `/model/v15`         | OCPP 1.5 payload types and CALL maps, types only             |
-| `/model/v16`         | OCPP 1.6 payload types and CALL maps, types only             |
-| `/model/v201`        | OCPP 2.0.1 payload types and CALL maps, types only           |
-| `/model/v21`         | OCPP 2.1 payload types and CALL maps, types only             |
-| `/wire`              | Version-aware OCPP-J frame codec and passive inspector       |
-| `/rpc`               | Offers, endpoints, session operations, events and port types |
-| `/compatibility`     | Opt-in profiles of named rules for the deviations of a peer  |
-| `/testing`           | Virtual time and seeded ids, for deterministic tests         |
-| `/transports/memory` | In-process sessions, and a link with injected faults         |
-| `/validation`        | Payload validator, action authorization, per-version codes   |
-| `/validation/v12`    | OCPP 1.2 derived JSON schemas, keyed by action, frozen       |
-| `/validation/v15`    | OCPP 1.5 derived JSON schemas, keyed by action, frozen       |
-| `/validation/v16`    | OCPP 1.6 vendored JSON schemas, keyed by action, frozen      |
-| `/validation/v201`   | OCPP 2.0.1 vendored JSON schemas, keyed by action, frozen    |
-| `/validation/v21`    | OCPP 2.1 vendored JSON schemas, keyed by action, frozen      |
+| Import suffix           | Responsibility                                               |
+| ----------------------- | ------------------------------------------------------------ |
+| none                    | Functional SDK facade                                        |
+| `/model`                | Version, binding, role, message contracts and action catalog |
+| `/model/v12`            | OCPP 1.2 payload types and CALL maps, types only             |
+| `/model/v15`            | OCPP 1.5 payload types and CALL maps, types only             |
+| `/model/v16`            | OCPP 1.6 payload types and CALL maps, types only             |
+| `/model/v201`           | OCPP 2.0.1 payload types and CALL maps, types only           |
+| `/model/v21`            | OCPP 2.1 payload types and CALL maps, types only             |
+| `/wire`                 | Version-aware OCPP-J frame codec and passive inspector       |
+| `/rpc`                  | Offers, endpoints, session operations, events and port types |
+| `/compatibility`        | Opt-in profiles of named rules for the deviations of a peer  |
+| `/testing`              | Virtual time and seeded ids, for deterministic tests         |
+| `/transports/memory`    | In-process sessions, and a link with injected faults         |
+| `/transports/websocket` | Station and CSMS over WebSocket, adapters for `ws` and Bun   |
+| `/validation`           | Payload validator, action authorization, per-version codes   |
+| `/validation/v12`       | OCPP 1.2 derived JSON schemas, keyed by action, frozen       |
+| `/validation/v15`       | OCPP 1.5 derived JSON schemas, keyed by action, frozen       |
+| `/validation/v16`       | OCPP 1.6 vendored JSON schemas, keyed by action, frozen      |
+| `/validation/v201`      | OCPP 2.0.1 vendored JSON schemas, keyed by action, frozen    |
+| `/validation/v21`       | OCPP 2.1 vendored JSON schemas, keyed by action, frozen      |
 
 The [OCPP-J codec](ocpp-j-codec.md) owns frame decoding and encoding per OCPP
 version, and reports the response a refused frame is owed as data.
@@ -85,6 +86,16 @@ The link imports no scheduler: it takes one for its delays, virtual or not. The
 comments on the function state its order and end. `connectMemory` opens its
 sessions over such a link, the one of its `link` option or one without faults.
 
+`/transports/websocket` gives `connectWebSocket` (station) and
+`listenWebSocket` (CSMS), `close`, and the adapters of the runtimes:
+`wsServerAdapter` and `wsClient` for the `ws` package, `bunServerAdapter` for
+`Bun.serve`, and `globalClient` for the WHATWG `WebSocket` of browsers, Node.js
+and Bun. The adapters take the host's objects and type them structurally, so the
+entry point imports no package, no `node:*` module and no Bun module, and `ws`
+stays a development dependency: the boundary check rejects any such import from
+`src/transports/websocket/`. [WebSocket transport](websocket.md) describes the
+handshake, the limits and what each runtime can do.
+
 `/compatibility` gives `defineCompatibilityProfile`, which checks a profile and
 returns a frozen copy of it. A rule names one action and one direction
 (`incoming-request` or `incoming-response`) of the CALL actions that all the
@@ -120,7 +131,7 @@ installation boundary.
 
 Bun uses the isolated linker with hoisting disabled to expose undeclared
 workspace dependencies. CI verifies the frozen installation. Knip checks
-unused dependencies and code with the eighteen public SDK entry points declared.
+unused dependencies and code with the nineteen public SDK entry points declared.
 The build uses TypeScript 7 to emit unbundled ESM and declarations, preserving
 the module boundaries and explicit export map. Vite+ runs checks and tests.
 The packed artifacts and external resolver tests verify this build. Revisit
@@ -175,6 +186,15 @@ late reply after it, a duplicated reply, the end of the link and a reconnection,
 on 2.1 a SEND and a CALLRESULTERROR, which the earlier editions refuse at runtime.
 
 Each of these processes must end by itself within 60 seconds.
+
+Once the dependency tree of a project is checked, it runs the
+[WebSocket examples](../examples/websocket-csms.ts), compiled with the rest: a
+CSMS listens on a loopback port and a station sends it a BootNotification on
+1.6, which it accepts. Node runs both with `ws`, installed in the project then
+from the copy the SDK develops against, and Bun runs the CSMS on `Bun.serve` and
+the station on its global `WebSocket`. The verifier checks every line each
+process prints, its port left out, and that both exit with 0 within 60 seconds.
+A wrong subprotocol is covered by the tests of the transport, not here.
 
 The tarball must hold exactly the allowlisted files. The allowlist takes both
 schema directories from their manifests. Whatever the manifests list, no packed

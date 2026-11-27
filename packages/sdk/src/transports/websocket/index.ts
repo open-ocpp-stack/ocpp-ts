@@ -1,0 +1,33 @@
+// The WebSocket transport (ADR 0016, docs/websocket.md): a station connects,
+// a CSMS listens, each through the adapter of its runtime. The adapters type
+// the host's objects structurally: this entry point imports no runtime.
+export { bunServerAdapter } from "./adapters/bun-server.js";
+export type {
+  BunRequest,
+  BunServer,
+  BunServerAdapter,
+  BunServerWebSocket,
+  BunWebSocketHandler,
+} from "./adapters/bun-server.js";
+export { globalClient } from "./adapters/global-client.js";
+export { wsClient } from "./adapters/ws-client.js";
+export type { WsClientClass } from "./adapters/ws-client.js";
+export { wsServerAdapter } from "./adapters/ws-server.js";
+export type { WsHttpServer, WsServerClass } from "./adapters/ws-server.js";
+export { close } from "./close.js";
+export { connectWebSocket } from "./connect.js";
+export type {
+  ConnectWebSocketOptions,
+  WebSocketClientLimits,
+  WebSocketConnection,
+} from "./connect.js";
+export type { ClientAdapter } from "./core/client.js";
+export type { ServerAdapter } from "./core/server.js";
+export { listenWebSocket } from "./listen.js";
+export type {
+  AcceptedWebSocketConnection,
+  ListenWebSocketOptions,
+  WebSocketListener,
+  WebSocketListenerLimits,
+} from "./listen.js";
+export type { HandshakeFailure } from "../../rpc/handshake.js";

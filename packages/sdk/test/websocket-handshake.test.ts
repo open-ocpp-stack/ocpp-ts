@@ -1,0 +1,262 @@
+// The handshake of a WebSocket connection, before any session (ADR 0016): the
+// subprotocol that gives the version, and the station identity of the path.
+import { describe, expect, it } from "vite-plus/test";
+
+import type { Version } from "../src/index.js";
+import {
+  decodeIdentity,
+  encodeIdentity,
+  identityKey,
+} from "../src/transports/websocket/core/identity.js";
+import {
+  checkSelected,
+  selectSubprotocol,
+  subprotocolOf,
+} from "../src/transports/websocket/core/subprotocol.js";
+
+const offers = <V extends Version>(...versions: V[]) => versions.map((version) => ({ version }));
+
+describe("the subprotocol a CSMS selects", () => {
+  it("is the first offer of the station that the CSMS offers too", () => {
+    const csms = offers("1.6", "2.0.1", "2.1");
+    expect(selectSubprotocol(["ocpp2.0.1", "ocpp2.1"], csms)).toEqual({
+      ok: true,
+      value: { subprotocol: "ocpp2.0.1", offer: csms[1] },
+    });
+    expect(selectSubprotocol(["ocpp2.1", "ocpp1.6"], offers("1.6", "2.1"))).toMatchObject({
+      ok: true,
+      value: { subprotocol: "ocpp2.1", offer: { version: "2.1" } },
+    });
+  });
+
+  it("follows the order of the station, not that of the CSMS", () => {
+    expect(selectSubprotocol(["ocpp1.6", "ocpp2.1"], offers("2.1", "1.6"))).toMatchObject({
+      ok: true,
+      value: { subprotocol: "ocpp1.6" },
+    });
+  });
+
+  it("skips the tokens it does not know", () => {
+    expect(
+      selectSubprotocol(["ocpp1.5", "OCPP1.6", "ocpp2.0", "ocpp2.1"], offers("1.6", "2.1")),
+    ).toMatchObject({ ok: true, value: { subprotocol: "ocpp2.1" } });
+  });
+
+  it("is absent when the station offered none", () => {
+    expect(selectSubprotocol([], offers("1.6"))).toEqual({
+      ok: false,
+      error: { kind: "subprotocol-absent" },
+    });
+  });
+
+  it("is a mismatch, with what was offered, when none is acceptable", () => {
+    const result = selectSubprotocol(["ocpp1.5", "ocpp2.0.1"], offers("1.6", "2.1"));
+    expect(result).toEqual({
+      ok: false,
+      error: { kind: "subprotocol-mismatch", offered: ["ocpp1.5", "ocpp2.0.1"] },
+    });
+    // Never a default version.
+    expect(selectSubprotocol(["ocpp1.6"], offers())).toMatchObject({ ok: false });
+  });
+
+  it("keeps at most 8 offered tokens, each a token of at most 32 characters", () => {
+    const many = Array.from({ length: 100 }, (_, index) => "chat" + index);
+    expect(selectSubprotocol(many, offers("1.6"))).toEqual({
+      ok: false,
+      error: { kind: "subprotocol-mismatch", offered: many.slice(0, 8) },
+    });
+    const long = "a".repeat(10_000);
+    const offered = [
+      long,
+      "a".repeat(33),
+      "a".repeat(32),
+      "bad token",
+      "xé",
+      "v1.0!#$%&'*+-.^_`|~",
+    ];
+    expect(selectSubprotocol(offered, offers("1.6"))).toEqual({
+      ok: false,
+      error: {
+        kind: "subprotocol-mismatch",
+        offered: ["a".repeat(32), "v1.0!#$%&'*+-.^_`|~"],
+      },
+    });
+  });
+
+  it("keeps a copy of what was offered", () => {
+    const offered = ["ocpp1.5"];
+    const result = selectSubprotocol(offered, offers("1.6"));
+    offered.push("ocpp1.6");
+    expect(result).toMatchObject({ error: { offered: ["ocpp1.5"] } });
+  });
+
+  it("has a token for each JSON version", () => {
+    expect((["1.6", "2.0.1", "2.1"] as const).map((version) => subprotocolOf(version))).toEqual([
+      "ocpp1.6",
+      "ocpp2.0.1",
+      "ocpp2.1",
+    ]);
+  });
+});
+
+describe("the subprotocol a server selected, on the station side", () => {
+  it("gives the offer of a token the station offered", () => {
+    const station = offers("2.1", "2.0.1");
+    expect(checkSelected("ocpp2.0.1", station)).toEqual({ ok: true, value: station[1] });
+  });
+
+  it("is absent when the server selected none", () => {
+    for (const selected of [undefined, ""]) {
+      expect(checkSelected(selected, offers("1.6"))).toEqual({
+        ok: false,
+        error: { kind: "subprotocol-absent" },
+      });
+    }
+  });
+
+  it("is a mismatch when the station did not offer it, or it is unknown", () => {
+    expect(checkSelected("ocpp2.1", offers("1.6"))).toEqual({
+      ok: false,
+      error: { kind: "subprotocol-mismatch", offered: ["ocpp1.6"], selected: "ocpp2.1" },
+    });
+    expect(checkSelected("ocpp1.5", offers("1.6", "2.1"))).toEqual({
+      ok: false,
+      error: { kind: "subprotocol-mismatch", offered: ["ocpp1.6", "ocpp2.1"], selected: "ocpp1.5" },
+    });
+  });
+});
+
+describe("the station identity of a path", () => {
+  it("is the last segment, percent-decoded", () => {
+    expect(decodeIdentity("/ocpp/RDAM%7C123", "2.0.1")).toEqual({ ok: true, value: "RDAM|123" });
+    expect(decodeIdentity("/ocpp/v16/RDAM%20123", "1.6")).toEqual({ ok: true, value: "RDAM 123" });
+    expect(decodeIdentity("CP-1", "2.1")).toEqual({ ok: true, value: "CP-1" });
+  });
+
+  it("is keyed in ASCII lowercase on every version", () => {
+    expect(identityKey("RDAM|12-Az")).toBe("rdam|12-az");
+    // U+212A KELVIN SIGN, which Unicode lowercases to "k": refused from 2.0.1
+    // before any key, and kept apart from "k" on 1.6, which accepts it.
+    expect(decodeIdentity("/%E2%84%AA", "2.0.1")).toMatchObject({ ok: false });
+    expect(decodeIdentity("/%E2%84%AA", "1.6")).toEqual({ ok: true, value: "K" });
+    expect(identityKey("K")).toBe("K");
+  });
+
+  it("leaves out the query and the fragment", () => {
+    expect(decodeIdentity("/ocpp/CP1?token=secret", "1.6")).toEqual({ ok: true, value: "CP1" });
+    expect(decodeIdentity("/ocpp/CP1#part", "1.6")).toEqual({ ok: true, value: "CP1" });
+  });
+
+  it("keeps a plus sign, which is no space in a path", () => {
+    expect(decodeIdentity("/CP+1", "2.0.1")).toEqual({ ok: true, value: "CP+1" });
+  });
+
+  it("is missing when the last segment is empty", () => {
+    for (const path of ["", "/", "/ocpp/", "/ocpp/?id=CP1"]) {
+      expect(decodeIdentity(path, "1.6")).toEqual({
+        ok: false,
+        error: { kind: "identity", reason: "missing" },
+      });
+    }
+  });
+
+  it("is malformed on an invalid percent sequence or invalid UTF-8", () => {
+    for (const path of ["/CP%", "/CP%2", "/CP%zz", "/CP%C3", "/CP%FF"]) {
+      expect(decodeIdentity(path, "1.6")).toEqual({
+        ok: false,
+        error: { kind: "identity", reason: "malformed" },
+      });
+    }
+  });
+
+  it("is malformed as a dot segment, on every version", () => {
+    for (const version of ["1.6", "2.0.1", "2.1"] as const) {
+      for (const path of ["/ocpp/.", "/ocpp/..", "/ocpp/%2e", "/ocpp/%2E%2e", "/ocpp/.%2E"]) {
+        expect(decodeIdentity(path, version)).toEqual({
+          ok: false,
+          error: { kind: "identity", reason: "malformed" },
+        });
+      }
+      expect(decodeIdentity("/ocpp/...", version)).toMatchObject({ ok: true, value: "..." });
+    }
+  });
+
+  it("takes any character on 1.6, with no bound on its length", () => {
+    const long = "é:".repeat(100);
+    expect(decodeIdentity("/" + encodeURIComponent(long), "1.6")).toEqual({
+      ok: true,
+      value: long,
+    });
+  });
+
+  it("is an identifierString without a colon from 2.0.1", () => {
+    const valid = "azAZ09*-_=+|@.";
+    for (const version of ["2.0.1", "2.1"] as const) {
+      expect(decodeIdentity("/" + encodeURIComponent(valid), version)).toEqual({
+        ok: true,
+        value: valid,
+      });
+      for (const invalid of ["CP:1", "CP 1", "CP/1", "é", "CP#1"]) {
+        expect(decodeIdentity("/" + encodeURIComponent(invalid), version)).toEqual({
+          ok: false,
+          error: { kind: "identity", reason: "malformed" },
+        });
+      }
+    }
+  });
+
+  it("has at most 48 characters from 2.0.1", () => {
+    for (const version of ["2.0.1", "2.1"] as const) {
+      expect(decodeIdentity("/" + "a".repeat(48), version)).toMatchObject({ ok: true });
+      expect(decodeIdentity("/" + "a".repeat(49), version)).toEqual({
+        ok: false,
+        error: { kind: "identity", reason: "too-long" },
+      });
+    }
+  });
+});
+
+describe("the path segment of a station identity", () => {
+  it("is percent-encoded", () => {
+    expect(encodeIdentity("RDAM 123", "1.6")).toEqual({ ok: true, value: "RDAM%20123" });
+    expect(encodeIdentity("RDAM|123", "2.0.1")).toEqual({ ok: true, value: "RDAM%7C123" });
+    expect(encodeIdentity("a/b?c#d", "1.6")).toEqual({ ok: true, value: "a%2Fb%3Fc%23d" });
+  });
+
+  it("decodes back to the identity", () => {
+    for (const identity of ["RDAM 123", "é:/%", "CP+1"]) {
+      const encoded = encodeIdentity(identity, "1.6");
+      expect(encoded.ok && decodeIdentity("/ocpp/" + encoded.value, "1.6")).toEqual({
+        ok: true,
+        value: identity,
+      });
+    }
+  });
+
+  it("is refused for an identity the CSMS would refuse", () => {
+    expect(encodeIdentity("", "1.6")).toEqual({
+      ok: false,
+      error: { kind: "identity", reason: "missing" },
+    });
+    expect(encodeIdentity("CP\uD800", "1.6")).toEqual({
+      ok: false,
+      error: { kind: "identity", reason: "malformed" },
+    });
+    for (const version of ["1.6", "2.0.1", "2.1"] as const) {
+      for (const identity of [".", ".."]) {
+        expect(encodeIdentity(identity, version)).toEqual({
+          ok: false,
+          error: { kind: "identity", reason: "malformed" },
+        });
+      }
+    }
+    expect(encodeIdentity("CP:1", "2.1")).toEqual({
+      ok: false,
+      error: { kind: "identity", reason: "malformed" },
+    });
+    expect(encodeIdentity("a".repeat(49), "2.0.1")).toEqual({
+      ok: false,
+      error: { kind: "identity", reason: "too-long" },
+    });
+  });
+});

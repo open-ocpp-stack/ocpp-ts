@@ -135,11 +135,14 @@ describe("the message-queued event", () => {
     onCall(sessions.csms, "Heartbeat", () => ({ currentTime: at }));
     await untyped(call, sessions.station, "Heartbeat", {});
     const [opening] = events;
+    const connectionId =
+      opening !== undefined && "connectionId" in opening ? opening.connectionId : undefined;
+    expect(connectionId).toEqual(expect.any(String));
     const queued = events.find(({ type }) => type === "message-queued");
     expect(queued).toMatchObject({
       type: "message-queued",
       messageType: 2,
-      connectionId: opening?.connectionId,
+      connectionId,
       identity: "CP-1",
     });
     const written = events.find(

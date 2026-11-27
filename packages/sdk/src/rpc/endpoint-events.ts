@@ -1,7 +1,7 @@
 // The events of an endpoint (ADR 0016): the start and the end of its sessions,
 // and every event of its sessions with the connection it came from.
 import { observe, timestamp } from "./events.js";
-import type { EndpointEvent, Initiator, SessionEvent } from "./events.js";
+import type { ConnectionLife, EndpointEvent, Initiator, SessionEvent } from "./events.js";
 import { drawUnused } from "./outbound.js";
 import type { Clock, IdGenerator } from "./ports.js";
 
@@ -9,6 +9,12 @@ import type { Clock, IdGenerator } from "./ports.js";
 type Life =
   | { readonly type: "session-opened" }
   | { readonly type: "session-ended"; readonly initiator: Initiator };
+
+/** What became of a connection outside of its session, before it is numbered and dated. */
+type Report<E = Extract<EndpointEvent, { readonly type: ReportType }>> = E extends unknown
+  ? Omit<E, "sequence" | "at">
+  : never;
+type ReportType = ConnectionLife["type"];
 
 /** One session, as its endpoint follows it. */
 interface Connection {
@@ -30,6 +36,13 @@ export interface EndpointEvents {
   connectionId(): string;
   /** Tells that a session has opened with `connectionId`, before any of its events. */
   open(connection: { readonly connectionId: string; readonly identity: string }): Connection;
+  /**
+   * Tells what became of a connection outside of its session, numbered with the
+   * start and the end of the sessions, listeners or not. The id of a connection
+   * is held from its `connection-opened` to its `connection-closed`, after which
+   * nothing that names it is told.
+   */
+  report(occurrence: Report): void;
   /** @returns Removes the listener, and is idempotent. */
   on(listener: (event: EndpointEvent) => void): () => void;
 }
@@ -42,6 +55,8 @@ export interface EndpointEvents {
 export function createEndpointEvents(clock: Clock, ids: IdGenerator): EndpointEvents {
   const listeners = new Set<(event: EndpointEvent) => void>();
   const live = new Set<string>();
+  // From connection-opened to connection-closed: its session may not be live yet, or any more.
+  const connections = new Set<string>();
   let last = 0;
   // What is told while a listener runs waits for the events told before it:
   // every listener gets the events in the order they were told.
@@ -63,7 +78,7 @@ export function createEndpointEvents(clock: Clock, ids: IdGenerator): EndpointEv
   };
 
   return {
-    connectionId: () => drawUnused(ids, (id) => live.has(id)),
+    connectionId: () => drawUnused(ids, (id) => live.has(id) || connections.has(id)),
     open({ connectionId, identity }) {
       live.add(connectionId);
       const of = { connectionId, identity };
@@ -86,6 +101,15 @@ export function createEndpointEvents(clock: Clock, ids: IdGenerator): EndpointEv
           own({ type: "session-ended", initiator });
         },
       };
+    },
+    report(occurrence) {
+      const connectionId = "connectionId" in occurrence ? occurrence.connectionId : undefined;
+      if (occurrence.type === "connection-opened") connections.add(occurrence.connectionId);
+      else if (connectionId !== undefined && !connections.has(connectionId)) return;
+      if (occurrence.type === "connection-closed") connections.delete(occurrence.connectionId);
+      // Read first: a clock may have a session emit.
+      const at = timestamp(clock);
+      tell(Object.freeze({ ...occurrence, sequence: ++last, at }));
     },
     on(listener) {
       listeners.add(listener);

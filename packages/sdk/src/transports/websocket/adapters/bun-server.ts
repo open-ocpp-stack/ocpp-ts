@@ -1,0 +1,230 @@
+// The server adapter of `Bun.serve` (ADR 0016), typed structurally: the SDK
+// imports nothing from `bun`. Give `Bun.serve` its `fetch` and `websocket`.
+//
+// Relies on, per https://bun.com/docs/runtime/http/websockets (Bun 1.4.5):
+// - `server.upgrade(request, { headers, data })`, which answers 101 with
+//   `headers` added, returns false when it cannot, and leaves `fetch` to
+//   resolve to `undefined`; `ws.data` is that `data`;
+// - the `websocket` options `maxPayloadLength` (16 MB by default; beyond, Bun
+//   closes with 1009), `perMessageDeflate` (true when the listener accepts
+//   compression, else false: never negotiated),
+//   `idleTimeout` (0: neither Bun's idle close nor its own pings, so that the
+//   core alone keeps the connection alive), `sendPings`;
+// - the handlers `open`, `message` (a string for a text frame), `pong`, `close`
+//   (code, reason), and `send` returning 0 when it dropped the frame.
+// What the documentation does not say, and probes of Bun 1.4.5 showed
+// (pinned by `websocket-bun-runtime.ts`):
+// - with no Sec-WebSocket-Protocol in `headers`, the 101 echoes the first
+//   subprotocol offered, which OCPP forbids (J16 §3.2, J201 §3.2, J21 §3.3);
+//   an empty value writes no header at all;
+// - Bun reads `maxPayloadLength` once, in `Bun.serve`;
+// - beyond it, the `close` handler gets 1006 and "Received too big message",
+//   and the station 1009, for a compressed message too once it inflates
+//   beyond it, which reaches no `message` handler;
+// - `perMessageDeflate: true` negotiates no context takeover either way, and
+//   declines, without refusing the handshake, an offer it cannot honour;
+// - `fetch` cannot drop a connection without an answer: a throw or
+//   `Response.error()` both answer 500;
+// - the URL `fetch` gets has its dot segments resolved, even percent-encoded
+//   (`/ocpp/CP1/..` is `/ocpp/`), where `ws` gives the path as it was sent:
+//   the identity of such a path differs between the two adapters.
+import type { ServerAdapter, UpgradeRequest } from "../core/server.js";
+import { relay } from "../core/socket.js";
+import { parseProtocols } from "../core/subprotocol.js";
+import type { AcceptedSocket, ConnectionInfo, Socket, SocketListener } from "../core/socket.js";
+
+/** The part of a `Request` that the adapter reads. */
+export interface BunRequest {
+  readonly url: string;
+  readonly headers: { get(name: string): string | null };
+}
+
+/** The part of the `Server` of `Bun.serve` that the adapter uses. */
+export interface BunServer {
+  upgrade(
+    request: BunRequest,
+    options: { readonly headers: Readonly<Record<string, string>>; readonly data: unknown },
+  ): boolean;
+  requestIP(request: BunRequest): { readonly address: string } | null;
+}
+
+/** The part of a `ServerWebSocket` of Bun that the adapter uses. */
+export interface BunServerWebSocket {
+  readonly data: unknown;
+  readonly readyState: number;
+  send(text: string): number;
+  close(code?: number, reason?: string): void;
+  ping(): unknown;
+  terminate(): void;
+  getBufferedAmount(): number;
+}
+
+/** The `websocket` options and handlers to give `Bun.serve`. */
+export interface BunWebSocketHandler {
+  /** The `maxFrameBytes` of the listener. @throws TypeError before it listens. */
+  readonly maxPayloadLength: number;
+  /** Whether the listener accepts compression. @throws TypeError before it listens. */
+  readonly perMessageDeflate: boolean;
+  readonly idleTimeout: 0;
+  readonly sendPings: false;
+  open(ws: BunServerWebSocket): void;
+  message(ws: BunServerWebSocket, message: string | object): void;
+  pong(ws: BunServerWebSocket): void;
+  close(ws: BunServerWebSocket, code: number, reason: string): void;
+}
+
+/** A server adapter for `listenWebSocket` that `Bun.serve` takes too. */
+export interface BunServerAdapter extends ServerAdapter {
+  /**
+   * The `fetch` of `Bun.serve`: it answers each request, 426 to one that is
+   * not a WebSocket upgrade, and 503 while nothing listens. A host that serves
+   * other requests calls it for the upgrades only.
+   */
+  fetch(request: BunRequest, server: BunServer): Promise<Response | undefined>;
+  /** The `websocket` of `Bun.serve`, given once `listenWebSocket` listens. */
+  readonly websocket: BunWebSocketHandler;
+}
+
+/** What Bun gives the `close` handler beyond `maxPayloadLength` (probe, Bun 1.4.5). */
+const TOO_BIG = "Received too big message";
+
+/** One upgraded connection, until and after Bun opens its socket. */
+interface Upgraded {
+  readonly connection: ConnectionInfo;
+  readonly done: (socket: AcceptedSocket | undefined) => void;
+  /** What tells the core, once the socket opened. */
+  tell?: (event: (to: SocketListener) => void) => void;
+}
+
+/** The core socket of a Bun socket, which keeps its events until the core listens. */
+function fromBun(ws: BunServerWebSocket, upgraded: Upgraded): AcceptedSocket {
+  const { tell, listen } = relay();
+  upgraded.tell = tell;
+  const socket: Socket = {
+    get readyState() {
+      return ws.readyState;
+    },
+    get bufferedAmount() {
+      return ws.getBufferedAmount();
+    },
+    send(text) {
+      if (ws.send(text) === 0) throw new Error("The socket dropped the frame");
+    },
+    close: (code, reason) => ws.close(code, reason),
+    ping: () => void ws.ping(),
+    terminate: () => ws.terminate(),
+    listen,
+  };
+  return Object.assign(socket, { connection: upgraded.connection });
+}
+
+/** An answer that ends the connection: Bun cannot end one without answering. */
+const answer = (status: number, headers: Record<string, string> = {}): Response =>
+  new Response(null, { status, headers: { Connection: "close", ...headers } });
+
+/**
+ * The server adapter of `Bun.serve`. Call `listenWebSocket` with it before
+ * `Bun.serve`, which reads `maxPayloadLength` and `perMessageDeflate` once:
+ *
+ * ```ts
+ * const server = bunServerAdapter();
+ * const listener = listenWebSocket(csms, { server });
+ * Bun.serve({ port, fetch: server.fetch, websocket: server.websocket });
+ * ```
+ */
+export function bunServerAdapter(): BunServerAdapter {
+  let upgrade: ((request: UpgradeRequest) => void) | undefined;
+  let maxFrameBytes: number | undefined;
+  let compression = false;
+  // Keyed by the `data` given to `server.upgrade`, which Bun hands back as `ws.data`.
+  const upgrades = new WeakMap<object, Upgraded>();
+  const tell = (ws: BunServerWebSocket, event: (to: SocketListener) => void): void => {
+    const upgraded = typeof ws.data === "object" && ws.data !== null && upgrades.get(ws.data);
+    if (upgraded) upgraded.tell?.(event);
+  };
+
+  const websocket: BunWebSocketHandler = {
+    get maxPayloadLength() {
+      if (maxFrameBytes === undefined) {
+        throw new TypeError("Call listenWebSocket with the adapter before Bun.serve");
+      }
+      return maxFrameBytes;
+    },
+    get perMessageDeflate() {
+      if (maxFrameBytes === undefined) {
+        throw new TypeError("Call listenWebSocket with the adapter before Bun.serve");
+      }
+      return compression;
+    },
+    idleTimeout: 0,
+    sendPings: false,
+    open(ws) {
+      const upgraded = typeof ws.data === "object" && ws.data !== null && upgrades.get(ws.data);
+      if (upgraded) upgraded.done(fromBun(ws, upgraded));
+    },
+    message(ws, message) {
+      if (typeof message === "string") tell(ws, (to) => to.text(message));
+      else tell(ws, (to) => to.binary());
+    },
+    pong: (ws) => tell(ws, (to) => to.pong()),
+    close(ws, code, reason) {
+      if (code === 1006 && reason === TOO_BIG) tell(ws, (to) => to.oversized());
+      // Bun gives 1006 when no close frame came, and 1005 when it had no code.
+      tell(ws, (to) => to.close(code, code !== 1006));
+    },
+  };
+
+  return {
+    listen(next, options) {
+      upgrade = next;
+      maxFrameBytes = options.maxFrameBytes;
+      compression = options.compression === true;
+      return () => {
+        upgrade = undefined;
+        maxFrameBytes = undefined;
+        compression = false;
+      };
+    },
+    websocket,
+    fetch(request, server) {
+      if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
+        return Promise.resolve(answer(426, { Upgrade: "websocket" }));
+      }
+      if (upgrade === undefined) return Promise.resolve(answer(503));
+      const given = upgrade;
+      return new Promise((resolve) => {
+        const url = new URL(request.url);
+        const ip = server.requestIP(request);
+        const connection: ConnectionInfo = Object.freeze({
+          path: url.pathname + url.search,
+          header: (name: string) => request.headers.get(name) ?? undefined,
+          ...(ip !== null && { remoteAddress: ip.address }),
+          peerCertificate: undefined,
+        });
+        let answered = false;
+        const once = (): boolean => !answered && (answered = true);
+        given({
+          connection,
+          protocols: parseProtocols(request.headers.get("sec-websocket-protocol")),
+          accept(protocol, done) {
+            if (!once()) return;
+            const data = {};
+            upgrades.set(data, { connection, done });
+            // An empty value, unlike none, makes Bun write no header (probe above).
+            const headers = { "Sec-WebSocket-Protocol": protocol ?? "" };
+            if (server.upgrade(request, { headers, data })) return resolve(undefined);
+            resolve(answer(400));
+            done(undefined);
+          },
+          refuse(status) {
+            if (once()) resolve(answer(status));
+          },
+          // Implementation policy: the closest Bun allows to dropping it.
+          abort() {
+            if (once()) resolve(answer(503));
+          },
+        });
+      });
+    },
+  };
+}
