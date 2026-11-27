@@ -9,8 +9,13 @@ export interface RetryBackOffOptions {
   readonly randomRange: number;
   /** How many times the wait doubles at most: an integer. */
   readonly repeatTimes: number;
-  /** Draws in `[0, 1)`: `Math.random` by default. */
+  /** Draws in `[0, 1)`: `globalThis.crypto.getRandomValues` by default. */
   readonly random?: () => number;
+}
+
+/** A uniform draw in `[0, 1)` from `globalThis.crypto`: a 32-bit integer over 2³². */
+function cryptoRandom(): number {
+  return globalThis.crypto.getRandomValues(new Uint32Array(1))[0]! / 2 ** 32;
 }
 
 function checkNumber(value: unknown, name: string): number {
@@ -44,7 +49,7 @@ function checkNumber(value: unknown, name: string): number {
 export function retryBackOff(options: RetryBackOffOptions): (attempt: number) => number {
   const waitMinimum = checkNumber(options.waitMinimum, "waitMinimum");
   const randomRange = checkNumber(options.randomRange, "randomRange");
-  const { repeatTimes, random = Math.random } = options;
+  const { repeatTimes, random = cryptoRandom } = options;
   if (!Number.isSafeInteger(repeatTimes) || repeatTimes < 0) {
     throw new TypeError("The repeatTimes of a backoff is an integer of at least 0");
   }

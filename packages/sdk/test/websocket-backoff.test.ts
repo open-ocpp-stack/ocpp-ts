@@ -1,6 +1,6 @@
 // The reconnection backoff of a station (J201 §5.4, J21 §5.4): a base wait that
 // doubles after each failed attempt up to a cap, plus a fresh random part.
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { retryBackOff } from "../src/transports/websocket/backoff.js";
 
@@ -33,12 +33,39 @@ describe("retryBackOff", () => {
     expect([1, 2, 10].map(backoff)).toStrictEqual([500, 500, 500]);
   });
 
-  it("draws the random part from Math.random by default, below randomRange", () => {
-    const backoff = retryBackOff({ waitMinimum: 100, randomRange: 50, repeatTimes: 2 });
-    for (let i = 0; i < 100; i += 1) {
-      const delay = backoff(1);
-      expect(delay).toBeGreaterThanOrEqual(100);
-      expect(delay).toBeLessThan(150);
+  it("draws the random part from crypto by default, below randomRange", () => {
+    const getRandomValues = vi.spyOn(globalThis.crypto, "getRandomValues");
+    const mathRandom = vi.spyOn(Math, "random");
+    try {
+      const backoff = retryBackOff({ waitMinimum: 100, randomRange: 50, repeatTimes: 2 });
+      const delays = new Set<number>();
+      for (let i = 0; i < 100; i += 1) {
+        const delay = backoff(1);
+        expect(delay).toBeGreaterThanOrEqual(100);
+        expect(delay).toBeLessThan(150);
+        delays.add(delay);
+      }
+      expect(delays.size).toBeGreaterThan(1);
+      expect(getRandomValues).toHaveBeenCalledTimes(100);
+      expect(mathRandom).not.toHaveBeenCalled();
+    } finally {
+      getRandomValues.mockRestore();
+      mathRandom.mockRestore();
+    }
+  });
+
+  it("keeps the default draw below 1 when crypto returns its largest value", () => {
+    const getRandomValues = vi
+      .spyOn(globalThis.crypto, "getRandomValues")
+      .mockImplementation(<T extends ArrayBufferView | null>(array: T): T => {
+        if (array instanceof Uint32Array) array.fill(0xffffffff);
+        return array;
+      });
+    try {
+      const backoff = retryBackOff({ waitMinimum: 0, randomRange: 1000, repeatTimes: 0 });
+      expect(backoff(1)).toBeLessThan(1000);
+    } finally {
+      getRandomValues.mockRestore();
     }
   });
 
