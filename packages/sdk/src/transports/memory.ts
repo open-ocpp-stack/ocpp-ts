@@ -12,7 +12,7 @@ import type {
   NegotiationFailure,
   SessionOf,
 } from "../rpc/index.js";
-import type { Initiator } from "../rpc/endpoint-events.js";
+import type { Initiator } from "../rpc/events.js";
 import { openSession } from "../rpc/session.js";
 import { createMemoryLink, linkInternals } from "./memory-link.js";
 import type { MemoryLink } from "./memory-link.js";

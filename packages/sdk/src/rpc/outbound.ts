@@ -222,7 +222,21 @@ interface SlotHolder<Context, Value, Failure> {
   reply(result: Result<Value, Failure>): void;
 }
 
-export const MAX_ID_COLLISIONS = 16;
+const MAX_ID_COLLISIONS = 16;
+
+/**
+ * The first id of `ids` that is not used.
+ *
+ * @throws Error when `ids` gives {@link MAX_ID_COLLISIONS} used ids in a row,
+ * and what `ids` throws.
+ */
+export function drawUnused(ids: IdGenerator, isUsed: (id: string) => boolean): string {
+  for (let attempt = 0; attempt < MAX_ID_COLLISIONS; attempt += 1) {
+    const id = ids.next();
+    if (!isUsed(id)) return id;
+  }
+  throw new Error(`The id generator gave ${MAX_ID_COLLISIONS} ids in a row already used`);
+}
 
 const defaultLimits: QueueLimits = { maxMessages: 64, maxBytes: 2 ** 20 };
 
@@ -691,13 +705,7 @@ export function createOutbound<Context, Value, Failure>(
     },
     fits: (raw: string) => sizeOf(raw) <= maxBytes,
     isUsed,
-    nextId() {
-      for (let attempt = 0; attempt < MAX_ID_COLLISIONS; attempt += 1) {
-        const messageId = ids.next();
-        if (!isUsed(messageId)) return messageId;
-      }
-      throw new Error(`The id generator gave ${MAX_ID_COLLISIONS} ids in a row already used`);
-    },
+    nextId: () => drawUnused(ids, isUsed),
     close(cause?: unknown) {
       if (closed !== undefined) return;
       closed = { cause };

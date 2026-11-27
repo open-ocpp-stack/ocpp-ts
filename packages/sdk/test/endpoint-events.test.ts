@@ -419,6 +419,28 @@ describe("the events of an endpoint", () => {
     expect(events.map(({ type }) => type)).not.toContain("write-failure");
   });
 
+  it("tell an event of a session before the listeners of the session do", async () => {
+    const { station, csms } = endpoints();
+    const sessions = unwrap(connectMemory(station, csms));
+    const timeline: string[] = [];
+    // Added first: the endpoint still has the event before it.
+    onEvent(sessions.csms, "frame", ({ direction }) => {
+      timeline.push(`session ${direction}`);
+    });
+    onEvent(csms, "frame", ({ direction }) => {
+      timeline.push(`endpoint ${direction}`);
+    });
+    onCall(sessions.csms, "BootNotification", () => accepted);
+    unwrap(await call(sessions.station, "BootNotification", boot));
+    await settle();
+    expect(timeline).toStrictEqual([
+      "endpoint incoming",
+      "session incoming",
+      "endpoint outgoing",
+      "session outgoing",
+    ]);
+  });
+
   it("tell nothing and draw no id on a connection that fails", () => {
     const [ofStation, ofCsms, ofCsms201] = [1, 2, 3].map((seed) =>
       counting(createSeededIds(seed)),

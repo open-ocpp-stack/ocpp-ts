@@ -27,8 +27,8 @@ import { createEngine } from "./engine.js";
 import type { CallHistory, Engine, HandlerEntry } from "./engine.js";
 import { endpointEventsOf } from "./endpoint.js";
 import type { Endpoint, Offers } from "./endpoint.js";
-import type { EndpointEvents, Initiator } from "./endpoint-events.js";
-import type { EndpointEvent, SessionEvent } from "./events.js";
+import type { EndpointEvents } from "./endpoint-events.js";
+import type { EndpointEvent, Initiator, SessionEvent } from "./events.js";
 import type { HandlerContext, Middleware } from "./handlers.js";
 import type { Handler, Handling } from "./inbound.js";
 import { createJsonChannel } from "./json-channel.js";
@@ -199,7 +199,8 @@ export function openSession<
       orphans,
     },
   });
-  engine.onEvent((event) => connection.forward(event));
+  // Called directly, before the listeners of the session: it cannot throw.
+  engine.sinkEvents((event) => connection.forward(event));
   states.set(session, { engine, identity });
   return session;
 }
@@ -385,7 +386,8 @@ export function onEvent(
   const listener = (event: SessionEvent | EndpointEvent) => {
     if (event.type === type) return handler(event as never);
   };
-  const events = states.has(session as NegotiatedSession) ? undefined : endpointEventsOf(session);
+  // Only an endpoint has these: a session is none.
+  const events = endpointEventsOf(session);
   if (events !== undefined) return events.on(listener);
   // A session keeps its path, and anything else its error.
   return engineOf(session as NegotiatedSession).onEvent(listener);

@@ -176,9 +176,12 @@ type ConnectionOf = {
  * the transport of this endpoint closed it, `peer` when the other side did,
  * `network` when it was lost with neither side closing it.
  */
-type SessionLife =
+export type SessionLife =
   | { readonly type: "session-opened" }
-  | { readonly type: "session-ended"; readonly initiator: "local" | "peer" | "network" };
+  | { readonly type: "session-ended"; readonly initiator: Initiator };
+
+/** Which side ended a connection, as its endpoint sees it. */
+export type Initiator = "local" | "peer" | "network";
 
 /**
  * The events of an endpoint, through `onEvent(endpoint, …)`: the start and the
@@ -223,6 +226,12 @@ export interface SessionEvents {
   emit(occurrence: Occurrence, content?: () => Content | undefined): void;
   /** @returns Removes the listener. */
   on(listener: (event: SessionEvent) => void): () => void;
+  /**
+   * Gives every event emitted from now on to `sink` first, before the listeners,
+   * and replaces any sink set before. Unlike a listener, `sink` is called as is:
+   * it must neither throw nor return a promise that rejects.
+   */
+  sink(sink: (event: SessionEvent) => void): void;
 }
 
 /** Keeps the rejection of what may be a promise from being unhandled. Never rejects. */
@@ -261,6 +270,7 @@ export function createEvents(
   capture?: (content: CapturedContent) => void,
 ): SessionEvents {
   const listeners = new Set<(event: SessionEvent) => void>();
+  let sunk: ((event: SessionEvent) => void) | undefined;
   let last = 0;
   return {
     emit(occurrence, content) {
@@ -268,6 +278,7 @@ export function createEvents(
       const at = timestamp(clock);
       const event = Object.freeze({ ...occurrence, sequence: ++last, at });
       const observers = [...listeners];
+      sunk?.(event);
       for (const listener of observers) observe(listener, event);
       if (capture === undefined || content === undefined) return;
       const captured = content();
@@ -282,6 +293,9 @@ export function createEvents(
       return () => {
         listeners.delete(listener);
       };
+    },
+    sink(sink) {
+      sunk = sink;
     },
   };
 }
