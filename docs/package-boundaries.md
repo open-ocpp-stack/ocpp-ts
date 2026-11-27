@@ -87,7 +87,8 @@ comments on the function state its order and end. `connectMemory` opens its
 sessions over such a link, the one of its `link` option or one without faults.
 
 `/transports/websocket` gives `connectWebSocket` (station) and
-`listenWebSocket` (CSMS), `close`, and the adapters of the runtimes:
+`listenWebSocket` (CSMS), `close`, `retryBackOff` for the reconnection of a
+station, the types of their states and failures, and the adapters of the runtimes:
 `wsServerAdapter` and `wsClient` for the `ws` package, `bunServerAdapter` for
 `Bun.serve`, and `globalClient` for the WHATWG `WebSocket` of browsers, Node.js
 and Bun. It also gives the types of the security profiles 0 to 3: a station's
@@ -103,7 +104,7 @@ The adapters take the host's objects and type them structurally, so the
 entry point imports no package, no `node:*` module and no Bun module, and `ws`
 stays a development dependency: the boundary check rejects any such import from
 `src/transports/websocket/`. [WebSocket transport](websocket.md) describes the
-handshake, the limits and what each runtime can do.
+handshake, the limits, the lifecycle and what each runtime can do.
 
 `/compatibility` gives `defineCompatibilityProfile`, which checks a profile and
 returns a frozen copy of it. A rule names one action and one direction
