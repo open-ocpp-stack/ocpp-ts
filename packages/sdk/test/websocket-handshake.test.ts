@@ -133,14 +133,13 @@ describe("the station identity of a path", () => {
     expect(decodeIdentity("CP-1", "2.1")).toEqual({ ok: true, value: "CP-1" });
   });
 
-  it("is keyed in ASCII lowercase from 2.0.1, and exactly on 1.6", () => {
-    expect(identityKey("RDAM|12-Az", "2.0.1")).toBe("rdam|12-az");
-    expect(identityKey("RDAM|12-Az", "2.1")).toBe("rdam|12-az");
-    expect(identityKey("RDAM|12-Az", "1.6")).toBe("RDAM|12-Az");
+  it("is keyed in ASCII lowercase on every version", () => {
+    expect(identityKey("RDAM|12-Az")).toBe("rdam|12-az");
     // U+212A KELVIN SIGN, which Unicode lowercases to "k": refused from 2.0.1
-    // before any key, and kept apart from "k" on 1.6.
+    // before any key, and kept apart from "k" on 1.6, which accepts it.
     expect(decodeIdentity("/%E2%84%AA", "2.0.1")).toMatchObject({ ok: false });
-    expect(identityKey("K", "1.6")).not.toBe("k");
+    expect(decodeIdentity("/%E2%84%AA", "1.6")).toEqual({ ok: true, value: "K" });
+    expect(identityKey("K")).toBe("K");
   });
 
   it("leaves out the query and the fragment", () => {

@@ -385,10 +385,9 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
       return request.refuse(statuses.identity);
     }
     const identity = decoded.value;
-    // After `decodeIdentity`: the key of a 2.x identity lowercases a validated
-    // ASCII charset. The 1.6 key is exact, so one listener on 1.6 and 2.x
-    // compares an exact 1.6 identity with the lowercase key of a 2.x one.
-    const key = identityKey(identity, offer.version);
+    // ASCII lowercase on every version: normative from 2.0.1, implementation
+    // policy on 1.6, so the versions of two connections never split a station.
+    const key = identityKey(identity);
     const previous = claims.get(key);
     if (previous !== undefined && duplicates === "refuse") {
       reject({ kind: "duplicate-identity" }, identity);

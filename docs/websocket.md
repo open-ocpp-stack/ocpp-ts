@@ -36,6 +36,10 @@ which the host builds from its own objects:
 | `wsServerAdapter(WebSocketServer, http)` | CSMS    | Node.js, with the `ws` package and a `node:http` server |
 | `bunServerAdapter()`                     | CSMS    | `Bun.serve`                                             |
 
+The published types need the `DOM` lib or `@types/node` in the host's
+TypeScript configuration: the public API uses `AbortSignal`, which neither the
+package nor its entry point declares.
+
 `wsServerAdapter` takes the `WebSocketServer` class of `ws` and the HTTP server
 whose upgrades it answers, not a `WebSocketServer` instance (ADR 0016, as
 amended): it builds its own `noServer` server, with the `perMessageDeflate` of
@@ -289,9 +293,18 @@ close the connection". 1.6 recommends "not to use compression in any other form
 than allowed as part of the WebSocket [RFC6455] specification." (J16 §5.1).
 Whether `permessage-deflate` (RFC 7692, an extension negotiated through RFC 6455) is such a form is not said (unverified interpretation): a 1.6 listener
 accepts it too, as only a station that offers it gets it, and the probes gave no
-reason not to (implementation policy). The station
-clients are unchanged: `wsClient` does not offer it, `globalClient` does as its
-runtime does.
+reason not to (implementation policy).
+
+The station clients do not bound an inflated message themselves:
+
+- `wsClient` does not offer `permessage-deflate` (it sets
+  `perMessageDeflate: false`), so a station on `ws` never receives a
+  compressed frame.
+- `globalClient` offers it as its runtime does, which the WHATWG `WebSocket`
+  does not let the SDK change. A station on it may receive compressed frames,
+  and the runtime inflates each one before `maxFrameBytes` applies: the bound
+  holds for what reaches the session, not for the memory the runtime spends on
+  inflating (limitation).
 
 ## A second connection of an identity
 
@@ -308,10 +321,10 @@ dataType" (P2-201 §2.1.4, P2-21 §2.1.4): `CP1` and `cp1` are one station. Its
 duplicates, its message-id history and the bound on its orphaned handlers
 (ADR 0015) are keyed on the identity in ASCII lowercase, while every event and
 the connection given to `onConnection` carry the identity as received. 1.6
-gives no case rule: there the key is the identity exactly as received. A
-listener that offers 1.6 and 2.x compares a 1.6 identity, exact, with the
-lowercase key of a 2.x one: 1.6 `cp1` and 2.x `CP1` are one station, 1.6
-`CP1` and 2.x `cp1` are two (open question).
+gives no case rule: the same key applies there (implementation policy), so a
+listener that offers 1.6 and 2.x keys an identity alike whatever the version
+of each connection. Only ASCII letters fold: U+212A KELVIN SIGN, which 1.6
+accepts, stays apart from `k`.
 
 Without authentication (profile 0), any peer that knows an identity can take over that identity's connection; profile 0 is a test setup only, as `docs/specification/README.md` says.
 See the [specification](specification/README.md); the security profiles come

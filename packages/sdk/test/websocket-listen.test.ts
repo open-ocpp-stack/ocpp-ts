@@ -686,15 +686,19 @@ describe("the case of an identity", () => {
     }
   });
 
-  it("is kept by the refuse policy on 1.6, which gives no case rule", () => {
+  it("is ignored by the refuse policy on 1.6 too, which gives no case rule", () => {
     const { csms, told } = setup();
     const fake = adapter();
     listen(csms, { server: fake.server, duplicates: "refuse" });
     expect(fake.request("/CP1", ["ocpp1.6"]).answer).toStrictEqual({ accepted: "ocpp1.6" });
-    expect(fake.request("/cp1", ["ocpp1.6"]).answer).toStrictEqual({ accepted: "ocpp1.6" });
+    expect(fake.request("/cp1", ["ocpp1.6"]).answer).toStrictEqual({ refused: 409 });
+    expect(told.at(-1)).toMatchObject({
+      type: "handshake-rejected",
+      failure: { kind: "duplicate-identity" },
+      identity: "cp1",
+    });
     expect(told.filter(({ type }) => type === "session-opened")).toMatchObject([
       { identity: "CP1" },
-      { identity: "cp1" },
     ]);
   });
 
@@ -751,23 +755,19 @@ describe("the case of an identity", () => {
     return ids;
   }
 
-  it("shares the message-id history between cases from 2.0.1", async () => {
+  it.each([offer201, offer16])("shares the message-id history between cases", async (offer) => {
     // cp1 skips m1, which CP1 used.
-    expect(await callIds(offer201, "/cp1")).toStrictEqual(["m1", "m2"]);
-  });
-
-  it("keeps the message-id histories apart between cases on 1.6", async () => {
-    expect(await callIds(offer16, "/cp1")).toStrictEqual(["m1", "m1"]);
+    expect(await callIds(offer, "/cp1")).toStrictEqual(["m1", "m2"]);
   });
 
   /**
    * A CSMS whose Heartbeat handlers never end, with one orphan per identity:
    * connects `path`, sends a Heartbeat, closes, and gives what it was sent.
    */
-  function orphaning(offer: typeof offer16 | typeof offer201) {
+  function orphaning(offers: Parameters<typeof createCsms>[0]["offers"]) {
     const time = createVirtualTime();
     const csms = createCsms({
-      offers: [offer],
+      offers,
       clock: time.clock,
       scheduler: time.scheduler,
       ids: createSeededIds(1),
@@ -784,8 +784,7 @@ describe("the case of an identity", () => {
         });
       },
     });
-    const protocol = offer === offer16 ? "ocpp1.6" : "ocpp2.0.1";
-    return async (path: string) => {
+    return async (path: string, protocol: "ocpp1.6" | "ocpp2.0.1") => {
       const made = fake.request(path, [protocol]).complete();
       const sent: unknown[] = [];
       made.send = (text) => void sent.push(JSON.parse(text)[0]);
@@ -797,39 +796,39 @@ describe("the case of an identity", () => {
     };
   }
 
-  it("shares the per-identity bound of the orphans between cases from 2.0.1", async () => {
-    const visit = orphaning(offer201);
-    expect((await visit("/CP1")).sent).toStrictEqual([]);
-    const second = await visit("/cp1");
-    // Refused with a CALLERROR: the orphan of CP1 counts for cp1.
-    expect(second.sent).toStrictEqual([4]);
-    expect(second.identities).toStrictEqual(["CP1"]);
-  });
-
-  it("keeps the per-identity bound of the orphans apart between cases on 1.6", async () => {
-    const visit = orphaning(offer16);
-    await visit("/CP1");
-    const second = await visit("/cp1");
-    expect(second.sent).toStrictEqual([]);
-    expect(second.identities).toStrictEqual(["CP1", "cp1"]);
-  });
-
-  // Not settled (open question): one listener with 1.6 and 2.x on one port
-  // compares the exact 1.6 identity with the lowercase key of a 2.x one.
   it.each([
-    ["ocpp1.6", "/cp1", "ocpp2.0.1", "/CP1", { refused: 409 }],
-    ["ocpp2.0.1", "/CP1", "ocpp1.6", "/cp1", { refused: 409 }],
-    ["ocpp1.6", "/CP1", "ocpp2.0.1", "/cp1", { accepted: "ocpp2.0.1" }],
-    ["ocpp2.0.1", "/cp1", "ocpp1.6", "/CP1", { accepted: "ocpp1.6" }],
+    ["ocpp2.0.1", "ocpp2.0.1", [offer201]],
+    ["ocpp1.6", "ocpp1.6", [offer16]],
+    ["ocpp1.6", "ocpp2.0.1", [offer16, offer201]],
+    ["ocpp2.0.1", "ocpp1.6", [offer16, offer201]],
   ] as const)(
-    "across versions, %s %s then %s %s is answered %o",
-    (firstProtocol, firstPath, secondProtocol, secondPath, answer) => {
+    "shares the per-identity bound of the orphans between cases, %s then %s",
+    async (firstProtocol, secondProtocol, offers) => {
+      const visit = orphaning(offers);
+      expect((await visit("/CP1", firstProtocol)).sent).toStrictEqual([]);
+      const second = await visit("/cp1", secondProtocol);
+      // Refused with a CALLERROR: the orphan of CP1 counts for cp1.
+      expect(second.sent).toStrictEqual([4]);
+      expect(second.identities).toStrictEqual(["CP1"]);
+    },
+  );
+
+  // Implementation policy on 1.6, which gives no case rule: one key for every
+  // version, so the order of the versions changes nothing.
+  it.each([
+    ["ocpp1.6", "/cp1", "ocpp2.0.1", "/CP1"],
+    ["ocpp2.0.1", "/CP1", "ocpp1.6", "/cp1"],
+    ["ocpp1.6", "/CP1", "ocpp2.0.1", "/cp1"],
+    ["ocpp2.0.1", "/cp1", "ocpp1.6", "/CP1"],
+  ] as const)(
+    "across versions, %s %s then %s %s is refused as a duplicate",
+    (firstProtocol, firstPath, secondProtocol, secondPath) => {
       const { csms } = setup([offer16, offer201]);
       const fake = adapter();
       listen(csms, { server: fake.server, duplicates: "refuse" });
       const first = fake.request(firstPath, [firstProtocol]);
       expect(first.answer).toStrictEqual({ accepted: firstProtocol });
-      expect(fake.request(secondPath, [secondProtocol]).answer).toStrictEqual(answer);
+      expect(fake.request(secondPath, [secondProtocol]).answer).toStrictEqual({ refused: 409 });
     },
   );
 });
