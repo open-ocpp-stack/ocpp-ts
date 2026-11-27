@@ -26,6 +26,8 @@ export interface Attempt {
   readonly identity: string;
   readonly socketLimits: SocketLimits;
   readonly handshakeTimeoutMs: number;
+  /** Aborts the handshake: the attempt resolves `aborted`. */
+  readonly signal?: AbortSignal | undefined;
 }
 
 /**
@@ -38,7 +40,9 @@ export function attemptConnection(
   endpoint: EndpointInternals,
   attempt: Attempt,
 ): Promise<Result<OpenConnection, HandshakeFailure>> {
-  const { client, target, offers, protocols, identity, socketLimits, handshakeTimeoutMs } = attempt;
+  const { client, target, offers, protocols, identity, socketLimits, handshakeTimeoutMs, signal } =
+    attempt;
+  if (signal?.aborted) return Promise.resolve({ ok: false, error: { kind: "aborted" } });
   return new Promise((resolve, reject) => {
     let settled = false;
     const fail = (error: HandshakeFailure): void => resolve({ ok: false, error });
@@ -85,12 +89,22 @@ export function attemptConnection(
     };
     // Set once `client.open` returns; when it throws, the timer is cancelled.
     let abort: (() => void) | undefined;
-    const cancel = endpoint.scheduler.schedule(handshakeTimeoutMs, () => {
+    // Ends the handshake before the runtime did: the late socket closes in `done`.
+    const stop = (error: HandshakeFailure): void => {
       if (settled) return;
       settled = true;
+      cancel();
       abort?.();
-      fail({ kind: "timeout" });
-    });
+      fail(error);
+    };
+    const onAbort = (): void => stop({ kind: "aborted" });
+    const unschedule = endpoint.scheduler.schedule(handshakeTimeoutMs, () =>
+      stop({ kind: "timeout" }),
+    );
+    const cancel = (): void => {
+      unschedule();
+      signal?.removeEventListener("abort", onAbort);
+    };
     try {
       abort = client.open(
         target,
@@ -105,5 +119,7 @@ export function attemptConnection(
       cancel();
       fail({ kind: "network" });
     }
+    // An adapter may have settled the handshake already: no listener is left then.
+    if (!settled) signal?.addEventListener("abort", onAbort);
   });
 }

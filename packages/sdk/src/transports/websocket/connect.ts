@@ -35,6 +35,8 @@ export interface ConnectWebSocketOptions {
   readonly limits?: WebSocketClientLimits;
   /** What replaces the compatibility of the offers on this connection. */
   readonly compatibility?: CompatibilityOptions;
+  /** Aborts the handshake; once connected, it does nothing. */
+  readonly signal?: AbortSignal;
 }
 /**
  * The states of a station connector: `connecting` during an attempt,
@@ -102,7 +104,10 @@ function urlOf(url: string, segment: string): string {
  * connector is not started: the failure is `invalid-state`, with its state,
  * before any I/O. Other identities connect as they would.
  *
- * `close(connection)` closes the connection with 1000: see {@link close}.
+ * `signal` aborts the handshake: the failure is `aborted`, no session opens,
+ * and a socket the runtime opens afterwards is closed. A signal already aborted
+ * makes no I/O and holds no identity. Once connected, the signal does nothing:
+ * `close(connection)` closes the connection with 1000, see {@link close}.
  *
  * @throws TypeError when `station` was not created by `createStation`, `url` is
  * not a `ws:` or `wss:` URL, or `compatibility` is malformed, as that of
@@ -116,7 +121,7 @@ export function connectWebSocket<const S extends Endpoint<"station", Offers>>(
   options: ConnectWebSocketOptions,
 ): Promise<Result<WebSocketConnection<S>, ConnectFailure>> {
   const endpoint = endpointInternals(station, "station");
-  const { url, identity, client = globalClient(), compatibility } = options;
+  const { url, identity, client = globalClient(), compatibility, signal } = options;
   const limits = checkSocketLimits(options.limits, "connection");
   checkDelay(limits.handshakeTimeoutMs, "handshakeTimeoutMs", 0, true);
   const overrides = checkConnectionCompatibility(
@@ -135,6 +140,8 @@ export function connectWebSocket<const S extends Endpoint<"station", Offers>>(
   }
   const target = urlOf(url, segment);
   const { handshakeTimeoutMs = 10_000, ...socketLimits } = limits;
+  // Before the connector: an aborted signal holds no identity.
+  if (signal?.aborted) return Promise.resolve({ ok: false, error: { kind: "aborted" } });
 
   const attempt = () =>
     attemptConnection(endpoint, {
@@ -145,6 +152,7 @@ export function connectWebSocket<const S extends Endpoint<"station", Offers>>(
       identity,
       socketLimits,
       handshakeTimeoutMs,
+      signal,
     });
   // The handle of the connector is that of its type.
   return connectStation(station, identity, attempt) as Promise<

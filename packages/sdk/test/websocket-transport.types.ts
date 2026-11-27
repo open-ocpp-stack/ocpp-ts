@@ -76,6 +76,16 @@ if (!connected.ok) {
 }
 
 void connectWebSocket(station, { url: "ws://h", identity: "CP1", client: globalClient() });
+void connectWebSocket(station, { url: "ws://h", identity: "CP1", signal: AbortSignal.abort() });
+void connectWebSocket(station, {
+  url: "ws://h",
+  identity: "CP1",
+  signal: new AbortController().signal,
+});
+// @ts-expect-error A signal is an AbortSignal, not its controller.
+void connectWebSocket(station, { url: "ws://h", identity: "CP1", signal: new AbortController() });
+// @ts-expect-error Nor a flag.
+void connectWebSocket(station, { url: "ws://h", identity: "CP1", signal: true });
 // @ts-expect-error A CSMS does not connect.
 void connectWebSocket(csms, { url: "ws://h", identity: "CP1" });
 // @ts-expect-error A station connects as an identity.
