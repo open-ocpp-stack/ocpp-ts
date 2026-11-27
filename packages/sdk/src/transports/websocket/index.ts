@@ -25,6 +25,8 @@ export type {
   Authorize,
   AuthorizeDecision,
   AuthorizeRequest,
+  CertificateAuthorize,
+  CertificateAuthorizeDecision,
   WebSocketCredentials,
   WebSocketListenerSecurity,
 } from "./authorize.js";

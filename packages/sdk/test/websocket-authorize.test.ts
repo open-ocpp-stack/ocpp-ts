@@ -136,7 +136,7 @@ function recording(answer: (request: AuthorizeRequest) => unknown = () => ({ ok:
   const asked: AuthorizeRequest[] = [];
   const authorize = (request: AuthorizeRequest) => {
     asked.push(request);
-    return answer(request) as { ok: true };
+    return answer(request) as { ok: true; serialNumber: string };
   };
   return { asked, authorize };
 }
@@ -246,7 +246,7 @@ describe("the security of listenWebSocket", () => {
   it("passes the credentials at profile 3, without requiring them", async () => {
     const { csms } = setup();
     const fake = adapter();
-    const { asked, authorize } = recording();
+    const { asked, authorize } = recording(() => ({ ok: true, serialNumber: "SN-0001" }));
     listen(csms, { server: fake.server, security: { profile: 3 }, authorize });
     fake.request("/CP1", { secure: true, peerCertificate: certificate() });
     fake.request("/CP2", {
@@ -378,12 +378,106 @@ describe("the security of listenWebSocket", () => {
   it("asks authorize, at profile 3, with the verified certificate", async () => {
     const { csms } = setup();
     const fake = adapter();
-    const { asked, authorize } = recording();
+    const { asked, authorize } = recording(() => ({ ok: true, serialNumber: "SN-0001" }));
     listen(csms, { server: fake.server, security: { profile: 3 }, authorize });
     const request = fake.request("/CP1", { secure: true, peerCertificate: certificate() });
     await settle();
     expect(request.answer).toStrictEqual({ accepted: "ocpp1.6" });
     expect(asked.map(({ peerCertificate }) => peerCertificate)).toStrictEqual([certificate()]);
+  });
+
+  it("accepts at profile 3 when the serial number of authorize is the CN", async () => {
+    const { csms, types } = setup();
+    const fake = adapter();
+    const { authorize } = recording(() => ({ ok: true, serialNumber: "SN-0001" }));
+    listen(csms, { server: fake.server, security: { profile: 3 }, authorize });
+    const request = fake.request("/CP1", { secure: true, peerCertificate: certificate() });
+    await settle();
+    expect(request.answer).toStrictEqual({ accepted: "ocpp1.6" });
+    expect(types()).toStrictEqual(["connection-opened", "session-opened"]);
+  });
+
+  // A00.FR.405 / A00.FR.511: the CN of a profile 3 station is its serial
+  // number, which authorize gives and the SDK compares, fail-closed.
+  it.each<readonly [string, unknown, PeerCertificate]>([
+    ["another serial number", { ok: true, serialNumber: "SN-0002" }, certificate()],
+    ["a serial number in another case", { ok: true, serialNumber: "sn-0001" }, certificate()],
+    ["no serial number", { ok: true }, certificate()],
+    ["an empty serial number", { ok: true, serialNumber: "" }, certificate()],
+    ["a serial number that is not a string", { ok: true, serialNumber: 1 }, certificate()],
+    [
+      "a certificate with no CN",
+      { ok: true, serialNumber: "SN-0001" },
+      Object.freeze({
+        subjectAltNames: Object.freeze([]),
+        fingerprint256: "AA:BB",
+        verified: true,
+      }),
+    ],
+    [
+      "an empty serial number against an empty CN",
+      { ok: true, serialNumber: "" },
+      Object.freeze({ ...certificate(), subjectCN: "" }),
+    ],
+  ])("drops with no answer, at profile 3, %s", async (_case, decision, peerCertificate) => {
+    const { csms, told } = setup();
+    const fake = adapter();
+    const { asked, authorize } = recording(() => decision);
+    listen(csms, { server: fake.server, security: { profile: 3 }, authorize });
+    const request = fake.request("/CP1", { secure: true, peerCertificate });
+    await settle();
+    expect(asked).toHaveLength(1);
+    expect(request.answer).toBe("aborted");
+    expect(told).toStrictEqual([
+      {
+        type: "handshake-rejected",
+        failure: { kind: "tls", reason: "identity-mismatch" },
+        identity: "CP1",
+        sequence: 1,
+        at: expect.any(String),
+      },
+    ]);
+    expect(JSON.stringify(told)).not.toMatch(/SN-|sn-/);
+  });
+
+  it.each<readonly [string, () => unknown]>([
+    ["refuses", () => ({ ok: false, serialNumber: "SN-0001" })],
+    ["rejects", () => Promise.reject(new Error("SN-0001"))],
+    [
+      "answers with a serial number that throws",
+      () => ({
+        ok: true,
+        get serialNumber(): string {
+          throw new Error("SN-0001");
+        },
+      }),
+    ],
+  ])("refuses with 401, at profile 3, when authorize %s", async (_case, answer) => {
+    const { csms, told } = setup();
+    const fake = adapter();
+    const { authorize } = recording(answer);
+    listen(csms, { server: fake.server, security: { profile: 3 }, authorize });
+    const request = fake.request("/CP1", { secure: true, peerCertificate: certificate() });
+    await settle();
+    expect(request.answer).toStrictEqual({ refused: 401 });
+    expect(told).toMatchObject([
+      { type: "handshake-rejected", failure: { kind: "auth-refused" }, identity: "CP1" },
+    ]);
+    expect(told).toHaveLength(1);
+  });
+
+  it("leaves the CN alone at profile 2, whatever serial number authorize gives", async () => {
+    const { csms } = setup();
+    const fake = adapter();
+    const { authorize } = recording(() => ({ ok: true, serialNumber: "SN-0002" }));
+    listen(csms, { server: fake.server, security: { profile: 2 }, authorize });
+    const request = fake.request("/CP1", {
+      secure: true,
+      peerCertificate: certificate(),
+      headers: { Authorization: basic("CP1") },
+    });
+    await settle();
+    expect(request.answer).toStrictEqual({ accepted: "ocpp1.6" });
   });
 
   it("passes an unverified certificate to authorize at profile 2, which decides", async () => {

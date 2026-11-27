@@ -30,7 +30,7 @@ import type {
 import { closeAll, later, loopback, rawUpgrade } from "./websocket-loopback.js";
 import { fromHex, httpsLoopback, until as waitUntil } from "./websocket-security-fixtures.js";
 import { offer16, offer201 } from "./session-peer.js";
-import { tlsFixtures } from "./tls-fixtures.js";
+import { CLIENT_SERIAL, tlsFixtures } from "./tls-fixtures.js";
 
 afterEach(closeAll);
 
@@ -170,7 +170,12 @@ async function csms(
   into: Collected,
   version: "1.6" | "2.0.1",
   profile: 0 | 1 | 2 | 3,
-  options: { readonly tls?: ServerOptions; readonly authorize?: Authorize } = {},
+  options: {
+    readonly tls?: ServerOptions;
+    readonly authorize?: Authorize;
+    /** The serial number a profile 3 `authorize` accepts with: that of the client certificate by default. */
+    readonly serialNumber?: string;
+  } = {},
 ) {
   const endpoint = createCsms({ offers: [offerOf(version)] });
   const told = listenAll(into, endpoint);
@@ -186,15 +191,21 @@ async function csms(
   const authorize: Authorize =
     options.authorize ??
     ((request) => ({
-      ok:
-        profile === 3 ||
-        (request.credentials !== undefined && passwordOf(version, request.credentials.password)),
+      ok: request.credentials !== undefined && passwordOf(version, request.credentials.password),
     }));
+  const serialNumber = options.serialNumber ?? CLIENT_SERIAL;
   const limits = { pingIntervalMs: 0 };
   const listener =
     profile === 0
       ? listenWebSocket(endpoint, { server, limits })
-      : listenWebSocket(endpoint, { server, limits, security: { profile }, authorize });
+      : profile === 3
+        ? listenWebSocket(endpoint, {
+            server,
+            limits,
+            security: { profile },
+            authorize: () => ({ ok: true, serialNumber }),
+          })
+        : listenWebSocket(endpoint, { server, limits, security: { profile }, authorize });
   keep(into, listener);
   later(() => close(listener));
   return { base: url, url: `${url}/ocpp`, told };
@@ -350,6 +361,9 @@ describe("the secrets of a run over TLS, at profiles 2 and 3", () => {
       // Missing, then untrusted, client certificate.
       await station(into, three.told, version, three.url, p2(version));
       await station(into, three.told, version, three.url, p3(fixtures.clientOfOtherCa));
+      // A verified client certificate whose CN is not the serial number of the station.
+      const mismatched = await csms(into, version, 3, { tls: tls3, serialNumber: "SN-0002-TEST" });
+      await station(into, mismatched.told, version, mismatched.url, p3());
       // The station refuses a server certificate of another CA, at profiles 2 and 3.
       for (const [profile, security] of [
         [2, p2(version)],
@@ -374,6 +388,7 @@ describe("the secrets of a run over TLS, at profiles 2 and 3", () => {
         "accepted",
         "csms:auth-refused",
         "csms:tls:certificate",
+        "csms:tls:identity-mismatch",
         "station:http-status",
         "station:network",
         "station:tls:certificate",

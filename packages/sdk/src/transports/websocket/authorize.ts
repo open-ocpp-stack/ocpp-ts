@@ -28,9 +28,9 @@ export interface AuthorizeRequest {
   readonly secure: boolean;
   /**
    * A summary of the client certificate, when the peer presented one. At
-   * profile 3 it is always there and verified; the SDK checks nothing else of
-   * it: comparing its CN with the serial number of the station is
-   * `authorize`'s part (A00.FR.405).
+   * profile 3 it is always there and verified, and the SDK compares its
+   * `subjectCN` with the `serialNumber` that `authorize` accepts with
+   * (A00.FR.405): see {@link CertificateAuthorize}.
    */
   readonly peerCertificate?: PeerCertificate;
   readonly remoteAddress?: string;
@@ -45,18 +45,47 @@ export type Authorize = (
 ) => AuthorizeDecision | PromiseLike<AuthorizeDecision>;
 
 /**
+ * What `authorize` decides at profile 3: it accepts with the serial number
+ * of the station of `identity`, as the application knows it. Anything but
+ * `{ ok: true, serialNumber }` refuses.
+ */
+export type CertificateAuthorizeDecision =
+  | { readonly ok: true; readonly serialNumber: string }
+  | { readonly ok: false };
+
+/**
+ * The `authorize` of a profile 3 listener. Once it accepts, the SDK drops
+ * the connection, with no HTTP answer, unless its `serialNumber` is exactly
+ * the `subjectCN` of the verified client certificate: "The CSMS SHALL verify
+ * that the certificate belongs to this Charging Station by checking that the
+ * CN (commonName) RDN in the subject field of the certificate contains the
+ * unique serial number of the Charging Station" (P2-201 A00.FR.405; SW16
+ * A00.FR.405). Exact, case-sensitive equality is this SDK's interpretation of
+ * "consists of" (P2-201 A00.FR.511; SW16 A00.FR.511).
+ */
+export type CertificateAuthorize = (
+  request: AuthorizeRequest,
+) => CertificateAuthorizeDecision | PromiseLike<CertificateAuthorizeDecision>;
+
+/**
  * The security of a listener: profile 0 (none, the default), 1 (Basic
  * authentication), 2 (TLS and Basic authentication) or 3 (TLS with client
- * certificates). From profile 1, `authorize` is required.
+ * certificates). From profile 1, `authorize` is required; at profile 3 it
+ * accepts with the serial number of the station ({@link CertificateAuthorize}),
+ * which profiles 1 and 2 ignore.
  */
 export type WebSocketListenerSecurity =
   | { readonly security?: { readonly profile: 0 }; readonly authorize?: Authorize }
-  | { readonly security: { readonly profile: 1 | 2 | 3 }; readonly authorize: Authorize };
+  | { readonly security: { readonly profile: 1 | 2 }; readonly authorize: Authorize }
+  | {
+      readonly security: { readonly profile: 1 | 2 | 3 };
+      readonly authorize: CertificateAuthorize;
+    };
 
 /** The checked security of a listener. */
 export interface ListenerSecurity {
   readonly profile: 0 | 1 | 2 | 3;
-  readonly authorize?: Authorize;
+  readonly authorize?: Authorize | CertificateAuthorize;
 }
 
 /**
@@ -83,6 +112,12 @@ export function checkListenerSecurity(options: {
   return { profile, ...(authorize !== undefined && { authorize: authorize as Authorize }) };
 }
 
+/** A refusal: the failure told, and the HTTP status answered, or none to drop the connection. */
+export interface Refusal {
+  readonly failure: HandshakeFailure;
+  readonly status?: number;
+}
+
 /**
  * The refusal of an authentication that failed: 401, `auth-refused`. 401 is
  * implementation policy: only the sequence diagrams of the editions show
@@ -92,6 +127,15 @@ export function checkListenerSecurity(options: {
 export const authRefused = Object.freeze({
   failure: Object.freeze({ kind: "auth-refused" }),
   status: 401,
+});
+
+/**
+ * The refusal of a profile 3 certificate that does not belong to the
+ * station: dropped with no HTTP answer, as a certificate that fails
+ * verification is (A00.FR.407), `tls` / `identity-mismatch`.
+ */
+const identityMismatch: Refusal = Object.freeze({
+  failure: Object.freeze({ kind: "tls", reason: "identity-mismatch" }),
 });
 
 /**
@@ -128,11 +172,15 @@ export function checkTransport(
  *   validate that Charging Station identity and the Basic Authentication
  *   password match with username and password in the authorization header"
  *   (P2-201 A00.FR.207 / A00.FR.324, SW16 alike); `authorize` checks the password;
- * - then `authorize`, when the listener has one, is asked, once.
+ * - then `authorize`, when the listener has one, is asked, once;
+ * - at profile 3, once `authorize` accepted, its `serialNumber` must be a
+ *   non-empty string equal to the `subjectCN` of the client certificate
+ *   (A00.FR.405, A00.FR.511), or the connection is dropped.
  *
- * Gives the refusal, or the answer of `authorize` (`undefined` without one),
- * which never rejects: a throw, a rejection or anything but `{ ok: true }` is
- * `false`, and nothing of an error is kept.
+ * Gives the refusal, or what `authorize` answers (`undefined` without one):
+ * a promise of the refusal, or of `undefined` when it accepts, which never
+ * rejects: a throw, a rejection or anything but `{ ok: true }` refuses with
+ * 401, and nothing of an error is kept.
  */
 export function checkSecurity(
   security: ListenerSecurity,
@@ -142,7 +190,7 @@ export function checkSecurity(
     readonly version: Version;
     readonly subprotocol: string;
   },
-): Result<Promise<boolean> | undefined, HandshakeFailure> {
+): Result<Promise<Refusal | undefined> | undefined, HandshakeFailure> {
   const { profile, authorize } = security;
   const secure = connection.secure === true;
   const { peerCertificate } = connection;
@@ -159,7 +207,20 @@ export function checkSecurity(
     ...(peerCertificate !== undefined && { peerCertificate }),
     ...(connection.remoteAddress !== undefined && { remoteAddress: connection.remoteAddress }),
   };
-  return { ok: true, value: ask(authorize, Object.freeze(request)) };
+  const decide = (decision: unknown): Refusal | undefined => {
+    if (typeof decision !== "object" || decision === null) return authRefused;
+    const { ok, serialNumber } = decision as {
+      readonly ok?: unknown;
+      readonly serialNumber?: unknown;
+    };
+    if (ok !== true) return authRefused;
+    if (profile !== 3) return undefined;
+    const cn = peerCertificate?.subjectCN;
+    return typeof serialNumber === "string" && serialNumber !== "" && serialNumber === cn
+      ? undefined
+      : identityMismatch;
+  };
+  return { ok: true, value: ask(authorize, Object.freeze(request), decide) };
 }
 
 // The symbol of Node's `util.inspect`, from the global registry: no `node:`
@@ -185,17 +246,20 @@ function redacted(credentials: WebSocketCredentials): WebSocketCredentials {
   ) as WebSocketCredentials;
 }
 
-/** Asks `authorize`: `true` only for `{ ok: true }`. */
-function ask(authorize: Authorize, request: AuthorizeRequest): Promise<boolean> {
+/**
+ * Asks `authorize`, and `decide` of its answer: a throw or a rejection, of
+ * either, refuses with 401.
+ */
+function ask(
+  authorize: Authorize | CertificateAuthorize,
+  request: AuthorizeRequest,
+  decide: (decision: unknown) => Refusal | undefined,
+): Promise<Refusal | undefined> {
   try {
-    return Promise.resolve(authorize(request)).then(
-      (decision: unknown) =>
-        typeof decision === "object" &&
-        decision !== null &&
-        (decision as { readonly ok?: unknown }).ok === true,
-      () => false,
-    );
+    return Promise.resolve(authorize(request))
+      .then(decide)
+      .catch(() => authRefused);
   } catch {
-    return Promise.resolve(false);
+    return Promise.resolve(authRefused);
   }
 }

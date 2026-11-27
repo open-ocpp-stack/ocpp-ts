@@ -12,6 +12,8 @@ import type {
   Authorize,
   AuthorizeDecision,
   AuthorizeRequest,
+  CertificateAuthorize,
+  CertificateAuthorizeDecision,
   WebSocketCredentials,
 } from "../src/transports/websocket/authorize.js";
 import type { ClientAdapter, ClientCapabilities } from "../src/transports/websocket/core/client.js";
@@ -171,12 +173,59 @@ listenWebSocket(csms, { server, security: { profile: 0 } });
 listenWebSocket(csms, { server, authorize: allow });
 listenWebSocket(csms, { server, security: { profile: 1 }, authorize: allow });
 listenWebSocket(csms, { server, security: { profile: 2 }, authorize: decide });
+// At profile 3, authorize accepts with the serial number of the station, which
+// the SDK compares with the CN of its certificate (A00.FR.405).
+const bySerial: CertificateAuthorize = (request) =>
+  request.identity === "CP1" ? { ok: true, serialNumber: "SN-0001" } : { ok: false };
+const bySerialLater: CertificateAuthorize = async () =>
+  Promise.resolve({ ok: true, serialNumber: "SN-0001" });
 listenWebSocket(csms, {
   server,
   security: { profile: 3 },
-  authorize: decide,
+  authorize: bySerial,
   duplicates: "refuse",
 });
+listenWebSocket(csms, { server, security: { profile: 3 }, authorize: bySerialLater });
+listenWebSocket(csms, {
+  server,
+  security: { profile: 3 },
+  authorize: () => ({ ok: true, serialNumber: "SN-0001" }),
+});
+listenWebSocket(csms, { server, security: { profile: 3 }, authorize: () => ({ ok: false }) });
+// At profiles 0 to 2, a serial number is allowed and ignored.
+listenWebSocket(csms, { server, authorize: bySerial });
+listenWebSocket(csms, { server, security: { profile: 1 }, authorize: bySerial });
+listenWebSocket(csms, {
+  server,
+  security: { profile: 2 },
+  authorize: () => ({ ok: true, serialNumber: "SN-0001" }),
+});
+
+// @ts-expect-error At profile 3, authorize accepts with the serial number of the station.
+listenWebSocket(csms, { server, security: { profile: 3 }, authorize: allow });
+// @ts-expect-error Nor does a decision that may accept without one.
+listenWebSocket(csms, { server, security: { profile: 3 }, authorize: decide });
+// @ts-expect-error Nor an inline authorize that accepts without one.
+listenWebSocket(csms, { server, security: { profile: 3 }, authorize: () => ({ ok: true }) });
+// @ts-expect-error A serial number is a string.
+listenWebSocket(csms, {
+  server,
+  security: { profile: 3 },
+  authorize: () => ({ ok: true, serialNumber: 1 }),
+});
+// A profile that may be 3 takes an authorize that accepts with a serial number.
+declare const secured: 2 | 3;
+listenWebSocket(csms, { server, security: { profile: secured }, authorize: bySerial });
+// @ts-expect-error Not one that may accept without it.
+listenWebSocket(csms, { server, security: { profile: secured }, authorize: allow });
+// @ts-expect-error A profile 3 decision that accepts carries the serial number.
+export const noSerial: CertificateAuthorizeDecision = { ok: true };
+export type CertificateDecision = Expect<
+  Equal<
+    CertificateAuthorizeDecision,
+    { readonly ok: true; readonly serialNumber: string } | { readonly ok: false }
+  >
+>;
 
 // @ts-expect-error Profile 1 needs authorize.
 listenWebSocket(csms, { server, security: { profile: 1 } });

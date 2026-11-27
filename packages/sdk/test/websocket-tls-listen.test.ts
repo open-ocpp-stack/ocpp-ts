@@ -16,7 +16,11 @@ import { createCsms, createStation, onEvent } from "../src/index.js";
 import type { EndpointEvent } from "../src/index.js";
 import { wsClient } from "../src/transports/websocket/adapters/ws-client.js";
 import { wsServerAdapter } from "../src/transports/websocket/adapters/ws-server.js";
-import type { AuthorizeRequest } from "../src/transports/websocket/authorize.js";
+import type {
+  AuthorizeDecision,
+  AuthorizeRequest,
+  CertificateAuthorizeDecision,
+} from "../src/transports/websocket/authorize.js";
 import { close } from "../src/transports/websocket/close.js";
 import { connectWebSocket } from "../src/transports/websocket/connect.js";
 import { listenWebSocket } from "../src/transports/websocket/listen.js";
@@ -36,11 +40,15 @@ const fixtures = tlsFixtures();
 /** The serial number each station identity owns, as the application knows it. */
 const serials: Readonly<Record<string, string>> = { AL1000: CLIENT_SERIAL, AL1001: "SN-0002-TEST" };
 
-type Decide = (request: AuthorizeRequest) => boolean;
+type Decide = (request: AuthorizeRequest) => AuthorizeDecision | CertificateAuthorizeDecision;
 const passwordMatches: Decide = (request) =>
-  request.credentials?.password.join() === fromHex(KEY).join();
-const serialMatches: Decide = (request) =>
-  request.peerCertificate?.subjectCN === serials[request.identity];
+  request.credentials?.password.join() === fromHex(KEY).join() ? { ok: true } : { ok: false };
+/** Accepts with the serial number of the identity: the SDK compares it with the CN. */
+const serialOfIdentity: Decide = (request) => ({
+  ok: true,
+  serialNumber: serials[request.identity] ?? "",
+});
+const anyone: Decide = () => ({ ok: true });
 
 /** Everything a run told or failed with, for the secrets test. */
 interface Seen {
@@ -66,7 +74,7 @@ async function csmsOverTls(profile: 2 | 3, decide: Decide, record: Seen = seen()
     security: { profile },
     authorize: (request) => {
       record.asked.push(request);
-      return { ok: decide(request) };
+      return decide(request) as CertificateAuthorizeDecision;
     },
   });
   later(() => close(listener));
@@ -115,25 +123,25 @@ const runs = {
     return { csms, result };
   },
   async profile3Accepted(record?: Seen) {
-    const csms = await csmsOverTls(3, serialMatches, record);
+    const csms = await csmsOverTls(3, serialOfIdentity, record);
     const result = await station(csms, profile3());
     await until(() => csms.told.length > 0);
     return { csms, result };
   },
   async profile3WithoutCertificate(record?: Seen) {
-    const csms = await csmsOverTls(3, () => true, record);
+    const csms = await csmsOverTls(3, anyone, record);
     const result = await station(csms, profile2());
     await until(() => csms.told.length > 0);
     return { csms, result };
   },
   async profile3OtherCa(record?: Seen) {
-    const csms = await csmsOverTls(3, () => true, record);
+    const csms = await csmsOverTls(3, anyone, record);
     const result = await station(csms, profile3(fixtures.clientOfOtherCa));
     await until(() => csms.told.length > 0);
     return { csms, result };
   },
   async profile3OtherStation(record?: Seen) {
-    const csms = await csmsOverTls(3, serialMatches, record);
+    const csms = await csmsOverTls(3, serialOfIdentity, record);
     const result = await station(csms, profile3(), "AL1001");
     await until(() => csms.told.length > 0);
     return { csms, result };
@@ -197,16 +205,21 @@ describe("a profile 3 listener over TLS", () => {
     expect(csms.asked).toStrictEqual([]);
   });
 
-  it("lets authorize refuse a valid certificate of another station with 401", async () => {
+  it("drops a valid certificate of another station, whose CN is not the serial number authorize gives", async () => {
     const { csms, result } = await runs.profile3OtherStation();
-    expect(result).toStrictEqual({ ok: false, error: { kind: "http-status", status: 401 } });
+    expect(result).toStrictEqual({ ok: false, error: { kind: "network" } });
     expect(csms.asked).toMatchObject([
       { identity: "AL1001", peerCertificate: { subjectCN: CLIENT_SERIAL, verified: true } },
     ]);
     expect(csms.told).toMatchObject([
-      { type: "handshake-rejected", failure: { kind: "auth-refused" }, identity: "AL1001" },
+      {
+        type: "handshake-rejected",
+        failure: { kind: "tls", reason: "identity-mismatch" },
+        identity: "AL1001",
+      },
     ]);
     expect(csms.told).toHaveLength(1);
+    expect(JSON.stringify(csms.told)).not.toContain(CLIENT_SERIAL);
   });
 });
 

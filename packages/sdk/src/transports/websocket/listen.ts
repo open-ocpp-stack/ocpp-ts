@@ -223,7 +223,9 @@ const NO_SUBPROTOCOL = 1002;
  * of the station among those that the CSMS offers, then the identity of the
  * last path segment, valid for the version of that subprotocol, then the
  * Basic header of profiles 1 and 2 and `authorize`, each refused with 401
- * (see `checkSecurity`). The transport security comes first: a non-TLS
+ * (see `checkSecurity`), then, at profile 3, the serial number that
+ * `authorize` accepted with against the CN of the client certificate, whose
+ * mismatch is dropped with no HTTP answer. The transport security comes first: a non-TLS
  * connection from profile 2, or one without a verified client certificate
  * at profile 3, is dropped with no HTTP answer and told with no identity. Only then
  * does a second connection of an identity replace the first (`duplicates: "replace"`, by
@@ -431,9 +433,10 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
     const authorized = checked.value;
     if (authorized === undefined) return admit(handshake, subprotocol, offer);
     // Pending meanwhile, under its timeout: an answer after it ended is ignored.
-    void authorized.then((accepted) => {
+    void authorized.then((refusal) => {
       if (handshake.done) return;
-      if (!accepted) return fail(handshake, authRefused.failure, authRefused.status);
+      // With no status, the handshake is dropped with no HTTP answer.
+      if (refusal !== undefined) return fail(handshake, refusal.failure, refusal.status);
       admit(handshake, subprotocol, offer);
     });
   };

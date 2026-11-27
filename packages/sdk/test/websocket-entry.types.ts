@@ -23,6 +23,8 @@ import type {
   BunServerAdapter,
   BunServerWebSocket,
   BunWebSocketHandler,
+  CertificateAuthorize,
+  CertificateAuthorizeDecision,
   ClientAdapter,
   ClientCapabilities,
   ClientOpenOptions,
@@ -159,6 +161,22 @@ const authorize: Authorize = async (request: AuthorizeRequest): Promise<Authoriz
 const security: WebSocketListenerSecurity = { security: { profile: 2 }, authorize };
 export const secured: ListenWebSocketOptions = { server: fromWs, ...security };
 export const profile0: ListenWebSocketOptions = { server: fromWs, security: { profile: 0 } };
+// At profile 3, `authorize` accepts with the serial number of the station.
+const bySerial: CertificateAuthorize = async (request): Promise<CertificateAuthorizeDecision> =>
+  Promise.resolve(
+    request.peerCertificate === undefined ? { ok: false } : { ok: true, serialNumber: "SN-0001" },
+  );
+export const listenerProfile3: ListenWebSocketOptions = {
+  server: fromWs,
+  security: { profile: 3 },
+  authorize: bySerial,
+};
+// @ts-expect-error At profile 3, an `authorize` that accepts without a serial number does not fit.
+export const listenerWithoutSerial: ListenWebSocketOptions = {
+  server: fromWs,
+  security: { profile: 3 },
+  authorize,
+};
 // @ts-expect-error From profile 1, a listener needs `authorize`.
 export const unauthorized: ListenWebSocketOptions = { server: fromWs, security: { profile: 1 } };
 export const profile4: ListenWebSocketOptions = {

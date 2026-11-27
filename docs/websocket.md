@@ -223,9 +223,10 @@ query or userinfo, the headers or the runtime's error message.
 `duplicate-identity` and `auth-refused` are told on the CSMS side only: the
 station sees the 409 or the 401 as `http-status`. A station on `wsClient` gets
 `tls` when TLS fails; a CSMS tells `tls` when a request at profile 2 or 3 is not
-over TLS (`protocol`) or has no verified client certificate at profile 3
-(`certificate`), as [the order of the checks](#listener-security-and-authorize)
-says.
+over TLS (`protocol`), has no verified client certificate at profile 3
+(`certificate`), or has one whose CN is not the serial number `authorize`
+accepted with at profile 3 (`identity-mismatch`), as
+[the order of the checks](#listener-security-and-authorize) says.
 
 The CSMS answers before any upgrade, every status being implementation policy:
 404 for an invalid identity (the interpretation above), 401 for a refused
@@ -360,12 +361,12 @@ certificates and what stays with the host. What each runtime can do is in
 
 ### Profiles
 
-| Profile | Name (SW16 Table 2, P2-201 Table 11)          | Station                                         | Listener                                  |
-| ------- | --------------------------------------------- | ----------------------------------------------- | ----------------------------------------- |
-| 0       | none                                          | `ws:` or `wss:`, no credentials                 | no check; `authorize` optional            |
-| 1       | Unsecured Transport with Basic Authentication | Basic header, `ws:` or `wss:`                   | Basic header, then `authorize`            |
-| 2       | TLS with Basic Authentication                 | Basic header over `wss:`, server verified       | TLS connection, Basic header, `authorize` |
-| 3       | TLS with Client Side Certificates             | client certificate over `wss:`, no Basic header | verified client certificate, `authorize`  |
+| Profile | Name (SW16 Table 2, P2-201 Table 11)          | Station                                         | Listener                                                                   |
+| ------- | --------------------------------------------- | ----------------------------------------------- | -------------------------------------------------------------------------- |
+| 0       | none                                          | `ws:` or `wss:`, no credentials                 | no check; `authorize` optional                                             |
+| 1       | Unsecured Transport with Basic Authentication | Basic header, `ws:` or `wss:`                   | Basic header, then `authorize`                                             |
+| 2       | TLS with Basic Authentication                 | Basic header over `wss:`, server verified       | TLS connection, Basic header, `authorize`                                  |
+| 3       | TLS with Client Side Certificates             | client certificate over `wss:`, no Basic header | verified client certificate, `authorize`, its CN against the serial number |
 
 Per edition:
 
@@ -477,25 +478,48 @@ Comparing the password is `authorize`'s part: the CSMS "SHALL validate that
 Charging Station identity and the Basic Authentication password match" (P2-201
 A00.FR.207 / A00.FR.324; SW16 alike).
 
+At profile 3, `authorize` is a `CertificateAuthorize`: it accepts with
+`{ ok: true, serialNumber }`, the serial number the application holds for
+`identity`, and the SDK compares it with the CN of the client certificate
+([the client certificate](#the-client-certificate-profile-3)). A decision
+without it does not type-check, and a JavaScript caller that leaves it out is
+refused. Profiles 1 and 2 take either kind of `authorize` and ignore
+`serialNumber`.
+
+```ts
+listenWebSocket(csms, {
+  server,
+  security: { profile: 3 },
+  authorize: async ({ identity }) => {
+    const station = await stations.find(identity);
+    return station === undefined ? { ok: false } : { ok: true, serialNumber: station.serialNumber };
+  },
+});
+```
+
 Each request is checked in this order. Every refusal is told as a
 `handshake-rejected` endpoint event, and opens no session.
 
-| Step | Check                                                       | Refusal                                  | Label                                                                           |
-| ---- | ----------------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------- |
-| 1    | limits of the listener                                      | 503, `limit`                             | implementation policy                                                           |
-| 2    | profile 2 or 3: the connection is TLS (`secure`)            | aborted, no answer, `tls`/`protocol`     | normative, SHALL terminate (A00.FR.002); no status in any edition               |
-| 3    | profile 3: a client certificate the TLS layer verified      | aborted, no answer, `tls`/`certificate`  | normative, SHALL terminate (P2-201 and SW16 A00.FR.407)                         |
-| 4    | a subprotocol offered by both                               | handshake without one, then close 1002   | normative to complete and close (J16 §3.2, J201 §3.2, J21 §3.3); 1002 is policy |
-| 5    | a well-formed identity, for the negotiated version          | 404                                      | policy, after the 404 SHOULD of J16 §3.2, J201 §3.2, J21 §3.3                   |
-| 6    | profile 1 or 2: a well-formed Basic header for the identity | 401, `auth-refused`                      | validation normative (A00.FR.207); 401 is policy                                |
-| 7    | `authorize`                                                 | 401, `auth-refused`                      | 401 is policy                                                                   |
-| 8    | a second connection of the identity                         | `replace` (default) or 409 with `refuse` | implementation policy                                                           |
+| Step | Check                                                       | Refusal                                       | Label                                                                           |
+| ---- | ----------------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------- |
+| 1    | limits of the listener                                      | 503, `limit`                                  | implementation policy                                                           |
+| 2    | profile 2 or 3: the connection is TLS (`secure`)            | aborted, no answer, `tls`/`protocol`          | normative, SHALL terminate (A00.FR.002); no status in any edition               |
+| 3    | profile 3: a client certificate the TLS layer verified      | aborted, no answer, `tls`/`certificate`       | normative, SHALL terminate (P2-201 and SW16 A00.FR.407)                         |
+| 4    | a subprotocol offered by both                               | handshake without one, then close 1002        | normative to complete and close (J16 §3.2, J201 §3.2, J21 §3.3); 1002 is policy |
+| 5    | a well-formed identity, for the negotiated version          | 404                                           | policy, after the 404 SHOULD of J16 §3.2, J201 §3.2, J21 §3.3                   |
+| 6    | profile 1 or 2: a well-formed Basic header for the identity | 401, `auth-refused`                           | validation normative (A00.FR.207); 401 is policy                                |
+| 7    | `authorize`                                                 | 401, `auth-refused`                           | 401 is policy                                                                   |
+| 8    | profile 3: the `serialNumber` of `authorize` is the CN      | aborted, no answer, `tls`/`identity-mismatch` | check normative (A00.FR.405); exact equality is interpretation (A00.FR.511)     |
+| 9    | a second connection of the identity                         | `replace` (default) or 409 with `refuse`      | implementation policy                                                           |
 
 Steps 2 and 3 come before the subprotocol and the identity: the connection is
 dropped without any HTTP answer (503 under `Bun.serve`, which cannot drop a
 request), and its `handshake-rejected` event carries no identity. Only
 `secure: true` and `verified: true` count, so an adapter that leaves either
-out, or writes it as `undefined`, is refused. `onConnection` comes last, once
+out, or writes it as `undefined`, is refused. Step 8 drops the connection
+the same way, as a certificate that is not the station's, but after the
+identity was read: its event carries the identity, and nothing of the
+certificate or the serial number. `onConnection` comes last, once
 the connection is accepted and its session opened: a request `authorize`
 refuses never reaches it.
 
@@ -529,14 +553,23 @@ knows an identity can take its connection over**: use a profile, or
 `subjectAltNames`, `issuerCN`, `serialNumber`, `fingerprint256`, `validFrom`,
 `validTo` and `verified`. It never holds the certificate bytes, its public key
 nor the error of its verification. At profile 3 it is always there with
-`verified: true`; the SDK checks nothing else of it.
+`verified: true`, and the SDK compares its `subjectCN` with the serial number
+`authorize` accepted with.
 
 - **CN is the serial number, not the identity.** "The CSMS SHALL verify that
   the certificate belongs to this Charging Station by checking that the CN
   (commonName) RDN in the subject field of the certificate contains the unique
-  serial number of the Charging Station" (P2-201 A00.FR.405; SW16 A00.FR.405).
-  The SDK cannot know the serial number: `authorize` compares `subjectCN` with
-  the serial number the application holds for `identity`.
+  serial number of the Charging Station" (P2-201 A00.FR.405; SW16 A00.FR.405),
+  and "the subject field SHALL contain a CN (commonName) RDN which consists of
+  the unique serial number of the Charging Station" (P2-201 A00.FR.511; SW16
+  A00.FR.511). The SDK cannot know the serial number, so `authorize` gives the
+  one the application holds for `identity` (`{ ok: true, serialNumber }`), and
+  the SDK drops the connection, with no HTTP answer and a `tls`/
+  `identity-mismatch` event, unless it is a non-empty string equal to
+  `subjectCN`. A certificate with no CN, or an empty or missing `serialNumber`,
+  is refused. **Interpretation:** the comparison is exact and case-sensitive,
+  reading "consists of" (A00.FR.511) as the whole CN rather than the
+  "contains" of A00.FR.405.
 - **O is the operator.** The CSMS "SHALL verify [...] that the O
   (organizationName) RDN in the subject field of the certificate contains the
   CPO name" (SW16 A00.FR.404; "CSO" in P2-201 A00.FR.404): `authorize` checks
@@ -597,7 +630,7 @@ A00.FR.313 / A00.FR.416; SW16 A00.FR.312 / A00.FR.416).
   `requestCert: true`; the SDK refuses a certificate the TLS layer did not
   verify, whether or not `rejectUnauthorized` let the connection through.
 - **CN against serial number.** `authorize` maps the identity to its serial
-  number and compares it with `subjectCN`, and checks `subjectO`.
+  number, which the SDK compares with `subjectCN`, and checks `subjectO`.
 - **Reverse proxies.** `secure` is whether the socket of the request is a TLS
   socket. A proxy that terminates TLS in front of the listener makes `secure`
   false: profiles 2 and 3 then refuse every connection, and a client

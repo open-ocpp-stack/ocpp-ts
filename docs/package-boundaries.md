@@ -94,7 +94,8 @@ and Bun. It also gives the types of the security profiles 0 to 3: a station's
 `WebSocketSecurity` (with `Secret`, `WebSocketTls`, `WebSocketClientTls`) and
 the `WebSocketConfigurationError` it may return, a listener's
 `WebSocketListenerSecurity` and its `Authorize` (`AuthorizeRequest`,
-`AuthorizeDecision`, `WebSocketCredentials`, `PeerCertificate`), and what a
+`AuthorizeDecision`, `CertificateAuthorize`, `CertificateAuthorizeDecision`,
+`WebSocketCredentials`, `PeerCertificate`), and what a
 custom adapter declares and is given (`ClientCapabilities`, `ClientOpenOptions`,
 `ClientTlsOptions`, `ConnectionInfo`). The Basic codec, the planning of a
 configuration and the checks of a listener stay internal.
