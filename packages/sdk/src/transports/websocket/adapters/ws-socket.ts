@@ -3,7 +3,8 @@
 // 8 (README, lib/websocket.js): the events `message` (data, isBinary),
 // `close` (code), `error` and `pong`, and `send(data, callback)`, `ping()`,
 // `close(code)` and `terminate()`.
-import type { Socket, SocketListener } from "../core/socket.js";
+import { relay } from "../core/socket.js";
+import type { Socket } from "../core/socket.js";
 
 /** The part of a `ws` WebSocket that the adapters use. */
 export interface WsSocket {
@@ -28,12 +29,7 @@ export interface WsSocket {
  * the core listens: `ws` drops what no listener takes.
  */
 export function fromWs(ws: WsSocket): Socket {
-  let listener: SocketListener | undefined;
-  const kept: ((to: SocketListener) => void)[] = [];
-  const tell = (event: (to: SocketListener) => void): void => {
-    if (listener === undefined) kept.push(event);
-    else event(listener);
-  };
+  const { tell, listen } = relay();
   ws.on("message", (data, isBinary) => {
     if (isBinary) tell((to) => to.binary());
     else {
@@ -62,9 +58,6 @@ export function fromWs(ws: WsSocket): Socket {
     close: (code, reason) => ws.close(code, reason),
     ping: () => ws.ping(),
     terminate: () => ws.terminate(),
-    listen(next) {
-      listener = next;
-      for (const event of kept.splice(0)) event(next);
-    },
+    listen,
   };
 }

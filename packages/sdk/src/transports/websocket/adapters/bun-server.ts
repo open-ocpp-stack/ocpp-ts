@@ -24,6 +24,7 @@
 //   (`/ocpp/CP1/..` is `/ocpp/`), where `ws` gives the path as it was sent:
 //   the identity of such a path differs between the two adapters.
 import type { ServerAdapter, UpgradeRequest } from "../core/server.js";
+import { relay } from "../core/socket.js";
 import type { AcceptedSocket, ConnectionInfo, Socket, SocketListener } from "../core/socket.js";
 
 /** The part of a `Request` that the adapter reads. */
@@ -90,12 +91,8 @@ interface Upgraded {
 
 /** The core socket of a Bun socket, which keeps its events until the core listens. */
 function fromBun(ws: BunServerWebSocket, upgraded: Upgraded): AcceptedSocket {
-  let listener: SocketListener | undefined;
-  const kept: ((to: SocketListener) => void)[] = [];
-  upgraded.tell = (event) => {
-    if (listener === undefined) kept.push(event);
-    else event(listener);
-  };
+  const { tell, listen } = relay();
+  upgraded.tell = tell;
   const socket: Socket = {
     get readyState() {
       return ws.readyState;
@@ -109,10 +106,7 @@ function fromBun(ws: BunServerWebSocket, upgraded: Upgraded): AcceptedSocket {
     close: (code, reason) => ws.close(code, reason),
     ping: () => void ws.ping(),
     terminate: () => ws.terminate(),
-    listen(next) {
-      listener = next;
-      for (const event of kept.splice(0)) event(next);
-    },
+    listen,
   };
   return Object.assign(socket, { connection: upgraded.connection });
 }

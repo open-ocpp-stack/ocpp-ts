@@ -16,7 +16,8 @@ import type { SocketLimits } from "./core/bridge.js";
 import { decodeIdentity } from "./core/identity.js";
 import { checkCount, checkDelay, checkSocketLimits } from "./core/limits.js";
 import type { ServerAdapter, UpgradeRequest } from "./core/server.js";
-import type { AcceptedSocket, SocketListener } from "./core/socket.js";
+import { relay } from "./core/socket.js";
+import type { AcceptedSocket } from "./core/socket.js";
 import { selectSubprotocol } from "./core/subprotocol.js";
 import { openConnection } from "./open.js";
 import type { OpenConnection } from "./open.js";
@@ -136,23 +137,18 @@ function boundClose(
  * closes or errs before. What it tells meanwhile is kept for that listener.
  */
 function watched(socket: AcceptedSocket, ended: () => void): AcceptedSocket {
-  let target: SocketListener | undefined;
-  const kept: ((to: SocketListener) => void)[] = [];
-  const tell = (event: (to: SocketListener) => void): void => {
-    if (target === undefined) kept.push(event);
-    else event(target);
-  };
+  const { tell, listen, listening } = relay();
   socket.listen({
     text: (data) => tell((to) => to.text(data)),
     binary: () => tell((to) => to.binary()),
     oversized: () => tell((to) => to.oversized()),
     pong: () => tell((to) => to.pong()),
     error() {
-      if (target === undefined) ended();
+      if (!listening()) ended();
       tell((to) => to.error());
     },
     close(code, clean) {
-      if (target === undefined) ended();
+      if (!listening()) ended();
       tell((to) => to.close(code, clean));
     },
   });
@@ -169,10 +165,7 @@ function watched(socket: AcceptedSocket, ended: () => void): AcceptedSocket {
     close: (code, reason) => socket.close(code, reason),
     ...(ping !== undefined && { ping }),
     ...(terminate !== undefined && { terminate }),
-    listen(next) {
-      target = next;
-      for (const event of kept.splice(0)) event(next);
-    },
+    listen,
   };
 }
 

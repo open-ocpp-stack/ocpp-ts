@@ -9,7 +9,8 @@
 // - no ping, no completion of a write, and no close code but 1000 and
 //   3000–4999: another code closes with none.
 import type { ClientAdapter, ClientOutcome } from "../core/client.js";
-import type { ClientSocket, SocketListener } from "../core/socket.js";
+import { relay } from "../core/socket.js";
+import type { ClientSocket } from "../core/socket.js";
 
 /** The part of a WHATWG `WebSocket` that the adapter uses. */
 interface WhatwgSocket {
@@ -37,12 +38,7 @@ const closable = (code: number): boolean => code === 1000 || (code >= 3000 && co
 
 /** The core socket of a WHATWG `WebSocket`, which keeps its events until the core listens. */
 function fromWhatwg(ws: WhatwgSocket): ClientSocket {
-  let listener: SocketListener | undefined;
-  const kept: ((to: SocketListener) => void)[] = [];
-  const tell = (event: (to: SocketListener) => void): void => {
-    if (listener === undefined) kept.push(event);
-    else event(listener);
-  };
+  const { tell, listen } = relay();
   // Never a Blob, which would be read asynchronously: a binary frame is refused unread.
   ws.binaryType = "arraybuffer";
   ws.addEventListener("message", ({ data }) => {
@@ -63,10 +59,7 @@ function fromWhatwg(ws: WhatwgSocket): ClientSocket {
     },
     send: (text) => ws.send(text),
     close: (code, reason) => (closable(code) ? ws.close(code, reason) : ws.close()),
-    listen(next) {
-      listener = next;
-      for (const event of kept.splice(0)) event(next);
-    },
+    listen,
   };
 }
 

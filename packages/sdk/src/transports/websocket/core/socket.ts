@@ -67,3 +67,30 @@ export interface ClientSocket extends Socket {
 export interface AcceptedSocket extends Socket {
   readonly connection: ConnectionInfo;
 }
+
+/**
+ * Relays the events of a socket to a listener set later. What is told before
+ * `listen` is kept, then handed to that listener in order, synchronously, within
+ * `listen`; what is told after goes to it at once. `listening` tells whether a
+ * listener is set: the adapters keep their host's events this way, which the
+ * host drops when nothing listens yet.
+ */
+export function relay(): {
+  readonly tell: (event: (to: SocketListener) => void) => void;
+  readonly listen: (listener: SocketListener) => void;
+  readonly listening: () => boolean;
+} {
+  let listener: SocketListener | undefined;
+  const kept: ((to: SocketListener) => void)[] = [];
+  return {
+    tell(event) {
+      if (listener === undefined) kept.push(event);
+      else event(listener);
+    },
+    listen(next) {
+      listener = next;
+      for (const event of kept.splice(0)) event(next);
+    },
+    listening: () => listener !== undefined,
+  };
+}
