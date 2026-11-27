@@ -14,7 +14,7 @@ import { retryBackOff } from "../src/transports/websocket/backoff.js";
 import { close } from "../src/transports/websocket/close.js";
 import { connectWebSocket } from "../src/transports/websocket/connect.js";
 import { listenWebSocket } from "../src/transports/websocket/listen.js";
-import { closeAll, later, loopback } from "./websocket-loopback.js";
+import { closeAll, later, loopback, until } from "./websocket-loopback.js";
 import { offer16, untyped, unwrap } from "./session-peer.js";
 
 afterEach(closeAll);
@@ -41,14 +41,6 @@ function next<T extends EndpointEvent["type"]>(
     });
   });
 }
-
-/** Waits until `check` holds, within 2 s. */
-const until = async (check: () => boolean): Promise<void> => {
-  for (let tries = 0; !check(); tries += 1) {
-    if (tries > 400) throw new Error("Timed out");
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-};
 
 /** A CSMS that keeps the CALLs of each session, and answers none of its first session. */
 function csmsOf() {
@@ -89,7 +81,7 @@ describe("a station with reconnect, whose CSMS stops and starts again", () => {
     const { connectionId: lostId, session: lost } = connection;
 
     const inFlight = untyped(call, lost, "Heartbeat", {}) as Promise<unknown>;
-    await until(() => received.length === 1);
+    await until(() => received.length === 1, 2000);
     const lostCall = received[0]?.messageId;
 
     const ended = next(station, "connection-closed");
@@ -111,14 +103,14 @@ describe("a station with reconnect, whose CSMS stops and starts again", () => {
     later(() => close(second));
     const { connectionId } = await opened;
     // The connector takes the connection once its attempt resolved, after the event.
-    await until(() => connection.state === "connected");
+    await until(() => connection.state === "connected", 2000);
     expect(connection.connectionId).toBe(connectionId);
     expect(connectionId).not.toBe(lostId);
     expect(connection.session).not.toBe(lost);
 
     // A call of the new session reaches the CSMS after anything written before it.
     void untyped(call, connection.session, "Heartbeat", {});
-    await until(() => received.length === 2);
+    await until(() => received.length === 2, 2000);
     expect(sessions).toHaveLength(2);
     expect(received.filter(({ session }) => session === 1)).toHaveLength(1);
     expect(received[1]?.messageId).not.toBe(lostCall);

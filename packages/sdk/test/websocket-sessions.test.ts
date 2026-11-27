@@ -17,7 +17,7 @@ import { close } from "../src/transports/websocket/close.js";
 import type { ClientAdapter } from "../src/transports/websocket/core/client.js";
 import { connectWebSocket } from "../src/transports/websocket/connect.js";
 import { listenWebSocket } from "../src/transports/websocket/listen.js";
-import { closeAll, later, loopback } from "./websocket-loopback.js";
+import { closeAll, later, loopback, until } from "./websocket-loopback.js";
 import { offer16, offer201, offer21, untyped, unwrap } from "./session-peer.js";
 
 afterEach(closeAll);
@@ -26,13 +26,6 @@ type Offer = typeof offer16 | typeof offer201 | typeof offer21;
 const noPing = { pingIntervalMs: 0 };
 const heartbeat = { currentTime: "2026-01-01T00:00:00.000Z" };
 const stream = { id: 0, pending: 0, basetime: "2026-01-01T00:00:00Z", data: [{ t: 0, v: "10" }] };
-
-const until = async (check: () => boolean): Promise<void> => {
-  for (let tries = 0; !check(); tries += 1) {
-    if (tries > 200) throw new Error("Timed out");
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-};
 
 /** A CSMS listening on the loopback, which answers a Heartbeat and takes the SENDs. */
 async function listening(offer: Offer) {

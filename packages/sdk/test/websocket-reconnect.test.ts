@@ -10,45 +10,9 @@ import type { IdGenerator, Scheduler } from "../src/rpc/ports.js";
 import { endpointInternals } from "../src/rpc/endpoint.js";
 import { createSeededIds, createVirtualTime } from "../src/testing/index.js";
 import { close } from "../src/transports/websocket/close.js";
-import type { ClientAdapter, ClientOutcome } from "../src/transports/websocket/core/client.js";
-import type { ClientSocket, SocketListener } from "../src/transports/websocket/core/socket.js";
 import { connectWebSocket } from "../src/transports/websocket/connect.js";
 import { offer16 } from "./session-peer.js";
-
-interface Opened {
-  readonly done: (outcome: ClientOutcome) => void;
-  aborted: boolean;
-}
-
-/** An adapter whose handshakes a test settles. */
-function fakeClient() {
-  const opened: Opened[] = [];
-  const client: ClientAdapter = {
-    open(_url, _protocols, _limits, done) {
-      const entry: Opened = { done, aborted: false };
-      opened.push(entry);
-      return () => void (entry.aborted = true);
-    },
-  };
-  return { client, opened };
-}
-
-/** A socket the server opened with 1.6; its peer answers a close, or ends it. */
-function clientSocket() {
-  let peer: SocketListener | undefined;
-  const closes: number[] = [];
-  const socket: ClientSocket = {
-    readyState: 1,
-    protocol: "ocpp1.6",
-    send: () => {},
-    close(code) {
-      closes.push(code);
-      queueMicrotask(() => peer?.close(code, true));
-    },
-    listen: (listener) => void (peer = listener),
-  };
-  return { socket, closes, ends: (code: number, clean: boolean) => peer?.close(code, clean) };
-}
+import { clientSocket, fakeClient } from "./websocket-fake-client.js";
 
 function setup(
   options: {

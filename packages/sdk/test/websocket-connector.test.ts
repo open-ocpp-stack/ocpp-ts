@@ -7,53 +7,22 @@ import { createCsms, createStation, onEvent } from "../src/index.js";
 import { endpointInternals } from "../src/rpc/endpoint.js";
 import { attemptConnection } from "../src/transports/websocket/attempt.js";
 import { close } from "../src/transports/websocket/close.js";
-import type { ClientAdapter, ClientOutcome } from "../src/transports/websocket/core/client.js";
 import type { ServerAdapter } from "../src/transports/websocket/core/server.js";
-import type { ClientSocket, SocketListener } from "../src/transports/websocket/core/socket.js";
 import { connectWebSocket } from "../src/transports/websocket/connect.js";
 import { listenWebSocket } from "../src/transports/websocket/listen.js";
 import { offer16 } from "./session-peer.js";
-
-interface Opened {
-  readonly url: string;
-  readonly done: (outcome: ClientOutcome) => void;
-}
-
-/** An adapter whose handshakes a test settles. */
-function fakeClient() {
-  const opened: Opened[] = [];
-  const client: ClientAdapter = {
-    open(url, _protocols, _limits, done) {
-      opened.push({ url, done });
-      return () => {};
-    },
-  };
-  return { client, opened };
-}
-
-/** A socket the server opened with 1.6; its peer answers a close, or closes it. */
-function clientSocket() {
-  let peer: SocketListener | undefined;
-  const socket: ClientSocket = {
-    readyState: 1,
-    protocol: "ocpp1.6",
-    send: () => {},
-    close: (code) => queueMicrotask(() => peer?.close(code, true)),
-    listen: (listener) => void (peer = listener),
-  };
-  return { socket, peerCloses: (code: number) => peer?.close(code, true) };
-}
+import { clientSocket, fakeClient } from "./websocket-fake-client.js";
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 async function connected(endpoint = createStation({ offers: [offer16] }), identity = "CP1") {
   const { client, opened } = fakeClient();
   const connecting = connectWebSocket(endpoint, { url: "ws://h", identity, client });
-  const { socket, peerCloses } = clientSocket();
+  const { socket, ends } = clientSocket();
   opened[0]?.done({ kind: "open", socket });
   const result = await connecting;
   if (!result.ok) throw new Error("Not connected");
-  return { endpoint, connection: result.value, peerCloses };
+  return { endpoint, connection: result.value, ends };
 }
 
 describe("the handle of a station connector", () => {
@@ -88,8 +57,8 @@ describe("the handle of a station connector", () => {
   });
 
   it("is closed once the peer closed its connection", async () => {
-    const { connection, peerCloses } = await connected();
-    peerCloses(1000);
+    const { connection, ends } = await connected();
+    ends(1000, true);
     await settle();
     expect(connection.state).toBe("closed");
   });

@@ -7,41 +7,13 @@ import type { EndpointEvent } from "../src/index.js";
 import { endpointInternals } from "../src/rpc/endpoint.js";
 import { createSeededIds, createVirtualTime } from "../src/testing/index.js";
 import { close } from "../src/transports/websocket/close.js";
-import type { ClientAdapter, ClientOutcome } from "../src/transports/websocket/core/client.js";
+import type { ClientOutcome } from "../src/transports/websocket/core/client.js";
 import type { ServerAdapter, UpgradeRequest } from "../src/transports/websocket/core/server.js";
-import type {
-  AcceptedSocket,
-  ClientSocket,
-  SocketListener,
-} from "../src/transports/websocket/core/socket.js";
+import type { AcceptedSocket, SocketListener } from "../src/transports/websocket/core/socket.js";
 import { connectWebSocket } from "../src/transports/websocket/connect.js";
 import { listenWebSocket } from "../src/transports/websocket/listen.js";
 import { offer16 } from "./session-peer.js";
-
-/** An adapter whose handshakes a test settles. */
-function fakeClient() {
-  const opened: { done: (outcome: ClientOutcome) => void; aborted: boolean }[] = [];
-  const client: ClientAdapter = {
-    open(_url, _protocols, _limits, done) {
-      const entry = { done, aborted: false };
-      opened.push(entry);
-      return () => void (entry.aborted = true);
-    },
-  };
-  return { client, opened };
-}
-
-/** A socket the server opened with 1.6; its peer answers a close. */
-function clientSocket(): ClientSocket {
-  let peer: SocketListener | undefined;
-  return {
-    readyState: 1,
-    protocol: "ocpp1.6",
-    send: () => {},
-    close: (code) => queueMicrotask(() => peer?.close(code, true)),
-    listen: (listener) => void (peer = listener),
-  };
-}
+import { clientSocket, fakeClient } from "./websocket-fake-client.js";
 
 function station() {
   const time = createVirtualTime();
@@ -152,7 +124,7 @@ describe("a station connector", () => {
     expect(await first).toStrictEqual({ ok: false, error: { kind: "aborted" } });
     const third = connect();
     expect(opened).toHaveLength(2);
-    opened[1]?.done({ kind: "open", socket: clientSocket() });
+    opened[1]?.done({ kind: "open", socket: clientSocket().socket });
     const result = await third;
     if (!result.ok) throw new Error("Not connected");
     await close(result.value);
@@ -162,7 +134,7 @@ describe("a station connector", () => {
   it("gives the same promise to concurrent closes", async () => {
     const { time, opened, connect } = station();
     const connecting = connect();
-    opened[0]?.done({ kind: "open", socket: clientSocket() });
+    opened[0]?.done({ kind: "open", socket: clientSocket().socket });
     const result = await connecting;
     if (!result.ok) throw new Error("Not connected");
     const closes = [close(result.value), close(result.value)];
