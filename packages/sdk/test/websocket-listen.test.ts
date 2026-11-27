@@ -214,6 +214,50 @@ describe("a session that fails to open", () => {
 });
 
 describe("the limits of a listener", () => {
+  it.each<Record<string, unknown>>([
+    { maxFrameBytes: 0 },
+    { maxFrameBytes: Number.NaN },
+    { maxFrameBytes: Number.POSITIVE_INFINITY },
+    { maxFrameBytes: 2 ** 31 },
+    { maxFrameBytes: 1.5 },
+    { maxFrameBytes: "1024" },
+    { maxPendingHandshakes: Number.NaN },
+    { maxPendingHandshakes: -1 },
+    { maxPendingHandshakes: Number.POSITIVE_INFINITY },
+    { maxConnections: Number.NaN },
+    { maxConnections: -1 },
+    { maxConnections: 2 ** 31 },
+    { pingIntervalMs: -1 },
+    { pingIntervalMs: Number.NaN },
+    { pingIntervalMs: Number.POSITIVE_INFINITY },
+    { pongTimeoutMs: Number.NaN },
+    { pongTimeoutMs: -1 },
+    { handshakeTimeoutMs: 0 },
+    { handshakeTimeoutMs: Number.NaN },
+    { handshakeTimeoutMs: Number.POSITIVE_INFINITY },
+  ])("throws a TypeError on %o, before listening", (limits) => {
+    const { csms } = setup();
+    const fake = adapter();
+    expect(() => listen(csms, { server: fake.server, limits: limits as never })).toThrow(TypeError);
+    expect(() => fake.request("/CP1", ["ocpp1.6"])).toThrow("Not listening");
+  });
+
+  it("throws a TypeError on limits that are not an object", () => {
+    const { csms } = setup();
+    const fake = adapter();
+    expect(() => listen(csms, { server: fake.server, limits: 5 as never })).toThrow(TypeError);
+  });
+
+  it("takes 0 handshakes or connections, and no cap on connections", () => {
+    const { csms } = setup();
+    for (const limits of [
+      { maxPendingHandshakes: 0, maxConnections: 0, pingIntervalMs: 0, pongTimeoutMs: 0 },
+      { maxConnections: Number.POSITIVE_INFINITY, maxFrameBytes: 2 ** 31 - 1 },
+    ]) {
+      expect(() => listen(csms, { server: adapter().server, limits })).not.toThrow();
+    }
+  });
+
   it("refuses a handshake beyond the pending ones with 503", () => {
     const { csms, told } = setup();
     const fake = adapter({ hold: true });
@@ -289,6 +333,16 @@ describe("the limits of a listener", () => {
     ]);
     expect(request.complete().closes).toStrictEqual([1000]);
     expect(told).toHaveLength(1);
+  });
+
+  it("keeps the default of a limit given as undefined", async () => {
+    const { csms, time } = setup();
+    const fake = adapter({ hold: true });
+    const limits = { handshakeTimeoutMs: undefined, maxPendingHandshakes: undefined };
+    listen(csms, { server: fake.server, limits: limits as never });
+    const request = fake.request("/CP1", ["ocpp1.6"]);
+    await time.advance(10_000);
+    expect(request.answer).toBe("aborted");
   });
 });
 

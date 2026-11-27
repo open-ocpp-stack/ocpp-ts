@@ -18,6 +18,7 @@ import { DEFAULT_MAX_FRAME_BYTES } from "./core/bridge.js";
 import type { SocketLimits } from "./core/bridge.js";
 import type { ClientAdapter, ClientOutcome } from "./core/client.js";
 import { encodeIdentity } from "./core/identity.js";
+import { checkDelay, checkSocketLimits } from "./core/limits.js";
 import { checkSelected, subprotocolOf } from "./core/subprotocol.js";
 import { openConnection } from "./open.js";
 import type { OpenConnection } from "./open.js";
@@ -85,14 +86,19 @@ function urlOf(url: string, segment: string): string {
  *
  * @throws TypeError when `station` was not created by `createStation`, `url` is
  * not a `ws:` or `wss:` URL, or `compatibility` is malformed, as that of
- * `defineOffer`, or has a profile that does not list the version of an offer.
+ * `defineOffer`, or has a profile that does not list the version of an offer,
+ * or a limit is invalid: `maxFrameBytes` not an integer from 1 to 2^31 - 1,
+ * `pingIntervalMs` or `pongTimeoutMs` not a finite number from 0,
+ * `handshakeTimeoutMs` not one above 0.
  */
 export function connectWebSocket<const S extends Endpoint<"station", Offers>>(
   station: S,
   options: ConnectWebSocketOptions,
 ): Promise<Result<WebSocketConnection<S>, HandshakeFailure>> {
   const endpoint = endpointInternals(station, "station");
-  const { url, identity, client = globalClient(), limits = {}, compatibility } = options;
+  const { url, identity, client = globalClient(), compatibility } = options;
+  const limits = checkSocketLimits(options.limits, "connection");
+  checkDelay(limits.handshakeTimeoutMs, "handshakeTimeoutMs", 0, true);
   const overrides = checkConnectionCompatibility(
     compatibility === undefined ? undefined : { station: compatibility },
   );

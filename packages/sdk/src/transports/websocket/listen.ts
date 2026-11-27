@@ -14,6 +14,7 @@ import { closable } from "./close.js";
 import { DEFAULT_MAX_FRAME_BYTES } from "./core/bridge.js";
 import type { SocketLimits } from "./core/bridge.js";
 import { decodeIdentity } from "./core/identity.js";
+import { checkCount, checkDelay, checkSocketLimits } from "./core/limits.js";
 import type { ServerAdapter, UpgradeRequest } from "./core/server.js";
 import type { AcceptedSocket, SocketListener } from "./core/socket.js";
 import { selectSubprotocol } from "./core/subprotocol.js";
@@ -212,17 +213,27 @@ const NO_SUBPROTOCOL = 1002;
  * @throws TypeError when `csms` was not created by `createCsms`, `duplicates`
  * is neither `"replace"` nor `"refuse"`, or `compatibility` is malformed, as
  * that of `defineOffer`, or has a profile that does not list the version of an
- * offer of the CSMS.
+ * offer of the CSMS, or a limit is invalid: `maxFrameBytes` not an integer from
+ * 1 to 2^31 - 1, `maxPendingHandshakes` or `maxConnections` (but Infinity) not
+ * one from 0, `pingIntervalMs` or `pongTimeoutMs` not a finite number from 0,
+ * `handshakeTimeoutMs` not one above 0.
  */
 export function listenWebSocket(
   csms: Endpoint<"csms", Offers>,
   options: ListenWebSocketOptions,
 ): WebSocketListener {
   const endpoint = endpointInternals(csms, "csms");
-  const { server, limits = {}, compatibility, duplicates = "replace" } = options;
+  const { server, compatibility, duplicates = "replace" } = options;
   if (duplicates !== "replace" && duplicates !== "refuse") {
     throw new TypeError('The duplicates of a listener are "replace" or "refuse"');
   }
+  const limits = checkSocketLimits(options.limits, "listener");
+  checkCount(limits.maxPendingHandshakes, "maxPendingHandshakes");
+  // No cap is the default: Infinity says so too.
+  if (limits.maxConnections !== Number.POSITIVE_INFINITY) {
+    checkCount(limits.maxConnections, "maxConnections");
+  }
+  checkDelay(limits.handshakeTimeoutMs, "handshakeTimeoutMs", 0, true);
   const overrides = checkConnectionCompatibility(
     compatibility === undefined ? undefined : { csms: compatibility },
   );

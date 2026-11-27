@@ -110,6 +110,27 @@ describe("connectWebSocket", () => {
     }
   });
 
+  it.each<Record<string, unknown>>([
+    { maxFrameBytes: 0 },
+    { maxFrameBytes: Number.NaN },
+    { maxFrameBytes: Number.POSITIVE_INFINITY },
+    { maxFrameBytes: 2 ** 31 },
+    { pingIntervalMs: -1 },
+    { pingIntervalMs: Number.NaN },
+    { pongTimeoutMs: Number.POSITIVE_INFINITY },
+    { handshakeTimeoutMs: 0 },
+    { handshakeTimeoutMs: Number.NaN },
+    { handshakeTimeoutMs: Number.POSITIVE_INFINITY },
+  ])("throws a TypeError on %o, before any I/O", (limits) => {
+    const { client, opened } = fakeClient();
+    const options = { url: "ws://h", identity: "CP1", client, limits: limits as never };
+    expect(() => connectWebSocket(station(), options)).toThrow(TypeError);
+    expect(() => connectWebSocket(station(), { ...options, limits: 5 as never })).toThrow(
+      TypeError,
+    );
+    expect(opened).toHaveLength(0);
+  });
+
   it.each<readonly [ClientOutcome, unknown]>([
     [
       { kind: "http-status", status: 401 },
