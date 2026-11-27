@@ -49,7 +49,6 @@ export function events(
   endpoint: Endpoint<Role, Offers>,
   options: EventStreamOptions<string>,
 ): EventStream<EndpointEvent> {
-  type Event = EndpointEvent;
   expect(isObject(options), "The options of an event stream must be an object");
   const { buffer, types } = options;
   if (!Number.isSafeInteger(buffer) || buffer < 1) {
@@ -70,8 +69,8 @@ export function events(
   );
   const wanted = types === undefined ? undefined : new Set<string>(types);
   const done: IteratorReturnResult<undefined> = Object.freeze({ done: true, value: undefined });
-  const kept: Event[] = [];
-  const readers: ((result: IteratorResult<Event, undefined>) => void)[] = [];
+  const kept: EndpointEvent[] = [];
+  const readers: ((result: IteratorResult<EndpointEvent, undefined>) => void)[] = [];
   let dropped = 0;
   let ended = false;
 
@@ -85,15 +84,15 @@ export function events(
     else dropped += 1;
   });
 
-  const stream: EventStream<Event> = Object.freeze({
+  const stream: EventStream<EndpointEvent> = Object.freeze({
     get dropped() {
       return dropped;
     },
-    next(): Promise<IteratorResult<Event, undefined>> {
+    next(): Promise<IteratorResult<EndpointEvent, undefined>> {
       const event = kept.shift();
       if (event !== undefined) return Promise.resolve({ done: false, value: event });
       if (ended) return Promise.resolve(done);
-      return new Promise<IteratorResult<Event, undefined>>((resolve) => {
+      return new Promise<IteratorResult<EndpointEvent, undefined>>((resolve) => {
         readers.push(resolve);
       });
     },

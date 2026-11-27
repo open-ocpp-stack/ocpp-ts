@@ -318,18 +318,15 @@ export function createEvents(
   // emitted before it: every listener gets the events in `sequence` order, and
   // none is entered again. The sink is not deferred: it gets each event as it
   // is emitted.
-  const pending: {
+  interface Pending {
     readonly event: SessionEvent;
     readonly observers: readonly ((event: SessionEvent) => void)[];
     readonly content: (() => Content | undefined) | undefined;
-  }[] = [];
+  }
+  const pending: Pending[] = [];
   let telling = false;
 
-  const tell = (
-    event: SessionEvent,
-    observers: readonly ((event: SessionEvent) => void)[],
-    content: (() => Content | undefined) | undefined,
-  ): void => {
+  const tell = ({ event, observers, content }: Pending): void => {
     // `observe` never throws.
     for (const listener of observers) observe(listener, event);
     if (capture === undefined || content === undefined) return;
@@ -355,7 +352,7 @@ export function createEvents(
       telling = true;
       try {
         for (let next = pending.shift(); next !== undefined; next = pending.shift()) {
-          tell(next.event, next.observers, next.content);
+          tell(next);
         }
       } finally {
         telling = false;
