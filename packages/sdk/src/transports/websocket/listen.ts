@@ -43,6 +43,17 @@ export interface WebSocketListenerLimits extends SocketLimits {
   readonly maxConnections?: number;
 }
 
+/** What `listenWebSocket` takes besides its CSMS. */
+export interface ListenWebSocketOptions {
+  /** The server adapter of the runtime, whose upgrades the listener answers. */
+  readonly server: ServerAdapter;
+  readonly limits?: WebSocketListenerLimits;
+  /** What replaces the compatibility of the offers on every connection. */
+  readonly compatibility?: CompatibilityOptions;
+  /** What becomes of a second connection of an identity. Default: `"replace"`. */
+  readonly duplicates?: "replace" | "refuse";
+}
+
 declare const listener: unique symbol;
 
 /** A CSMS listening for stations: `close` it to stop. */
@@ -205,14 +216,7 @@ const NO_SUBPROTOCOL = 1002;
  */
 export function listenWebSocket(
   csms: Endpoint<"csms", Offers>,
-  options: {
-    readonly server: ServerAdapter;
-    readonly limits?: WebSocketListenerLimits;
-    /** What replaces the compatibility of the offers on every connection. */
-    readonly compatibility?: CompatibilityOptions;
-    /** What becomes of a second connection of an identity. Default: `"replace"`. */
-    readonly duplicates?: "replace" | "refuse";
-  },
+  options: ListenWebSocketOptions,
 ): WebSocketListener {
   const endpoint = endpointInternals(csms, "csms");
   const { server, limits = {}, compatibility, duplicates = "replace" } = options;

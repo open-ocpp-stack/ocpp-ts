@@ -28,6 +28,18 @@ export interface WebSocketClientLimits extends SocketLimits {
   readonly handshakeTimeoutMs?: number;
 }
 
+/** What `connectWebSocket` takes besides its station. */
+export interface ConnectWebSocketOptions {
+  /** The URL of the CSMS, to which the identity is appended. */
+  readonly url: string;
+  readonly identity: string;
+  /** The client of the runtime: `globalClient()` by default. */
+  readonly client?: ClientAdapter;
+  readonly limits?: WebSocketClientLimits;
+  /** What replaces the compatibility of the offers on this connection. */
+  readonly compatibility?: CompatibilityOptions;
+}
+
 declare const connection: unique symbol;
 
 /** A station connection and its session: `close` it to end both. */
@@ -77,15 +89,7 @@ function urlOf(url: string, segment: string): string {
  */
 export function connectWebSocket<const S extends Endpoint<"station", Offers>>(
   station: S,
-  options: {
-    /** The URL of the CSMS, to which the identity is appended. */
-    readonly url: string;
-    readonly identity: string;
-    readonly client?: ClientAdapter;
-    readonly limits?: WebSocketClientLimits;
-    /** What replaces the compatibility of the offers on this connection. */
-    readonly compatibility?: CompatibilityOptions;
-  },
+  options: ConnectWebSocketOptions,
 ): Promise<Result<WebSocketConnection<S>, HandshakeFailure>> {
   const endpoint = endpointInternals(station, "station");
   const { url, identity, client = globalClient(), limits = {}, compatibility } = options;

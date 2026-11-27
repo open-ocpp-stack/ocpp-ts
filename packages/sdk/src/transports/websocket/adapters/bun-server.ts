@@ -27,7 +27,7 @@ import type { ServerAdapter, UpgradeRequest } from "../core/server.js";
 import type { AcceptedSocket, ConnectionInfo, Socket, SocketListener } from "../core/socket.js";
 
 /** The part of a `Request` that the adapter reads. */
-interface BunRequest {
+export interface BunRequest {
   readonly url: string;
   readonly headers: { get(name: string): string | null };
 }
@@ -53,7 +53,7 @@ export interface BunServerWebSocket {
 }
 
 /** The `websocket` options and handlers to give `Bun.serve`. */
-interface BunWebSocketHandler {
+export interface BunWebSocketHandler {
   /** The `maxFrameBytes` of the listener. @throws TypeError before it listens. */
   readonly maxPayloadLength: number;
   readonly perMessageDeflate: false;

@@ -62,6 +62,10 @@
       "types": "./dist/transports/memory.d.ts",
       "import": "./dist/transports/memory.js"
     },
+    "./transports/websocket": {
+      "types": "./dist/transports/websocket/index.d.ts",
+      "import": "./dist/transports/websocket/index.js"
+    },
     "./validation": {
       "types": "./dist/validation/index.d.ts",
       "import": "./dist/validation/index.js"

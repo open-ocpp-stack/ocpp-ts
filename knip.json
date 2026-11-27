@@ -13,6 +13,7 @@
         "src/testing/index.ts",
         "src/wire/index.ts",
         "src/transports/memory.ts",
+        "src/transports/websocket/index.ts",
         "src/model/v12.ts",
         "src/model/v15.ts",
         "src/model/v16.ts",

@@ -57,6 +57,13 @@ export function checkGraph(graph, entries) {
       (path) => layer(path) === "json-schema",
       (path) => !path.startsWith("json-schema/"),
     ],
+    // Adapters type the host's objects structurally: no package, no node:*,
+    // no Bun module, so that the transport has no runtime dependency.
+    [
+      "WebSocket transport",
+      (path) => path.startsWith("transports/websocket/"),
+      (path) => !path.endsWith(".ts") || path.startsWith("../"),
+    ],
     ["Validation", (path) => layer(path) === "validation", soap],
     // The validator receives a schema set; importing it loads no schema.
     ["Validation API", (path) => path === "validation/index.ts", (path) => path.startsWith("../")],
