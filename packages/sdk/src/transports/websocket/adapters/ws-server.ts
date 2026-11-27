@@ -7,8 +7,13 @@
 // and destroying it, and hands an accepted request to
 // `wss.handleUpgrade(request, socket, head, done)`. It builds the
 // `WebSocketServer` itself, with options that lib/websocket-server.js documents:
-// `noServer: true`; `perMessageDeflate: false`, so that it is never negotiated;
-// `maxPayload`, the `maxFrameBytes` of the listener; and
+// `noServer: true`; `perMessageDeflate`, false unless the listener accepts
+// compression, then with no context takeover either way and no window of its
+// own: ws answers 400 to an offer that asks for a smaller window than one it
+// is given (lib/permessage-deflate.js `acceptAsServer`), so the station's
+// request, at most 15 bits (RFC 7692), stands; `maxPayload`, the
+// `maxFrameBytes` of the listener, which also bounds a message as it inflates
+// (`inflateOnData`: 1009, and the chunk beyond is not kept); and
 // `handleProtocols(protocols, request)`, whose falsy value completes the
 // handshake without a Sec-WebSocket-Protocol header (`completeUpgrade`). A
 // `WebSocketServer` built by the host could not guarantee either.
@@ -40,6 +45,12 @@ export interface WsHttpServer {
   off(event: "upgrade", listener: Upgrade): unknown;
 }
 
+/** The `permessage-deflate` the adapter accepts: no context takeover. */
+interface WsDeflateOptions {
+  readonly serverNoContextTakeover: true;
+  readonly clientNoContextTakeover: true;
+}
+
 interface WsServerInstance {
   handleUpgrade(
     request: IncomingRequest,
@@ -54,7 +65,7 @@ interface WsServerInstance {
 export interface WsServerClass {
   new (options: {
     readonly noServer: true;
-    readonly perMessageDeflate: false;
+    readonly perMessageDeflate: false | WsDeflateOptions;
     readonly maxPayload: number;
     readonly handleProtocols: (protocols: Set<string>, request: IncomingRequest) => string | false;
   }): WsServerInstance;
@@ -88,7 +99,10 @@ export function wsServerAdapter(WebSocketServer: WsServerClass, http: WsHttpServ
       // (lib/receiver.js `haveLength`).
       const wss = new WebSocketServer({
         noServer: true,
-        perMessageDeflate: false,
+        perMessageDeflate: limits.compression === true && {
+          serverNoContextTakeover: true,
+          clientNoContextTakeover: true,
+        },
         maxPayload: limits.maxFrameBytes,
         handleProtocols: (_offered, request) => chosen.get(request) ?? false,
       });

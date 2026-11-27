@@ -9,7 +9,7 @@ export interface UpgradeRequest {
   readonly protocols: readonly string[];
   /**
    * Completes the handshake, selecting `protocol` or, when undefined, none,
-   * with no extension. `done` gets the socket, or nothing when the connection
+   * with no extension but `permessage-deflate` when the listener accepts it. `done` gets the socket, or nothing when the connection
    * was lost meanwhile.
    */
   accept(protocol: string | undefined, done: (socket: AcceptedSocket | undefined) => void): void;
@@ -23,11 +23,14 @@ export interface UpgradeRequest {
 export interface ServerAdapter {
   /**
    * Gives each request to upgrade to `upgrade`. A runtime that can refuse a
-   * frame from its header refuses those beyond `limits.maxFrameBytes`, before
-   * buffering them. @returns Stops giving them.
+   * frame from its header refuses those beyond `options.maxFrameBytes`, before
+   * buffering them. With `options.compression`, it accepts the
+   * `permessage-deflate` a station offers (RFC 7692), and refuses with 1009 a
+   * message that inflates beyond `maxFrameBytes`, keeping no more of it: an
+   * adapter that cannot bound it negotiates none. @returns Stops giving them.
    */
   listen(
     upgrade: (request: UpgradeRequest) => void,
-    limits: { readonly maxFrameBytes: number },
+    options: { readonly maxFrameBytes: number; readonly compression?: boolean },
   ): () => void;
 }

@@ -273,6 +273,27 @@ describe("the limits of a listener", () => {
     expect(() => fake.request("/CP1", ["ocpp1.6"])).toThrow("Not listening");
   });
 
+  it("tells the adapter to accept permessage-deflate, unless compression is false", () => {
+    const { csms } = setup();
+    const given: unknown[] = [];
+    const server: ServerAdapter = {
+      listen(_upgrade, options) {
+        given.push(options);
+        return () => {};
+      },
+    };
+    listen(csms, { server, limits: { maxFrameBytes: 64 } });
+    listen(csms, { server, compression: false });
+    expect(given).toStrictEqual([
+      { maxFrameBytes: 64, compression: true },
+      { maxFrameBytes: 1_048_576, compression: false },
+    ]);
+    expect(() => listen(csms, { server, compression: "yes" as never })).toThrow(
+      "The compression of a listener is true or false",
+    );
+    expect(given).toHaveLength(2);
+  });
+
   it("throws a TypeError on an onConnection that is not a function", () => {
     const { csms } = setup();
     const fake = adapter();

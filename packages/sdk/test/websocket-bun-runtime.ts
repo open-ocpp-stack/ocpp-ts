@@ -118,13 +118,16 @@ async function frame(path: string, size: number) {
     ws.addEventListener("close", (e) => resolve(e.code)),
   );
   await new Promise((resolve) => ws.addEventListener("open", resolve));
+  // Bun's client offers permessage-deflate, and compresses what it sends.
+  const compressed = ws.extensions.includes("permessage-deflate");
   const from = told.length;
   const before = delivered;
   ws.send(" ".repeat(size));
   const code = await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, 200))]);
   ws.close();
   await closed;
-  return { code, delivered: delivered - before, events: told.slice(from).map(({ type }) => type) };
+  const events = told.slice(from).map(({ type }) => type);
+  return { compressed, code, delivered: delivered - before, events };
 }
 
 try {

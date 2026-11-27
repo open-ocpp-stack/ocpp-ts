@@ -67,6 +67,13 @@ export interface ListenWebSocketOptions<
   /** What becomes of a second connection of an identity. Default: `"replace"`. */
   readonly duplicates?: "replace" | "refuse";
   /**
+   * Whether the listener accepts the `permessage-deflate` a station offers
+   * (RFC 7692), which 2.0.1 and 2.1 require of a CSMS (J201 §3.3, J21 §3.4),
+   * with no context takeover, each message bounded by `maxFrameBytes` once
+   * inflated. Default: true, for 1.6 too. False negotiates none.
+   */
+  readonly compression?: boolean;
+  /**
    * Called once for each connection accepted, after its `session-opened`: the
    * CSMS may call the station from there, before it sends anything. What it
    * returns is ignored, and so is what it throws or rejects with: the
@@ -223,7 +230,8 @@ const NO_SUBPROTOCOL = 1002;
  * `close(listener)` stops it: see {@link close}.
  *
  * @throws TypeError when `csms` was not created by `createCsms`, `duplicates`
- * is neither `"replace"` nor `"refuse"`, `onConnection` is not a function, or
+ * is neither `"replace"` nor `"refuse"`, `compression` is not a boolean,
+ * `onConnection` is not a function, or
  * `compatibility` is malformed, as
  * that of `defineOffer`, or has a profile that does not list the version of an
  * offer of the CSMS, or a limit is invalid: `maxFrameBytes` not an integer from
@@ -236,9 +244,13 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
   options: ListenWebSocketOptions<C>,
 ): WebSocketListener {
   const endpoint = endpointInternals(csms, "csms");
-  const { server, compatibility, duplicates = "replace", onConnection } = options;
+  const { server, compatibility, duplicates = "replace", compression = true } = options;
+  const { onConnection } = options;
   if (duplicates !== "replace" && duplicates !== "refuse") {
     throw new TypeError('The duplicates of a listener are "replace" or "refuse"');
+  }
+  if (typeof compression !== "boolean") {
+    throw new TypeError("The compression of a listener is true or false");
   }
   if (onConnection !== undefined && typeof onConnection !== "function") {
     throw new TypeError("The onConnection of a listener must be a function");
@@ -465,6 +477,7 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
 
   const stop = server.listen(upgrade, {
     maxFrameBytes: limits.maxFrameBytes ?? DEFAULT_MAX_FRAME_BYTES,
+    compression,
   });
   return closable(Object.freeze({}) as WebSocketListener, async () => {
     closing = true;

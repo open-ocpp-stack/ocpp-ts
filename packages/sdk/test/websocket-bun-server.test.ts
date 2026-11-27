@@ -111,6 +111,7 @@ describe("the Bun server adapter", () => {
   it("configures Bun so that the core alone negotiates, bounds frames and keeps alive", () => {
     const adapter = bunServerAdapter();
     expect(() => adapter.websocket.maxPayloadLength).toThrow(TypeError);
+    expect(() => adapter.websocket.perMessageDeflate).toThrow(TypeError);
     cleanups.push(adapter.listen(() => {}, { maxFrameBytes: 2048 }));
     expect(adapter.websocket).toMatchObject({
       maxPayloadLength: 2048,
@@ -118,6 +119,12 @@ describe("the Bun server adapter", () => {
       idleTimeout: 0,
       sendPings: false,
     });
+  });
+
+  it("accepts permessage-deflate when the listener asks for it", () => {
+    const adapter = bunServerAdapter();
+    cleanups.push(adapter.listen(() => {}, { maxFrameBytes: 2048, compression: true }));
+    expect(adapter.websocket.perMessageDeflate).toBe(true);
   });
 
   it("hands the core the path, the headers, the address and the offered subprotocols", async () => {
@@ -293,17 +300,28 @@ describe("the Bun server adapter under Bun", () => {
     const ran = spawnSync("bun", [script], { encoding: "utf8", timeout: 20_000 });
     expect(ran.stderr).toBe("");
     expect(ran.status).toBe(0);
+    const deflate = "permessage-deflate; client_no_context_takeover; server_no_context_takeover";
     expect(JSON.parse(ran.stdout)).toStrictEqual({
-      selected: { status: 101, protocol: "ocpp1.6", extensions: null },
-      foreign: { status: 101, protocol: null, extensions: null },
-      absent: { status: 101, protocol: null, extensions: null },
+      selected: {
+        status: 101,
+        protocol: "ocpp1.6",
+        extensions: deflate,
+      },
+      // Bun negotiates the extension before the core closes the connection.
+      foreign: { status: 101, protocol: null, extensions: deflate },
+      absent: { status: 101, protocol: null, extensions: deflate },
       identity: { status: 404 },
       duplicate: { status: 409 },
       plain: { status: 426 },
       // Delivered whole: the bridge refuses it as no OCPP frame, and the station closes.
-      atLimit: { delivered: 1, events: ["refused-frame", "session-ended", "connection-closed"] },
-      // Refused by Bun from its header: the core never reads it.
+      atLimit: {
+        compressed: true,
+        delivered: 1,
+        events: ["refused-frame", "session-ended", "connection-closed"],
+      },
+      // Refused by Bun, which bounds the message once inflated: the core never reads it.
       beyondLimit: {
+        compressed: true,
         code: 1009,
         delivered: 0,
         events: ["limit", "session-ended", "connection-closed"],

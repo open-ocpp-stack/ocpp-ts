@@ -81,6 +81,9 @@ listenWebSocket(csms, {
   server: wsServerAdapter(WebSocketServer, http),
   onConnection: (accepted: AcceptedWebSocketConnection<typeof csms21>) => void accepted,
 });
+listenWebSocket(csms, { server: wsServerAdapter(WebSocketServer, http), compression: false });
+// @ts-expect-error Compression is accepted or not.
+listenWebSocket(csms, { server: wsServerAdapter(WebSocketServer, http), compression: "off" });
 // @ts-expect-error onConnection is a function.
 listenWebSocket(csms, { server: wsServerAdapter(WebSocketServer, http), onConnection: true });
 // @ts-expect-error Duplicates are replaced or refused.

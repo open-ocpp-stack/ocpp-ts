@@ -1,6 +1,7 @@
 // The `ws` server adapter over real sockets on the loopback (ADR 0016): what
 // a station reads on the wire of each handshake.
 import type { Duplex } from "node:stream";
+import { deflateRawSync } from "node:zlib";
 
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
@@ -27,13 +28,18 @@ async function listening(
   offers: Parameters<typeof createCsms>[0]["offers"] = [offer16],
   limits = {},
   seen?: string[],
+  options: { readonly compression?: boolean } = {},
 ) {
   const csms = createCsms({ offers });
   const told: EndpointEvent[] = [];
   endpointInternals(csms, "csms").events.on((event) => told.push(event));
   const { http, server: given, url } = await loopback();
   const server = seen === undefined ? given : spyServer(given, seen);
-  const listener = listenWebSocket(csms, { server, limits: { pingIntervalMs: 0, ...limits } });
+  const listener = listenWebSocket(csms, {
+    server,
+    limits: { pingIntervalMs: 0, ...limits },
+    ...options,
+  });
   later(() => close(listener));
   return { csms, told, url, http };
 }
@@ -62,7 +68,7 @@ describe("the ws server adapter", () => {
     ]);
   });
 
-  it("selects the subprotocol, and never permessage-deflate", async () => {
+  it("selects the subprotocol, and permessage-deflate with no context takeover", async () => {
     const { url } = await listening();
     const answer = await rawUpgrade(url, "/ocpp/CP1", {
       "Sec-WebSocket-Protocol": "ocpp2.1, ocpp1.6",
@@ -70,7 +76,60 @@ describe("the ws server adapter", () => {
     });
     expect(answer.status).toBe(101);
     expect(answer.headers["sec-websocket-protocol"]).toBe("ocpp1.6");
+    expect(answer.headers["sec-websocket-extensions"]).toBe(
+      "permessage-deflate; server_no_context_takeover; client_no_context_takeover",
+    );
+  });
+
+  it("negotiates no permessage-deflate when compression is false", async () => {
+    const { url } = await listening([offer16], {}, undefined, { compression: false });
+    const answer = await rawUpgrade(url, "/ocpp/CP1", {
+      "Sec-WebSocket-Protocol": "ocpp1.6",
+      "Sec-WebSocket-Extensions": "permessage-deflate; client_max_window_bits",
+    });
+    expect(answer.status).toBe(101);
     expect(answer.headers).not.toHaveProperty("sec-websocket-extensions");
+  });
+
+  // ws answers 400 to an offer whose window it cannot honour once given a
+  // window of its own (lib/permessage-deflate.js `acceptAsServer`): none is set.
+  it("accepts permessage-deflate whatever window the station asks for", async () => {
+    const { url } = await listening();
+    const answer = await rawUpgrade(url, "/ocpp/CP1", {
+      "Sec-WebSocket-Protocol": "ocpp1.6",
+      "Sec-WebSocket-Extensions": "permessage-deflate; server_max_window_bits=9",
+    });
+    expect(answer.status).toBe(101);
+    expect(answer.headers["sec-websocket-extensions"]).toContain("server_max_window_bits=9");
+  });
+
+  it("refuses a message that inflates beyond maxFrameBytes, with 1009, buffering none of it", async () => {
+    const seen: string[] = [];
+    const { url, told } = await listening([offer16], { maxFrameBytes: 1024 }, seen);
+    const ws = new WebSocket(`${url}/CP1`, ["ocpp1.6"], { perMessageDeflate: true });
+    later(() => ws.terminate());
+    const code = new Promise<number>((resolve) => ws.on("close", resolve));
+    await new Promise((resolve) => ws.on("open", resolve));
+    expect(ws.extensions).toContain("permessage-deflate");
+    await until(() => told.some(({ type }) => type === "session-opened"));
+    // 64 KiB of spaces, which deflate to far less than the bound: only
+    // inflating it shows it is beyond.
+    const text = " ".repeat(65_536);
+    expect(deflateRawSync(text).length).toBeLessThan(1024);
+    ws.send(text);
+    expect(await code).toBe(1009);
+    await until(() => told.at(-1)?.type === "connection-closed");
+    // No text reached the core: ws stops inflating at the bound.
+    expect(seen).toStrictEqual(["oversized"]);
+    expect(told.map(({ type }) => type)).toStrictEqual([
+      "connection-opened",
+      "session-opened",
+      "limit",
+      "session-ended",
+      "connection-closed",
+    ]);
+    expect(told[2]).toMatchObject({ bound: "frame-bytes" });
+    expect(told[4]).toMatchObject({ code: 1009, initiator: "limit" });
   });
 
   it("answers 404 to an invalid identity, before any upgrade", async () => {

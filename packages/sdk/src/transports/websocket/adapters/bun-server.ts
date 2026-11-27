@@ -6,7 +6,8 @@
 //   `headers` added, returns false when it cannot, and leaves `fetch` to
 //   resolve to `undefined`; `ws.data` is that `data`;
 // - the `websocket` options `maxPayloadLength` (16 MB by default; beyond, Bun
-//   closes with 1009), `perMessageDeflate` (false: never negotiated),
+//   closes with 1009), `perMessageDeflate` (true when the listener accepts
+//   compression, else false: never negotiated),
 //   `idleTimeout` (0: neither Bun's idle close nor its own pings, so that the
 //   core alone keeps the connection alive), `sendPings`;
 // - the handlers `open`, `message` (a string for a text frame), `pong`, `close`
@@ -17,7 +18,11 @@
 //   subprotocol offered, which OCPP forbids (J16 §3.2, J201 §3.2, J21 §3.3);
 //   an empty value writes no header at all;
 // - Bun reads `maxPayloadLength` once, in `Bun.serve`;
-// - beyond it, the `close` handler gets 1006 and "Received too big message";
+// - beyond it, the `close` handler gets 1006 and "Received too big message",
+//   and the station 1009, for a compressed message too once it inflates
+//   beyond it, which reaches no `message` handler;
+// - `perMessageDeflate: true` negotiates no context takeover either way, and
+//   declines, without refusing the handshake, an offer it cannot honour;
 // - `fetch` cannot drop a connection without an answer: a throw or
 //   `Response.error()` both answer 500;
 // - the URL `fetch` gets has its dot segments resolved, even percent-encoded
@@ -58,7 +63,8 @@ export interface BunServerWebSocket {
 export interface BunWebSocketHandler {
   /** The `maxFrameBytes` of the listener. @throws TypeError before it listens. */
   readonly maxPayloadLength: number;
-  readonly perMessageDeflate: false;
+  /** Whether the listener accepts compression. @throws TypeError before it listens. */
+  readonly perMessageDeflate: boolean;
   readonly idleTimeout: 0;
   readonly sendPings: false;
   open(ws: BunServerWebSocket): void;
@@ -118,7 +124,7 @@ const answer = (status: number, headers: Record<string, string> = {}): Response 
 
 /**
  * The server adapter of `Bun.serve`. Call `listenWebSocket` with it before
- * `Bun.serve`, which reads `maxPayloadLength` once:
+ * `Bun.serve`, which reads `maxPayloadLength` and `perMessageDeflate` once:
  *
  * ```ts
  * const server = bunServerAdapter();
@@ -129,6 +135,7 @@ const answer = (status: number, headers: Record<string, string> = {}): Response 
 export function bunServerAdapter(): BunServerAdapter {
   let upgrade: ((request: UpgradeRequest) => void) | undefined;
   let maxFrameBytes: number | undefined;
+  let compression = false;
   // Keyed by the `data` given to `server.upgrade`, which Bun hands back as `ws.data`.
   const upgrades = new WeakMap<object, Upgraded>();
   const tell = (ws: BunServerWebSocket, event: (to: SocketListener) => void): void => {
@@ -143,7 +150,12 @@ export function bunServerAdapter(): BunServerAdapter {
       }
       return maxFrameBytes;
     },
-    perMessageDeflate: false,
+    get perMessageDeflate() {
+      if (maxFrameBytes === undefined) {
+        throw new TypeError("Call listenWebSocket with the adapter before Bun.serve");
+      }
+      return compression;
+    },
     idleTimeout: 0,
     sendPings: false,
     open(ws) {
@@ -163,12 +175,14 @@ export function bunServerAdapter(): BunServerAdapter {
   };
 
   return {
-    listen(next, limits) {
+    listen(next, options) {
       upgrade = next;
-      maxFrameBytes = limits.maxFrameBytes;
+      maxFrameBytes = options.maxFrameBytes;
+      compression = options.compression === true;
       return () => {
         upgrade = undefined;
         maxFrameBytes = undefined;
+        compression = false;
       };
     },
     websocket,
