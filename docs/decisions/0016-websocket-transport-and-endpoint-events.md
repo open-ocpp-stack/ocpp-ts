@@ -196,8 +196,10 @@ that removes the listener, and may be called before any connect or listen.
 
 - `endpoint-events.types.ts` and `session-events.types.ts` check the types of the events
   and of both `onEvent` signatures, positive and negative.
-- The tests of the endpoint bus and of `connectionId` on the memory transport come with P0;
-  those of each later part come with its pull request (#25 to #28).
+- `endpoint-events.test.ts` checks the endpoint bus and `connectionId` on the memory
+  transport: the order of the events, the `initiator` of each side, no event after
+  `session-ended`, isolated listeners, the seeded ids, and nothing on a failed connection.
+  The tests of each later part come with its pull request (#25 to #28).
 
 ## Pros and Cons of the Options
 

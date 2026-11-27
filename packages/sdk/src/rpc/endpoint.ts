@@ -8,6 +8,8 @@ import { isObject } from "../wire/frames.js";
 import type { OfferInternals, VendorActions } from "./actions.js";
 import { checkCompatibility, compileCompatibility, createCompatibility } from "./compatibility.js";
 import type { CheckedCompatibility, CompatibilityOptions } from "./compatibility.js";
+import { createEndpointEvents } from "./endpoint-events.js";
+import type { EndpointEvents } from "./endpoint-events.js";
 import type { CapturedContent } from "./events.js";
 import type { CallHistory } from "./engine.js";
 import { limitsOf, middlewareOf } from "./handlers.js";
@@ -154,6 +156,8 @@ export interface EndpointInternals {
   };
   /** The handlers that outlived the connections of one station identity. */
   readonly orphansOf: (identity: string) => Orphans;
+  /** Its events, and the ids of its connections. */
+  readonly events: EndpointEvents;
 }
 
 /** How many disconnected station identities an endpoint keeps the history of. */
@@ -357,6 +361,7 @@ function createEndpoint<R extends Role, O extends Offers>(
     deadlines: resolveDeadlines(deadlines),
     historyOf: createHistories(),
     orphansOf,
+    events: createEndpointEvents(clock, ids),
   });
   return endpoint as unknown as Endpoint<R, O>;
 }
@@ -399,6 +404,12 @@ export function endpointInternals(endpoint: object, role: Role): EndpointInterna
     `Expected an endpoint that ${role === "station" ? "createStation" : "createCsms"} created`,
   );
   return internals;
+}
+
+/** The events of `value` when it is an endpoint, of either role. */
+export function endpointEventsOf(value: unknown): EndpointEvents | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  return (endpoints.station.get(value) ?? endpoints.csms.get(value))?.events;
 }
 
 /** The first offer of the station whose version the CSMS offers too; all are JSON. */

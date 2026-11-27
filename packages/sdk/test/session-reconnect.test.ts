@@ -35,11 +35,17 @@ type Intercept = (frame: MemoryFrame) => MemoryDelivery;
 function reconnecting(version: Edition, side: Role, ids: IdGenerator = createSeededIds(1)) {
   const time = createVirtualTime();
   const peer = peerOf[side];
+  // The ids of the connections come apart: `ids` gives those of the messages alone.
+  let connecting = false;
+  let connections = 0;
+  const messageIds: IdGenerator = {
+    next: () => (connecting ? `connection-${++connections}` : ids.next()),
+  };
   const options = (role: Role) => ({
     offers: [offers[version]] as const,
     clock: time.clock,
     scheduler: time.scheduler,
-    ids: role === side ? ids : createSeededIds(2),
+    ids: role === side ? messageIds : createSeededIds(2),
   });
   const station = createStation(options("station"));
   const csms = createCsms(options("csms"));
@@ -54,9 +60,14 @@ function reconnecting(version: Edition, side: Role, ids: IdGenerator = createSee
         return intercept(frame);
       },
     });
-    const sessions = unwrap(
-      connectMemory(station, csms, { link, ...(identity !== undefined && { identity }) }),
-    );
+    connecting = true;
+    let opened;
+    try {
+      opened = connectMemory(station, csms, { link, ...(identity !== undefined && { identity }) });
+    } finally {
+      connecting = false;
+    }
+    const sessions = unwrap(opened);
     const ends = { station: end("station"), csms: end("csms") };
     function end(role: Role) {
       const session = sessions[role];
@@ -459,7 +470,8 @@ it.each(editions)("gives the two endpoints of a link the same id on %s", async (
     offers: [offers[version]] as const,
     clock: time.clock,
     scheduler: time.scheduler,
-    ids: scriptedIds("a", "b"),
+    // Each endpoint takes the id of its connection first.
+    ids: scriptedIds("connection", "a", "b"),
   });
   const link = createMemoryLink();
   const sessions = unwrap(connectMemory(createStation(options()), createCsms(options()), { link }));

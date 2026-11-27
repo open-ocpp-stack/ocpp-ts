@@ -232,7 +232,7 @@ async function ignoreRejection(value: unknown): Promise<void> {
 }
 
 /** Gives `value` to `observer`, which can neither throw nor reject. */
-function observe<T>(observer: (value: T) => unknown, value: T): void {
+export function observe<T>(observer: (value: T) => unknown, value: T): void {
   try {
     void ignoreRejection(observer(value));
   } catch {

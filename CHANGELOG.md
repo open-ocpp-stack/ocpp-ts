@@ -9,6 +9,7 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 
 ### Added
 
+- Endpoint events: `onEvent(endpoint, type, listener)` listens to a station or a CSMS, from before its first connection. It gets `session-opened` and `session-ended`, whose `initiator` is `local`, `peer` or `network`, and every event of its sessions, each with the `connectionId` and the `identity` of its connection. No event of a session reaches the endpoint after its `session-ended`. A session draws its `connectionId` from the `ids` of its endpoint before its first message id: with `createSeededIds`, its message ids come one draw later than before.
 - The memory link simulates a write whose outcome is unknown: the `reject` delivery delivers the frame or not, then rejects the write without a `NotTransmittedError`, so the message ends as `outcome-unknown`, `transport`. Other refused writes still reject with a `NotTransmittedError`.
 - Handlers that ignore their signal and outlive their connection keep counting across reconnections, against `handlers.maxOrphanedPerIdentity` (64 by default) and `handlers.maxOrphaned` (4,096) of `createStation` and `createCsms`. At either bound, the sessions of the station identity or of the endpoint refuse new CALLs and SENDs, with an `overload` event whose `bound` is `orphaned-per-identity` or `orphaned`. These are not hard limits: the sessions open at once can pass them together, by what they run when they end.
 

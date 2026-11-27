@@ -25,7 +25,9 @@ import type {
 } from "./actions.js";
 import { createEngine } from "./engine.js";
 import type { CallHistory, Engine, HandlerEntry } from "./engine.js";
+import { endpointEventsOf } from "./endpoint.js";
 import type { Endpoint, Offers } from "./endpoint.js";
+import type { EndpointEvents, Initiator } from "./endpoint-events.js";
 import type { EndpointEvent, SessionEvent } from "./events.js";
 import type { HandlerContext, Middleware } from "./handlers.js";
 import type { Handler, Handling } from "./inbound.js";
@@ -153,11 +155,35 @@ export function openSession<
   readonly ended?: () => void;
   readonly identity: string;
   readonly transport: Transport;
+  /**
+   * The endpoint that the session reports to, with the id of its connection,
+   * which the transport drew from {@link EndpointEvents.connectionId}, and which
+   * side ended the connection, read once when the session ends. Default: none.
+   */
+  readonly endpoint?: {
+    readonly events: EndpointEvents;
+    readonly connectionId: string;
+    readonly initiator: () => Initiator;
+  };
 }): Session<V, B, R> {
-  const { offer, binding, role, clock, scheduler, ids, limits, deadlines } = options;
-  const { history, ended, identity, transport, middleware, handlers, orphans } = options;
+  const { offer, binding, role, clock, scheduler, ids, limits, deadlines, endpoint } = options;
+  const { history, identity, transport, middleware, handlers, orphans } = options;
   const { version } = offer;
   const session = Object.freeze({ version, binding, role }) as unknown as Session<V, B, R>;
+  let { ended } = options;
+  let forward: ((event: SessionEvent) => void) | undefined;
+  if (endpoint !== undefined) {
+    const { events, connectionId, initiator } = endpoint;
+    // Before the engine, which may subscribe to a transport that has frames.
+    const connection = events.open({ connectionId, identity });
+    const release = ended;
+    ended = () => {
+      release?.();
+      // Nothing of the session reaches the endpoint after this.
+      connection.end(initiator());
+    };
+    forward = (event) => connection.forward(event);
+  }
   const engine = createEngine({
     scope: { version, binding, role, offer: offer as unknown as OfferInternals },
     channel: createJsonChannel(transport, version),
@@ -177,6 +203,7 @@ export function openSession<
       orphans,
     },
   });
+  if (forward !== undefined) engine.onEvent(forward);
   states.set(session, { engine, identity });
   return session;
 }
@@ -359,7 +386,11 @@ export function onEvent(
   type: string,
   handler: (event: never) => void,
 ): () => void {
-  return engineOf(session as NegotiatedSession).onEvent((event) => {
+  const listener = (event: SessionEvent | EndpointEvent) => {
     if (event.type === type) return handler(event as never);
-  });
+  };
+  const events = states.has(session as NegotiatedSession) ? undefined : endpointEventsOf(session);
+  if (events !== undefined) return events.on(listener);
+  // A session keeps its path, and anything else its error.
+  return engineOf(session as NegotiatedSession).onEvent(listener);
 }

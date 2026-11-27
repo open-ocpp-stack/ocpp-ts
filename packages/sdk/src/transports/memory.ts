@@ -12,6 +12,7 @@ import type {
   NegotiationFailure,
   SessionOf,
 } from "../rpc/index.js";
+import type { Initiator } from "../rpc/endpoint-events.js";
 import { openSession } from "../rpc/session.js";
 import { createMemoryLink, linkInternals } from "./memory-link.js";
 import type { MemoryLink } from "./memory-link.js";
@@ -42,6 +43,12 @@ export interface MemorySessions<S extends Station, C extends Csms> {
  *
  * A link that has already ended gives a `disconnected` failure, with the cause it
  * ended with. A failed negotiation leaves the link connected, for another call.
+ *
+ * Each session takes the id of its connection from the `ids` of its endpoint,
+ * before any message id, and tells its endpoint of its start and its end. Its
+ * end has the `initiator` of the side that ended the link: `local` for the
+ * `close` of its own transport, `peer` for that of the other, `network` for
+ * `disconnect`. A connection that fails draws no id and tells nothing.
  *
  * `compatibility` replaces, for this connection alone, the `compatibility` of
  * the offer that a side negotiated: its profiles and its mode, `strict` by
@@ -101,8 +108,19 @@ export function connectMemory<const S extends Station, const C extends Csms>(
     station: offerOfConnection(negotiated.value.station, overrides.station),
     csms: offerOfConnection(negotiated.value.csms, overrides.csms),
   };
+  // Before the first message id of either session, and before the link is claimed.
+  const connectionIds = {
+    station: endpoints.station.events.connectionId(),
+    csms: endpoints.csms.events.connectionId(),
+  };
 
   internals.claimed = true;
+  // Which side ended the link, as `role` sees it: never read from the cause.
+  const initiator = (role: Role) => (): Initiator => {
+    const by = internals.ended()?.by;
+    if (by === undefined) return "network";
+    return by === role ? "local" : "peer";
+  };
   const open = (role: Role) => {
     const { clock, scheduler, ids, limits, deadlines, historyOf, orphansOf, middleware, handlers } =
       endpoints[role];
@@ -123,6 +141,11 @@ export function connectMemory<const S extends Station, const C extends Csms>(
       orphans: orphansOf(identity),
       identity,
       transport: link[role],
+      endpoint: {
+        events: endpoints[role].events,
+        connectionId: connectionIds[role],
+        initiator: initiator(role),
+      },
     });
   };
   const sessions: unknown = Object.freeze({ station: open("station"), csms: open("csms") });

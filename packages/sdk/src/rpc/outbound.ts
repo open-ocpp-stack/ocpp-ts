@@ -222,7 +222,7 @@ interface SlotHolder<Context, Value, Failure> {
   reply(result: Result<Value, Failure>): void;
 }
 
-const MAX_ID_COLLISIONS = 16;
+export const MAX_ID_COLLISIONS = 16;
 
 const defaultLimits: QueueLimits = { maxMessages: 64, maxBytes: 2 ** 20 };
 

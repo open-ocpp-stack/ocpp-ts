@@ -305,12 +305,22 @@ function must(holds: boolean, what: string, ...details: readonly unknown[]): ass
   if (!holds) throw new Error([what, ...details.map((detail) => fc.stringify(detail))].join(" "));
 }
 
-function ids(seed: number, stutter: boolean): IdGenerator & { last: string } {
+/**
+ * The ids of the messages of an endpoint. Those of its connections, drawn while
+ * `connecting`, come apart: they move neither the stutter nor `last`.
+ */
+function ids(
+  seed: number,
+  stutter: boolean,
+  connecting: () => boolean,
+): IdGenerator & { last: string } {
   const seeded = createSeededIds(seed);
   let count = 0;
+  let connections = 0;
   return {
     last: "",
     next() {
+      if (connecting()) return `connection-${++connections}`;
       count += 1;
       if (!stutter || count % 2 === 1) this.last = seeded.next();
       return this.last;
@@ -333,9 +343,10 @@ export async function play(version: Edition, scenario: Scenario, seeds = { stati
   /** What the scenario met. */
   const met = new Set<string>();
 
+  let connecting = false;
   const generators = {
-    station: ids(seeds.station, scenario.stutter),
-    csms: ids(seeds.csms, scenario.stutter),
+    station: ids(seeds.station, scenario.stutter, () => connecting),
+    csms: ids(seeds.csms, scenario.stutter, () => connecting),
   };
   const options = (role: Role) => ({
     offers: [offers[version]] as const,
@@ -707,9 +718,14 @@ export async function play(version: Edition, scenario: Scenario, seeds = { stati
     if (open().length >= MAX_OPEN) return;
     let connection!: Connection;
     const link = createMemoryLink({ scheduler, intercept: intercept(() => connection) });
-    const { station, csms } = unwrap(
-      connectMemory(endpoints.station, endpoints.csms, { link, identity: "one" }),
-    );
+    connecting = true;
+    let opened;
+    try {
+      opened = connectMemory(endpoints.station, endpoints.csms, { link, identity: "one" });
+    } finally {
+      connecting = false;
+    }
+    const { station, csms } = unwrap(opened);
     const sessions = { station, csms };
     connection = {
       name: `#${connections.length}`,

@@ -1281,6 +1281,41 @@ whose `type` is that of the event. Without it, nothing is captured.
 - What it captures is frozen. A capture that throws or rejects changes nothing, as a listener.
 - The session redacts nothing in what it captures: that is for the application ([#28][i28]).
 
+### Endpoint events
+
+`onEvent(endpoint, type, listener)` listens to a station or a CSMS rather than to one
+session ([ADR 0016](decisions/0016-websocket-transport-and-endpoint-events.md)). It may be
+called before any connection, and returns a function that removes the listener, which does
+nothing when called again. An endpoint gets the start and the end of each of its sessions,
+and every event of its sessions. Each of them is frozen and carries the connection it came
+from:
+
+- `connectionId`: opaque, one per session, drawn from the `ids` of the endpoint before the
+  first message id of the session. No live connection of the endpoint has it: a draw that a
+  live one has is drawn again, 16 times at most, as a message id is. Beyond that, that it is
+  never reused is what the `ids` port promises, as for the message ids. With
+  `createSeededIds`, the connections take the same ids on every run, and the message ids of a
+  session come after the id of its connection.
+- `identity`: the station identity of the connection.
+
+| `type`           | Other fields | When                                                                                                                                                             |
+| ---------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `session-opened` | none         | A session opened, before any other event of it.                                                                                                                  |
+| `session-ended`  | `initiator`  | The session ended. `initiator` is `local` when the transport of this endpoint closed the connection, `peer` when the other side did, `network` when neither did. |
+
+- The `sequence` of `session-opened` and `session-ended` counts the events of the endpoint, from
+  1. Every other event keeps the `sequence` it has in its session: the two scopes do not mix.
+- No event of a session reaches the endpoint after its `session-ended`, even one that
+  `onEvent(session, …)` still gets: the outgoing `frame` of a late write, a `write-failure`, a
+  `handler-error`.
+- `initiator` says which side ended the connection, never why: no event carries a cause.
+  With `connectMemory`, `link.station.close()` and `link.csms.close()` are the station and the
+  CSMS, and `link.disconnect(cause)` is neither.
+- A connection that fails to open (no common offer, a link that has ended, a refused
+  compatibility) gives no event and draws no id.
+- Listeners are isolated as those of a session: one that throws or rejects changes nothing for
+  the protocol or for the other listeners, and a slow one delays the session it listens to.
+
 ## Not yet
 
 - The lifecycle of real connections, a stuck write, and any retry after a reconnection
