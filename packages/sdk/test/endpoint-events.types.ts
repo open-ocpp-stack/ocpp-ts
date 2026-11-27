@@ -93,3 +93,5 @@ onEvent(session, "session-opened", () => {});
 onEvent(station, "connection-lost", () => {});
 // @ts-expect-error An endpoint has no such event.
 onEvent(csms, "session-closed", () => {});
+// @ts-expect-error An offer is neither a session nor an endpoint.
+onEvent(defineOffer({ version: "1.6", binding: "json", schemas: schemas16 }), "frame", () => {});

@@ -203,6 +203,28 @@ describe("the events of an endpoint", () => {
     expect(connectMemory(station, createCsms({ offers: [offer16] }), { link }).ok).toBe(true);
   });
 
+  it("give the id of an ended connection again, and not that of a live one", async () => {
+    const repeated = createSeededIds(3).next();
+    const csms = createCsms({ offers: [offer16], ids: { next: () => repeated } });
+    const events = record(csms);
+    const first = createMemoryLink();
+    unwrap(connectMemory(createStation({ offers: [offer16] }), csms, { link: first }));
+    // Live: every draw collides, and the connection is refused.
+    expect(() => connectMemory(createStation({ offers: [offer16] }), csms)).toThrow(
+      new Error("The id generator gave 16 ids in a row already used"),
+    );
+    first.disconnect();
+    await settle();
+    expect(events.at(-1)).toMatchObject({ type: "session-ended", connectionId: repeated });
+    // Ended: its id is no longer live, so the next connection may have it.
+    unwrap(connectMemory(createStation({ offers: [offer16] }), csms));
+    expect(events.map(({ type, connectionId }) => [type, connectionId])).toStrictEqual([
+      ["session-opened", repeated],
+      ["session-ended", repeated],
+      ["session-opened", repeated],
+    ]);
+  });
+
   it("tell every listener the events in their order, even those told from a listener", async () => {
     const { station, csms } = endpoints();
     const before = record(csms);
@@ -314,6 +336,37 @@ describe("the events of an endpoint", () => {
     const seen = all.flat();
     expect(seen.some(({ type }) => type === "session-ended")).toBe(true);
     for (const event of seen) expect(JSON.stringify(event)).not.toContain(secret);
+  });
+
+  it("never carry what a handler throws, nor the cause of a refused write", async () => {
+    const random = () => `secret-${Math.random().toString(36).slice(2)}`;
+    const [thrown, refused] = [random(), random()];
+    const { station, csms } = endpoints();
+    const all = [record(station), record(csms)];
+    // The CALLERROR of the CSMS arrives, but its write is refused.
+    const link = createMemoryLink({
+      intercept: ({ from }) =>
+        from === "csms"
+          ? { kind: "reject", delivered: true, cause: new Error(refused) }
+          : { kind: "deliver" },
+    });
+    const sessions = unwrap(connectMemory(station, csms, { link }));
+    onCall(sessions.csms, "BootNotification", () => {
+      throw new Error(thrown);
+    });
+    await call(sessions.station, "BootNotification", boot);
+    await settle();
+    const seen = all.flat();
+    // Not vacuous: both reach the events of the CSMS.
+    expect(seen.map(({ type }) => type)).toEqual(
+      expect.arrayContaining(["handler-error", "write-failure"]),
+    );
+    for (const event of seen) {
+      for (const secret of [thrown, refused]) {
+        expect(JSON.stringify(event)).not.toContain(secret);
+        expect(String(event)).not.toContain(secret);
+      }
+    }
   });
 
   it("keep listeners that throw or reject from processing and from each other", async () => {
