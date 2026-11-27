@@ -768,6 +768,7 @@ try {
     "rpc/call-error",
     "rpc/compatibility",
     "rpc/endpoint",
+    "rpc/endpoint-events",
     "rpc/engine",
     "rpc/events",
     "rpc/handlers",

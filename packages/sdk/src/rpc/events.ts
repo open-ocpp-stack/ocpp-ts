@@ -178,10 +178,14 @@ type ConnectionOf = {
  */
 export type SessionLife =
   | { readonly type: "session-opened" }
-  | { readonly type: "session-ended"; readonly initiator: Initiator };
+  | { readonly type: "session-ended"; readonly initiator: "local" | "peer" | "network" };
 
-/** Which side ended a connection, as its endpoint sees it. */
-export type Initiator = "local" | "peer" | "network";
+/**
+ * Which side ended a connection, as its endpoint sees it. Derived, not named in
+ * {@link SessionLife}: the entry point does not give it, so the declarations of a
+ * consumer could not name it.
+ */
+export type Initiator = Extract<SessionLife, { readonly type: "session-ended" }>["initiator"];
 
 /**
  * The events of an endpoint, through `onEvent(endpoint, …)`: the start and the
