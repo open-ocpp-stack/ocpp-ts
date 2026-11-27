@@ -41,7 +41,10 @@ const bun = "Bun" in globalThis;
 const ws = "ws";
 const client = bun ? globalClient() : wsClient((await import(ws)).default);
 const runtime = bun ? "Bun, global WebSocket" : "Node, ws";
-console.log(`station: connecting to ${url}/${identity} offering ${subprotocol} (${runtime})`);
+// The origin and the path only: the userinfo and the query may hold secrets.
+const { origin, pathname } = new URL(url);
+const shown = origin + pathname.replace(/\/$/, "");
+console.log(`station: connecting to ${shown}/${identity} offering ${subprotocol} (${runtime})`);
 
 const chargePoint = { chargePointVendor: "Example Vendor", chargePointModel: "Example Station" };
 

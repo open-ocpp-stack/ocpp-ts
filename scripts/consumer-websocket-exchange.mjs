@@ -45,12 +45,12 @@ const csms = example("websocket-csms.js", ["--once"], (line) => {
   const found = /ws:\/\/127\.0\.0\.1:(\d+)\/ocpp/.exec(line);
   if (found) listening(found[1]);
 });
-// A CSMS that ends before it listens: no station runs.
+// A CSMS that ends before it listens: no station runs. The userinfo and the
+// query of the URL must not reach what the station prints.
 const at = await Promise.race([port, csms.ended.then(() => undefined)]);
+const stationUrl = "ws://user:secret@127.0.0.1:" + at + "/ocpp?token=secret";
 const station =
-  at === undefined
-    ? undefined
-    : await example("websocket-station.js", ["--url", "ws://127.0.0.1:" + at + "/ocpp"]).ended;
+  at === undefined ? undefined : await example("websocket-station.js", ["--url", stationUrl]).ended;
 const ended = await csms.ended;
 clearTimeout(bound);
 const withoutPort = (line) => (at === undefined ? line : line.replaceAll(at, "<port>"));
