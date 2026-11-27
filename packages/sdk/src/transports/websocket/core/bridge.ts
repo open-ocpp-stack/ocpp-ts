@@ -62,7 +62,7 @@ function boundClose(
   scheduler: Scheduler,
   ms: number,
   terminate: () => boolean,
-  stuck: () => void = () => {},
+  stuck: () => void,
 ): () => void {
   return scheduler.schedule(ms, () => {
     if (!terminate()) stuck();
