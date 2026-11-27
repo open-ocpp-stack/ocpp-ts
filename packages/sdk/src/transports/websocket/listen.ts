@@ -14,7 +14,7 @@ import type { Scheduler } from "../../rpc/ports.js";
 import { authRefused, checkListenerSecurity, checkSecurity, checkTransport } from "./authorize.js";
 import type { WebSocketListenerSecurity } from "./authorize.js";
 import { closable, shutdown } from "./close.js";
-import { DEFAULT_MAX_FRAME_BYTES } from "./core/bridge.js";
+import { boundClose, DEFAULT_MAX_FRAME_BYTES } from "./core/bridge.js";
 import type { SocketLimits } from "./core/bridge.js";
 import { decodeIdentity, identityKey } from "./core/identity.js";
 import { checkCount, checkDelay, checkSocketLimits } from "./core/limits.js";
@@ -162,23 +162,15 @@ function replaceAll(claims: readonly Claim[], next: () => void): void {
 }
 
 /**
- * The close bound of a replacement (#27 generalises the close timeouts): after
- * `ms`, terminates each of `claims` that has not ended, whose end then calls
- * the `next` that `replaceAll` was given. Calls `next` itself when one cannot
- * terminate: the new session then overlaps the end of the old one. Returns
- * what cancels it.
+ * Terminates each of `claims` that has not ended, every one tried, whose end
+ * then calls the `next` that `replaceAll` was given.
+ *
+ * @returns Whether all of them could terminate.
  */
-function boundClose(
-  scheduler: Scheduler,
-  ms: number,
-  claims: readonly Claim[],
-  next: () => void,
-): () => void {
-  return scheduler.schedule(ms, () => {
-    let stuck = false;
-    for (const claim of claims) if (!claim.ended && !claim.terminate()) stuck = true;
-    if (stuck) next();
-  });
+function terminateAll(claims: readonly Claim[]): boolean {
+  let all = true;
+  for (const claim of claims) if (!claim.ended && !claim.terminate()) all = false;
+  return all;
 }
 
 const ignore = (): void => {};
@@ -547,9 +539,13 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
           observe(onConnection, Object.freeze(given));
         }
       };
-      // Before `replaceAll`, which may end them all at once: `settle` cancels it.
+      // The close bound of the replaced, that of any closing handshake this
+      // side starts: past it, they are terminated, and the new one opens at
+      // once over one that could not be, overlapping its end. Before
+      // `replaceAll`, which may end them all at once: `settle` cancels it.
       if (found.length > 0) {
-        handshake.cancel = boundClose(scheduler, bounds.handshakeTimeoutMs, found, open);
+        const terminate = (): boolean => terminateAll(found);
+        handshake.cancel = boundClose(scheduler, bounds.handshakeTimeoutMs, terminate, open);
       }
       replaceAll(found, open);
     });

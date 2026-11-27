@@ -52,13 +52,13 @@ const defaults = {
 const codes = { local: 1000, "frame-bytes": 1009, "binary-frame": 1003, dropped: 1006 };
 
 /**
- * The bound of a closing handshake that this side started (#27), which the
- * wait for a replaced duplicate takes too (#25): after `ms`, `terminate` drops
+ * The bound of a closing handshake that this side started, which the wait of
+ * a listener for a replaced duplicate takes too: after `ms`, `terminate` drops
  * what has not ended, and `stuck` is called when it could not.
  *
  * @returns Cancels it.
  */
-function boundClose(
+export function boundClose(
   scheduler: Scheduler,
   ms: number,
   terminate: () => boolean,
