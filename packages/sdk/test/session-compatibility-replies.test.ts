@@ -6,6 +6,7 @@ import type { CompatibilityMode } from "../src/compatibility/index.js";
 import { call, onEvent } from "../src/index.js";
 import type { CapturedContent, Result, Role, SessionEvent } from "../src/index.js";
 import type { OfferInternals } from "../src/rpc/actions.js";
+import { MAX_RULE_VALUES } from "../src/rpc/compatibility.js";
 import type { OfferCompatibility } from "../src/rpc/compatibility.js";
 import type { CallHistory } from "../src/rpc/engine.js";
 import { createHistory } from "../src/rpc/history.js";
@@ -497,6 +498,56 @@ describe.each(roles)("a CALLRESULT of more than 50,000 values, to a %s", (role) 
   });
 });
 
+describe.each(roles)("the rules of a CALLRESULT times its values, to a %s", (role) => {
+  const { rename, removeNull } = rulesOf("incoming-response", "DataTransfer");
+  // Ten rules: one that renames State, and nine that match nothing.
+  const profiles = [
+    profile("2.1", [
+      rename("/State", "status"),
+      ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((index) =>
+        removeNull(`/x${index}`, "DataTransfer", `x${index}`),
+      ),
+    ]),
+  ];
+  const transfer = (x: ReturnType<typeof open>) =>
+    untyped(call, x.session, "DataTransfer", { vendorId: "v" }) as Promise<Outcome>;
+  /** `values` values: two, and a list of `values - 2` zeros. */
+  const response = (values: number) => ({
+    State: "Accepted",
+    data: Array.from({ length: values - 2 }, () => 0),
+  });
+
+  it.each(running)("run at the budget, in %s", async (mode) => {
+    const x = open("2.1", role, internalsOf("2.1", { mode, profiles }));
+    const outcome = transfer(x);
+    await x.receive([3, "1", response(MAX_RULE_VALUES / 10)]);
+    expect((await outcome).ok).toBe(mode === "apply");
+    expect(x.events()).toMatchObject([{ mode, verdict: "accepted" }]);
+    expect(x.events()[0]?.rules).toHaveLength(10);
+  });
+
+  it.each(running)("leave a CALLRESULT past it refused as in strict, in %s", async (mode) => {
+    const [strict, x] = (["strict", mode] as const).map((of) =>
+      open("2.1", role, internalsOf("2.1", { mode: of, profiles })),
+    ) as [ReturnType<typeof open>, ReturnType<typeof open>];
+    const outcomes = [strict, x].map(transfer);
+    await strict.receive();
+    const payload = response(MAX_RULE_VALUES / 10 + 1);
+    for (const peer of [strict, x]) await peer.receive([3, "1", payload]);
+    const [expected, given] = await Promise.all(outcomes);
+    expect(expected).toMatchObject({ ok: false, error: { kind: "invalid-response" } });
+    expect(given).toEqual(expected);
+    expect(x.written).toEqual(strict.written);
+    expect(x.others()).toEqual(strict.all.map(reported));
+    expect(x.events()).toEqual([
+      expect.objectContaining({ mode, verdict: "over-budget", rules: [] }),
+    ]);
+    expect(x.captured).toEqual([
+      { type: "compatibility", event: x.events()[0], original: payload },
+    ]);
+  });
+});
+
 describe.each(everywhere)(
   "rules that throw leave a reply refused as in strict, on $version to a $role",
   ({ version, role }) => {
@@ -625,6 +676,24 @@ describe.each(modern)(
         { profile: "two", rule: "long", status: "applied", matches: 1 },
         { profile: "two", rule: "again", status: "skipped", reason: "no-match" },
         { profile: "one", rule: "long", status: "skipped", reason: "no-match" },
+      ]);
+    });
+
+    it("is not held to the budget: its rule does not walk the details", async () => {
+      const x = open(version, role, offer("apply", rule));
+      const outcome = x.outcome();
+      const wide = { list: Array.from({ length: MAX_RULE_VALUES }, () => 0) };
+      await x.receive([4, "1", "InternalError", long, wide]);
+      await expect(outcome).resolves.toEqual({
+        ok: false,
+        error: { kind: "remote", code: "InternalError", description: long, details: wide },
+      });
+      expect(x.events()).toEqual([
+        expect.objectContaining({
+          messageType: 4,
+          verdict: "accepted",
+          rules: [{ profile: "test-profile", rule: "long", status: "applied", matches: 1 }],
+        }),
       ]);
     });
 

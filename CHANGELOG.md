@@ -14,7 +14,9 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 
 ### Changed
 
+- **Breaking:** the `compatibility` event has a new verdict, `over-budget`, with no rule: the rules selected for the message, times the values of its payload, are more than 300,000. An exhaustive `switch` over the verdicts needs a case for it.
 - The compatibility profiles of an offer, or of one side of a connection, hold at most 256 rules in all: `defineOffer` and the connection throw a `TypeError` beyond, whatever the mode.
+- The compatibility rules selected for a message, times the values of its payload, are at most 300,000 rule-value pairs. Beyond, no rule runs and the message gets its strict answer, in `apply` as in `audit`. The cost measured at this budget is in [Sessions and RPC](docs/rpc.md#when-rules-run).
 
 ### Fixed
 

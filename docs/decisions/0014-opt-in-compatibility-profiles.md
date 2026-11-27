@@ -375,5 +375,14 @@ and the limit of [ADR 0011](0011-rpc-engine-on-decoded-messages.md) on over-long
 [design proposal](../specification/design-proposals.md#compatibility-profiles) says what was not
 adopted.
 
+Two bounds came after this record, both implementation policy described in
+[Sessions and RPC](../rpc.md#when-rules-run). Since
+[#191](https://github.com/open-ocpp-stack/ocpp-ts/pull/191), the profiles of an offer, or of one
+side of a connection, hold at most 256 rules in all. Since
+[#202](https://github.com/open-ocpp-stack/ocpp-ts/pull/202), the rules selected for a message,
+times the values of its payload, are at most 300,000: there is now a budget per message, against
+"There is no global budget" above. Beyond it no rule runs, and the event has the verdict
+`over-budget`, so it is emitted although no rule ran.
+
 Revisit with #28 for the redaction of what is captured, with a session that serves another version, and
 with a deviation that no behavior covers.

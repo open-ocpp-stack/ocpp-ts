@@ -72,13 +72,16 @@ type Occurrence =
        * Whether what the rules make of the message is valid. In audit: what apply
        * would do. `too-many-matches`: the rules would change more than 256 objects,
        * so none is applied, `rules` is empty, and the message is handled as in strict.
+       * `over-budget`: the rules of the message times the values of its payload are
+       * more than 300,000, so none runs, `rules` is empty, and the message is handled
+       * as in strict.
        */
-      readonly verdict: "accepted" | "refused" | "too-many-matches";
+      readonly verdict: "accepted" | "refused" | "too-many-matches" | "over-budget";
       /** Why strict validation refuses it. Absent for a CALLERROR. */
       readonly failure?: ValidationFailure<ProtocolProfile["version"]>;
       /**
        * What became of each rule for the action and direction, in the order they
-       * ran. Empty for `too-many-matches`.
+       * ran. Empty for `too-many-matches` and `over-budget`.
        */
       readonly rules: readonly (MatchedRule | SkippedRule | RejectedRule)[];
     }

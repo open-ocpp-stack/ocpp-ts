@@ -6,6 +6,7 @@ import type { CompatibilityMode, CompatibilityProfile } from "../src/compatibili
 import { call, defineOffer, onCall, onEvent, onSend } from "../src/index.js";
 import type { Middleware } from "../src/index.js";
 import type { OfferInternals } from "../src/rpc/actions.js";
+import { MAX_RULE_VALUES } from "../src/rpc/compatibility.js";
 import type { OfferCompatibility } from "../src/rpc/compatibility.js";
 import { offerInternals } from "../src/rpc/endpoint.js";
 import { defineDataTransfer } from "../src/validation/index.js";
@@ -601,6 +602,61 @@ describe("no rule runs", () => {
     const data = Object.setPrototypeOf({ a: 1 }, inherited) as object;
     expect(review(wide(data))?.report.verdict).toBe("accepted");
   });
+});
+
+describe(`the rules of a request times its values: ${MAX_RULE_VALUES.toLocaleString("en-US")} at most`, () => {
+  // Ten rules: one that removes the null messageId, and nine that match nothing.
+  const transferOffer = (mode: CompatibilityMode) =>
+    internalsOf("2.0.1", {
+      mode,
+      profiles: [
+        profile("2.0.1", [
+          removeNull("/messageId", "DataTransfer", "messageId"),
+          ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((index) =>
+            removeNull(`/x${index}`, "DataTransfer", `x${index}`),
+          ),
+        ]),
+      ],
+    });
+  /** `values` values: three, and a list of `values - 3` scalars. */
+  const wide = (values: number) => ({
+    vendorId: "v",
+    messageId: null,
+    data: Array.from({ length: values - 3 }, (_, index) => index),
+  });
+  const play = async (mode: CompatibilityMode, payload: object) => {
+    const peer = open(transferOffer(mode));
+    const handled = peer.handle("DataTransfer", { status: "Accepted" });
+    await peer.receive("DataTransfer", payload);
+    return { peer, handled };
+  };
+
+  it.each(["audit", "apply"] as const)("runs them at the budget, in %s", async (mode) => {
+    const { peer, handled } = await play(mode, wide(MAX_RULE_VALUES / 10));
+    expect(peer.events).toMatchObject([{ mode, verdict: "accepted" }]);
+    expect(peer.events[0]?.rules).toHaveLength(10);
+    expect(handled).toHaveLength(mode === "apply" ? 1 : 0);
+  });
+
+  it.each(["audit", "apply"] as const)(
+    "handles a request past it as strict does, in %s",
+    async (mode) => {
+      const payload = wide(MAX_RULE_VALUES / 10 + 1);
+      const strict = await play("strict", payload);
+      const { peer, handled } = await play(mode, payload);
+      expect(handled).toEqual([]);
+      expect(peer.log).toEqual(["compatibility", ...strict.peer.log]);
+      expect(peer.written).toEqual(strict.peer.written);
+      expect(peer.written).toEqual([error("TypeConstraintViolation")]);
+      expect(peer.events).toEqual([
+        expect.objectContaining({ mode, verdict: "over-budget", rules: [] }),
+      ]);
+      expect(peer.events[0]?.failure?.action).toBe("DataTransfer");
+      expect(peer.captured).toEqual([
+        { type: "compatibility", event: peer.events[0], original: payload },
+      ]);
+    },
+  );
 });
 
 it("names no property of a refused payload that no rule selects", async () => {
