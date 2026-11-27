@@ -543,6 +543,7 @@ it("the engine reaches no session, no binding and nothing of its consumers", () 
       "compatibility",
       "engine",
       "events",
+      "handshake",
       "history",
       "in-flight",
       "inbound",

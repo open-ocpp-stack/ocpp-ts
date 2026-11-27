@@ -2,7 +2,8 @@
 // close codes and the keepalive are implementation policy: OCPP names no close
 // code and no transport size limit (J16, J201, J21: none found), and gives no
 // default ping interval nor any pong timeout. RFC 6455 was not consulted.
-import type { Initiator } from "../../../rpc/events.js";
+import type { Initiator, LimitBound } from "../../../rpc/events.js";
+import type { HandshakeFailure } from "../../../rpc/handshake.js";
 import { NotTransmittedError } from "../../../rpc/ports.js";
 import type { Scheduler, Transport, TransportListener } from "../../../rpc/ports.js";
 import type { Socket } from "./socket.js";
@@ -33,8 +34,11 @@ export interface SocketEnd {
 /** Why this side ended a connection. */
 type Ours = "local" | "limit" | "pong-timeout";
 
-/** A limit that closed a connection. */
-type FrameBound = "frame-bytes" | "binary-frame";
+/** A limit that closed a connection: those of a `limit` event that refuse no handshake. */
+type FrameBound = Exclude<
+  LimitBound,
+  Extract<HandshakeFailure, { readonly kind: "limit" }>["bound"]
+>;
 
 const OPEN = 1;
 const defaults = { maxFrameBytes: 1_048_576, pingIntervalMs: 30_000, pongTimeoutMs: 10_000 };

@@ -29,11 +29,14 @@ const types = [
   "write-failure",
 ] as const satisfies readonly EndpointEvent["type"][];
 
-/** Every event of `endpoint` from now on, in the order of its listeners. */
-function record(endpoint: object): EndpointEvent[] {
-  const events: EndpointEvent[] = [];
+/** An event of a session, or its start or end: each names its connection. */
+type Recorded = Extract<EndpointEvent, { readonly type: (typeof types)[number] }>;
+
+/** Every event of the sessions of `endpoint` from now on, in the order of its listeners. */
+function record(endpoint: object): Recorded[] {
+  const events: Recorded[] = [];
   for (const type of types) {
-    onEvent(endpoint as never, type, (event: EndpointEvent) => {
+    onEvent(endpoint as never, type, (event: Recorded) => {
       events.push(event);
     });
   }
@@ -92,7 +95,7 @@ describe("the events of an endpoint", () => {
     ] as const) {
       expect(events[0]).toMatchObject({ type: "session-opened", sequence: 1, identity: "CP-1" });
       expect(Object.isFrozen(events[0])).toBe(true);
-      const { connectionId } = events[0] as EndpointEvent;
+      const { connectionId } = events[0] as Recorded;
       expect(typeof connectionId).toBe("string");
       expect(events.length, role).toBeGreaterThan(1);
       for (const event of events) {
@@ -143,7 +146,7 @@ describe("the events of an endpoint", () => {
       // A reconnection, on a new link.
       unwrap(connectMemory(station, csms));
       await settle();
-      const opened = (events: EndpointEvent[]) =>
+      const opened = (events: Recorded[]) =>
         events.filter(({ type }) => type === "session-opened").map((event) => event.connectionId);
       return { station: opened(ofStation), csms: opened(ofCsms), frames };
     };
