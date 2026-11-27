@@ -7,8 +7,9 @@ with each message, what its functions return or throw, and which events it emits
 [ADR 0013](decisions/0013-send-and-callresulterror.md) and
 [ADR 0014](decisions/0014-opt-in-compatibility-profiles.md) record why.
 
-A session comes from a transport of this package. Today that is `connectMemory`
-of `/transports/memory`, over JSON, for OCPP 1.6, 2.0.1 or 2.1. The functions of a
+A session comes from a transport of this package: `connectMemory` of
+`/transports/memory`, or a WebSocket connection of
+[`/transports/websocket`](websocket.md), over JSON, for OCPP 1.6, 2.0.1 or 2.1. The functions of a
 session are in `/rpc` and in the root entry point. The frames are those of the
 [OCPP-J codec](ocpp-j-codec.md), and the payloads are checked as
 [validation](validation.md) describes.
@@ -1401,13 +1402,16 @@ export async function watch(): Promise<number> {
 
 ## Not yet
 
-- The lifecycle of real connections, a stuck write, and any retry after a reconnection
-  ([#27][i27]).
+- The lifecycle of a WebSocket connector and of a listener, reconnection, the drain of a
+  `close`, a stuck write, and any retry after a reconnection ([#27][i27]). The
+  [WebSocket transport](websocket.md) opens and closes connections, and no more.
+- Security profiles over WebSocket: authentication and TLS ([#26][i26]).
 - Events for the pressure of the queue ([#28][i28]).
 - Signed messages ([#54][i54]).
 - SOAP sessions ([#30][i30], [#31][i31]).
 
 [codes]: validation.md#error-codes
+[i26]: https://github.com/open-ocpp-stack/ocpp-ts/issues/26
 [i27]: https://github.com/open-ocpp-stack/ocpp-ts/issues/27
 [i28]: https://github.com/open-ocpp-stack/ocpp-ts/issues/28
 [i30]: https://github.com/open-ocpp-stack/ocpp-ts/issues/30
