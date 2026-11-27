@@ -222,7 +222,10 @@ const NO_SUBPROTOCOL = 1002;
  * profile (see `checkTransport`), then the subprotocol, chosen by the order
  * of the station among those that the CSMS offers, then the identity of the
  * last path segment, valid for the version of that subprotocol, then the
- * security of its profile and `authorize` (see `checkSecurity`). Only then
+ * Basic header of profiles 1 and 2 and `authorize`, each refused with 401
+ * (see `checkSecurity`). The transport security comes first: a non-TLS
+ * connection from profile 2, or one without a verified client certificate
+ * at profile 3, is dropped with no HTTP answer and told with no identity. Only then
  * does a second connection of an identity replace the first (`duplicates: "replace"`, by
  * default, once the runtime accepted the new handshake: its session ends
  * before the new one opens) or is refused with 409 (`"refuse"`); OCPP says

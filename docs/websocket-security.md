@@ -131,24 +131,33 @@ Each request is checked in this order. Every refusal is told as a
 | Step | Check                                                       | Refusal                                  | Label                                                                           |
 | ---- | ----------------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------- |
 | 1    | limits of the listener                                      | 503, `limit`                             | implementation policy                                                           |
-| 2    | a subprotocol offered by both                               | handshake without one, then close 1002   | normative to complete and close (J16 §3.2, J201 §3.2, J21 §3.3); 1002 is policy |
-| 3    | a well-formed identity, for the negotiated version          | 404                                      | policy, after the 404 SHOULD of J16 §3.2, J201 §3.2, J21 §3.3                   |
-| 4    | profile 2 or 3: the connection is TLS (`secure`)            | aborted, no answer, `tls`/`protocol`     | normative, SHALL terminate (A00.FR.002); no status in any edition               |
-| 5    | profile 3: a client certificate the TLS layer verified      | aborted, no answer, `tls`/`certificate`  | normative, SHALL terminate (P2-201 and SW16 A00.FR.407)                         |
+| 2    | profile 2 or 3: the connection is TLS (`secure`)            | aborted, no answer, `tls`/`protocol`     | normative, SHALL terminate (A00.FR.002); no status in any edition               |
+| 3    | profile 3: a client certificate the TLS layer verified      | aborted, no answer, `tls`/`certificate`  | normative, SHALL terminate (P2-201 and SW16 A00.FR.407)                         |
+| 4    | a subprotocol offered by both                               | handshake without one, then close 1002   | normative to complete and close (J16 §3.2, J201 §3.2, J21 §3.3); 1002 is policy |
+| 5    | a well-formed identity, for the negotiated version          | 404                                      | policy, after the 404 SHOULD of J16 §3.2, J201 §3.2, J21 §3.3                   |
 | 6    | profile 1 or 2: a well-formed Basic header for the identity | 401, `auth-refused`                      | validation normative (A00.FR.207); 401 is policy                                |
 | 7    | `authorize`                                                 | 401, `auth-refused`                      | 401 is policy                                                                   |
 | 8    | a second connection of the identity                         | `replace` (default) or 409 with `refuse` | implementation policy                                                           |
+
+Steps 2 and 3 come before the subprotocol and the identity: the connection is
+dropped without any HTTP answer, and its `handshake-rejected` event carries no
+identity. Only `secure: true` and `verified: true` count, so an adapter that
+leaves either out, or writes it as `undefined`, is refused.
 
 **401.** No normative text names a status for a refused authentication: 401
 appears only in the sequence diagrams ("HTTP/401 Authorization Required", SW16
 Fig. 1, P2-201 and P2-21 Fig. 2). The SDK answers 401 to every refusal of
 steps 6 and 7: a wrong password and an identity the application does not know
 look alike, and a refused peer cannot learn which identities are connected
-(implementation policy). Step 3 refuses only an identity that is malformed for
+(implementation policy). Step 5 refuses only an identity that is malformed for
 the version. This departs from the editions, where a CSMS that "does not
 recognize the charge point identifier in the URL path [...] SHOULD send an HTTP
 response with status 404" (J16 §3.2, J201 §3.2; J21 §3.3): `authorize` can only
 accept or refuse, so an identity it does not know gets 401.
+The 401 answer carries `WWW-Authenticate: Basic realm="OCPP"`: HTTP's rule,
+not OCPP's, since a 401 "MUST send a WWW-Authenticate header field" (RFC 7235
+§3.1), and Basic requires a realm (RFC 7617 §2). It has no `charset`
+parameter, since a 1.6 key is not UTF-8. The other refusals carry none.
 
 **Duplicates after `authorize`.** A second connection of an identity is
 considered only once `authorize` accepted it: an unauthorized peer never
