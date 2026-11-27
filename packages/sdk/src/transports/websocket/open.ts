@@ -50,6 +50,8 @@ export function openConnection(
   let end: SocketEnd | undefined;
   let resolve: (end: SocketEnd) => void = () => {};
   const ended = new Promise<SocketEnd>((done) => (resolve = done));
+  // Before the bridge: it may refuse a frame kept while a replaced connection ended.
+  events.report({ type: "connection-opened", ...of });
   const transport = bridgeSocket(socket, {
     scheduler: endpoint.scheduler,
     ...(limits !== undefined && { limits }),
@@ -60,7 +62,6 @@ export function openConnection(
       resolve(given);
     },
   });
-  events.report({ type: "connection-opened", ...of });
   const { clock, scheduler, ids, deadlines, historyOf, orphansOf, middleware, handlers } = endpoint;
   const { history, release } = historyOf(identity);
   const session = openSession({

@@ -375,6 +375,26 @@ describe("a second connection of an identity", () => {
     expect(idOf(told[4])).toBeDefined();
   });
 
+  it("tells a frame refused while the first ends after the connection opened", async () => {
+    const { csms, told } = setup();
+    const fake = adapter({ hold: true });
+    listen(csms, { server: fake.server });
+    fake.request("/CP1", ["ocpp1.6"]).complete();
+    const second = fake.request("/CP1", ["ocpp1.6"]).complete();
+    // Before the first answers its close: the relay keeps it.
+    second.peer.binary();
+    await settle();
+    const after = told.slice(4).filter((event) => event.type !== "session-opened");
+    expect(after.map(({ type }) => type)).toStrictEqual([
+      "connection-opened",
+      "limit",
+      "session-ended",
+      "connection-closed",
+    ]);
+    expect(after[1]).toMatchObject({ bound: "binary-frame", identity: "CP1" });
+    expect(second.closes).toStrictEqual([1003]);
+  });
+
   it("leaves the first untouched when it is refused, and the next one still replaces it", async () => {
     const { csms, time, told, types } = setup();
     const fake = adapter({ hold: true });
