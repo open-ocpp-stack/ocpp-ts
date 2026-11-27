@@ -91,6 +91,14 @@ const MAX_VALUES = 50_000;
  */
 const MAX_TOTAL_RULES = 256;
 
+/**
+ * The rules selected for a message times the values of its payload. Implementation
+ * policy: each rule walks the payload, and a rename walks again each value it would
+ * move, for signed data. At this many, the worst rules cost about 10 ms of median
+ * time per message (`scripts/measure-compatibility.mjs`, `docs/rpc.md`).
+ */
+export const MAX_RULE_VALUES = 300_000;
+
 function* valuesOf(container: object): Generator<unknown> {
   if (Array.isArray(container)) yield* container as unknown[];
   else {
@@ -102,28 +110,36 @@ function* valuesOf(container: object): Generator<unknown> {
 }
 
 /**
- * Whether an object or a list is more than `DEFAULT_MAX_DEPTH` levels below
- * `payload`, or it holds more than `MAX_VALUES` values: properties, items, and
- * what they hold. Level by level, because the engine does not walk an undeclared
- * property, which may be deep; and no further than either limit.
+ * The values that `payload` holds: properties, items, and what they hold.
+ * Undefined when an object or a list is more than `DEFAULT_MAX_DEPTH` levels
+ * below it, or it holds more than `MAX_VALUES` values. Level by level, because the
+ * engine does not walk an undeclared property, which may be deep; and no further
+ * than either limit.
  */
-export function isBeyondLimits(payload: Payload): boolean {
-  let left = MAX_VALUES;
+function valuesWithinLimits(payload: Payload): number | undefined {
+  let count = 0;
   let level: readonly object[] = [payload];
   for (let depth = 0; level.length > 0; depth += 1) {
-    if (depth > DEFAULT_MAX_DEPTH) return true;
+    if (depth > DEFAULT_MAX_DEPTH) return undefined;
     const next: object[] = [];
     for (const container of level) {
       for (const value of valuesOf(container)) {
-        left -= 1;
-        if (left < 0) return true;
+        count += 1;
+        if (count > MAX_VALUES) return undefined;
         if (typeof value === "object" && value !== null) next.push(value);
       }
     }
     level = next;
   }
-  return false;
+  return count;
 }
+
+/**
+ * Whether an object or a list is more than `DEFAULT_MAX_DEPTH` levels below
+ * `payload`, or it holds more than `MAX_VALUES` values.
+ */
+export const isBeyondLimits = (payload: Payload): boolean =>
+  valuesWithinLimits(payload) === undefined;
 
 /** Compatibility options read once and checked, for no version yet. */
 export interface CheckedCompatibility {
@@ -203,29 +219,35 @@ export function compileCompatibility(
       const selected = compiled
         .map(({ id, select }) => ({ profile: id, rules: select(action, direction) }))
         .filter(({ rules }) => rules.length > 0);
-      if (selected.length === 0 || isBeyondLimits(payload)) return undefined;
+      const values = selected.length === 0 ? undefined : valuesWithinLimits(payload);
+      if (values === undefined) return undefined;
       // One run, so that the bound of the matches is that of the message.
       const profiles = selected.flatMap(({ profile, rules: own }) => own.map(() => profile));
+      const overBudget = profiles.length * values > MAX_RULE_VALUES;
       const {
         normalized: candidate,
         outcomes,
         tooManyMatches,
-      } = applyRules(
-        selected.flatMap(({ rules: own }) => own),
-        payload,
-        mode,
-        withNamedProperties(propertyOf, failure.diagnostics),
-      );
+      } = overBudget
+        ? { normalized: payload, outcomes: [], tooManyMatches: undefined }
+        : applyRules(
+            selected.flatMap(({ rules: own }) => own),
+            payload,
+            mode,
+            withNamedProperties(propertyOf, failure.diagnostics),
+          );
       const rules = outcomes.map((outcome, index) => ({
         profile: profiles[index] as string,
         ...outcome,
       }));
       const changed = candidate !== payload;
-      const verdict = tooManyMatches
-        ? "too-many-matches"
-        : changed && accepts(candidate)
-          ? "accepted"
-          : "refused";
+      const verdict = overBudget
+        ? "over-budget"
+        : tooManyMatches
+          ? "too-many-matches"
+          : changed && accepts(candidate)
+            ? "accepted"
+            : "refused";
       const normalized = candidate as Payload;
       return {
         report: deepFreeze({

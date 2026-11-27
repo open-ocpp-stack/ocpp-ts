@@ -11,10 +11,12 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 
 - The memory link simulates a write whose outcome is unknown: the `reject` delivery delivers the frame or not, then rejects the write without a `NotTransmittedError`, so the message ends as `outcome-unknown`, `transport`. Other refused writes still reject with a `NotTransmittedError`.
 - Handlers that ignore their signal and outlive their connection keep counting across reconnections, against `handlers.maxOrphanedPerIdentity` (64 by default) and `handlers.maxOrphaned` (4,096) of `createStation` and `createCsms`. At either bound, the sessions of the station identity or of the endpoint refuse new CALLs and SENDs, with an `overload` event whose `bound` is `orphaned-per-identity` or `orphaned`. These are not hard limits: the sessions open at once can pass them together, by what they run when they end.
+- The `compatibility` event has a new verdict, `over-budget`, with no rule: the rules selected for the message, times the values of its payload, are more than 300,000.
 
 ### Changed
 
 - The compatibility profiles of an offer, or of one side of a connection, hold at most 256 rules in all: `defineOffer` and the connection throw a `TypeError` beyond, whatever the mode.
+- The compatibility rules selected for a message, times the values of its payload, are at most 300,000 rule-value pairs. Beyond, no rule runs and the message gets its strict answer, in `apply` as in `audit`. The cost measured at this budget is in [Sessions and RPC](docs/rpc.md#when-rules-run).
 
 ### Fixed
 
