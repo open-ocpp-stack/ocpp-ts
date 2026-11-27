@@ -2,37 +2,19 @@
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { call, createCsms, createStation, events, onCall, onEvent } from "../src/index.js";
-import type { Clock, EndpointEvent, SessionEvent } from "../src/index.js";
+import type { Clock, EndpointEvent } from "../src/index.js";
 import { createEvents } from "../src/rpc/events.js";
 import type { SessionEvents } from "../src/rpc/events.js";
 import { connectMemory, createMemoryLink } from "../src/transports/memory.js";
 import type { MemoryLink } from "../src/transports/memory.js";
-import { offer16, unwrap } from "./session-peer.js";
+import { sessionEventTypes } from "./rpc-integration-pair.js";
+import { accepted, boot, offer16, settle, unwrap } from "./session-peer.js";
 
-const boot = { chargePointVendor: "Example", chargePointModel: "A" } as const;
-const accepted = { status: "Accepted", currentTime: "2026-01-01T00:00:00Z", interval: 60 } as const;
-
-const sessionTypes = [
-  "message-queued",
-  "frame",
-  "handler-error",
-  "invalid-payload",
-  "compatibility",
-  "late-response",
-  "invalid-response",
-  "call-result-error",
-  "overload",
-  "receive-error",
-  "refused-frame",
-  "write-failure",
-] as const satisfies readonly SessionEvent["type"][];
 const endpointTypes = [
   "session-opened",
   "session-ended",
-  ...sessionTypes,
+  ...sessionEventTypes,
 ] as const satisfies readonly EndpointEvent["type"][];
-
-const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 const unhandled: unknown[] = [];
 const probe = (reason: unknown) => void unhandled.push(reason);
@@ -63,8 +45,8 @@ describe("listeners of events", () => {
     const ofEndpoint: string[] = [];
     onEvent(csms, "frame", ({ type }) => void ofEndpoint.push(type));
     const sessions = unwrap(connectMemory(station, csms));
-    faulty(sessions.station, sessionTypes);
-    faulty(sessions.csms, sessionTypes);
+    faulty(sessions.station, sessionEventTypes);
+    faulty(sessions.csms, sessionEventTypes);
     const ofSession: string[] = [];
     onEvent(sessions.csms, "frame", ({ direction }) => void ofSession.push(direction));
     const stream = events(csms, { buffer: 8, types: ["frame"] });
@@ -81,55 +63,49 @@ describe("listeners of events", () => {
     await stream.return();
   });
 
-  it("that call from a session event are not entered again, and stop at the queue", async () => {
+  const queueOfFour = () => {
     const station = createStation({ offers: [offer16], limits: { maxMessages: 4 } });
     const csms = createCsms({ offers: [offer16] });
-    const sessions = unwrap(connectMemory(station, csms));
-    onCall(sessions.csms, "BootNotification", () => accepted);
-    let depth = 0;
-    let deepest = 0;
-    let queued = 0;
-    onEvent(sessions.station, "message-queued", () => {
-      depth += 1;
-      queued += 1;
-      deepest = Math.max(deepest, depth);
+    return { station, sessions: unwrap(connectMemory(station, csms)) };
+  };
+  type QueueOfFour = ReturnType<typeof queueOfFour>;
+  it.each([
+    {
+      of: "a session",
+      listen: ({ sessions }: QueueOfFour, listener: () => void) =>
+        void onEvent(sessions.station, "message-queued", listener),
+    },
+    {
+      of: "an endpoint",
+      listen: ({ station }: QueueOfFour, listener: () => void) =>
+        void onEvent(station, "message-queued", listener),
+    },
+  ])(
+    "that call from $of event are not entered again, and stop at the queue",
+    async ({ listen }) => {
+      const pair = queueOfFour();
+      const { sessions } = pair;
+      onCall(sessions.csms, "BootNotification", () => accepted);
+      let depth = 0;
+      let deepest = 0;
+      let queued = 0;
+      listen(pair, () => {
+        depth += 1;
+        queued += 1;
+        deepest = Math.max(deepest, depth);
+        void call(sessions.station, "BootNotification", boot);
+        depth -= 1;
+      });
+
       void call(sessions.station, "BootNotification", boot);
-      depth -= 1;
-    });
+      await settle();
 
-    void call(sessions.station, "BootNotification", boot);
-    await settle();
-
-    expect(deepest).toBe(1);
-    // The queue holds 4: the first CALL leaves it for its write once the second is
-    // taken, so 4 more get in and the sixth, refused, tells no `message-queued`.
-    expect(queued).toBe(5);
-  });
-
-  it("that call from an endpoint event are not entered again, and stop at the queue", async () => {
-    const station = createStation({ offers: [offer16], limits: { maxMessages: 4 } });
-    const csms = createCsms({ offers: [offer16] });
-    const sessions = unwrap(connectMemory(station, csms));
-    onCall(sessions.csms, "BootNotification", () => accepted);
-    let depth = 0;
-    let deepest = 0;
-    let queued = 0;
-    onEvent(station, "message-queued", () => {
-      depth += 1;
-      queued += 1;
-      deepest = Math.max(deepest, depth);
-      void call(sessions.station, "BootNotification", boot);
-      depth -= 1;
-    });
-
-    void call(sessions.station, "BootNotification", boot);
-    await settle();
-
-    expect(deepest).toBe(1);
-    // The queue holds 4: the first CALL leaves it for its write once the second is
-    // taken, so 4 more get in and the sixth, refused, tells no `message-queued`.
-    expect(queued).toBe(5);
-  });
+      expect(deepest).toBe(1);
+      // The queue holds 4: the first CALL leaves it for its write once the second is
+      // taken, so 4 more get in and the sixth, refused, tells no `message-queued`.
+      expect(queued).toBe(5);
+    },
+  );
 
   it("leave a stream nothing of a session after its end, and each session in its order", async () => {
     const station = createStation({ offers: [offer16] });

@@ -33,6 +33,17 @@ export const offer16 = defineOffer({ version: "1.6", binding: "json", schemas: s
 export const offer201 = defineOffer({ version: "2.0.1", binding: "json", schemas: schemas201 });
 export const offer21 = defineOffer({ version: "2.1", binding: "json", schemas: schemas21 });
 
+/** A 1.6 `BootNotification` request and the CSMS reply that accepts it. */
+export const boot = { chargePointVendor: "Example", chargePointModel: "A" } as const;
+export const accepted = {
+  status: "Accepted",
+  currentTime: "2026-01-01T00:00:00Z",
+  interval: 60,
+} as const;
+
+/** Lets the memory link deliver what was written. */
+export const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
 const internals = {
   "1.6": offerInternals(offer16),
   "2.0.1": offerInternals(offer201),

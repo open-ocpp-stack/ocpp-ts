@@ -136,6 +136,12 @@ export const eventTypes = [
   "write-failure",
 ] as const satisfies readonly SessionEvent["type"][];
 
+/** Every type of event a session tells: `eventTypes` and `message-queued`. */
+export const sessionEventTypes = [
+  ...eventTypes,
+  "message-queued",
+] as const satisfies readonly SessionEvent["type"][];
+
 type Outcome = Promise<Result<unknown, unknown>>;
 
 export interface Settings {

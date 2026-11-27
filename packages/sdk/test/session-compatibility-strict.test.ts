@@ -18,7 +18,13 @@ import { createSeededIds, createVirtualTime } from "../src/testing/index.js";
 import { everywhere, roles, turn } from "./call-result-error-peer.js";
 import { acceptLong, internalsOf, profile, rulesOf } from "./compatibility-offer.js";
 import type { Compatibility } from "./compatibility-offer.js";
-import { at, deferred, eventTypes, watchRejections } from "./rpc-integration-pair.js";
+import {
+  at,
+  deferred,
+  eventTypes,
+  sessionEventTypes,
+  watchRejections,
+} from "./rpc-integration-pair.js";
 import type { Deferred, Edition } from "./rpc-integration-pair.js";
 import { openPeer, untyped } from "./session-peer.js";
 
@@ -92,7 +98,7 @@ function openPlayed(version: Edition, role: Role, compatibility?: Compatibility)
     ids: createSeededIds(24),
     handlers: { maxInFlight: 2, deadlineMs: 5000 },
   });
-  for (const type of [...eventTypes, "message-queued"] as const) {
+  for (const type of sessionEventTypes) {
     onEvent(session, type, (event) => note({ event }));
   }
 
@@ -405,7 +411,7 @@ describe.each(everywhere)("the traffic of a $version $role", ({ version, role })
     expect(events.map(({ sequence }) => sequence)).toEqual(events.map((_, index) => index + 1));
     expect(new Set(events.map(({ at: time }) => time)).size).toBeGreaterThan(40);
     expect([...new Set(events.map(({ type }) => type))].sort()).toEqual(
-      [...eventTypes, "message-queued"]
+      [...sessionEventTypes]
         .sort()
         .filter(
           (type) =>

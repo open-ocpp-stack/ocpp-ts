@@ -6,13 +6,7 @@ import { call, createCsms, createStation, events, onCall, onEvent } from "../src
 import type { EndpointEvent } from "../src/index.js";
 import { endpointEventsOf } from "../src/rpc/endpoint.js";
 import { connectMemory, createMemoryLink } from "../src/transports/memory.js";
-import { offer16, unwrap } from "./session-peer.js";
-
-const boot = { chargePointVendor: "Example", chargePointModel: "A" } as const;
-const accepted = { status: "Accepted", currentTime: "2026-01-01T00:00:00Z", interval: 60 } as const;
-
-/** Lets the memory link deliver what was written. */
-const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+import { accepted, boot, offer16, settle, unwrap } from "./session-peer.js";
 
 const endpoints = () => ({
   station: createStation({ offers: [offer16] }),

@@ -10,7 +10,7 @@ import type {
 } from "../src/index.js";
 import { offerInternals } from "../src/rpc/endpoint.js";
 import { createVirtualTime } from "../src/testing/index.js";
-import { at, editions, eventTypes } from "./rpc-integration-pair.js";
+import { at, editions, sessionEventTypes } from "./rpc-integration-pair.js";
 import type { Edition } from "./rpc-integration-pair.js";
 import { offer21, offer16, offer201, openPeer, reported, untyped } from "./session-peer.js";
 
@@ -81,7 +81,7 @@ export function open(
       },
     },
   );
-  for (const type of [...eventTypes, "message-queued"] as const) {
+  for (const type of sessionEventTypes) {
     onEvent(session, type, (event) => void all.push(event));
   }
   const { action, request } = exchanges[role](version);
