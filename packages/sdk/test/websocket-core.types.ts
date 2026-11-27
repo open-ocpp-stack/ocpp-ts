@@ -68,10 +68,9 @@ export const ws: Socket = {
 export const info: ConnectionInfo = {
   path: "/ocpp/CP1",
   header: () => undefined,
-  peerCertificate: undefined,
 };
 export const accepted: AcceptedSocket = { ...ws, connection: info };
-// @ts-expect-error No certificate is summarized before #26.
+// @ts-expect-error A certificate is summarized, not given as a subject line.
 export const certified: ConnectionInfo = { ...info, peerCertificate: { subject: "CN=CP1" } };
 // @ts-expect-error A socket sends text only.
 export const binary: Socket = { ...ws, send: (data: Uint8Array) => void data };

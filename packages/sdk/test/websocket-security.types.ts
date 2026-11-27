@@ -15,6 +15,7 @@ import type {
   WebSocketCredentials,
 } from "../src/transports/websocket/authorize.js";
 import type { ClientAdapter, ClientCapabilities } from "../src/transports/websocket/core/client.js";
+import type { PeerCertificate } from "../src/transports/websocket/core/socket.js";
 import { connectWebSocket } from "../src/transports/websocket/connect.js";
 import { listenWebSocket } from "../src/transports/websocket/listen.js";
 import type { WebSocketListener } from "../src/transports/websocket/listen.js";
@@ -191,7 +192,44 @@ export type Credentials = Expect<
   Equal<AuthorizeRequest["credentials"], WebSocketCredentials | undefined>
 >;
 export type Password = Expect<Equal<WebSocketCredentials["password"], Uint8Array>>;
-export type Certificate = Expect<Equal<AuthorizeRequest["peerCertificate"], undefined>>;
+export type Certificate = Expect<
+  Equal<AuthorizeRequest["peerCertificate"], PeerCertificate | undefined>
+>;
+export type Summary = Expect<
+  Equal<
+    PeerCertificate,
+    {
+      readonly subjectCN?: string;
+      readonly subjectO?: string;
+      readonly subjectAltNames: readonly string[];
+      readonly issuerCN?: string;
+      readonly serialNumber?: string;
+      readonly fingerprint256: string;
+      readonly validFrom?: string;
+      readonly validTo?: string;
+      readonly verified: boolean;
+    }
+  >
+>;
+const summary: PeerCertificate = {
+  subjectCN: "SN-0001",
+  subjectAltNames: [],
+  fingerprint256: "AA:BB",
+  verified: true,
+};
+export const serial: string | undefined = summary.subjectCN;
+// @ts-expect-error A summary is read-only.
+summary.verified = false;
+// @ts-expect-error Its subjectAltName entries are read-only too.
+summary.subjectAltNames.push("DNS:csms.example");
+// @ts-expect-error A summary never carries the bytes of the certificate.
+export const raw: PeerCertificate["raw"] = new Uint8Array();
+// @ts-expect-error Nor its public key.
+export const pubkey: PeerCertificate["pubkey"] = new Uint8Array();
+// @ts-expect-error Nor the error of its verification.
+export const reason: PeerCertificate["authorizationError"] = "UNABLE_TO_VERIFY_LEAF_SIGNATURE";
+// @ts-expect-error Whether it was verified is a boolean.
+export const unverified: PeerCertificate = { ...summary, verified: "no" };
 export type Decision = Expect<
   Equal<AuthorizeDecision, { readonly ok: true } | { readonly ok: false }>
 >;

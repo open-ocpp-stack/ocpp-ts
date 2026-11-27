@@ -5,7 +5,7 @@
 import type { Version } from "../../model/index.js";
 import type { HandshakeFailure } from "../../rpc/handshake.js";
 import { decodeBasicAuthorization } from "./core/basic-auth.js";
-import type { ConnectionInfo } from "./core/socket.js";
+import type { ConnectionInfo, PeerCertificate } from "./core/socket.js";
 
 /** The decoded Basic credentials of a request: the password stays bytes, as a 1.6 key is not UTF-8. */
 export interface WebSocketCredentials {
@@ -27,8 +27,13 @@ export interface AuthorizeRequest {
   readonly credentials?: WebSocketCredentials;
   /** Whether the connection runs over TLS, as its adapter tells. */
   readonly secure: boolean;
-  /** A summary of the certificate of the peer: none yet. */
-  readonly peerCertificate: undefined;
+  /**
+   * A summary of the client certificate, when the peer presented one. At
+   * profile 3 it is always there and verified; the SDK checks nothing else of
+   * it: comparing its CN with the serial number of the station is
+   * `authorize`'s part (A00.FR.405).
+   */
+  readonly peerCertificate?: PeerCertificate;
   readonly remoteAddress?: string;
 }
 
@@ -107,6 +112,11 @@ export const authRefused: SecurityRefusal = Object.freeze({
  * - from profile 2, a connection its adapter does not tell `secure` is
  *   dropped with no answer: "The CSMS SHALL terminate the connection" (P2-201
  *   A00.FR.002; SW16 A00.FR.002 "SHALL reject the connection"), with no status;
+ * - at profile 3, a connection whose client certificate is absent, or was not
+ *   verified by the TLS layer, is dropped with no answer: "If the Charging
+ *   Station does not own a valid certificate, or if the certification path is
+ *   invalid → The CSMS SHALL terminate the connection" (P2-201 A00.FR.407,
+ *   SW16 A00.FR.407);
  * - at profiles 1 and 2, a request with no well-formed Basic header, or whose
  *   username is not the identity, is refused with 401: the CSMS "SHALL
  *   validate that Charging Station identity and the Basic Authentication
@@ -137,6 +147,10 @@ export function checkSecurity(
   if (profile >= 2 && !secure) {
     return { ok: false, error: { failure: { kind: "tls", reason: "protocol" } } };
   }
+  const { peerCertificate } = connection;
+  if (profile === 3 && peerCertificate?.verified !== true) {
+    return { ok: false, error: { failure: { kind: "tls", reason: "certificate" } } };
+  }
   const header = connection.header("authorization");
   const credentials = header === undefined ? undefined : decodeBasicAuthorization(header);
   if ((profile === 1 || profile === 2) && credentials?.username !== negotiated.identity) {
@@ -147,7 +161,7 @@ export function checkSecurity(
     ...negotiated,
     ...(credentials !== undefined && { credentials: redacted(credentials) }),
     secure,
-    peerCertificate: connection.peerCertificate,
+    ...(peerCertificate !== undefined && { peerCertificate }),
     ...(connection.remoteAddress !== undefined && { remoteAddress: connection.remoteAddress }),
   };
   return { ok: true, value: ask(authorize, Object.freeze(request)) };

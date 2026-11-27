@@ -35,7 +35,7 @@ function socket(path: string, silent = false): FakeSocket {
       terminated = true;
       queueMicrotask(() => peer?.close(1006, false));
     },
-    connection: { path, header: () => undefined, peerCertificate: undefined },
+    connection: { path, header: () => undefined },
     get peer() {
       if (peer === undefined) throw new Error("Nothing listens");
       return peer;

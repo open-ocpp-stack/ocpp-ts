@@ -20,6 +20,8 @@
 import type { ServerAdapter, UpgradeRequest } from "../core/server.js";
 import type { AcceptedSocket, ConnectionInfo } from "../core/socket.js";
 import { parseProtocols } from "../core/subprotocol.js";
+import { peerCertificateOf } from "./peer-certificate.js";
+import type { PeerCertificateSource } from "./peer-certificate.js";
 import { fromWs } from "./ws-socket.js";
 import type { WsSocket } from "./ws-socket.js";
 
@@ -27,8 +29,14 @@ import type { WsSocket } from "./ws-socket.js";
 interface IncomingRequest {
   readonly url?: string | undefined;
   readonly headers: Readonly<Record<string, string | readonly string[] | undefined>>;
-  /** `encrypted` is `true` on the TLS socket of an `https.Server`. */
-  readonly socket: { readonly remoteAddress?: string | undefined; readonly encrypted?: unknown };
+  /**
+   * `encrypted` is `true` on the TLS socket of an `https.Server`, whose
+   * `getPeerCertificate()` and `authorized` tell the client certificate.
+   */
+  readonly socket: PeerCertificateSource & {
+    readonly remoteAddress?: string | undefined;
+    readonly encrypted?: unknown;
+  };
 }
 
 /** The part of the network socket of an upgrade that the adapter uses. */
@@ -111,14 +119,16 @@ export function wsServerAdapter(WebSocketServer: WsServerClass, http: WsHttpServ
       const onUpgrade: Upgrade = (request, socket, head) => {
         // Errors of the network socket before the upgrade: the end follows.
         socket.on("error", () => {});
+        const secure = request.socket.encrypted === true;
+        const peerCertificate = secure ? peerCertificateOf(request.socket) : undefined;
         const connection: ConnectionInfo = Object.freeze({
           path: request.url ?? "/",
           header: (name: string) => header(request, name),
           ...(request.socket.remoteAddress !== undefined && {
             remoteAddress: request.socket.remoteAddress,
           }),
-          secure: request.socket.encrypted === true,
-          peerCertificate: undefined,
+          secure,
+          ...(peerCertificate !== undefined && { peerCertificate }),
         });
         let answered = false;
         const once = (): boolean => !answered && (answered = true);

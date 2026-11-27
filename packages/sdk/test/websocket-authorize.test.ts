@@ -12,7 +12,11 @@ import type { AuthorizeRequest } from "../src/transports/websocket/authorize.js"
 import { close } from "../src/transports/websocket/close.js";
 import { encodeBasicAuthorization } from "../src/transports/websocket/core/basic-auth.js";
 import type { ServerAdapter, UpgradeRequest } from "../src/transports/websocket/core/server.js";
-import type { AcceptedSocket, SocketListener } from "../src/transports/websocket/core/socket.js";
+import type {
+  AcceptedSocket,
+  PeerCertificate,
+  SocketListener,
+} from "../src/transports/websocket/core/socket.js";
 import { listenWebSocket } from "../src/transports/websocket/listen.js";
 import type { WebSocketListener } from "../src/transports/websocket/listen.js";
 import { offer16, offer201 } from "./session-peer.js";
@@ -34,6 +38,7 @@ interface FakeRequest extends UpgradeRequest {
 interface Connection {
   readonly headers?: Readonly<Record<string, string>>;
   readonly secure?: boolean;
+  readonly peerCertificate?: PeerCertificate;
 }
 
 /** An adapter whose requests a test makes; `hold` keeps their accept pending. */
@@ -53,8 +58,10 @@ function adapter(options: { hold?: boolean } = {}) {
       path,
       header: (name: string) => headers.get(name.toLowerCase()),
       remoteAddress: "192.0.2.1",
-      peerCertificate: undefined,
       ...(connection.secure !== undefined && { secure: connection.secure }),
+      ...(connection.peerCertificate !== undefined && {
+        peerCertificate: connection.peerCertificate,
+      }),
     };
     let peer: SocketListener | undefined;
     const made: FakeSocket = {
@@ -96,6 +103,15 @@ function adapter(options: { hold?: boolean } = {}) {
   };
   return { server, request };
 }
+
+/** A certificate summary, verified by the TLS layer unless told otherwise. */
+const certificate = (verified = true): PeerCertificate =>
+  Object.freeze({
+    subjectCN: "SN-0001",
+    subjectAltNames: Object.freeze([]),
+    fingerprint256: "AA:BB",
+    verified,
+  });
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -169,7 +185,6 @@ describe("the security of listenWebSocket", () => {
         subprotocol: "ocpp2.0.1",
         credentials: { username: "CP1", password: new TextEncoder().encode(PASSWORD) },
         secure: false,
-        peerCertificate: undefined,
         remoteAddress: "192.0.2.1",
       },
     ]);
@@ -196,8 +211,12 @@ describe("the security of listenWebSocket", () => {
     const fake = adapter();
     const { asked, authorize } = recording();
     listen(csms, { server: fake.server, security: { profile: 3 }, authorize });
-    fake.request("/CP1", { secure: true });
-    fake.request("/CP2", { secure: true, headers: { Authorization: basic("other") } });
+    fake.request("/CP1", { secure: true, peerCertificate: certificate() });
+    fake.request("/CP2", {
+      secure: true,
+      peerCertificate: certificate(),
+      headers: { Authorization: basic("other") },
+    });
     await settle();
     expect(asked.map((request) => request.credentials?.username)).toStrictEqual([
       undefined,
@@ -256,6 +275,63 @@ describe("the security of listenWebSocket", () => {
       ]);
       expect(told).toHaveLength(1);
     }
+  });
+
+  it.each<readonly [string, Connection]>([
+    ["no client certificate", { secure: true }],
+    [
+      "a client certificate the TLS layer did not verify",
+      { secure: true, peerCertificate: certificate(false) },
+    ],
+    [
+      "a verified field that is not true",
+      {
+        secure: true,
+        peerCertificate: { ...certificate(), verified: "yes" as unknown as boolean },
+      },
+    ],
+  ])("aborts with no answer, at profile 3, %s", async (_case, connection) => {
+    const { csms, told } = setup();
+    const fake = adapter();
+    const { asked, authorize } = recording();
+    listen(csms, { server: fake.server, security: { profile: 3 }, authorize });
+    const request = fake.request("/CP1", connection);
+    await settle();
+    expect(request.answer).toBe("aborted");
+    expect(asked).toStrictEqual([]);
+    expect(told).toMatchObject([
+      {
+        type: "handshake-rejected",
+        failure: { kind: "tls", reason: "certificate" },
+        identity: "CP1",
+      },
+    ]);
+    expect(told).toHaveLength(1);
+  });
+
+  it("asks authorize, at profile 3, with the verified certificate", async () => {
+    const { csms } = setup();
+    const fake = adapter();
+    const { asked, authorize } = recording();
+    listen(csms, { server: fake.server, security: { profile: 3 }, authorize });
+    const request = fake.request("/CP1", { secure: true, peerCertificate: certificate() });
+    await settle();
+    expect(request.answer).toStrictEqual({ accepted: "ocpp1.6" });
+    expect(asked.map(({ peerCertificate }) => peerCertificate)).toStrictEqual([certificate()]);
+  });
+
+  it("passes an unverified certificate to authorize at profile 2, which decides", async () => {
+    const { csms } = setup();
+    const fake = adapter();
+    const { asked, authorize } = recording();
+    listen(csms, { server: fake.server, security: { profile: 2 }, authorize });
+    fake.request("/CP1", {
+      secure: true,
+      peerCertificate: certificate(false),
+      headers: { Authorization: basic("CP1") },
+    });
+    await settle();
+    expect(asked.map(({ peerCertificate }) => peerCertificate?.verified)).toStrictEqual([false]);
   });
 
   it("accepts a secure connection at profile 2 with the Basic header of its identity", async () => {
