@@ -2,7 +2,7 @@
 import { deepFreeze } from "../model/deep-freeze.js";
 import type { Result } from "../model/index.js";
 import type { PayloadKind, ValidationContext, ValidationFailure } from "../validation/index.js";
-import { isObject, versionRules } from "../wire/frames.js";
+import { isObject, isRpcErrorCode, versionRules } from "../wire/frames.js";
 import type { Payload } from "../wire/index.js";
 import { peer, refusalOf } from "./actions.js";
 import type { ActionScope, EngineScope, OfferInternals } from "./actions.js";
@@ -594,11 +594,15 @@ export function createInbound({
       return receiveReply(kind, messageId, () => ({ result: { ok: false, error } }));
     }
     const action = results.get(messageId);
+    // The code is the peer's string: the event keeps only one that the edition defines.
+    // Only 2.1 has a CALLRESULTERROR (`versionRules`): no other edition reaches here.
+    const told = version === "2.1" && isRpcErrorCode(version, code) ? code : "non-standard";
     emit(
-      { type: "call-result-error", messageId, ...(action !== undefined && { action }), code },
+      { type: "call-result-error", messageId, ...(action !== undefined && { action }), code: told },
       // Within the bounds of a payload, which make them safe to freeze. Implementation
       // policy: beyond them, the event goes alone.
-      () => (isBeyondLimits(details) ? undefined : { description, details: deepFreeze(details) }),
+      () =>
+        isBeyondLimits(details) ? undefined : { code, description, details: deepFreeze(details) },
     );
   }
 

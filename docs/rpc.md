@@ -552,12 +552,13 @@ is told.
   remembers, and absent otherwise. A CALLRESULT is remembered from the start of its write, even if
   the transport then rejects it, by its session only, and apart from the ids of CALLs: one
   received on another connection has no `action`.
-- The event has the `code`, and neither the description nor the details: they are content of the
-  peer, which only the [capture](#captured-content) of the offer gets. The `code` is the string
-  that the peer sent, not checked against the RPC Framework Error Codes table (P4-21 §4.2.3,
-  Table 7: the sender's code "MUST contain a string from" it) and bounded only by the size of
-  the frame. It is content of the peer too, kept in the event so that the application can tell
-  why its response was refused.
+- The event has neither the description nor the details: they are content of the peer, which
+  only the [capture](#captured-content) of the offer gets. Its `code` is the one the peer sent
+  when it is in the RPC Framework Error Codes of 2.1 (`rpcErrorCodes["2.1"]`, P4-21 §4.3
+  Table 9; the sender's code "MUST contain a string from" the table, P4-21 §4.2.3), so that the
+  application can tell why its response was refused, and `non-standard` otherwise: any other
+  string, a spelling of 1.6 or an empty one. The capture gets the code as sent, unchecked and
+  bounded only by the size of the frame. The type of `code` is that union, no longer `string`.
 - One that the codec refuses is a `refused-frame` and no more.
 
 ### Over-long descriptions
@@ -1232,7 +1233,7 @@ has these fields:
 | `invalid-payload`   | `messageType`, `messageId`, `action`                                         | The payload of a CALL or a SEND that passed steps 1 and 2 is not an object or is refused.                                                                                                                                                                                                                                                                                                                           |
 | `invalid-response`  | `messageId`, `action`                                                        | A CALL in flight settled as `invalid-response`.                                                                                                                                                                                                                                                                                                                                                                     |
 | `compatibility`     | `messageType`, `messageId`, `action`, `mode`, `verdict`, `failure?`, `rules` | [Rules](#compatibility) ran on a message that strict validation refuses.                                                                                                                                                                                                                                                                                                                                            |
-| `call-result-error` | `messageId`, `action?`, `code`                                               | The peer sent a [CALLRESULTERROR](#received-callresulterror). `code` is any string.                                                                                                                                                                                                                                                                                                                                 |
+| `call-result-error` | `messageId`, `action?`, `code`                                               | The peer sent a [CALLRESULTERROR](#received-callresulterror). `code` is one of 2.1, or `non-standard`.                                                                                                                                                                                                                                                                                                              |
 | `handler-error`     | `messageId`, `action`, `reason`                                              | A message was admitted and not handled as it should be. `reason` says why, as below.                                                                                                                                                                                                                                                                                                                                |
 | `late-response`     | `messageType`, `messageId`, `action?`, `reply`                               | A CALLRESULT or a CALLERROR settles nothing: `late`, `duplicate` or `unmatched`, which has no `action`. Refused ones with a usable id too.                                                                                                                                                                                                                                                                          |
 | `overload`          | `messageType`, `messageId`, `action`, `bound`                                | A CALL or a SEND was refused for a [bound](#limits): `bound` is `in-flight` for the messages being handled, `overdue` for the handlers past their deadline that have not ended.                                                                                                                                                                                                                                     |
@@ -1246,10 +1247,9 @@ has these fields:
 - A `receive-error` is also for a scheduler that does not take the deadline of a handler.
 - No event carries a payload, the description or the details of the peer, the cause of a
   failure or an exception, or the code of a CALLRESULTERROR that the session sends. The `code`
-  of `call-result-error` is content of the peer, though: the string sent, unchecked, bounded
-  only by the frame. The payloads
-  of `compatibility` and the description and details of `call-result-error` go to the
-  [capture](#captured-content) only.
+  of `call-result-error` is a code of 2.1 or `non-standard`, never another string of the peer.
+  The payloads of `compatibility`, and the code as sent, the description and the details of
+  `call-result-error`, go to the [capture](#captured-content) only.
 - The trace of an [invalid CALLRESULT](#invalid-responses) is the incoming `frame`, or
   `refused-frame` when the codec refuses it, then `invalid-response` or `late-response`, then the
   outgoing `frame` of type 5 if it is answered, or `write-failure`. A late one that the schema
@@ -1281,7 +1281,7 @@ whose `type` is that of the event. Without it, nothing is captured.
 - The capture runs right after the listeners of the event, on the stack of the session, with
   the frozen event itself as `event`: a listener of the sessions of the offer can match the two
   by identity. One offer serves every session that takes it.
-- `call-result-error`: `description` and `details`. The details are frozen, and all that they
+- `call-result-error`: `code` as the peer sent it, `description` and `details`. The details are frozen, and all that they
   hold. Details beyond the bounds of a compatibility review (64 levels, 50,000 values) are not
   captured, and the event goes alone (implementation policy: the session does not limit the text
   it receives, and freezing walks every value).

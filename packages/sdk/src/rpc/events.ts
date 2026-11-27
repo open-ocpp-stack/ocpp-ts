@@ -1,6 +1,6 @@
 import type { ProtocolProfile } from "../model/index.js";
 import type { ValidationFailure } from "../validation/index.js";
-import type { DiagnosticReason, OcppFrame, Payload } from "../wire/index.js";
+import type { DiagnosticReason, OcppFrame, Payload, RpcErrorCode } from "../wire/index.js";
 import type { OutboundMessage } from "./messages.js";
 import { systemClock } from "./ports.js";
 import type { Clock } from "./ports.js";
@@ -113,15 +113,19 @@ type Occurrence =
   | { readonly type: "invalid-response"; readonly messageId: string; readonly action: string }
   /**
    * The peer says that it cannot process a CALLRESULT of this session, with a
-   * CALLRESULTERROR (2.1). It is told of, and changes nothing. Its description and
-   * details are those of the peer: only the capture of the offer gets them.
+   * CALLRESULTERROR (2.1). It is told of, and changes nothing. Its code, description
+   * and details are those of the peer: only the capture of the offer gets them as sent.
    */
   | {
       readonly type: "call-result-error";
       readonly messageId: string;
       /** The action of the CALLRESULT. Absent when none with this id is remembered. */
       readonly action?: string;
-      readonly code: string;
+      /**
+       * The code sent when it is one of the RPC Framework error codes of 2.1
+       * (`rpcErrorCodes`), `non-standard` otherwise.
+       */
+      readonly code: RpcErrorCode<"2.1"> | "non-standard";
     }
   /** A message was refused for a bound of the handlers. */
   | {
@@ -214,6 +218,8 @@ export type CapturedContent =
   | {
       readonly type: "call-result-error";
       readonly event: Extract<SessionEvent, { readonly type: "call-result-error" }>;
+      /** The code as the peer sent it, which the event may tell as `non-standard`. */
+      readonly code: string;
       readonly description: string;
       readonly details: Payload;
     }

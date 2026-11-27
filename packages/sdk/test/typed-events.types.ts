@@ -1,7 +1,13 @@
 // Compiled by `check`, not run. The events of the stages of an outgoing message,
 // and what an event keeps of the peer's strings (#28).
 import { createCsms, defineOffer, onEvent } from "../src/index.js";
-import type { EndpointEvent, NegotiatedSession, SessionEvent } from "../src/index.js";
+import type {
+  CapturedContent,
+  EndpointEvent,
+  NegotiatedSession,
+  RpcErrorCode,
+  SessionEvent,
+} from "../src/index.js";
 import { schemas as schemas21 } from "../src/validation/v21.js";
 
 type Equal<A, B> =
@@ -39,4 +45,21 @@ onEvent(session, "message-queued", (queued) => {
 onEvent(csms, "message-queued", (queued: EndpointEvent & { type: "message-queued" }) => {
   const strings: readonly string[] = [queued.connectionId, queued.identity, queued.messageId];
   void strings;
+});
+
+// The code of a received CALLRESULTERROR: one of 2.1, or a fixed marker.
+export type ToldCode = Expect<
+  Equal<SessionEventOf<"call-result-error">["code"], RpcErrorCode<"2.1"> | "non-standard">
+>;
+export type CapturedCode = Expect<
+  Equal<Extract<CapturedContent, { type: "call-result-error" }>["code"], string>
+>;
+onEvent(session, "call-result-error", ({ code }) => {
+  const told: RpcErrorCode<"2.1"> | "non-standard" = code;
+  void told;
+  // @ts-expect-error A string the peer chose is never the code of an event.
+  const chosen: typeof code = "Bearer abc";
+  // @ts-expect-error The spelling of 1.6 is no code of 2.1.
+  const legacy: typeof code = "FormationViolation";
+  void [chosen, legacy];
 });

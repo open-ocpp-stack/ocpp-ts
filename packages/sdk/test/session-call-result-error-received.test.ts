@@ -24,7 +24,7 @@ import {
   turn,
 } from "./call-result-error-peer.js";
 import { peerOf, watchRejections } from "./rpc-integration-pair.js";
-import { untyped, unwrap } from "./session-peer.js";
+import { reported, untyped, unwrap } from "./session-peer.js";
 
 watchRejections();
 
@@ -105,13 +105,36 @@ describe.each(roles)("on 2.1, a %s", (role) => {
     const x = open("2.1", role, { offer: capturing((content) => void captured.push(content)) });
     await x.receive(resultError("a-1"));
     const event = x.all.at(-1);
-    expect(captured).toEqual([{ type: "call-result-error", event, description: "why", details }]);
+    expect(captured).toEqual([
+      { type: "call-result-error", event, code, description: "why", details },
+    ]);
     // The very event of the listeners.
     expect(captured[0]?.event).toBe(event);
     const content = captured[0] as CapturedContent & { readonly type: "call-result-error" };
     expect(
       [content, content.details, content.details["at"]].every((part) => Object.isFrozen(part)),
     ).toBe(true);
+  });
+
+  it.each([
+    ["a secret", "Bearer abc"],
+    ["a long string", "x".repeat(10_000)],
+    ["a code of 1.6 only", "FormationViolation"],
+    ["an empty code", ""],
+  ])("tells of %s as a non-standard code, which only the capture gets", async (_, peerCode) => {
+    const captured: CapturedContent[] = [];
+    const x = open("2.1", role, { offer: capturing((content) => void captured.push(content)) });
+    await x.receive([5, "a-1", peerCode, "why", details]);
+    const event = x.all.at(-1);
+    expect(reported(event as never)).toStrictEqual({
+      type: "call-result-error",
+      messageId: "a-1",
+      code: "non-standard",
+    });
+    if (peerCode !== "") expect(JSON.stringify(x.all)).not.toContain(peerCode);
+    expect(captured).toEqual([
+      { type: "call-result-error", event, code: peerCode, description: "why", details },
+    ]);
   });
 
   it("does not capture details beyond the bounds of a payload, and still tells of them", async () => {
