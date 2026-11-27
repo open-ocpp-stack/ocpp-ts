@@ -296,9 +296,22 @@ describe.each(["station", "csms"] as const)("a connection of a %s that ends", (r
     x.receive([3, operation.messageId, accepted]);
     x.receive([3, operation.messageId, accepted]);
     await x.settle();
-    // Read once it had ended: the CALL is settled, and its reply is late.
+    // Read once it had ended: the CALL is settled, and its reply tells nothing more.
     expect([await operation.outcome, await queued.outcome]).toEqual([unknown, closed]);
-    expect(x.events.map(({ type }) => type)).toEqual(["frame", "frame", "late-response"]);
+    expect(x.events.map(({ type }) => type)).toEqual(["frame", "frame"]);
+    expect([x.writes.length, x.time.pending]).toEqual([1, 0]);
+  });
+
+  // #166 (d), reproduced: a `late-response` followed the end.
+  it("from the refused frame of its reply tells no late response", async () => {
+    const x = opened(role);
+    const operation = x.submit();
+    await x.settle();
+    x.listen(({ type }) => type === "refused-frame" && x.close());
+    x.receive([3, operation.messageId]);
+    await x.settle();
+    expect(await operation.outcome).toEqual(unknown);
+    expect(x.events.map(({ type }) => type)).toEqual(["frame", "refused-frame"]);
     expect([x.writes.length, x.time.pending]).toEqual([1, 0]);
   });
 

@@ -380,6 +380,35 @@ describe.each(editions)("the deadlines of an endpoint of OCPP %s", (version) => 
   });
 });
 
+// #166 (b): reproduced, the first reply settled the CALL and was answered with a
+// CALLRESULTERROR. Not reproduced: a second CALLRESULTERROR.
+describe("a CALL whose write deadline cannot be set", () => {
+  it("is never written, and the replies in the same turn are not answered", async () => {
+    const time = watched(createVirtualTime());
+    const raws: string[] = [];
+    const scheduleError = new Error("schedule");
+    const scheduler = {
+      schedule(delayMs: number, task: () => void) {
+        if (delayMs === 7) throw scheduleError;
+        return time.scheduler.schedule(delayMs, task);
+      },
+    };
+    const write = async (raw: string) => void raws.push(raw);
+    // Only the CALL has that deadline: a CALLRESULTERROR would be written.
+    const { session, listener } = openPeer("2.1", "station", write, { scheduler, deadlines: none });
+    const late: unknown[] = [];
+    onEvent(session, "late-response", (event) => void late.push(event.reply));
+    const operation = submit(session, "Heartbeat", {}, { deadlines: { writeMs: 7 } });
+    const invalid = JSON.stringify([3, operation.messageId, {}]);
+    listener.message(invalid);
+    listener.message(invalid);
+    await time.advance(0);
+    expect(raws).toEqual([]);
+    expect(late).toEqual(["unmatched", "unmatched"]);
+    expect(await operation.outcome).toEqual(failed({ kind: "transport", cause: scheduleError }));
+  });
+});
+
 describe("a write that never ends", () => {
   const stuck = (deadlines: Deadlines) => {
     const time = watched(createVirtualTime());

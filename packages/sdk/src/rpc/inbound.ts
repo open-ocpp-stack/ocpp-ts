@@ -365,6 +365,8 @@ export function createInbound({
     });
     let refusal: string | undefined;
     if (match.kind !== "settled") {
+      // A listener of its `frame` or `refused-frame` event may have ended the connection.
+      if (ended()) return;
       emit({
         type: "late-response",
         messageType: messageTypes[kind],

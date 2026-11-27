@@ -184,7 +184,8 @@ describe.each(roles)("on 2.1, a %s", (role) => {
     ]);
   });
 
-  it("answers once the one that comes while the write deadline of its CALL is being set", async () => {
+  // #166: the CALL is in flight once its write deadline is set, not before.
+  it("answers not the one that comes while the write deadline of its CALL is being set", async () => {
     const writeMs = 3;
     const replies = [missing("1", response)];
     const x = open("2.1", role, {
@@ -195,12 +196,12 @@ describe.each(roles)("on 2.1, a %s", (role) => {
       },
     });
     const outcome = x.call();
-    await expect(outcome).resolves.toEqual(invalid);
     await x.receive(missing("1", response), refused("1", response));
+    await expect(outcome).resolves.toEqual(invalid);
     expect(x.written.map(([type]) => type)).toEqual([2, 5]);
     expect(x.faults().filter(({ type }) => type !== "refused-frame")).toEqual([
+      late("unmatched"),
       { type: "invalid-response", messageId: "1", action },
-      late("duplicate"),
       late("duplicate"),
     ]);
   });

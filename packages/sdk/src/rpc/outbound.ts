@@ -222,11 +222,6 @@ interface SlotHolder<Context, Value, Failure> {
   reply(result: Result<Value, Failure>): void;
 }
 
-/** Why a write did not start: the transport never had the text. */
-class NotStarted {
-  constructor(readonly cause: unknown) {}
-}
-
 const MAX_ID_COLLISIONS = 16;
 
 const defaultLimits: QueueLimits = { maxMessages: 64, maxBytes: 2 ** 20 };
@@ -407,16 +402,30 @@ export function createOutbound<Context, Value, Failure>(
     slot = undefined;
   };
 
+  /** Ends a job that the transport never had: the peer owes no answer. */
+  const giveUp = (job: Job, cause: unknown): void => {
+    if (live.has(job)) job.fail({ kind: "transport", cause });
+    if (slot?.job === job) release(slot);
+  };
+
   /**
    * The write of a job. The transport may call back, or throw, before it returns.
-   * Rejects with a {@link NotStarted} when the transport did not get the text.
+   * Undefined when the write did not start: the job has ended.
    */
-  const handOver = (job: Job): Promise<void> => {
+  const handOver = (job: Job): Promise<void> | undefined => {
     try {
       job.started();
     } catch (cause) {
-      return Promise.reject(new NotStarted(cause));
+      // At once: a reply in the same turn finds no CALL in flight.
+      giveUp(job, cause);
+      return undefined;
     }
+    // What the scheduler or a callback did meanwhile may have ended it: it is not written.
+    if (!live.has(job)) {
+      giveUp(job, undefined);
+      return undefined;
+    }
+    job.state = "writing";
     try {
       return Promise.resolve(write(job.raw));
     } catch (cause) {
@@ -426,22 +435,24 @@ export function createOutbound<Context, Value, Failure>(
 
   const start = (job: Job): void => {
     writing = true;
-    job.state = "writing";
+    const handed = handOver(job);
+    // The pump goes on with the next text.
+    if (handed === undefined) {
+      writing = false;
+      return;
+    }
     // At once when the write ends: events follow the order of the exchange. What
     // is sent while they are told still waits, and is bounded: `writing` is true
     // until the next text can start.
-    handOver(job).then(
+    handed.then(
       () => {
         job.written();
         writing = false;
         pump();
       },
       (error: unknown) => {
-        if (error instanceof NotStarted || error instanceof NotTransmittedError) {
-          // Not handed over: the peer owes no answer.
-          const cause = error instanceof NotStarted ? error.cause : error;
-          if (live.has(job)) job.fail({ kind: "transport", cause });
-          if (slot?.job === job) release(slot);
+        if (error instanceof NotTransmittedError) {
+          giveUp(job, error);
         } else {
           // Perhaps handed over, in part or whole (implementation policy).
           if (live.has(job)) {
@@ -489,14 +500,11 @@ export function createOutbound<Context, Value, Failure>(
     });
     // Whether its write started.
     let used = false;
-    // A reply may come before, while the write deadline is being set.
-    let replied = false;
     const end = (
       state: OperationState,
       result: Result<T, E | OutboundFailure>,
       answered = false,
     ): void => {
-      replied ||= answered;
       dequeue(job);
       job.state = state;
       live.delete(job);
@@ -504,7 +512,7 @@ export function createOutbound<Context, Value, Failure>(
       ignoreErrors(() => signal?.removeEventListener("abort", abort));
       if (messageId !== undefined) {
         liveIds.delete(messageId);
-        if (used) record(messageId, replied);
+        if (used) record(messageId, answered);
       }
       resolve(result);
     };
@@ -517,8 +525,10 @@ export function createOutbound<Context, Value, Failure>(
       isTaken: () => messageId !== undefined && history.has(messageId),
       started() {
         on.started();
+        // Ended meanwhile, it is not written: its id stays free.
+        if (!live.has(job)) return;
         used = true;
-        if (messageId !== undefined) record(messageId, replied);
+        if (messageId !== undefined) record(messageId, false);
       },
       written() {
         if (written) ignoreErrors(written);
@@ -548,10 +558,13 @@ export function createOutbound<Context, Value, Failure>(
     if (signal?.aborted) return job.fail({ kind: "canceled", cause: signal.reason });
     const { backlog, bytes } = job;
     // Behind the SENDs and the replies, even if nothing is written yet. Only a CALL
-    // waits behind the CALLs, and for the one in flight.
+    // waits behind the CALLs, and for the one in flight. Anything submitted while a
+    // CALL taken and not yet started sets its deadlines counts as waiting, for the
+    // bound only: a SEND or a reply is still written before that CALL.
     const waits =
       writing ||
       direct.size > 0 ||
+      (calls.messages > 0 && slot === undefined) ||
       (backlog === calls && (backlog.messages > 0 || slot !== undefined));
     const isFull = backlog.messages >= maxMessages || backlog.bytes + bytes > maxBytes;
     if (bytes > maxBytes || (waits && isFull)) return job.fail({ kind: "queue-full" });
@@ -586,9 +599,11 @@ export function createOutbound<Context, Value, Failure>(
         },
         {
           started() {
-            slot = holder;
             disarm(job, "queue");
             arm(job, "write", deadlines.writeMs, () => expire(job, "write"));
+            // Only now: a reply that comes while the deadline is set answers no CALL
+            // that the peer has.
+            if (live.has(job)) slot = holder;
           },
           written() {
             // The reply, or the end of the connection, came first.
