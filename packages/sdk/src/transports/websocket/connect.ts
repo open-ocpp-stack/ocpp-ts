@@ -172,17 +172,26 @@ export function connectWebSocket<const S extends Endpoint<"station", Offers>>(
         }
       }
     };
+    let abort = (): void => {};
     const cancel = endpoint.scheduler.schedule(handshakeTimeoutMs, () => {
       if (settled) return;
       settled = true;
       abort();
       fail({ kind: "timeout" });
     });
-    const abort = client.open(
-      target,
-      protocols,
-      { maxFrameBytes: socketLimits.maxFrameBytes ?? DEFAULT_MAX_FRAME_BYTES },
-      done,
-    );
+    try {
+      abort = client.open(
+        target,
+        protocols,
+        { maxFrameBytes: socketLimits.maxFrameBytes ?? DEFAULT_MAX_FRAME_BYTES },
+        done,
+      );
+    } catch {
+      // A client adapter that throws opened nothing: what it says is not kept.
+      if (settled) return;
+      settled = true;
+      cancel();
+      fail({ kind: "network" });
+    }
   });
 }

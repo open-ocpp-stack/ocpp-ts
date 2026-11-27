@@ -180,6 +180,25 @@ describe("connectWebSocket", () => {
     expect(opened[0]?.aborted).toBe(true);
   });
 
+  it("fails as network when the client throws on open, and cancels its timeout", async () => {
+    const time = createVirtualTime();
+    const endpoint = createStation({ offers: [offer16], ...time });
+    const client: ClientAdapter = {
+      open() {
+        throw new Error("No socket");
+      },
+    };
+    const outcome = await connectWebSocket(endpoint, {
+      url: "ws://h",
+      identity: "CP1",
+      client,
+      limits: { handshakeTimeoutMs: 500 },
+    });
+    expect(outcome).toStrictEqual({ ok: false, error: { kind: "network" } });
+    expect(time.pending).toBe(0);
+    await expect(time.advance(500)).resolves.toBeUndefined();
+  });
+
   it("opens a session in its connection, which close ends once with 1000", async () => {
     const endpoint = station([offer21, offer16]);
     const told: string[] = [];
