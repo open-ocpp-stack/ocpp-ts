@@ -248,6 +248,37 @@ describe("a connector with reconnect, closed", () => {
     expect(connection.state).toBe("closed");
     expect(time.pending).toBe(0);
   });
+
+  // The handshake has settled: the abort finds no listener, and the attempt
+  // opens a connection that the connector did not take.
+  it("from the ids of its attempt, closes the connection the attempt opened", async () => {
+    const seeded = createSeededIds(5);
+    let closeFrom: (() => void) | undefined;
+    const ids: IdGenerator = {
+      next() {
+        const now = closeFrom;
+        closeFrom = undefined;
+        now?.();
+        return seeded.next();
+      },
+    };
+    const { time, open, flush, opens, connection, socket } = await connected({ ids });
+    const { connectionId } = connection;
+    socket.ends(1006, false);
+    await flush();
+    await time.advance(1000);
+    let closing: Promise<void> | undefined;
+    closeFrom = () => void (closing = close(connection));
+    const next = open(1);
+    expect(closing).toBeDefined();
+    await closing;
+    expect(next.closes).toStrictEqual([1000]);
+    expect(opens()).toHaveLength(2);
+    expect(connection.state).toBe("closed");
+    expect(connection.connectionId).toBe(opens()[1]);
+    expect(connection.connectionId).not.toBe(connectionId);
+    expect(time.pending).toBe(0);
+  });
 });
 
 describe("a connector with reconnect, whose first attempt fails", () => {
@@ -386,5 +417,30 @@ describe("the connection ids of a connector", () => {
     expect(connection.state).toBe("closed");
     expect(time.pending).toBe(0);
     await expect(close(connection)).rejects.toBe(failing);
+  });
+
+  it("reject the first connect, and free the identity, when the ids fail", async () => {
+    const failing = new Error("ids failed");
+    let fail = true;
+    const seeded = createSeededIds(3);
+    const ids: IdGenerator = {
+      next() {
+        if (fail) throw failing;
+        return seeded.next();
+      },
+    };
+    const { time, opened, connect, open } = setup({ ids });
+    const first = connect();
+    const socket = open(0);
+    await expect(first).rejects.toBe(failing);
+    expect(socket.closes).toStrictEqual([1011]);
+    expect(time.pending).toBe(0);
+    fail = false;
+    const second = connect();
+    expect(opened).toHaveLength(2);
+    open(1);
+    const result = await second;
+    expect(result.ok).toBe(true);
+    if (result.ok) await close(result.value);
   });
 });
