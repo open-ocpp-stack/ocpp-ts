@@ -2,7 +2,7 @@
 // the CALL of a station in flight gets its reply, then the station sees the
 // close of the CSMS, 1001. The ws server adapter and the ws client, on
 // 127.0.0.1 port 0.
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import WebSocket from "ws";
 
@@ -62,6 +62,10 @@ describe("a listener closing with a drain over the loopback", () => {
     expect(await replied).toStrictEqual({ ok: true, value: heartbeat });
     await closing;
     expect(listener.state).toBe("closed");
+    // The CSMS side ends with its socket; the ws client of the station may
+    // tell its close a little later. Closing the station before then would
+    // end it with 1000, locally, and race the 1001 under test.
+    await vi.waitFor(() => expect(told).not.toHaveLength(0), { timeout: 2000 });
     await close(connection);
     expect(told).toMatchObject([{ type: "connection-closed", code: 1001, initiator: "peer" }]);
   });
