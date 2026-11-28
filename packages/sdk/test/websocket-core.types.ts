@@ -38,6 +38,16 @@ export const mismatch: HandshakeFailure = {
   selected: "ocpp2.1",
 };
 export const identity: HandshakeFailure = { kind: "identity", reason: "too-long" };
+export type IdentityReasons = Expect<
+  Equal<
+    Extract<HandshakeFailure, { kind: "identity" }>["reason"],
+    "missing" | "malformed" | "too-long" | "unknown"
+  >
+>;
+// An identity authorize does not know (#215).
+export const unknownIdentity: HandshakeFailure = { kind: "identity", reason: "unknown" };
+// @ts-expect-error The reason is the failure's, not authorize's.
+export const authorizeReason: HandshakeFailure = { kind: "identity", reason: "unknown-identity" };
 // @ts-expect-error An identity failure says why.
 export const noReason: HandshakeFailure = { kind: "identity" };
 export const duplicate: HandshakeFailure = { kind: "duplicate-identity" };

@@ -36,8 +36,16 @@ export interface AuthorizeRequest {
   readonly remoteAddress?: string;
 }
 
-/** What `authorize` decides: anything but `{ ok: true }` refuses. */
-export type AuthorizeDecision = { readonly ok: true } | { readonly ok: false };
+/**
+ * What `authorize` decides: anything but `{ ok: true }` refuses, with 401,
+ * which does not tell a peer whether the identity exists (implementation
+ * policy). A refusal with exactly `reason: "unknown-identity"` says the
+ * application does not know the station identity, and opts into the 404
+ * that J16 §3.2, J201 §3.2 and J21 §3.3 ask for ("SHOULD").
+ */
+export type AuthorizeDecision =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly reason?: "unknown-identity" };
 
 /** Decides whether a request that passed every check of its profile gets a connection. */
 export type Authorize = (
@@ -47,11 +55,12 @@ export type Authorize = (
 /**
  * What `authorize` decides at profile 3: it accepts with the serial number
  * of the station of `identity`, as the application knows it. Anything but
- * `{ ok: true, serialNumber }` refuses.
+ * `{ ok: true, serialNumber }` refuses, with 401, or with 404 for
+ * `reason: "unknown-identity"`, as {@link AuthorizeDecision} does.
  */
 export type CertificateAuthorizeDecision =
   | { readonly ok: true; readonly serialNumber: string }
-  | { readonly ok: false };
+  | { readonly ok: false; readonly reason?: "unknown-identity" };
 
 /**
  * The `authorize` of a profile 3 listener. Once it accepts, the SDK drops
@@ -127,6 +136,16 @@ export interface Refusal {
 export const authRefused = Object.freeze({
   failure: Object.freeze({ kind: "auth-refused" }),
   status: 401,
+});
+
+/**
+ * The refusal of an identity `authorize` does not know: 404, `identity` /
+ * `unknown`, as a malformed identity gets. Only when `authorize` says so: a
+ * 404 tells which identities exist.
+ */
+const unknownIdentity: Refusal = Object.freeze({
+  failure: Object.freeze({ kind: "identity", reason: "unknown" }),
+  status: 404,
 });
 
 /**
@@ -209,11 +228,12 @@ export function checkSecurity(
   };
   const decide = (decision: unknown): Refusal | undefined => {
     if (typeof decision !== "object" || decision === null) return authRefused;
-    const { ok, serialNumber } = decision as {
+    const { ok, serialNumber, reason } = decision as {
       readonly ok?: unknown;
       readonly serialNumber?: unknown;
+      readonly reason?: unknown;
     };
-    if (ok !== true) return authRefused;
+    if (ok !== true) return reason === "unknown-identity" ? unknownIdentity : authRefused;
     if (profile !== 3) return undefined;
     const cn = peerCertificate?.subjectCN;
     return typeof serialNumber === "string" && serialNumber !== "" && serialNumber === cn

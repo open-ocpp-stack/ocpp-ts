@@ -466,6 +466,62 @@ describe("the security of listenWebSocket", () => {
     expect(told).toHaveLength(1);
   });
 
+  // #215: the 404 SHOULD of J16 §3.2, J201 §3.2 and J21 §3.3, as the
+  // application's opt-in; every other refusal keeps 401.
+  it.each<readonly [string, 1 | 3 | undefined, Connection]>([
+    ["profile 0", undefined, {}],
+    ["profile 1", 1, { headers: { Authorization: basic("CP1") } }],
+    ["profile 3", 3, { secure: true, peerCertificate: certificate() }],
+  ])(
+    "answers 404 to an identity authorize does not know, at %s",
+    async (_c, profile, connection) => {
+      const { csms, told } = setup();
+      const fake = adapter();
+      const { asked, authorize } = recording(() => ({ ok: false, reason: "unknown-identity" }));
+      const security = profile === undefined ? {} : { security: { profile } };
+      const options = { server: fake.server, ...security, authorize };
+      listen(csms, options as Parameters<typeof listenWebSocket>[1]);
+      const request = fake.request("/CP1", connection);
+      await settle();
+      expect(asked).toHaveLength(1);
+      expect(request.answer).toStrictEqual({ refused: 404 });
+      expect(told).toStrictEqual([
+        {
+          type: "handshake-rejected",
+          failure: { kind: "identity", reason: "unknown" },
+          identity: "CP1",
+          sequence: 1,
+          at: expect.any(String),
+        },
+      ]);
+    },
+  );
+
+  it.each<readonly [string, unknown]>([
+    ["a plain refusal", { ok: false }],
+    ["another reason", { ok: false, reason: "bogus" }],
+    ["a reason that is not a string", { ok: false, reason: 404 }],
+    ["a reason in another case", { ok: false, reason: "Unknown-Identity" }],
+  ])("keeps 401 and auth-refused for %s", async (_case, decision) => {
+    for (const profile of [1, 3] as const) {
+      const { csms, told } = setup();
+      const fake = adapter();
+      const { authorize } = recording(() => decision);
+      listen(csms, { server: fake.server, security: { profile }, authorize });
+      const request = fake.request("/CP1", {
+        secure: true,
+        peerCertificate: certificate(),
+        headers: { Authorization: basic("CP1") },
+      });
+      await settle();
+      expect(request.answer).toStrictEqual({ refused: 401 });
+      expect(told).toMatchObject([
+        { type: "handshake-rejected", failure: { kind: "auth-refused" }, identity: "CP1" },
+      ]);
+      expect(told).toHaveLength(1);
+    }
+  });
+
   it("leaves the CN alone at profile 2, whatever serial number authorize gives", async () => {
     const { csms } = setup();
     const fake = adapter();

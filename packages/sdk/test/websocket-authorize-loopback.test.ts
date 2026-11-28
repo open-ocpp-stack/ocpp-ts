@@ -108,6 +108,41 @@ describe("a profile 1 listener over ws", () => {
     expect(csms.told).toHaveLength(1);
   });
 
+  it("answers 404 to an identity authorize does not know, as to a malformed one", async () => {
+    const csms = await listening({ profile: 1 }, (request) =>
+      request.identity === "AL1000" ? { ok: false, reason: "unknown-identity" } : { ok: false },
+    );
+    const authorization = encodeBasicAuthorization("AL1000", fromHex(KEY));
+    const unknown = await rawUpgrade(csms.url, "/ocpp/AL1000", {
+      "Sec-WebSocket-Protocol": "ocpp1.6",
+      Authorization: authorization,
+    });
+    const malformed = await rawUpgrade(csms.url, "/ocpp/AL%", {
+      "Sec-WebSocket-Protocol": "ocpp1.6",
+      Authorization: authorization,
+    });
+    expect(unknown.status).toBe(404);
+    expect(unknown.headers).not.toHaveProperty("www-authenticate");
+    expect(unknown).toStrictEqual(malformed);
+    expect(csms.told).toMatchObject([
+      { failure: { kind: "identity", reason: "unknown" }, identity: "AL1000" },
+      { failure: { kind: "identity", reason: "malformed" } },
+    ]);
+    expect(csms.told).toHaveLength(2);
+  });
+
+  it("keeps 401 with its Basic challenge when authorize refuses the credentials", async () => {
+    const csms = await listening({ profile: 1 }, () => ({ ok: false }));
+    const answer = await rawUpgrade(csms.url, "/ocpp/AL1000", {
+      "Sec-WebSocket-Protocol": "ocpp1.6",
+      Authorization: encodeBasicAuthorization("AL1000", fromHex(WRONG)),
+    });
+    expect(answer.status).toBe(401);
+    expect(answer.headers["www-authenticate"]).toBe('Basic realm="OCPP"');
+    expect(csms.told).toMatchObject([{ failure: { kind: "auth-refused" } }]);
+    expect(csms.told).toHaveLength(1);
+  });
+
   it("refuses with 401 when authorize throws", async () => {
     const csms = await listening({ profile: 1 }, () => {
       throw new Error(`no ${KEY}`);
