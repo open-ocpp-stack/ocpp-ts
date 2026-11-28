@@ -181,7 +181,7 @@ const handlerLimits: fc.Arbitrary<HandlerLimits> = fc.oneof(
       maxInFlight: fc.constantFrom(1, 2, 3, 1_000),
       maxOverdue: fc.constantFrom(1, 2, 1_000),
       maxOrphanedPerIdentity: fc.constantFrom(1, 2, 1_000),
-      // Most often below the bound of an identity, which is checked first.
+      // Most often at or below the bound of an identity, which is checked first.
       maxOrphaned: fc.constantFrom(1, 1, 3, 1_000),
       deadlineMs: fc.constantFrom(null, 5, 20, 60),
     }),

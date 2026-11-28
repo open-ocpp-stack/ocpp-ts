@@ -266,6 +266,19 @@ const retained: Readonly<Record<string, Retained>> = {
     outcomes: ["outcome-unknown closed", "remote", "success"],
     met: ["overload orphaned-per-identity", "a connection after another"],
   },
+  "the bound of an identity refuses before the bound in all": {
+    handlers: { maxOrphanedPerIdentity: 1, maxOrphaned: 1 },
+    does: (x) => [
+      [x.submit()],
+      [x.disconnect],
+      [x.connect, x.submit()],
+      [x.answer],
+      [x.submit()],
+      [x.answer],
+    ],
+    outcomes: ["outcome-unknown closed", "remote", "success"],
+    met: ["overload orphaned-per-identity", "a connection after another"],
+  },
   "a handler running on another connection holds back a CALL": {
     handlers: { maxOrphanedPerIdentity: 1 },
     does: (x) => [[x.submit(), x.connect, x.submit()], [x.answer]],

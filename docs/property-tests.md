@@ -80,7 +80,8 @@ model counts the handlers that outlived their connection, and those running on t
 connections, by identity, and the orphaned ones of every identity in all: it predicts
 whether the bound of an identity or the bound in all refuses a message. A full run must
 meet a refusal at the bound in all that the handlers of another identity cause, and a
-handler that runs while those of another identity are at the bound of one. Message ids
+handler that runs while the handlers of both identities on its other connections, together,
+would reach the bound of one identity. Message ids
 are distinct by identity only, so the peer replies on a connection to the CALLs of its
 identity only. The numbers of
 the events of a session increase, and each text handed over has its event. A full run must
