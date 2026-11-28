@@ -27,7 +27,11 @@ export type HandshakeFailure =
   | { readonly kind: "tls"; readonly reason: "certificate" | "identity-mismatch" | "protocol" }
   | { readonly kind: "timeout" }
   | { readonly kind: "aborted" }
-  | { readonly kind: "limit"; readonly bound: "handshakes" | "connections" }
+  /**
+   * A limit of the listener: the handshakes in progress, the connections, or
+   * what a connection that replaces another keeps while that one ends.
+   */
+  | { readonly kind: "limit"; readonly bound: "handshakes" | "connections" | "kept" }
   /**
    * The identity already has a connection, and the listener refuses a second
    * one: implementation policy, as no edition says what to do (ADR 0016).

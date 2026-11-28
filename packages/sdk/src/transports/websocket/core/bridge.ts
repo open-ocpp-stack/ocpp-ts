@@ -82,8 +82,17 @@ export function initiatorOf(ours: Ours | undefined, clean: boolean): Initiator {
 /** Whether `text` has more than `max` bytes in UTF-8. */
 function exceeds(text: string, max: number): boolean {
   // A UTF-16 unit takes 1 to 3 bytes, and a surrogate pair 4.
-  if (text.length > max) return true;
   if (text.length * 3 <= max) return false;
+  return utf8Length(text, max) > max;
+}
+
+/**
+ * The bytes of `text` in UTF-8, or, once it has more than `max`, a number
+ * above `max`, counted no further.
+ */
+export function utf8Length(text: string, max = Number.POSITIVE_INFINITY): number {
+  // A UTF-16 unit takes 1 to 3 bytes, and a surrogate pair 4.
+  if (text.length > max) return text.length;
   let bytes = 0;
   for (let index = 0; index < text.length; index += 1) {
     const unit = text.charCodeAt(index);
@@ -93,9 +102,9 @@ function exceeds(text: string, max: number): boolean {
       bytes += 4;
       index += 1;
     } else bytes += 3;
-    if (bytes > max) return true;
+    if (bytes > max) return bytes;
   }
-  return false;
+  return bytes;
 }
 
 /**

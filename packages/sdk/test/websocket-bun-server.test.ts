@@ -342,6 +342,35 @@ describe("the Bun server adapter", () => {
     ]);
     expect(told).toHaveLength(1);
   });
+
+  it("terminates a replacement beyond the frames it keeps while the first never closes", async () => {
+    const csms = createCsms({ offers: [offer16] });
+    const told: EndpointEvent[] = [];
+    endpointInternals(csms, "csms").events.on((event) => told.push(event));
+    const adapter = bunServerAdapter();
+    // Not closed after the test: its silent first socket would never end.
+    listenWebSocket(csms, { server: adapter, limits: { pingIntervalMs: 0, maxKeptFrames: 3 } });
+    const { server, upgrades } = fakeServer();
+    const sockets: FakeBunSocket[] = [];
+    for (let index = 0; index < 2; index += 1) {
+      const headers = { "Sec-WebSocket-Protocol": "ocpp1.6" };
+      expect(await adapter.fetch(upgradeRequest("/CP1", headers), server)).toBeUndefined();
+      // Silent: neither answers a close.
+      const ws = fakeSocket(upgrades.at(-1)?.data);
+      sockets.push(ws);
+      adapter.websocket.open(ws);
+    }
+    const [first, second] = sockets;
+    expect(first?.closes).toStrictEqual([1000]);
+    if (second === undefined) throw new Error("No second socket");
+    for (let index = 0; index < 3; index += 1) adapter.websocket.message(second, "[2]");
+    expect(second.terminated).toBe(false);
+    adapter.websocket.message(second, "[2]");
+    expect(second).toMatchObject({ terminated: true, closes: [] });
+    expect(told.filter(({ type }) => type === "handshake-rejected")).toMatchObject([
+      { failure: { kind: "limit", bound: "kept" }, identity: "CP1" },
+    ]);
+  });
 });
 
 // The wire facts that only Bun can show, from `websocket-bun-runtime.ts` run by

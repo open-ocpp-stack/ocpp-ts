@@ -45,6 +45,10 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 - A session no longer writes a text that ended while its write deadline was set: it ends as `canceled` or `closed`, and a scheduler that throws there leaves no CALL in flight, so a reply in the same turn is `unmatched` and answered with no CALLRESULTERROR. With a bound of 0, what a scheduler sends while a CALL that starts at once sets its deadlines is refused as `queue-full`, and no `late-response` follows the end of the connection.
 - A reply that settles a CALL tells no `compatibility` report and no `invalid-response` once the connection has ended, whether a listener of its report or the write of the next CALL ended it. The CALL still settles.
 
+### Security
+
+- A WebSocket connection that replaces another of its identity keeps at most `maxKeptFrames` events (64 by default) and `maxKeptBytes` bytes of text (1 MiB) while the first ends. Beyond, its handshake fails as a `limit` with `bound: "kept"` and its socket is terminated at once. Before, a peer holding both connections, the first never answering its close, could make the listener keep its throughput for up to `handshakeTimeoutMs`. See [WebSocket transport](docs/websocket.md#a-second-connection-of-an-identity).
+
 ## [0.0.1-alpha.2] - 2026-11-26
 
 ### Added

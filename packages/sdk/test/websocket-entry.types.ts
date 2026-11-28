@@ -97,6 +97,15 @@ const listenOptions: ListenWebSocketOptions = {
   duplicates: "replace",
 };
 export const listener: WebSocketListener = listenWebSocket(csms, listenOptions);
+export const keptLimits: WebSocketListenerLimits = { maxKeptFrames: 64, maxKeptBytes: 1_048_576 };
+export const keptFramesAsText: WebSocketListenerLimits = {
+  // @ts-expect-error The frames a replacement keeps are a number.
+  maxKeptFrames: "64",
+};
+export const keptBytesAsText: WebSocketListenerLimits = {
+  // @ts-expect-error The bytes a replacement keeps are a number.
+  maxKeptBytes: "1048576",
+};
 const closeOptions: CloseOptions = { drain: 5000 };
 export const stopping: Promise<void> = close(listener, closeOptions);
 

@@ -20,6 +20,8 @@ import { offer16, offer201, offer21, untyped } from "./session-peer.js";
 interface FakeSocket extends AcceptedSocket {
   readonly peer: SocketListener;
   readonly closes: number[];
+  /** What the core sent it, in order. */
+  readonly sent: string[];
   readonly terminated: boolean;
 }
 
@@ -27,10 +29,12 @@ interface FakeSocket extends AcceptedSocket {
 function socket(path: string, silent = false): FakeSocket {
   let peer: SocketListener | undefined;
   const closes: number[] = [];
+  const sent: string[] = [];
   let terminated = false;
   return {
     readyState: 1,
     closes,
+    sent,
     get terminated() {
       return terminated;
     },
@@ -43,7 +47,7 @@ function socket(path: string, silent = false): FakeSocket {
       if (peer === undefined) throw new Error("Nothing listens");
       return peer;
     },
-    send: () => {},
+    send: (text) => void sent.push(text),
     close(code) {
       closes.push(code);
       if (!silent) queueMicrotask(() => peer?.close(code, true));
@@ -269,6 +273,9 @@ describe("the limits of a listener", () => {
     { handshakeTimeoutMs: 0 },
     { handshakeTimeoutMs: Number.NaN },
     { handshakeTimeoutMs: Number.POSITIVE_INFINITY },
+    ...["maxKeptFrames", "maxKeptBytes"].flatMap((name) =>
+      [-1, 1.5, 2 ** 31, Number.NaN, "64"].map((value) => ({ [name]: value })),
+    ),
   ])("throws a TypeError on %o, before listening", (limits) => {
     const { csms } = setup();
     const fake = adapter();
@@ -334,6 +341,8 @@ describe("the limits of a listener", () => {
     for (const limits of [
       { maxPendingHandshakes: 0, maxConnections: 0, pingIntervalMs: 0, pongTimeoutMs: 0 },
       { maxConnections: Number.POSITIVE_INFINITY, maxFrameBytes: 2 ** 31 - 1 },
+      { maxKeptFrames: 0, maxKeptBytes: 0 },
+      { maxKeptFrames: 2 ** 31 - 1, maxKeptBytes: 2 ** 31 - 1 },
     ]) {
       expect(() => listen(csms, { server: adapter().server, limits })).not.toThrow();
     }
@@ -474,6 +483,85 @@ describe("a second connection of an identity", () => {
     ]);
     expect(after[1]).toMatchObject({ bound: "binary-frame", identity: "CP1" });
     expect(second.closes).toStrictEqual([1003]);
+  });
+
+  /** A second connection of CP1 accepted, while the first never answers its close. */
+  function replacing(limits?: Record<string, unknown>) {
+    const { csms, told, types } = setup();
+    const fake = adapter({ hold: true, silent: true });
+    // Not closed after the test: its silent peers would never end.
+    listenWebSocket(csms, { server: fake.server, ...(limits && { limits: limits as never }) });
+    const first = fake.request("/CP1", ["ocpp1.6"]).complete();
+    const second = fake.request("/CP1", ["ocpp1.6"]).complete();
+    expect(first.closes).toStrictEqual([1000]);
+    const rejected = () => told.filter(({ type }) => type === "handshake-rejected");
+    return { told, types, first, second, rejected };
+  }
+
+  it("fails a replacement beyond the 64 frames kept by default, and terminates it", async () => {
+    const { told, types, first, second, rejected } = replacing();
+    for (let index = 0; index < 64; index += 1) second.peer.text("[2]");
+    expect(rejected()).toHaveLength(0);
+    second.peer.text("[2]");
+    expect(second.terminated).toBe(true);
+    // Terminated, not closed: no closing handshake is waited for.
+    expect(second.closes).toStrictEqual([]);
+    expect(told.slice(-2)).toMatchObject([
+      { type: "limit", bound: "kept" },
+      { type: "handshake-rejected", failure: { kind: "limit", bound: "kept" }, identity: "CP1" },
+    ]);
+    // What follows the overflow, the close of the terminate included, tells nothing.
+    second.peer.text("[2]");
+    await settle();
+    expect(rejected()).toHaveLength(1);
+    first.peer.close(1000, true);
+    await settle();
+    expect(types().filter((type) => type === "session-opened")).toHaveLength(1);
+    expect(types().at(-1)).toBe("connection-closed");
+  });
+
+  it("counts every event kept against maxKeptFrames, a close included", async () => {
+    for (const last of ["binary", "oversized", "pong", "error", "close"] as const) {
+      const { second, rejected } = replacing({ maxKeptFrames: 2 });
+      second.peer.pong();
+      second.peer.text("[2]");
+      expect(rejected()).toHaveLength(0);
+      if (last === "close") second.peer.close(1000, true);
+      else second.peer[last]();
+      expect(second.terminated).toBe(true);
+      await settle();
+      expect(rejected()).toMatchObject([{ failure: { kind: "limit", bound: "kept" } }]);
+    }
+  });
+
+  it("fails a replacement beyond maxKeptBytes kept, counted in UTF-8", async () => {
+    const { second, rejected } = replacing({ maxKeptBytes: 4 });
+    // Two UTF-16 units, four bytes: at the bound.
+    second.peer.text("éé");
+    expect(rejected()).toHaveLength(0);
+    second.peer.text("a");
+    expect(second.terminated).toBe(true);
+    expect(rejected()).toMatchObject([{ failure: { kind: "limit", bound: "kept" } }]);
+  });
+
+  it("keeps the default of the kept bounds given as undefined", () => {
+    const { second, rejected } = replacing({ maxKeptFrames: undefined, maxKeptBytes: undefined });
+    for (let index = 0; index < 64; index += 1) second.peer.text("[2]");
+    expect(rejected()).toHaveLength(0);
+    second.peer.text("[2]");
+    expect(rejected()).toMatchObject([{ failure: { kind: "limit", bound: "kept" } }]);
+  });
+
+  it("hands the frames kept within the bounds to the session in order, once the first ends", async () => {
+    const { types, first, second, rejected } = replacing({ maxKeptFrames: 3 });
+    for (const id of ["m1", "m2", "m3"]) second.peer.text(`[2,"${id}","Heartbeat",{}]`);
+    first.peer.close(1000, true);
+    await settle();
+    expect(rejected()).toHaveLength(0);
+    expect(types().filter((type) => type === "session-opened")).toHaveLength(2);
+    expect(second.terminated).toBe(false);
+    const ids = second.sent.map((text) => (JSON.parse(text) as unknown[])[1]);
+    expect(ids).toStrictEqual(["m1", "m2", "m3"]);
   });
 
   it("leaves the first untouched when it is refused, and the next one still replaces it", async () => {
