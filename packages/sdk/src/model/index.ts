@@ -16,7 +16,13 @@ export type Binding = "json" | "soap";
 export type Role = "station" | "csms";
 export type BindingFor<V extends Version> = V extends "1.2" | "1.5" | "1.6" ? Binding : "json";
 
+/**
+ * The profiles a session can have. OCPP 1.2 and 1.5 are JSON only, on the
+ * binding this project derives (ADR 0008), not an OCA one.
+ */
 export type ProtocolProfile =
+  | { readonly version: "1.2"; readonly binding: "json" }
+  | { readonly version: "1.5"; readonly binding: "json" }
   | { readonly version: "1.6"; readonly binding: "json" }
   | { readonly version: "1.6"; readonly binding: "soap" }
   | { readonly version: "2.0.1"; readonly binding: "json" }

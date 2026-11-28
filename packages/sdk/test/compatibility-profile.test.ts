@@ -145,9 +145,9 @@ describe("defineCompatibilityProfile", () => {
     expect(() => define([nullRule], versions)).toThrow(TypeError);
   });
 
-  // Rules for OCPP 1.2 and 1.5 wait for M4: no session has these versions.
+  // Rules for OCPP 1.2 and 1.5 wait for M4, although these versions have sessions.
   it.each([[["1.2"]], [["1.5"]], [["1.6", "1.5"]], [["1.2", "2.0.1"]]])(
-    "refuses a version without sessions, in %j",
+    "refuses a version without rules, in %j",
     (versions) => {
       const legacy = versions.find((version) => version === "1.2" || version === "1.5");
       expect(() => define([nullRule], versions)).toThrow(

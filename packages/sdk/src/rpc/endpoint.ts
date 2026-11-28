@@ -85,7 +85,7 @@ export interface NegotiationFailure {
 }
 
 interface OfferOptions<V extends OfferVersion, X extends ActionDescriptor> {
-  /** OCPP 1.2 and 1.5 have no session. */
+  /** OCPP 1.2 and 1.5 are on the JSON binding this project derives (ADR 0008). */
   readonly version: V;
   readonly binding: "json";
   /** Schema set of the same version. */

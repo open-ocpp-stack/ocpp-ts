@@ -6,13 +6,16 @@ import type { Result, Version } from "../../../model/index.js";
 import { firstCommonOffer } from "../../../rpc/endpoint.js";
 import type { HandshakeFailure } from "../../../rpc/handshake.js";
 
-type JsonVersion = "1.6" | "2.0.1" | "2.1";
+export type JsonVersion = "1.6" | "2.0.1" | "2.1";
 
 const tokens: Readonly<Record<JsonVersion, string>> = Object.freeze({
   "1.6": "ocpp1.6",
   "2.0.1": "ocpp2.0.1",
   "2.1": "ocpp2.1",
 });
+
+// OCPP 1.2 and 1.5 have sessions but no token here, which is #90.
+const tokenOf: Readonly<Partial<Record<Version, string>>> = tokens;
 
 /** The version of a token this SDK speaks over JSON; matched as is, case included. */
 function versionOf(token: string): JsonVersion | undefined {
@@ -82,16 +85,16 @@ function reported(offered: readonly string[]): string[] {
  * must be one of them. Implementation policy: what a client does when the
  * server selects none, or another one, is "Not found" in the pinned sources.
  */
-export function checkSelected<O extends { readonly version: JsonVersion }>(
+export function checkSelected<O extends { readonly version: Version }>(
   selected: string | undefined,
   offers: readonly O[],
 ): Result<O, HandshakeFailure> {
   if (selected === undefined || selected === "") {
     return { ok: false, error: { kind: "subprotocol-absent" } };
   }
-  const offer = offers.find(({ version }) => tokens[version] === selected);
+  const offer = offers.find(({ version }) => tokenOf[version] === selected);
   if (offer !== undefined) return { ok: true, value: offer };
-  const offered = offers.map(({ version }) => tokens[version]);
+  const offered = offers.flatMap(({ version }) => tokenOf[version] ?? []);
   return {
     ok: false,
     error: { kind: "subprotocol-mismatch", offered: Object.freeze(offered), selected },

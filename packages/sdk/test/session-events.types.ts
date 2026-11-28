@@ -172,7 +172,7 @@ onEvent(session, "compatibility", ({ rules, failure }) => {
     void [names, rule.reason];
   }
   const code: string | undefined = failure?.code;
-  const version: "1.6" | "2.0.1" | "2.1" | undefined = failure?.version;
+  const version: "1.2" | "1.5" | "1.6" | "2.0.1" | "2.1" | undefined = failure?.version;
   void [code, version];
   for (const diagnostic of failure?.diagnostics ?? []) {
     const told: readonly [string, string, string] = [

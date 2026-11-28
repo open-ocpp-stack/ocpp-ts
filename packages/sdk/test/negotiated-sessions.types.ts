@@ -342,16 +342,19 @@ async function genericCalls<X extends ActionDescriptor>(generic: Station<X>) {
 
 // @ts-expect-error The profile of an offer is JSON.
 export type Soap = Offer<"1.6", "soap">;
-// @ts-expect-error OCPP 1.2 is not offered.
+// OCPP 1.2 and 1.5 are offered on the derived JSON binding (ADR 0008).
 export type Offer12 = Offer<"1.2">;
-// @ts-expect-error OCPP 1.5 is not offered.
 export type Offer15 = Offer<"1.5">;
+// @ts-expect-error OCPP 1.2 has no SOAP offer.
+export type Soap12 = Offer<"1.2", "soap">;
 
 function definitions() {
-  // @ts-expect-error OCPP 1.2 is not offered.
   defineOffer({ ...json, version: "1.2", schemas: schemas12 });
-  // @ts-expect-error OCPP 1.5 is not offered.
   defineOffer({ ...json, version: "1.5", schemas: schemas15 });
+  // @ts-expect-error The schemas of OCPP 1.5 are not those of 1.2.
+  defineOffer({ ...json, version: "1.2", schemas: schemas15 });
+  // @ts-expect-error OCPP 1.5 has no SOAP offer.
+  defineOffer({ version: "1.5", binding: "soap", schemas: schemas15 });
   // @ts-expect-error SOAP is not offered.
   defineOffer({ version: "1.6", binding: "soap", schemas: schemas16 });
   // @ts-expect-error OCPP 2.x has no SOAP binding.

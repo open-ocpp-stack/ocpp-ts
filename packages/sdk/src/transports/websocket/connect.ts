@@ -19,6 +19,7 @@ import type { ClientAdapter } from "./core/client.js";
 import { encodeIdentity } from "./core/identity.js";
 import { checkDelay, checkSocketLimits } from "./core/limits.js";
 import { subprotocolOf } from "./core/subprotocol.js";
+import type { JsonVersion } from "./core/subprotocol.js";
 import { planSecurity } from "./security.js";
 import type { WebSocketConfigurationError, WebSocketSecurity } from "./security.js";
 
@@ -174,7 +175,8 @@ export function connectWebSocket<const S extends Endpoint<"station", Offers>>(
   const offers: readonly OfferInternals[] = endpoint.offers.map((offer) =>
     offerOfConnection(offer, overrides.station),
   );
-  const protocols = offers.map(({ version }) => subprotocolOf(version));
+  // Type only: `defineOffer` refuses OCPP 1.2 and 1.5, which have no token (#90).
+  const protocols = offers.map(({ version }) => subprotocolOf(version as JsonVersion));
   let segment = "";
   for (const { version } of offers) {
     const encoded = encodeIdentity(identity, version);
