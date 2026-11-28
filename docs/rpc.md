@@ -1424,6 +1424,31 @@ export async function watch(): Promise<number> {
 - The stream is a listener of the endpoint like the others: it gets the events of each
   session in `sequence` order, and nothing of a session after its `session-ended`.
 
+`buffer` bounds the number of events a stream holds, and nothing bounds their volume
+separately ([#214][i214]): the size of an event is already bounded by what it carries.
+
+- An event carries no payload: a diagnostic keeps only its `keyword`, `category`, `code` and
+  `rule`, and what the peer sent goes only to the `capture` of an offer, right after the
+  event. The other fields are numbers, booleans, names this SDK defines, and the
+  `connectionId` and `at` it generates.
+- The strings a peer chooses are bounded before any event, as [events](#events) says: the
+  message id of a `refused-frame` has 37 UTF-16 code units at most, every other message id
+  36 (J16 §4.1.4, P4 §4.1.4), and an action reaches an event only once the session admitted
+  it, as one of its edition or of the offer's registry. On the CSMS side, the
+  subprotocols of a `handshake-rejected` keep at most 8 tokens of at most 32 characters;
+  on the station side, its `selected` is the server's header, bounded by the runtime's
+  response header limit.
+- The station identity is bounded from 2.0.1, to 48 characters (J201 §3.1.1, J21 §3.1.1),
+  before any event. OCPP 1.6 gives no maximum, and the SDK invents none: a 1.6 identity is
+  bounded only by the runtime's request header limit. An opt-in maximum is tracked by
+  [#231][i231].
+
+The stream is the sink: read it with `for await`, at the pace of the reader. No sink API is
+offered, as it would add nothing to it: a slow reader never blocks the transport, since the
+stream drops each new event once `buffer` is full and counts it in `dropped`, and `return()`,
+which `break` calls, removes its listener and drops what it held. A reader that writes
+events elsewhere does it in its loop, and bounds that write itself.
+
 ## Not yet
 
 - Any retry after a reconnection: the [WebSocket transport](websocket.md#lifecycle)
@@ -1439,6 +1464,8 @@ export async function watch(): Promise<number> {
 [i26]: https://github.com/open-ocpp-stack/ocpp-ts/issues/26
 [i27]: https://github.com/open-ocpp-stack/ocpp-ts/issues/27
 [i28]: https://github.com/open-ocpp-stack/ocpp-ts/issues/28
+[i214]: https://github.com/open-ocpp-stack/ocpp-ts/issues/214
+[i231]: https://github.com/open-ocpp-stack/ocpp-ts/issues/231
 [i30]: https://github.com/open-ocpp-stack/ocpp-ts/issues/30
 [i31]: https://github.com/open-ocpp-stack/ocpp-ts/issues/31
 [i54]: https://github.com/open-ocpp-stack/ocpp-ts/issues/54

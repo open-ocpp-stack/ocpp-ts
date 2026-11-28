@@ -198,6 +198,21 @@ describe("a stream of events", () => {
     void stream.return();
   });
 
+  // What bounds the size of an event held (#214): its peer strings are bounded (#213).
+  it("holds a refused frame with an over-long id cut to 37 code units", async () => {
+    const { station, csms } = endpoints();
+    const stream = events(csms, { buffer: 4, types: ["refused-frame"] });
+    const link = createMemoryLink();
+    unwrap(connectMemory(station, csms, { link }));
+    await link.station.write(JSON.stringify([7, "x".repeat(4096), {}]));
+    await settle();
+
+    const [event] = await drain(stream, 1);
+    expect(event).toMatchObject({ type: "refused-frame", messageId: `${"x".repeat(36)}…` });
+    expect((event as { messageId: string }).messageId).toHaveLength(37);
+    void stream.return();
+  });
+
   it("refuses a buffer that is not a safe integer from 1, and options of another type", () => {
     const { station } = endpoints();
     for (const buffer of [0, -1, 1.5, Number.NaN, Infinity, 2 ** 53, "1"]) {
