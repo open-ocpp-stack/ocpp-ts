@@ -79,7 +79,6 @@ export interface Engine {
    */
   register(frame: ActionMessage["kind"], entries: readonly HandlerEntry[]): () => void;
   readonly onEvent: SessionEvents["on"];
-  readonly sinkEvents: SessionEvents["sink"];
   /**
    * Takes no more CALL nor SEND of the application, which fail as after the
    * end, and resolves once nothing is in flight: no operation of the
@@ -113,6 +112,7 @@ export function createEngine({
   limits,
   deadlines,
   handling,
+  sink,
 }: {
   readonly scope: EngineScope;
   readonly channel: Channel;
@@ -127,10 +127,16 @@ export function createEngine({
   /** The defaults of the CALLs, and of the writes. */
   readonly deadlines: ResolvedDeadlines;
   readonly handling: Handling;
+  /**
+   * Gets every event first, as {@link SessionEvents.sink} does: set before the
+   * channel is subscribed, it also gets those of a frame read at once.
+   */
+  readonly sink?: Parameters<SessionEvents["sink"]>[0];
 }): Engine {
   const { role, offer } = scope;
   const handlers = new Map<string, Handler>();
   const events = createEvents(clock, offer.capture);
+  if (sink !== undefined) events.sink(sink);
   const outbound = createOutbound<PendingCall, Payload, ReplyFailure>({
     write: (raw) => channel.write(raw),
     scheduler,
@@ -317,7 +323,6 @@ export function createEngine({
       };
     },
     onEvent: (listener) => events.on(listener),
-    sinkEvents: (sink) => events.sink(sink),
     drain() {
       outbound.refuse();
       drained ??= new Promise<void>((resolve) => (quiet = resolve));

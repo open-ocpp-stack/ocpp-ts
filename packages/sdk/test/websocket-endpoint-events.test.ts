@@ -312,7 +312,61 @@ describe("a listener of session-opened", () => {
     expect(await kept[0]).toStrictEqual({ ok: true, value: { status: "Accepted" } });
   });
 
-  it("gets no event of its session before it, from a transport that delivers at once", () => {
+  it("opens a second session of its endpoint, both numbered in order and callable", async () => {
+    const station = createStation({ offers: [offer16] });
+    const csms = createCsms({ offers: [offer16] });
+    const { events } = endpointInternals(csms, "csms");
+    const told: EndpointEvent[] = [];
+    events.on((event) => told.push(event));
+    const links = [createMemoryLink(), createMemoryLink()] as const;
+    for (const link of links) {
+      untyped(onCall, openOn(station, "station", link.station), "ClearCache", () => ({
+        status: "Accepted",
+      }));
+    }
+    const sessions: unknown[] = [];
+    const kept: unknown[] = [];
+    onEvent(csms, "session-opened", () => {
+      // Each session is called from its own session-opened.
+      callNow(sessions[kept.length], "ClearCache", kept);
+      if (sessions.length === 1) openOn(csms, "csms", links[1].csms, (s) => sessions.push(s));
+    });
+    openOn(csms, "csms", links[0].csms, (s) => sessions.push(s));
+
+    expect(kept).toHaveLength(2);
+    for (const outcome of kept) {
+      expect(await outcome).toStrictEqual({ ok: true, value: { status: "Accepted" } });
+    }
+    for (const link of links) link.disconnect();
+    await until(() => told.filter(({ type }) => type === "session-ended").length === 2, 1000);
+    events.report({ type: "limit", bound: "handshakes" });
+
+    const numbered = told.filter(({ type }) =>
+      ["session-opened", "session-ended", "limit"].includes(type),
+    );
+    expect(numbered.map(({ type }) => type)).toStrictEqual([
+      "session-opened",
+      "session-opened",
+      "session-ended",
+      "session-ended",
+      "limit",
+    ]);
+    const sequences = numbered.map(({ sequence }) => sequence);
+    expect(sequences).toStrictEqual([...sequences].sort((a, b) => a - b));
+    expect(new Set(sequences).size).toBe(sequences.length);
+    const ids = new Set(
+      told.flatMap((event) => ("connectionId" in event ? [event.connectionId] : [])),
+    );
+    expect(ids.size).toBe(2);
+    for (const id of ids) {
+      const own = told.filter((event) => "connectionId" in event && event.connectionId === id);
+      expect(own[0]?.type).toBe("session-opened");
+      expect(own.filter(({ type }) => type === "session-opened")).toHaveLength(1);
+      expect(own.length).toBeGreaterThan(2);
+    }
+  });
+
+  it("gets the events of a frame delivered at once after it, and none before", () => {
     const csms = createCsms({ offers: [offer16] });
     const told: EndpointEvent[] = [];
     endpointInternals(csms, "csms").events.on((event) => told.push(event));
@@ -330,7 +384,16 @@ describe("a listener of session-opened", () => {
     };
     openOn(csms, "csms", transport, (created) => (session = created));
 
-    expect(told.map(({ type }) => type)).toStrictEqual(["session-opened", "session-ended"]);
+    // Held until session-opened, not lost: the frame read, its answer queued,
+    // then the end.
+    expect(told.map(({ type }) => type)).toStrictEqual([
+      "session-opened",
+      "frame",
+      "message-queued",
+      "session-ended",
+    ]);
+    expect(told[1]).toMatchObject({ direction: "incoming", messageId: "m1" });
+    expect(told[2]).toMatchObject({ messageId: "m1" });
     expect(kept).toHaveLength(1);
     expect(kept[0]).toBeInstanceOf(Promise);
   });

@@ -206,9 +206,10 @@ export function openSession<
         limits: handlers,
         orphans,
       },
+      // Called directly, before the listeners of the session: it cannot throw.
+      // Set before the engine subscribes, so a frame read at once is held, not lost.
+      sink: (event) => connection.forward(event),
     });
-    // Called directly, before the listeners of the session: it cannot throw.
-    engine.sinkEvents((event) => connection.forward(event));
     states.set(session, { engine, identity });
   } finally {
     // Even when the engine throws, as before: the endpoint is not left held.
