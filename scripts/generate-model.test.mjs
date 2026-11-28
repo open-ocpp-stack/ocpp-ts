@@ -906,6 +906,9 @@ for (const stream of ["stdout", "stderr"]) {
   });
 }
 
+const listeners = () =>
+  ["SIGINT", "SIGTERM", "SIGHUP"].map((signal) => process.listenerCount(signal));
+
 // `spawn` emits "error" for the first failure, and throws for the second.
 for (const [code, command] of [
   ["ENOENT", join(root, "no-such-formatter")],
@@ -913,6 +916,7 @@ for (const [code, command] of [
 ]) {
   test(`reports the files and error of a formatter that cannot start (${code})`, async () => {
     const formatter = { command, args: [], timeout: 20_000 };
+    const before = listeners();
     await withoutLeftovers(() =>
       assert.rejects(generateModel(root, { formatter }), ({ message }) => {
         assert(message.startsWith(`Formatter failed on ${emittedPaths}: `), message);
@@ -920,6 +924,7 @@ for (const [code, command] of [
         return true;
       }),
     );
+    assert.deepEqual(listeners(), before, "Signal listeners after the failed start");
   });
 }
 
@@ -985,9 +990,6 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
   });
 }
 
-const listeners = () =>
-  ["SIGINT", "SIGTERM", "SIGHUP"].map((signal) => process.listenerCount(signal));
-
 // A formatter can start before the generator runs again, which a busy machine
 // may delay: a signal sent once the formatter is seen must find a listener.
 test("listens to the signals before the formatter starts", async () => {
@@ -1004,9 +1006,6 @@ test("listens to the signals before the formatter starts", async () => {
     before.map((count) => count + 1),
     "When the formatter starts",
   );
-  const formatter = { command: join(root, "no-such-formatter"), args: [], timeout: 20_000 };
-  await assert.rejects(generateModel(root, { formatter }));
-  assert.deepEqual(listeners(), before, "After a formatter that cannot start");
 });
 
 test("listens to the signals only while the formatter runs", async () => {
