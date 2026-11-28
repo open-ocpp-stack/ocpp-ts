@@ -6,6 +6,7 @@ import WebSocket, { WebSocketServer } from "ws";
 
 import { call, createCsms, createStation, onCall, onEvent } from "../src/index.js";
 import type {
+  Clock,
   EndpointEvent,
   IdGenerator,
   Middleware,
@@ -45,9 +46,9 @@ function scripted(...given: string[]): IdGenerator {
   };
 }
 
-function setup(ids: IdGenerator = createSeededIds(1)) {
+function setup(ids: IdGenerator = createSeededIds(1), clock?: Clock) {
   const time = createVirtualTime({ start: new Date("2026-01-01T00:00:00Z") });
-  const events = createEndpointEvents(time.clock, ids);
+  const events = createEndpointEvents(clock ?? time.clock, ids);
   const told: EndpointEvent[] = [];
   return { time, events, told, record: () => events.on((event) => told.push(event)) };
 }
@@ -230,6 +231,66 @@ describe("the endpointSequence of an event", () => {
       ["limit", 3],
       ["session-opened", 4],
       ["frame", 5],
+    ]);
+  });
+
+  it("follows the order of delivery when the clock tells an event while one is dated", () => {
+    // Reading the date runs `reenter` once, as a clock that has a session emit.
+    let reenter: (() => void) | undefined;
+    const clock: Clock = {
+      now: () => 0,
+      date() {
+        const run = reenter;
+        reenter = undefined;
+        run?.();
+        return new Date(now);
+      },
+    };
+    const { events, told, record } = setup(createSeededIds(1), clock);
+    record();
+    const one = events.open({ connectionId: "c1", identity: "CP1" });
+    one.announce();
+    // While a session-opened is dated.
+    reenter = () => one.forward(frame(1, "a1"));
+    const two = events.open({ connectionId: "c2", identity: "CP2" });
+    two.announce();
+    // While a report is dated.
+    reenter = () => one.forward(frame(2, "a2"));
+    events.report({ type: "limit", bound: "handshakes" });
+    // While a session-ended is dated.
+    reenter = () => two.forward(frame(1, "b1"));
+    one.end("peer");
+
+    expect(told.map(({ type, endpointSequence }) => [type, endpointSequence])).toStrictEqual([
+      ["session-opened", 1],
+      ["frame", 2],
+      ["session-opened", 3],
+      ["frame", 4],
+      ["limit", 5],
+      ["frame", 6],
+      ["session-ended", 7],
+    ]);
+  });
+
+  it("follows the order of delivery when a listener tells an event while it is told one", () => {
+    const { events, told, record } = setup();
+    record();
+    let reported = false;
+    events.on((event) => {
+      if (reported || event.type !== "session-opened") return;
+      reported = true;
+      events.report({ type: "limit", bound: "handshakes" });
+    });
+    const opened = events.open({ connectionId: "c1", identity: "CP1" });
+    opened.announce();
+    opened.forward(frame(1, "a1"));
+    opened.end("peer");
+
+    expect(told.map(({ type, endpointSequence }) => [type, endpointSequence])).toStrictEqual([
+      ["session-opened", 1],
+      ["limit", 2],
+      ["frame", 3],
+      ["session-ended", 4],
     ]);
   });
 });
