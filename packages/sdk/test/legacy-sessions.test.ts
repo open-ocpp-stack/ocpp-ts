@@ -10,13 +10,14 @@ import {
   createStation,
   defineOffer,
   onCall,
+  onEvent,
   send,
 } from "../src/index.js";
 import type * as v12 from "../src/model/v12.js";
 import type * as v15 from "../src/model/v15.js";
 import { schemas as schemas12 } from "../src/validation/v12.js";
 import { schemas as schemas15 } from "../src/validation/v15.js";
-import { offer12, offer15, offer16, untyped, unwrap } from "./session-peer.js";
+import { offer12, offer15, offer16, openPeer, untyped, unwrap } from "./session-peer.js";
 
 const at = "2026-01-01T00:00:00Z";
 const boot: v12.BootNotificationRequest = { chargePointVendor: "Example", chargePointModel: "A" };
@@ -24,6 +25,22 @@ const accepted: v12.BootNotificationResponse = {
   status: "Accepted",
   currentTime: at,
   heartbeatInterval: 60,
+};
+
+/** A profile of 1.6, which applies to no 1.2 or 1.5 session. */
+const nullInterval = {
+  id: "p",
+  appliesTo: { versions: ["1.6"] },
+  rules: [
+    {
+      id: "null",
+      action: "BootNotification",
+      direction: "incoming-response",
+      behavior: "remove-null-optional-property",
+      path: "/interval",
+      reason: "test",
+    },
+  ],
 };
 
 const connect12 = () =>
@@ -58,20 +75,7 @@ describe("an OCPP 1.2 or 1.5 offer", () => {
   });
 
   it("refuses a compatibility profile, which no profile of 1.2 or 1.5 can be", () => {
-    const profile = {
-      id: "p",
-      appliesTo: { versions: ["1.6"] },
-      rules: [
-        {
-          id: "null",
-          action: "BootNotification",
-          direction: "incoming-response",
-          behavior: "remove-null-optional-property",
-          path: "/interval",
-          reason: "test",
-        },
-      ],
-    };
+    const profile = nullInterval;
     expect(() =>
       untyped(defineOffer, {
         version: "1.5",
@@ -80,6 +84,15 @@ describe("an OCPP 1.2 or 1.5 offer", () => {
         compatibility: { profiles: [profile] },
       }),
     ).toThrow(new TypeError('Compatibility profile "p" does not apply to OCPP 1.5'));
+  });
+
+  it("refuses a compatibility profile given to the connection, as to the offer", () => {
+    const station = createStation({ offers: [offer12] });
+    const csms = createCsms({ offers: [offer12] });
+    const compatibility = { csms: { profiles: [nullInterval] } };
+    expect(() => untyped(connectMemory, station, csms, { compatibility })).toThrow(
+      new TypeError('Compatibility profile "p" does not apply to OCPP 1.2'),
+    );
   });
 });
 
@@ -153,4 +166,43 @@ describe("OCPP 1.2 and 1.5 sessions over the memory link", () => {
       untyped(send, sessions.station, "NotifyPeriodicEventStream", stream),
     ).resolves.toStrictEqual({ ok: false, error: { kind: "unsupported-action" } });
   });
+
+  it("never send the station a 1.6-shaped response of a 1.2 handler", async () => {
+    const sessions = connect12();
+    const reasons: string[] = [];
+    onEvent(sessions.csms, "handler-error", ({ reason }) => reasons.push(reason));
+    const { heartbeatInterval, ...rest } = accepted;
+    onCall(
+      sessions.csms,
+      "BootNotification",
+      () => ({ ...rest, interval: heartbeatInterval }) as never,
+    );
+    await expect(call(sessions.station, "BootNotification", boot)).resolves.toStrictEqual({
+      ok: false,
+      error: { kind: "remote", code: "InternalError", description: "", details: {} },
+    });
+    expect(reasons).toStrictEqual(["response"]);
+  });
+
+  it.each([
+    ["1.2", "BootNotification", { chargePointVendor: "Example" }, "OccurenceConstraintViolation"],
+    ["1.5", "DataTransfer", { vendorId: "Example", extra: 1 }, "FormationViolation"],
+  ] as const)(
+    "refuse an invalid incoming OCPP %s %s with the 1.6 spelling, before any handler",
+    async (version, action, request, code) => {
+      const written: unknown[] = [];
+      const { session, listener } = openPeer(version, "csms", async (raw) => {
+        written.push(JSON.parse(raw));
+      });
+      let handled = 0;
+      untyped(onCall, session, action, () => {
+        handled += 1;
+        return {};
+      });
+      listener.message(JSON.stringify([2, "call-1", action, request]));
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(written).toStrictEqual([[4, "call-1", code, "", {}]]);
+      expect(handled).toBe(0);
+    },
+  );
 });

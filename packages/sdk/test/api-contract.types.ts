@@ -191,7 +191,8 @@ async function sendResults(
 // OCPP 1.2 and 1.5 have JSON sessions, on the binding derived by ADR 0008, and
 // no SOAP session.
 export type Session12 = Expect<Equal<Session<"1.2", "json", "station">["version"], "1.2">>;
-export type Session15 = Expect<Equal<Session<"1.5", "json", "csms">["role"], "csms">>;
+export type Session15 = Expect<Equal<Session<"1.5", "json", "csms">["version"], "1.5">>;
+export type Session15Role = Expect<Equal<Session<"1.5", "json", "csms">["role"], "csms">>;
 export type SessionSoap = Expect<Equal<Session<"1.2" | "1.5", "soap", Role>, never>>;
 export type Negotiated = Expect<
   Equal<NegotiatedSession["version"], "1.2" | "1.5" | "1.6" | "2.0.1" | "2.1">

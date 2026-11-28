@@ -1,6 +1,15 @@
 // Offers, endpoints and the sessions a negotiation gives. Positive and negative
 // type tests.
-import { call, connectMemory, createCsms, createStation, defineOffer, send } from "../src/index.js";
+import {
+  call,
+  connectMemory,
+  createCsms,
+  createStation,
+  defineOffer,
+  onCall,
+  send,
+} from "../src/index.js";
+import type * as v12 from "../src/model/v12.js";
 import type {
   Endpoint,
   NegotiatedSession,
@@ -347,6 +356,8 @@ export type Offer12 = Offer<"1.2">;
 export type Offer15 = Offer<"1.5">;
 // @ts-expect-error OCPP 1.2 has no SOAP offer.
 export type Soap12 = Offer<"1.2", "soap">;
+// @ts-expect-error OCPP 1.5 has no SOAP offer.
+export type Soap15 = Offer<"1.5", "soap">;
 
 function definitions() {
   defineOffer({ ...json, version: "1.2", schemas: schemas12 });
@@ -436,6 +447,15 @@ async function legacySessions() {
     void booted.value.interval;
     void interval;
   }
+  onCall(csms, "BootNotification", (request) => {
+    const typed: v12.BootNotificationRequest = request;
+    void typed;
+    return { status: "Accepted", currentTime: "2026-01-01T00:00:00Z", heartbeatInterval: 60 };
+  });
+  // An extra `interval` passes the types, which check no excess property of a
+  // handler's return; the session refuses it at run time (legacy-sessions.test.ts).
+  // @ts-expect-error A 1.2 BootNotification is never `Pending`, as one of 1.6 is.
+  onCall(csms, "BootNotification", () => ({ status: "Pending", interval: 60 }));
   // @ts-expect-error DataTransfer is not an action of OCPP 1.2.
   void call(station, "DataTransfer", { vendorId: "Example" });
   // @ts-expect-error A 1.2 Reset has no type of 2.x.

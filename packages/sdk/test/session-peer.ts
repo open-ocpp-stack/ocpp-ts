@@ -47,6 +47,8 @@ export const accepted = {
 } as const;
 
 const internals = {
+  "1.2": offerInternals(offer12),
+  "1.5": offerInternals(offer15),
   "1.6": offerInternals(offer16),
   "2.0.1": offerInternals(offer201),
   "2.1": offerInternals(offer21),
