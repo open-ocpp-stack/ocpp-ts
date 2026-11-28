@@ -1,11 +1,13 @@
 // What compatibility rules make of any JSON payload that a session receives. The
 // oracle is strict: a session without rules, and the validator of its offer.
 import fc from "fast-check";
-import { expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { CompatibilityMode } from "../src/compatibility/index.js";
+import { DEFAULT_MAX_ISSUES } from "../src/json-schema/index.js";
 import { onCall, onEvent } from "../src/index.js";
 import type { CapturedContent, SessionEvent } from "../src/index.js";
+import { withNamedProperties } from "../src/validation/extensions.js";
 import { turn } from "./call-result-error-peer.js";
 import { internalsOf, profile, rulesOf } from "./compatibility-offer.js";
 import { jsonOf, shortTextOf } from "./json-arbitraries.js";
@@ -133,7 +135,13 @@ const offersOf = (version: Edition) => {
 
 type CompatibilityEvent = Extract<SessionEvent, { type: "compatibility" }>;
 
-async function receive(version: Edition, offer: ReturnType<typeof internalsOf>, raw: string) {
+async function receive(
+  version: Edition,
+  offer: ReturnType<typeof internalsOf>,
+  raw: string,
+  action = "DataTransfer",
+  response: unknown = { status: "Accepted" },
+) {
   const written: string[] = [];
   const handled: unknown[] = [];
   const events: CompatibilityEvent[] = [];
@@ -146,9 +154,9 @@ async function receive(version: Edition, offer: ReturnType<typeof internalsOf>, 
     { offer: { ...offer, capture } as never },
   );
   onEvent(session, "compatibility", (event) => void events.push(event));
-  untyped(onCall, session, "DataTransfer", (payload: unknown) => {
+  untyped(onCall, session, action, (payload: unknown) => {
     handled.push(payload);
-    return { status: "Accepted" };
+    return response;
   });
   listener.message(raw);
   await turn();
@@ -220,3 +228,81 @@ it.each(editions)(
     );
   },
 );
+
+// Issue #196: a rename runs only on a property that a diagnostic names, and the
+// validator of an offer keeps DEFAULT_MAX_ISSUES diagnostics. A property named
+// past that cut is not renamed, and the message stays refused.
+describe(`a rename past the ${DEFAULT_MAX_ISSUES} diagnostics of the validator`, () => {
+  const { rename: renameRule } = rulesOf("incoming-request", "MeterValues");
+  const offerOf = (version: Edition) =>
+    internalsOf(version, {
+      mode: "apply",
+      profiles: [profile(version, [renameRule("/meterValue/*/time", "timestamp")])],
+    });
+  /** `count` meter values that spell `timestamp` as `time`: two diagnostics each. */
+  const meterValues = (version: Edition, count: number, key = "time") => ({
+    ...(version === "1.6" ? { connectorId: 1 } : { evseId: 1 }),
+    meterValue: Array.from({ length: count }, () => ({
+      [key]: "2026-01-01T00:00:00Z",
+      sampledValue: [{ value: version === "1.6" ? "1" : 1 }],
+    })),
+  });
+  /** What the rules of the offer get: the diagnostics of its validator, named. */
+  const diagnosticsOf = (offer: ReturnType<typeof internalsOf>, payload: object) => {
+    const result = offer.validator.validate("MeterValues", "request", payload);
+    expect(result.ok).toBe(false);
+    return result.ok ? [] : withNamedProperties(offer.propertyOf, result.error.diagnostics);
+  };
+  const receiveMeterValues = (
+    version: Edition,
+    offer: ReturnType<typeof internalsOf>,
+    payload: object,
+  ) =>
+    receive(
+      version,
+      offer,
+      `[2,"a-1","MeterValues",${JSON.stringify(payload)}]`,
+      "MeterValues",
+      {},
+    );
+  const last = DEFAULT_MAX_ISSUES / 2 - 1;
+
+  it.each(editions)("is made up to the last diagnostic kept, on OCPP %s", async (version) => {
+    const offer = offerOf(version);
+    const payload = meterValues(version, DEFAULT_MAX_ISSUES / 2);
+
+    const diagnostics = diagnosticsOf(offer, payload);
+    expect(diagnostics).toHaveLength(DEFAULT_MAX_ISSUES);
+    expect(diagnostics).toContainEqual(
+      expect.objectContaining({ instancePath: `/meterValue/${last}`, property: "time" }),
+    );
+    const { handled, events } = await receiveMeterValues(version, offer, payload);
+    expect(events.map(({ verdict }) => verdict)).toEqual(["accepted"]);
+    expect(handled).toEqual([meterValues(version, DEFAULT_MAX_ISSUES / 2, "timestamp")]);
+  });
+
+  it.each(editions)(
+    "is not made one item later, and the message is refused, on OCPP %s",
+    async (version) => {
+      const offer = offerOf(version);
+      const payload = meterValues(version, DEFAULT_MAX_ISSUES / 2 + 1);
+
+      const diagnostics = diagnosticsOf(offer, payload);
+      expect(diagnostics.filter(({ keyword }) => keyword !== "maxIssues")).toHaveLength(
+        DEFAULT_MAX_ISSUES,
+      );
+      expect(diagnostics.map(({ instancePath }) => instancePath)).not.toContain(
+        `/meterValue/${last + 1}`,
+      );
+      const strict = await receiveMeterValues(version, internalsOf(version), payload);
+      const { written, handled, events } = await receiveMeterValues(version, offer, payload);
+      expect(events.map(({ verdict }) => verdict)).toEqual(["refused"]);
+      expect(handled).toEqual([]);
+      expect(written).toEqual(strict.written);
+      // The 1.6 spelling, as the codec keeps it.
+      const code =
+        version === "1.6" ? "OccurenceConstraintViolation" : "OccurrenceConstraintViolation";
+      expect(written.map((answer) => JSON.parse(answer).slice(0, 3))).toEqual([[4, "a-1", code]]);
+    },
+  );
+});

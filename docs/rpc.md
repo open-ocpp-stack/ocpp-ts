@@ -1006,6 +1006,14 @@ steps and their order do not change. They run only when:
 A deeper or larger payload gets its strict answer, without a `compatibility` event. Both limits are
 implementation policy, and bound what a refused payload costs.
 
+The rules see the diagnostics of strict validation, and the validator of an offer keeps the first
+100 of them, `DEFAULT_MAX_ISSUES` of the JSON Schema engine, the `maxIssues` a validator has by
+default. A rename runs only on a property that one of those diagnostics names, missing or one too
+many. A property named past the first 100 is not renamed: the payload stays invalid, and the
+message is refused, with its strict answer and a `compatibility` event of verdict `refused`, in
+`apply` as in `audit`. A payload with 51 meter values that each spell `timestamp` as `time` is one
+(`session-compatibility-properties.test.ts`). This bound is implementation policy, not normative.
+
 Four more bounds, implementation policy too. A profile holds at most 64 rules: `defineCompatibilityProfile`
 throws a `TypeError` beyond. The profiles of an offer, or of one side of a connection, hold at most
 256 rules in all: `defineOffer` and the connection throw a `TypeError` beyond, whatever the mode.
