@@ -49,6 +49,9 @@ const expected = [
   ...["in-flight", "overdue", "orphaned-per-identity", "orphaned"].map(
     (bound) => `overload ${bound}`,
   ),
+  // What tells the bound of an identity from the bound in all.
+  "overload orphaned of another identity",
+  "a handler run past the bound of another identity",
   "handler-deadline",
 ];
 
@@ -86,6 +89,8 @@ it.each(editions)(
         " delay ",
         " duplicate ",
         '"ok":true',
+        // A connection of the second identity.
+        " two ",
       ]) {
         expect(lines.filter((line) => line.includes(kind))).not.toEqual([]);
       }
@@ -126,7 +131,9 @@ function actionsOf(side: Role) {
     delayReply: { kind: "fault", side: peerOf[side], delivery: { kind: "delay", ms: 60 } },
     repeatReply: { kind: "fault", side: peerOf[side], delivery: { kind: "duplicate" } },
     disconnect: { kind: "disconnect", on },
-    connect: { kind: "connect" },
+    /** Under the identity of the first connection, or another one. */
+    connect: { kind: "connect", identity: "one" },
+    connectOther: { kind: "connect", identity: "two" },
   } as const satisfies Record<string, Action | ((...given: never[]) => Action)>;
 }
 
@@ -264,6 +271,28 @@ const retained: Readonly<Record<string, Retained>> = {
     does: (x) => [[x.submit(), x.connect, x.submit()], [x.answer]],
     outcomes: ["success", "remote"],
     met: ["overload orphaned-per-identity", "connections at once"],
+  },
+  "a handler running under another identity does not hold back a CALL": {
+    handlers: { maxOrphanedPerIdentity: 1 },
+    does: (x) => [
+      [x.submit(), x.connectOther, x.submit()],
+      [x.answer, x.answer],
+    ],
+    outcomes: ["success", "success"],
+    met: ["a handler run past the bound of another identity", "connections at once"],
+  },
+  "a handler that outlived a connection of another identity holds back a CALL": {
+    handlers: { maxOrphaned: 1 },
+    does: (x) => [
+      [x.submit()],
+      [x.disconnect],
+      [x.connectOther, x.submit()],
+      [x.answer],
+      [x.submit()],
+      [x.answer],
+    ],
+    outcomes: ["outcome-unknown closed", "remote", "success"],
+    met: ["overload orphaned", "overload orphaned of another identity"],
   },
 };
 

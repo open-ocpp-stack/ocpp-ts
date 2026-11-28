@@ -61,9 +61,9 @@ a UUID v4, and two seeds share no id. The last check only covers the pairs drawn
 `packages/sdk/test/session-properties.test.ts` (T52) plays random scenarios through
 the public API, for each OCPP-J version, on virtual time and seeded ids: the two
 endpoints call each other, and a 2.1 station sends, over up to two memory links at
-once and any number of successive ones, under one identity. Replies come from the
-handlers, or from a peer that answers early, late, twice, on another connection or
-to nobody. Texts are lost, delayed, duplicated or refused. CALLs are canceled, aborted
+once and any number of successive ones, under two station identities. Replies come
+from the handlers, or from a peer that answers early, late, twice, on another
+connection or to nobody. Texts are lost, delayed, duplicated or refused. CALLs are canceled, aborted
 or time out, and links end. Most scenarios also draw low handler bounds (in flight,
 past their deadline, outlived their connection, per identity and in all) and a handler
 deadline. `packages/sdk/test/session-scenarios.ts` checks, after
@@ -75,10 +75,14 @@ another connection; and exactly the timers the model needs. A handler runs only 
 every bound, a message is refused only at the bound that its `overload` event names, a
 handler expires at its deadline unless it or its connection ended first, and each reply
 answers a CALL that its session refused or whose handler ended or expired; once everything
-has ended, each of those CALLs has its reply when its connection was still open. Since every
-connection has the same identity, the model cannot tell the per-identity bound of the
-handlers that outlived their connection from the bound in all: the example tests of
-`rpc-orphaned-handlers.test.ts` cover a second identity. The numbers of
+has ended, each of those CALLs has its reply when its connection was still open. The
+model counts the handlers that outlived their connection, and those running on the other
+connections, by identity, and the orphaned ones of every identity in all: it predicts
+whether the bound of an identity or the bound in all refuses a message. A full run must
+meet a refusal at the bound in all that the handlers of another identity cause, and a
+handler that runs while those of another identity are at the bound of one. Message ids
+are distinct by identity only, so the peer replies on a connection to the CALLs of its
+identity only. The numbers of
 the events of a session increase, and each text handed over has its event. A full run must
 meet each outcome the scenarios can give, each bound and the handler deadline. The scenarios worth keeping are the
 `retained` ones of the same file, played from each side. Another test plays the
