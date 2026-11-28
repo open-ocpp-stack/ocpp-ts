@@ -867,21 +867,21 @@ What each runtime can do, from the tests of this repository and probes of
 Node.js 24, Node.js 26.13.1 and Bun 1.4.5 (see `global-client.ts` and
 `bun-server.ts`). No browser is tested here.
 
-| Capability                                               | Node.js, `ws`            | Node.js, global `WebSocket`             | Bun                                    | Browser (untested)  |
-| -------------------------------------------------------- | ------------------------ | --------------------------------------- | -------------------------------------- | ------------------- |
-| Station adapter                                          | `wsClient`               | `globalClient`                          | `globalClient`                         | `globalClient`      |
-| CSMS adapter                                             | `wsServerAdapter`        | none                                    | `bunServerAdapter`                     | none                |
-| Station offers `permessage-deflate`                      | no                       | yes, cannot be disabled                 | yes, cannot be disabled                | as the browser does |
-| Frame limit before buffering                             | yes (station and CSMS)   | no: whole message first                 | CSMS: yes; station: no                 | no                  |
-| Refused upgrade, station side                            | `http-status` and status | `network`                               | `network`                              | `network`           |
-| Absent and mismatched subprotocol told apart             | yes                      | no: both `network`                      | no: both `network`                     | no                  |
-| Station keepalive pings                                  | yes                      | none                                    | none                                   | none                |
-| CSMS keepalive pings                                     | yes                      | -                                       | yes, by the SDK (`idleTimeout` 0)      | -                   |
-| Station `Authorization` header (profiles 1-2)            | yes                      | yes                                     | yes                                    | no (not probed)     |
-| Station TLS material (`ca`, `cert`, `key`, `servername`) | yes                      | no: profile 3 and `tls` need `wsClient` | yes                                    | no (not probed)     |
-| Station TLS failures                                     | `tls` with its reason    | —                                       | `network`: the event has no code       | —                   |
-| CSMS tells `secure` (profiles 2-3)                       | yes, over `node:https`   | -                                       | yes, from the scheme `Bun.serve` gives | -                   |
-| CSMS client certificate (profile 3)                      | yes, over `node:https`   | -                                       | no (bun#16834): profile 3 refuses all  | -                   |
+| Capability                                               | Node.js, `ws`            | Node.js, global `WebSocket`             | Bun                                           | Browser (untested)  |
+| -------------------------------------------------------- | ------------------------ | --------------------------------------- | --------------------------------------------- | ------------------- |
+| Station adapter                                          | `wsClient`               | `globalClient`                          | `globalClient`                                | `globalClient`      |
+| CSMS adapter                                             | `wsServerAdapter`        | none                                    | `bunServerAdapter`                            | none                |
+| Station offers `permessage-deflate`                      | no                       | yes, cannot be disabled                 | yes, cannot be disabled                       | as the browser does |
+| Frame limit before buffering                             | yes (station and CSMS)   | no: whole message first                 | CSMS: yes; station: no                        | no                  |
+| Refused upgrade, station side                            | `http-status` and status | `network`                               | `network`                                     | `network`           |
+| Absent and mismatched subprotocol told apart             | yes                      | no: both `network`                      | no: both `network`                            | no                  |
+| Station keepalive pings                                  | yes                      | none                                    | none                                          | none                |
+| CSMS keepalive pings                                     | yes                      | -                                       | yes, by the SDK (`idleTimeout` 0)             | -                   |
+| Station `Authorization` header (profiles 1-2)            | yes                      | yes                                     | yes                                           | no (not probed)     |
+| Station TLS material (`ca`, `cert`, `key`, `servername`) | yes                      | no: profile 3 and `tls` need `wsClient` | yes                                           | no (not probed)     |
+| Station TLS failures                                     | `tls` with its reason    | —                                       | `network`: the event has no code              | —                   |
+| CSMS tells `secure` (profiles 2-3)                       | yes, over `node:https`   | -                                       | yes, from the scheme `Bun.serve` gives        | -                   |
+| CSMS client certificate (profile 3)                      | yes, over `node:https`   | -                                       | no (bun#14097, #16834): profile 3 refuses all | -                   |
 
 A profile the adapter cannot honour is refused with `headers-unsupported` or
 `tls-unsupported` before any I/O: dropping the material would widen trust.
@@ -897,12 +897,15 @@ server on Node, which tells `secure` and the client certificate. Under Bun
 a peer certificate. `Bun.serve({ tls: { requestCert: true } })` verifies the
 client certificate but exposes it nowhere: not on the `Request` or the
 `Server` handed to `fetch`, nor on the `ServerWebSocket` of `open`, and its
-typings declare no such accessor. Over Bun's `node:https`, with
+typings declare no such accessor (in bun-types 1.4.5, `getPeerCertificate()`
+appears only on `Bun.Socket`, in `bun.d.ts`). Over Bun's `node:https`, with
 `requestCert: true`, `req.socket` is a plain `Socket`, not a `tls.TLSSocket`,
 and has no `getPeerCertificate()`, for a client that presented a CA-signed
 certificate; Node.js 26.13.1 returns the certificate on the same probe. This
 is Bun issue [oven-sh/bun#16834](https://github.com/oven-sh/bun/issues/16834),
-open on 2026-11-28 (its fix, oven-sh/bun#37255, was closed unmerged), and
+open on 2026-11-28 (its fix, oven-sh/bun#37255, was closed unmerged;
+oven-sh/bun#35535, open, also targets it by making the request socket a
+`TLSSocket`), and
 [oven-sh/bun#14097](https://github.com/oven-sh/bun/issues/14097), open, asks
 for the certificate in `Bun.serve`. Profile 3 then refuses every station with
 `tls`/`certificate`, failing closed rather than accepting a certificate the
