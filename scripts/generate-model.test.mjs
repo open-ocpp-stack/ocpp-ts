@@ -38,8 +38,10 @@ const legacyVersions = [
 // formatter and its files rather than its own timeout.
 vi.setConfig({ testTimeout: 30_000 });
 
-// The calls go through, but for the failures two tests ask for.
+// The calls go through, but for the failures two tests ask for, and for the
+// listeners that one test looks at when the formatter starts.
 vi.mock("node:fs/promises", { spy: true });
+vi.mock("node:child_process", { spy: true });
 afterEach(() => vi.resetAllMocks());
 
 async function edit(directory, path, change) {
@@ -983,9 +985,31 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
   });
 }
 
+const listeners = () =>
+  ["SIGINT", "SIGTERM", "SIGHUP"].map((signal) => process.listenerCount(signal));
+
+// A formatter can start before the generator runs again, which a busy machine
+// may delay: a signal sent once the formatter is seen must find a listener.
+test("listens to the signals before the formatter starts", async () => {
+  const { spawn: start } = await vi.importActual("node:child_process");
+  let starting;
+  vi.mocked(spawn).mockImplementationOnce((...args) => {
+    starting = listeners();
+    return start(...args);
+  });
+  const before = listeners();
+  await generateModel(root, { formatter: fakeFormatter(formatting) });
+  assert.deepEqual(
+    starting,
+    before.map((count) => count + 1),
+    "When the formatter starts",
+  );
+  const formatter = { command: join(root, "no-such-formatter"), args: [], timeout: 20_000 };
+  await assert.rejects(generateModel(root, { formatter }));
+  assert.deepEqual(listeners(), before, "After a formatter that cannot start");
+});
+
 test("listens to the signals only while the formatter runs", async () => {
-  const listeners = () =>
-    ["SIGINT", "SIGTERM", "SIGHUP"].map((signal) => process.listenerCount(signal));
   const before = listeners();
   await generateModel(root, { formatter: fakeFormatter(formatting) });
   assert.deepEqual(listeners(), before, "After a success");

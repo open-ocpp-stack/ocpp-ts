@@ -186,22 +186,6 @@ function format(directory, paths, { command, args, timeout }) {
     const modules = paths.join(", ");
     const fail = (cause) => reject(new Error(`Formatter failed on ${modules}: ${cause}`));
     let child;
-    try {
-      child = spawn(command, [...args, ...paths.map((path) => join(directory, path))], {
-        cwd: root,
-        detached: true,
-        stdio: ["ignore", "pipe", "pipe"],
-      });
-    } catch (error) {
-      // Some failures to start are thrown, such as ENOTDIR and E2BIG.
-      fail(error);
-      return;
-    }
-    // Without a process there may be no streams either, and "error" tells why.
-    // Once there is one, "close" settles.
-    child.on("error", (error) => child.pid === undefined && fail(error));
-    if (child.pid === undefined) return;
-
     let stopped;
     let release;
     const stop = (failure) => {
@@ -221,12 +205,37 @@ function format(directory, paths, { command, args, timeout }) {
         child.stderr.destroy();
       }, releaseDelay);
     };
+    // Only while the formatter runs: at any other time a signal ends the
+    // generator at once, at worst leaving its temporary directory. Listening
+    // starts before the formatter does, which may run before `spawn` returns
+    // to a busy generator; the listener itself runs once `child` is set.
+    const interrupt = (signal) => stop(`interrupted by ${signal}`);
+    const unlisten = () => {
+      for (const name of interruptions) process.off(name, interrupt);
+    };
+    for (const signal of interruptions) process.once(signal, interrupt);
+    try {
+      child = spawn(command, [...args, ...paths.map((path) => join(directory, path))], {
+        cwd: root,
+        detached: true,
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+    } catch (error) {
+      // Some failures to start are thrown, such as ENOTDIR and E2BIG.
+      unlisten();
+      fail(error);
+      return;
+    }
+    // Without a process there may be no streams either, and "error" tells why.
+    // Once there is one, "close" settles.
+    child.on("error", (error) => child.pid === undefined && fail(error));
+    if (child.pid === undefined) {
+      unlisten();
+      return;
+    }
+
     // The timeout of `spawn` would be cleared by "exit", before "close".
     const timer = setTimeout(() => stop(`timed out after ${timeout} ms`), timeout);
-    // Only while the formatter runs: at any other time a signal ends the
-    // generator at once, at worst leaving its temporary directory.
-    const interrupt = (signal) => stop(`interrupted by ${signal}`);
-    for (const signal of interruptions) process.once(signal, interrupt);
 
     const kept = [];
     for (const name of ["stdout", "stderr"]) {
@@ -240,7 +249,7 @@ function format(directory, paths, { command, args, timeout }) {
     child.on("close", (code, signal) => {
       clearTimeout(timer);
       clearTimeout(release);
-      for (const name of interruptions) process.off(name, interrupt);
+      unlisten();
       if (stopped) reject(stopped);
       else if (code === 0) resolve();
       else {
