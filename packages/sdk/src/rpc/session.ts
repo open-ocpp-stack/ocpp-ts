@@ -178,36 +178,42 @@ export function openSession<
   const session = Object.freeze({ version, binding, role }) as unknown as Session<V, B, R>;
   const { events, connectionId, initiator } = endpoint;
   options.created?.(session);
-  // Before the engine, which may subscribe to a transport that has frames.
+  // Before the engine, which may subscribe to a transport that has frames:
+  // numbered first, and told once the session is registered.
   const connection = events.open({ connectionId, identity });
-  const release = options.ended;
-  const ended = () => {
-    release?.();
-    // Nothing of the session reaches the endpoint after this.
-    connection.end(initiator());
-  };
-  const engine = createEngine({
-    scope: { version, binding, role, offer: offer as unknown as OfferInternals },
-    channel: createJsonChannel(transport, version),
-    ids,
-    clock,
-    scheduler,
-    history,
-    ended,
-    limits,
-    deadlines,
-    handling: {
-      session,
-      connection: Object.freeze({ identity }),
-      // Their contexts are those of this session.
-      middleware: middleware as unknown as Handling["middleware"],
-      limits: handlers,
-      orphans,
-    },
-  });
-  // Called directly, before the listeners of the session: it cannot throw.
-  engine.sinkEvents((event) => connection.forward(event));
-  states.set(session, { engine, identity });
+  try {
+    const release = options.ended;
+    const ended = () => {
+      release?.();
+      // Nothing of the session reaches the endpoint after this.
+      connection.end(initiator());
+    };
+    const engine = createEngine({
+      scope: { version, binding, role, offer: offer as unknown as OfferInternals },
+      channel: createJsonChannel(transport, version),
+      ids,
+      clock,
+      scheduler,
+      history,
+      ended,
+      limits,
+      deadlines,
+      handling: {
+        session,
+        connection: Object.freeze({ identity }),
+        // Their contexts are those of this session.
+        middleware: middleware as unknown as Handling["middleware"],
+        limits: handlers,
+        orphans,
+      },
+    });
+    // Called directly, before the listeners of the session: it cannot throw.
+    engine.sinkEvents((event) => connection.forward(event));
+    states.set(session, { engine, identity });
+  } finally {
+    // Even when the engine throws, as before: the endpoint is not left held.
+    connection.announce();
+  }
   return session;
 }
 
