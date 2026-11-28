@@ -142,7 +142,9 @@ The options are `ConnectWebSocketOptions` and `ListenWebSocketOptions`. Both tak
 `limits` and a `compatibility` that replaces that of the offers on the
 connection. A station also takes `reconnect`, `signal` and `security` (its
 [profile and credentials](#station-the-security-option)). A listener also takes
-`duplicates`, `compression`, `onConnection`, and `security` and `authorize`
+`duplicates`, `identityCase` (see
+[a second connection of an identity](#a-second-connection-of-an-identity)),
+`compression`, `onConnection`, and `security` and `authorize`
 ([its profile and who it lets in](#listener-security-and-authorize)).
 
 ## Handshake
@@ -544,9 +546,9 @@ dataType" (P2-201 §2.1.4, P2-21 §2.1.4): `CP1` and `cp1` are one station. Its
 duplicates, its message-id history and the bound on its orphaned handlers
 (ADR 0015) are keyed on the identity in ASCII lowercase, while every event and
 the connection given to `onConnection` carry the identity as received. 1.6
-gives no case rule: the same key applies there (implementation policy), so a
-listener that offers 1.6 and 2.x keys an identity alike whatever the version
-of each connection. Only ASCII letters fold: U+212A KELVIN SIGN, which 1.6
+gives no case rule: by default, the same key applies there (implementation
+policy), so a listener that offers 1.6 and 2.x keys an identity alike whatever
+the version of each connection. Only ASCII letters fold: U+212A KELVIN SIGN, which 1.6
 accepts, stays apart from `k`.
 
 `identityCase: "sensitive"` keeps the case of a 1.6 identity in its key, so
