@@ -1009,7 +1009,8 @@ implementation policy, and bound what a refused payload costs.
 The rules see the diagnostics of strict validation, and the validator of an offer keeps the first
 100 of them, its default `maxIssues` ([bounds and diagnostics](validation.md#bounds-and-diagnostics)).
 A rename runs only on a property that one of those diagnostics names, missing or one too
-many. A property named past the first 100 is not renamed: the payload stays invalid, and the
+many. Every violation of the payload counts towards those 100, not only the misspelt properties.
+A property named past the first 100 is not renamed: the payload stays invalid, and the
 message is refused, with its strict answer and a `compatibility` event of verdict `refused`, in
 `apply` as in `audit`. A payload with 51 meter values that each spell `timestamp` as `time` is one
 (`session-compatibility-properties.test.ts`). This bound is implementation policy, not normative.
