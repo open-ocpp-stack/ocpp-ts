@@ -579,7 +579,7 @@ describe("a second connection of an identity", () => {
     // Terminated, not closed: no closing handshake is waited for.
     expect(second.closes).toStrictEqual([]);
     expect(told.slice(-2)).toMatchObject([
-      { type: "limit", bound: "kept" },
+      { type: "limit", bound: "kept", identity: "CP1" },
       { type: "handshake-rejected", failure: { kind: "limit", bound: "kept" }, identity: "CP1" },
     ]);
     // What follows the overflow, the close of the terminate included, tells nothing.

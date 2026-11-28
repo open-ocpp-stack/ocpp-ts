@@ -559,7 +559,7 @@ is connected. `duplicates` decides (implementation policy):
   frame, pong, error or close counts one) and `maxKeptBytes` bytes of text in
   UTF-8 (1 MiB by default). The event that would cross either bound is not
   kept: the handshake fails with `{ kind: "limit", bound: "kept" }`, told as a
-  `limit` event then `handshake-rejected`, and the new socket is terminated at
+  `limit` event with its identity then `handshake-rejected`, and the new socket is terminated at
   once, with no close frame, on `ws` as on Bun. The first connection still
   ends; no session opens for the new one. Without these bounds, a peer that
   holds both connections, the first never answering its close, would make the
