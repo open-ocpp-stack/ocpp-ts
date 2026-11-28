@@ -1007,8 +1007,8 @@ A deeper or larger payload gets its strict answer, without a `compatibility` eve
 implementation policy, and bound what a refused payload costs.
 
 The rules see the diagnostics of strict validation, and the validator of an offer keeps the first
-100 of them, `DEFAULT_MAX_ISSUES` of the JSON Schema engine, the `maxIssues` a validator has by
-default. A rename runs only on a property that one of those diagnostics names, missing or one too
+100 of them, its default `maxIssues` ([bounds and diagnostics](validation.md#bounds-and-diagnostics)).
+A rename runs only on a property that one of those diagnostics names, missing or one too
 many. A property named past the first 100 is not renamed: the payload stays invalid, and the
 message is refused, with its strict answer and a `compatibility` event of verdict `refused`, in
 `apply` as in `audit`. A payload with 51 meter values that each spell `timestamp` as `time` is one

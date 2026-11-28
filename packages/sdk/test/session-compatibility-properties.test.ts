@@ -234,9 +234,9 @@ it.each(editions)(
 // past that cut is not renamed, and the message stays refused.
 describe(`a rename past the ${DEFAULT_MAX_ISSUES} diagnostics of the validator`, () => {
   const { rename: renameRule } = rulesOf("incoming-request", "MeterValues");
-  const offerOf = (version: Edition) =>
+  const offerOf = (version: Edition, mode: CompatibilityMode = "apply") =>
     internalsOf(version, {
-      mode: "apply",
+      mode,
       profiles: [profile(version, [renameRule("/meterValue/*/time", "timestamp")])],
     });
   /** `count` meter values that spell `timestamp` as `time`: two diagnostics each. */
@@ -281,10 +281,11 @@ describe(`a rename past the ${DEFAULT_MAX_ISSUES} diagnostics of the validator`,
     expect(handled).toEqual([meterValues(version, DEFAULT_MAX_ISSUES / 2, "timestamp")]);
   });
 
-  it.each(editions)(
-    "is not made one item later, and the message is refused, on OCPP %s",
-    async (version) => {
-      const offer = offerOf(version);
+  const modes: CompatibilityMode[] = ["apply", "audit"];
+  it.each(editions.flatMap((version) => modes.map((mode) => [version, mode] as const)))(
+    "is not made one item later, and the message is refused, on OCPP %s in %s",
+    async (version, mode) => {
+      const offer = offerOf(version, mode);
       const payload = meterValues(version, DEFAULT_MAX_ISSUES / 2 + 1);
 
       const diagnostics = diagnosticsOf(offer, payload);
