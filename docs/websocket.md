@@ -496,8 +496,12 @@ and the connection is terminated without a close frame: the peer sees 1006, and
 the connection ends with the initiator `limit`. Only a socket that tells when
 it wrote is bounded so: the `ws` adapters, whose sockets have
 `sendWithCompletion`. A Bun or WHATWG socket takes the text at once, and its
-writes are not bounded. A socket that tells when it wrote but cannot be
-terminated is closed with 1001 instead, as when a pong does not come.
+writes are not bounded. A socket that tells when it wrote but has no
+`terminate`, as a custom adapter may, is closed with 1001 instead, as when a
+pong does not come: the writes pending still reject, and the connection ends
+once the socket tells its close, with the code 1006 and the initiator `limit`.
+No bound applies to that wait: a peer that never answers the close frame keeps
+the connection open until its runtime gives up.
 
 The outbound queue keeps the `QueueLimits` of the [session](rpc.md#limits).
 
@@ -505,15 +509,15 @@ The outbound queue keeps the `QueueLimits` of the [session](rpc.md#limits).
 
 OCPP names no close code (J16, J201, J21). These are implementation policy:
 
-| Code | When                                                            |
-| ---- | --------------------------------------------------------------- |
-| 1000 | `close` of a station connector                                  |
-| 1001 | `close` of a listener, for each of its connections              |
-| 1002 | a handshake completed without a subprotocol                     |
-| 1003 | a binary frame                                                  |
-| 1009 | a text beyond `maxFrameBytes`, once inflated when compressed    |
-| 1011 | the `ids` port of the endpoint threw while opening the session  |
-| —    | a write beyond `writeTimeoutMs`; terminated, the peer sees 1006 |
+| Code | When                                                                                                                 |
+| ---- | -------------------------------------------------------------------------------------------------------------------- |
+| 1000 | `close` of a station connector                                                                                       |
+| 1001 | `close` of a listener, for each of its connections                                                                   |
+| 1002 | a handshake completed without a subprotocol                                                                          |
+| 1003 | a binary frame                                                                                                       |
+| 1009 | a text beyond `maxFrameBytes`, once inflated when compressed                                                         |
+| 1011 | the `ids` port of the endpoint threw while opening the session                                                       |
+| —    | a write beyond `writeTimeoutMs`; terminated, the peer sees 1006, or closed with 1001 by a socket without `terminate` |
 
 ### Compression
 
