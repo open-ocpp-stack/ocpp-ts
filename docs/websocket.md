@@ -549,6 +549,17 @@ listener that offers 1.6 and 2.x keys an identity alike whatever the version
 of each connection. Only ASCII letters fold: U+212A KELVIN SIGN, which 1.6
 accepts, stays apart from `k`.
 
+`identityCase: "sensitive"` keeps the case of a 1.6 identity in its key, so
+1.6 `CP1` and `cp1` are two stations: neither replaces nor refuses the other,
+and each has its own message-id history and its own bound on orphaned
+handlers. A 2.x key stays in ASCII lowercase whatever the option, since the
+folding is normative there. On a listener that serves 1.6 and 2.x, a 1.6
+identity then shares its key with the 2.x identities that fold to it only
+when it is itself lowercase: 1.6 `abc` and 2.x `ABC` are one station, with
+one history and one orphan bound, while 1.6 `ABC` and 2.x `abc` are two.
+The default, `"insensitive"`, keys every version in lowercase as above. An
+`identityCase` other than these two throws a `TypeError` before listening.
+
 A second connection is considered only once `authorize` allowed it
 ([duplicates after `authorize`](#listener-security-and-authorize)): an
 unauthorized peer never reaches, nor closes, the live connection, whatever the
