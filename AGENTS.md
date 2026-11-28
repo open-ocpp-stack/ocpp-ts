@@ -103,9 +103,11 @@ are not (#146): change neither in passing.
 A keyword added to the engine also goes into `ASSERTIONS` (with its mutations in
 `replacements`) or `NEUTRAL` in `packages/sdk/test/differential/instances.ts`.
 Keep relative imports out of that file and `ajv-reference.ts`: the benchmark
-loads both under Node. Under parallel load (several verifies on one machine),
-`json-schema-differential.test.ts` can exceed its 5 s timeout: rerun the file
-alone before investigating.
+loads both under Node. The OCPP schema comparisons of
+`json-schema-differential.test.ts` run up to about 20 times slower inside a full
+run on a loaded machine, so they carry their own 60 s timeout
+(`SCHEMA_COMPARISON_TIMEOUT`, #220): keep it rather than dropping mutations,
+and do not raise the global timeout.
 
 [Property tests](docs/property-tests.md) explains how to replay a failure. CI runs
 `test:coverage` and checks the changed lines: see [coverage](docs/coverage.md).
