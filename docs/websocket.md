@@ -168,6 +168,12 @@ The station offers the subprotocol of each of its offers (`ocpp1.6`,
 that it offers too, in the station's order, and skips the tokens it does not
 know.
 
+OCPP 1.2 and 1.5 have [sessions](legacy-ocpp-json.md#sessions) but no token
+here: the `ocpp1.2` and `ocpp1.5` of J16 §3.1.2 wait for #90.
+`connectWebSocket` and `listenWebSocket` throw a `TypeError` before any I/O
+when the endpoint offers either, a programmer error as for an invalid
+[limit](#limits).
+
 > "The exact OCPP version MUST be specified in the Sec-Websocket-Protocol
 > field." — J16 §3.1.2. "The client lists the OCPP version(s) it supports in
 > order of preference." — J201 §3.1.2, J21 §3.1.2.

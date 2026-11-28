@@ -79,7 +79,8 @@ binding from their WSDLs, with the frames and error codes of OCPP-J 1.6:
   points where the specifications and the WSDLs disagree;
 - `./wire` decodes and encodes their frames.
 
-No session negotiates these versions. The binding is not an OCA binding, and the
+Sessions negotiate these versions over the memory link only, with no WebSocket
+subprotocol (#90). The binding is not an OCA binding, and the
 project claims no conformance and no interoperability for it. The page
 `docs/legacy-ocpp-json.md` of the repository compares both versions with 1.6 and
 lists the choices made.

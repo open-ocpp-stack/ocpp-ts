@@ -9,7 +9,9 @@ with each message, what its functions return or throw, and which events it emits
 
 A session comes from a transport of this package: `connectMemory` of
 `/transports/memory`, or a WebSocket connection of
-[`/transports/websocket`](websocket.md), over JSON, for OCPP 1.6, 2.0.1 or 2.1. The functions of a
+[`/transports/websocket`](websocket.md), over JSON, for OCPP 1.6, 2.0.1 or 2.1. OCPP 1.2 and 1.5
+have sessions over the memory link only, on the JSON binding this project derives, not an OCA one
+([legacy OCPP over JSON](legacy-ocpp-json.md#sessions)). The functions of a
 session are in `/rpc` and in the root entry point. The frames are those of the
 [OCPP-J codec](ocpp-j-codec.md), and the payloads are checked as
 [validation](validation.md) describes.
@@ -1226,7 +1228,7 @@ The package has no rule for these, and the application keeps them:
 - **coercions**, such as a number written as a string, and **default** values;
 - **unknown properties**: dropping those that the schema forbids;
 - **vendor actions** and the payloads of **SENDs**;
-- **OCPP 1.2 and 1.5**: no session serves them ([validation](validation.md#strictness)), and
+- **OCPP 1.2 and 1.5**: their sessions run no rule ([validation](validation.md#strictness)), and
   `defineCompatibilityProfile` refuses a profile for them. Their rules wait for M4;
 - **matching a peer to a profile**, by its vendor, model, firmware, tenant or identity: the
   application gives the offers to its endpoint, or [profiles to a connection](#profiles-of-a-connection).
