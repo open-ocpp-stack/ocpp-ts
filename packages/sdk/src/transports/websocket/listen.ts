@@ -400,9 +400,12 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
       else claims.set(key, found);
     }
     const { socket } = handshake;
-    // Beyond what it may keep: dropped at once, with no closing handshake to wait for.
-    if (socket?.terminate !== undefined && failure.kind === "limit") socket.terminate();
-    else if (socket !== undefined) dismiss(socket, 1000);
+    // Beyond what it may keep: what it kept is released, and it is dropped at
+    // once, with no closing handshake to wait for. Its close tells nothing.
+    if (socket?.terminate !== undefined && failure.kind === "limit" && failure.bound === "kept") {
+      socket.listen(ignoring(ignore));
+      socket.terminate();
+    } else if (socket !== undefined) dismiss(socket, 1000);
     else if (status === undefined) handshake.request.abort();
     else handshake.request.refuse(status);
     reject(failure, identity);

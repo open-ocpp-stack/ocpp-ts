@@ -1,7 +1,7 @@
 // What a CSMS does with the requests to upgrade that a server adapter gives it
 // (ADR 0016): subprotocol, identity, limits, duplicates and its own close,
 // over a fake adapter on virtual time.
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { call, createCsms, onCall } from "../src/index.js";
 import type { EndpointEvent } from "../src/index.js";
@@ -9,6 +9,7 @@ import { endpointInternals } from "../src/rpc/endpoint.js";
 import { createSeededIds, createVirtualTime } from "../src/testing/index.js";
 import { close } from "../src/transports/websocket/close.js";
 import type { ServerAdapter, UpgradeRequest } from "../src/transports/websocket/core/server.js";
+import type * as Socket from "../src/transports/websocket/core/socket.js";
 import type { AcceptedSocket, SocketListener } from "../src/transports/websocket/core/socket.js";
 import { listenWebSocket } from "../src/transports/websocket/listen.js";
 import type {
@@ -16,6 +17,35 @@ import type {
   WebSocketListener,
 } from "../src/transports/websocket/listen.js";
 import { offer16, offer201, offer21, untyped } from "./session-peer.js";
+
+// The events every relay keeps while nothing listens to it, across this file:
+// what a socket that never gets a listener would hold on to.
+const relays = vi.hoisted(() => ({ kept: 0 }));
+vi.mock("../src/transports/websocket/core/socket.js", async (importOriginal) => {
+  const original = await importOriginal<typeof Socket>();
+  return {
+    ...original,
+    relay() {
+      const made = original.relay();
+      let held = 0;
+      return {
+        ...made,
+        tell(event: Parameters<typeof made.tell>[0]) {
+          if (!made.listening()) {
+            held += 1;
+            relays.kept += 1;
+          }
+          made.tell(event);
+        },
+        listen(next: SocketListener) {
+          relays.kept -= held;
+          held = 0;
+          made.listen(next);
+        },
+      };
+    },
+  };
+});
 
 interface FakeSocket extends AcceptedSocket {
   readonly peer: SocketListener;
@@ -486,17 +516,59 @@ describe("a second connection of an identity", () => {
   });
 
   /** A second connection of CP1 accepted, while the first never answers its close. */
-  function replacing(limits?: Record<string, unknown>) {
+  function replacing(limits?: Record<string, unknown>, options: { unterminable?: boolean } = {}) {
     const { csms, told, types } = setup();
-    const fake = adapter({ hold: true, silent: true });
+    const fake = adapter({ hold: true, silent: true, ...options });
     // Not closed after the test: its silent peers would never end.
     listenWebSocket(csms, { server: fake.server, ...(limits && { limits: limits as never }) });
     const first = fake.request("/CP1", ["ocpp1.6"]).complete();
     const second = fake.request("/CP1", ["ocpp1.6"]).complete();
     expect(first.closes).toStrictEqual([1000]);
     const rejected = () => told.filter(({ type }) => type === "handshake-rejected");
-    return { told, types, first, second, rejected };
+    return { told, types, fake, first, second, rejected };
   }
+
+  it("releases what a replacement kept once it goes beyond the bound", async () => {
+    const before = relays.kept;
+    const { second, rejected } = replacing({ maxKeptFrames: 3 });
+    for (let index = 0; index < 3; index += 1) second.peer.text("[2]");
+    expect(relays.kept - before).toBe(3);
+    second.peer.text("[2]");
+    expect(second.terminated).toBe(true);
+    // Nothing will ever listen to it: what it kept is dropped, not held.
+    expect(relays.kept - before).toBe(0);
+    // The close of the terminate is heard, and tells nothing more.
+    await settle();
+    expect(relays.kept - before).toBe(0);
+    expect(rejected()).toHaveLength(1);
+  });
+
+  it("closes with 1000 a replacement beyond the bound that cannot be terminated", async () => {
+    const { second, rejected } = replacing({ maxKeptFrames: 1 }, { unterminable: true });
+    second.peer.text("[2]");
+    second.peer.text("[2]");
+    expect(second.closes).toStrictEqual([1000]);
+    expect(rejected()).toMatchObject([{ failure: { kind: "limit", bound: "kept" } }]);
+    second.peer.close(1000, true);
+    await settle();
+    expect(rejected()).toHaveLength(1);
+  });
+
+  it("lets a third connection replace the silent first after a replacement went beyond the bound", async () => {
+    const { types, fake, first, second, rejected } = replacing({ maxKeptFrames: 1 });
+    second.peer.text("[2]");
+    second.peer.text("[2]");
+    expect(rejected()).toHaveLength(1);
+    const request = fake.request("/CP1", ["ocpp1.6"]);
+    const third = request.complete();
+    expect(request.answer).toStrictEqual({ accepted: "ocpp1.6" });
+    expect(types().filter((type) => type === "session-opened")).toHaveLength(1);
+    first.peer.close(1000, true);
+    await settle();
+    expect(rejected()).toHaveLength(1);
+    expect(types().filter((type) => type === "session-opened")).toHaveLength(2);
+    expect(third.terminated).toBe(false);
+  });
 
   it("fails a replacement beyond the 64 frames kept by default, and terminates it", async () => {
     const { told, types, first, second, rejected } = replacing();
