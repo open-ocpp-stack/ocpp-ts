@@ -1344,6 +1344,13 @@ from:
 
 - The `sequence` of `session-opened` and `session-ended` counts the events of the endpoint, from
   1. Every other event keeps the `sequence` it has in its session: the two scopes do not mix.
+- Every event of an endpoint also has an `endpointSequence`: from 1, strictly increasing over
+  all the connections of the endpoint, it orders them all, which `sequence` cannot across
+  connections. An event takes it when it is told, and listeners get the events in that order,
+  even those held until a `session-opened`. A session event forwarded while the endpoint has
+  no listener is not told, so it takes none; the events of the endpoint itself are numbered
+  with or without listeners, so a listener added later, or one that keeps only some types,
+  sees gaps.
 - No event of a session reaches the endpoint after its `session-ended`, even one that
   `onEvent(session, …)` still gets: the outgoing `frame` of a late write, a `write-failure`, a
   `handler-error`.

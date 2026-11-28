@@ -201,7 +201,9 @@ that removes the listener, and may be called before any connect or listen.
 - Every event has a `sequence` and an `at`, and metadata only: no secret, and no peer
   content, which only the opt-in `capture` of an offer gets. The events of the endpoint
   are numbered among those of the endpoint; a forwarded session event keeps the `sequence`
-  it has in its session.
+  it has in its session. Every event of an endpoint also has an `endpointSequence`, from 1,
+  strictly increasing over all its connections, taken when the event is told: a session
+  event forwarded with no listener is not told and takes none (amended by #221).
 - Listeners are isolated: what one throws or rejects is ignored (#28; no failure counter,
   which would add a public API without a requirement behind it — amended by #28), and never
   breaks the processing of a CALL. A slow synchronous listener blocks the event loop, which
@@ -222,7 +224,9 @@ that removes the listener, and may be called before any connect or listen.
 - Good, because the initiator of an end can be told apart without any text of the runtime
   or of the peer reaching the application.
 - Neutral, because a forwarded event keeps the `sequence` of its session: an application
-  orders the events of an endpoint by `at`, or by `sequence` within one connection.
+  orders the events of an endpoint by `endpointSequence`, across its connections, or by
+  `sequence` within one connection (amended by #221; `at` alone could not order events of
+  the same millisecond).
 - Bad, because the host installs `ws` itself on Node, and an adapter follows its API: a
   breaking release of `ws` or of `Bun.serve` needs a new adapter.
 - Bad, because a browser can only use connections without a header, hence without the

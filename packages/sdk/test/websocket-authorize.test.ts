@@ -282,6 +282,7 @@ describe("the security of listenWebSocket", () => {
         failure: { kind: "auth-refused" },
         identity: "CP1",
         sequence: 1,
+        endpointSequence: 1,
         at: expect.any(String),
       },
     ]);
@@ -439,6 +440,7 @@ describe("the security of listenWebSocket", () => {
         failure: { kind: "tls", reason: "identity-mismatch" },
         identity: "CP1",
         sequence: 1,
+        endpointSequence: 1,
         at: expect.any(String),
       },
     ]);

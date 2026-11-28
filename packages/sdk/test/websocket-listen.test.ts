@@ -252,6 +252,7 @@ describe("a request to upgrade", () => {
       type: "handshake-rejected",
       failure: { kind: "identity", reason: "malformed" },
       sequence: 1,
+      endpointSequence: 1,
       at: expect.any(String),
     });
     expect(told[1]).toMatchObject({ failure: { kind: "identity", reason: "missing" } });

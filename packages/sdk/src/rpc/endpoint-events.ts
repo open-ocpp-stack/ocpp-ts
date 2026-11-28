@@ -12,7 +12,7 @@ type Life =
 
 /** What became of a connection outside of its session, before it is numbered and dated. */
 type Report<E = Extract<EndpointEvent, { readonly type: ReportType }>> = E extends unknown
-  ? Omit<E, "sequence" | "at">
+  ? Omit<E, "sequence" | "endpointSequence" | "at">
   : never;
 type ReportType = ConnectionLife["type"];
 
@@ -23,7 +23,10 @@ interface Connection {
    * since: until this, nothing is given to the listeners. Idempotent.
    */
   announce(): void;
-  /** Gives the endpoint an event of the session, until the session has ended. */
+  /**
+   * Gives the endpoint an event of the session, until the session has ended.
+   * With no listener, it is not told, and takes no `endpointSequence`.
+   */
   forward(event: SessionEvent): void;
   /** Tells that the session has ended, once: nothing of it is forwarded after. */
   end(initiator: Initiator): void;
@@ -66,7 +69,10 @@ export function createEndpointEvents(clock: Clock, ids: IdGenerator): EndpointEv
   const live = new Set<string>();
   // From connection-opened to connection-closed: its session may not be live yet, or any more.
   const connections = new Set<string>();
+  // The `sequence` of the events the endpoint owns, its sessions keeping theirs.
   let last = 0;
+  // The `endpointSequence` of every event told, from all its connections.
+  let told = 0;
   // What is told while a listener runs waits for the events told before it:
   // every listener gets the events in the order they were told.
   const pending: EndpointEvent[] = [];
@@ -100,7 +106,7 @@ export function createEndpointEvents(clock: Clock, ids: IdGenerator): EndpointEv
       const own = (life: Life) => {
         // Read first: a clock may have the session emit.
         const at = timestamp(clock);
-        tell(Object.freeze({ ...life, ...of, sequence: ++last, at }));
+        tell(Object.freeze({ ...life, ...of, sequence: ++last, endpointSequence: ++told, at }));
       };
       held += 1;
       own({ type: "session-opened" });
@@ -115,7 +121,7 @@ export function createEndpointEvents(clock: Clock, ids: IdGenerator): EndpointEv
         },
         forward(event) {
           if (ended || listeners.size === 0) return;
-          tell(Object.freeze({ ...event, ...of }));
+          tell(Object.freeze({ ...event, ...of, endpointSequence: ++told }));
         },
         end(initiator) {
           if (ended) return;
@@ -132,7 +138,7 @@ export function createEndpointEvents(clock: Clock, ids: IdGenerator): EndpointEv
       if (occurrence.type === "connection-closed") connections.delete(occurrence.connectionId);
       // Read first: a clock may have a session emit.
       const at = timestamp(clock);
-      tell(Object.freeze({ ...occurrence, sequence: ++last, at }));
+      tell(Object.freeze({ ...occurrence, sequence: ++last, endpointSequence: ++told, at }));
     },
     on(listener) {
       listeners.add(listener);
