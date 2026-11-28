@@ -97,8 +97,10 @@ the `WebSocketConfigurationError` it may return, a listener's
 `WebSocketListenerSecurity` and its `Authorize` (`AuthorizeRequest`,
 `AuthorizeDecision`, `CertificateAuthorize`, `CertificateAuthorizeDecision`,
 `WebSocketCredentials`, `PeerCertificate`), and what a
-custom adapter declares and is given (`ClientCapabilities`, `ClientOpenOptions`,
-`ClientTlsOptions`, `ConnectionInfo`). The Basic codec, the planning of a
+custom adapter declares, is given and hands back (`ClientCapabilities`,
+`ClientOpenOptions`, `ClientTlsOptions`, `ClientOutcome`, `ClientSocket`,
+`UpgradeRequest`, `AcceptedSocket`, `ConnectionInfo`, `Socket`,
+`SocketListener`). The Basic codec, the planning of a
 configuration and the checks of a listener stay internal.
 The adapters take the host's objects and type them structurally, so the
 entry point imports no package, no `node:*` module and no Bun module, and `ws`

@@ -40,10 +40,18 @@ export type {
   ClientAdapter,
   ClientCapabilities,
   ClientOpenOptions,
+  ClientOutcome,
   ClientTlsOptions,
 } from "./core/client.js";
-export type { ServerAdapter } from "./core/server.js";
-export type { ConnectionInfo, PeerCertificate } from "./core/socket.js";
+export type { ServerAdapter, UpgradeRequest } from "./core/server.js";
+export type {
+  AcceptedSocket,
+  ClientSocket,
+  ConnectionInfo,
+  PeerCertificate,
+  Socket,
+  SocketListener,
+} from "./core/socket.js";
 export type {
   Secret,
   WebSocketClientTls,

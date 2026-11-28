@@ -48,6 +48,18 @@ The published types need the `DOM` lib or `@types/node` in the host's
 TypeScript configuration: the public API uses `AbortSignal`, which neither the
 package nor its entry point declares.
 
+Another runtime needs a custom adapter, a `ClientAdapter` or a
+`ServerAdapter`, typed from the entry point alone with these types:
+
+| Type             | For a custom adapter                                                                          |
+| ---------------- | --------------------------------------------------------------------------------------------- |
+| `ClientOutcome`  | what a `ClientAdapter` passes to the `done` of `open`: the handshake opened or how it failed  |
+| `ClientSocket`   | the socket of an `open` outcome, with the subprotocol the server selected (`""` for none)     |
+| `UpgradeRequest` | what a `ServerAdapter` gives `listen`'s callback for each upgrade: accept, refuse or abort it |
+| `AcceptedSocket` | the socket an accepted upgrade hands back, with the `ConnectionInfo` of its request           |
+| `Socket`         | what both sockets share: the operations of the host's socket the core calls                   |
+| `SocketListener` | what the core sets with `listen`, which the adapter calls from the host's socket events       |
+
 `wsServerAdapter` takes the `WebSocketServer` class of `ws` and the HTTP server
 whose upgrades it answers, not a `WebSocketServer` instance (ADR 0016, as
 amended): it builds its own `noServer` server, with the `perMessageDeflate` of

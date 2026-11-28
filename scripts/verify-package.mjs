@@ -196,6 +196,12 @@ const declarationTypes = [
   "export const authorize: Authorize = (request) => ({ ok: request.secure && request.credentials !== undefined });",
   "export const listenSecure = () =>",
   "  listenWebSocket(inferredCsms, { server: bunServer(), security: { profile: 2 }, authorize });",
+  // A custom client adapter, typed from the entry point alone.
+  'import type { ClientAdapter, ClientOutcome } from "@open-ocpp-stack/ocpp-ts/transports/websocket";',
+  "export const customClient: ClientAdapter = { open: (_url, _protocols, _limits, done) => {",
+  '  done({ kind: "network" } satisfies ClientOutcome);',
+  "  return () => undefined;",
+  "} };",
   // SEND is new in OCPP 2.1: send compiles on a 2.1 session only.
   'import { send } from "@open-ocpp-stack/ocpp-ts/rpc";',
   'import type { Session } from "@open-ocpp-stack/ocpp-ts/rpc";',
