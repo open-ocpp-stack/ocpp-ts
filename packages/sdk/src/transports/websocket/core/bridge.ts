@@ -131,7 +131,8 @@ export function utf8Length(text: string, max = Number.POSITIVE_INFINITY): number
  * rejects with a `NotTransmittedError` when the socket is not open, has started
  * to close or throws on `send`, and with another error, outcome unknown, when
  * the socket tells that the write failed, or has not told it wrote the text
- * within `writeTimeoutMs`, which ends the connection. Nothing is sent again.
+ * within `writeTimeoutMs`, which ends the connection, or when the connection
+ * ends before it told. Nothing is sent again.
  */
 export function bridgeSocket(
   socket: Socket,
@@ -163,13 +164,18 @@ export function bridgeSocket(
   let awaiting: (() => void) | undefined;
   const timers = new Set<() => void>();
 
+  // What it returns forgets the timer too: a timer canceled before it fires
+  // (a write that ended, a pong that came) is not kept until the end.
   const later = (ms: number, task: () => void): (() => void) => {
-    const cancel = scheduler.schedule(ms, () => {
-      timers.delete(cancel);
+    const stop = scheduler.schedule(ms, () => {
+      timers.delete(stop);
       task();
     });
-    timers.add(cancel);
-    return cancel;
+    timers.add(stop);
+    return () => {
+      timers.delete(stop);
+      stop();
+    };
   };
   const stopTimers = (): void => {
     for (const cancel of timers) cancel();
@@ -195,6 +201,19 @@ export function bridgeSocket(
 
   /** Settles each write pending, until it has. */
   const pending = new Set<(error?: Error) => void>();
+
+  /**
+   * Ends the connection: its timers stop, and a write still pending, which
+   * the socket may have written in part, settles with its outcome unknown.
+   */
+  const endWith = (ended: SocketEnd): void => {
+    stopTimers();
+    end = Object.freeze(ended);
+    const error = new Error("The connection ended before the WebSocket wrote the text");
+    // Each removes itself: a set visits what remains.
+    for (const settle of pending) settle(error);
+    wake();
+  };
 
   // Without a close frame when the peer does not answer or does not read: a
   // socket without `terminate` is closed, with 1001.
@@ -224,9 +243,7 @@ export function bridgeSocket(
   /** Ends the connection without the runtime, which may keep the socket until it gives up. */
   const abandon = (): void => {
     if (end !== undefined) return;
-    stopTimers();
-    end = Object.freeze({ code: codes.dropped, clean: false, initiator: "local" as const });
-    wake();
+    endWith({ code: codes.dropped, clean: false, initiator: "local" });
   };
   const refuse = (bound: FrameBound): void => {
     if (ours !== undefined || end !== undefined) return;
@@ -250,13 +267,7 @@ export function bridgeSocket(
     oversized: () => refuse("frame-bytes"),
     close(code, clean) {
       if (end !== undefined) return;
-      stopTimers();
-      end = Object.freeze({
-        code: ours?.code ?? code,
-        clean,
-        initiator: initiatorOf(ours?.why, clean),
-      });
-      wake();
+      endWith({ code: ours?.code ?? code, clean, initiator: initiatorOf(ours?.why, clean) });
     },
     // The close that follows tells the end: what the runtime says is not kept.
     error: () => {},
