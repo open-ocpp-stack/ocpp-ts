@@ -189,6 +189,8 @@ export interface Outbound<Context, Value, Failure> {
   nextId(): string;
   /** The connection ended: settles every operation and clears every timer. */
   close(cause?: unknown): void;
+  /** Takes no more CALL nor SEND: each fails as after the end. Replies still go. */
+  refuse(): void;
 }
 
 type DeadlineName = "queue" | "write" | "response" | "total";
@@ -375,6 +377,7 @@ export function createOutbound<Context, Value, Failure>(
   // The CALL in flight, which its operation may have given up on.
   let slot: SlotHolder<Context, Value, Failure> | undefined;
   let closed: { readonly cause: unknown } | undefined;
+  let refusing = false;
 
   const arm = (job: Job, name: DeadlineName, deadlineMs: number | null, task: () => void): void => {
     if (deadlineMs === null || deadlineMs === Infinity) return;
@@ -574,7 +577,9 @@ export function createOutbound<Context, Value, Failure>(
     { messageId, signal, queued }: Pick<OutboundText, "messageId" | "signal" | "queued">,
     armTimers: () => void,
   ): void {
-    if (closed !== undefined) return job.fail({ kind: "closed", cause: closed.cause });
+    if (closed !== undefined || (refusing && job.backlog !== replies)) {
+      return job.fail({ kind: "closed", cause: closed?.cause });
+    }
     if (signal?.aborted) return job.fail({ kind: "canceled", cause: signal.reason });
     const { backlog, bytes } = job;
     // Behind the SENDs and the replies, even if nothing is written yet. Only a CALL
@@ -720,5 +725,6 @@ export function createOutbound<Context, Value, Failure>(
       for (const job of live) stop(job, "closed", cause);
       release(slot);
     },
+    refuse: () => void (refusing = true),
   });
 }

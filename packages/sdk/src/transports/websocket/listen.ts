@@ -13,8 +13,8 @@ import type { HandshakeFailure } from "../../rpc/handshake.js";
 import type { Scheduler } from "../../rpc/ports.js";
 import { authRefused, checkListenerSecurity, checkSecurity, checkTransport } from "./authorize.js";
 import type { WebSocketListenerSecurity } from "./authorize.js";
-import { closable } from "./close.js";
-import { DEFAULT_MAX_FRAME_BYTES } from "./core/bridge.js";
+import { closable, shutdown } from "./close.js";
+import { boundClose, DEFAULT_MAX_FRAME_BYTES } from "./core/bridge.js";
 import type { SocketLimits } from "./core/bridge.js";
 import { decodeIdentity, identityKey } from "./core/identity.js";
 import { checkCount, checkDelay, checkSocketLimits } from "./core/limits.js";
@@ -24,6 +24,7 @@ import type { AcceptedSocket, SocketListener } from "./core/socket.js";
 import { selectSubprotocol } from "./core/subprotocol.js";
 import { openConnection } from "./open.js";
 import type { OpenConnection } from "./open.js";
+import { stateMachine, transitions } from "./states.js";
 
 /**
  * The limits of a listener, besides those of each connection. All are
@@ -88,9 +89,23 @@ interface ListenerOptions<C extends Endpoint<"csms", Offers>> {
 
 declare const listener: unique symbol;
 
+/**
+ * The states of a listener: `listening` until `close`, `closing` while its
+ * connections end, then `closed`.
+ */
+export type ListenerState = "listening" | "closing" | "closed";
+
+/** What each state of a listener moves to. */
+export const listenerTransitions = transitions<ListenerState>({
+  listening: ["closing"],
+  closing: ["closed"],
+  closed: [],
+});
+
 /** A CSMS listening for stations: `close` it to stop. */
 export interface WebSocketListener {
   readonly [listener]: true;
+  readonly state: ListenerState;
 }
 
 /** One handshake in progress, which has an identity. */
@@ -147,23 +162,15 @@ function replaceAll(claims: readonly Claim[], next: () => void): void {
 }
 
 /**
- * The close bound of a replacement (#27 generalises the close timeouts): after
- * `ms`, terminates each of `claims` that has not ended, whose end then calls
- * the `next` that `replaceAll` was given. Calls `next` itself when one cannot
- * terminate: the new session then overlaps the end of the old one. Returns
- * what cancels it.
+ * Terminates each of `claims` that has not ended, every one tried, whose end
+ * then calls the `next` that `replaceAll` was given.
+ *
+ * @returns Whether all of them could terminate.
  */
-function boundClose(
-  scheduler: Scheduler,
-  ms: number,
-  claims: readonly Claim[],
-  next: () => void,
-): () => void {
-  return scheduler.schedule(ms, () => {
-    let stuck = false;
-    for (const claim of claims) if (!claim.ended && !claim.terminate()) stuck = true;
-    if (stuck) next();
-  });
+function terminateAll(claims: readonly Claim[]): boolean {
+  let all = true;
+  for (const claim of claims) if (!claim.ended && !claim.terminate()) all = false;
+  return all;
 }
 
 const ignore = (): void => {};
@@ -215,6 +222,7 @@ function watched(socket: AcceptedSocket, ended: () => void): AcceptedSocket {
 // after a handshake with no subprotocol, which OCPP does not name.
 const statuses = { identity: 404, duplicate: 409, limit: 503 };
 const NO_SUBPROTOCOL = 1002;
+const GOING_AWAY = 1001;
 
 /**
  * Listens for stations on `server`, for `csms`. Each request to upgrade is
@@ -298,7 +306,7 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
   const pending = new Map<object, () => void>();
   const live = new Set<OpenConnection>();
   const claims = new Map<string, Claim>();
-  let closing = false;
+  const machine = stateMachine(listenerTransitions, "listening");
 
   const reject = (failure: HandshakeFailure, identity?: string): void =>
     events.report({
@@ -356,7 +364,7 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
     const { forget, drop, held } = hold(() => socket.terminate?.());
     socket.listen(ignoring(forget));
     if (code !== undefined) socket.close(code);
-    if (closing && held()) drop();
+    if (machine.state !== "listening" && held()) drop();
   };
 
   const refuseBeyond = (request: UpgradeRequest, bound: "handshakes" | "connections"): void => {
@@ -385,7 +393,12 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
   };
 
   const upgrade = (request: UpgradeRequest): void => {
-    if (closing) return request.abort();
+    if (machine.state !== "listening") {
+      // A runtime may still give one while the listener closes: refused, as any
+      // handshake in progress then. Once closed, the listener tells nothing more.
+      if (machine.state === "closing") reject({ kind: "aborted" });
+      return request.abort();
+    }
     if (pending.size >= bounds.maxPendingHandshakes) return refuseBeyond(request, "handshakes");
     if (pending.size + live.size >= bounds.maxConnections) {
       return refuseBeyond(request, "connections");
@@ -495,6 +508,21 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
             identity,
             key,
             limits,
+            // The bound of its closing handshake is that of its opening one.
+            closeBoundMs: bounds.handshakeTimeoutMs,
+            // Live before its events are told: a `close` of the listener from
+            // their listeners closes it too.
+            opening: {
+              opened(given) {
+                connection = given;
+                live.add(given);
+                void given.ended.then(() => {
+                  closed = true;
+                  live.delete(given);
+                  unclaim(key, claim);
+                });
+              },
+            },
           });
         } catch {
           // The ids of the endpoint failed: it closed the socket with 1011.
@@ -503,24 +531,22 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
           dismiss(kept);
           return reject({ kind: "aborted" }, identity);
         }
-        connection = opened;
-        live.add(opened);
-        void opened.ended.then(() => {
-          closed = true;
-          live.delete(opened);
-          unclaim(key, claim);
-        });
         // As an event listener: what it throws or rejects with cannot reach
-        // the connection, the others or the listener.
-        if (onConnection !== undefined) {
+        // the connection, the others or the listener. Not once a listener of
+        // the opening events has closed the listener, which closes it too.
+        if (onConnection !== undefined && machine.state === "listening") {
           const { connectionId, session } = opened;
           const given = { connectionId, identity, session: session as SessionOf<C> };
           observe(onConnection, Object.freeze(given));
         }
       };
-      // Before `replaceAll`, which may end them all at once: `settle` cancels it.
+      // The close bound of the replaced, that of any closing handshake this
+      // side starts: past it, they are terminated, and the new one opens at
+      // once over one that could not be, overlapping its end. Before
+      // `replaceAll`, which may end them all at once: `settle` cancels it.
       if (found.length > 0) {
-        handshake.cancel = boundClose(scheduler, bounds.handshakeTimeoutMs, found, open);
+        const terminate = (): boolean => terminateAll(found);
+        handshake.cancel = boundClose(scheduler, bounds.handshakeTimeoutMs, terminate, open);
       }
       replaceAll(found, open);
     });
@@ -530,14 +556,20 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
     maxFrameBytes: limits.maxFrameBytes ?? DEFAULT_MAX_FRAME_BYTES,
     compression,
   });
-  return closable(Object.freeze({}) as WebSocketListener, async () => {
-    closing = true;
+  const handle = Object.freeze({
+    get state() {
+      return machine.state;
+    },
+  }) as WebSocketListener;
+  return closable(handle, async (drain) => {
+    machine.to("closing");
     stop();
     for (const drop of Array.from(pending.values())) drop();
-    const ended = Array.from(live, (connection) => {
-      connection.close();
-      return connection.ended;
-    });
+    // 1001, going away, is implementation policy: OCPP names no close code.
+    const ended = Array.from(live, (connection) =>
+      shutdown(connection, { drain, scheduler, code: GOING_AWAY }),
+    );
     await Promise.all(ended);
+    machine.to("closed");
   });
 }

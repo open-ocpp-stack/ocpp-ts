@@ -4,26 +4,58 @@
 import type { Role } from "../../model/index.js";
 import type { OfferInternals } from "../../rpc/actions.js";
 import type { EndpointInternals } from "../../rpc/endpoint.js";
-import { openSession } from "../../rpc/session.js";
+import { drainSession, openSession } from "../../rpc/session.js";
+import type { NegotiatedSession } from "../../rpc/session.js";
 import { bridgeSocket } from "./core/bridge.js";
 import type { SocketEnd, SocketLimits } from "./core/bridge.js";
 import type { Socket } from "./core/socket.js";
+import { stateMachine, transitions } from "./states.js";
+
+/**
+ * The states of a connection: `open` once its handshake succeeded (a failed
+ * handshake is a `HandshakeFailure`, never a connection); `closing` once this
+ * side closed it; `closed` once it ended. Internal: a station sees that of its
+ * connector.
+ */
+export type ConnectionState = "open" | "closing" | "closed";
+
+/** What each state of a connection moves to: a peer's close ends an open one at once. */
+export const connectionTransitions = transitions<ConnectionState>({
+  open: ["closing", "closed"],
+  closing: ["closed"],
+  closed: [],
+});
 
 /** A connection with its session. */
 export interface OpenConnection {
   readonly connectionId: string;
+  /** `open`, `closing` or `closed`: its handshake succeeded. */
+  readonly state: ConnectionState;
   readonly session: unknown;
-  /** Closes it with 1000. */
-  close(): void;
+  /** Closes it with `code`, 1000 by default. */
+  close(code?: number): void;
+  /**
+   * Makes its session take no more CALL nor SEND of the application, and
+   * resolves once nothing is in flight, or once the connection ended.
+   */
+  drain(): Promise<void>;
   /** Resolves once `connection-closed` was told. */
   readonly ended: Promise<SocketEnd>;
+}
+
+/** What a connector learns of a connection before its events are told. */
+export interface Opening {
+  /** Before `connection-opened`: its session is not created yet. */
+  readonly opened: (connection: OpenConnection) => void;
+  /** Before `session-opened`. */
+  readonly created?: (session: unknown) => void;
 }
 
 /**
  * Opens the session of `socket` on `offer`.
  *
  * @throws Error when the ids of the endpoint give 16 ids in a row that its live
- * connections have, and what they throw.
+ * connections or `past` have, and what they throw.
  */
 export function openConnection(
   endpoint: EndpointInternals,
@@ -35,38 +67,92 @@ export function openConnection(
     /** What keys its history and orphans on the endpoint. Default: `identity`. */
     readonly key?: string;
     readonly limits: SocketLimits | undefined;
+    /** Milliseconds the closing handshake this side starts may take: then terminated. */
+    readonly closeBoundMs: number;
+    /** Ids the connection may not have: that of the last connection of its connector. */
+    readonly past?: ReadonlySet<string> | undefined;
+    readonly opening?: Opening | undefined;
   },
 ): OpenConnection {
   const { events } = endpoint;
-  const { role, offer, socket, identity, key = identity, limits } = options;
+  const {
+    role,
+    offer,
+    socket,
+    identity,
+    key = identity,
+    limits,
+    past,
+    opening,
+    closeBoundMs,
+  } = options;
   let connectionId: string;
   try {
     // Before the first message id of the session.
-    connectionId = events.connectionId();
+    connectionId = events.connectionId(past);
   } catch (error) {
     // 1011 is implementation policy: OCPP names no close code (J16, J201, J21).
     socket.close(1011);
     throw error;
   }
   const of = { connectionId, identity };
+  const machine = stateMachine(connectionTransitions, "open");
   let end: SocketEnd | undefined;
   let resolve: (end: SocketEnd) => void;
   const ended = new Promise<SocketEnd>((done) => (resolve = done));
+  let transport: ReturnType<typeof bridgeSocket> | undefined;
+  let early: { readonly code: number | undefined } | undefined;
+  let session: unknown;
+  // Whether `openSession` returned: the session API knows the session only then,
+  // while `session-opened` is told before. A drain asked from its listeners
+  // starts once `openSession` returned, which it has by the next microtask.
+  let ready = false;
+  const drained = (): Promise<void> =>
+    session === undefined || !ready
+      ? Promise.resolve()
+      : drainSession(session as NegotiatedSession);
+  const connection: OpenConnection = {
+    connectionId,
+    get session() {
+      return session;
+    },
+    get state() {
+      return machine.state;
+    },
+    close(code) {
+      if (machine.state === "open") machine.to("closing");
+      // From a `connection-opened` listener, the bridge does not exist yet:
+      // it takes the close once created.
+      if (transport === undefined) early ??= { code };
+      else transport.close(code);
+    },
+    drain: () => (ready ? drained() : Promise.resolve().then(drained)),
+    ended,
+  };
+  opening?.opened(connection);
   // Before the bridge: it may refuse a frame kept while a replaced connection ended.
   events.report({ type: "connection-opened", ...of });
-  const transport = bridgeSocket(socket, {
+  const bridged = bridgeSocket(socket, {
     scheduler: endpoint.scheduler,
     ...(limits !== undefined && { limits }),
+    closeBoundMs,
     limit: (bound) => events.report({ type: "limit", bound, ...of }),
     closing: (given) => (end = given),
     ended(given) {
+      machine.to("closed");
       events.report({ type: "connection-closed", ...of, ...given });
       resolve(given);
     },
   });
+  transport = bridged;
+  if (early !== undefined) bridged.close(early.code);
   const { clock, scheduler, ids, deadlines, historyOf, orphansOf, middleware, handlers } = endpoint;
   const { history, release } = historyOf(key);
-  const session = openSession({
+  openSession({
+    created(created) {
+      session = created;
+      opening?.created?.(created);
+    },
     offer,
     binding: "json",
     role,
@@ -81,9 +167,10 @@ export function openConnection(
     handlers,
     orphans: orphansOf(key),
     identity,
-    transport,
+    transport: bridged,
     // Known before the session is told its end.
     endpoint: { events, connectionId, initiator: () => end?.initiator ?? "network" },
   });
-  return { connectionId, session, close: () => transport.close(), ended };
+  ready = true;
+  return connection;
 }

@@ -17,7 +17,12 @@ type Expect<T extends true> = T;
 type EventOf<T extends EndpointEvent["type"]> = Extract<EndpointEvent, { type: T }>;
 
 export type SameUnion = Expect<Equal<EndpointEvent, RpcEndpointEvent>>;
-type ConnectionType = "handshake-rejected" | "connection-opened" | "connection-closed" | "limit";
+type ConnectionType =
+  | "handshake-rejected"
+  | "connection-opened"
+  | "connection-closed"
+  | "reconnect-scheduled"
+  | "limit";
 export type Types = Expect<
   Equal<
     EndpointEvent["type"],
@@ -45,6 +50,12 @@ export type ConnectionClosedKeys = Expect<
 // One initiator, for the end of a session and of a connection.
 export type OneInitiator = Expect<
   Equal<EventOf<"connection-closed">["initiator"], EventOf<"session-ended">["initiator"]>
+>;
+export type ReconnectKeys = Expect<
+  Equal<
+    keyof EventOf<"reconnect-scheduled">,
+    "type" | "sequence" | "at" | "attempt" | "delay" | "identity"
+  >
 >;
 export type LimitKeys = Expect<
   Equal<keyof EventOf<"limit">, "type" | "sequence" | "at" | "bound" | "connectionId" | "identity">
@@ -145,6 +156,13 @@ onEvent(station, "limit", ({ bound, connectionId, identity }) => {
   // @ts-expect-error The connection of a limit may be unknown.
   const id: string = connectionId;
   void id;
+});
+onEvent(station, "reconnect-scheduled", (scheduled) => {
+  const numbers: readonly number[] = [scheduled.attempt, scheduled.delay, scheduled.sequence];
+  const identity: string = scheduled.identity;
+  void [numbers, identity];
+  // @ts-expect-error A connector waits between connections: it names none.
+  void scheduled.connectionId;
 });
 
 onEvent(session, "frame", (frame) => {

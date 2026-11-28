@@ -1,7 +1,5 @@
-// The station side of the WebSocket transport (ADR 0016): one handshake, then
-// a session inside its connection. Minimal (#25): reconnection and the states
-// of a connector are #27's, which replaces the closure of `connectWebSocket`
-// and the registry of `close.ts`.
+// The station side of the WebSocket transport (ADR 0016): a connector, whose
+// attempt is a handshake, then a session inside its connection.
 import type { Result } from "../../model/index.js";
 import type { OfferInternals } from "../../rpc/actions.js";
 import type { CompatibilityOptions } from "../../rpc/compatibility.js";
@@ -13,16 +11,15 @@ import {
 import type { Endpoint, Offers, SessionOf } from "../../rpc/endpoint.js";
 import type { HandshakeFailure } from "../../rpc/handshake.js";
 import { globalClient } from "./adapters/global-client.js";
-import { closable } from "./close.js";
-import { DEFAULT_MAX_FRAME_BYTES } from "./core/bridge.js";
+import { attemptConnection } from "./attempt.js";
+import { connectStation } from "./connector.js";
+import type { Attempting } from "./connector.js";
 import type { SocketLimits } from "./core/bridge.js";
-import type { ClientAdapter, ClientOpenOptions, ClientOutcome } from "./core/client.js";
+import type { ClientAdapter } from "./core/client.js";
 import { encodeIdentity } from "./core/identity.js";
 import { checkDelay, checkSocketLimits } from "./core/limits.js";
-import { checkSelected, subprotocolOf } from "./core/subprotocol.js";
-import { openConnection } from "./open.js";
-import type { OpenConnection } from "./open.js";
-import { openOptions, planSecurity } from "./security.js";
+import { subprotocolOf } from "./core/subprotocol.js";
+import { planSecurity } from "./security.js";
 import type { WebSocketConfigurationError, WebSocketSecurity } from "./security.js";
 
 /** The limits of a station connection. All are implementation policy: OCPP gives none. */
@@ -41,22 +38,53 @@ export interface ConnectWebSocketOptions {
   readonly limits?: WebSocketClientLimits;
   /** What replaces the compatibility of the offers on this connection. */
   readonly compatibility?: CompatibilityOptions;
+  /** Aborts the handshake; once connected, it does nothing. */
+  readonly signal?: AbortSignal;
+  /**
+   * Connects again once the connection is lost: `backoff` gives the delay, in
+   * milliseconds, before each attempt (see `retryBackOff`).
+   */
+  readonly reconnect?: { readonly backoff: (attempt: number) => number };
   /** The security profile: 0 by default. */
   readonly security?: WebSocketSecurity;
 }
+/**
+ * The states of a station connector: `connecting` during an attempt,
+ * `connected` while its connection is open, `reconnect-wait` between the
+ * attempts of a reconnection, and `closed` once `close` ended it, its first
+ * attempt failed or its connection ended.
+ */
+export type ConnectorState = "connecting" | "connected" | "reconnect-wait" | "closed";
+
+/** A connector of the same station and identity is not closed: its state. */
+export interface InvalidState {
+  readonly kind: "invalid-state";
+  readonly state: ConnectorState;
+}
+
+/** Why `connectWebSocket` gave no connection. */
+export type ConnectFailure = HandshakeFailure | InvalidState | WebSocketConfigurationError;
 
 declare const connection: unique symbol;
 
-/** A station connection and its session: `close` it to end both. */
+/**
+ * The handle of a station connector: its state, and its current connection
+ * and session. `close` it to end them. A session read from it, then kept,
+ * stays that of its connection: once that connection ended, its calls settle
+ * as at any end of a connection, and are never sent again.
+ *
+ * Once a reconnection opens, the listeners of its `connection-opened` read
+ * its new `connectionId` and `connected` state, but still the session of the
+ * previous connection: read `session` from its `session-opened` on.
+ */
 export interface WebSocketConnection<S extends Endpoint<"station", Offers>> {
   readonly [connection]: true;
-  /** The id of the connection, which its events carry. */
+  readonly state: ConnectorState;
+  /** The id of the current connection, which its events carry. */
   readonly connectionId: string;
+  /** The session of the current connection. */
   readonly session: SessionOf<S>;
 }
-
-// Implementation policy, as in `listen.ts`: OCPP names no close code.
-const NO_SUBPROTOCOL = 1002;
 
 /**
  * The URL of `identity` under `url`: the query stays as is. Userinfo, kept
@@ -91,25 +119,52 @@ function urlOf(url: string, segment: string): string {
  *
  * `security` is profile 0 by default. A configuration it refuses, also before
  * any I/O, is a `WebSocketConfigurationError` (see `planSecurity`). A provider
- * of a password or of TLS material is called once, within
- * `handshakeTimeoutMs`, before the handshake. A TLS failure is a `tls`
+ * of a password or of TLS material is called once per attempt, within
+ * `handshakeTimeoutMs`, before its handshake: one that fails fails that
+ * attempt with a `WebSocketConfigurationError`. A TLS failure is a `tls`
  * `HandshakeFailure` when the adapter can tell it apart.
  *
- * `close(connection)` closes the connection with 1000: see {@link close}.
+ * While a connector of the same station and identity is not closed, the
+ * connector is not started: the failure is `invalid-state`, with its state,
+ * before any I/O. Other identities connect as they would.
+ *
+ * `signal` aborts the handshake: the failure is `aborted`, no session opens,
+ * and a socket the runtime opens afterwards is closed. A signal already aborted
+ * makes no I/O and holds no identity. Once connected, the signal does nothing:
+ * `close(connection)` closes the connection with 1000, see {@link close}.
+ *
+ * With `reconnect`, once a connection that opened ends other than by `close`
+ * (the peer closed it, the network lost it, a limit closed it), the connector
+ * waits in `reconnect-wait` the delay that `backoff(attempt)` gives, told by a
+ * `reconnect-scheduled` event, then makes a new attempt in `connecting`:
+ * `attempt` is 1 after the loss, and one more after each failed attempt, until
+ * one opens a new connection, with a new connection id, never that of the
+ * connection it follows, and a new session. The handle then gives them; until then, it
+ * gives the ended ones. The calls of an ended session settle as at any end of a
+ * connection and are never sent again. A failed first attempt is resolved at
+ * once, as without `reconnect`: J201 §5.4 reconnects "When the connection is
+ * lost", and retrying a first attempt is left to the application. `close`
+ * ends a reconnection for good: it cancels the wait, or aborts the attempt.
+ *
+ * A backoff that throws, or gives a delay that is not a finite number of at
+ * least 0, is a programmer error: the connector closes, frees the identity,
+ * and `close(connection)` rejects with what it threw, or a `TypeError`. So
+ * does an ids port that throws while a reconnection opens.
  *
  * @throws TypeError when `station` was not created by `createStation`, `url` is
  * not a `ws:` or `wss:` URL, or `compatibility` is malformed, as that of
  * `defineOffer`, or has a profile that does not list the version of an offer,
  * or a limit is invalid: `maxFrameBytes` not an integer from 1 to 2^31 - 1,
  * `pingIntervalMs` or `pongTimeoutMs` not a finite number from 0,
- * `handshakeTimeoutMs` not one above 0.
+ * `handshakeTimeoutMs` not one above 0, or the backoff of `reconnect` is not
+ * a function.
  */
 export function connectWebSocket<const S extends Endpoint<"station", Offers>>(
   station: S,
   options: ConnectWebSocketOptions,
-): Promise<Result<WebSocketConnection<S>, HandshakeFailure | WebSocketConfigurationError>> {
+): Promise<Result<WebSocketConnection<S>, ConnectFailure>> {
   const endpoint = endpointInternals(station, "station");
-  const { url, identity, client = globalClient(), compatibility } = options;
+  const { url, identity, client = globalClient(), compatibility, signal, reconnect } = options;
   const limits = checkSocketLimits(options.limits, "connection");
   checkDelay(limits.handshakeTimeoutMs, "handshakeTimeoutMs", 0, true);
   const overrides = checkConnectionCompatibility(
@@ -128,97 +183,39 @@ export function connectWebSocket<const S extends Endpoint<"station", Offers>>(
   }
   const target = urlOf(url, segment);
   const { handshakeTimeoutMs = 10_000, ...socketLimits } = limits;
+  if (reconnect !== undefined && typeof reconnect.backoff !== "function") {
+    throw new TypeError("The backoff of a reconnection is a function of the attempt");
+  }
   const versions = offers.map(({ version }) => version);
   const plan = planSecurity(options.security, { url, identity, versions, client });
   if (!plan.ok) return Promise.resolve(plan);
   const security = plan.value;
+  // Before the connector: an aborted signal holds no identity.
+  if (signal?.aborted) return Promise.resolve({ ok: false, error: { kind: "aborted" } });
 
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const fail = (error: HandshakeFailure): void => resolve({ ok: false, error });
-    const done = (outcome: ClientOutcome): void => {
-      if (settled) {
-        if (outcome.kind === "open") outcome.socket.close(1000);
-        return;
-      }
-      settled = true;
-      cancel();
-      switch (outcome.kind) {
-        case "http-status":
-          return fail({ kind: "http-status", status: outcome.status });
-        case "network":
-          return fail({ kind: "network" });
-        case "tls":
-          return fail({ kind: "tls", reason: outcome.reason });
-        case "upgraded": {
-          const checked = checkSelected(outcome.selected, offers);
-          return fail(checked.ok ? { kind: "network" } : checked.error);
-        }
-        case "open": {
-          const { socket } = outcome;
-          const checked = checkSelected(socket.protocol, offers);
-          if (!checked.ok) {
-            socket.close(NO_SUBPROTOCOL);
-            return fail(checked.error);
-          }
-          const offer = checked.value;
-          let opened: OpenConnection;
-          try {
-            opened = openConnection(endpoint, {
-              role: "station",
-              offer,
-              socket,
-              identity,
-              limits: socketLimits,
-            });
-          } catch (error) {
-            // The ids of the endpoint failed: it closed the socket.
-            return reject(error);
-          }
-          const value = Object.freeze({
-            connectionId: opened.connectionId,
-            session: opened.session,
-          }) as unknown as WebSocketConnection<S>;
-          closable(value, async () => {
-            opened.close();
-            await opened.ended;
-          });
-          return resolve({ ok: true, value });
-        }
-      }
-    };
-    // Set once `client.open` returns; when it throws, the timer is cancelled.
-    let abort: (() => void) | undefined;
-    const cancel = endpoint.scheduler.schedule(handshakeTimeoutMs, () => {
-      if (settled) return;
-      settled = true;
-      abort?.();
-      fail({ kind: "timeout" });
+  const attempt: Attempting = (attemptSignal, past, opening) =>
+    attemptConnection(endpoint, {
+      client,
+      target,
+      offers,
+      protocols,
+      identity,
+      socketLimits,
+      handshakeTimeoutMs,
+      security,
+      signal: attemptSignal,
+      past,
+      opening,
     });
-    const open = (options?: ClientOpenOptions): void => {
-      try {
-        abort = client.open(
-          target,
-          protocols,
-          { maxFrameBytes: socketLimits.maxFrameBytes ?? DEFAULT_MAX_FRAME_BYTES },
-          done,
-          options,
-        );
-      } catch {
-        // A client adapter that throws opened nothing: what it says is not kept.
-        if (settled) return;
-        settled = true;
-        cancel();
-        fail({ kind: "network" });
-      }
-    };
-    if (security === undefined) return open();
-    void openOptions(security).then((options) => {
-      if (settled) return;
-      if (options.ok) return open(options.value);
-      settled = true;
-      cancel();
-      resolve(options);
-    });
-  });
+  // The handle of the connector is that of its type.
+  return connectStation(station, identity, attempt, {
+    signal,
+    scheduler: endpoint.scheduler,
+    ...(reconnect !== undefined && {
+      reconnect: {
+        backoff: reconnect.backoff,
+        events: endpoint.events,
+      },
+    }),
+  }) as Promise<Result<WebSocketConnection<S>, ConnectFailure>>;
 }

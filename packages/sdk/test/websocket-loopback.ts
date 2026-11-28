@@ -26,6 +26,14 @@ export function later(cleanup: () => Promise<void> | void): void {
   cleanups.push(cleanup);
 }
 
+/** Waits until `check` holds, polling every 5 ms, within `timeoutMs`. */
+export async function until(check: () => boolean, timeoutMs = 1000): Promise<void> {
+  for (let tries = 0; !check(); tries += 1) {
+    if (tries > timeoutMs / 5) throw new Error("Timed out");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
 /** An HTTP server listening on the loopback, with its `ws` adapter. */
 export async function loopback() {
   const http: Server = createServer();

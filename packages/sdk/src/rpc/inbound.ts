@@ -233,8 +233,11 @@ export function createInbound({
   readonly scheduler: Scheduler;
   readonly handling: Handling;
 }): {
-  /** Takes the messages of the channel. Never throws. */
-  readonly receive: (message: InboundMessage) => void;
+  /**
+   * Takes the messages of the channel. Never throws, and resolves once the
+   * message, its handler and its reply included, has been dealt with.
+   */
+  readonly receive: (message: InboundMessage) => Promise<void>;
   /** Ends the messages in flight, without a word, and handles none afterwards. */
   readonly abort: (cause?: unknown) => void;
   /**
@@ -257,9 +260,9 @@ export function createInbound({
     if (!ended()) emit(occurrence, content);
   };
 
-  /** Never rejects. */
-  function start(task: () => Promise<void>): void {
-    void task().catch(() => tell({ type: "receive-error" }));
+  /** Never rejects: settles once the task, its reply written included, has ended. */
+  function start(task: () => Promise<void>): Promise<void> {
+    return task().catch(() => tell({ type: "receive-error" }));
   }
 
   /** Not after the end. A reply handed over before it still tells its failure. */
@@ -538,7 +541,7 @@ export function createInbound({
     const admission = inFlight.admit({
       ...(kind === "call" && { callId: messageId }),
       expired: () =>
-        start(async () => {
+        void start(async () => {
           // What ends the connection may run the deadlines that it cancels.
           if (ended()) return;
           emit({ type: "handler-error", reason: "deadline", messageId, action });

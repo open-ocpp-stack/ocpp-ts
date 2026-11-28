@@ -586,17 +586,21 @@ describe("a second connection of an identity", () => {
     await time.advance(49);
     expect(types()).toStrictEqual(["connection-opened", "session-opened"]);
     await time.advance(1);
-    // The new session overlaps the end of the first, which is still open.
+    // The new session opens; the first, which cannot terminate, is ended
+    // without its runtime at the bound of its own closing handshake (#27).
     expect(types()).toStrictEqual([
       "connection-opened",
       "session-opened",
       "connection-opened",
       "session-opened",
+      "session-ended",
+      "connection-closed",
     ]);
+    expect(told.at(-1)).toMatchObject({ identity: "CP1", code: 1006, initiator: "local" });
+    // What its runtime tells afterwards is ignored.
     first.peer.close(1000, true);
     await settle();
-    expect(types().slice(-2)).toStrictEqual(["session-ended", "connection-closed"]);
-    expect(told.at(-1)).toMatchObject({ identity: "CP1", code: 1000 });
+    expect(types()).toHaveLength(6);
     // Its peer is silent: answer the close of the listener.
     const closed = close(listener);
     accepted.peer.close(1000, true);
@@ -620,7 +624,10 @@ describe("a second connection of an identity", () => {
     expect(accepted.closes).toStrictEqual([1000]);
     await time.advance(50);
     expect(accepted.terminated).toBe(true);
-    expect(first.terminated).toBe(false);
+    // Closed for the replacement, the first is terminated by the bound of its
+    // own closing handshake (#27); the failed replacement opens nothing.
+    expect(first.closes).toStrictEqual([1000]);
+    expect(first.terminated).toBe(true);
     first.peer.close(1000, true);
     await settle();
     expect(types().filter((type) => type === "session-opened")).toHaveLength(1);
@@ -846,14 +853,19 @@ describe("closing a listener", () => {
     expect(fake.stopped()).toBe(true);
     expect(pending.answer).toBe("aborted");
     expect(told.at(-1)).toMatchObject({ failure: { kind: "aborted" }, identity: "CP2" });
-    expect(live.closes).toStrictEqual([1000]);
+    // Going away: 1001 for the connections of a listener (#27).
+    expect(live.closes).toStrictEqual([1001]);
     let done = false;
     void closed.then(() => (done = true));
     await settle();
     expect(done).toBe(false);
-    live.peer.close(1000, true);
+    live.peer.close(1001, true);
     await closed;
-    expect(told.at(-1)).toMatchObject({ type: "connection-closed", initiator: "local" });
+    expect(told.at(-1)).toMatchObject({
+      type: "connection-closed",
+      code: 1001,
+      initiator: "local",
+    });
   });
 
   it("terminates the sockets accepted with no subprotocol that are still open", async () => {

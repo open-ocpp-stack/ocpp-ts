@@ -19,6 +19,7 @@ import {
   rawSocket,
   rawUpgrade,
   spyServer,
+  until,
 } from "./websocket-loopback.js";
 import { offer16, offer201 } from "./session-peer.js";
 
@@ -43,13 +44,6 @@ async function listening(
   later(() => close(listener));
   return { csms, told, url, http };
 }
-
-const until = async (check: () => boolean): Promise<void> => {
-  for (let tries = 0; !check(); tries += 1) {
-    if (tries > 200) throw new Error("Timed out");
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-};
 
 describe("the ws server adapter", () => {
   it("completes a handshake with no acceptable subprotocol without the header", async () => {

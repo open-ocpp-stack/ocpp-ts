@@ -1,7 +1,8 @@
 // From a WebSocket to the `Transport` of a session (ADR 0016). The limits, the
 // close codes and the keepalive are implementation policy: OCPP names no close
 // code and no transport size limit (J16, J201, J21: none found), and gives no
-// default ping interval nor any pong timeout. RFC 6455 was not consulted.
+// default ping interval (J16 §7, J201 §8.4); no pong timeout was found
+// (unverified). RFC 6455 was not consulted.
 import type { Initiator, LimitBound } from "../../../rpc/events.js";
 import type { HandshakeFailure } from "../../../rpc/handshake.js";
 import { NotTransmittedError } from "../../../rpc/ports.js";
@@ -49,6 +50,24 @@ const defaults = {
   pongTimeoutMs: 10_000,
 };
 const codes = { local: 1000, "frame-bytes": 1009, "binary-frame": 1003, dropped: 1006 };
+
+/**
+ * The bound of a closing handshake that this side started, which the wait of
+ * a listener for a replaced duplicate takes too: after `ms`, `terminate` drops
+ * what has not ended, and `stuck` is called when it could not.
+ *
+ * @returns Cancels it.
+ */
+export function boundClose(
+  scheduler: Scheduler,
+  ms: number,
+  terminate: () => boolean,
+  stuck: () => void,
+): () => void {
+  return scheduler.schedule(ms, () => {
+    if (!terminate()) stuck();
+  });
+}
 
 /**
  * Which side ended a connection: ours when we closed it, the network when the
@@ -102,8 +121,14 @@ export function bridgeSocket(
     readonly closing?: (end: SocketEnd) => void;
     /** Told once the listener was told the end. */
     readonly ended?: (end: SocketEnd) => void;
+    /**
+     * Milliseconds a closing handshake this side started may take before the
+     * socket is terminated or, without `terminate`, the connection ended here
+     * (1006, not clean, initiator `local`): none by default.
+     */
+    readonly closeBoundMs?: number;
   },
-): Transport {
+): Transport & { close(code?: number): void } {
   const { scheduler } = options;
   const limits = { ...defaults, ...options.limits };
   const frames: string[] = [];
@@ -152,7 +177,28 @@ export function bridgeSocket(
     if (why === "pong-timeout") {
       if (socket.terminate) socket.terminate();
       else socket.close(1001);
-    } else socket.close(code);
+      return;
+    }
+    const { closeBoundMs } = options;
+    if (why === "local" && closeBoundMs !== undefined) {
+      // Canceled with the other timers once the socket has closed, so armed
+      // before `close`, within which a runtime may tell it. A socket without
+      // `terminate` (a WHATWG `WebSocket`) is ended here: what its runtime
+      // tells afterwards is ignored.
+      const terminate = (): boolean => {
+        socket.terminate?.();
+        return socket.terminate !== undefined;
+      };
+      timers.add(boundClose(scheduler, closeBoundMs, terminate, abandon));
+    }
+    socket.close(code);
+  };
+  /** Ends the connection without the runtime, which may keep the socket until it gives up. */
+  const abandon = (): void => {
+    if (end !== undefined) return;
+    stopTimers();
+    end = Object.freeze({ code: codes.dropped, clean: false, initiator: "local" as const });
+    wake();
   };
   const refuse = (bound: FrameBound): void => {
     if (ours !== undefined || end !== undefined) return;
@@ -234,6 +280,6 @@ export function bridgeSocket(
       // The frames kept so far, then the end. A call too many finds nothing to tell.
       for (let calls = frames.length + (end ? 1 : 0); calls > 0; calls -= 1) wake();
     },
-    close: () => closeBy("local", codes.local),
+    close: (code: number = codes.local) => closeBy("local", code),
   });
 }

@@ -27,13 +27,13 @@ interface Connection {
 /** The events of one endpoint, over all its sessions. */
 export interface EndpointEvents {
   /**
-   * An id that no live connection of the endpoint has, from its ids. That it is
-   * never reused afterwards is what the ids port promises.
+   * An id that no live connection of the endpoint has, nor one of `past`, from
+   * its ids. That it is never reused afterwards is what the ids port promises.
    *
    * @throws Error when the ids port gives 16 ids in a row that live
-   * connections have, and what the port throws.
+   * connections or `past` have, and what the port throws.
    */
-  connectionId(): string;
+  connectionId(past?: ReadonlySet<string>): string;
   /** Tells that a session has opened with `connectionId`, before any of its events. */
   open(connection: { readonly connectionId: string; readonly identity: string }): Connection;
   /**
@@ -78,7 +78,8 @@ export function createEndpointEvents(clock: Clock, ids: IdGenerator): EndpointEv
   };
 
   return {
-    connectionId: () => drawUnused(ids, (id) => live.has(id) || connections.has(id)),
+    connectionId: (past) =>
+      drawUnused(ids, (id) => live.has(id) || connections.has(id) || past?.has(id) === true),
     open({ connectionId, identity }) {
       live.add(connectionId);
       const of = { connectionId, identity };
