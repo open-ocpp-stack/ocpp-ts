@@ -82,6 +82,8 @@ const unmatched = (messageType: 3 | 4, messageId: string) => ({
 const streamed = { id: 0, pending: 0, basetime: "2026-01-01T00:00:00Z", data: [{ t: 0, v: "1" }] };
 const longId = "x".repeat(37);
 const longText = "x".repeat(256);
+// `longId` as a `refused-frame` event carries it.
+const cutId = `${"x".repeat(36)}…`;
 
 describe.each(editions)("incoming messages on %s", (version) => {
   const wrapperCode = version === "1.6" ? "FormationViolation" : "RpcFrameworkError";
@@ -131,7 +133,7 @@ describe.each(editions)("incoming messages on %s", (version) => {
     [
       "a long id",
       [2, longId, "Reset", {}],
-      { reason: "invalid-message-id", messageType: 2, messageId: longId },
+      { reason: "invalid-message-id", messageType: 2, messageId: cutId },
       unreadable,
     ],
     [
@@ -151,6 +153,37 @@ describe.each(editions)("incoming messages on %s", (version) => {
     const late = refusal === longResult ? [unmatched(3, "1")] : [];
     expect(faults().slice(1)).toEqual(late);
     expect(events).toHaveLength(1 + late.length + answers.length);
+  });
+
+  // The peer's id is cut to the 36 code units of J16 and P4 §4.1.4, then marked.
+  it.each([
+    ["an over-long", `${"x".repeat(36)}yz`, cutId],
+    ["a 36-unit", "y".repeat(36), "y".repeat(36)],
+    ["a short", "1", "1"],
+    ["an empty", "", ""],
+  ])("report %s id of a refused frame cut to the limit", async (_, id, reported) => {
+    const { events, receive } = open(version);
+    await receive([7, id, {}]);
+    expect(events).toEqual([
+      { type: "refused-frame", reason: "unknown-message-type", messageId: reported },
+    ]);
+  });
+
+  // An action reaches an event only once the offer admits it (`refusalOf`).
+  it.each([
+    ["valid", {}],
+    ["refused for its payload", []],
+  ])("report no event with an action the offer lacks: a CALL %s", async (_, payload) => {
+    const { session, written, events, faults, receive } = open(version);
+    const compatibility: unknown[] = [];
+    onEvent(session, "compatibility", (event) => void compatibility.push(event));
+    const action = "A".repeat(65);
+    await receive([2, "1", action, payload]);
+    expect(written).toEqual([error("NotImplemented", "1")]);
+    expect([...events, ...compatibility]).not.toContainEqual(expect.objectContaining({ action }));
+    expect(faults().map(({ type }) => type)).toEqual(
+      Array.isArray(payload) ? ["refused-frame"] : [],
+    );
   });
 
   it.each<[string, (id: string) => unknown, readonly unknown[]]>([
@@ -423,7 +456,7 @@ it.each(modern)("a %s CALLERROR with a long description settles its CALL only", 
     { ...refusal, reason: "invalid-error", messageId: "other" },
     unmatched(4, "other"),
     { ...refusal, reason: "invalid-message-id", messageId: "" },
-    { ...refusal, reason: "invalid-message-id", messageId: longId },
+    { ...refusal, reason: "invalid-message-id", messageId: cutId },
     { ...refusal, reason: "invalid-message-id" },
     { ...refusal, reason: "invalid-message-id" },
     { ...refusal, reason: "invalid-error", messageId: "2" },

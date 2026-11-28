@@ -52,6 +52,7 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 ### Security
 
 - A WebSocket connection that replaces another of its identity keeps at most `maxKeptFrames` events (64 by default) and `maxKeptBytes` bytes of text (1 MiB) while the first ends. Beyond, its handshake fails as a `limit` with `bound: "kept"` and its socket is terminated at once. Before, a peer holding both connections, the first never answering its close, could make the listener keep its throughput for up to `handshakeTimeoutMs`. See [WebSocket transport](docs/websocket.md#a-second-connection-of-an-identity).
+- A `refused-frame` event no longer carries a message id of any length from the peer: an id beyond the 36 characters of OCPP-J is cut to them and marked with `…`, so it has 37 UTF-16 code units at most.
 
 ## [0.0.1-alpha.2] - 2026-11-26
 

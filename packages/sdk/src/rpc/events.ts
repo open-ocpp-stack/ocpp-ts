@@ -49,7 +49,15 @@ type ToldFailure = Omit<SessionFailure, "diagnostics"> & {
   readonly diagnostics: readonly ToldDiagnostic<SessionFailure["diagnostics"][number]>[];
 };
 
-/** What happened, before its event is numbered and dated. */
+/**
+ * What happened, before its event is numbered and dated.
+ *
+ * An `action` is kept as it was read: the peer's action of a `handler-error`,
+ * `invalid-payload`, `compatibility` or `overload` event was admitted first by
+ * `refusalOf`, so it is an action of the catalog of the edition or one that the
+ * offer registers, never a name only the peer chose; any other is refused
+ * before an event. The action of a reply is that of the session's own CALL.
+ */
 type Occurrence =
   /**
    * An outgoing message was taken into the queue of the session, before its write
@@ -169,7 +177,11 @@ type Occurrence =
       readonly reason: DiagnosticReason;
       /** Absent when it cannot be read, or is none of OCPP-J. */
       readonly messageType?: OcppFrame[0];
-      /** As it was read: possibly empty or too long. */
+      /**
+       * As it was read, possibly empty, but cut after the 36 code units of a
+       * message id (J16 §4.1.4, P4 §4.1.4) and then marked with `…`: an id too
+       * long has 37.
+       */
       readonly messageId?: string;
     }
   /**
