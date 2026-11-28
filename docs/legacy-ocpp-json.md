@@ -456,9 +456,13 @@ this is the project's derivation. It differs from a 1.6 session in these points:
   throws. Their rules wait for M4.
 - **The payloads of the version.** The actions, directions and fields are those
   of the [matrix](#compatibility-matrix): no `DataTransfer` on 1.2,
-  `heartbeatInterval` in the `BootNotification` response, and the
-  [divergence rules](#divergence-rules) when `specificationDivergences` asks.
-- **No SEND.** As on 1.6, a SEND is refused as `unsupported-action`.
+  `heartbeatInterval` in the `BootNotification` response.
+- **The [divergence rules](#divergence-rules).** 1.6 has none. A session
+  validates at the default level, `"warn"`, and an offer cannot choose
+  another: a payload that only a rule refuses is accepted, and the session
+  reports no warning.
+
+As on 1.6, a SEND is refused as `unsupported-action`.
 
 The tests `packages/sdk/test/legacy-sessions.test.ts` and
 `packages/sdk/test/negotiated-sessions.types.ts` exchange 1.2 and 1.5 calls
