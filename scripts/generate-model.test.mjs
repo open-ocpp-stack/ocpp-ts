@@ -38,8 +38,10 @@ const legacyVersions = [
 // formatter and its files rather than its own timeout.
 vi.setConfig({ testTimeout: 30_000 });
 
-// The calls go through, but for the failures two tests ask for.
+// The calls go through, but for the failures two tests ask for, and for the
+// listeners that one test looks at when the formatter starts.
 vi.mock("node:fs/promises", { spy: true });
+vi.mock("node:child_process", { spy: true });
 afterEach(() => vi.resetAllMocks());
 
 async function edit(directory, path, change) {
@@ -904,6 +906,9 @@ for (const stream of ["stdout", "stderr"]) {
   });
 }
 
+const listeners = () =>
+  ["SIGINT", "SIGTERM", "SIGHUP"].map((signal) => process.listenerCount(signal));
+
 // `spawn` emits "error" for the first failure, and throws for the second.
 for (const [code, command] of [
   ["ENOENT", join(root, "no-such-formatter")],
@@ -911,6 +916,7 @@ for (const [code, command] of [
 ]) {
   test(`reports the files and error of a formatter that cannot start (${code})`, async () => {
     const formatter = { command, args: [], timeout: 20_000 };
+    const before = listeners();
     await withoutLeftovers(() =>
       assert.rejects(generateModel(root, { formatter }), ({ message }) => {
         assert(message.startsWith(`Formatter failed on ${emittedPaths}: `), message);
@@ -918,6 +924,7 @@ for (const [code, command] of [
         return true;
       }),
     );
+    assert.deepEqual(listeners(), before, "Signal listeners after the failed start");
   });
 }
 
@@ -983,9 +990,25 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
   });
 }
 
+// A formatter can start before the generator runs again, which a busy machine
+// may delay: a signal sent once the formatter is seen must find a listener.
+test("listens to the signals before the formatter starts", async () => {
+  const { spawn: start } = await vi.importActual("node:child_process");
+  let starting;
+  vi.mocked(spawn).mockImplementationOnce((...args) => {
+    starting = listeners();
+    return start(...args);
+  });
+  const before = listeners();
+  await generateModel(root, { formatter: fakeFormatter(formatting) });
+  assert.deepEqual(
+    starting,
+    before.map((count) => count + 1),
+    "When the formatter starts",
+  );
+});
+
 test("listens to the signals only while the formatter runs", async () => {
-  const listeners = () =>
-    ["SIGINT", "SIGTERM", "SIGHUP"].map((signal) => process.listenerCount(signal));
   const before = listeners();
   await generateModel(root, { formatter: fakeFormatter(formatting) });
   assert.deepEqual(listeners(), before, "After a success");
