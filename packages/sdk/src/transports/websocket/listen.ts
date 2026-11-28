@@ -239,7 +239,8 @@ const GOING_AWAY = 1001;
  * profile (see `checkTransport`), then the subprotocol, chosen by the order
  * of the station among those that the CSMS offers, then the identity of the
  * last path segment, valid for the version of that subprotocol, then the
- * Basic header of profiles 1 and 2 and `authorize`, each refused with 401
+ * Basic header of profiles 1 and 2 and `authorize`, each refused with 401,
+ * or with 404 when `authorize` refuses with `reason: "unknown-identity"`
  * (see `checkSecurity`), then, at profile 3, the serial number that
  * `authorize` accepted with against the CN of the client certificate, whose
  * mismatch is dropped with no HTTP answer. The transport security comes first: a non-TLS

@@ -406,6 +406,11 @@ describe("the security of listenWebSocket", () => {
     ["an empty serial number", { ok: true, serialNumber: "" }, certificate()],
     ["a serial number that is not a string", { ok: true, serialNumber: 1 }, certificate()],
     [
+      "another serial number, with the reason of an unknown identity",
+      { ok: true, serialNumber: "SN-0002", reason: "unknown-identity" },
+      certificate(),
+    ],
+    [
       "a certificate with no CN",
       { ok: true, serialNumber: "SN-0001" },
       Object.freeze({
@@ -502,6 +507,8 @@ describe("the security of listenWebSocket", () => {
     ["another reason", { ok: false, reason: "bogus" }],
     ["a reason that is not a string", { ok: false, reason: 404 }],
     ["a reason in another case", { ok: false, reason: "Unknown-Identity" }],
+    ["the reason with no ok", { reason: "unknown-identity" }],
+    ["the reason with an ok that is not false", { ok: "false", reason: "unknown-identity" }],
   ])("keeps 401 and auth-refused for %s", async (_case, decision) => {
     for (const profile of [1, 3] as const) {
       const { csms, told } = setup();

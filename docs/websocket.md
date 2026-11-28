@@ -771,9 +771,10 @@ follows that SHOULD when it refuses with `{ ok: false, reason:
 "unknown-identity" }`: the listener answers 404, as to a malformed identity,
 and tells `identity` / `unknown`. A 404 tells the peer which identities exist,
 so it is the application's choice; a plain `{ ok: false }` keeps the default
-401, which departs from the SHOULD to hide them. Only that exact reason gives
-404: any other value, or one on a decision that is not a refusal, is ignored
-and the refusal stays 401. At profile 3 it is a refusal too, answered with 404,
+401, which departs from the SHOULD to hide them. Only that exact reason, on
+`ok: false` exactly, gives 404: any other reason, or that reason with any
+other `ok` (missing, `"false"`, `0`), is ignored, and the refusal stays 401;
+on `ok: true` it is ignored too. At profile 3 it is a refusal too, answered with 404,
 not dropped as `identity-mismatch`. At profiles 1 and 2, step 6 runs first, so
 only a request whose Basic username is the identity reaches `authorize`.
 The 401 answer carries `WWW-Authenticate: Basic realm="OCPP"`: HTTP's rule,

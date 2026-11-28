@@ -199,7 +199,8 @@ export function checkTransport(
  * Gives the refusal, or what `authorize` answers (`undefined` without one):
  * a promise of the refusal, or of `undefined` when it accepts, which never
  * rejects: a throw, a rejection or anything but `{ ok: true }` refuses with
- * 401, and nothing of an error is kept.
+ * 401, or with 404 for exactly `{ ok: false, reason: "unknown-identity" }`,
+ * and nothing of an error is kept.
  */
 export function checkSecurity(
   security: ListenerSecurity,
@@ -233,7 +234,9 @@ export function checkSecurity(
       readonly serialNumber?: unknown;
       readonly reason?: unknown;
     };
-    if (ok !== true) return reason === "unknown-identity" ? unknownIdentity : authRefused;
+    if (ok !== true) {
+      return ok === false && reason === "unknown-identity" ? unknownIdentity : authRefused;
+    }
     if (profile !== 3) return undefined;
     const cn = peerCertificate?.subjectCN;
     return typeof serialNumber === "string" && serialNumber !== "" && serialNumber === cn
