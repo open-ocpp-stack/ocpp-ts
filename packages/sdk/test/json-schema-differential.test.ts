@@ -30,12 +30,22 @@ const COMPUTED_TENTHS = TENTHS.map((_, index) => index * 0.1);
 
 const pad = (value: number, length = 2) => String(value).padStart(length, "0");
 
+/**
+ * Vitest timeout of one OCPP schema comparison, in milliseconds. The largest
+ * OCPP 2.1 schemas (SetChargingProfileRequest, ReportChargingProfilesRequest)
+ * take under 1 s alone but up to 18 s inside a full run at a load average
+ * near 40 (#220), well past the default of 5 s. Their cost is the mutations they
+ * compare with Ajv, which this file keeps whole. It fails the test and never
+ * shortens a run.
+ */
+const SCHEMA_COMPARISON_TIMEOUT = 60_000;
+
 describe("vendored and derived OCPP schemas", () => {
   const totals = new Map<string, { schemas: number; valid: number; invalid: number }>();
   const explainedIds = new Set<string>();
 
   for (const { path, version } of files) {
-    it(`agrees with Ajv on ${path}`, () => {
+    it(`agrees with Ajv on ${path}`, { timeout: SCHEMA_COMPARISON_TIMEOUT }, () => {
       const schema = readJson(path) as SchemaNode & { readonly $schema?: unknown };
       const draft = declaredDraft(schema);
       const engine = compileEngine(schema, draft);
