@@ -15,7 +15,7 @@ import type { ClientAdapter, ClientOutcome } from "../src/transports/websocket/c
 import type { ClientSocket, SocketListener } from "../src/transports/websocket/core/socket.js";
 import { connectWebSocket } from "../src/transports/websocket/connect.js";
 import { closeAll, later, loopback, spyClient } from "./websocket-loopback.js";
-import { offer16, offer201, offer21 } from "./session-peer.js";
+import { offer12, offer15, offer16, offer201, offer21 } from "./session-peer.js";
 
 afterEach(closeAll);
 
@@ -130,6 +130,18 @@ describe("connectWebSocket", () => {
     expect(() => connectWebSocket(station(), options)).toThrow(TypeError);
     expect(() => connectWebSocket(station(), { ...options, limits: 5 as never })).toThrow(
       TypeError,
+    );
+    expect(opened).toHaveLength(0);
+  });
+
+  it.each([
+    ["1.2", offer12],
+    ["1.5", offer15],
+  ] as const)("throws a TypeError on an offer of OCPP %s, before any I/O", (version, offer) => {
+    const { client, opened } = fakeClient();
+    const options = { url: "ws://h", identity: "CP1", client };
+    expect(() => connectWebSocket(station([offer16, offer]), options)).toThrow(
+      new TypeError(`OCPP ${version} has no WebSocket subprotocol`),
     );
     expect(opened).toHaveLength(0);
   });

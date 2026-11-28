@@ -1,0 +1,156 @@
+// OCPP 1.2 and 1.5 sessions, on the JSON binding this project derives from the
+// WSDLs (ADR 0008), not an OCA one: offered, negotiated and exchanged over the
+// memory link with the 1.6 frame rules. No claim of interoperability (#90).
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  call,
+  connectMemory,
+  createCsms,
+  createStation,
+  defineOffer,
+  onCall,
+  send,
+} from "../src/index.js";
+import type * as v12 from "../src/model/v12.js";
+import type * as v15 from "../src/model/v15.js";
+import { schemas as schemas12 } from "../src/validation/v12.js";
+import { schemas as schemas15 } from "../src/validation/v15.js";
+import { offer12, offer15, offer16, untyped, unwrap } from "./session-peer.js";
+
+const at = "2026-01-01T00:00:00Z";
+const boot: v12.BootNotificationRequest = { chargePointVendor: "Example", chargePointModel: "A" };
+const accepted: v12.BootNotificationResponse = {
+  status: "Accepted",
+  currentTime: at,
+  heartbeatInterval: 60,
+};
+
+const connect12 = () =>
+  unwrap(connectMemory(createStation({ offers: [offer12] }), createCsms({ offers: [offer12] })));
+const connect15 = () =>
+  unwrap(connectMemory(createStation({ offers: [offer15] }), createCsms({ offers: [offer15] })));
+
+describe("an OCPP 1.2 or 1.5 offer", () => {
+  it.each([
+    ["1.2", schemas12],
+    ["1.5", schemas15],
+  ] as const)("is defined for OCPP %s over JSON", (version, schemas) => {
+    expect(untyped(defineOffer, { version, binding: "json", schemas })).toStrictEqual({
+      version,
+      binding: "json",
+    });
+  });
+
+  it.each([
+    ["a version no session knows", { version: "1.4", binding: "json", schemas: schemas12 }],
+    ["OCPP 1.2 over SOAP", { version: "1.2", binding: "soap", schemas: schemas12 }],
+    ["OCPP 1.5 over SOAP", { version: "1.5", binding: "soap", schemas: schemas15 }],
+    ["OCPP 1.2 with the schemas of 1.5", { version: "1.2", binding: "json", schemas: schemas15 }],
+  ])("refuses %s", (_, options) => {
+    expect(() => untyped(defineOffer, options)).toThrow(TypeError);
+  });
+
+  it("names the versions of an offer when it refuses one", () => {
+    expect(() =>
+      untyped(defineOffer, { version: "1.4", binding: "json", schemas: schemas12 }),
+    ).toThrow(new TypeError("An offer is for OCPP 1.2, 1.5, 1.6, 2.0.1 or 2.1"));
+  });
+
+  it("refuses a compatibility profile, which no profile of 1.2 or 1.5 can be", () => {
+    const profile = {
+      id: "p",
+      appliesTo: { versions: ["1.6"] },
+      rules: [
+        {
+          id: "null",
+          action: "BootNotification",
+          direction: "incoming-response",
+          behavior: "remove-null-optional-property",
+          path: "/interval",
+          reason: "test",
+        },
+      ],
+    };
+    expect(() =>
+      untyped(defineOffer, {
+        version: "1.5",
+        binding: "json",
+        schemas: schemas15,
+        compatibility: { profiles: [profile] },
+      }),
+    ).toThrow(new TypeError('Compatibility profile "p" does not apply to OCPP 1.5'));
+  });
+});
+
+describe("OCPP 1.2 and 1.5 sessions over the memory link", () => {
+  it("exchange a 1.2 BootNotification, typed by the 1.2 model", async () => {
+    const sessions = connect12();
+    expect(sessions.station).toMatchObject({ version: "1.2", binding: "json", role: "station" });
+    expect(sessions.csms).toMatchObject({ version: "1.2", binding: "json", role: "csms" });
+    const received: v12.BootNotificationRequest[] = [];
+    onCall(sessions.csms, "BootNotification", (request) => {
+      received.push(request);
+      return accepted;
+    });
+    await expect(call(sessions.station, "BootNotification", boot)).resolves.toStrictEqual({
+      ok: true,
+      value: accepted,
+    });
+    expect(received).toStrictEqual([boot]);
+  });
+
+  it("exchange a 1.5 DataTransfer from the CSMS, typed by the 1.5 model", async () => {
+    const sessions = connect15();
+    expect(sessions.station).toMatchObject({ version: "1.5", binding: "json" });
+    const request: v15.DataTransferRequest = { vendorId: "Example", data: "ping" };
+    const response: v15.DataTransferResponse = { status: "Accepted", data: "pong" };
+    onCall(sessions.station, "DataTransfer", () => response);
+    await expect(call(sessions.csms, "DataTransfer", request)).resolves.toStrictEqual({
+      ok: true,
+      value: response,
+    });
+  });
+
+  it("negotiate the first common version, 1.6 before 1.5 in the order of the station", () => {
+    const sessions = unwrap(
+      connectMemory(
+        createStation({ offers: [offer16, offer15] }),
+        createCsms({ offers: [offer15, offer16] }),
+      ),
+    );
+    expect(sessions.station.version).toBe("1.6");
+  });
+
+  it("fail without a common offer, a 1.2 station with a 1.5 CSMS", () => {
+    const station = createStation({ offers: [offer12] });
+    expect(connectMemory(station, createCsms({ offers: [offer15] }))).toStrictEqual({
+      ok: false,
+      error: { kind: "no-common-offer", station: ["1.2"], csms: ["1.5"] },
+    });
+  });
+
+  it.each([
+    ["a missing property", { chargePointVendor: "Example" }, "OccurenceConstraintViolation"],
+    ["an unknown property", { ...boot, extra: 1 }, "FormationViolation"],
+  ])("refuse a 1.2 request with %s, with the 1.6 spelling", async (_, request, code) => {
+    const sessions = connect12();
+    await expect(
+      untyped(call, sessions.station, "BootNotification", request),
+    ).resolves.toMatchObject({
+      ok: false,
+      error: { kind: "invalid-payload", failure: { version: "1.2", kind: "request", code } },
+    });
+  });
+
+  it.each([
+    ["1.2", connect12],
+    ["1.5", connect15],
+  ] as const)("refuse a SEND on OCPP %s", async (_, connect) => {
+    const sessions = connect();
+    const stream = { id: 0, pending: 0, basetime: at, data: [{ t: 0, v: "1" }] };
+    await expect(
+      untyped(send, sessions.station, "NotifyPeriodicEventStream", stream),
+    ).resolves.toStrictEqual({ ok: false, error: { kind: "unsupported-action" } });
+  });
+});

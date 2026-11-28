@@ -6,7 +6,7 @@ import type { Result, Version } from "../../../model/index.js";
 import { firstCommonOffer } from "../../../rpc/endpoint.js";
 import type { HandshakeFailure } from "../../../rpc/handshake.js";
 
-export type JsonVersion = "1.6" | "2.0.1" | "2.1";
+type JsonVersion = "1.6" | "2.0.1" | "2.1";
 
 const tokens: Readonly<Record<JsonVersion, string>> = Object.freeze({
   "1.6": "ocpp1.6",
@@ -25,9 +25,19 @@ function versionOf(token: string): JsonVersion | undefined {
   return undefined;
 }
 
-/** The subprotocol token of a JSON version. */
-export function subprotocolOf(version: JsonVersion): string {
-  return tokens[version];
+/**
+ * The subprotocol tokens of `versions`, in order. A programmer error throws
+ * before any I/O: OCPP 1.2 and 1.5 have sessions, on the memory link, but no
+ * token, which waits for #90.
+ *
+ * @throws TypeError when a version has no token.
+ */
+export function subprotocolsOf(versions: readonly Version[]): readonly string[] {
+  return versions.map((version) => {
+    const token = tokenOf[version];
+    if (token === undefined) throw new TypeError(`OCPP ${version} has no WebSocket subprotocol`);
+    return token;
+  });
 }
 
 /** The tokens of a Sec-WebSocket-Protocol header, in order; none without one. */

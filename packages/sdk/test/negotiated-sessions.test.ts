@@ -49,9 +49,7 @@ describe("defineOffer", () => {
   });
 
   it.each([
-    ["OCPP 1.2 over JSON", { version: "1.2", binding: "json", schemas: schemas12 }],
     ["OCPP 1.2 over SOAP", { version: "1.2", binding: "soap", schemas: schemas12 }],
-    ["OCPP 1.5 over JSON", { version: "1.5", binding: "json", schemas: schemas15 }],
     ["OCPP 1.5 over SOAP", { version: "1.5", binding: "soap", schemas: schemas15 }],
     ["an unknown version", { version: "3.0", binding: "json", schemas: schemas16 }],
     ["an inherited name", { version: "toString", binding: "json", schemas: schemas16 }],

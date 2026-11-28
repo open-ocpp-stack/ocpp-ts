@@ -25,10 +25,15 @@ import { openSession } from "../src/rpc/session.js";
 import { createVirtualTime } from "../src/testing/index.js";
 import type { OfferInternals } from "../src/rpc/actions.js";
 import { connectMemory } from "../src/transports/memory.js";
+import { schemas as schemas12 } from "../src/validation/v12.js";
+import { schemas as schemas15 } from "../src/validation/v15.js";
 import { schemas as schemas16 } from "../src/validation/v16.js";
 import { schemas as schemas201 } from "../src/validation/v201.js";
 import { schemas as schemas21 } from "../src/validation/v21.js";
 
+/** OCPP 1.2 and 1.5 on the JSON binding this project derives (ADR 0008). */
+export const offer12 = defineOffer({ version: "1.2", binding: "json", schemas: schemas12 });
+export const offer15 = defineOffer({ version: "1.5", binding: "json", schemas: schemas15 });
 export const offer16 = defineOffer({ version: "1.6", binding: "json", schemas: schemas16 });
 export const offer201 = defineOffer({ version: "2.0.1", binding: "json", schemas: schemas201 });
 export const offer21 = defineOffer({ version: "2.1", binding: "json", schemas: schemas21 });

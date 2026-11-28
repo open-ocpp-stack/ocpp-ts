@@ -18,8 +18,7 @@ import type { SocketLimits } from "./core/bridge.js";
 import type { ClientAdapter } from "./core/client.js";
 import { encodeIdentity } from "./core/identity.js";
 import { checkDelay, checkSocketLimits } from "./core/limits.js";
-import { subprotocolOf } from "./core/subprotocol.js";
-import type { JsonVersion } from "./core/subprotocol.js";
+import { subprotocolsOf } from "./core/subprotocol.js";
 import { planSecurity } from "./security.js";
 import type { WebSocketConfigurationError, WebSocketSecurity } from "./security.js";
 
@@ -152,7 +151,8 @@ function urlOf(url: string, segment: string): string {
  * and `close(connection)` rejects with what it threw, or a `TypeError`. So
  * does an ids port that throws while a reconnection opens.
  *
- * @throws TypeError when `station` was not created by `createStation`, `url` is
+ * @throws TypeError when `station` was not created by `createStation`, or
+ * offers OCPP 1.2 or 1.5, which have no subprotocol, `url` is
  * not a `ws:` or `wss:` URL, or `compatibility` is malformed, as that of
  * `defineOffer`, or has a profile that does not list the version of an offer,
  * or a limit is invalid: `maxFrameBytes` not an integer from 1 to 2^31 - 1,
@@ -165,6 +165,7 @@ export function connectWebSocket<const S extends Endpoint<"station", Offers>>(
   options: ConnectWebSocketOptions,
 ): Promise<Result<WebSocketConnection<S>, ConnectFailure>> {
   const endpoint = endpointInternals(station, "station");
+  const protocols = subprotocolsOf(endpoint.offers.map(({ version }) => version));
   const { url, identity, client = globalClient(), compatibility, signal, reconnect } = options;
   const limits = checkSocketLimits(options.limits, "connection");
   checkDelay(limits.handshakeTimeoutMs, "handshakeTimeoutMs", 0, true);
@@ -175,8 +176,6 @@ export function connectWebSocket<const S extends Endpoint<"station", Offers>>(
   const offers: readonly OfferInternals[] = endpoint.offers.map((offer) =>
     offerOfConnection(offer, overrides.station),
   );
-  // Type only: `defineOffer` refuses OCPP 1.2 and 1.5, which have no token (#90).
-  const protocols = offers.map(({ version }) => subprotocolOf(version as JsonVersion));
   let segment = "";
   for (const { version } of offers) {
     const encoded = encodeIdentity(identity, version);

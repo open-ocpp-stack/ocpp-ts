@@ -191,7 +191,14 @@ function createHistories(): EndpointInternals["historyOf"] {
   };
 }
 
-const offerVersions: readonly unknown[] = ["1.6", "2.0.1", "2.1"] satisfies OfferVersion[];
+// OCPP 1.2 and 1.5 are on the JSON binding this project derives (ADR 0008).
+const offerVersions: readonly unknown[] = [
+  "1.2",
+  "1.5",
+  "1.6",
+  "2.0.1",
+  "2.1",
+] satisfies OfferVersion[];
 
 const offers = new WeakMap<object, OfferInternals>();
 const endpoints: Readonly<Record<Role, WeakMap<object, EndpointInternals>>> = {
@@ -234,7 +241,7 @@ export function defineOffer<const V extends OfferVersion, X extends ActionDescri
     capture === undefined || typeof capture === "function",
     "The capture of an offer must be a function",
   );
-  expect(offerVersions.includes(version), "An offer is for OCPP 1.6, 2.0.1 or 2.1");
+  expect(offerVersions.includes(version), "An offer is for OCPP 1.2, 1.5, 1.6, 2.0.1 or 2.1");
   expect(binding === "json", "An offer is for the JSON binding");
   expect(
     isObject(schemas) && [schemas.request, schemas.response, schemas.send].every(isObject),

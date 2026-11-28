@@ -412,3 +412,41 @@ function endpoints(list: Offer<"1.6">[], anyStation: Endpoint<"station", readonl
 
 void [single, several, unionOffer, disjoint, vendorActions, offers, definitions, endpoints];
 void [genericSessions, genericOffers, genericEndpoints, partlyGeneric, genericCalls];
+
+// OCPP 1.2 and 1.5 sessions, on the derived JSON binding (ADR 0008), are typed
+// by their own model.
+const offer12 = defineOffer({ ...json, version: "1.2", schemas: schemas12 });
+const offer15 = defineOffer({ ...json, version: "1.5", schemas: schemas15 });
+
+async function legacySessions() {
+  const connected = connectMemory(
+    createStation({ offers: [offer12, offer15] }),
+    createCsms({ offers: [offer15, offer12] }),
+  );
+  if (!connected.ok) return;
+  const { station, csms } = connected.value;
+  if (station.version !== "1.2" || csms.version !== "1.2") return;
+  const booted = await call(station, "BootNotification", {
+    chargePointVendor: "Example",
+    chargePointModel: "A",
+  });
+  if (booted.ok) {
+    const interval: number | undefined = booted.value.heartbeatInterval;
+    // @ts-expect-error The `interval` of a BootNotification response is 1.6 only.
+    void booted.value.interval;
+    void interval;
+  }
+  // @ts-expect-error DataTransfer is not an action of OCPP 1.2.
+  void call(station, "DataTransfer", { vendorId: "Example" });
+  // @ts-expect-error A 1.2 Reset has no type of 2.x.
+  void call(csms, "Reset", { type: "Immediate" });
+  // @ts-expect-error No SEND on OCPP 1.2.
+  void send(station, "NotifyPeriodicEventStream", {
+    id: 0,
+    pending: 0,
+    basetime: "2026-01-01T00:00:00Z",
+    data: [],
+  });
+}
+
+void legacySessions;

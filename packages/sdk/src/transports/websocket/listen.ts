@@ -21,7 +21,7 @@ import { checkCount, checkDelay, checkSocketLimits } from "./core/limits.js";
 import type { ServerAdapter, UpgradeRequest } from "./core/server.js";
 import { relay } from "./core/socket.js";
 import type { AcceptedSocket, SocketListener } from "./core/socket.js";
-import { selectSubprotocol } from "./core/subprotocol.js";
+import { selectSubprotocol, subprotocolsOf } from "./core/subprotocol.js";
 import { openConnection } from "./open.js";
 import type { OpenConnection } from "./open.js";
 import { stateMachine, transitions } from "./states.js";
@@ -314,7 +314,8 @@ const GOING_AWAY = 1001;
  *
  * `close(listener)` stops it: see {@link close}.
  *
- * @throws TypeError when `csms` was not created by `createCsms`, `duplicates`
+ * @throws TypeError when `csms` was not created by `createCsms`, or offers
+ * OCPP 1.2 or 1.5, which have no subprotocol, `duplicates`
  * is neither `"replace"` nor `"refuse"`, `identityCase` is neither
  * `"insensitive"` nor `"sensitive"`, `compression` is not a boolean,
  * `onConnection` is not a function, `security` is not a profile from 0 to 3
@@ -332,6 +333,8 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
   options: ListenWebSocketOptions<C>,
 ): WebSocketListener {
   const endpoint = endpointInternals(csms, "csms");
+  // OCPP 1.2 and 1.5 have no token: a programmer error, before listening.
+  subprotocolsOf(endpoint.offers.map(({ version }) => version));
   const { server, compatibility, duplicates = "replace", compression = true } = options;
   const { onConnection, identityCase = "insensitive" } = options;
   if (duplicates !== "replace" && duplicates !== "refuse") {
