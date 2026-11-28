@@ -466,17 +466,17 @@ Every limit is implementation policy: OCPP gives no transport message size, no
 ping default and no ping timeout (J16 §7, J201 §8.4 give `WebSocketPingInterval`
 without a default).
 
-| Limit                  | Default       | Beyond                                                     |
-| ---------------------- | ------------- | ---------------------------------------------------------- |
-| `maxFrameBytes`        | 1 MiB (UTF-8) | close 1009                                                 |
-| binary frames          | refused       | close 1003                                                 |
-| `pingIntervalMs`       | 30,000        | 0 disables the pings, as a `WebSocketPingInterval` of 0    |
-| `pongTimeoutMs`        | 10,000        | the connection is dropped ([liveness](#liveness))          |
-| `handshakeTimeoutMs`   | 10,000        | `timeout`; also bounds every close this side starts        |
-| `maxPendingHandshakes` | 64            | 503 (listener)                                             |
-| `maxConnections`       | none          | 503 (listener); counts the pending handshakes and the live |
-| `maxKeptFrames`        | 64            | `kept`; the replacement is terminated (listener)           |
-| `maxKeptBytes`         | 1 MiB (UTF-8) | `kept`; the replacement is terminated (listener)           |
+| Limit                  | Default       | Beyond                                                                                                                           |
+| ---------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `maxFrameBytes`        | 1 MiB (UTF-8) | close 1009                                                                                                                       |
+| binary frames          | refused       | close 1003                                                                                                                       |
+| `pingIntervalMs`       | 30,000        | 0 disables the pings, as a `WebSocketPingInterval` of 0                                                                          |
+| `pongTimeoutMs`        | 10,000        | the connection is dropped ([liveness](#liveness))                                                                                |
+| `handshakeTimeoutMs`   | 10,000        | `timeout`; also bounds every close this side starts                                                                              |
+| `maxPendingHandshakes` | 64            | 503 (listener)                                                                                                                   |
+| `maxConnections`       | none          | 503 (listener); counts the pending handshakes and the live                                                                       |
+| `maxKeptFrames`        | 64            | `kept`; the replacement is terminated, or closed with 1000 ([second connection](#a-second-connection-of-an-identity)) (listener) |
+| `maxKeptBytes`         | 1 MiB (UTF-8) | `kept`; the replacement is terminated, or closed with 1000 ([second connection](#a-second-connection-of-an-identity)) (listener) |
 
 An invalid limit is a programmer error: `listenWebSocket` and
 `connectWebSocket` throw a `TypeError` before any I/O. `maxFrameBytes` is an
@@ -560,7 +560,11 @@ is connected. `duplicates` decides (implementation policy):
   UTF-8 (1 MiB by default). The event that would cross either bound is not
   kept: the handshake fails with `{ kind: "limit", bound: "kept" }`, told as a
   `limit` event with its identity then `handshake-rejected`, and the new socket is terminated at
-  once, with no close frame, on `ws` as on Bun. The first connection still
+  once, with no close frame, on `ws` as on Bun. A server adapter whose socket
+  has no `terminate` closes it with 1000 instead: what it kept is released,
+  nothing it tells afterwards is heard, and the SDK waits for its close for up
+  to `handshakeTimeoutMs` (no longer once the listener closes), then forgets
+  it; its runtime may keep it until it gives up. The first connection still
   ends; no session opens for the new one. Without these bounds, a peer that
   holds both connections, the first never answering its close, would make the
   listener keep its throughput for up to `handshakeTimeoutMs`.
