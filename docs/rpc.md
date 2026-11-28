@@ -267,7 +267,8 @@ the implementation: "Implementations are free to choose this timeout interval", 
 - With `responseMs: null`, only a reply or the end of the connection lets the next CALL start,
   even after a cancellation.
 - A write that never ends keeps its turn. Its operation ends by its own deadline, and so does each
-  text behind it. The connection is not closed ([#27][i27]).
+  text behind it. Over the `ws` adapters, the WebSocket transport terminates the connection
+  once the write has been pending `writeTimeoutMs` ([limits](websocket.md#limits), [#219][i219]).
 - An operation that ends while the scheduler sets one of its deadlines leaves none behind,
   except the response deadline of a canceled CALL. What the cancel function of a scheduler
   throws or rejects is ignored.
@@ -1411,9 +1412,10 @@ export async function watch(): Promise<number> {
 
 ## Not yet
 
-- Closing a connection whose write never ends, and any retry after a reconnection: the
-  [WebSocket transport](websocket.md#lifecycle) reconnects a station and drains a `close`,
-  but never sends again what a lost connection had.
+- Any retry after a reconnection: the [WebSocket transport](websocket.md#lifecycle)
+  reconnects a station and drains a `close`, but never sends again what a lost connection
+  had. A connection whose write never ends is terminated over the `ws` adapters
+  ([#219][i219]); over a socket that does not tell when it wrote, it is not.
 - Security profiles over WebSocket: authentication and TLS ([#26][i26]).
 - Events for the pressure of the queue ([#28][i28]).
 - Signed messages ([#54][i54]).
@@ -1426,3 +1428,4 @@ export async function watch(): Promise<number> {
 [i30]: https://github.com/open-ocpp-stack/ocpp-ts/issues/30
 [i31]: https://github.com/open-ocpp-stack/ocpp-ts/issues/31
 [i54]: https://github.com/open-ocpp-stack/ocpp-ts/issues/54
+[i219]: https://github.com/open-ocpp-stack/ocpp-ts/issues/219

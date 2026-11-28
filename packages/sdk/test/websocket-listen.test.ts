@@ -106,9 +106,12 @@ interface FakeRequest extends UpgradeRequest {
 
 /**
  * An adapter whose requests a test makes; `hold` keeps their accept pending,
- * and the sockets of an `unterminable` one have no `terminate`.
+ * the sockets of an `unterminable` one have no `terminate`, and the writes of
+ * a `stuck` one never complete.
  */
-function adapter(options: { hold?: boolean; silent?: boolean; unterminable?: boolean } = {}) {
+function adapter(
+  options: { hold?: boolean; silent?: boolean; unterminable?: boolean; stuck?: boolean } = {},
+) {
   let upgrade: ((request: UpgradeRequest) => void) | undefined;
   let stopped = false;
   const server: ServerAdapter = {
@@ -126,6 +129,7 @@ function adapter(options: { hold?: boolean; silent?: boolean; unterminable?: boo
   ): FakeRequest => {
     const made = socket(path, options.silent, inListen);
     if (options.unterminable) delete (made as { terminate?: unknown }).terminate;
+    if (options.stuck) made.sendWithCompletion = (text) => void made.sent.push(text);
     let done: ((socket: AcceptedSocket | undefined) => void) | undefined;
     const fake: FakeRequest = {
       connection: made.connection,
@@ -316,6 +320,9 @@ describe("the limits of a listener", () => {
     { handshakeTimeoutMs: 0 },
     { handshakeTimeoutMs: Number.NaN },
     { handshakeTimeoutMs: Number.POSITIVE_INFINITY },
+    ...[0, -1, Number.NaN, Number.POSITIVE_INFINITY, "5000"].map((writeTimeoutMs) => ({
+      writeTimeoutMs,
+    })),
     ...["maxKeptFrames", "maxKeptBytes"].flatMap((name) =>
       [-1, 1.5, 2 ** 31, Number.NaN, "64"].map((value) => ({ [name]: value })),
     ),
@@ -386,9 +393,37 @@ describe("the limits of a listener", () => {
       { maxConnections: Number.POSITIVE_INFINITY, maxFrameBytes: 2 ** 31 - 1 },
       { maxKeptFrames: 0, maxKeptBytes: 0 },
       { maxKeptFrames: 2 ** 31 - 1, maxKeptBytes: 2 ** 31 - 1 },
+      { writeTimeoutMs: 0.5 },
     ]) {
       expect(() => listen(csms, { server: adapter().server, limits })).not.toThrow();
     }
+    // As the default.
+    const limits = { writeTimeoutMs: undefined } as never;
+    expect(() => listen(csms, { server: adapter().server, limits })).not.toThrow();
+  });
+
+  it("terminates a connection whose write is pending at writeTimeoutMs", async () => {
+    const { csms, told, time } = setup();
+    const sessions: unknown[] = [];
+    const fake = adapter({ stuck: true });
+    listen(csms, {
+      server: fake.server,
+      limits: { pingIntervalMs: 0, writeTimeoutMs: 100 },
+      onConnection: ({ session }) => sessions.push(session),
+    });
+    const made = fake.request("/CP1", ["ocpp1.6"]).complete();
+    await settle();
+    void (untyped(call, sessions[0], "DataTransfer", { vendorId: "v" }) as Promise<unknown>);
+    await time.advance(99);
+    expect(made.sent).toHaveLength(1);
+    expect(made.terminated).toBe(false);
+    await time.advance(1);
+    await settle();
+    expect(made.terminated).toBe(true);
+    expect(made.closes).toStrictEqual([]);
+    const after = told.filter(({ type }) => ["limit", "connection-closed"].includes(type));
+    expect(after[0]).toMatchObject({ type: "limit", bound: "write", identity: "CP1" });
+    expect(after[1]).toMatchObject({ code: 1006, initiator: "limit" });
   });
 
   it("refuses a handshake beyond the pending ones with 503", () => {

@@ -251,6 +251,96 @@ describe("a write", () => {
   });
 });
 
+describe("a write that never ends", () => {
+  const stuck = (overrides: Partial<Socket> = {}) => {
+    const socket: Fake = fake({
+      sendWithCompletion: () => {},
+      terminate: () => void (socket.terminated = true),
+      ...overrides,
+    });
+    return socket;
+  };
+
+  it("terminates the connection at writeTimeoutMs, 30,000 by default", async () => {
+    const socket = stuck();
+    const { time, bounds, transport } = bridge(socket);
+    transport.subscribe(listen());
+    const written = transport.write("[1]").catch((e: unknown) => e);
+    await time.advance(29_999);
+    expect(bounds).toEqual([]);
+    expect(socket.terminated).toBe(false);
+    await time.advance(1);
+    expect(bounds).toEqual(["write"]);
+    expect(socket.terminated).toBe(true);
+    expect(socket.closes).toEqual([]);
+    const error = await written;
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(NotTransmittedError);
+  });
+
+  it("is ended by the limit, once, whatever the writes pending at writeTimeoutMs", async () => {
+    const socket = stuck();
+    const { time, bounds, ends, transport } = bridge(socket, { writeTimeoutMs: 100 });
+    transport.subscribe(listen());
+    const writes = [transport.write("[1]"), transport.write("[2]")].map((write) =>
+      write.then(
+        () => "resolved",
+        () => "rejected",
+      ),
+    );
+    await time.advance(100);
+    expect(await Promise.all(writes)).toEqual(["rejected", "rejected"]);
+    expect(bounds).toEqual(["write"]);
+    expect(time.pending).toBe(0);
+    socket.peer.close(1006, false);
+    await settle();
+    expect(ends).toEqual([{ code: 1006, clean: false, initiator: "limit" }]);
+  });
+
+  it("arms nothing beyond writeTimeoutMs once written in time, or failed", async () => {
+    let done: ((error?: unknown) => void) | undefined;
+    const socket = stuck({ sendWithCompletion: (text, callback) => void (done = callback) });
+    const { time, bounds, transport } = bridge(socket, { writeTimeoutMs: 100 });
+    const written = transport.write("[1]");
+    done?.();
+    await written;
+    const failed = transport.write("[2]").catch(() => "rejected");
+    done?.(new Error("lost"));
+    expect(await failed).toBe("rejected");
+    expect(time.pending).toBe(0);
+    await time.advance(1000);
+    expect(bounds).toEqual([]);
+    expect(socket.terminated).toBe(false);
+  });
+
+  it("arms nothing beyond writeTimeoutMs once the connection ended", async () => {
+    const socket = stuck();
+    const { time, bounds, transport } = bridge(socket, { writeTimeoutMs: 100 });
+    void transport.write("[1]").catch(() => {});
+    socket.peer.close(1000, true);
+    expect(time.pending).toBe(0);
+    await time.advance(1000);
+    expect(bounds).toEqual([]);
+  });
+
+  it("closes a socket without terminate at writeTimeoutMs, as without a pong", async () => {
+    const socket = stuck();
+    delete (socket as { terminate?: unknown }).terminate;
+    const { time, bounds, transport } = bridge(socket, { writeTimeoutMs: 100 });
+    void transport.write("[1]").catch(() => {});
+    await time.advance(100);
+    expect(bounds).toEqual(["write"]);
+    expect(socket.closes).toEqual([1001]);
+  });
+
+  it("is not bounded on a socket that does not tell when it wrote", async () => {
+    const socket = fake({ terminate: () => void (socket.terminated = true) });
+    const { time, transport } = bridge(socket, { writeTimeoutMs: 100 });
+    await transport.write("[1]");
+    expect(time.pending).toBe(0);
+  });
+});
+
 describe("the end of a connection", () => {
   it("is local when the session closes it, with 1000", async () => {
     const socket = fake();

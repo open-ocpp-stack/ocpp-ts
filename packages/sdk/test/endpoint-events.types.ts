@@ -63,7 +63,7 @@ export type LimitKeys = Expect<
 export type LimitBounds = Expect<
   Equal<
     EventOf<"limit">["bound"],
-    "frame-bytes" | "binary-frame" | "handshakes" | "connections" | "kept"
+    "frame-bytes" | "binary-frame" | "write" | "handshakes" | "connections" | "kept"
   >
 >;
 export type OpenedKeys = Expect<
@@ -152,7 +152,8 @@ onEvent(csms, "connection-closed", ({ code, clean, initiator, connectionId, iden
   void timeout;
 });
 onEvent(station, "limit", ({ bound, connectionId, identity }) => {
-  const known: "frame-bytes" | "binary-frame" | "handshakes" | "connections" | "kept" = bound;
+  const known: "frame-bytes" | "binary-frame" | "write" | "handshakes" | "connections" | "kept" =
+    bound;
   // Known only when a connection was open.
   const maybe: readonly (string | undefined)[] = [connectionId, identity];
   void [known, maybe];

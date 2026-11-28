@@ -21,6 +21,13 @@ export interface SocketLimits {
   readonly pingIntervalMs?: number;
   /** Milliseconds to wait for a pong before dropping the connection: 10,000 by default. */
   readonly pongTimeoutMs?: number;
+  /**
+   * Milliseconds a write may stay pending, 30,000 by default. Beyond, a `limit`
+   * event names the bound `write` and the connection is terminated without a
+   * close frame (the peer sees 1006). Only a socket that tells when it wrote
+   * (`sendWithCompletion`, the `ws` adapter) is bounded so.
+   */
+  readonly writeTimeoutMs?: number;
 }
 
 /** How a connection ended. */
@@ -48,8 +55,15 @@ const defaults = {
   maxFrameBytes: DEFAULT_MAX_FRAME_BYTES,
   pingIntervalMs: 30_000,
   pongTimeoutMs: 10_000,
+  writeTimeoutMs: 30_000,
 };
-const codes = { local: 1000, "frame-bytes": 1009, "binary-frame": 1003, dropped: 1006 };
+const codes = {
+  local: 1000,
+  "frame-bytes": 1009,
+  "binary-frame": 1003,
+  write: 1006,
+  dropped: 1006,
+};
 
 /**
  * The bound of a closing handshake that this side started, which the wait of
@@ -116,7 +130,8 @@ export function utf8Length(text: string, max = Number.POSITIVE_INFINITY): number
  * A write resolves once the socket took the text, or wrote it when it tells. It
  * rejects with a `NotTransmittedError` when the socket is not open, has started
  * to close or throws on `send`, and with another error, outcome unknown, when
- * the socket tells that the write failed. Nothing is sent again.
+ * the socket tells that the write failed, or has not told it wrote the text
+ * within `writeTimeoutMs`, which ends the connection. Nothing is sent again.
  */
 export function bridgeSocket(
   socket: Socket,
@@ -178,11 +193,16 @@ export function bridgeSocket(
       }
     });
 
-  const closeBy = (why: Ours, code: number): void => {
+  /** Settles each write pending, until it has. */
+  const pending = new Set<(error?: Error) => void>();
+
+  // Without a close frame when the peer does not answer or does not read: a
+  // socket without `terminate` is closed, with 1001.
+  const closeBy = (why: Ours, code: number, abrupt = why === "pong-timeout"): void => {
     if (ours !== undefined || end !== undefined) return;
     ours = { why, code };
     stopTimers();
-    if (why === "pong-timeout") {
+    if (abrupt) {
       if (socket.terminate) socket.terminate();
       else socket.close(1001);
       return;
@@ -211,7 +231,12 @@ export function bridgeSocket(
   const refuse = (bound: FrameBound): void => {
     if (ours !== undefined || end !== undefined) return;
     options.limit?.(bound);
-    closeBy("limit", codes[bound]);
+    closeBy("limit", codes[bound], bound === "write");
+    if (bound !== "write") return;
+    // Outcome unknown: the socket may have written part of the text.
+    const error = new Error("The WebSocket did not write the text in time");
+    // Each removes itself: a set visits what remains.
+    for (const settle of pending) settle(error);
   };
 
   socket.listen({
@@ -269,17 +294,30 @@ export function bridgeSocket(
       }
       return new Promise<void>((resolve, reject) => {
         const send = socket.sendWithCompletion?.bind(socket);
-        try {
-          if (send === undefined) {
+        if (send === undefined) {
+          try {
             socket.send(raw);
-            return resolve();
+            resolve();
+          } catch {
+            reject(notTransmitted());
           }
+          return;
+        }
+        const settle = (error?: Error): void => {
+          if (!pending.delete(settle)) return;
+          cancel();
+          if (error === undefined) resolve();
+          else reject(error);
+        };
+        pending.add(settle);
+        const cancel = later(limits.writeTimeoutMs, () => refuse("write"));
+        try {
           send(raw, (error) => {
-            if (error === undefined || error === null) resolve();
-            else reject(new Error("The WebSocket failed to write the text"));
+            if (error === undefined || error === null) settle();
+            else settle(new Error("The WebSocket failed to write the text"));
           });
         } catch {
-          reject(notTransmitted());
+          settle(notTransmitted());
         }
       });
     },
