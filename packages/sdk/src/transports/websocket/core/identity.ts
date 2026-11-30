@@ -61,15 +61,22 @@ export function decodeIdentity(path: string, version: Version): Result<string, I
 
 /**
  * The key under which the CSMS tells the connections of one station apart: its
- * duplicate claims, histories and orphans: the identity in ASCII lowercase, on
- * every version. From 2.0.1, an identifierString "is a case-insensitive
- * dataType" (P2-201 §2.1.4, P2-21 §2.1.4). 1.6 gives no case rule: there the
- * same key is implementation policy, so that one listener on 1.6 and 2.x keys
- * an identity alike whatever the version of each connection. Only ASCII letters
- * fold: no Unicode case mapping aliases two identities, such as U+212A KELVIN
- * SIGN, which 1.6 accepts, and "k".
+ * duplicate claims, histories and orphans. On a 2.x version, always the
+ * identity in ASCII lowercase: from 2.0.1, an identifierString "is a
+ * case-insensitive dataType" (P2-201 §2.1.4, P2-21 §2.1.4). Any other version
+ * gives no case rule, so `identityCase` decides there (implementation policy):
+ * `"insensitive"` (the default) folds it as on 2.x, so that one listener on 1.6
+ * and 2.x keys an identity alike whatever the version of each connection, and
+ * `"sensitive"` keeps it as received. Only ASCII letters fold: no Unicode case
+ * mapping aliases two identities, such as U+212A KELVIN SIGN, which 1.6
+ * accepts, and "k".
  */
-export function identityKey(identity: string): string {
+export function identityKey(
+  identity: string,
+  version: Version,
+  identityCase: "insensitive" | "sensitive" = "insensitive",
+): string {
+  if (identityCase === "sensitive" && !version.startsWith("2.")) return identity;
   return identity.replace(/[A-Z]/g, (letter) => String.fromCharCode(letter.charCodeAt(0) + 32));
 }
 

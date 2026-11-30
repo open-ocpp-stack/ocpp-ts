@@ -11,7 +11,10 @@ import { close } from "../src/transports/websocket/close.js";
 import type { ServerAdapter, UpgradeRequest } from "../src/transports/websocket/core/server.js";
 import type { AcceptedSocket, SocketListener } from "../src/transports/websocket/core/socket.js";
 import { listenWebSocket } from "../src/transports/websocket/listen.js";
-import type { WebSocketListener } from "../src/transports/websocket/listen.js";
+import type {
+  ListenWebSocketOptions,
+  WebSocketListener,
+} from "../src/transports/websocket/listen.js";
 import { offer16, offer201, offer21, untyped } from "./session-peer.js";
 
 interface FakeSocket extends AcceptedSocket {
@@ -293,6 +296,24 @@ describe("the limits of a listener", () => {
     );
     expect(given).toHaveLength(2);
   });
+
+  it.each(["upper", true, null, "Sensitive"])(
+    "throws a TypeError on an identityCase of %o, before listening",
+    (identityCase) => {
+      const { csms } = setup();
+      let listened = false;
+      const server: ServerAdapter = {
+        listen: () => {
+          listened = true;
+          return () => {};
+        },
+      };
+      expect(() => listen(csms, { server, identityCase: identityCase as never })).toThrow(
+        'The identityCase of a listener is "insensitive" or "sensitive"',
+      );
+      expect(listened).toBe(false);
+    },
+  );
 
   it("throws a TypeError on an onConnection that is not a function", () => {
     const { csms } = setup();
@@ -737,7 +758,11 @@ describe("the case of an identity", () => {
    * A CSMS whose ids are `c1`, `m1`, `c2`, `m1`, `m2`: connects `/CP1` and
    * `second`, sends a DataTransfer on each, and gives the ids of the CALLs.
    */
-  async function callIds(offer: typeof offer16 | typeof offer201, second: string) {
+  async function callIds(
+    offer: typeof offer16 | typeof offer201,
+    second: string,
+    identityCase?: ListenWebSocketOptions["identityCase"],
+  ) {
     const time = createVirtualTime();
     const queue = ["c1", "m1", "c2", "m1", "m2"];
     const csms = createCsms({
@@ -748,7 +773,11 @@ describe("the case of an identity", () => {
     });
     const sessions: unknown[] = [];
     const fake = adapter();
-    listen(csms, { server: fake.server, onConnection: ({ session }) => sessions.push(session) });
+    listen(csms, {
+      server: fake.server,
+      ...(identityCase === undefined ? {} : { identityCase }),
+      onConnection: ({ session }) => sessions.push(session),
+    });
     const protocol = offer === offer16 ? "ocpp1.6" : "ocpp2.0.1";
     const ids: string[] = [];
     for (const path of ["/CP1", second]) {
@@ -771,7 +800,10 @@ describe("the case of an identity", () => {
    * A CSMS whose Heartbeat handlers never end, with one orphan per identity:
    * connects `path`, sends a Heartbeat, closes, and gives what it was sent.
    */
-  function orphaning(offers: Parameters<typeof createCsms>[0]["offers"]) {
+  function orphaning(
+    offers: Parameters<typeof createCsms>[0]["offers"],
+    identityCase?: ListenWebSocketOptions["identityCase"],
+  ) {
     const time = createVirtualTime();
     const csms = createCsms({
       offers,
@@ -784,6 +816,7 @@ describe("the case of an identity", () => {
     const fake = adapter();
     listen(csms, {
       server: fake.server,
+      ...(identityCase === undefined ? {} : { identityCase }),
       onConnection({ identity, session }) {
         untyped(onCall, session, "Heartbeat", () => {
           identities.push(identity);
@@ -836,6 +869,101 @@ describe("the case of an identity", () => {
       const first = fake.request(firstPath, [firstProtocol]);
       expect(first.answer).toStrictEqual({ accepted: firstProtocol });
       expect(fake.request(secondPath, [secondProtocol]).answer).toStrictEqual({ refused: 409 });
+    },
+  );
+
+  describe('under identityCase "sensitive"', () => {
+    it("connects two 1.6 stations that differ only by case, neither replaced", async () => {
+      const { csms, told, types } = setup();
+      const fake = adapter();
+      listen(csms, { server: fake.server, identityCase: "sensitive" });
+      const first = fake.request("/CP001", ["ocpp1.6"]).complete();
+      const second = fake.request("/cp001", ["ocpp1.6"]).complete();
+      await settle();
+      expect(first.closes).toStrictEqual([]);
+      expect(second.closes).toStrictEqual([]);
+      expect(types()).not.toContain("session-ended");
+      expect(told.filter(({ type }) => type === "session-opened")).toMatchObject([
+        { identity: "CP001" },
+        { identity: "cp001" },
+      ]);
+    });
+
+    it("still refuses a 1.6 duplicate of the same case", () => {
+      const { csms } = setup();
+      const fake = adapter();
+      listen(csms, { server: fake.server, duplicates: "refuse", identityCase: "sensitive" });
+      expect(fake.request("/CP1", ["ocpp1.6"]).answer).toStrictEqual({ accepted: "ocpp1.6" });
+      expect(fake.request("/cp1", ["ocpp1.6"]).answer).toStrictEqual({ accepted: "ocpp1.6" });
+      expect(fake.request("/CP1", ["ocpp1.6"]).answer).toStrictEqual({ refused: 409 });
+    });
+
+    it.each([
+      [offer201, "ocpp2.0.1"],
+      [offer21, "ocpp2.1"],
+    ] as const)("keeps folding the case of a %s identity", (offer, protocol) => {
+      const { csms } = setup([offer]);
+      const fake = adapter();
+      listen(csms, { server: fake.server, duplicates: "refuse", identityCase: "sensitive" });
+      expect(fake.request("/ABC", [protocol]).answer).toStrictEqual({ accepted: protocol });
+      expect(fake.request("/abc", [protocol]).answer).toStrictEqual({ refused: 409 });
+    });
+
+    // A 2.x key is lower-cased, a 1.6 key kept: 1.6 abc meets 2.x ABC, never
+    // 1.6 ABC.
+    it.each([
+      ["ocpp1.6", "/abc", "ocpp2.0.1", "/ABC", { refused: 409 }],
+      ["ocpp2.0.1", "/ABC", "ocpp1.6", "/abc", { refused: 409 }],
+      ["ocpp1.6", "/ABC", "ocpp2.0.1", "/abc", { accepted: "ocpp2.0.1" }],
+      ["ocpp2.0.1", "/abc", "ocpp1.6", "/ABC", { accepted: "ocpp1.6" }],
+    ] as const)(
+      "across versions, %s %s then %s %s is answered %o",
+      (firstProtocol, firstPath, secondProtocol, secondPath, answer) => {
+        const { csms } = setup([offer16, offer201]);
+        const fake = adapter();
+        listen(csms, { server: fake.server, duplicates: "refuse", identityCase: "sensitive" });
+        const first = fake.request(firstPath, [firstProtocol]);
+        expect(first.answer).toStrictEqual({ accepted: firstProtocol });
+        expect(fake.request(secondPath, [secondProtocol]).answer).toStrictEqual(answer);
+      },
+    );
+
+    it("keeps the message-id histories of 1.6 cases apart, not those of 2.0.1", async () => {
+      // cp1 may use m1 again on 1.6: its history is not that of CP1.
+      expect(await callIds(offer16, "/cp1", "sensitive")).toStrictEqual(["m1", "m1"]);
+      expect(await callIds(offer201, "/cp1", "sensitive")).toStrictEqual(["m1", "m2"]);
+    });
+
+    it.each([
+      ["ocpp1.6", "/CP1", "ocpp1.6", "/cp1", [offer16], [], ["CP1", "cp1"]],
+      ["ocpp2.0.1", "/CP1", "ocpp2.0.1", "/cp1", [offer201], [4], ["CP1"]],
+      ["ocpp1.6", "/cp1", "ocpp2.0.1", "/CP1", [offer16, offer201], [4], ["cp1"]],
+      ["ocpp1.6", "/CP1", "ocpp2.0.1", "/cp1", [offer16, offer201], [], ["CP1", "cp1"]],
+    ] as const)(
+      "scopes the orphans by the key, %s %s then %s %s",
+      async (firstProtocol, firstPath, secondProtocol, secondPath, offers, sent, identities) => {
+        const visit = orphaning(offers, "sensitive");
+        expect((await visit(firstPath, firstProtocol)).sent).toStrictEqual([]);
+        const second = await visit(secondPath, secondProtocol);
+        expect(second.sent).toStrictEqual(sent);
+        expect(second.identities).toStrictEqual(identities);
+      },
+    );
+  });
+
+  it.each([undefined, "insensitive"] as const)(
+    "folds the case of a 1.6 identity under identityCase %o",
+    async (identityCase) => {
+      const { csms } = setup();
+      const fake = adapter();
+      listen(csms, {
+        server: fake.server,
+        duplicates: "refuse",
+        ...(identityCase === undefined ? {} : { identityCase }),
+      });
+      expect(fake.request("/CP001", ["ocpp1.6"]).answer).toStrictEqual({ accepted: "ocpp1.6" });
+      expect(fake.request("/cp001", ["ocpp1.6"]).answer).toStrictEqual({ refused: 409 });
+      expect(await callIds(offer16, "/cp1", identityCase)).toStrictEqual(["m1", "m2"]);
     },
   );
 });

@@ -145,7 +145,9 @@ record.
   from the pinned sources. Duplicates, message-id histories and the orphan bound are keyed
   on the identity in ASCII lowercase on every version: from 2.0.1 an identifierString is
   case-insensitive (P2-201 §2.1.4, P2-21 §2.1.4), and 1.6, which gives no case rule, takes
-  the same key as implementation policy; events keep the identity as received.
+  the same key as implementation policy; events keep the identity as received. A listener's
+  `identityCase: "sensitive"` (default `"insensitive"`) keeps the case of 1.6 keys, while
+  2.x keys stay folded, so a 1.6 `abc` and a 2.x `ABC` share a key (amended by #222).
 - **Limits** (#25, #27): a frame received is at most 1 MiB by default; binary frames are
   refused; the listener accepts the `permessage-deflate` a station offers (RFC 7692, which
   2.0.1 and 2.1 require a CSMS to support), with no context takeover, unless its

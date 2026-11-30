@@ -72,6 +72,15 @@ interface ListenerOptions<C extends Endpoint<"csms", Offers>> {
   /** What becomes of a second connection of an identity. Default: `"replace"`. */
   readonly duplicates?: "replace" | "refuse";
   /**
+   * Whether the case of an identity tells two stations apart, for its
+   * duplicates, its message-id history and its orphaned handlers. A 2.x
+   * identity is always case-insensitive (P2-201 §2.1.4, P2-21 §2.1.4); any
+   * other version, which gives no case rule, follows this option. Default:
+   * `"insensitive"`. `"sensitive"` keeps the case of a 1.6 identity, so 1.6
+   * `CP1` and `cp1` are two stations, while 1.6 `cp1` and 2.x `CP1` are one.
+   */
+  readonly identityCase?: "insensitive" | "sensitive";
+  /**
    * Whether the listener accepts the `permessage-deflate` a station offers
    * (RFC 7692), which 2.0.1 and 2.1 require of a CSMS (J201 §3.3, J21 §3.4),
    * with no context takeover, each message bounded by `maxFrameBytes` once
@@ -254,7 +263,8 @@ const GOING_AWAY = 1001;
  * `close(listener)` stops it: see {@link close}.
  *
  * @throws TypeError when `csms` was not created by `createCsms`, `duplicates`
- * is neither `"replace"` nor `"refuse"`, `compression` is not a boolean,
+ * is neither `"replace"` nor `"refuse"`, `identityCase` is neither
+ * `"insensitive"` nor `"sensitive"`, `compression` is not a boolean,
  * `onConnection` is not a function, `security` is not a profile from 0 to 3
  * or comes without `authorize` from profile 1, or
  * `compatibility` is malformed, as
@@ -270,9 +280,12 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
 ): WebSocketListener {
   const endpoint = endpointInternals(csms, "csms");
   const { server, compatibility, duplicates = "replace", compression = true } = options;
-  const { onConnection } = options;
+  const { onConnection, identityCase = "insensitive" } = options;
   if (duplicates !== "replace" && duplicates !== "refuse") {
     throw new TypeError('The duplicates of a listener are "replace" or "refuse"');
+  }
+  if (identityCase !== "insensitive" && identityCase !== "sensitive") {
+    throw new TypeError('The identityCase of a listener is "insensitive" or "sensitive"');
   }
   if (typeof compression !== "boolean") {
     throw new TypeError("The compression of a listener is true or false");
@@ -421,9 +434,10 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
       return request.refuse(statuses.identity);
     }
     const identity = decoded.value;
-    // ASCII lowercase on every version: normative from 2.0.1, implementation
-    // policy on 1.6, so the versions of two connections never split a station.
-    const key = identityKey(identity);
+    // ASCII lowercase on 2.x (normative). Elsewhere, implementation policy:
+    // lowercase too by default, so the versions of two connections never split
+    // a station, or as received under identityCase "sensitive".
+    const key = identityKey(identity, offer.version, identityCase);
     const checked = checkSecurity(security, request.connection, {
       identity,
       version: offer.version,

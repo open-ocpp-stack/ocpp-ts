@@ -130,6 +130,15 @@ export type Opened = Expect<Equal<Parameters<BunWebSocketHandler["open"]>[0], Bu
 export const noIdentity: ConnectWebSocketOptions = { url: "ws://h" };
 // @ts-expect-error A listener needs a server adapter.
 export const noServer: ListenWebSocketOptions = {};
+export const caseSensitive: ListenWebSocketOptions = { server: fromWs, identityCase: "sensitive" };
+export const caseInsensitive: ListenWebSocketOptions = {
+  server: fromWs,
+  identityCase: "insensitive",
+};
+// @ts-expect-error The case of an identity is kept or folded, never raised.
+export const upperCase: ListenWebSocketOptions = { server: fromWs, identityCase: "upper" };
+// @ts-expect-error The case of an identity is named, not a flag.
+export const caseFlag: ListenWebSocketOptions = { server: fromWs, identityCase: true };
 // @ts-expect-error A drain is a number of milliseconds.
 export const drainFlag: CloseOptions = { drain: true };
 // @ts-expect-error A listener has no reconnect-wait.
