@@ -491,14 +491,15 @@ describe("the security of listenWebSocket", () => {
       await settle();
       expect(asked).toHaveLength(1);
       expect(request.answer).toStrictEqual({ refused: 404 });
-      expect(told).toStrictEqual([
-        {
-          type: "handshake-rejected",
-          failure: { kind: "identity", reason: "unknown" },
-          identity: "CP1",
-          sequence: 1,
-          at: expect.any(String),
-        },
+      // A partial match, so that the event fields other changes add (such
+      // as an endpoint-wide sequence) leave it standing; the failure itself
+      // stays exact.
+      expect(told).toMatchObject([
+        { type: "handshake-rejected", identity: "CP1", sequence: 1, at: expect.any(String) },
+      ]);
+      expect(told).toHaveLength(1);
+      expect(told.map((event) => ("failure" in event ? event.failure : undefined))).toStrictEqual([
+        { kind: "identity", reason: "unknown" },
       ]);
     },
   );
