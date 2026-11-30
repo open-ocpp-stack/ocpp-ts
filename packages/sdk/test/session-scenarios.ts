@@ -35,7 +35,8 @@ export type Action =
     }
   /**
    * The peer of `side` writes a reply of its own on a connection: to any CALL that
-   * `side` wrote on any connection, or to none.
+   * `side` wrote on any connection of its identity, or to none. Ids are distinct by
+   * identity only: under another, the id of a reply may be that of a later CALL.
    */
   | {
       readonly kind: "inject";
@@ -52,8 +53,12 @@ export type Action =
       readonly delivery: MemoryDelivery | { readonly kind: "refuse" };
     }
   | { readonly kind: "disconnect"; readonly on: number }
-  /** Another connection of the same endpoints, under the same identity. */
-  | { readonly kind: "connect" };
+  /** Another connection of the same endpoints, under one of two station identities. */
+  | { readonly kind: "connect"; readonly identity: Identity };
+
+/** The first connection has the first. */
+const identities = ["one", "two"] as const;
+type Identity = (typeof identities)[number];
 
 /** The handler options of both endpoints. */
 export interface HandlerLimits {
@@ -157,7 +162,14 @@ const action: fc.Arbitrary<Action> = fc.oneof(
     }),
   },
   { weight: 1, arbitrary: fc.record({ kind: fc.constant("disconnect" as const), on }) },
-  { weight: 1, arbitrary: fc.constant({ kind: "connect" as const }) },
+  {
+    // Twice as often as one disconnection: the orphan bounds need several connections.
+    weight: 2,
+    arbitrary: fc.record({
+      kind: fc.constant("connect" as const),
+      identity: fc.constantFrom(...identities),
+    }),
+  },
 );
 
 // Bounds low enough to be reached, and deadlines on both sides of those of the CALLs.
@@ -169,7 +181,8 @@ const handlerLimits: fc.Arbitrary<HandlerLimits> = fc.oneof(
       maxInFlight: fc.constantFrom(1, 2, 3, 1_000),
       maxOverdue: fc.constantFrom(1, 2, 1_000),
       maxOrphanedPerIdentity: fc.constantFrom(1, 2, 1_000),
-      maxOrphaned: fc.constantFrom(1, 3, 1_000),
+      // Most often at or below the bound of an identity, which is checked first.
+      maxOrphaned: fc.constantFrom(1, 1, 3, 1_000),
       deadlineMs: fc.constantFrom(null, 5, 20, 60),
     }),
   },
@@ -267,6 +280,7 @@ interface Failed {
 
 interface Connection {
   readonly name: string;
+  readonly identity: Identity;
   readonly link: MemoryLink;
   readonly sessions: Readonly<Record<Role, object>>;
   /** `quiet`: the microtasks settled since the start, then. */
@@ -381,8 +395,14 @@ export async function play(version: Edition, scenario: Scenario, seeds = { stati
   let arriving: Arriving | undefined;
   /** How many times the microtasks settled: a handler that ended before has settled. */
   let quiet = 0;
-  // Of the CALLs and the SENDs of each endpoint, over its connections.
-  const usedIds = { station: new Set<string>(), csms: new Set<string>() };
+  // Of the CALLs and the SENDs of each endpoint, over the connections of each identity.
+  const usedIds = new Map<string, Set<string>>();
+  const usedIdsOf = (from: Role, { identity }: Connection): Set<string> => {
+    const key = `${from} ${identity}`;
+    const used = usedIds.get(key) ?? new Set<string>();
+    usedIds.set(key, used);
+    return used;
+  };
   const usedTexts = new Set<string>();
   let injecting = false;
   let serial = 0;
@@ -428,8 +448,13 @@ export async function play(version: Edition, scenario: Scenario, seeds = { stati
     ended !== undefined && (count === "upper" || ended.quiet < quiet);
   const handledBy = (connection: Connection, by: Role) =>
     handled.filter((one) => one.connection === connection && one.side === by);
-  // Every connection has the same identity: its bound counts the handlers of the
-  // other connections, running or orphaned, and that of the endpoint the orphaned ones.
+  /** The handlers of `by` on the other connections, running or orphaned, of these identities. */
+  const elsewhere = (connection: Connection, by: Role, of: (identity: Identity) => boolean) =>
+    handled.filter(
+      (one) => one.side === by && one.connection !== connection && of(one.connection.identity),
+    );
+  // The bound of an identity counts the handlers of its other connections, running
+  // or orphaned, and that of the endpoint the orphaned ones of every identity.
   function countOf(bound: Bound, connection: Connection, by: Role, count: Count): number {
     const held =
       bound === "in-flight" || bound === "overdue"
@@ -437,7 +462,7 @@ export async function play(version: Edition, scenario: Scenario, seeds = { stati
             ({ expired }) => (expired === undefined) === (bound === "in-flight"),
           )
         : bound === "orphaned-per-identity"
-          ? handled.filter((one) => one.side === by && one.connection !== connection)
+          ? elsewhere(connection, by, (identity) => identity === connection.identity)
           : handled.filter((one) => one.side === by && isAborted(one.connection, count));
     return held.filter((one) => holds(one, count)).length;
   }
@@ -522,6 +547,12 @@ export async function play(version: Edition, scenario: Scenario, seeds = { stati
         const count = countOf(bound, connection, by, "lower");
         must(count < limitOf(bound), `beyond the handler bound ${bound}:`, messageId, count);
       }
+      // Under one identity, the handlers of the other one would have refused it: its
+      // own are below the bound, as counted above.
+      const all = elsewhere(connection, by, () => true).filter((other) => holds(other, "lower"));
+      if (all.length >= limitOf("orphaned-per-identity")) {
+        met.add("a handler run past the bound of another identity");
+      }
       const twin = handledBy(connection, by).some(
         (other) =>
           type === 2 &&
@@ -552,6 +583,14 @@ export async function play(version: Edition, scenario: Scenario, seeds = { stati
     }
     const count = countOf(bound, connection, by, "upper");
     must(count >= limitOf(bound), `refused below the handler bound ${bound}:`, messageId, count);
+    const own = handled.filter(
+      (one) =>
+        one.side === by &&
+        one.connection.identity === connection.identity &&
+        isAborted(one.connection, "upper") &&
+        holds(one, "upper"),
+    );
+    if (bound === "orphaned" && own.length === 0) met.add("overload orphaned of another identity");
   }
 
   function expire(connection: Connection, by: Role, messageId: string): void {
@@ -637,8 +676,9 @@ export async function play(version: Edition, scenario: Scenario, seeds = { stati
     const { type, messageId, marker } = read(raw);
     const origin = submitted.get(marker);
     must(origin?.connection === connection && origin.side === from, "of another session:", raw);
-    must(!usedIds[from].has(messageId), "an id was used twice:", raw);
-    usedIds[from].add(messageId);
+    const used = usedIdsOf(from, connection);
+    must(!used.has(messageId), "an id was used twice:", raw);
+    used.add(messageId);
     must(origin.settled === undefined, "written once settled:", raw);
     // Written at once, it has the last id.
     must((origin.messageId ?? generators[from].last) === messageId, "not its id:", raw);
@@ -714,21 +754,22 @@ export async function play(version: Edition, scenario: Scenario, seeds = { stati
       return delivery;
     };
 
-  function connect(): void {
+  function connect(identity: Identity): void {
     if (open().length >= MAX_OPEN) return;
     let connection!: Connection;
     const link = createMemoryLink({ scheduler, intercept: intercept(() => connection) });
     connecting = true;
     let opened;
     try {
-      opened = connectMemory(endpoints.station, endpoints.csms, { link, identity: "one" });
+      opened = connectMemory(endpoints.station, endpoints.csms, { link, identity });
     } finally {
       connecting = false;
     }
     const { station, csms } = unwrap(opened);
     const sessions = { station, csms };
     connection = {
-      name: `#${connections.length}`,
+      name: `#${connections.length} ${identity}`,
+      identity,
       link,
       sessions,
       arrivals: [],
@@ -861,11 +902,15 @@ export async function play(version: Edition, scenario: Scenario, seeds = { stati
     how: kind,
   }: Extract<Action, { kind: "inject" }>) {
     const connection = connectionOn(back);
+    if (connection?.ended !== undefined || connection === undefined) return;
     const candidates = [...submitted.values()].filter(
-      (one) => one.side === to && one.kind === "call" && one.text !== undefined,
+      (one) =>
+        one.side === to &&
+        one.kind === "call" &&
+        one.text !== undefined &&
+        one.connection.identity === connection.identity,
     );
     const target = candidates.at(-1 - (index % Math.max(candidates.length, 1)));
-    if (connection?.ended !== undefined || connection === undefined) return;
     if (kind !== "unknown-id" && target === undefined) return;
     const messageId = kind === "unknown-id" ? `unknown-${++serial}` : target!.text!.messageId;
     const frame =
@@ -927,7 +972,7 @@ export async function play(version: Edition, scenario: Scenario, seeds = { stati
         return;
       }
       case "connect":
-        return connect();
+        return connect(given.identity);
     }
   }
 
@@ -941,6 +986,7 @@ export async function play(version: Edition, scenario: Scenario, seeds = { stati
       (one) =>
         one.side === taken.side &&
         one.connection !== taken.connection &&
+        one.connection.identity === taken.connection.identity &&
         one.messageId === taken.messageId &&
         (one.text === undefined ? missedTheEnd(one) : one.text.order > taken.order),
     );
@@ -1081,7 +1127,7 @@ export async function play(version: Edition, scenario: Scenario, seeds = { stati
     check();
   }
 
-  connect();
+  connect(identities[0]);
   for (const { actions, thenMs } of scenario.bursts) {
     burst += 1;
     for (const given of actions) act(given);
