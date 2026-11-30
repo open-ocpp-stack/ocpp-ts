@@ -110,7 +110,8 @@ record.
 - **Handshake outcome** (#25, #26 for the security causes): `connectWebSocket` resolves a
   `Result` whose failure is a `HandshakeFailure`, a discriminated union of causes:
   `subprotocol-absent`, `subprotocol-mismatch` (offered and selected), `identity`
-  (`missing`, `malformed` or `too-long`), `http-status`, `duplicate-identity` (a
+  (`missing`, `malformed`, `too-long` or `unknown`, the 404 an opt-in `authorize` asks
+  for with `reason: "unknown-identity"`; amended by #215), `http-status`, `duplicate-identity` (a
   listener that refuses duplicates, CSMS side only), `auth-refused`, `tls`
   (`certificate`, `identity-mismatch` or `protocol`), `timeout`, `aborted`, `limit`
   (`handshakes` or `connections`) and `network`. A failure carries no header, query,

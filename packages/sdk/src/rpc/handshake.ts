@@ -19,8 +19,14 @@ export type HandshakeFailure =
       readonly offered: readonly string[];
       readonly selected?: string;
     }
-  /** The station identity of the connection URL is absent, or not one. */
-  | { readonly kind: "identity"; readonly reason: "missing" | "malformed" | "too-long" }
+  /**
+   * The station identity of the connection URL is absent, or not one, or
+   * (`unknown`) one that `authorize` does not know.
+   */
+  | {
+      readonly kind: "identity";
+      readonly reason: "missing" | "malformed" | "too-long" | "unknown";
+    }
   /** Station side: the server refused the upgrade with this HTTP status. */
   | { readonly kind: "http-status"; readonly status: number }
   | { readonly kind: "auth-refused" }

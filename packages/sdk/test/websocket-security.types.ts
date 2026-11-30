@@ -223,9 +223,40 @@ export const noSerial: CertificateAuthorizeDecision = { ok: true };
 export type CertificateDecision = Expect<
   Equal<
     CertificateAuthorizeDecision,
-    { readonly ok: true; readonly serialNumber: string } | { readonly ok: false }
+    | { readonly ok: true; readonly serialNumber: string }
+    | { readonly ok: false; readonly reason?: "unknown-identity" }
   >
 >;
+
+// An identity authorize does not know is refused with 404 (#215), at every profile.
+export const unknown: AuthorizeDecision = { ok: false, reason: "unknown-identity" };
+export const unknownAtProfile3: CertificateAuthorizeDecision = {
+  ok: false,
+  reason: "unknown-identity",
+};
+listenWebSocket(csms, {
+  server,
+  security: { profile: 1 },
+  authorize: (request) =>
+    request.identity === "CP1" ? { ok: true } : { ok: false, reason: "unknown-identity" },
+});
+listenWebSocket(csms, {
+  server,
+  security: { profile: 3 },
+  authorize: () => ({ ok: false, reason: "unknown-identity" }),
+});
+// @ts-expect-error A refusal names no other reason.
+export const otherReason: AuthorizeDecision = { ok: false, reason: "bad-password" };
+// @ts-expect-error Nor at profile 3.
+export const otherReason3: CertificateAuthorizeDecision = { ok: false, reason: "unknown" };
+// @ts-expect-error An acceptance has no reason.
+export const acceptedUnknown: AuthorizeDecision = { ok: true, reason: "unknown-identity" };
+export const acceptedUnknown3: CertificateAuthorizeDecision = {
+  ok: true,
+  serialNumber: "SN-0001",
+  // @ts-expect-error Nor one at profile 3.
+  reason: "unknown-identity",
+};
 
 // @ts-expect-error Profile 1 needs authorize.
 listenWebSocket(csms, { server, security: { profile: 1 } });
@@ -281,7 +312,10 @@ export const reason: PeerCertificate["authorizationError"] = "UNABLE_TO_VERIFY_L
 // @ts-expect-error Whether it was verified is a boolean.
 export const unverified: PeerCertificate = { ...summary, verified: "no" };
 export type Decision = Expect<
-  Equal<AuthorizeDecision, { readonly ok: true } | { readonly ok: false }>
+  Equal<
+    AuthorizeDecision,
+    { readonly ok: true } | { readonly ok: false; readonly reason?: "unknown-identity" }
+  >
 >;
 // @ts-expect-error The request never carries the header.
 export const header: AuthorizeRequest["authorization"] = "Basic";

@@ -219,7 +219,9 @@ for an identity the CSMS does not recognize:
 The SDK does not know which identities a CSMS recognizes: it refuses only those
 the version forbids (missing, malformed or too long). Answering those with the
 same 404 is an interpretation of that SHOULD (implementation policy), not what
-it states. The station checks its identity before any I/O, for every
+it states. The identities the application does not know are `authorize`'s to
+tell, with `reason: "unknown-identity"`, which answers that SHOULD
+([the order of the checks](#listener-security-and-authorize)). The station checks its identity before any I/O, for every
 version it offers, as the CSMS may select any of them (implementation policy).
 
 ### Failures
@@ -232,7 +234,7 @@ query or userinfo, the headers or the runtime's error message.
 | ---------------------- | ------------------------------------------------------------------------ |
 | `subprotocol-absent`   | the station offered none, or the server selected none                    |
 | `subprotocol-mismatch` | none is acceptable, or the server selected one the station did not offer |
-| `identity`             | `missing`, `malformed` or `too-long` for the version                     |
+| `identity`             | `missing`, `malformed` or `too-long` for the version, or `unknown`       |
 | `http-status`          | the server refused the upgrade with this status (station side)           |
 | `duplicate-identity`   | the identity has a connection, and the listener refuses duplicates       |
 | `timeout`, `aborted`   | the handshake took longer than `handshakeTimeoutMs`, or was aborted      |
@@ -250,8 +252,8 @@ accepted with at profile 3 (`identity-mismatch`), as
 [the order of the checks](#listener-security-and-authorize) says.
 
 The CSMS answers before any upgrade, every status being implementation policy:
-404 for an invalid identity (the interpretation above), 401 for a refused
-authentication, 409 for a refused duplicate and 503 beyond a limit, and drops a
+404 for an invalid identity (the interpretation above) or one `authorize` does
+not know, 401 for a refused authentication, 409 for a refused duplicate and 503 beyond a limit, and drops a
 request that fails its transport security without an answer. A request that
 passed these checks and that
 the runtime refuses itself (with `ws`, a bad `Sec-WebSocket-Version` or
@@ -765,17 +767,17 @@ listenWebSocket(csms, {
 Each request is checked in this order. Every refusal is told as a
 `handshake-rejected` endpoint event, and opens no session.
 
-| Step | Check                                                       | Refusal                                       | Label                                                                           |
-| ---- | ----------------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------- |
-| 1    | limits of the listener                                      | 503, `limit`                                  | implementation policy                                                           |
-| 2    | profile 2 or 3: the connection is TLS (`secure`)            | aborted, no answer, `tls`/`protocol`          | normative, SHALL terminate (A00.FR.002); no status in any edition               |
-| 3    | profile 3: a client certificate the TLS layer verified      | aborted, no answer, `tls`/`certificate`       | normative, SHALL terminate (P2-201 and SW16 A00.FR.407)                         |
-| 4    | a subprotocol offered by both                               | handshake without one, then close 1002        | normative to complete and close (J16 §3.2, J201 §3.2, J21 §3.3); 1002 is policy |
-| 5    | a well-formed identity, for the negotiated version          | 404                                           | policy, after the 404 SHOULD of J16 §3.2, J201 §3.2, J21 §3.3                   |
-| 6    | profile 1 or 2: a well-formed Basic header for the identity | 401, `auth-refused`                           | validation normative (A00.FR.207); 401 is policy                                |
-| 7    | `authorize`                                                 | 401, `auth-refused`                           | 401 is policy                                                                   |
-| 8    | profile 3: the `serialNumber` of `authorize` is the CN      | aborted, no answer, `tls`/`identity-mismatch` | check normative (A00.FR.405); exact equality is interpretation (A00.FR.511)     |
-| 9    | a second connection of the identity                         | `replace` (default) or 409 with `refuse`      | implementation policy                                                           |
+| Step | Check                                                       | Refusal                                        | Label                                                                           |
+| ---- | ----------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------- |
+| 1    | limits of the listener                                      | 503, `limit`                                   | implementation policy                                                           |
+| 2    | profile 2 or 3: the connection is TLS (`secure`)            | aborted, no answer, `tls`/`protocol`           | normative, SHALL terminate (A00.FR.002); no status in any edition               |
+| 3    | profile 3: a client certificate the TLS layer verified      | aborted, no answer, `tls`/`certificate`        | normative, SHALL terminate (P2-201 and SW16 A00.FR.407)                         |
+| 4    | a subprotocol offered by both                               | handshake without one, then close 1002         | normative to complete and close (J16 §3.2, J201 §3.2, J21 §3.3); 1002 is policy |
+| 5    | a well-formed identity, for the negotiated version          | 404                                            | policy, after the 404 SHOULD of J16 §3.2, J201 §3.2, J21 §3.3                   |
+| 6    | profile 1 or 2: a well-formed Basic header for the identity | 401, `auth-refused`                            | validation normative (A00.FR.207); 401 is policy                                |
+| 7    | `authorize`                                                 | 401, `auth-refused`; 404, `identity`/`unknown` | 401 is policy; 404 for `unknown-identity` follows the SHOULD                    |
+| 8    | profile 3: the `serialNumber` of `authorize` is the CN      | aborted, no answer, `tls`/`identity-mismatch`  | check normative (A00.FR.405); exact equality is interpretation (A00.FR.511)     |
+| 9    | a second connection of the identity                         | `replace` (default) or 409 with `refuse`       | implementation policy                                                           |
 
 Steps 2 and 3 come before the subprotocol and the identity: the connection is
 dropped without any HTTP answer (503 under `Bun.serve`, which cannot drop a
@@ -790,14 +792,25 @@ refuses never reaches it.
 
 **401.** No normative text names a status for a refused authentication: 401
 appears only in the sequence diagrams ("HTTP/401 Authorization Required", SW16
-Fig. 1, P2-201 and P2-21 Fig. 2). The SDK answers 401 to every refusal of
-steps 6 and 7: a wrong password and an identity the application does not know
-look alike, and a refused peer cannot learn which identities are connected
+Fig. 1, P2-201 and P2-21 Fig. 2). By default, the SDK answers 401 to every
+refusal of steps 6 and 7: a wrong password and an identity the application does
+not know look alike, and a refused peer cannot learn which identities exist
 (implementation policy). Step 5 refuses only an identity that is malformed for
-the version. This departs from the editions, where a CSMS that "does not
-recognize the charge point identifier in the URL path [...] SHOULD send an HTTP
-response with status 404" (J16 §3.2, J201 §3.2; J21 §3.3): `authorize` can only
-accept or refuse, so an identity it does not know gets 401.
+the version.
+
+**404 for an unknown identity.** A CSMS that "does
+not recognize the charge point identifier in the URL path [...] SHOULD send an
+HTTP response with status 404" (J16 §3.2, J201 §3.2; J21 §3.3). `authorize`
+follows that SHOULD when it refuses with `{ ok: false, reason:
+"unknown-identity" }`: the listener answers 404, as to a malformed identity,
+and tells `identity` / `unknown`. A 404 tells the peer which identities exist,
+so it is the application's choice; a plain `{ ok: false }` keeps the default
+401, which departs from the SHOULD to hide them. Only that exact reason, on
+`ok: false` exactly, gives 404: any other reason, or that reason with any
+other `ok` (missing, `"false"`, `0`), is ignored, and the refusal stays 401;
+on `ok: true` it is ignored too. At profile 3 it is a refusal too, answered with 404,
+not dropped as `identity-mismatch`. At profiles 1 and 2, step 6 runs first, so
+only a request whose Basic username is the identity reaches `authorize`.
 The 401 answer carries `WWW-Authenticate: Basic realm="OCPP"`: HTTP's rule,
 not OCPP's, since a 401 "MUST send a WWW-Authenticate header field" (RFC 7235
 §3.1), and Basic requires a realm (RFC 7617 §2). It has no `charset`
