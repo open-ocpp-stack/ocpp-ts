@@ -305,6 +305,43 @@ describe("the Bun server adapter", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(told.map(({ type }) => type)).toStrictEqual(["connection-opened", "session-opened"]);
   });
+
+  // Bun 1.4.5 gives no client certificate to `fetch`, `upgrade` or `open` (#216,
+  // probed 2026-11-28): profile 3 must refuse, never accept a certificate unseen.
+  it("refuses every station at profile 3 with tls/certificate, before authorize", async () => {
+    const csms = createCsms({ offers: [offer16] });
+    const told: EndpointEvent[] = [];
+    endpointInternals(csms, "csms").events.on((event) => told.push(event));
+    const asked: unknown[] = [];
+    const adapter = bunServerAdapter();
+    const listener = listenWebSocket(csms, {
+      server: adapter,
+      security: { profile: 3 },
+      authorize: (request) => {
+        asked.push(request);
+        return { ok: true, serialNumber: "CP1" };
+      },
+    });
+    cleanups.push(() => close(listener));
+    const { server, upgrades } = fakeServer();
+    const answer = await adapter.fetch(
+      new Request("https://127.0.0.1:8443/ocpp/CP1", {
+        headers: {
+          Connection: "Upgrade",
+          Upgrade: "websocket",
+          "Sec-WebSocket-Protocol": "ocpp1.6",
+        },
+      }),
+      server,
+    );
+    expect(answer?.status).toBe(503);
+    expect(upgrades).toStrictEqual([]);
+    expect(asked).toStrictEqual([]);
+    expect(told).toMatchObject([
+      { type: "handshake-rejected", failure: { kind: "tls", reason: "certificate" } },
+    ]);
+    expect(told).toHaveLength(1);
+  });
 });
 
 // The wire facts that only Bun can show, from `websocket-bun-runtime.ts` run by
