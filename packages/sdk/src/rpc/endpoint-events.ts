@@ -18,6 +18,11 @@ type ReportType = ConnectionLife["type"];
 
 /** One session, as its endpoint follows it. */
 interface Connection {
+  /**
+   * Tells the `session-opened` numbered when it opened, then what was told
+   * since: until this, nothing is given to the listeners. Idempotent.
+   */
+  announce(): void;
   /** Gives the endpoint an event of the session, until the session has ended. */
   forward(event: SessionEvent): void;
   /** Tells that the session has ended, once: nothing of it is forwarded after. */
@@ -34,7 +39,11 @@ export interface EndpointEvents {
    * connections or `past` have, and what the port throws.
    */
   connectionId(past?: ReadonlySet<string>): string;
-  /** Tells that a session has opened with `connectionId`, before any of its events. */
+  /**
+   * Numbers the `session-opened` of a session with `connectionId`, and holds it,
+   * with everything told after it, until {@link Connection.announce}: its session
+   * can be registered before a listener reaches it.
+   */
   open(connection: { readonly connectionId: string; readonly identity: string }): Connection;
   /**
    * Tells what became of a connection outside of its session, numbered with the
@@ -62,10 +71,11 @@ export function createEndpointEvents(clock: Clock, ids: IdGenerator): EndpointEv
   // every listener gets the events in the order they were told.
   const pending: EndpointEvent[] = [];
   let telling = false;
+  // The sessions opened and not announced yet: nothing is told meanwhile.
+  let held = 0;
 
-  const tell = (event: EndpointEvent): void => {
-    pending.push(event);
-    if (telling) return;
+  const drain = (): void => {
+    if (telling || held > 0) return;
     telling = true;
     // `observe` never throws.
     for (let next = pending.shift(); next !== undefined; next = pending.shift()) {
@@ -75,6 +85,10 @@ export function createEndpointEvents(clock: Clock, ids: IdGenerator): EndpointEv
       for (const listener of Array.from(listeners)) observe(listener, next);
     }
     telling = false;
+  };
+  const tell = (event: EndpointEvent): void => {
+    pending.push(event);
+    drain();
   };
 
   return {
@@ -88,9 +102,17 @@ export function createEndpointEvents(clock: Clock, ids: IdGenerator): EndpointEv
         const at = timestamp(clock);
         tell(Object.freeze({ ...life, ...of, sequence: ++last, at }));
       };
+      held += 1;
       own({ type: "session-opened" });
+      let announced = false;
       let ended = false;
       return {
+        announce() {
+          if (announced) return;
+          announced = true;
+          held -= 1;
+          drain();
+        },
         forward(event) {
           if (ended || listeners.size === 0) return;
           tell(Object.freeze({ ...event, ...of }));

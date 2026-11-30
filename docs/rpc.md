@@ -1339,7 +1339,7 @@ from:
 
 | `type`           | Other fields | When                                                                                                                                                                                                                                                                |
 | ---------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `session-opened` | none         | A session opened, before any other event of it.                                                                                                                                                                                                                     |
+| `session-opened` | none         | A session opened, before any other event of it. A listener may call the session at once: it is registered before the event is told.                                                                                                                                 |
 | `session-ended`  | `initiator`  | The session ended. `initiator` is `local` when the transport of this endpoint closed the connection, `limit` when it closed it for a frame beyond a limit of the transport (1009, 1003 over WebSocket), `peer` when the other side did, `network` when neither did. |
 
 - The `sequence` of `session-opened` and `session-ended` counts the events of the endpoint, from

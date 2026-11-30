@@ -1,16 +1,38 @@
 // The events of an endpoint before and after its sessions (ADR 0016): refused
 // handshakes, connections opened and closed, limits, numbered with the sessions.
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { createCsms } from "../src/index.js";
-import type { EndpointEvent, IdGenerator } from "../src/index.js";
+import WebSocket, { WebSocketServer } from "ws";
+
+import { call, createCsms, createStation, onCall, onEvent } from "../src/index.js";
+import type {
+  EndpointEvent,
+  IdGenerator,
+  Middleware,
+  NegotiatedSession,
+  Role,
+  Transport,
+} from "../src/index.js";
 import { endpointInternals } from "../src/rpc/endpoint.js";
 import { createEndpointEvents } from "../src/rpc/endpoint-events.js";
 import { openSession } from "../src/rpc/session.js";
 import { createSeededIds, createVirtualTime } from "../src/testing/index.js";
+import { createMemoryLink } from "../src/transports/memory.js";
+import { wsClient } from "../src/transports/websocket/adapters/ws-client.js";
+import { wsServerAdapter } from "../src/transports/websocket/adapters/ws-server.js";
+import { retryBackOff } from "../src/transports/websocket/backoff.js";
+import { close } from "../src/transports/websocket/close.js";
+import { connectWebSocket } from "../src/transports/websocket/connect.js";
 import { bridgeSocket } from "../src/transports/websocket/core/bridge.js";
 import type { Socket, SocketListener } from "../src/transports/websocket/core/socket.js";
-import { offer16 } from "./session-peer.js";
+import { listenWebSocket } from "../src/transports/websocket/listen.js";
+import { closeAll, later, loopback, until } from "./websocket-loopback.js";
+import { offer16, untyped, unwrap } from "./session-peer.js";
+
+afterEach(closeAll);
+
+const noPing = { pingIntervalMs: 0 };
+const now = "2026-01-01T00:00:00Z";
 
 /** Gives `given` in order, then fails the test. */
 function scripted(...given: string[]): IdGenerator {
@@ -38,7 +60,9 @@ describe("what an endpoint reports of its connections", () => {
     events.report({ type: "handshake-rejected", failure: { kind: "subprotocol-absent" } });
     record();
     events.report({ type: "connection-opened", connectionId: "c1", identity: "CP1" });
-    events.open({ connectionId: "c1", identity: "CP1" }).end("peer");
+    const opened = events.open({ connectionId: "c1", identity: "CP1" });
+    opened.announce();
+    opened.end("peer");
     events.report({
       type: "connection-closed",
       connectionId: "c1",
@@ -127,7 +151,9 @@ describe("the id of a connection", () => {
     events.report({ type: "connection-opened", connectionId: repeated, identity: "CP1" });
     // Before its session opened.
     expect(events.connectionId()).toBe(one);
-    events.open({ connectionId: repeated, identity: "CP1" }).end("local");
+    const opened = events.open({ connectionId: repeated, identity: "CP1" });
+    opened.announce();
+    opened.end("local");
     // After its session ended.
     expect(events.connectionId()).toBe(two);
     events.report({
@@ -220,5 +246,216 @@ describe("a session over a WebSocket", () => {
     expect(types.slice(-2)).toStrictEqual(["session-ended", "connection-closed"]);
     expect(told.at(-1)).toMatchObject({ code: 1000, clean: true, initiator: "peer" });
     for (const event of told) expect(event).toMatchObject({ connectionId, identity });
+  });
+});
+
+/** Opens a session of `endpoint` on `transport`, as a transport does once connected. */
+function openOn(
+  endpoint: object,
+  role: Role,
+  transport: Transport,
+  created?: (session: NegotiatedSession) => void,
+): NegotiatedSession {
+  const internals = endpointInternals(endpoint, role);
+  const identity = "CP1";
+  const { history, release } = internals.historyOf(identity);
+  const offer = internals.offers[0];
+  if (offer === undefined) throw new Error("No offer");
+  return openSession({
+    ...(created !== undefined && { created }),
+    offer,
+    binding: "json",
+    role,
+    clock: internals.clock,
+    scheduler: internals.scheduler,
+    ids: internals.ids,
+    limits: internals.limits,
+    deadlines: internals.deadlines,
+    history,
+    ended: release,
+    middleware: internals.middleware,
+    handlers: internals.handlers,
+    orphans: internals.orphansOf(identity),
+    identity,
+    transport,
+    endpoint: {
+      events: internals.events,
+      connectionId: internals.events.connectionId(),
+      initiator: () => "peer",
+    },
+  });
+}
+
+/** Calls `action` on `session` at once, and keeps what the call returned or threw. */
+function callNow(session: unknown, action: string, kept: unknown[]): void {
+  try {
+    kept.push(untyped(call, session, action, {}));
+  } catch (error) {
+    kept.push(error);
+  }
+}
+
+describe("a listener of session-opened", () => {
+  it("calls the session it is told about, over the memory link", async () => {
+    const station = createStation({ offers: [offer16] });
+    const csms = createCsms({ offers: [offer16] });
+    const link = createMemoryLink();
+    const answering = openOn(station, "station", link.station);
+    untyped(onCall, answering, "ClearCache", () => ({ status: "Accepted" }));
+    let session: unknown;
+    const kept: unknown[] = [];
+    onEvent(csms, "session-opened", () => callNow(session, "ClearCache", kept));
+    openOn(csms, "csms", link.csms, (created) => (session = created));
+
+    expect(kept).toHaveLength(1);
+    expect(kept[0]).toBeInstanceOf(Promise);
+    expect(await kept[0]).toStrictEqual({ ok: true, value: { status: "Accepted" } });
+  });
+
+  it("opens a second session of its endpoint, both numbered in order and callable", async () => {
+    const station = createStation({ offers: [offer16] });
+    const csms = createCsms({ offers: [offer16] });
+    const { events } = endpointInternals(csms, "csms");
+    const told: EndpointEvent[] = [];
+    events.on((event) => told.push(event));
+    const links = [createMemoryLink(), createMemoryLink()] as const;
+    for (const link of links) {
+      untyped(onCall, openOn(station, "station", link.station), "ClearCache", () => ({
+        status: "Accepted",
+      }));
+    }
+    const sessions: unknown[] = [];
+    const kept: unknown[] = [];
+    onEvent(csms, "session-opened", () => {
+      // Each session is called from its own session-opened.
+      callNow(sessions[kept.length], "ClearCache", kept);
+      if (sessions.length === 1) openOn(csms, "csms", links[1].csms, (s) => sessions.push(s));
+    });
+    openOn(csms, "csms", links[0].csms, (s) => sessions.push(s));
+
+    expect(kept).toHaveLength(2);
+    for (const outcome of kept) {
+      expect(await outcome).toStrictEqual({ ok: true, value: { status: "Accepted" } });
+    }
+    for (const link of links) link.disconnect();
+    await until(() => told.filter(({ type }) => type === "session-ended").length === 2, 1000);
+    events.report({ type: "limit", bound: "handshakes" });
+
+    const numbered = told.filter(({ type }) =>
+      ["session-opened", "session-ended", "limit"].includes(type),
+    );
+    expect(numbered.map(({ type }) => type)).toStrictEqual([
+      "session-opened",
+      "session-opened",
+      "session-ended",
+      "session-ended",
+      "limit",
+    ]);
+    const sequences = numbered.map(({ sequence }) => sequence);
+    expect(sequences).toStrictEqual([...sequences].sort((a, b) => a - b));
+    expect(new Set(sequences).size).toBe(sequences.length);
+    const ids = new Set(
+      told.flatMap((event) => ("connectionId" in event ? [event.connectionId] : [])),
+    );
+    expect(ids.size).toBe(2);
+    for (const id of ids) {
+      const own = told.filter((event) => "connectionId" in event && event.connectionId === id);
+      expect(own[0]?.type).toBe("session-opened");
+      expect(own.filter(({ type }) => type === "session-opened")).toHaveLength(1);
+      expect(own.length).toBeGreaterThan(2);
+    }
+  });
+
+  it("gets the events of a frame delivered at once after it, and none before", () => {
+    const csms = createCsms({ offers: [offer16] });
+    const told: EndpointEvent[] = [];
+    endpointInternals(csms, "csms").events.on((event) => told.push(event));
+    const kept: unknown[] = [];
+    let session: unknown;
+    onEvent(csms, "session-opened", () => callNow(session, "ClearCache", kept));
+    // Delivers a frame and its end inside `subscribe`, which the port allows.
+    const transport: Transport = {
+      write: () => Promise.resolve(),
+      subscribe(listener) {
+        listener.message('[2,"m1","Heartbeat",{}]');
+        listener.closed(new Error("Gone"));
+      },
+      close: () => {},
+    };
+    openOn(csms, "csms", transport, (created) => (session = created));
+
+    // Held until session-opened, not lost: the frame read, its answer queued,
+    // then the end.
+    expect(told.map(({ type }) => type)).toStrictEqual([
+      "session-opened",
+      "frame",
+      "message-queued",
+      "session-ended",
+    ]);
+    expect(told[1]).toMatchObject({ direction: "incoming", messageId: "m1" });
+    expect(told[2]).toMatchObject({ messageId: "m1" });
+    expect(kept).toHaveLength(1);
+    expect(kept[0]).toBeInstanceOf(Promise);
+  });
+
+  it("is told, as before, when the session fails to open, and holds nothing after", () => {
+    const csms = createCsms({ offers: [offer16] });
+    const { events } = endpointInternals(csms, "csms");
+    const told: EndpointEvent[] = [];
+    events.on((event) => told.push(event));
+    const failing: Transport = {
+      write: () => Promise.resolve(),
+      subscribe() {
+        throw new Error("Faulty");
+      },
+      close: () => {},
+    };
+    expect(() => openOn(csms, "csms", failing)).toThrow("Faulty");
+    events.report({ type: "limit", bound: "handshakes" });
+
+    expect(told.map(({ type }) => type)).toStrictEqual(["session-opened", "limit"]);
+  });
+
+  it("calls the session of a reconnection, over the WebSocket loopback", async () => {
+    const { http, server, url } = await loopback();
+    // Each session of the CSMS answers Heartbeat.
+    const answered = new WeakSet<object>();
+    const answer: Middleware = (context, next) => {
+      if (!answered.has(context.session)) {
+        answered.add(context.session);
+        untyped(onCall, context.session, "Heartbeat", () => ({ currentTime: now }));
+      }
+      return next();
+    };
+    const csms = createCsms({ offers: [offer16], middleware: [answer] });
+    const first = listenWebSocket(csms, { server, limits: noPing });
+    later(() => close(first));
+    const station = createStation({ offers: [offer16] });
+    const connection = unwrap(
+      await connectWebSocket(station, {
+        url: `${url}/ocpp`,
+        identity: "CP1",
+        client: wsClient(WebSocket),
+        limits: { ...noPing, handshakeTimeoutMs: 200 },
+        reconnect: { backoff: retryBackOff({ waitMinimum: 20, randomRange: 0, repeatTimes: 5 }) },
+      }),
+    );
+    later(() => close(connection));
+    const lost = connection.connectionId;
+    const kept: unknown[] = [];
+    onEvent(station, "session-opened", ({ connectionId }) => {
+      if (connectionId !== lost) callNow(connection.session, "Heartbeat", kept);
+    });
+
+    await close(first);
+    const second = listenWebSocket(csms, {
+      server: wsServerAdapter(WebSocketServer, http),
+      limits: noPing,
+    });
+    later(() => close(second));
+    await until(() => kept.length === 1, 2000);
+
+    expect(kept[0]).toBeInstanceOf(Promise);
+    expect(await kept[0]).toStrictEqual({ ok: true, value: { currentTime: now } });
   });
 });
