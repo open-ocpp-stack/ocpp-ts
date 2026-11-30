@@ -211,14 +211,16 @@ interface KeptBounds {
  * `socket`, watched until something listens to it: `ended` is called when it
  * closes or errs before. What it tells meanwhile is kept for that listener,
  * within `bounds`: the event that would cross one is not, `beyond` is called
- * once, and nothing is kept or told before a listener after it.
+ * once, and nothing is kept or told before a listener after it. Watching
+ * starts at `watch`, which may call `ended` or `beyond` before it returns:
+ * the socket may tell what it kept within its `listen`.
  */
 function watched(
   socket: AcceptedSocket,
   bounds: KeptBounds,
   ended: () => void,
   beyond: () => void,
-): AcceptedSocket {
+): { readonly kept: AcceptedSocket; readonly watch: () => void } {
   const { tell, listen, listening } = relay();
   let frames = 0;
   let bytes = 0;
@@ -236,30 +238,31 @@ function watched(
     bytes += size;
     return true;
   };
-  socket.listen({
-    text(data) {
-      if (keeps(listening() ? 0 : utf8Length(data, bounds.bytes - bytes))) {
-        tell((to) => to.text(data));
-      }
-    },
-    binary: () => keeps() && tell((to) => to.binary()),
-    oversized: () => keeps() && tell((to) => to.oversized()),
-    pong: () => keeps() && tell((to) => to.pong()),
-    error() {
-      if (!keeps()) return;
-      if (!listening()) ended();
-      tell((to) => to.error());
-    },
-    close(code, clean) {
-      if (!keeps()) return;
-      if (!listening()) ended();
-      tell((to) => to.close(code, clean));
-    },
-  });
+  const watch = (): void =>
+    socket.listen({
+      text(data) {
+        if (keeps(listening() ? 0 : utf8Length(data, bounds.bytes - bytes))) {
+          tell((to) => to.text(data));
+        }
+      },
+      binary: () => keeps() && tell((to) => to.binary()),
+      oversized: () => keeps() && tell((to) => to.oversized()),
+      pong: () => keeps() && tell((to) => to.pong()),
+      error() {
+        if (!keeps()) return;
+        if (!listening()) ended();
+        tell((to) => to.error());
+      },
+      close(code, clean) {
+        if (!keeps()) return;
+        if (!listening()) ended();
+        tell((to) => to.close(code, clean));
+      },
+    });
   const sendWithCompletion = socket.sendWithCompletion?.bind(socket);
   const ping = socket.ping?.bind(socket);
   const terminate = socket.terminate?.bind(socket);
-  return {
+  const kept: AcceptedSocket = {
     get readyState() {
       return socket.readyState;
     },
@@ -271,6 +274,7 @@ function watched(
     ...(terminate !== undefined && { terminate }),
     listen,
   };
+  return { kept, watch };
 }
 
 // HTTP statuses: 404 for an identity is a SHOULD (J16 §3.2, J201 §3.2, J21
@@ -566,7 +570,7 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
       // after `handshakeTimeoutMs` are terminated, and closing the listener
       // drops it.
       handshake.cancel();
-      const kept = watched(
+      const { kept, watch } = watched(
         socket,
         keptBounds,
         () => fail(handshake, { kind: "network" }),
@@ -576,8 +580,11 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
           fail(handshake, { kind: "limit", bound: "kept" });
         },
       );
-      // The relay: once it fails, `dismiss` still hears a close it kept.
+      // The relay: once it fails, `dismiss` still hears a close it kept. Set
+      // before `watch`, within which it may fail: it then replaces nothing.
       handshake.socket = kept;
+      watch();
+      if (handshake.done) return;
       const found = predecessors(claim);
       const open = (): void => {
         if (!settle(handshake)) return;

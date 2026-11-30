@@ -55,8 +55,15 @@ interface FakeSocket extends AcceptedSocket {
   readonly terminated: boolean;
 }
 
-/** A socket whose peer answers a close at once, unless `silent`. */
-function socket(path: string, silent = false): FakeSocket {
+/**
+ * A socket whose peer answers a close at once, unless `silent`; `inListen`
+ * tells its first listener what it says synchronously, within `listen`.
+ */
+function socket(
+  path: string,
+  silent = false,
+  inListen?: (peer: SocketListener) => void,
+): FakeSocket {
   let peer: SocketListener | undefined;
   const closes: number[] = [];
   const sent: string[] = [];
@@ -83,7 +90,9 @@ function socket(path: string, silent = false): FakeSocket {
       if (!silent) queueMicrotask(() => peer?.close(code, true));
     },
     listen(listener) {
+      const first = peer === undefined;
       peer = listener;
+      if (first) inListen?.(listener);
     },
   };
 }
@@ -110,8 +119,12 @@ function adapter(options: { hold?: boolean; silent?: boolean; unterminable?: boo
       };
     },
   };
-  const request = (path: string, protocols: readonly string[]): FakeRequest => {
-    const made = socket(path, options.silent);
+  const request = (
+    path: string,
+    protocols: readonly string[],
+    inListen?: (peer: SocketListener) => void,
+  ): FakeRequest => {
+    const made = socket(path, options.silent, inListen);
     if (options.unterminable) delete (made as { terminate?: unknown }).terminate;
     let done: ((socket: AcceptedSocket | undefined) => void) | undefined;
     const fake: FakeRequest = {
@@ -751,6 +764,57 @@ describe("a second connection of an identity", () => {
     await settle();
     expect(types().filter((type) => type === "connection-opened")).toHaveLength(1);
     expect(types().filter((type) => type === "session-opened")).toHaveLength(1);
+  });
+
+  // An adapter may tell what a socket said before `listen` within `listen`.
+  describe("a replacement that fails within listen", () => {
+    function failing(limits: Record<string, unknown>, inListen: (peer: SocketListener) => void) {
+      const { csms, time, told, types } = setup();
+      const fake = adapter({ hold: true, silent: true });
+      // Not closed after the test: its silent peers would never end.
+      listenWebSocket(csms, {
+        server: fake.server,
+        limits: { handshakeTimeoutMs: 50, ...limits } as never,
+      });
+      const first = fake.request("/CP1", ["ocpp1.6"]).complete();
+      const second = fake.request("/CP1", ["ocpp1.6"], inListen).complete();
+      const rejected = () => told.filter(({ type }) => type === "handshake-rejected");
+      return { time, told, types, first, second, rejected };
+    }
+
+    it("is terminated beyond the kept bound, and leaves the first open", async () => {
+      const { time, told, types, first, second, rejected } = failing({ maxKeptFrames: 0 }, (peer) =>
+        peer.text("[2]"),
+      );
+      expect(second.terminated).toBe(true);
+      expect(told.filter(({ type }) => type === "limit")).toHaveLength(1);
+      expect(rejected()).toMatchObject([{ failure: { kind: "limit", bound: "kept" } }]);
+      await settle();
+      await time.advance(100);
+      expect(first.closes).toStrictEqual([]);
+      expect(first.terminated).toBe(false);
+      expect(rejected()).toHaveLength(1);
+      expect(types()).toStrictEqual([
+        "connection-opened",
+        "session-opened",
+        "limit",
+        "handshake-rejected",
+      ]);
+    });
+
+    it("is dismissed once ended, and leaves the first open", async () => {
+      const { time, types, first, second, rejected } = failing({}, (peer) =>
+        peer.close(1006, false),
+      );
+      expect(second.closes).toStrictEqual([1000]);
+      expect(rejected()).toMatchObject([{ failure: { kind: "network" }, identity: "CP1" }]);
+      await settle();
+      await time.advance(100);
+      expect(first.closes).toStrictEqual([]);
+      expect(first.terminated).toBe(false);
+      expect(second.terminated).toBe(false);
+      expect(types()).toStrictEqual(["connection-opened", "session-opened", "handshake-rejected"]);
+    });
   });
 
   it("opens at the handshake timeout over a first that cannot terminate and never closes", async () => {
