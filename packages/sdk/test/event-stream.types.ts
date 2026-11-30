@@ -29,6 +29,11 @@ export type Iterable = Expect<
   Equal<typeof all extends AsyncIterable<EndpointEvent> ? true : false, true>
 >;
 export type Buffer = Expect<Equal<EventStreamOptions<"frame">["buffer"], number>>;
+export type BufferBytes = Expect<
+  Equal<EventStreamOptions<"frame">["bufferBytes"], number | undefined>
+>;
+const budgeted = events(station, { buffer: 16, bufferBytes: 4096 });
+void budgeted;
 
 export async function read(): Promise<void> {
   for await (const event of opened) {
@@ -48,6 +53,10 @@ export async function read(): Promise<void> {
 events(station, {});
 // @ts-expect-error The buffer is a number.
 events(station, { buffer: "16" });
+// @ts-expect-error The byte budget is a number.
+events(station, { buffer: 16, bufferBytes: "4096" });
+// @ts-expect-error The byte budget does not replace the buffer, which is required.
+events(station, { bufferBytes: 4096 });
 // @ts-expect-error An endpoint has no such event.
 events(station, { buffer: 1, types: ["connection-lost"] });
 // @ts-expect-error A session has no stream: it would never end.

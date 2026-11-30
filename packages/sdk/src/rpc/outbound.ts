@@ -340,7 +340,8 @@ export function resolveSendOptions(
 }
 
 const utf8 = new TextEncoder();
-const sizeOf = (raw: string): number => utf8.encode(raw).length;
+/** The UTF-8 length of `raw`, as the queue and the event streams count it. */
+export const sizeOf = (raw: string): number => utf8.encode(raw).length;
 
 function failedState(failure: OutboundFailure): OperationState {
   return failure.kind === "canceled" || failure.kind === "outcome-unknown"
