@@ -236,7 +236,7 @@ query or userinfo, the headers or the runtime's error message.
 | `http-status`          | the server refused the upgrade with this status (station side)           |
 | `duplicate-identity`   | the identity has a connection, and the listener refuses duplicates       |
 | `timeout`, `aborted`   | the handshake took longer than `handshakeTimeoutMs`, or was aborted      |
-| `limit`                | beyond `maxPendingHandshakes` (`handshakes`) or `maxConnections`         |
+| `limit`                | `handshakes`, `connections` or `kept`: see [limits](#limits)             |
 | `network`              | the connection failed, or the runtime cannot tell why                    |
 | `auth-refused`         | the Basic header or `authorize` refused the request (CSMS side)          |
 | `tls`                  | `certificate`, `identity-mismatch` or `protocol`: see below              |
@@ -466,20 +466,23 @@ Every limit is implementation policy: OCPP gives no transport message size, no
 ping default and no ping timeout (J16 §7, J201 §8.4 give `WebSocketPingInterval`
 without a default).
 
-| Limit                  | Default       | Beyond                                                     |
-| ---------------------- | ------------- | ---------------------------------------------------------- |
-| `maxFrameBytes`        | 1 MiB (UTF-8) | close 1009                                                 |
-| binary frames          | refused       | close 1003                                                 |
-| `pingIntervalMs`       | 30,000        | 0 disables the pings, as a `WebSocketPingInterval` of 0    |
-| `pongTimeoutMs`        | 10,000        | the connection is dropped ([liveness](#liveness))          |
-| `handshakeTimeoutMs`   | 10,000        | `timeout`; also bounds every close this side starts        |
-| `maxPendingHandshakes` | 64            | 503 (listener)                                             |
-| `maxConnections`       | none          | 503 (listener); counts the pending handshakes and the live |
+| Limit                  | Default       | Beyond                                                                                                                           |
+| ---------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `maxFrameBytes`        | 1 MiB (UTF-8) | close 1009                                                                                                                       |
+| binary frames          | refused       | close 1003                                                                                                                       |
+| `pingIntervalMs`       | 30,000        | 0 disables the pings, as a `WebSocketPingInterval` of 0                                                                          |
+| `pongTimeoutMs`        | 10,000        | the connection is dropped ([liveness](#liveness))                                                                                |
+| `handshakeTimeoutMs`   | 10,000        | `timeout`; also bounds every close this side starts                                                                              |
+| `maxPendingHandshakes` | 64            | 503 (listener)                                                                                                                   |
+| `maxConnections`       | none          | 503 (listener); counts the pending handshakes and the live                                                                       |
+| `maxKeptFrames`        | 64            | `kept`; the replacement is terminated, or closed with 1000 ([second connection](#a-second-connection-of-an-identity)) (listener) |
+| `maxKeptBytes`         | 1 MiB (UTF-8) | `kept`; the replacement is terminated, or closed with 1000 ([second connection](#a-second-connection-of-an-identity)) (listener) |
 
 An invalid limit is a programmer error: `listenWebSocket` and
 `connectWebSocket` throw a `TypeError` before any I/O. `maxFrameBytes` is an
-integer from 1 to 2^31 − 1; `maxPendingHandshakes` and `maxConnections` are
-integers from 0 to 2^31 − 1, and `maxConnections` may also be `Infinity`, its
+integer from 1 to 2^31 − 1; `maxPendingHandshakes`, `maxKeptFrames`,
+`maxKeptBytes` and `maxConnections` are integers from 0 to 2^31 − 1, and
+`maxConnections` may also be `Infinity`, its
 default; `pingIntervalMs` and `pongTimeoutMs` are finite and at least 0;
 `handshakeTimeoutMs` is finite and above 0. A limit given as `undefined` takes
 its default.
@@ -550,7 +553,21 @@ is connected. `duplicates` decides (implementation policy):
   first connection untouched. The close of the first is bounded as any close
   this side starts ([shutdown](#shutdown)): past `handshakeTimeoutMs`, its
   socket is terminated, and the new one opens at once over a socket that
-  cannot be, overlapping its end.
+  cannot be, overlapping its end. While the first ends, the new connection
+  keeps what its station sends for its session, which reads it in order once
+  it opens: at most `maxKeptFrames` events (64 by default; each text, binary
+  frame, pong, error or close counts one) and `maxKeptBytes` bytes of text in
+  UTF-8 (1 MiB by default). The event that would cross either bound is not
+  kept: the handshake fails with `{ kind: "limit", bound: "kept" }`, told as a
+  `limit` event with its identity then `handshake-rejected`, and the new socket is terminated at
+  once, with no close frame, on `ws` as on Bun. A server adapter whose socket
+  has no `terminate` closes it with 1000 instead: what it kept is released,
+  nothing it tells afterwards is heard, and the SDK waits for its close for up
+  to `handshakeTimeoutMs` (no longer once the listener closes), then forgets
+  it; its runtime may keep it until it gives up. The first connection still
+  ends; no session opens for the new one. Without these bounds, a peer that
+  holds both connections, the first never answering its close, would make the
+  listener keep its throughput for up to `handshakeTimeoutMs`.
 - `"refuse"`: the new handshake is refused with 409 and `duplicate-identity`.
 
 From 2.0.1, the identity is an identifierString, which "is a case-insensitive

@@ -163,6 +163,24 @@ describe("the ws server adapter", () => {
     expect(answer.headers).not.toHaveProperty("www-authenticate");
   });
 
+  it("terminates a replacement beyond the frames it keeps while the first never closes", async () => {
+    const { url, told } = await listening([offer16], { maxKeptFrames: 3 });
+    // Never answers the close of the replacement.
+    await rawSocket(url, "/CP1", { "Sec-WebSocket-Protocol": "ocpp1.6" });
+    await until(() => told.some(({ type }) => type === "session-opened"));
+    const ws = new WebSocket(`${url}/CP1`, ["ocpp1.6"], { perMessageDeflate: false });
+    later(() => ws.terminate());
+    const closed = new Promise<number>((resolve) => ws.once("close", resolve));
+    await new Promise((resolve) => ws.once("open", resolve));
+    for (let index = 0; index < 4; index += 1) ws.send("[2]");
+    // Terminated: no close frame reaches the station.
+    expect(await closed).toBe(1006);
+    expect(told.filter(({ type }) => type === "handshake-rejected")).toMatchObject([
+      { failure: { kind: "limit", bound: "kept" }, identity: "CP1" },
+    ]);
+    expect(told.filter(({ type }) => type === "limit")).toMatchObject([{ bound: "kept" }]);
+  });
+
   it("refuses a frame beyond maxFrameBytes from its header, before buffering it", async () => {
     const seen: string[] = [];
     const { url, told } = await listening([offer16], { maxFrameBytes: 1024 }, seen);

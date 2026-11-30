@@ -14,7 +14,7 @@ import type { Scheduler } from "../../rpc/ports.js";
 import { authRefused, checkListenerSecurity, checkSecurity, checkTransport } from "./authorize.js";
 import type { WebSocketListenerSecurity } from "./authorize.js";
 import { closable, shutdown } from "./close.js";
-import { boundClose, DEFAULT_MAX_FRAME_BYTES } from "./core/bridge.js";
+import { boundClose, DEFAULT_MAX_FRAME_BYTES, utf8Length } from "./core/bridge.js";
 import type { SocketLimits } from "./core/bridge.js";
 import { decodeIdentity, identityKey } from "./core/identity.js";
 import { checkCount, checkDelay, checkSocketLimits } from "./core/limits.js";
@@ -47,6 +47,18 @@ export interface WebSocketListenerLimits extends SocketLimits {
    * no cap by default. Beyond, 503.
    */
   readonly maxConnections?: number;
+  /**
+   * The most events a connection that replaces another keeps while it waits
+   * for that one to end, each frame, pong, error or close counted once: 64 by
+   * default. Beyond, its handshake fails as a `kept` limit and it is
+   * terminated.
+   */
+  readonly maxKeptFrames?: number;
+  /**
+   * The most bytes of text, in UTF-8, such a connection keeps meanwhile:
+   * 1,048,576 (1 MiB) by default. Beyond, as beyond `maxKeptFrames`.
+   */
+  readonly maxKeptBytes?: number;
 }
 
 /** A connection that a listener accepted, with its session: read-only. */
@@ -189,30 +201,68 @@ function ignoring(close: () => void): SocketListener {
   return { text: ignore, binary: ignore, oversized: ignore, error: ignore, pong: ignore, close };
 }
 
+/** What a watched socket may keep before something listens to it. */
+interface KeptBounds {
+  readonly frames: number;
+  readonly bytes: number;
+}
+
 /**
  * `socket`, watched until something listens to it: `ended` is called when it
- * closes or errs before. What it tells meanwhile is kept for that listener.
+ * closes or errs before. What it tells meanwhile is kept for that listener,
+ * within `bounds`: the event that would cross one is not, `beyond` is called
+ * once, and nothing is kept or told before a listener after it. Watching
+ * starts at `watch`, which may call `ended` or `beyond` before it returns:
+ * the socket may tell what it kept within its `listen`.
  */
-function watched(socket: AcceptedSocket, ended: () => void): AcceptedSocket {
+function watched(
+  socket: AcceptedSocket,
+  bounds: KeptBounds,
+  ended: () => void,
+  beyond: () => void,
+): { readonly kept: AcceptedSocket; readonly watch: () => void } {
   const { tell, listen, listening } = relay();
-  socket.listen({
-    text: (data) => tell((to) => to.text(data)),
-    binary: () => tell((to) => to.binary()),
-    oversized: () => tell((to) => to.oversized()),
-    pong: () => tell((to) => to.pong()),
-    error() {
-      if (!listening()) ended();
-      tell((to) => to.error());
-    },
-    close(code, clean) {
-      if (!listening()) ended();
-      tell((to) => to.close(code, clean));
-    },
-  });
+  let frames = 0;
+  let bytes = 0;
+  let over = false;
+  // Whether an event of `size` bytes is kept, when nothing listens yet.
+  const keeps = (size = 0): boolean => {
+    if (listening()) return true;
+    if (over) return false;
+    if (frames >= bounds.frames || size > bounds.bytes - bytes) {
+      over = true;
+      beyond();
+      return false;
+    }
+    frames += 1;
+    bytes += size;
+    return true;
+  };
+  const watch = (): void =>
+    socket.listen({
+      text(data) {
+        if (keeps(listening() ? 0 : utf8Length(data, bounds.bytes - bytes))) {
+          tell((to) => to.text(data));
+        }
+      },
+      binary: () => keeps() && tell((to) => to.binary()),
+      oversized: () => keeps() && tell((to) => to.oversized()),
+      pong: () => keeps() && tell((to) => to.pong()),
+      error() {
+        if (!keeps()) return;
+        if (!listening()) ended();
+        tell((to) => to.error());
+      },
+      close(code, clean) {
+        if (!keeps()) return;
+        if (!listening()) ended();
+        tell((to) => to.close(code, clean));
+      },
+    });
   const sendWithCompletion = socket.sendWithCompletion?.bind(socket);
   const ping = socket.ping?.bind(socket);
   const terminate = socket.terminate?.bind(socket);
-  return {
+  const kept: AcceptedSocket = {
     get readyState() {
       return socket.readyState;
     },
@@ -224,6 +274,7 @@ function watched(socket: AcceptedSocket, ended: () => void): AcceptedSocket {
     ...(terminate !== undefined && { terminate }),
     listen,
   };
+  return { kept, watch };
 }
 
 // HTTP statuses: 404 for an identity is a SHOULD (J16 §3.2, J201 §3.2, J21
@@ -270,9 +321,10 @@ const GOING_AWAY = 1001;
  * `compatibility` is malformed, as
  * that of `defineOffer`, or has a profile that does not list the version of an
  * offer of the CSMS, or a limit is invalid: `maxFrameBytes` not an integer from
- * 1 to 2^31 - 1, `maxPendingHandshakes` or `maxConnections` (but Infinity) not
- * one from 0, `pingIntervalMs` or `pongTimeoutMs` not a finite number from 0,
- * `handshakeTimeoutMs` not one above 0.
+ * 1 to 2^31 - 1, `maxPendingHandshakes`, `maxKeptFrames`, `maxKeptBytes` or
+ * `maxConnections` (but Infinity) not one from 0, `pingIntervalMs` or
+ * `pongTimeoutMs` not a finite number from 0, `handshakeTimeoutMs` not one
+ * above 0.
  */
 export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
   csms: C,
@@ -295,6 +347,8 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
   }
   const limits = checkSocketLimits(options.limits, "listener");
   checkCount(limits.maxPendingHandshakes, "maxPendingHandshakes");
+  checkCount(limits.maxKeptFrames, "maxKeptFrames");
+  checkCount(limits.maxKeptBytes, "maxKeptBytes");
   // No cap is the default: Infinity says so too.
   if (limits.maxConnections !== Number.POSITIVE_INFINITY) {
     checkCount(limits.maxConnections, "maxConnections");
@@ -312,8 +366,12 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
     handshakeTimeoutMs: 10_000,
     maxPendingHandshakes: 64,
     maxConnections: Number.POSITIVE_INFINITY,
+    maxKeptFrames: 64,
+    maxKeptBytes: 1_048_576,
+    // `checkSocketLimits` left out those given as undefined: the defaults stay.
     ...limits,
   };
+  const keptBounds = { frames: bounds.maxKeptFrames, bytes: bounds.maxKeptBytes };
   const { events, scheduler } = endpoint;
   /** The handshakes in progress and the sockets accepted with no subprotocol, open yet: what drops each. */
   const pending = new Map<object, () => void>();
@@ -346,7 +404,13 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
       if (found === undefined) claims.delete(key);
       else claims.set(key, found);
     }
-    if (handshake.socket !== undefined) dismiss(handshake.socket, 1000);
+    const { socket } = handshake;
+    // Beyond what it may keep: what it kept is released, and it is dropped at
+    // once, with no closing handshake to wait for. Its close tells nothing.
+    if (socket?.terminate !== undefined && failure.kind === "limit" && failure.bound === "kept") {
+      socket.listen(ignoring(ignore));
+      socket.terminate();
+    } else if (socket !== undefined) dismiss(socket, 1000);
     else if (status === undefined) handshake.request.abort();
     else handshake.request.refuse(status);
     reject(failure, identity);
@@ -506,9 +570,21 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
       // after `handshakeTimeoutMs` are terminated, and closing the listener
       // drops it.
       handshake.cancel();
-      const kept = watched(socket, () => fail(handshake, { kind: "network" }));
-      // The relay: once it fails, `dismiss` still hears a close it kept.
+      const { kept, watch } = watched(
+        socket,
+        keptBounds,
+        () => fail(handshake, { kind: "network" }),
+        () => {
+          if (handshake.done) return;
+          events.report({ type: "limit", bound: "kept", identity });
+          fail(handshake, { kind: "limit", bound: "kept" });
+        },
+      );
+      // The relay: once it fails, `dismiss` still hears a close it kept. Set
+      // before `watch`, within which it may fail: it then replaces nothing.
       handshake.socket = kept;
+      watch();
+      if (handshake.done) return;
       const found = predecessors(claim);
       const open = (): void => {
         if (!settle(handshake)) return;
