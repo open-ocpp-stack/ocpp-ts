@@ -473,9 +473,10 @@ describe("the security of listenWebSocket", () => {
 
   // #215: the 404 SHOULD of J16 §3.2, J201 §3.2 and J21 §3.3, as the
   // application's opt-in; every other refusal keeps 401.
-  it.each<readonly [string, 1 | 3 | undefined, Connection]>([
+  it.each<readonly [string, 1 | 2 | 3 | undefined, Connection]>([
     ["profile 0", undefined, {}],
     ["profile 1", 1, { headers: { Authorization: basic("CP1") } }],
+    ["profile 2", 2, { secure: true, headers: { Authorization: basic("CP1") } }],
     ["profile 3", 3, { secure: true, peerCertificate: certificate() }],
   ])(
     "answers 404 to an identity authorize does not know, at %s",
