@@ -59,6 +59,15 @@ function csmsOf() {
 describe("a station with reconnect, whose CSMS stops and starts again", () => {
   it("connects again with a new connection, which carries no call of the old one", async () => {
     const { http, server, url } = await loopback();
+    // While no listener takes the upgrades, the CSMS refuses them at once: an
+    // attempt then fails on the network, and the first connection keeps the
+    // default handshake budget (10 s), beyond a stall of the event loop (#254).
+    let refused = 0;
+    http.on("upgrade", (_request, socket) => {
+      if (http.listenerCount("upgrade") > 1) return;
+      refused += 1;
+      socket.destroy();
+    });
     const { csms, sessions, received } = csmsOf();
     const first = listenWebSocket(csms, { server, limits: noPing });
     later(() => close(first));
@@ -71,9 +80,9 @@ describe("a station with reconnect, whose CSMS stops and starts again", () => {
         url: `${url}/ocpp`,
         identity: "CP1",
         client: wsClient(WebSocket),
-        // A stopped listener leaves the upgrade to the HTTP server, which never
-        // answers it: the handshake timeout fails that attempt.
-        limits: { ...noPing, handshakeTimeoutMs: 200 },
+        // The default handshake budget: the attempts while the CSMS is stopped
+        // are refused, and fail on the network rather than on a timeout.
+        limits: noPing,
         reconnect: { backoff: retryBackOff({ waitMinimum: 20, randomRange: 0, repeatTimes: 2 }) },
       }),
     );
@@ -94,6 +103,7 @@ describe("a station with reconnect, whose CSMS stops and starts again", () => {
       error: { kind: "outcome-unknown", reason: "closed" },
     });
     await failed;
+    expect(refused).toBeGreaterThan(0);
 
     const opened = next(station, "connection-opened");
     const second = listenWebSocket(csms, {
