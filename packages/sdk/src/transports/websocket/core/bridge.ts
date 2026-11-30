@@ -21,6 +21,13 @@ export interface SocketLimits {
   readonly pingIntervalMs?: number;
   /** Milliseconds to wait for a pong before dropping the connection: 10,000 by default. */
   readonly pongTimeoutMs?: number;
+  /**
+   * Milliseconds a write may stay pending, 30,000 by default. Beyond, a `limit`
+   * event names the bound `write` and the connection is terminated without a
+   * close frame (the peer sees 1006). Only a socket that tells when it wrote
+   * (`sendWithCompletion`, the `ws` adapter) is bounded so.
+   */
+  readonly writeTimeoutMs?: number;
 }
 
 /** How a connection ended. */
@@ -48,8 +55,15 @@ const defaults = {
   maxFrameBytes: DEFAULT_MAX_FRAME_BYTES,
   pingIntervalMs: 30_000,
   pongTimeoutMs: 10_000,
+  writeTimeoutMs: 30_000,
 };
-const codes = { local: 1000, "frame-bytes": 1009, "binary-frame": 1003, dropped: 1006 };
+const codes = {
+  local: 1000,
+  "frame-bytes": 1009,
+  "binary-frame": 1003,
+  write: 1006,
+  dropped: 1006,
+};
 
 /**
  * The bound of a closing handshake that this side started, which the wait of
@@ -116,7 +130,9 @@ export function utf8Length(text: string, max = Number.POSITIVE_INFINITY): number
  * A write resolves once the socket took the text, or wrote it when it tells. It
  * rejects with a `NotTransmittedError` when the socket is not open, has started
  * to close or throws on `send`, and with another error, outcome unknown, when
- * the socket tells that the write failed. Nothing is sent again.
+ * the socket tells that the write failed, or has not told it wrote the text
+ * within `writeTimeoutMs`, which ends the connection, or when the connection
+ * ends before it told. Nothing is sent again.
  */
 export function bridgeSocket(
   socket: Socket,
@@ -148,13 +164,18 @@ export function bridgeSocket(
   let awaiting: (() => void) | undefined;
   const timers = new Set<() => void>();
 
+  // What it returns forgets the timer too: a timer canceled before it fires
+  // (a write that ended, a pong that came) is not kept until the end.
   const later = (ms: number, task: () => void): (() => void) => {
-    const cancel = scheduler.schedule(ms, () => {
-      timers.delete(cancel);
+    const stop = scheduler.schedule(ms, () => {
+      timers.delete(stop);
       task();
     });
-    timers.add(cancel);
-    return cancel;
+    timers.add(stop);
+    return () => {
+      timers.delete(stop);
+      stop();
+    };
   };
   const stopTimers = (): void => {
     for (const cancel of timers) cancel();
@@ -178,11 +199,29 @@ export function bridgeSocket(
       }
     });
 
-  const closeBy = (why: Ours, code: number): void => {
+  /** Settles each write pending, until it has. */
+  const pending = new Set<(error?: Error) => void>();
+
+  /**
+   * Ends the connection: its timers stop, and a write still pending, which
+   * the socket may have written in part, settles with its outcome unknown.
+   */
+  const endWith = (ended: SocketEnd): void => {
+    stopTimers();
+    end = Object.freeze(ended);
+    const error = new Error("The connection ended before the WebSocket wrote the text");
+    // Each removes itself: a set visits what remains.
+    for (const settle of pending) settle(error);
+    wake();
+  };
+
+  // Without a close frame when the peer does not answer or does not read: a
+  // socket without `terminate` is closed, with 1001.
+  const closeBy = (why: Ours, code: number, abrupt = why === "pong-timeout"): void => {
     if (ours !== undefined || end !== undefined) return;
     ours = { why, code };
     stopTimers();
-    if (why === "pong-timeout") {
+    if (abrupt) {
       if (socket.terminate) socket.terminate();
       else socket.close(1001);
       return;
@@ -204,14 +243,17 @@ export function bridgeSocket(
   /** Ends the connection without the runtime, which may keep the socket until it gives up. */
   const abandon = (): void => {
     if (end !== undefined) return;
-    stopTimers();
-    end = Object.freeze({ code: codes.dropped, clean: false, initiator: "local" as const });
-    wake();
+    endWith({ code: codes.dropped, clean: false, initiator: "local" });
   };
   const refuse = (bound: FrameBound): void => {
     if (ours !== undefined || end !== undefined) return;
     options.limit?.(bound);
-    closeBy("limit", codes[bound]);
+    closeBy("limit", codes[bound], bound === "write");
+    if (bound !== "write") return;
+    // Outcome unknown: the socket may have written part of the text.
+    const error = new Error("The WebSocket did not write the text in time");
+    // Each removes itself: a set visits what remains.
+    for (const settle of pending) settle(error);
   };
 
   socket.listen({
@@ -225,13 +267,7 @@ export function bridgeSocket(
     oversized: () => refuse("frame-bytes"),
     close(code, clean) {
       if (end !== undefined) return;
-      stopTimers();
-      end = Object.freeze({
-        code: ours?.code ?? code,
-        clean,
-        initiator: initiatorOf(ours?.why, clean),
-      });
-      wake();
+      endWith({ code: ours?.code ?? code, clean, initiator: initiatorOf(ours?.why, clean) });
     },
     // The close that follows tells the end: what the runtime says is not kept.
     error: () => {},
@@ -269,17 +305,30 @@ export function bridgeSocket(
       }
       return new Promise<void>((resolve, reject) => {
         const send = socket.sendWithCompletion?.bind(socket);
-        try {
-          if (send === undefined) {
+        if (send === undefined) {
+          try {
             socket.send(raw);
-            return resolve();
+            resolve();
+          } catch {
+            reject(notTransmitted());
           }
+          return;
+        }
+        const settle = (error?: Error): void => {
+          if (!pending.delete(settle)) return;
+          cancel();
+          if (error === undefined) resolve();
+          else reject(error);
+        };
+        pending.add(settle);
+        const cancel = later(limits.writeTimeoutMs, () => refuse("write"));
+        try {
           send(raw, (error) => {
-            if (error === undefined || error === null) resolve();
-            else reject(new Error("The WebSocket failed to write the text"));
+            if (error === undefined || error === null) settle();
+            else settle(new Error("The WebSocket failed to write the text"));
           });
         } catch {
-          reject(notTransmitted());
+          settle(notTransmitted());
         }
       });
     },

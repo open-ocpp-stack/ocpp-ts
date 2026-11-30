@@ -261,6 +261,7 @@ export type ConnectionLife =
       readonly bound:
         | "frame-bytes"
         | "binary-frame"
+        | "write"
         | Extract<HandshakeFailure, { readonly kind: "limit" }>["bound"];
     } & Partial<ConnectionOf>);
 

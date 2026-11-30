@@ -109,6 +109,17 @@ void connectWebSocket(station, { url: "ws://h", identity: "CP1", signal: new Abo
 void connectWebSocket(station, { url: "ws://h", identity: "CP1", signal: true });
 // @ts-expect-error A CSMS does not connect.
 void connectWebSocket(csms, { url: "ws://h", identity: "CP1" });
+void connectWebSocket(station, {
+  url: "ws://h",
+  identity: "CP1",
+  limits: { writeTimeoutMs: 5000 },
+});
+void connectWebSocket(station, {
+  url: "ws://h",
+  identity: "CP1",
+  // @ts-expect-error A write timeout is a number of milliseconds, not a string.
+  limits: { writeTimeoutMs: "5s" },
+});
 // @ts-expect-error A station connects as an identity.
 void connectWebSocket(station, { url: "ws://h" });
 // @ts-expect-error A client is an adapter, not the class of ws.
@@ -116,8 +127,18 @@ void connectWebSocket(station, { url: "ws://h", identity: "CP1", client: WebSock
 
 const listener: WebSocketListener = listenWebSocket(csms, {
   server: wsServerAdapter(WebSocketServer, http),
-  limits: { maxConnections: 10, maxPendingHandshakes: 4, handshakeTimeoutMs: 1000 },
+  limits: {
+    maxConnections: 10,
+    maxPendingHandshakes: 4,
+    handshakeTimeoutMs: 1000,
+    writeTimeoutMs: 5000,
+  },
   duplicates: "refuse",
+});
+void listenWebSocket(csms, {
+  server: wsServerAdapter(WebSocketServer, http),
+  // @ts-expect-error A write timeout is a number of milliseconds, not a string.
+  limits: { writeTimeoutMs: "5s" },
 });
 export const stopping: Promise<void> = close(listener);
 export type Listens = Expect<Equal<WebSocketListener["state"], ListenerState>>;

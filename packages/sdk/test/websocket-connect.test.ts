@@ -121,6 +121,9 @@ describe("connectWebSocket", () => {
     { handshakeTimeoutMs: 0 },
     { handshakeTimeoutMs: Number.NaN },
     { handshakeTimeoutMs: Number.POSITIVE_INFINITY },
+    ...[0, -1, Number.NaN, Number.POSITIVE_INFINITY, "5000"].map((writeTimeoutMs) => ({
+      writeTimeoutMs,
+    })),
   ])("throws a TypeError on %o, before any I/O", (limits) => {
     const { client, opened } = fakeClient();
     const options = { url: "ws://h", identity: "CP1", client, limits: limits as never };

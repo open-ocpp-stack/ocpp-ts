@@ -13,6 +13,7 @@ import { close } from "../src/transports/websocket/close.js";
 import type { ClientAdapter, ClientOutcome } from "../src/transports/websocket/core/client.js";
 import type { ClientSocket, SocketListener } from "../src/transports/websocket/core/socket.js";
 import { connectWebSocket } from "../src/transports/websocket/connect.js";
+import type { WebSocketClientLimits } from "../src/transports/websocket/connect.js";
 import { offer16, offer21, untyped } from "./session-peer.js";
 
 type Offer = typeof offer16 | typeof offer21;
@@ -48,7 +49,12 @@ function silentSocket(protocol: string, held: boolean) {
 }
 
 function setup(
-  options: { readonly offer?: Offer; readonly reconnect?: boolean; readonly held?: boolean } = {},
+  options: {
+    readonly offer?: Offer;
+    readonly reconnect?: boolean;
+    readonly held?: boolean;
+    readonly limits?: WebSocketClientLimits;
+  } = {},
 ) {
   const { offer = offer16, reconnect = true, held = false } = options;
   const time = createVirtualTime();
@@ -67,7 +73,7 @@ function setup(
       url: "ws://h",
       identity: "CP1",
       client,
-      limits: { pingIntervalMs: 1000, pongTimeoutMs: 500 },
+      limits: { pingIntervalMs: 1000, pongTimeoutMs: 500, ...options.limits },
       ...(reconnect && { reconnect: { backoff: (attempt: number) => attempt * 2000 } }),
     });
   const protocol = offer.version === "1.6" ? "ocpp1.6" : `ocpp${offer.version}`;
@@ -212,5 +218,27 @@ describe("the calls of a lost connection", () => {
     expect(next.sent).toStrictEqual([]);
     expect(socket.sent).toHaveLength(1);
     await close(connection);
+  });
+});
+
+describe("a write that never ends", () => {
+  it("terminates the connection of a station at writeTimeoutMs", async () => {
+    const { time, told, flush, connection, socket } = await connected({
+      offer: offer21,
+      held: true,
+      reconnect: false,
+      limits: { pingIntervalMs: 0, writeTimeoutMs: 100 },
+    });
+    const sending = untyped(send, connection.session, "NotifyPeriodicEventStream", stream);
+    await flush();
+    await time.advance(99);
+    expect(socket.events).toStrictEqual([]);
+    await time.advance(1);
+    await flush();
+    expect(socket.events).toStrictEqual(["terminate"]);
+    expect(await sending).toMatchObject({ ok: false, error: { kind: "outcome-unknown" } });
+    const after = told.filter(({ type }) => type === "limit" || type === "connection-closed");
+    expect(after[0]).toMatchObject({ type: "limit", bound: "write", identity: "CP1" });
+    expect(after[1]).toMatchObject({ code: 1006, initiator: "limit" });
   });
 });

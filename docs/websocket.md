@@ -472,6 +472,7 @@ without a default).
 | binary frames          | refused       | close 1003                                                                                                                       |
 | `pingIntervalMs`       | 30,000        | 0 disables the pings, as a `WebSocketPingInterval` of 0                                                                          |
 | `pongTimeoutMs`        | 10,000        | the connection is dropped ([liveness](#liveness))                                                                                |
+| `writeTimeoutMs`       | 30,000        | `write`; the connection is terminated (`ws` adapter only)                                                                        |
 | `handshakeTimeoutMs`   | 10,000        | `timeout`; also bounds every close this side starts                                                                              |
 | `maxPendingHandshakes` | 64            | 503 (listener)                                                                                                                   |
 | `maxConnections`       | none          | 503 (listener); counts the pending handshakes and the live                                                                       |
@@ -484,8 +485,23 @@ integer from 1 to 2^31 − 1; `maxPendingHandshakes`, `maxKeptFrames`,
 `maxKeptBytes` and `maxConnections` are integers from 0 to 2^31 − 1, and
 `maxConnections` may also be `Infinity`, its
 default; `pingIntervalMs` and `pongTimeoutMs` are finite and at least 0;
-`handshakeTimeoutMs` is finite and above 0. A limit given as `undefined` takes
-its default.
+`handshakeTimeoutMs` and `writeTimeoutMs` are finite and above 0. A limit given
+as `undefined` takes its default.
+
+`writeTimeoutMs` bounds each write of a connection, station and CSMS alike,
+from the moment the text is handed to the socket until the socket tells it was
+written. A write still pending then reports a `limit` event with the bound
+`write`, rejects with its outcome unknown, as does every other write pending,
+and the connection is terminated without a close frame: the peer sees 1006, and
+the connection ends with the initiator `limit`. Only a socket that tells when
+it wrote is bounded so: the `ws` adapters, whose sockets have
+`sendWithCompletion`. A Bun or WHATWG socket takes the text at once, and its
+writes are not bounded. A socket that tells when it wrote but has no
+`terminate`, as a custom adapter may, is closed with 1001 instead, as when a
+pong does not come: the writes pending still reject, and the connection ends
+once the socket tells its close, with the code 1006 and the initiator `limit`.
+No bound applies to that wait: a peer that never answers the close frame keeps
+the connection open until its runtime gives up.
 
 The outbound queue keeps the `QueueLimits` of the [session](rpc.md#limits).
 
@@ -493,14 +509,15 @@ The outbound queue keeps the `QueueLimits` of the [session](rpc.md#limits).
 
 OCPP names no close code (J16, J201, J21). These are implementation policy:
 
-| Code | When                                                           |
-| ---- | -------------------------------------------------------------- |
-| 1000 | `close` of a station connector                                 |
-| 1001 | `close` of a listener, for each of its connections             |
-| 1002 | a handshake completed without a subprotocol                    |
-| 1003 | a binary frame                                                 |
-| 1009 | a text beyond `maxFrameBytes`, once inflated when compressed   |
-| 1011 | the `ids` port of the endpoint threw while opening the session |
+| Code | When                                                                                                                 |
+| ---- | -------------------------------------------------------------------------------------------------------------------- |
+| 1000 | `close` of a station connector                                                                                       |
+| 1001 | `close` of a listener, for each of its connections                                                                   |
+| 1002 | a handshake completed without a subprotocol                                                                          |
+| 1003 | a binary frame                                                                                                       |
+| 1009 | a text beyond `maxFrameBytes`, once inflated when compressed                                                         |
+| 1011 | the `ids` port of the endpoint threw while opening the session                                                       |
+| —    | a write beyond `writeTimeoutMs`; terminated, the peer sees 1006, or closed with 1001 by a socket without `terminate` |
 
 ### Compression
 

@@ -156,8 +156,8 @@ function urlOf(url: string, segment: string): string {
  * `defineOffer`, or has a profile that does not list the version of an offer,
  * or a limit is invalid: `maxFrameBytes` not an integer from 1 to 2^31 - 1,
  * `pingIntervalMs` or `pongTimeoutMs` not a finite number from 0,
- * `handshakeTimeoutMs` not one above 0, or the backoff of `reconnect` is not
- * a function.
+ * `handshakeTimeoutMs` or `writeTimeoutMs` not one above 0, or the backoff of
+ * `reconnect` is not a function.
  */
 export function connectWebSocket<const S extends Endpoint<"station", Offers>>(
   station: S,
