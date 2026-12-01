@@ -257,7 +257,8 @@ function openAll(csms: ReturnType<typeof endpoints>["csms"], identities: readonl
 /**
  * The sizes of the `session-opened` events of a CSMS that opens a session for each
  * identity, measured on a twin: an event differs from its twin's only by its
- * `connectionId` (a UUID) and `at` (an ISO date), of the same lengths.
+ * `connectionId` (a UUID) and `at` (an ISO date), of the same lengths. Both number
+ * their events alike, so the `endpointSequence` each carries is the same.
  */
 function openedSizes(identities: readonly string[]): number[] {
   const twin = createCsms({ offers: [offer16] });
@@ -301,10 +302,12 @@ describe("the byte budget of a stream of events (#214)", () => {
     const stream = events(csms, { buffer: 64, bufferBytes: first + second, types: opened });
     openAll(csms, identities);
 
-    expect(told.filter(({ type }) => type === "session-opened").map(sizeOf)).toStrictEqual([
-      first,
-      second,
-    ]);
+    const openedEvents = told.filter(({ type }) => type === "session-opened");
+    // The size counts every field of the event, `endpointSequence` included (#221).
+    expect(
+      openedEvents.every((event) => JSON.stringify(event).includes('"endpointSequence":')),
+    ).toBe(true);
+    expect(openedEvents.map(sizeOf)).toStrictEqual([first, second]);
     expect(stream.dropped).toBe(0);
     expect((await drain(stream, 2)).map(({ identity }) => identity)).toStrictEqual(identities);
     void stream.return();
