@@ -30,7 +30,10 @@ export type Types = Expect<
   >
 >;
 export type RejectedKeys = Expect<
-  Equal<keyof EventOf<"handshake-rejected">, "type" | "sequence" | "at" | "failure" | "identity">
+  Equal<
+    keyof EventOf<"handshake-rejected">,
+    "type" | "sequence" | "endpointSequence" | "at" | "failure" | "identity"
+  >
 >;
 export type RejectedFailure = Expect<
   Equal<EventOf<"handshake-rejected">["failure"], HandshakeFailure>
@@ -38,13 +41,21 @@ export type RejectedFailure = Expect<
 export type ConnectionOpenedKeys = Expect<
   Equal<
     keyof EventOf<"connection-opened">,
-    "type" | "sequence" | "at" | "connectionId" | "identity"
+    "type" | "sequence" | "endpointSequence" | "at" | "connectionId" | "identity"
   >
 >;
 export type ConnectionClosedKeys = Expect<
   Equal<
     keyof EventOf<"connection-closed">,
-    "type" | "sequence" | "at" | "connectionId" | "identity" | "code" | "clean" | "initiator"
+    | "type"
+    | "sequence"
+    | "endpointSequence"
+    | "at"
+    | "connectionId"
+    | "identity"
+    | "code"
+    | "clean"
+    | "initiator"
   >
 >;
 // One initiator, for the end of a session and of a connection.
@@ -54,11 +65,14 @@ export type OneInitiator = Expect<
 export type ReconnectKeys = Expect<
   Equal<
     keyof EventOf<"reconnect-scheduled">,
-    "type" | "sequence" | "at" | "attempt" | "delay" | "identity"
+    "type" | "sequence" | "endpointSequence" | "at" | "attempt" | "delay" | "identity"
   >
 >;
 export type LimitKeys = Expect<
-  Equal<keyof EventOf<"limit">, "type" | "sequence" | "at" | "bound" | "connectionId" | "identity">
+  Equal<
+    keyof EventOf<"limit">,
+    "type" | "sequence" | "endpointSequence" | "at" | "bound" | "connectionId" | "identity"
+  >
 >;
 export type LimitBounds = Expect<
   Equal<
@@ -67,12 +81,15 @@ export type LimitBounds = Expect<
   >
 >;
 export type OpenedKeys = Expect<
-  Equal<keyof EventOf<"session-opened">, "type" | "sequence" | "at" | "connectionId" | "identity">
+  Equal<
+    keyof EventOf<"session-opened">,
+    "type" | "sequence" | "endpointSequence" | "at" | "connectionId" | "identity"
+  >
 >;
 export type EndedKeys = Expect<
   Equal<
     keyof EventOf<"session-ended">,
-    "type" | "sequence" | "at" | "connectionId" | "identity" | "initiator"
+    "type" | "sequence" | "endpointSequence" | "at" | "connectionId" | "identity" | "initiator"
   >
 >;
 export type Initiators = Expect<
@@ -86,6 +103,7 @@ export type ForwardedFrameKeys = Expect<
     | "messageType"
     | "messageId"
     | "sequence"
+    | "endpointSequence"
     | "at"
     | "connectionId"
     | "identity"
@@ -95,8 +113,19 @@ export type ForwardedFrameKeys = Expect<
 export type Forwarded = Expect<
   Equal<
     Exclude<EndpointEvent, EventOf<"session-opened" | "session-ended" | ConnectionType>>,
-    SessionEvent & { readonly connectionId: string; readonly identity: string }
+    SessionEvent & { readonly connectionId: string; readonly identity: string } & {
+      readonly endpointSequence: number;
+    }
   >
+>;
+// Every event of an endpoint is numbered among them all, besides its `sequence`.
+export type EndpointSequence = Expect<Equal<EndpointEvent["endpointSequence"], number>>;
+export type EveryEventNumbered = Expect<
+  Equal<Exclude<EndpointEvent, { readonly endpointSequence: number }>, never>
+>;
+// An event of a session is numbered only in its session.
+export type SessionNotNumbered = Expect<
+  Equal<"endpointSequence" extends keyof SessionEvent ? true : false, false>
 >;
 
 const station = createStation({
@@ -172,6 +201,19 @@ onEvent(station, "reconnect-scheduled", (scheduled) => {
 onEvent(session, "frame", (frame) => {
   // @ts-expect-error The event of a session does not name its connection.
   void frame.connectionId;
+});
+onEvent(session, "frame", (frame) => {
+  // @ts-expect-error The event of a session is numbered only in its session.
+  void frame.endpointSequence;
+});
+onEvent(csms, "frame", ({ sequence, endpointSequence }) => {
+  const numbers: readonly number[] = [sequence, endpointSequence];
+  void numbers;
+});
+onEvent(csms, "connection-opened", (opened) => {
+  // @ts-expect-error An endpointSequence is a number.
+  const text: string = opened.endpointSequence;
+  void text;
 });
 // @ts-expect-error A session has no session-opened event: its endpoint has.
 onEvent(session, "session-opened", () => {});

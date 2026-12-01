@@ -274,11 +274,27 @@ export type LimitBound = Extract<ConnectionLife, { readonly type: "limit" }>["bo
  * endpoint, and every {@link SessionEvent} of its sessions with the connection
  * it came from, which keeps the `sequence` it has in its session.
  * What became of its connections outside of a session ({@link ConnectionLife})
- * is numbered with the start and the end of its sessions.
+ * is numbered with the start and the end of its sessions. Every event also has
+ * an `endpointSequence`, which orders all the events of the endpoint.
  */
 export type EndpointEvent =
-  | (EventBase & ConnectionOf & (SessionLife | Occurrence))
-  | (EventBase & ConnectionLife);
+  | (EventBase & {
+      /**
+       * Position of the event among all those its endpoint told, over all its
+       * connections, from 1: taken when the event is told, so an event of a
+       * session told with no listener takes none.
+       */
+      readonly endpointSequence: number;
+    } & ConnectionOf &
+      (SessionLife | Occurrence))
+  | (EventBase & {
+      /**
+       * Position of the event among all those its endpoint told, over all its
+       * connections, from 1: taken when the event is told, so an event of a
+       * session told with no listener takes none.
+       */
+      readonly endpointSequence: number;
+    } & ConnectionLife);
 
 /**
  * What the peer sent with an event, which the event leaves out: given only to the

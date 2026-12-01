@@ -104,7 +104,13 @@ describe("the events of an endpoint", () => {
       }
     }
     // Forwarded events keep the sequence they have in their session.
-    expect(ofStation.slice(1)).toStrictEqual(
+    // Each also has its endpointSequence, which a type not recorded here may skip.
+    const numbers = ofStation.map(({ endpointSequence }) => endpointSequence);
+    expect(numbers[0]).toBe(1);
+    expect(numbers).toStrictEqual([...new Set(numbers)].sort((a, b) => a - b));
+    expect(
+      ofStation.slice(1).map(({ endpointSequence: _numbered, ...event }) => event),
+    ).toStrictEqual(
       stationSession.map((event) => ({
         ...event,
         connectionId: ofStation[0]?.connectionId,
