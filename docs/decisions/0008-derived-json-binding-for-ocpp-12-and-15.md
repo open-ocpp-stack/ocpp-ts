@@ -274,3 +274,6 @@ that the 1.2 and 1.5 tables are the 1.6 objects.
 See [normative provenance](../normative-provenance.md#derived-json-schemas) for
 the commands. Section references use the abbreviations of the
 [OCPP-J codec](../ocpp-j-codec.md).
+
+Note (2026-11-28): #184 later added 1.2 and 1.5 JSON session profiles, on the
+memory link only. See [Sessions](../legacy-ocpp-json.md#sessions).

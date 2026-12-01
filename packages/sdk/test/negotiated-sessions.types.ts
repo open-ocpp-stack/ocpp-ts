@@ -1,6 +1,15 @@
 // Offers, endpoints and the sessions a negotiation gives. Positive and negative
 // type tests.
-import { call, connectMemory, createCsms, createStation, defineOffer, send } from "../src/index.js";
+import {
+  call,
+  connectMemory,
+  createCsms,
+  createStation,
+  defineOffer,
+  onCall,
+  send,
+} from "../src/index.js";
+import type * as v12 from "../src/model/v12.js";
 import type {
   Endpoint,
   NegotiatedSession,
@@ -342,16 +351,21 @@ async function genericCalls<X extends ActionDescriptor>(generic: Station<X>) {
 
 // @ts-expect-error The profile of an offer is JSON.
 export type Soap = Offer<"1.6", "soap">;
-// @ts-expect-error OCPP 1.2 is not offered.
+// OCPP 1.2 and 1.5 are offered on the derived JSON binding (ADR 0008).
 export type Offer12 = Offer<"1.2">;
-// @ts-expect-error OCPP 1.5 is not offered.
 export type Offer15 = Offer<"1.5">;
+// @ts-expect-error OCPP 1.2 has no SOAP offer.
+export type Soap12 = Offer<"1.2", "soap">;
+// @ts-expect-error OCPP 1.5 has no SOAP offer.
+export type Soap15 = Offer<"1.5", "soap">;
 
 function definitions() {
-  // @ts-expect-error OCPP 1.2 is not offered.
   defineOffer({ ...json, version: "1.2", schemas: schemas12 });
-  // @ts-expect-error OCPP 1.5 is not offered.
   defineOffer({ ...json, version: "1.5", schemas: schemas15 });
+  // @ts-expect-error The schemas of OCPP 1.5 are not those of 1.2.
+  defineOffer({ ...json, version: "1.2", schemas: schemas15 });
+  // @ts-expect-error OCPP 1.5 has no SOAP offer.
+  defineOffer({ version: "1.5", binding: "soap", schemas: schemas15 });
   // @ts-expect-error SOAP is not offered.
   defineOffer({ version: "1.6", binding: "soap", schemas: schemas16 });
   // @ts-expect-error OCPP 2.x has no SOAP binding.
@@ -409,3 +423,50 @@ function endpoints(list: Offer<"1.6">[], anyStation: Endpoint<"station", readonl
 
 void [single, several, unionOffer, disjoint, vendorActions, offers, definitions, endpoints];
 void [genericSessions, genericOffers, genericEndpoints, partlyGeneric, genericCalls];
+
+// OCPP 1.2 and 1.5 sessions, on the derived JSON binding (ADR 0008), are typed
+// by their own model.
+const offer12 = defineOffer({ ...json, version: "1.2", schemas: schemas12 });
+const offer15 = defineOffer({ ...json, version: "1.5", schemas: schemas15 });
+
+async function legacySessions() {
+  const connected = connectMemory(
+    createStation({ offers: [offer12, offer15] }),
+    createCsms({ offers: [offer15, offer12] }),
+  );
+  if (!connected.ok) return;
+  const { station, csms } = connected.value;
+  if (station.version !== "1.2" || csms.version !== "1.2") return;
+  const booted = await call(station, "BootNotification", {
+    chargePointVendor: "Example",
+    chargePointModel: "A",
+  });
+  if (booted.ok) {
+    const interval: number | undefined = booted.value.heartbeatInterval;
+    // @ts-expect-error The `interval` of a BootNotification response is 1.6 only.
+    void booted.value.interval;
+    void interval;
+  }
+  onCall(csms, "BootNotification", (request) => {
+    const typed: v12.BootNotificationRequest = request;
+    void typed;
+    return { status: "Accepted", currentTime: "2026-01-01T00:00:00Z", heartbeatInterval: 60 };
+  });
+  // An extra `interval` passes the types, which check no excess property of a
+  // handler's return; the session refuses it at run time (legacy-sessions.test.ts).
+  // @ts-expect-error A 1.2 BootNotification is never `Pending`, as one of 1.6 is.
+  onCall(csms, "BootNotification", () => ({ status: "Pending", interval: 60 }));
+  // @ts-expect-error DataTransfer is not an action of OCPP 1.2.
+  void call(station, "DataTransfer", { vendorId: "Example" });
+  // @ts-expect-error A 1.2 Reset has no type of 2.x.
+  void call(csms, "Reset", { type: "Immediate" });
+  // @ts-expect-error No SEND on OCPP 1.2.
+  void send(station, "NotifyPeriodicEventStream", {
+    id: 0,
+    pending: 0,
+    basetime: "2026-01-01T00:00:00Z",
+    data: [],
+  });
+}
+
+void legacySessions;

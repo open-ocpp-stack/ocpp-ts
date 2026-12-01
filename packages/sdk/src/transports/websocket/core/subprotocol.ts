@@ -14,6 +14,9 @@ const tokens: Readonly<Record<JsonVersion, string>> = Object.freeze({
   "2.1": "ocpp2.1",
 });
 
+// OCPP 1.2 and 1.5 have sessions but no token here, which is #90.
+const tokenOf: Readonly<Partial<Record<Version, string>>> = tokens;
+
 /** The version of a token this SDK speaks over JSON; matched as is, case included. */
 function versionOf(token: string): JsonVersion | undefined {
   for (const [version, known] of Object.entries(tokens)) {
@@ -22,9 +25,19 @@ function versionOf(token: string): JsonVersion | undefined {
   return undefined;
 }
 
-/** The subprotocol token of a JSON version. */
-export function subprotocolOf(version: JsonVersion): string {
-  return tokens[version];
+/**
+ * The subprotocol tokens of `versions`, in order. A programmer error throws
+ * before any I/O: OCPP 1.2 and 1.5 have sessions, on the memory link, but no
+ * token, which waits for #90.
+ *
+ * @throws TypeError when a version has no token.
+ */
+export function subprotocolsOf(versions: readonly Version[]): readonly string[] {
+  return versions.map((version) => {
+    const token = tokenOf[version];
+    if (token === undefined) throw new TypeError(`OCPP ${version} has no WebSocket subprotocol`);
+    return token;
+  });
 }
 
 /** The tokens of a Sec-WebSocket-Protocol header, in order; none without one. */
@@ -82,16 +95,16 @@ function reported(offered: readonly string[]): string[] {
  * must be one of them. Implementation policy: what a client does when the
  * server selects none, or another one, is "Not found" in the pinned sources.
  */
-export function checkSelected<O extends { readonly version: JsonVersion }>(
+export function checkSelected<O extends { readonly version: Version }>(
   selected: string | undefined,
   offers: readonly O[],
 ): Result<O, HandshakeFailure> {
   if (selected === undefined || selected === "") {
     return { ok: false, error: { kind: "subprotocol-absent" } };
   }
-  const offer = offers.find(({ version }) => tokens[version] === selected);
+  const offer = offers.find(({ version }) => tokenOf[version] === selected);
   if (offer !== undefined) return { ok: true, value: offer };
-  const offered = offers.map(({ version }) => tokens[version]);
+  const offered = offers.flatMap(({ version }) => tokenOf[version] ?? []);
   return {
     ok: false,
     error: { kind: "subprotocol-mismatch", offered: Object.freeze(offered), selected },

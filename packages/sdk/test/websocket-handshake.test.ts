@@ -11,7 +11,7 @@ import {
 import {
   checkSelected,
   selectSubprotocol,
-  subprotocolOf,
+  subprotocolsOf,
 } from "../src/transports/websocket/core/subprotocol.js";
 
 const offers = <V extends Version>(...versions: V[]) => versions.map((version) => ({ version }));
@@ -91,11 +91,13 @@ describe("the subprotocol a CSMS selects", () => {
   });
 
   it("has a token for each JSON version", () => {
-    expect((["1.6", "2.0.1", "2.1"] as const).map((version) => subprotocolOf(version))).toEqual([
-      "ocpp1.6",
-      "ocpp2.0.1",
-      "ocpp2.1",
-    ]);
+    expect(subprotocolsOf(["1.6", "2.0.1", "2.1"])).toEqual(["ocpp1.6", "ocpp2.0.1", "ocpp2.1"]);
+  });
+
+  it.each(["1.2", "1.5"] as const)("has none for OCPP %s, which throws", (version) => {
+    expect(() => subprotocolsOf(["1.6", version])).toThrow(
+      new TypeError(`OCPP ${version} has no WebSocket subprotocol`),
+    );
   });
 });
 

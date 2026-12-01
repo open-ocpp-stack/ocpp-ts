@@ -101,16 +101,16 @@ export const annotatedGeneral: CompatibilityProfile = defineCompatibilityProfile
   appliesTo: { versions: ["1.6"] },
   rules: [renameRule],
 });
-// Rules for OCPP 1.2 and 1.5 wait for M4: no session has these versions.
+// Rules for OCPP 1.2 and 1.5 wait for M4, although these versions have sessions.
 // @ts-expect-error No profile is for OCPP 1.5.
 export type Legacy15 = CompatibilityProfile<"1.5">;
 // @ts-expect-error Nor for OCPP 1.2.
 export type Legacy12 = CompatibilityProfile<"1.2">;
-// @ts-expect-error OCPP 1.5 has no session, so no profile.
+// @ts-expect-error OCPP 1.5 has no profile yet.
 defineCompatibilityProfile({ id: "p", appliesTo: { versions: ["1.5"] }, rules: [nullRule] });
 // @ts-expect-error Nor does OCPP 1.2.
 defineCompatibilityProfile({ id: "p", appliesTo: { versions: ["1.2"] }, rules: [nullRule] });
-// @ts-expect-error Not even beside a version that has sessions.
+// @ts-expect-error Not even beside a version that has profiles.
 defineCompatibilityProfile({ id: "p", appliesTo: { versions: ["1.6", "1.5"] }, rules: [nullRule] });
 // @ts-expect-error A profile of other versions is not one of 1.6.
 export const wrongVersion: CompatibilityProfile<"1.6"> = modern;
@@ -262,8 +262,10 @@ defineCompatibilityProfile({
   // @ts-expect-error Nor the limits of the validation.
   rules: [{ ...nullRule, limits: { maxDepth: 1000 } }],
 });
-// @ts-expect-error OCPP 1.5 has no session, with a profile either.
-defineOffer({ version: "1.5", binding: "json", schemas: schemas15, compatibility: { profiles } });
+// Types do not tie the profiles to the version of the offer: `defineOffer`
+// throws, since no profile lists OCPP 1.5.
+export const legacyOffer = () =>
+  defineOffer({ version: "1.5", binding: "json", schemas: schemas15, compatibility: { profiles } });
 
 // The compatibility of one connection replaces that of the offer of a side.
 const station201 = createStation({ offers: [defineOffer(on201Offer)] });

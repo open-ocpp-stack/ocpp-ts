@@ -61,8 +61,9 @@ const legacyCategoryCodes = {
 
 /**
  * OCPP error code of each category, per version: J16 §4.2.3 Table 7 for 1.6,
- * whose row 1.2 and 1.5 share, P4-201 §4.3 Table 8 for 2.0.1 and P4-21 §4.3
- * Table 9 for 2.1.
+ * P4-201 §4.3 Table 8 for 2.0.1 and P4-21 §4.3 Table 9 for 2.1. 1.2 and 1.5
+ * take the 1.6 codes and spellings: no pinned source specifies them for these
+ * versions, this is the project's derivation (ADR 0008, Frames).
  *
  * - `structure`: 1.6 FormationViolation ("syntactically incorrect or not
  *   conform the PDU structure"), 2.x ProtocolError ("not conform the PDU
@@ -123,7 +124,7 @@ const legacyAuthorizationCodes = {
 
 /**
  * OCPP error code of each authorization reason, per version, from the same
- * tables as {@link categoryCodes}. `unknown-action` is NotImplemented ("action
+ * tables as {@link categoryCodes}, 1.2 and 1.5 taking those of 1.6. `unknown-action` is NotImplemented ("action
  * not known by receiver"), as for a payload without schema.
  * `binding-not-supported`, `wrong-frame` and `direction-not-allowed` are
  * NotSupported ("action recognized but not supported"): the standard specifies

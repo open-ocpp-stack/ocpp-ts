@@ -26,6 +26,8 @@ import type {
   WriteReceipt,
 } from "../src/index.js";
 import type { CallRequest, CallResponse, SendPayload, SentAction } from "../src/rpc/actions.js";
+import type * as v12 from "../src/model/v12.js";
+import type * as v15 from "../src/model/v15.js";
 import type * as v16 from "../src/model/v16.js";
 import type * as v201 from "../src/model/v201.js";
 import type * as v21 from "../src/model/v21.js";
@@ -177,6 +179,8 @@ declare const csms21J: Session<"2.1", "json", "csms">;
 
 // The payloads of every action, per version.
 type Payloads = {
+  readonly "1.2": [v12.CallRequests, v12.CallResponses];
+  readonly "1.5": [v15.CallRequests, v15.CallResponses];
   readonly "1.6": [v16.CallRequests, v16.CallResponses];
   readonly "2.0.1": [v201.CallRequests, v201.CallResponses];
   readonly "2.1": [v21.CallRequests, v21.CallResponses];

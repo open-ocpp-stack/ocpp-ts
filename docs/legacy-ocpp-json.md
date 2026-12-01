@@ -429,6 +429,46 @@ the section each one cites, are in
 
 <!-- /legacy-matrix:rules -->
 
+## Sessions
+
+`defineOffer` takes `{ version: "1.2", binding: "json" }` and
+`{ version: "1.5", binding: "json" }`, and `ProtocolProfile` names both. The
+negotiation selects them as any other version, in the order of the station. A
+1.2 or 1.5 session is typed by `./model/v12` or `./model/v15` and checks its
+payloads against the derived schemas. This is a compatibility binding derived
+by this project, not an OCA binding.
+
+A 1.2 or 1.5 session follows the 1.6 frame rules where
+[ADR 0008](decisions/0008-derived-json-binding-for-ocpp-12-and-15.md#frames)
+derives them from J16 §3.1.2 (Table 1): the envelope, the message types, the
+message id of at most 36 characters (J16 §4.1.4), the error codes with their 1.6
+spellings (`FormationViolation`, `OccurenceConstraintViolation`) and the
+responses to refused frames. No pinned source specifies them for 1.2 or 1.5:
+this is the project's derivation. It differs from a 1.6 session in these points:
+
+- **No WebSocket subprotocol.** The sessions run over the memory link only.
+  `connectWebSocket` and `listenWebSocket` throw a `TypeError` before any I/O
+  when the endpoint offers 1.2 or 1.5: the `ocpp1.2` and `ocpp1.5` tokens of
+  J16 §3.1.2 wait for #90.
+- **No SOAP session.** Neither version has a SOAP profile.
+- **No compatibility profile.** `defineCompatibilityProfile` refuses one for
+  1.2 or 1.5, and an offer given a profile that does not list its version
+  throws. Their rules wait for M4.
+- **The payloads of the version.** The actions, directions and fields are those
+  of the [matrix](#compatibility-matrix): no `DataTransfer` on 1.2,
+  `heartbeatInterval` in the `BootNotification` response.
+- **The [divergence rules](#divergence-rules).** 1.6 has none. A session
+  validates at the default level, `"warn"`, and an offer cannot choose
+  another: a payload that only a rule refuses is accepted, and the session
+  reports no warning.
+
+As on 1.6, a SEND is refused as `unsupported-action`.
+
+The tests `packages/sdk/test/legacy-sessions.test.ts` and
+`packages/sdk/test/negotiated-sessions.types.ts` exchange 1.2 and 1.5 calls
+between two endpoints and check their types. They prove nothing about a peer of
+another implementation: see [What the project does not claim](#what-the-project-does-not-claim).
+
 ## SOAP and JSON
 
 How the JSON binding relates to the WSDLs. The SOAP codecs, WS-Addressing and
@@ -488,8 +528,7 @@ is a choice of this project.
   characters.
 - **No CustomData and no DataTransfer on 1.2.** CustomData exists for 2.0.1 and
   2.1 only. 1.5 has `DataTransfer`, 1.2 does not.
-- **No session.** `ProtocolProfile` has neither version: no session negotiates
-  `ocpp1.2` or `ocpp1.5`.
+- **Sessions on the memory link only.** See [Sessions](#sessions).
 - **Calibration.** The converter, applied to the 1.6 WSDLs, reproduces the
   official 1.6 core schemas except for a
   [closed list](decisions/0008-derived-json-binding-for-ocpp-12-and-15.md#evidence-for-the-mapping).
@@ -530,7 +569,9 @@ is a choice of this project.
 - The project claims no OCA conformance and no interoperability for 1.2 and 1.5
   over JSON. A peer may follow the GIR page, the limits of the specification,
   another mapping or other frame rules.
-- The replay against SteVe is tracked in #90.
+- The 1.2 and 1.5 sessions run between two endpoints of this package, over the
+  memory link. No WebSocket token is offered for them, and the replay against
+  SteVe is tracked in #90.
 - The matrix compares schemas. It does not show that the derivation is right for
   1.2 or 1.5.
 - The redistribution of the derived schemas and of the divergence rules is not

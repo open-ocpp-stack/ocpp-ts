@@ -20,10 +20,14 @@ type Equal<A, B> =
 type Expect<T extends true> = T;
 
 interface Profiles {
+  readonly station12J: Session<"1.2", "json", "station">;
+  readonly station15J: Session<"1.5", "json", "station">;
   readonly station16J: Session<"1.6", "json", "station">;
   readonly station16S: Session<"1.6", "soap", "station">;
   readonly station201J: Session<"2.0.1", "json", "station">;
   readonly station21J: Session<"2.1", "json", "station">;
+  readonly csms12J: Session<"1.2", "json", "csms">;
+  readonly csms15J: Session<"1.5", "json", "csms">;
   readonly csms16J: Session<"1.6", "json", "csms">;
   readonly csms16S: Session<"1.6", "soap", "csms">;
   readonly csms201J: Session<"2.0.1", "json", "csms">;
@@ -36,10 +40,14 @@ type Fourth<F extends (...values: never[]) => unknown> = Parameters<F>[3];
 export type Called = Expect<
   Equal<
     {
+      readonly station12J: Fourth<typeof call<Profiles["station12J"], "Heartbeat">>;
+      readonly station15J: Fourth<typeof call<Profiles["station15J"], "DataTransfer">>;
       readonly station16J: Fourth<typeof call<Profiles["station16J"], "DataTransfer">>;
       readonly station16S: Fourth<typeof call<Profiles["station16S"], "DataTransfer">>;
       readonly station201J: Fourth<typeof call<Profiles["station201J"], "DataTransfer">>;
       readonly station21J: Fourth<typeof call<Profiles["station21J"], "DataTransfer">>;
+      readonly csms12J: Fourth<typeof call<Profiles["csms12J"], "Reset">>;
+      readonly csms15J: Fourth<typeof call<Profiles["csms15J"], "DataTransfer">>;
       readonly csms16J: Fourth<typeof call<Profiles["csms16J"], "DataTransfer">>;
       readonly csms16S: Fourth<typeof call<Profiles["csms16S"], "DataTransfer">>;
       readonly csms201J: Fourth<typeof call<Profiles["csms201J"], "DataTransfer">>;
@@ -51,10 +59,14 @@ export type Called = Expect<
 export type Submitted = Expect<
   Equal<
     {
+      readonly station12J: Fourth<typeof submit<Profiles["station12J"], "Heartbeat">>;
+      readonly station15J: Fourth<typeof submit<Profiles["station15J"], "DataTransfer">>;
       readonly station16J: Fourth<typeof submit<Profiles["station16J"], "DataTransfer">>;
       readonly station16S: Fourth<typeof submit<Profiles["station16S"], "DataTransfer">>;
       readonly station201J: Fourth<typeof submit<Profiles["station201J"], "DataTransfer">>;
       readonly station21J: Fourth<typeof submit<Profiles["station21J"], "DataTransfer">>;
+      readonly csms12J: Fourth<typeof submit<Profiles["csms12J"], "Reset">>;
+      readonly csms15J: Fourth<typeof submit<Profiles["csms15J"], "DataTransfer">>;
       readonly csms16J: Fourth<typeof submit<Profiles["csms16J"], "DataTransfer">>;
       readonly csms16S: Fourth<typeof submit<Profiles["csms16S"], "DataTransfer">>;
       readonly csms201J: Fourth<typeof submit<Profiles["csms201J"], "DataTransfer">>;

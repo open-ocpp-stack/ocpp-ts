@@ -16,7 +16,7 @@ import type {
   ListenWebSocketOptions,
   WebSocketListener,
 } from "../src/transports/websocket/listen.js";
-import { offer16, offer201, offer21, untyped } from "./session-peer.js";
+import { offer12, offer15, offer16, offer201, offer21, untyped } from "./session-peer.js";
 
 // The events every relay keeps while nothing listens to it, across this file:
 // what a socket that never gets a listener would hold on to.
@@ -372,6 +372,18 @@ describe("the limits of a listener", () => {
       expect(listened).toBe(false);
     },
   );
+
+  it.each([
+    ["1.2", offer12],
+    ["1.5", offer15],
+  ] as const)("throws a TypeError on an offer of OCPP %s, before listening", (version, offer) => {
+    const { csms } = setup([offer16, offer]);
+    const fake = adapter();
+    expect(() => listen(csms, { server: fake.server })).toThrow(
+      new TypeError(`OCPP ${version} has no WebSocket subprotocol`),
+    );
+    expect(() => fake.request("/CP1", ["ocpp1.6"])).toThrow("Not listening");
+  });
 
   it("throws a TypeError on an onConnection that is not a function", () => {
     const { csms } = setup();

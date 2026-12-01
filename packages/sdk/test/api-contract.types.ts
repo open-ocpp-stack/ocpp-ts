@@ -159,7 +159,7 @@ async function callResults() {
     const always: FailureCode = result.error.failure.code;
     void [message, code, always];
   } else if (result.error.kind === "invalid-payload") {
-    const { version, kind, code }: ValidationFailure<"1.6" | "2.0.1" | "2.1"> =
+    const { version, kind, code }: ValidationFailure<"1.2" | "1.5" | "1.6" | "2.0.1" | "2.1"> =
       result.error.failure;
     void [version, kind, code];
   }
@@ -188,29 +188,41 @@ async function sendResults(
   }
 }
 
-// OCPP 1.2 and 1.5 have payload types and schemas, but no session.
-export type Session12 = Expect<Equal<Session<"1.2", "json", "station">, never>>;
-export type Session15 = Expect<Equal<Session<"1.5", "json", "csms">, never>>;
+// OCPP 1.2 and 1.5 have JSON sessions, on the binding derived by ADR 0008, and
+// no SOAP session.
+export type Session12 = Expect<Equal<Session<"1.2", "json", "station">["version"], "1.2">>;
+export type Session15 = Expect<Equal<Session<"1.5", "json", "csms">["version"], "1.5">>;
+export type Session15Role = Expect<Equal<Session<"1.5", "json", "csms">["role"], "csms">>;
 export type SessionSoap = Expect<Equal<Session<"1.2" | "1.5", "soap", Role>, never>>;
-export type Negotiated = Expect<Equal<NegotiatedSession["version"], "1.6" | "2.0.1" | "2.1">>;
+export type Negotiated = Expect<
+  Equal<NegotiatedSession["version"], "1.2" | "1.5" | "1.6" | "2.0.1" | "2.1">
+>;
+export type Negotiated12 = Expect<
+  Equal<Extract<NegotiatedSession, { version: "1.2" }>["binding"], "json">
+>;
+
+declare const json12: Session<"1.2", "json", "station">;
+declare const json15: Session<"1.5", "json", "csms">;
 
 function legacyOffers() {
-  // @ts-expect-error There is no OCPP 1.2 JSON session.
+  // @ts-expect-error A 1.6 session is not a 1.2 session.
   const session12: Session<"1.2", "json", "station"> = json16;
-  // @ts-expect-error There is no OCPP 1.5 JSON session.
+  // @ts-expect-error A 1.6 session is not a 1.5 session.
   const session15: Session<"1.5", "json", "station"> = json16;
-  // @ts-expect-error OCPP 1.2 JSON is not an offered profile.
+  // @ts-expect-error A 1.2 session is not a 1.5 session.
+  const crossed: Session<"1.5", "json", "station"> = json12;
   const profile12: ProtocolProfile = { version: "1.2", binding: "json" };
-  // @ts-expect-error OCPP 1.5 JSON is not an offered profile.
   const profile15: ProtocolProfile = { version: "1.5", binding: "json" };
   // @ts-expect-error OCPP 1.2 SOAP is not an offered profile.
   const soap12: ProtocolProfile = { version: "1.2", binding: "soap" };
   // @ts-expect-error OCPP 1.5 SOAP is not an offered profile.
   const soap15: ProtocolProfile = { version: "1.5", binding: "soap" };
-  // @ts-expect-error OCPP 1.2 is not a JSON profile.
-  const json12: JsonProfile = { version: "1.2", binding: "json" };
-  // @ts-expect-error OCPP 1.5 is not a JSON profile.
-  const json15: JsonProfile = { version: "1.5", binding: "json" };
+  const jsonProfile12: JsonProfile = { version: "1.2", binding: "json" };
+  const jsonProfile15: JsonProfile = { version: "1.5", binding: "json" };
+  // @ts-expect-error OCPP 1.2 SOAP is not a JSON profile.
+  const soapJson12: JsonProfile = { version: "1.2", binding: "soap" };
+  // @ts-expect-error OCPP 1.5 SOAP is not a JSON profile.
+  const soapJson15: JsonProfile = { version: "1.5", binding: "soap" };
   const clock = { now: () => 0, date: () => new Date(0) };
   const connection = {
     role: "station",
@@ -236,11 +248,24 @@ function legacyOffers() {
   const { endpoint: _, ...unconnected } = connection;
   // @ts-expect-error Every session has a connection of its endpoint.
   openSession({ ...unconnected, offer });
-  // @ts-expect-error No session can be opened on OCPP 1.2.
+  // @ts-expect-error The validator of a 1.6 offer does not open a 1.2 session.
   openSession({ ...connection, offer: { ...offer, version: "1.2" } });
-  // @ts-expect-error No session can be opened on OCPP 1.5.
+  // @ts-expect-error The validator of a 1.6 offer does not open a 1.5 session.
   openSession({ ...connection, offer: { ...offer, version: "1.5" } });
-  return [session12, session15, profile12, profile15, soap12, soap15, json12, json15];
+  return [
+    session12,
+    session15,
+    crossed,
+    profile12,
+    profile15,
+    soap12,
+    soap15,
+    jsonProfile12,
+    jsonProfile15,
+    soapJson12,
+    soapJson15,
+    json15,
+  ];
 }
 
 void legacyOffers;

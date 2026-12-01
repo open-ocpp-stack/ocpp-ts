@@ -86,10 +86,10 @@ export type CompatibilityRule<Action extends string = string> =
   | AcceptLongErrorDescriptionRule<Action>;
 
 /**
- * The versions of a profile: those a session has. Rules for OCPP 1.2 and 1.5
- * wait for a session of these versions (M4).
+ * The versions of a profile: those a session has, but OCPP 1.2 and 1.5, whose
+ * rules wait for M4.
  */
-type ProfileVersion = ProtocolProfile["version"];
+type ProfileVersion = Exclude<ProtocolProfile["version"], "1.2" | "1.5">;
 
 /**
  * The rules an application accepts for a kind of peer. The application chooses
@@ -258,7 +258,7 @@ function checkRule(rule: Fields, index: number, versions: readonly Version[]): v
  *
  * @throws TypeError when the profile is not plain data of the shape of
  * {@link CompatibilityProfile}, with no other property, or when it has no
- * version, OCPP 1.2 or 1.5 (no session has them: their rules wait for M4), no
+ * version, OCPP 1.2 or 1.5 (their rules wait for M4), no
  * rule, a version or a rule id twice, an action that is not a CALL action of
  * each version, a malformed path, a new name that no path can name or that the
  * property already has, or `accept-long-error-description` on a request or

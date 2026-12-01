@@ -23,6 +23,9 @@ const SAMPLED = ["value", "format"];
  * - OCPP 2.0.1 and 2.1: the `signedMeterValue` of a SampledValue.
  * - OCPP 2.1: the `signatureId` of a charging schedule and the
  *   `priceScheduleSignature` of a charging profile (ISO 15118-20).
+ * - OCPP 1.2 and 1.5: none. Their derived schemas have no signed property:
+ *   only the 1.5 `SignedData` format of a SampledValue, in MeterValues and
+ *   StopTransaction, which SAMPLED_VALUES protects.
  *
  * No clause speaks of rules: keeping them off this data is implementation policy.
  */

@@ -16,6 +16,7 @@ import {
 } from "../src/index.js";
 import type { Binding, Role } from "../src/index.js";
 import { offerInternals } from "../src/rpc/endpoint.js";
+import { refusalOf } from "../src/rpc/actions.js";
 import type { OfferInternals } from "../src/rpc/actions.js";
 import { defineAction } from "../src/validation/index.js";
 import { schemas as schemas16 } from "../src/validation/v16.js";
@@ -481,5 +482,25 @@ describe("an operation given a value that is not a session", () => {
     await expect(untyped(send, value, "NotifyPeriodicEventStream", {})).rejects.toThrow(
       notASession,
     );
+  });
+});
+
+describe("the actions of an OCPP 1.2 or 1.5 JSON session", () => {
+  const offer = { extensions: {} };
+
+  it.each(["1.2", "1.5"] as const)("calls the actions of OCPP %s on JSON", (version) => {
+    const scope = { version, binding: "json", offer } as const;
+    expect(refusalOf(scope, "call", "BootNotification", "station")).toBeUndefined();
+    expect(refusalOf(scope, "call", "Reset", "csms")).toBeUndefined();
+    expect(refusalOf(scope, "call", "Reset", "station")).toBe("NotSupported");
+    expect(refusalOf(scope, "call", "SignedUpdateFirmware", "csms")).toBe("NotImplemented");
+  });
+
+  it.each(["1.2", "1.5"] as const)("refuses SEND and SOAP on OCPP %s", (version) => {
+    const json = { version, binding: "json", offer } as const;
+    expect(refusalOf(json, "send", "BootNotification", "station")).toBe("NotSupported");
+    // A plain JavaScript caller: no session of these versions is on SOAP.
+    const soap = { version, binding: "soap", offer } as unknown as typeof json;
+    expect(refusalOf(soap, "call", "BootNotification", "station")).toBe("NotSupported");
   });
 });
