@@ -107,7 +107,7 @@ errors throw ([ADR 0001](decisions/0001-functional-session-api.md)).
 | `onCall`                      | A function that removes the handler.                                                                                                               | `TypeError`: not negotiated, the handler is not a function, or the peer may not send the action. `Error`: it already has a handler.                                                                                                         | Not a promise                  |
 | `onSend`                      | As `onCall`.                                                                                                                                       | As `onCall`.                                                                                                                                                                                                                                | Not a promise                  |
 | `onEvent`                     | A function that removes the listener.                                                                                                              | `TypeError`: not negotiated.                                                                                                                                                                                                                | Not a promise                  |
-| `events`                      | At once, a bounded [stream](#event-streams) of the events of an endpoint.                                                                          | `TypeError`: not an endpoint, or an option is not of its type. `RangeError`: the buffer.                                                                                                                                                    | Not a promise                  |
+| `events`                      | At once, a bounded [stream](#event-streams) of the events of an endpoint.                                                                          | `TypeError`: not an endpoint, or an option is not of its type. `RangeError`: the buffer or `bufferBytes`.                                                                                                                                   | Not a promise                  |
 
 - `call`, `submit` and `send` encode the payload, then check the text, before they
   return. A later change of the caller's object does not change the message.
@@ -1408,21 +1408,52 @@ export async function watch(): Promise<number> {
   `events` throws a `RangeError`. It is required: a stream is always bounded. Options that are
   not an object, or `types` that is not a non-empty array of strings, throw a `TypeError`.
   The strings are not checked against the known types: a type no event has keeps nothing.
-- When the buffer is full, the stream drops each **new** event and counts it in `dropped`, a
-  read-only count that only grows. What it kept is never taken back, as a full outgoing queue
-  refuses the new message rather than one already queued: the reader gets the events in their
-  order, up to a gap that `dropped` measures. A read that waits gets the next event directly,
-  outside the buffer.
+- `bufferBytes`, optional, is how many bytes the events the stream keeps may take: a safe
+  integer from 1, or `events` throws a `RangeError`. It is `2 ** 20` (1 MiB) by default, as
+  the `maxBytes` of the outgoing queue. The size of an event is the UTF-8 length of its JSON
+  text (`JSON.stringify`), measured when the stream would keep it.
+- An event is kept only when both `buffer` and `bufferBytes` allow it. Otherwise the stream
+  drops the **new** event and counts it in `dropped`, a read-only count that only grows; an
+  event larger than `bufferBytes` on its own is dropped even when nothing is kept. What it
+  kept is never taken back, as a full outgoing queue refuses the new message rather than one
+  already queued: the reader gets the events in their order, up to gaps that `dropped`
+  measures. A later, smaller event may still fit where a larger one did not. A read gives the
+  size of its event back to the budget. A read that waits gets the next event directly,
+  outside the buffer and the budget, whatever its size.
 - `types`, optional, keeps only the events of those types, and narrows the type of the events
-  read. Events of other types are neither kept nor counted.
+  read. Events of other types are neither kept, measured nor counted.
 - The stream is its own iterator, for one reader. It never ends by itself, not even when a
   session ends, and the close of an endpoint does not end it yet ([#27][i27]): `return()`,
-  which `break` calls in a `for await`, removes its listener, drops what it kept and ends
-  every read that waits. Calling it again does nothing.
+  which `break` calls in a `for await`, removes its listener, drops what it kept, frees its
+  budget and ends every read that waits. Calling it again does nothing.
 - It uses no timer and holds the endpoint's events only through its listener: a stream that is
-  neither read nor ended keeps at most `buffer` events, and counts the rest.
+  neither read nor ended keeps at most `buffer` events of at most `bufferBytes` in all, and
+  counts the rest. The calls of the endpoint never wait for it.
 - The stream is a listener of the endpoint like the others: it gets the events of each
   session in `sequence` order, and nothing of a session after its `session-ended`.
+
+`bufferBytes` bounds the volume a stream holds ([#214][i214]), with these limits:
+
+- It is the size of the serialized events, not the memory they take on the heap: a string
+  shared by several events, such as the `identity` of a connection, is counted once per
+  event that carries it.
+- An event carries no payload: a diagnostic keeps only its `keyword`, `category`, `code` and
+  `rule`, and what the peer sent goes only to the `capture` of an offer, right after the
+  event, which the stream does not hold. Most strings a peer chooses are bounded before any
+  event, as [events](#events) says: the message id of a `refused-frame` has 37 UTF-16 code
+  units at most, every other message id 36 (J16 §4.1.4, P4 §4.1.4), and the identity of a
+  2.0.1 or 2.1 station 48 characters (J201 §3.1.1, J21 §3.1.1).
+- Some strings have no length limit in the SDK, and only `bufferBytes` bounds what a stream
+  holds of them: the identity of a 1.6 station (OCPP 1.6 gives no maximum: the WebSocket
+  transport is bounded by the runtime's request header limit, the memory transport by
+  nothing; an opt-in maximum is tracked by [#231][i231]), and a `connectionId` from a custom
+  `ids` port.
+
+The stream is the sink: read it with `for await`, at the pace of the reader. No sink API is
+offered, as it would add nothing to it: a slow reader never blocks the transport, since the
+stream drops each new event once `buffer` or `bufferBytes` is full and counts it in
+`dropped`, and `return()`, which `break` calls, removes its listener and drops what it held.
+A reader that writes events elsewhere does it in its loop, and bounds that write itself.
 
 ## Not yet
 
@@ -1439,6 +1470,8 @@ export async function watch(): Promise<number> {
 [i26]: https://github.com/open-ocpp-stack/ocpp-ts/issues/26
 [i27]: https://github.com/open-ocpp-stack/ocpp-ts/issues/27
 [i28]: https://github.com/open-ocpp-stack/ocpp-ts/issues/28
+[i214]: https://github.com/open-ocpp-stack/ocpp-ts/issues/214
+[i231]: https://github.com/open-ocpp-stack/ocpp-ts/issues/231
 [i30]: https://github.com/open-ocpp-stack/ocpp-ts/issues/30
 [i31]: https://github.com/open-ocpp-stack/ocpp-ts/issues/31
 [i54]: https://github.com/open-ocpp-stack/ocpp-ts/issues/54
