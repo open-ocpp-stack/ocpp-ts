@@ -225,42 +225,31 @@ export function bridgeSocket(
     if (ours !== undefined || end !== undefined) return;
     ours = { why, code };
     stopTimers();
-    const { closeBoundMs } = options;
-    if (abrupt) {
-      if (socket.terminate) {
-        socket.terminate();
-        return;
-      }
-      if (closeBoundMs !== undefined) {
-        const initiator = initiatorOf(why, false);
-        bound(
-          closeBoundMs,
-          () => false,
-          () => abandon(code, initiator),
-        );
-      }
-      socket.close(1001);
+    if (abrupt && socket.terminate) {
+      socket.terminate();
       return;
     }
-    if (why === "local" && closeBoundMs !== undefined) {
+    const { closeBoundMs } = options;
+    if ((abrupt || why === "local") && closeBoundMs !== undefined) {
+      // Canceled with the other timers once the socket has closed, so armed
+      // before `close`, within which a runtime may tell it. A socket without
+      // `terminate` (a WHATWG `WebSocket`) is ended here: what its runtime
+      // tells afterwards is ignored.
       const terminate = (): boolean => {
         socket.terminate?.();
         return socket.terminate !== undefined;
       };
-      bound(closeBoundMs, terminate, () => abandon(codes.dropped, "local"));
+      timers.add(boundClose(scheduler, closeBoundMs, terminate, () => abandon(why)));
     }
-    socket.close(code);
+    socket.close(abrupt ? 1001 : code);
   };
-  // Canceled with the other timers once the socket has closed, so armed
-  // before `close`, within which a runtime may tell it. A socket without
-  // `terminate` (a WHATWG `WebSocket`) is ended here: what its runtime tells
-  // afterwards is ignored.
-  const bound = (ms: number, terminate: () => boolean, stuck: () => void): void =>
-    void timers.add(boundClose(scheduler, ms, terminate, stuck));
-  /** Ends the connection without the runtime, which may keep the socket until it gives up. */
-  const abandon = (code: number, initiator: Initiator): void => {
+  /**
+   * Ends the connection without the runtime, which may keep the socket until
+   * it gives up: 1006, not clean, and the initiator of `why`.
+   */
+  const abandon = (why: Ours): void => {
     if (end !== undefined) return;
-    endWith({ code, clean: false, initiator });
+    endWith({ code: codes.dropped, clean: false, initiator: initiatorOf(why, false) });
   };
   const refuse = (bound: FrameBound): void => {
     if (ours !== undefined || end !== undefined) return;
