@@ -1375,7 +1375,10 @@ from:
   open once it has been told, because its transport throws in `subscribe` for instance, is
   ended at once, after the events held for it, with `initiator` `local`: this side ends it.
   Its connection id leaves the live connections, so the `ids` may give it again, and the
-  caller gets the error as it was thrown.
+  caller gets the error as it was thrown. With `connectMemory`, a CSMS session that fails to
+  open also closes the link, as `link.csms.close()` does, so the station session, already
+  open, ends with `peer`; a station session that fails to open leaves the CSMS unopened and
+  the link connected. Either way the link stays claimed.
 - Listeners are isolated as those of a session: one that throws or rejects changes nothing for
   the protocol or for the other listeners. A slow one delays every session of the endpoint,
   not only the one whose event it gets.
