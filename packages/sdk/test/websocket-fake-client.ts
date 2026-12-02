@@ -61,8 +61,9 @@ export function clientSocket(protocol = "ocpp1.6") {
  * settles it: refused with its status, aborted as a network failure, or
  * accepted, which pairs two sockets. What one side sends or closes reaches
  * the other side on a later microtask, and a ping its pong, so a test on
- * virtual time only flushes it. `drop(path)` ends the open pairs whose path starts with `path` (all by
- * default) on both sides, unclean with 1006, as a lost network would.
+ * virtual time only flushes it. `drop(path)` ends the open pairs whose path
+ * starts with `path` (all by default) on both sides, unclean with 1006, as a
+ * lost network would.
  */
 export function memoryWire() {
   let upgrade: ((request: UpgradeRequest) => void) | undefined;

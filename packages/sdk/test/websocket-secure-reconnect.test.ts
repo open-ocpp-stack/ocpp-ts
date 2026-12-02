@@ -11,17 +11,16 @@ import { call, onCall } from "../src/index.js";
 import type { Middleware } from "../src/index.js";
 import type { AuthorizeRequest } from "../src/transports/websocket/authorize.js";
 import type { WebSocketSecurity } from "../src/transports/websocket/security.js";
-import { closeAll, nextEvent } from "./websocket-loopback.js";
+import { closeAll, connectionOf, nextEvent, ofConnection, opened } from "./websocket-loopback.js";
 import { expectNoSecret, formsOf, pemLines } from "./secret-leaks.js";
+import { unwrap } from "./session-peer.js";
 import { fromHex, until } from "./websocket-security-fixtures.js";
 import type { Decide } from "./websocket-secure-reconnect-fixtures.js";
 import {
   KEY,
-  connectionOf,
-  ofConnection,
-  opened,
-  reconnectingStation,
+  OTHER_KEY,
   secureCsms,
+  secureStation,
   securedProfiles,
   serverTls,
 } from "./websocket-secure-reconnect-fixtures.js";
@@ -34,7 +33,10 @@ const fixtures = tlsFixtures();
 const profiles = securedProfiles(fixtures);
 const at = "2026-01-01T00:00:00Z";
 
-/** A CSMS at `profile`, which answers Heartbeat, and a station connected to it. */
+/**
+ * A CSMS at `profile`, which answers Heartbeat, and a station connected to it,
+ * which reconnects with no delay once its connection is lost.
+ */
 async function connected({ profile, decide, security }: SecuredProfile, middleware?: Middleware) {
   const csms = await secureCsms({
     profile,
@@ -43,9 +45,10 @@ async function connected({ profile, decide, security }: SecuredProfile, middlewa
     ...(middleware !== undefined && { middleware: [middleware] }),
     onConnection: ({ session }) => void onCall(session, "Heartbeat", () => ({ currentTime: at })),
   });
-  const station = await reconnectingStation(csms.url, security);
+  const { result, ...station } = await secureStation(csms.url, security);
+  const connection = unwrap(result);
   await until(() => csms.told.some(({ type }) => type === "session-opened"));
-  return { csms, ...station };
+  return { csms, ...station, connection };
 }
 
 describe.each(profiles)("a station reconnecting at security profile $profile", (profile) => {
@@ -158,7 +161,7 @@ describe.each(profiles)("a CALL in flight at a drop, at security profile $profil
 // The two credentials of one station, which its providers rotate between
 // (#223, scenario 2): two 1.6 AuthorizationKeys at profile 2, two client
 // certificates of `ca` at profile 3, both with the CN of the station.
-const KEYS = [KEY, "A1B2C3D4E5F60718293A4B5C6D7E8F9001122334"] as const;
+const KEYS = [KEY, OTHER_KEY] as const;
 const CLIENTS = [fixtures.client, fixtures.renewedClient] as const;
 const FINGERPRINTS = CLIENTS.map(({ cert }) => new X509Certificate(cert).fingerprint256);
 

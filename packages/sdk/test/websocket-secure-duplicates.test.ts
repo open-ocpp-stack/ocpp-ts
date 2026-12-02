@@ -15,11 +15,10 @@ import { turn } from "./call-result-error-peer.js";
 import { unwrap } from "./session-peer.js";
 import { tlsFixtures } from "./tls-fixtures.js";
 import { connectedConnector } from "./websocket-fake-client.js";
-import { closeAll, nextEvent } from "./websocket-loopback.js";
+import { closeAll, nextEvent, ofConnection, opened } from "./websocket-loopback.js";
 import type { Decide, SecuredProfile } from "./websocket-secure-reconnect-fixtures.js";
 import {
-  ofConnection,
-  opened,
+  OTHER_KEY,
   secureCsms,
   secureStation,
   securedProfiles,
@@ -79,7 +78,7 @@ const invalid: Record<2 | 3, Refused> = {
   2: {
     security: {
       profile: 2,
-      password: () => "A1B2C3D4E5F60718293A4B5C6D7E8F9001122334",
+      password: () => OTHER_KEY,
       tls: { ca: fixtures.ca },
     },
     decide: profile2.decide,

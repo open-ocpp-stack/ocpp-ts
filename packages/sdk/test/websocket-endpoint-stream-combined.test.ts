@@ -14,8 +14,7 @@ import type { WebSocketConnection } from "../src/transports/websocket/connect.js
 import { listenWebSocket } from "../src/transports/websocket/listen.js";
 import { offer16, unwrap } from "./session-peer.js";
 import { memoryWire } from "./websocket-fake-client.js";
-import { closeAll, later } from "./websocket-loopback.js";
-import { connectionOf, ofConnection, opened } from "./websocket-secure-reconnect-fixtures.js";
+import { closeAll, connectionOf, later, ofConnection, opened } from "./websocket-loopback.js";
 
 afterEach(closeAll);
 
@@ -36,11 +35,10 @@ function held(
   endpoint: object,
   role: Role,
   ids: ReturnType<typeof replayable>,
-  past: readonly (string | undefined)[],
+  past: readonly string[],
 ) {
   const { events: told } = endpointInternals(endpoint, role);
   return past.filter((id) => {
-    if (id === undefined) return true;
     ids.replay.push(id);
     return told.connectionId() !== id;
   });

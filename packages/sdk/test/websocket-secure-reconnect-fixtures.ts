@@ -26,7 +26,7 @@ import type { WebSocketSecurity } from "../src/transports/websocket/security.js"
 import { EVERY_EVENT_TYPE } from "./secret-leaks.js";
 import { later, tapServer } from "./websocket-loopback.js";
 import { fromHex, httpsLoopback } from "./websocket-security-fixtures.js";
-import { offer16, unwrap } from "./session-peer.js";
+import { offer16 } from "./session-peer.js";
 import { CLIENT_SERIAL } from "./tls-fixtures.js";
 import type { TlsFixtures } from "./tls-fixtures.js";
 
@@ -35,25 +35,16 @@ const noPing = { pingIntervalMs: 0 };
 /** The 1.6 CSMS of {@link secureCsms}. */
 export type SecureCsms = ReturnType<typeof createCsms<readonly [typeof offer16]>>;
 
-/** The connection an event of an endpoint names, if any. */
-export const connectionOf = (event: EndpointEvent): string | undefined =>
-  "connectionId" in event ? event.connectionId : undefined;
-
 type Decision = AuthorizeDecision | CertificateAuthorizeDecision;
-
-/** The types of the events of `told` on connection `connectionId`, in order. */
-export const ofConnection = (told: readonly EndpointEvent[], connectionId: string | undefined) =>
-  told.filter((event) => connectionOf(event) === connectionId).map(({ type }) => type);
-
-/** The connection ids `told` opened, in order. */
-export const opened = (told: readonly EndpointEvent[]) =>
-  told.filter(({ type }) => type === "connection-opened").map(connectionOf);
 
 /** Decides on each handshake the listener authorizes, at once or later. */
 export type Decide = (request: AuthorizeRequest) => Decision | PromiseLike<Decision>;
 
 /** A 1.6 AuthorizationKey, in hexadecimal. */
 export const KEY = "0001020304050607FFFFFFFFFFFFFFFFFFFFFFFF";
+
+/** Another 1.6 AuthorizationKey, in hexadecimal, which profile 2 below refuses. */
+export const OTHER_KEY = "A1B2C3D4E5F60718293A4B5C6D7E8F9001122334";
 
 /** A profile, what its listener decides for the station, and the security of the station. */
 export interface SecuredProfile {
@@ -89,16 +80,6 @@ export const serverTls = (profile: 2 | 3, fixtures: TlsFixtures): ServerOptions 
     ? fixtures.server
     : { ...fixtures.server, ca: fixtures.ca, requestCert: true, rejectUnauthorized: false };
 
-/** The events of `types` that `endpoint` tells, in order, from now on: by default, those outside its frames. */
-function recordEvents(
-  endpoint: Endpoint<"station" | "csms", Offers>,
-  types: readonly EndpointEvent["type"][] = EVENT_TYPES,
-): EndpointEvent[] {
-  const told: EndpointEvent[] = [];
-  for (const type of types) onEvent(endpoint, type, (event) => void told.push(event));
-  return told;
-}
-
 // The events of an endpoint outside its sessions' frames, which the scenarios assert.
 const EVENT_TYPES = [
   "handshake-rejected",
@@ -108,6 +89,16 @@ const EVENT_TYPES = [
   "connection-closed",
   "reconnect-scheduled",
 ] as const;
+
+/** The events of `types` that `endpoint` tells, in order, from now on: by default, those outside its frames. */
+function recordEvents(
+  endpoint: Endpoint<"station" | "csms", Offers>,
+  types: readonly EndpointEvent["type"][] = EVENT_TYPES,
+): EndpointEvent[] {
+  const told: EndpointEvent[] = [];
+  for (const type of types) onEvent(endpoint, type, (event) => void told.push(event));
+  return told;
+}
 
 /**
  * A 1.6 CSMS listening over TLS on the loopback at `profile`, closed in the
@@ -165,7 +156,7 @@ export async function secureCsms(options: {
 }
 
 /**
- * A 1.6 station connecting to `url` with `security` as `identity`, and the
+ * A 1.6 station connecting to `url` with `security` as AL1000, and the
  * result of its connection, closed in the next `closeAll` once connected.
  * With `reconnect`, it reconnects after the delays of `backoff` (none by
  * default) once its connection is lost. `told` keeps its events outside the
@@ -175,18 +166,17 @@ export async function secureStation(
   url: string,
   security: WebSocketSecurity,
   options: {
-    readonly identity?: string;
     readonly reconnect?: boolean;
     readonly backoff?: (attempt: number) => number;
   } = {},
 ) {
-  const { identity = "AL1000", reconnect = true, backoff = () => 0 } = options;
+  const { reconnect = true, backoff = () => 0 } = options;
   const station = createStation({ offers: [offer16] });
   const told = recordEvents(station);
   const all = recordEvents(station, EVERY_EVENT_TYPE);
   const result = await connectWebSocket(station, {
     url,
-    identity,
+    identity: "AL1000",
     client: wsClient(WebSocket),
     limits: noPing,
     security,
@@ -194,18 +184,4 @@ export async function secureStation(
   });
   if (result.ok) later(() => close(result.value));
   return { station, result, told, all };
-}
-
-/**
- * A 1.6 station connected to `url` with `security`, which reconnects with no
- * delay once its connection is lost, closed in the next `closeAll`. `told`
- * keeps its events outside the frames, `all` every event.
- */
-export async function reconnectingStation(
-  url: string,
-  security: WebSocketSecurity,
-  identity = "AL1000",
-) {
-  const { result, ...station } = await secureStation(url, security, { identity });
-  return { ...station, connection: unwrap(result) };
 }

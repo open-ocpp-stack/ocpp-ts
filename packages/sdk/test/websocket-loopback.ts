@@ -202,3 +202,15 @@ export function nextEvent<T extends EndpointEvent["type"]>(
     });
   });
 }
+
+/** The connection an event of an endpoint names, if any. */
+export const connectionOf = (event: EndpointEvent): string | undefined =>
+  "connectionId" in event ? event.connectionId : undefined;
+
+/** The types of the events of `told` on connection `connectionId`, in order. */
+export const ofConnection = (told: readonly EndpointEvent[], connectionId: string | undefined) =>
+  told.filter((event) => connectionOf(event) === connectionId).map(({ type }) => type);
+
+/** The connection ids `told` opened, in order. */
+export const opened = (told: readonly EndpointEvent[]): string[] =>
+  told.flatMap((event) => (event.type === "connection-opened" ? [event.connectionId] : []));
