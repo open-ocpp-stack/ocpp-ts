@@ -8,7 +8,7 @@ import { X509Certificate } from "node:crypto";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { call, onCall } from "../src/index.js";
-import type { EndpointEvent, Middleware } from "../src/index.js";
+import type { Middleware } from "../src/index.js";
 import type { AuthorizeRequest } from "../src/transports/websocket/authorize.js";
 import type { WebSocketSecurity } from "../src/transports/websocket/security.js";
 import { closeAll, nextEvent } from "./websocket-loopback.js";
@@ -16,55 +16,26 @@ import { expectNoSecret, formsOf, pemLines } from "./secret-leaks.js";
 import { fromHex, until } from "./websocket-security-fixtures.js";
 import type { Decide } from "./websocket-secure-reconnect-fixtures.js";
 import {
+  KEY,
   connectionOf,
+  ofConnection,
+  opened,
   reconnectingStation,
   secureCsms,
+  securedProfiles,
   serverTls,
 } from "./websocket-secure-reconnect-fixtures.js";
+import type { SecuredProfile } from "./websocket-secure-reconnect-fixtures.js";
 import { CLIENT_SERIAL, tlsFixtures } from "./tls-fixtures.js";
 
 afterEach(closeAll);
 
-// A 1.6 AuthorizationKey, in hexadecimal.
-const KEY = "0001020304050607FFFFFFFFFFFFFFFFFFFFFFFF";
 const fixtures = tlsFixtures();
+const profiles = securedProfiles(fixtures);
 const at = "2026-01-01T00:00:00Z";
 
-const passwordMatches: Decide = (request) =>
-  request.credentials?.password.join() === fromHex(KEY).join() ? { ok: true } : { ok: false };
-const serialOfStation: Decide = () => ({ ok: true, serialNumber: CLIENT_SERIAL });
-
-interface Profile {
-  readonly profile: 2 | 3;
-  readonly decide: Decide;
-  readonly security: WebSocketSecurity;
-}
-const profiles: readonly Profile[] = [
-  {
-    profile: 2,
-    decide: passwordMatches,
-    security: { profile: 2, password: () => KEY, tls: { ca: fixtures.ca } },
-  },
-  {
-    profile: 3,
-    decide: serialOfStation,
-    security: {
-      profile: 3,
-      tls: { ca: fixtures.ca, cert: fixtures.client.cert, key: () => fixtures.client.key },
-    },
-  },
-];
-
-/** The types of the events of `told` on connection `connectionId`, in order. */
-const ofConnection = (told: readonly EndpointEvent[], connectionId: string | undefined) =>
-  told.filter((event) => connectionOf(event) === connectionId).map(({ type }) => type);
-
-/** The connection ids `told` opened, in order. */
-const opened = (told: readonly EndpointEvent[]) =>
-  told.filter(({ type }) => type === "connection-opened").map(connectionOf);
-
 /** A CSMS at `profile`, which answers Heartbeat, and a station connected to it. */
-async function connected({ profile, decide, security }: Profile, middleware?: Middleware) {
+async function connected({ profile, decide, security }: SecuredProfile, middleware?: Middleware) {
   const csms = await secureCsms({
     profile,
     tls: serverTls(profile, fixtures),
