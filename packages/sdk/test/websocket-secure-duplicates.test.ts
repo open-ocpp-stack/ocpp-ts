@@ -2,6 +2,8 @@
 // authentication or of a reconnection (#223, scenarios 3 and 6). Over TLS
 // on real loopback sockets where the security profile is the point (Node
 // and the ws adapters only), over a fake client on virtual time otherwise.
+import { X509Certificate } from "node:crypto";
+
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { call, onCall } from "../src/index.js";
@@ -9,6 +11,7 @@ import type { EndpointEvent } from "../src/index.js";
 import type { AuthorizeRequest } from "../src/transports/websocket/authorize.js";
 import { close } from "../src/transports/websocket/close.js";
 import type { WebSocketSecurity } from "../src/transports/websocket/security.js";
+import { turn } from "./call-result-error-peer.js";
 import { unwrap } from "./session-peer.js";
 import { tlsFixtures } from "./tls-fixtures.js";
 import { connectedConnector } from "./websocket-fake-client.js";
@@ -31,11 +34,23 @@ const at = "2026-01-01T00:00:00Z";
 const [profile2, profile3] = securedProfiles(fixtures);
 if (profile2 === undefined || profile3 === undefined) throw new Error("No profiles");
 
-/** A decision the test gives later: `decide` holds every request until `release`. */
+/**
+ * A decision the test gives later: `decide` holds every request until
+ * `release`, and `answers` keeps each promise it returned.
+ */
 function held(decide: Decide) {
   let release = (): void => {};
   const gate = new Promise<void>((resolve) => (release = resolve));
-  return { decide: (request: AuthorizeRequest) => gate.then(() => decide(request)), release };
+  const answers: Promise<unknown>[] = [];
+  return {
+    decide: (request: AuthorizeRequest) => {
+      const answer = gate.then(() => decide(request));
+      answers.push(answer);
+      return answer;
+    },
+    release,
+    answers,
+  };
 }
 
 /** The ends of a connection, in a stream of events: each must come once. */
@@ -44,18 +59,21 @@ const ends = (told: readonly EndpointEvent[], connectionId: string | undefined) 
     (type) => type === "session-ended" || type === "connection-closed",
   );
 
+/** The fingerprint of the renewed certificate, which `authorize` refuses at profile 3. */
+const RENEWED = new X509Certificate(fixtures.renewedClient.cert).fingerprint256;
+
 /**
- * At each profile, a duplicate of AL1000 that the listener refuses, how its
- * connector fails and what the listener tells: at 2 a wrong password,
- * refused by authorize with 401; at 3 a certificate of another CA, dropped
- * before authorize and before its identity is read.
+ * At each profile, a duplicate of AL1000 whose authentication `authorize`
+ * refuses, with 401: at 2 a wrong password; at 3 a certificate signed by
+ * the same CA, which TLS lets through, refused by its fingerprint. Both
+ * reach `authorize` with their identity, so the duplicate is weighed only
+ * once it is authorized. (A certificate of another CA is dropped by TLS
+ * before any identity: `websocket-tls-listen.test.ts`.)
  */
 interface Refused {
   readonly security: WebSocketSecurity;
-  readonly error: object;
-  readonly rejected: object;
-  /** The handshakes it adds to those authorize is asked about. */
-  readonly asked: number;
+  /** What `authorize` decides from the second handshake on. */
+  readonly decide: Decide;
 }
 const invalid: Record<2 | 3, Refused> = {
   2: {
@@ -64,22 +82,14 @@ const invalid: Record<2 | 3, Refused> = {
       password: () => "A1B2C3D4E5F60718293A4B5C6D7E8F9001122334",
       tls: { ca: fixtures.ca },
     },
-    error: { kind: "http-status", status: 401 },
-    rejected: { identity: "AL1000", failure: { kind: "auth-refused" } },
-    asked: 1,
+    decide: profile2.decide,
   },
   3: {
-    security: {
-      profile: 3,
-      tls: {
-        ca: fixtures.ca,
-        cert: fixtures.clientOfOtherCa.cert,
-        key: () => fixtures.clientOfOtherCa.key,
-      },
-    },
-    error: { kind: "network" },
-    rejected: { failure: { kind: "tls", reason: "certificate" } },
-    asked: 0,
+    security: renewed(profile3),
+    decide: (request) =>
+      request.peerCertificate?.fingerprint256 === RENEWED
+        ? { ok: false }
+        : profile3.decide(request),
   },
 };
 
@@ -105,19 +115,21 @@ async function firstConnected({ profile, decide, security }: SecuredProfile, nex
 describe.each([profile2, profile3])(
   "a duplicate of AL1000 at security profile $profile",
   (profile) => {
-    it("is refused when its authentication is invalid, and leaves the first connected", async () => {
-      const { csms, a, connection } = await firstConnected(profile, profile.decide);
+    it("is refused when authorize refuses its authentication, and leaves the first connected", async () => {
+      const refused = invalid[profile.profile];
+      const { csms, a, connection } = await firstConnected(profile, refused.decide);
       const [first] = opened(csms.told);
 
-      const refused = invalid[profile.profile];
       const b = await secureStation(csms.url, refused.security, { reconnect: false });
-      expect(b.result).toMatchObject({ ok: false, error: refused.error });
+      expect(b.result).toMatchObject({ ok: false, error: { kind: "http-status", status: 401 } });
 
       await until(() => csms.told.some(({ type }) => type === "handshake-rejected"));
       const rejected = csms.told.filter(({ type }) => type === "handshake-rejected");
       expect(rejected).toHaveLength(1);
-      expect(rejected[0]).toMatchObject(refused.rejected);
-      expect(csms.asked).toHaveLength(1 + refused.asked);
+      expect(rejected[0]).toMatchObject({ identity: "AL1000", failure: { kind: "auth-refused" } });
+      // authorize was asked once for the duplicate, which it knew as AL1000.
+      expect(csms.asked).toHaveLength(2);
+      expect(csms.asked[1]).toMatchObject({ identity: "AL1000" });
       expect(opened(csms.told)).toStrictEqual([first]);
 
       // A is still connected: a CALL over it succeeds, and nothing ended.
@@ -226,7 +238,12 @@ describe("a listener closed while a reconnecting station is authorized again", (
     await again;
     expect(connection.state).toBe("reconnect-wait");
 
+    // Each answer settled, then a turn: the listener's handling of it, made
+    // of promise reactions alone, has run before anything is asserted.
     hold.release();
+    expect(hold.answers).toHaveLength(1);
+    await Promise.all(hold.answers);
+    await turn();
     await close(connection);
     expect(connection.state).toBe("closed");
 
