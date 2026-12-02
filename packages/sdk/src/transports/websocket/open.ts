@@ -55,7 +55,10 @@ export interface Opening {
  * Opens the session of `socket` on `offer`.
  *
  * @throws Error when the ids of the endpoint give 16 ids in a row that its live
- * connections or `past` have, and what they throw.
+ * connections or `past` have, and what they throw: the socket is closed with
+ * 1011, and no connection was told. What the opening of its session throws,
+ * once `connection-opened` was told: the session is ended, and the connection
+ * closed with 1011, which `connection-closed` ends.
  */
 export function openConnection(
   endpoint: EndpointInternals,
@@ -148,29 +151,39 @@ export function openConnection(
   if (early !== undefined) bridged.close(early.code);
   const { clock, scheduler, ids, deadlines, historyOf, orphansOf, middleware, handlers } = endpoint;
   const { history, release } = historyOf(key);
-  openSession({
-    created(created) {
-      session = created;
-      opening?.created?.(created);
-    },
-    offer,
-    binding: "json",
-    role,
-    clock,
-    scheduler,
-    ids,
-    limits: endpoint.limits,
-    deadlines,
-    history,
-    ended: release,
-    middleware,
-    handlers,
-    orphans: orphansOf(key),
-    identity,
-    transport: bridged,
-    // Known before the session is told its end.
-    endpoint: { events, connectionId, initiator: () => end?.initiator ?? "network" },
-  });
+  try {
+    openSession({
+      created(created) {
+        session = created;
+        opening?.created?.(created);
+      },
+      offer,
+      binding: "json",
+      role,
+      clock,
+      scheduler,
+      ids,
+      limits: endpoint.limits,
+      deadlines,
+      history,
+      ended: release,
+      middleware,
+      handlers,
+      orphans: orphansOf(key),
+      identity,
+      transport: bridged,
+      // Known before the session is told its end.
+      endpoint: { events, connectionId, initiator: () => end?.initiator ?? "network" },
+    });
+  } catch (error) {
+    // The session failed to open, and was ended (#253): this side closes its
+    // connection with 1011, as for the ids above. The bridge tells its end
+    // once a listener was: one that drops what is left, whether or not the
+    // session had subscribed, so that `connection-closed` is told.
+    bridged.subscribe({ message: () => {}, closed: () => {} });
+    connection.close(1011);
+    throw error;
+  }
   ready = true;
   return connection;
 }

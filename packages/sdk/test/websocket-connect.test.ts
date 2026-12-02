@@ -1,12 +1,14 @@
 // What a station does to open a WebSocket (ADR 0016): the URL and the
 // subprotocols it offers, the identity it checks before any I/O, and how each
 // outcome of a client adapter becomes a connection or a HandshakeFailure.
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import WebSocket, { WebSocketServer } from "ws";
 
 import { createStation, onCall, onEvent } from "../src/index.js";
 import type { EndpointEvent } from "../src/index.js";
+import type * as Engine from "../src/rpc/engine.js";
+import { endpointInternals } from "../src/rpc/endpoint.js";
 import { createVirtualTime } from "../src/testing/index.js";
 import { globalClient } from "../src/transports/websocket/adapters/global-client.js";
 import { wsClient } from "../src/transports/websocket/adapters/ws-client.js";
@@ -18,6 +20,23 @@ import { closeAll, later, loopback, spyClient } from "./websocket-loopback.js";
 import { offer12, offer15, offer16, offer201, offer21 } from "./session-peer.js";
 
 afterEach(closeAll);
+
+// No shipped transport throws on opening: the engine of a session does here
+// while `failing.error` is set (#253).
+const failing = vi.hoisted(() => ({ error: undefined as Error | undefined }));
+vi.mock("../src/rpc/engine.js", async (importOriginal) => {
+  const original = await importOriginal<typeof Engine>();
+  return {
+    ...original,
+    createEngine(options: Parameters<typeof original.createEngine>[0]) {
+      if (failing.error !== undefined) throw failing.error;
+      return original.createEngine(options);
+    },
+  };
+});
+afterEach(() => {
+  failing.error = undefined;
+});
 
 interface Opened {
   readonly url: string;
@@ -235,6 +254,41 @@ describe("connectWebSocket", () => {
     await closing;
     expect(closes).toStrictEqual([1000]);
     expect(told.at(-1)).toBe("connection-closed");
+  });
+
+  it("ends a session that fails to open, closes its connection with 1011, and rejects with its error (#253)", async () => {
+    // Always the same id: one still live would be refused.
+    const endpoint = createStation({ offers: [offer16], ids: { next: () => "c1" } });
+    const told: EndpointEvent[] = [];
+    endpointInternals(endpoint, "station").events.on((event) => told.push(event));
+    const { client, opened } = fakeClient();
+    const error = new Error("Faulty");
+    failing.error = error;
+    const connecting = connectWebSocket(endpoint, { url: "ws://h", identity: "CP1", client });
+    const { socket, closes } = clientSocket("ocpp1.6");
+    opened[0]?.done({ kind: "open", socket });
+    // The same error, not a copy or a wrapper.
+    await expect(connecting).rejects.toBe(error);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(closes).toStrictEqual([1011]);
+    expect(told.map(({ type }) => type)).toStrictEqual([
+      "connection-opened",
+      "session-opened",
+      "session-ended",
+      "connection-closed",
+    ]);
+    expect(told[2]).toMatchObject({ initiator: "local" });
+    expect(told[3]).toMatchObject({ code: 1011, clean: true, initiator: "local" });
+    for (const event of told) expect(event).toMatchObject({ connectionId: "c1", identity: "CP1" });
+
+    failing.error = undefined;
+    const next = connectWebSocket(endpoint, { url: "ws://h", identity: "CP1", client });
+    opened[1]?.done({ kind: "open", socket: clientSocket("ocpp1.6").socket });
+    const result = await next;
+    if (!result.ok) throw new Error("Not connected");
+    expect(result.value.connectionId).toBe("c1");
+    await close(result.value);
   });
 });
 

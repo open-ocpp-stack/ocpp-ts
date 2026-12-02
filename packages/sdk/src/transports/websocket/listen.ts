@@ -634,8 +634,11 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
             },
           });
         } catch {
+          // Nothing reaches the runtime's upgrade listener. Its session failed
+          // to open: the connection, live, closes with 1011, and its end
+          // releases it, its identity and its slot (#253).
+          if (connection !== undefined) return;
           // The ids of the endpoint failed: it closed the socket with 1011.
-          // Nothing reaches the runtime's upgrade listener.
           unclaim(key, claim);
           dismiss(kept);
           return reject({ kind: "aborted" }, identity);

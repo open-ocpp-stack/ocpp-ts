@@ -44,7 +44,8 @@ export interface Attempt {
  * With `security`, its providers are asked first, under the handshake
  * timeout: one that fails resolves its `WebSocketConfigurationError`.
  *
- * Rejects with what the ids of the endpoint throw (see `openConnection`).
+ * Rejects with what the ids of the endpoint, or the opening of the session,
+ * throw (see `openConnection`).
  */
 export function attemptConnection(
   endpoint: EndpointInternals,
@@ -107,7 +108,8 @@ export function attemptConnection(
               opening,
             });
           } catch (error) {
-            // The ids of the endpoint failed: it closed the socket.
+            // The ids of the endpoint failed, or the session failed to open
+            // and was ended (#253): either way the socket was closed with 1011.
             return reject(error);
           }
           return resolve({ ok: true, value: opened });
