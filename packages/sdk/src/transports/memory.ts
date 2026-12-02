@@ -109,8 +109,12 @@ export function connectMemory<const S extends Station, const C extends Csms>(
     station: endpointInternals(station, "station"),
     csms: endpointInternals(csms, "csms"),
   };
-  const { identity = "station", link = createMemoryLink(), compatibility } = options;
-  const { identityCase = "insensitive" } = options;
+  const {
+    identity = "station",
+    identityCase = "insensitive",
+    link = createMemoryLink(),
+    compatibility,
+  } = options;
   if (typeof identity !== "string" || identity === "") {
     throw new TypeError("The station identity must be a string that is not empty");
   }
