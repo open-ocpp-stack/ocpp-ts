@@ -277,11 +277,14 @@ CSMS opens the session of an accepted connection, the socket closes with 1011,
 the handshake is told as `aborted`, and the identity and the slot are released.
 When the session itself fails to open, once `connection-opened` was told, it
 is ended with `local` ([endpoint events](rpc.md#endpoint-events)), the
-connection is closed with 1011 and told as `connection-closed`, no
+connection is closed with 1011, unless it was already closing (a
+`connection-opened` listener that closed the listener, say, whose 1001 stands),
+and told as `connection-closed`, no
 `handshake-rejected` follows, and its end releases the identity and the slot.
 A station attempt gets the same close, and its connect rejects with the error
 as it was thrown. A listener has no caller to hand the error to: the failure
-is seen only as `session-ended` with `local`, then `connection-closed` with 1011.
+is seen only as `session-ended` with `local`, then `connection-closed` with
+1011, or with the code of the close already started.
 An accepted connection is told as
 `connection-opened` before its `session-opened`, and `connection-closed` after
 its `session-ended` ([events](rpc.md#events)).

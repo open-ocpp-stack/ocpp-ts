@@ -384,7 +384,9 @@ describe("a session that fails to open", () => {
       const listener = listen(csms, {
         server: fake.server,
         duplicates: "refuse",
-        limits: { maxPendingHandshakes: 1 },
+        // `settle` frees the pending slot before the session opens; the live
+        // one is freed only by the end of the connection.
+        limits: { maxPendingHandshakes: 1, maxConnections: 1 },
         onConnection: ({ connectionId }) => void given.push(connectionId),
       });
       failing.error = new Error("Faulty");
@@ -423,6 +425,25 @@ describe("a session that fails to open", () => {
       expect(time.pending).toBe(0);
     },
   );
+
+  it("keeps the close a connection-opened listener started, not 1011 (#253)", async () => {
+    const { told, csms } = setup();
+    const fake = adapter();
+    const listener = listen(csms, { server: fake.server });
+    // The close of the listener closes its live connection with 1001, before the bridge exists.
+    endpointInternals(csms, "csms").events.on(({ type }) => {
+      if (type === "connection-opened") void close(listener);
+    });
+    failing.error = new Error("Faulty");
+    const socket = fake.request("/CP1", ["ocpp1.6"]).complete();
+    await settle();
+
+    expect(socket.closes).toStrictEqual([1001]);
+    const ended = told.filter(({ type }) => type === "session-ended");
+    expect(ended).toMatchObject([{ initiator: "local" }]);
+    const closed = told.filter(({ type }) => type === "connection-closed");
+    expect(closed).toMatchObject([{ code: 1001, initiator: "local" }]);
+  });
 
   // #226: its session never registered, so a drain has nothing to wait for.
   it("lets a drain of the listener close while its connection ends", async () => {
