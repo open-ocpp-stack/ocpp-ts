@@ -136,10 +136,13 @@ describe.each(editions)("a connection of OCPP %s with much traffic", (version) =
   });
 
   const BURST = 1_000;
+  const encoder = new TextEncoder();
   const sizeOf = (data: string) =>
-    new TextEncoder().encode(
+    encoder.encode(
       JSON.stringify([2, "00000000-0000-0000-0000-000000000000", "DataTransfer", request(data)]),
     ).length;
+  /** The largest text of the burst. */
+  const largest = sizeOf("é".repeat(120));
 
   it.each([
     ["messages", { maxMessages: 64, maxBytes: 2 ** 20 }],
@@ -148,15 +151,25 @@ describe.each(editions)("a connection of OCPP %s with much traffic", (version) =
     /** What one side submitted, and what becomes of it. */
     const createSide = (role: Role) => {
       const live = new Map<Operation<unknown>, number>();
+      /**
+       * The operations that may still be queued, in the order of submission, and
+       * the totals of what they hold. An operation never returns to "queued", and
+       * the queue lets them out in that order: one let out of the middle is still
+       * counted, which only fails the test.
+       */
+      const queue: { readonly operation: Operation<unknown>; readonly size: number }[] = [];
+      let head = 0;
+      const waiting = { messages: 0, bytes: 0 };
       /** What waits, by the states of the operations. */
       const load = () => {
-        const waiting = { messages: 0, bytes: 0 };
-        for (const [{ state }, size] of live) {
-          if (state !== "queued") continue;
-          waiting.messages += 1;
-          waiting.bytes += size;
+        let next = queue[head];
+        while (next !== undefined && next.operation.state !== "queued") {
+          waiting.messages -= 1;
+          waiting.bytes -= next.size;
+          head += 1;
+          next = queue[head];
         }
-        return waiting;
+        return { ...waiting };
       };
       const hasRoom = (size: number) => {
         const { messages, bytes } = load();
@@ -183,6 +196,11 @@ describe.each(editions)("a connection of OCPP %s with much traffic", (version) =
         }
         accepted.push(data);
         live.set(operation, size);
+        if (expected === "queued") {
+          queue.push({ operation, size });
+          waiting.messages += 1;
+          waiting.bytes += size;
+        }
         outcomes.push(
           operation.outcome.then((result) => {
             live.delete(operation);
@@ -215,8 +233,7 @@ describe.each(editions)("a connection of OCPP %s with much traffic", (version) =
         if (handledAt.get(payload.data) !== pair.time.clock.now()) {
           violations.push(`${frame.raw} waited`);
         }
-        // The largest text of the burst.
-        if (!sides[frame.from].hasRoom(sizeOf("é".repeat(120)))) repliesWhileFull += 1;
+        if (!sides[frame.from].hasRoom(largest)) repliesWhileFull += 1;
       }
       return jitter(frame);
     });
@@ -236,7 +253,7 @@ describe.each(editions)("a connection of OCPP %s with much traffic", (version) =
     for (const role of roles) {
       const { accepted, refused, hasRoom } = sides[role];
       expect(accepted.length + refused()).toBe(BURST);
-      expect(hasRoom(sizeOf("é".repeat(120)))).toBe(false);
+      expect(hasRoom(largest)).toBe(false);
       if (limits.maxMessages < BURST) expect(accepted).toHaveLength(1 + limits.maxMessages);
     }
     // Less than the 30 s after which a CALL that waits gives up.
