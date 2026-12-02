@@ -3,12 +3,16 @@
 // connection from its side, the station connects again at the same security
 // profile, the listener authorizes the new connection, and the CALL in
 // flight at the drop is never written again. Node and the ws adapters only.
+import { X509Certificate } from "node:crypto";
+
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { call, onCall } from "../src/index.js";
 import type { EndpointEvent, Middleware } from "../src/index.js";
+import type { AuthorizeRequest } from "../src/transports/websocket/authorize.js";
 import type { WebSocketSecurity } from "../src/transports/websocket/security.js";
 import { closeAll, nextEvent } from "./websocket-loopback.js";
+import { expectNoSecret, formsOf, pemLines } from "./secret-leaks.js";
 import { fromHex, until } from "./websocket-security-fixtures.js";
 import type { Decide } from "./websocket-secure-reconnect-fixtures.js";
 import {
@@ -177,5 +181,157 @@ describe.each(profiles)("a CALL in flight at a drop, at security profile $profil
     expect(csms.frames).toHaveLength(2);
     expect(csms.frames.map(messageIdOf).filter((id) => id === lostCall)).toHaveLength(1);
     expect(messageIdOf(csms.frames[1] ?? "")).not.toBe(lostCall);
+  });
+});
+
+// The two credentials of one station, which its providers rotate between
+// (#223, scenario 2): two 1.6 AuthorizationKeys at profile 2, two client
+// certificates of `ca` at profile 3, both with the CN of the station.
+const KEYS = [KEY, "A1B2C3D4E5F60718293A4B5C6D7E8F9001122334"] as const;
+const CLIENTS = [fixtures.client, fixtures.renewedClient] as const;
+const FINGERPRINTS = CLIENTS.map(({ cert }) => new X509Certificate(cert).fingerprint256);
+
+/**
+ * At `profile`, a station whose providers give credential `order[n]` at their
+ * call n, counting their calls, and which credential a request carries.
+ */
+function rotating(profile: 2 | 3, order: readonly (0 | 1)[]) {
+  const calls = { password: 0, cert: 0, key: 0 };
+  const nth = (count: number): 0 | 1 => {
+    const index = order[count];
+    if (index === undefined) throw new Error(`No credential for call ${count}`);
+    return index;
+  };
+  const security: WebSocketSecurity =
+    profile === 2
+      ? {
+          profile: 2,
+          password: () => KEYS[nth(calls.password++)],
+          tls: { ca: fixtures.ca },
+        }
+      : {
+          profile: 3,
+          tls: {
+            ca: fixtures.ca,
+            cert: () => CLIENTS[nth(calls.cert++)].cert,
+            key: () => CLIENTS[nth(calls.key++)].key,
+          },
+        };
+  const credentialOf = (request: AuthorizeRequest): number =>
+    profile === 2
+      ? KEYS.findIndex((key) => fromHex(key).join() === request.credentials?.password.join())
+      : FINGERPRINTS.indexOf(request.peerCertificate?.fingerprint256 ?? "");
+  return { security, calls, credentialOf };
+}
+
+/**
+ * A CSMS at `profile` that knows both credentials but `refused`, and a
+ * station rotating through `order`, connected with its first credential.
+ */
+async function rotatingRun(profile: 2 | 3, order: readonly (0 | 1)[], refused?: 0 | 1) {
+  const { security, calls, credentialOf } = rotating(profile, order);
+  const decide: Decide = (request) => {
+    const credential = credentialOf(request);
+    if (credential === -1 || credential === refused) return { ok: false };
+    return profile === 2 ? { ok: true } : { ok: true, serialNumber: CLIENT_SERIAL };
+  };
+  const run = await connected({ profile, decide, security });
+  return { ...run, calls, credentialOf };
+}
+
+/** The calls of each provider of the station at `profile`. */
+const providerCalls = (profile: 2 | 3, calls: { password: number; cert: number; key: number }) =>
+  profile === 2 ? { password: calls.password } : { cert: calls.cert, key: calls.key };
+/** Each provider of the station at `profile` called `times`. */
+const each = (profile: 2 | 3, times: number) =>
+  profile === 2 ? { password: times } : { cert: times, key: times };
+
+describe.each([2, 3] as const)(
+  "a credential provider rotating at security profile %i",
+  (profile) => {
+    it("is asked once per attempt, and the listener authorizes each connection with the credential of its attempt", async () => {
+      const { csms, station, connection, calls, credentialOf } = await rotatingRun(profile, [0, 1]);
+      expect(csms.asked.map(credentialOf)).toStrictEqual([0]);
+      expect(providerCalls(profile, calls)).toStrictEqual(each(profile, 1));
+
+      const reopened = nextEvent(station, "connection-opened");
+      csms.drop();
+      await reopened;
+      await until(() => connection.state === "connected");
+
+      expect(csms.asked.map(credentialOf)).toStrictEqual([0, 1]);
+      expect(providerCalls(profile, calls)).toStrictEqual(each(profile, 2));
+      expect(await call(connection.session, "Heartbeat", {})).toMatchObject({ ok: true });
+    });
+
+    it("whose rotated credential the CSMS refuses, retries with the next one of the provider", async () => {
+      // The CSMS does not know the second credential; the provider gives the
+      // first again at the attempt after.
+      const { csms, station, connection, told, calls, credentialOf } = await rotatingRun(
+        profile,
+        [0, 1, 0],
+        1,
+      );
+      const lost = connection.connectionId;
+
+      const reopened = nextEvent(station, "connection-opened");
+      csms.drop();
+      const { connectionId } = await reopened;
+      await until(() => connection.state === "connected");
+
+      expect(csms.asked.map(credentialOf)).toStrictEqual([0, 1, 0]);
+      expect(providerCalls(profile, calls)).toStrictEqual(each(profile, 3));
+      expect(csms.told.filter(({ type }) => type === "handshake-rejected")).toMatchObject([
+        { failure: { kind: "auth-refused" }, identity: "AL1000" },
+      ]);
+      // The station: one scheduled reconnection per failed attempt, then the new connection.
+      expect(
+        told
+          .filter(({ type }) => type === "reconnect-scheduled" || type === "connection-opened")
+          .map((event) => [event.type, "attempt" in event ? event.attempt : connectionOf(event)]),
+      ).toStrictEqual([
+        ["connection-opened", lost],
+        ["reconnect-scheduled", 1],
+        ["reconnect-scheduled", 2],
+        ["connection-opened", connectionId],
+      ]);
+      expect(await call(connection.session, "Heartbeat", {})).toMatchObject({ ok: true });
+    });
+  },
+);
+
+// Every secret of the rotation above (#223, scenario 4): each form of both
+// keys, the Basic header of the station with each included, and the lines
+// of both client private keys.
+const ROTATED_SECRETS: readonly string[] = [
+  ...KEYS.flatMap((key) => formsOf(key, fromHex(key), ["AL1000"])),
+  ...CLIENTS.flatMap(({ key }) => pemLines(key)),
+];
+
+describe.each([2, 3] as const)("the events of a reconnection at security profile %i", (profile) => {
+  it("carry no secret, through a refused re-authentication and a later accepted one", async () => {
+    const { csms, station, connection, all } = await rotatingRun(profile, [0, 1, 0], 1);
+
+    const reopened = nextEvent(station, "connection-opened");
+    csms.drop();
+    await reopened;
+    await until(() => connection.state === "connected");
+    expect(await call(connection.session, "Heartbeat", {})).toMatchObject({ ok: true });
+    await until(() => csms.all.filter(({ type }) => type === "connection-closed").length === 1);
+
+    // Each kind of event the scenario is about was told, and checked.
+    const types = new Set([...all, ...csms.all].map(({ type }) => type));
+    for (const type of [
+      "connection-opened",
+      "connection-closed",
+      "reconnect-scheduled",
+      "handshake-rejected",
+      "session-opened",
+      "session-ended",
+      "frame",
+    ] as const) {
+      expect(types).toContain(type);
+    }
+    expect(expectNoSecret([...all, ...csms.all], ROTATED_SECRETS)).toBeGreaterThanOrEqual(60);
   });
 });

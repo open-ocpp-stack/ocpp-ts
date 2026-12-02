@@ -32,6 +32,13 @@ export interface TlsFixtures {
   readonly serverOfOtherName: KeyPair;
   /** A client certificate whose CN is {@link CLIENT_SERIAL}, signed by `ca`. */
   readonly client: KeyPair;
+  /**
+   * Another client certificate of the same station, signed by `ca`, with its
+   * own key: its CN is {@link CLIENT_SERIAL} too, as profile 3 binds the CN
+   * to the serial number of the station; its serial number and fingerprint
+   * tell it from `client`.
+   */
+  readonly renewedClient: KeyPair;
   /** A client certificate whose CN is {@link CLIENT_SERIAL}, signed by `otherCa`. */
   readonly clientOfOtherCa: KeyPair;
 }
@@ -168,6 +175,8 @@ function generate(): TlsFixtures {
       serverOfOtherName: leaf("server-other-name", "ca", "csms.invalid", "other_name"),
       client: leaf("client", "ca", CLIENT_SERIAL, "client"),
       clientOfOtherCa: leaf("client-other-ca", "other-ca", CLIENT_SERIAL, "client"),
+      // Last: the serial numbers of the others stay as they were.
+      renewedClient: leaf("renewed-client", "ca", CLIENT_SERIAL, "client"),
     };
   } finally {
     rmSync(directory, { recursive: true, force: true });

@@ -7,7 +7,6 @@
 // JSON.stringify, String and util.inspect and looks for the secrets. Each test
 // is self-contained, and checks that it collected every kind it is about.
 import type { ServerOptions } from "node:https";
-import { inspect } from "node:util";
 
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -29,6 +28,7 @@ import type {
 } from "../src/transports/websocket/security.js";
 import { closeAll, later, loopback, rawUpgrade } from "./websocket-loopback.js";
 import { fromHex, httpsLoopback, until as waitUntil } from "./websocket-security-fixtures.js";
+import { EVERY_EVENT_TYPE, everyType, expectNoSecret, formsOf, pemLines } from "./secret-leaks.js";
 import { offer16, offer201 } from "./session-peer.js";
 import { CLIENT_SERIAL, tlsFixtures } from "./tls-fixtures.js";
 
@@ -47,36 +47,13 @@ const WRONG_PASSWORD = "Wrong*Pass-word_0123456789";
 const USERINFO = "Userinfo-Secret-42";
 
 const utf8 = (text: string) => new TextEncoder().encode(text);
-const base64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
-const hex = (bytes: Uint8Array) =>
-  Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-
-/** Every form of a password that must not be found: as given, its bytes, its header. */
-function formsOf(password: string, bytes: Uint8Array): string[] {
-  const headers = [IDENTITY, OTHER_IDENTITY].map((username) =>
-    encodeBasicAuthorization(username, bytes),
-  );
-  return [
-    password,
-    password.toLowerCase(),
-    hex(bytes),
-    hex(bytes).toUpperCase(),
-    base64(bytes),
-    ...headers,
-    ...headers.map((header) => header.slice("Basic ".length)),
-    bytes.join(),
-    bytes.join(", "),
-  ];
-}
-
-/** Each full line of the body of a PEM: a line of it, in any serialization, is a leak. */
-const pemLines = (pem: string): string[] => pem.split("\n").filter((line) => line.length === 64);
+const USERNAMES = [IDENTITY, OTHER_IDENTITY];
 
 const SECRETS: readonly string[] = [
-  ...formsOf(KEY, fromHex(KEY)),
-  ...formsOf(WRONG_KEY, fromHex(WRONG_KEY)),
-  ...formsOf(PASSWORD, utf8(PASSWORD)),
-  ...formsOf(WRONG_PASSWORD, utf8(WRONG_PASSWORD)),
+  ...formsOf(KEY, fromHex(KEY), USERNAMES),
+  ...formsOf(WRONG_KEY, fromHex(WRONG_KEY), USERNAMES),
+  ...formsOf(PASSWORD, utf8(PASSWORD), USERNAMES),
+  ...formsOf(WRONG_PASSWORD, utf8(WRONG_PASSWORD), USERNAMES),
   USERINFO,
   ...[fixtures.client, fixtures.clientOfOtherCa, fixtures.server, fixtures.serverOfOtherCa].flatMap(
     ({ key }) => pemLines(key),
@@ -90,32 +67,6 @@ const PASSWORDS: Readonly<Record<"1.6" | "2.0.1", { right: string; wrong: string
 const offerOf = (version: "1.6" | "2.0.1") => (version === "1.6" ? offer16 : offer201);
 const passwordOf = (version: "1.6" | "2.0.1", password: Uint8Array): boolean =>
   password.join() === (version === "1.6" ? fromHex(KEY) : utf8(PASSWORD)).join();
-
-const TYPES = [
-  "session-opened",
-  "session-ended",
-  "message-queued",
-  "frame",
-  "handler-error",
-  "invalid-payload",
-  "compatibility",
-  "late-response",
-  "invalid-response",
-  "call-result-error",
-  "overload",
-  "receive-error",
-  "refused-frame",
-  "write-failure",
-  "handshake-rejected",
-  "connection-opened",
-  "connection-closed",
-  "reconnect-scheduled",
-  "limit",
-] as const satisfies readonly EndpointEvent["type"][];
-// Every type of event is listened to: a new one fails to compile here.
-const everyType: [Exclude<EndpointEvent["type"], (typeof TYPES)[number]>] extends [never]
-  ? true
-  : never = true;
 
 // Every reason of a configuration error, each of which the test below must meet.
 const REASONS = {
@@ -156,7 +107,7 @@ function keep(into: Collected, value: unknown): void {
 /** Every event of `endpoint`, kept as told. */
 function listenAll(into: Collected, endpoint: Parameters<typeof onEvent>[0]) {
   const told: EndpointEvent[] = [];
-  for (const type of TYPES) {
+  for (const type of EVERY_EVENT_TYPE) {
     onEvent(endpoint as never, type, (event: EndpointEvent) => {
       told.push(event);
       keep(into, event);
@@ -252,27 +203,6 @@ async function station(
   return result;
 }
 
-/** Fails, naming the leak, when a serialization of what was collected holds a secret. */
-function expectNoSecret(into: Collected): number {
-  let serialized = 0;
-  for (const item of into.items) {
-    const texts = [
-      JSON.stringify(item) ?? "",
-      String(item),
-      inspect(item, { depth: Infinity, showHidden: true, breakLength: Infinity }),
-    ];
-    for (const text of texts) {
-      serialized += 1;
-      for (const secret of SECRETS) {
-        if (text.includes(secret)) {
-          expect.fail(`${JSON.stringify(secret)} leaks in ${text.slice(0, 200)}`);
-        }
-      }
-    }
-  }
-  return serialized;
-}
-
 const p2 = (version: "1.6" | "2.0.1", password = PASSWORDS[version].right): WebSocketSecurity => ({
   profile: 2,
   password,
@@ -345,7 +275,7 @@ describe("the secrets of a run over ws, at profiles 0 and 1", () => {
         "station:network",
       ]);
       expect(into.items.filter((item) => item instanceof Error).length).toBe(0);
-      expect(expectNoSecret(into)).toBeGreaterThanOrEqual(120);
+      expect(expectNoSecret(into.items, SECRETS)).toBeGreaterThanOrEqual(120);
     },
   );
 });
@@ -395,7 +325,7 @@ describe("the secrets of a run over TLS, at profiles 2 and 3", () => {
         "station:network",
         "station:tls:certificate",
       ]);
-      expect(expectNoSecret(into)).toBeGreaterThanOrEqual(90);
+      expect(expectNoSecret(into.items, SECRETS)).toBeGreaterThanOrEqual(90);
     },
   );
 });
@@ -538,6 +468,6 @@ describe("the configuration errors of connectWebSocket", () => {
 
     expect([...into.kinds].sort()).toStrictEqual([...Object.keys(REASONS), "thrown"].sort());
     expect(everyType).toBe(true);
-    expect(expectNoSecret(into)).toBeGreaterThan(60);
+    expect(expectNoSecret(into.items, SECRETS)).toBeGreaterThan(60);
   });
 });

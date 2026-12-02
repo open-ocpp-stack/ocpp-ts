@@ -23,6 +23,7 @@ import type { Socket } from "../src/transports/websocket/core/socket.js";
 import { listenWebSocket } from "../src/transports/websocket/listen.js";
 import type { AcceptedWebSocketConnection } from "../src/transports/websocket/listen.js";
 import type { WebSocketSecurity } from "../src/transports/websocket/security.js";
+import { EVERY_EVENT_TYPE } from "./secret-leaks.js";
 import { later, tapServer } from "./websocket-loopback.js";
 import { httpsLoopback } from "./websocket-security-fixtures.js";
 import { offer16, unwrap } from "./session-peer.js";
@@ -48,10 +49,13 @@ export const serverTls = (profile: 2 | 3, fixtures: TlsFixtures): ServerOptions 
     ? fixtures.server
     : { ...fixtures.server, ca: fixtures.ca, requestCert: true, rejectUnauthorized: false };
 
-/** Every event `endpoint` tells, in order, from now on. */
-export function recordEvents(endpoint: Endpoint<"station" | "csms", Offers>): EndpointEvent[] {
+/** The events of `types` that `endpoint` tells, in order, from now on: by default, those outside its frames. */
+export function recordEvents(
+  endpoint: Endpoint<"station" | "csms", Offers>,
+  types: readonly EndpointEvent["type"][] = EVENT_TYPES,
+): EndpointEvent[] {
   const told: EndpointEvent[] = [];
-  for (const type of EVENT_TYPES) onEvent(endpoint, type, (event) => void told.push(event));
+  for (const type of types) onEvent(endpoint, type, (event) => void told.push(event));
   return told;
 }
 
@@ -67,7 +71,8 @@ const EVENT_TYPES = [
 
 /**
  * A 1.6 CSMS listening over TLS on the loopback at `profile`, closed in the
- * next `closeAll`. `asked` keeps each request `authorize` was called with,
+ * next `closeAll`. `told` keeps its events outside the frames, `all` every
+ * event, `asked` each request `authorize` was called with,
  * `frames` each text the accepted sockets received, and `drop` terminates
  * the sockets accepted so far from the server side.
  */
@@ -84,6 +89,7 @@ export async function secureCsms(options: {
     middleware: [...(options.middleware ?? [])],
   });
   const told = recordEvents(csms);
+  const all = recordEvents(csms, EVERY_EVENT_TYPE);
   const asked: AuthorizeRequest[] = [];
   const frames: string[] = [];
   const sockets: Socket[] = [];
@@ -113,12 +119,13 @@ export async function secureCsms(options: {
   const drop = (): void => {
     for (const socket of sockets.splice(0)) socket.terminate?.();
   };
-  return { csms, listener, url: `${url}/ocpp`, told, asked, frames, drop };
+  return { csms, listener, url: `${url}/ocpp`, told, all, asked, frames, drop };
 }
 
 /**
  * A 1.6 station connected to `url` with `security`, which reconnects with no
- * delay once its connection is lost, closed in the next `closeAll`.
+ * delay once its connection is lost, closed in the next `closeAll`. `told`
+ * keeps its events outside the frames, `all` every event.
  */
 export async function reconnectingStation(
   url: string,
@@ -127,6 +134,7 @@ export async function reconnectingStation(
 ) {
   const station = createStation({ offers: [offer16] });
   const told = recordEvents(station);
+  const all = recordEvents(station, EVERY_EVENT_TYPE);
   const connection = unwrap(
     await connectWebSocket(station, {
       url,
@@ -138,5 +146,5 @@ export async function reconnectingStation(
     }),
   );
   later(() => close(connection));
-  return { station, connection, told };
+  return { station, connection, told, all };
 }
