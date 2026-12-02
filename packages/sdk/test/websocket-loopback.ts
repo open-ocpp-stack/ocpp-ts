@@ -9,6 +9,8 @@ import type { Duplex } from "node:stream";
 
 import { WebSocketServer } from "ws";
 
+import { onEvent } from "../src/index.js";
+import type { Endpoint, EndpointEvent, Offers } from "../src/index.js";
 import { wsServerAdapter } from "../src/transports/websocket/adapters/ws-server.js";
 import type { ClientAdapter } from "../src/transports/websocket/core/client.js";
 import type { ServerAdapter } from "../src/transports/websocket/core/server.js";
@@ -140,8 +142,11 @@ function spied(socket: Socket, seen: string[]): void {
     });
 }
 
-/** `server`, whose accepted sockets tell `seen` what reaches their listener. */
-export function spyServer(server: ServerAdapter, seen: string[]): ServerAdapter {
+/** `server`, which gives `accepted` each socket it accepts, before the listener takes it. */
+export function tapServer(
+  server: ServerAdapter,
+  accepted: (socket: Socket) => void,
+): ServerAdapter {
   return {
     listen: (upgrade, limits) =>
       server.listen(
@@ -151,7 +156,7 @@ export function spyServer(server: ServerAdapter, seen: string[]): ServerAdapter 
             protocols: request.protocols,
             accept: (protocol, done) =>
               request.accept(protocol, (socket) => {
-                if (socket !== undefined) spied(socket, seen);
+                if (socket !== undefined) accepted(socket);
                 done(socket);
               }),
             refuse: (status) => request.refuse(status),
@@ -160,6 +165,11 @@ export function spyServer(server: ServerAdapter, seen: string[]): ServerAdapter 
         limits,
       ),
   };
+}
+
+/** `server`, whose accepted sockets tell `seen` what reaches their listener. */
+export function spyServer(server: ServerAdapter, seen: string[]): ServerAdapter {
+  return tapServer(server, (socket) => spied(socket, seen));
 }
 
 /** `client`, whose open sockets tell `seen` what reaches their listener. */
@@ -171,4 +181,24 @@ export function spyClient(client: ClientAdapter, seen: string[]): ClientAdapter 
         done(outcome);
       }),
   };
+}
+
+/** The next event of `type` of `endpoint` that `matches`, within 2 s. */
+export function nextEvent<T extends EndpointEvent["type"]>(
+  endpoint: Endpoint<"station" | "csms", Offers>,
+  type: T,
+  matches: (event: Extract<EndpointEvent, { type: T }>) => boolean = () => true,
+): Promise<Extract<EndpointEvent, { type: T }>> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      off();
+      reject(new Error(`No ${type} within 2 s`));
+    }, 2000);
+    const off = onEvent(endpoint, type, (event) => {
+      if (!matches(event)) return;
+      clearTimeout(timer);
+      off();
+      resolve(event);
+    });
+  });
 }
