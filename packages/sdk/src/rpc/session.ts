@@ -181,13 +181,18 @@ export function openSession<
   // Before the engine, which may subscribe to a transport that has frames:
   // numbered first, and told once the session is registered.
   const connection = events.open({ connectionId, identity });
+  const release = options.ended;
+  let over = false;
+  // Once: by the engine when the channel closes, or here when the open fails.
+  const end = (by: () => Initiator) => {
+    if (over) return;
+    over = true;
+    release?.();
+    // Nothing of the session reaches the endpoint after this.
+    connection.end(by());
+  };
   try {
-    const release = options.ended;
-    const ended = () => {
-      release?.();
-      // Nothing of the session reaches the endpoint after this.
-      connection.end(initiator());
-    };
+    const ended = () => end(initiator);
     const engine = createEngine({
       scope: { version, binding, role, offer: offer as unknown as OfferInternals },
       channel: createJsonChannel(transport, version),
@@ -211,10 +216,15 @@ export function openSession<
       sink: (event) => connection.forward(event),
     });
     states.set(session, { engine, identity });
-  } finally {
-    // Even when the engine throws, as before: the endpoint is not left held.
+  } catch (error) {
+    // A session that fails to open is ended at once by this side (#253), after
+    // the events held for it: its connection id and its history are released,
+    // and the caller gets the error as it was thrown.
     connection.announce();
+    end(() => "local");
+    throw error;
   }
+  connection.announce();
   return session;
 }
 

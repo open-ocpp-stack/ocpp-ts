@@ -13,6 +13,7 @@ import type {
   NegotiatedSession,
   Role,
   Transport,
+  TransportListener,
 } from "../src/index.js";
 import { endpointInternals } from "../src/rpc/endpoint.js";
 import { createEndpointEvents } from "../src/rpc/endpoint-events.js";
@@ -402,16 +403,118 @@ describe("a session over a WebSocket", () => {
   });
 });
 
+describe("a session that fails to open", () => {
+  /** A transport whose `subscribe` throws `error`, after `before` has used the listener. */
+  const faulty = (error: Error, before?: (listener: TransportListener) => void): Transport => ({
+    write: () => Promise.resolve(),
+    subscribe(listener) {
+      before?.(listener);
+      throw error;
+    },
+    close: () => {},
+  });
+
+  /** What `run` throws. */
+  const thrown = (run: () => unknown): unknown => {
+    try {
+      run();
+    } catch (error) {
+      return error;
+    }
+    throw new Error("Expected a throw");
+  };
+
+  it("is ended by this side, after the events held for it, and its error reaches the caller", async () => {
+    const csms = createCsms({ offers: [offer16] });
+    const told: EndpointEvent[] = [];
+    endpointInternals(csms, "csms").events.on((event) => told.push(event));
+    const error = new Error("Faulty");
+    const transport = faulty(error, (listener) => listener.message('[2,"m1","Heartbeat",{}]'));
+
+    // The same error, not a copy or a wrapper.
+    expect(thrown(() => openOn(csms, "csms", transport))).toBe(error);
+    await settle();
+
+    const types = told.map(({ type }) => type);
+    expect(types[0]).toBe("session-opened");
+    expect(types[1]).toBe("frame");
+    expect(told[1]).toMatchObject({ direction: "incoming", messageId: "m1" });
+    expect(types.at(-1)).toBe("session-ended");
+    expect(types.filter((type) => type === "session-ended")).toHaveLength(1);
+    expect(told.at(-1)).toMatchObject({ initiator: "local" });
+    const { connectionId } = told[0] as EndpointEvent & { readonly connectionId: string };
+    for (const event of told) expect(event).toMatchObject({ connectionId, identity: "CP1" });
+  });
+
+  it("releases its connection id: the ids may give it again, and a later open succeeds", async () => {
+    // Always the same id: one still live would be refused.
+    const ids: IdGenerator = { next: () => "c1" };
+    const csms = createCsms({ offers: [offer16], ids });
+    const told: EndpointEvent[] = [];
+    endpointInternals(csms, "csms").events.on((event) => told.push(event));
+    const errors = [new Error("Faulty 1"), new Error("Faulty 2"), new Error("Faulty 3")];
+
+    for (const error of errors) {
+      expect(thrown(() => openOn(csms, "csms", faulty(error)))).toBe(error);
+    }
+    const link = createMemoryLink();
+    openOn(csms, "csms", link.csms);
+    await settle();
+
+    expect(told.map(({ type }) => type)).toStrictEqual([
+      ...errors.flatMap(() => ["session-opened", "session-ended"]),
+      "session-opened",
+    ]);
+    for (const event of told) expect(event).toMatchObject({ connectionId: "c1" });
+  });
+
+  it("releases the history of its identity, which identities disconnected later push out", () => {
+    const csms = createCsms({ offers: [offer16] });
+    const { historyOf } = endpointInternals(csms, "csms");
+    // The history of CP1, disconnected first.
+    const first = historyOf("CP1");
+    first.release();
+
+    expect(() => openOn(csms, "csms", faulty(new Error("Faulty")))).toThrow("Faulty");
+    // Enough identities disconnected after it to push its history out, once released.
+    for (let index = 0; index <= 1024; index += 1) historyOf(`other-${index}`).release();
+
+    expect(historyOf("CP1").history).not.toBe(first.history);
+  });
+
+  it("ends once when its transport has ended it before throwing", () => {
+    const csms = createCsms({ offers: [offer16] });
+    const told: EndpointEvent[] = [];
+    endpointInternals(csms, "csms").events.on((event) => told.push(event));
+    const error = new Error("Faulty");
+    let released = 0;
+
+    const transport = faulty(error, (listener) => listener.closed(new Error("Gone")));
+    expect(thrown(() => openOn(csms, "csms", transport, undefined, () => released++))).toBe(error);
+
+    // The first end stands: that of the transport, whose initiator is the peer here.
+    expect(told.map(({ type }) => type)).toStrictEqual(["session-opened", "session-ended"]);
+    expect(told[1]).toMatchObject({ initiator: "peer" });
+    expect(released).toBe(1);
+  });
+});
+
 /** Opens a session of `endpoint` on `transport`, as a transport does once connected. */
 function openOn(
   endpoint: object,
   role: Role,
   transport: Transport,
   created?: (session: NegotiatedSession) => void,
+  /** Called with the release of the history, when the session ends. */
+  released?: () => void,
 ): NegotiatedSession {
   const internals = endpointInternals(endpoint, role);
   const identity = "CP1";
-  const { history, release } = internals.historyOf(identity);
+  const history = internals.historyOf(identity);
+  const release = () => {
+    released?.();
+    history.release();
+  };
   const offer = internals.offers[0];
   if (offer === undefined) throw new Error("No offer");
   return openSession({
@@ -424,7 +527,7 @@ function openOn(
     ids: internals.ids,
     limits: internals.limits,
     deadlines: internals.deadlines,
-    history,
+    history: history.history,
     ended: release,
     middleware: internals.middleware,
     handlers: internals.handlers,
@@ -551,7 +654,7 @@ describe("a listener of session-opened", () => {
     expect(kept[0]).toBeInstanceOf(Promise);
   });
 
-  it("is told, as before, when the session fails to open, and holds nothing after", () => {
+  it("is told, then ended, when the session fails to open, and holds nothing after", () => {
     const csms = createCsms({ offers: [offer16] });
     const { events } = endpointInternals(csms, "csms");
     const told: EndpointEvent[] = [];
@@ -566,7 +669,12 @@ describe("a listener of session-opened", () => {
     expect(() => openOn(csms, "csms", failing)).toThrow("Faulty");
     events.report({ type: "limit", bound: "handshakes" });
 
-    expect(told.map(({ type }) => type)).toStrictEqual(["session-opened", "limit"]);
+    // #253: every session-opened has its session-ended, here at once.
+    expect(told.map(({ type }) => type)).toStrictEqual([
+      "session-opened",
+      "session-ended",
+      "limit",
+    ]);
   });
 
   it("calls the session of a reconnection, over the WebSocket loopback", async () => {

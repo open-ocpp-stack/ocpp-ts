@@ -1371,6 +1371,11 @@ from:
   row that live connections have, throws what they threw or an `Error`, gives no event and
   leaves the link free, but the ids already drawn are spent: the station draws before the
   CSMS.
+- Every `session-opened` is followed by exactly one `session-ended`. A session that fails to
+  open once it has been told, because its transport throws in `subscribe` for instance, is
+  ended at once, after the events held for it, with `initiator` `local`: this side ends it.
+  Its connection id leaves the live connections, so the `ids` may give it again, and the
+  caller gets the error as it was thrown.
 - Listeners are isolated as those of a session: one that throws or rejects changes nothing for
   the protocol or for the other listeners. A slow one delays every session of the endpoint,
   not only the one whose event it gets.
