@@ -108,9 +108,55 @@ const LIFE: readonly string[] = [
   "connection-closed",
 ];
 
+/**
+ * What scenario 5 asks of `stream`, the events of a CSMS whose four
+ * connections (CP2 twice) interleaved while a duplicate of CP2 was refused.
+ */
+function expectInterleaved(stream: readonly EndpointEvent[]) {
+  // One number per event over the whole stream, refusals included.
+  const numbers = stream.map(({ endpointSequence }) => endpointSequence);
+  expect(numbers).toStrictEqual(numbers.map((_, index) => index + 1));
+  const rejected = stream.filter(({ type }) => type === "handshake-rejected");
+  expect(rejected).toStrictEqual([
+    expect.objectContaining({ identity: "CP2", failure: { kind: "duplicate-identity" } }),
+  ]);
+  expect(rejected.some((event) => connectionOf(event) !== undefined)).toBe(false);
+
+  const ids = opened(stream);
+  expect(ids).toHaveLength(4);
+  for (const id of ids) {
+    const own = stream.filter((event) => connectionOf(event) === id);
+    // Each connection in its own order, its frames within its session.
+    expect(ofConnection(stream, id).filter((type) => LIFE.includes(type))).toStrictEqual(LIFE);
+    const types = own.map(({ type }) => type);
+    const frames = types.flatMap((type, index) => (type === "frame" ? [index] : []));
+    expect(frames.length).toBeGreaterThan(0);
+    expect(Math.min(...frames)).toBeGreaterThan(types.indexOf("session-opened"));
+    expect(Math.max(...frames)).toBeLessThan(types.indexOf("session-ended"));
+    expect(new Set(own.map(({ identity }) => identity)).size).toBe(1);
+  }
+  expect(stream.filter(({ type }) => type === "session-opened")).toHaveLength(4);
+  expect(stream.filter(({ type }) => type === "session-ended")).toHaveLength(4);
+  // CP2's two connections, one after the other.
+  const cp2Ids = stream.flatMap((event) =>
+    event.type === "connection-opened" && event.identity === "CP2" ? [event.connectionId] : [],
+  );
+  expect(cp2Ids).toHaveLength(2);
+  // Interleaved indeed: some event of another connection lies within each
+  // connection's span. Which one, the test does not say.
+  for (const id of ids) {
+    const span = stream.flatMap((event, index) => (connectionOf(event) === id ? [index] : []));
+    const within = stream.slice(Math.min(...span), Math.max(...span) + 1);
+    expect(within.some((event) => ![id, undefined].includes(connectionOf(event)))).toBe(true);
+  }
+}
+
 describe("the one stream of a CSMS with several stations", () => {
   it("keeps each connection in order and pairs each session-opened with one session-ended", async () => {
-    const { told, station, wire, flush, listener } = bench({ duplicates: "refuse" });
+    const { csms, told, station, wire, flush, listener } = bench({ duplicates: "refuse" });
+    // The public stream, opened before the activity and read once it is over,
+    // large enough to drop nothing.
+    const stream = events(csms, { buffer: 4096 });
     const stations = [await station("CP1"), await station("CP2"), await station("CP3")];
     const [cp1, cp2, cp3] = stations.map(({ result }) => unwrap(result));
     if (cp1 === undefined || cp2 === undefined || cp3 === undefined) throw new Error("Missing");
@@ -133,42 +179,18 @@ describe("the one stream of a CSMS with several stations", () => {
     await close(listener);
     await flush();
 
-    // One number per event over the whole stream, refusals included.
-    const numbers = told.map(({ endpointSequence }) => endpointSequence);
-    expect(numbers).toStrictEqual(numbers.map((_, index) => index + 1));
-    const rejected = told.filter(({ type }) => type === "handshake-rejected");
-    expect(rejected).toStrictEqual([
-      expect.objectContaining({ identity: "CP2", failure: { kind: "duplicate-identity" } }),
-    ]);
-    expect(rejected.some((event) => connectionOf(event) !== undefined)).toBe(false);
-
-    const ids = opened(told);
-    expect(ids).toHaveLength(4);
-    for (const id of ids) {
-      const own = told.filter((event) => connectionOf(event) === id);
-      // Each connection in its own order, its frames within its session.
-      expect(ofConnection(told, id).filter((type) => LIFE.includes(type))).toStrictEqual(LIFE);
-      const types = own.map(({ type }) => type);
-      const frames = types.flatMap((type, index) => (type === "frame" ? [index] : []));
-      expect(frames.length).toBeGreaterThan(0);
-      expect(Math.min(...frames)).toBeGreaterThan(types.indexOf("session-opened"));
-      expect(Math.max(...frames)).toBeLessThan(types.indexOf("session-ended"));
-      expect(new Set(own.map(({ identity }) => identity)).size).toBe(1);
+    // What the stream holds now, without waiting for more: the recorder
+    // counts how many to read.
+    const read: EndpointEvent[] = [];
+    for (let index = 0; index < told.length; index += 1) {
+      const next = await stream.next();
+      if (next.done === true) break;
+      read.push(next.value);
     }
-    expect(told.filter(({ type }) => type === "session-opened")).toHaveLength(4);
-    expect(told.filter(({ type }) => type === "session-ended")).toHaveLength(4);
-    // CP2's two connections, one after the other.
-    const cp2Ids = told.flatMap((event) =>
-      event.type === "connection-opened" && event.identity === "CP2" ? [event.connectionId] : [],
-    );
-    expect(cp2Ids).toHaveLength(2);
-    // Interleaved indeed: some event of another connection lies within each
-    // connection's span. Which one, the test does not say.
-    for (const id of ids) {
-      const span = told.flatMap((event, index) => (connectionOf(event) === id ? [index] : []));
-      const within = told.slice(Math.min(...span), Math.max(...span) + 1);
-      expect(within.some((event) => ![id, undefined].includes(connectionOf(event)))).toBe(true);
-    }
+    expect(stream.dropped).toBe(0);
+    await stream.return();
+    expectInterleaved(read);
+    expectInterleaved(told);
   });
 });
 

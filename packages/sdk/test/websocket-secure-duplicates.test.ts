@@ -211,7 +211,9 @@ function renewed({ profile, security }: SecuredProfile): WebSocketSecurity {
 }
 
 describe("a listener closed while a reconnecting station is authorized again", () => {
-  it("aborts the handshake, opens nothing once authorize answers, and the station settles", async () => {
+  // The guards that ignore an authorize answer arriving after the abort
+  // (`handshake.done` in listen.ts) are not observable from outside.
+  it("aborts the pending authentication once, and the station schedules attempt 2 and stops", async () => {
     const hold = held(profile2.decide);
     let handshakes = 0;
     const csms = await secureCsms({
