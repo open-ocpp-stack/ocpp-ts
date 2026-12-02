@@ -257,6 +257,54 @@ describe("a request to upgrade", () => {
     });
     expect(told[1]).toMatchObject({ failure: { kind: "identity", reason: "missing" } });
   });
+
+  it("refuses a 1.6 identity beyond maxIdentityLength with 404, without the identity", () => {
+    const { csms, told } = setup();
+    const fake = adapter();
+    listen(csms, { server: fake.server, limits: { maxIdentityLength: 8 } });
+    const long = "CP".repeat(5);
+    expect(fake.request(`/ocpp/${long}`, ["ocpp1.6"]).answer).toStrictEqual({ refused: 404 });
+    expect(told).toStrictEqual([
+      {
+        type: "handshake-rejected",
+        failure: { kind: "identity", reason: "too-long" },
+        sequence: 1,
+        endpointSequence: 1,
+        at: expect.any(String),
+      },
+    ]);
+    expect(JSON.stringify(told)).not.toContain(long);
+    expect(fake.request("/ocpp/CP345678", ["ocpp1.6"]).answer).toStrictEqual({
+      accepted: "ocpp1.6",
+    });
+  });
+
+  it("takes a 1.6 identity of any length by default, or under an Infinity maximum", () => {
+    const long = "a".repeat(4096);
+    for (const limits of [undefined, { maxIdentityLength: Number.POSITIVE_INFINITY }]) {
+      const { csms } = setup();
+      const fake = adapter();
+      listen(csms, { server: fake.server, ...(limits !== undefined && { limits }) });
+      expect(fake.request(`/ocpp/${long}`, ["ocpp1.6"]).answer).toStrictEqual({
+        accepted: "ocpp1.6",
+      });
+    }
+  });
+
+  it("keeps the 48 characters of a 2.x identity, whatever maxIdentityLength", () => {
+    for (const maxIdentityLength of [8, 100]) {
+      const { csms, told } = setup([offer16, offer201]);
+      const fake = adapter();
+      listen(csms, { server: fake.server, limits: { maxIdentityLength } });
+      const at = fake.request(`/ocpp/${"a".repeat(48)}`, ["ocpp2.0.1"]);
+      expect(at.answer).toStrictEqual({ accepted: "ocpp2.0.1" });
+      const beyond = fake.request(`/ocpp/${"b".repeat(49)}`, ["ocpp2.0.1"]);
+      expect(beyond.answer).toStrictEqual({ refused: 404 });
+      expect(told.filter(({ type }) => type === "handshake-rejected")).toMatchObject([
+        { failure: { kind: "identity", reason: "too-long" } },
+      ]);
+    }
+  });
 });
 
 describe("a session that fails to open", () => {
@@ -391,6 +439,33 @@ describe("the limits of a listener", () => {
     expect(() => listen(csms, { server: fake.server, onConnection: true as never })).toThrow(
       "The onConnection of a listener must be a function",
     );
+  });
+
+  it.each([0, -1, 1.5, Number.NaN, 2 ** 31, Number.NEGATIVE_INFINITY, "10"])(
+    "throws a TypeError on a maxIdentityLength of %o, before listening",
+    (maxIdentityLength) => {
+      const { csms } = setup();
+      let listened = false;
+      const server: ServerAdapter = {
+        listen: () => {
+          listened = true;
+          return () => {};
+        },
+      };
+      const limits = { maxIdentityLength } as never;
+      expect(() => listen(csms, { server, limits })).toThrow(
+        new TypeError("maxIdentityLength must be an integer from 1 to 2^31 - 1, or Infinity"),
+      );
+      expect(listened).toBe(false);
+    },
+  );
+
+  it("takes a maxIdentityLength from 1 to 2^31 - 1", () => {
+    const { csms } = setup();
+    for (const maxIdentityLength of [1, 2 ** 31 - 1]) {
+      const limits = { maxIdentityLength };
+      expect(() => listen(csms, { server: adapter().server, limits })).not.toThrow();
+    }
   });
 
   it("throws a TypeError on limits that are not an object", () => {

@@ -1445,11 +1445,12 @@ export async function watch(): Promise<number> {
   event, as [events](#events) says: the message id of a `refused-frame` has 37 UTF-16 code
   units at most, every other message id 36 (J16 §4.1.4, P4 §4.1.4), and the identity of a
   2.0.1 or 2.1 station 48 characters (J201 §3.1.1, J21 §3.1.1).
-- Some strings have no length limit in the SDK, and only `bufferBytes` bounds what a stream
-  holds of them: the identity of a 1.6 station (OCPP 1.6 gives no maximum: the WebSocket
-  transport is bounded by the runtime's request header limit, the memory transport by
-  nothing; an opt-in maximum is tracked by [#231][i231]), and a `connectionId` from a custom
-  `ids` port.
+- Some strings have no length limit in the SDK by default, and only `bufferBytes` bounds what
+  a stream holds of them: the identity of a 1.6 station (OCPP 1.6 gives no maximum: the
+  WebSocket transport is bounded by the runtime's request header limit, or by the
+  `maxIdentityLength` a listener opts into, in UTF-16 code units, the memory transport by
+  nothing), and a `connectionId` from a custom `ids` port. A 1.6 identity refused beyond
+  `maxIdentityLength` is told without the identity.
 
 The stream is the sink: read it with `for await`, at the pace of the reader. No sink API is
 offered, as it would add nothing to it: a slow reader never blocks the transport, since the
@@ -1473,7 +1474,6 @@ A reader that writes events elsewhere does it in its loop, and bounds that write
 [i27]: https://github.com/open-ocpp-stack/ocpp-ts/issues/27
 [i28]: https://github.com/open-ocpp-stack/ocpp-ts/issues/28
 [i214]: https://github.com/open-ocpp-stack/ocpp-ts/issues/214
-[i231]: https://github.com/open-ocpp-stack/ocpp-ts/issues/231
 [i30]: https://github.com/open-ocpp-stack/ocpp-ts/issues/30
 [i31]: https://github.com/open-ocpp-stack/ocpp-ts/issues/31
 [i54]: https://github.com/open-ocpp-stack/ocpp-ts/issues/54

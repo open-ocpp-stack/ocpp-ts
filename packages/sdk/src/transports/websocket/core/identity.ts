@@ -15,7 +15,8 @@ const failure = (reason: IdentityFailure["reason"]): Result<never, IdentityFailu
 /**
  * From 2.0.1, an identifierString (P2-201 §2.1.4, P2-21 §2.1.4) where "the colon
  * ':' character SHALL NOT be used", of at most 48 characters (J201 §3.1.1, J21
- * §3.1.1). 1.6 gives neither a charset nor a maximum length: none is invented.
+ * §3.1.1). 1.6 gives neither a charset nor a maximum length: none is invented,
+ * but a listener can opt into a maximum (see `decodeIdentity`).
  */
 // From a string: the sources keep "@" out of their code (functional-csms.test.ts).
 const identifierString = new RegExp("^[A-Za-z0-9*\\-_=+|@.]*$");
@@ -42,9 +43,15 @@ function check(identity: string, version: Version): Result<string, IdentityFailu
 /**
  * CSMS side: the identity of the last segment of `path`, percent-decoded, and
  * valid for `version`. What follows a `?` or a `#` is left out: no query reaches
- * an identity. A `+` stays one, as in any path.
+ * an identity. A `+` stays one, as in any path. On 1.6, `maxLength` is the most
+ * UTF-16 code units of the decoded identity, which the listener opts into
+ * (implementation policy, #231): no maximum by default. 2.x keeps its 48.
  */
-export function decodeIdentity(path: string, version: Version): Result<string, IdentityFailure> {
+export function decodeIdentity(
+  path: string,
+  version: Version,
+  maxLength = Number.POSITIVE_INFINITY,
+): Result<string, IdentityFailure> {
   const end = path.search(/[?#]/);
   const bare = end === -1 ? path : path.slice(0, end);
   const segment = bare.slice(bare.lastIndexOf("/") + 1);
@@ -56,7 +63,9 @@ export function decodeIdentity(path: string, version: Version): Result<string, I
   } catch {
     return failure("malformed");
   }
-  return check(identity, version);
+  const checked = check(identity, version);
+  if (checked.ok && version === "1.6" && identity.length > maxLength) return failure("too-long");
+  return checked;
 }
 
 /**

@@ -17,7 +17,7 @@ import { closable, shutdown } from "./close.js";
 import { boundClose, DEFAULT_MAX_FRAME_BYTES, utf8Length } from "./core/bridge.js";
 import type { SocketLimits } from "./core/bridge.js";
 import { decodeIdentity, identityKey } from "./core/identity.js";
-import { checkCount, checkDelay, checkSocketLimits } from "./core/limits.js";
+import { checkCount, checkDelay, checkLength, checkSocketLimits } from "./core/limits.js";
 import type { ServerAdapter, UpgradeRequest } from "./core/server.js";
 import { relay } from "./core/socket.js";
 import type { AcceptedSocket, SocketListener } from "./core/socket.js";
@@ -59,6 +59,14 @@ export interface WebSocketListenerLimits extends SocketLimits {
    * 1,048,576 (1 MiB) by default. Beyond, as beyond `maxKeptFrames`.
    */
   readonly maxKeptBytes?: number;
+  /**
+   * The most UTF-16 code units (`length`) of a 1.6 identity, counted once
+   * percent-decoded: no maximum by default, as OCPP 1.6 gives none; Infinity
+   * says so too. Otherwise an integer from 1 to 2^31 - 1. Beyond, 404, told as
+   * `identity` / `too-long` without the identity. A 2.0.1 or 2.1 identity keeps
+   * its 48 characters (J201 §3.1.1, J21 §3.1.1), whatever this maximum.
+   */
+  readonly maxIdentityLength?: number;
 }
 
 /** A connection that a listener accepted, with its session: read-only. */
@@ -358,6 +366,7 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
     checkCount(limits.maxConnections, "maxConnections");
   }
   checkDelay(limits.handshakeTimeoutMs, "handshakeTimeoutMs", 0, true);
+  checkLength(limits.maxIdentityLength, "maxIdentityLength");
   const security = checkListenerSecurity(options);
   const overrides = checkConnectionCompatibility(
     compatibility === undefined ? undefined : { csms: compatibility },
@@ -372,6 +381,7 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
     maxConnections: Number.POSITIVE_INFINITY,
     maxKeptFrames: 64,
     maxKeptBytes: 1_048_576,
+    maxIdentityLength: Number.POSITIVE_INFINITY,
     // `checkSocketLimits` left out those given as undefined: the defaults stay.
     ...limits,
   };
@@ -496,7 +506,12 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
       return unnegotiated(request);
     }
     const { subprotocol, offer } = selected.value;
-    const decoded = decodeIdentity(request.connection.path, offer.version);
+    const decoded = decodeIdentity(
+      request.connection.path,
+      offer.version,
+      bounds.maxIdentityLength,
+    );
+    // Without the identity, which a refusal for its length would otherwise tell unbounded.
     if (!decoded.ok) {
       reject(decoded.error);
       return request.refuse(statuses.identity);
