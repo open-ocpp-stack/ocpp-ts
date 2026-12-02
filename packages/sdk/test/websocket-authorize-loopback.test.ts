@@ -9,10 +9,15 @@ import WebSocket from "ws";
 
 import { createCsms, createStation, onEvent } from "../src/index.js";
 import type { EndpointEvent } from "../src/index.js";
+import { bunServerAdapter } from "../src/transports/websocket/adapters/bun-server.js";
+import type { BunServer } from "../src/transports/websocket/adapters/bun-server.js";
 import { wsClient } from "../src/transports/websocket/adapters/ws-client.js";
 import type { AuthorizeRequest } from "../src/transports/websocket/authorize.js";
 import { close } from "../src/transports/websocket/close.js";
-import { encodeBasicAuthorization } from "../src/transports/websocket/core/basic-auth.js";
+import {
+  BASIC_CHALLENGE,
+  encodeBasicAuthorization,
+} from "../src/transports/websocket/core/basic-auth.js";
 import { connectWebSocket } from "../src/transports/websocket/connect.js";
 import { listenWebSocket } from "../src/transports/websocket/listen.js";
 import type { WebSocketSecurity } from "../src/transports/websocket/security.js";
@@ -229,5 +234,41 @@ describe("a station that leaves while authorize runs", () => {
     await until(() => answers.length === 2);
     answers[1]?.({ ok: true });
     expect((await next).ok).toBe(true);
+  });
+});
+
+// Both server adapters write a 401 by hand: the same challenge from each (#228).
+describe("the 401 of the ws and the Bun server adapters", () => {
+  it("carries the same Basic challenge on each", async () => {
+    const authorization = encodeBasicAuthorization("AL1000", fromHex(WRONG));
+    const viaWs = await listening({ profile: 1 }, () => ({ ok: false }));
+    const fromWs = await rawUpgrade(viaWs.url, "/ocpp/AL1000", {
+      "Sec-WebSocket-Protocol": "ocpp1.6",
+      Authorization: authorization,
+    });
+    const adapter = bunServerAdapter();
+    const listener = listenWebSocket(createCsms({ offers: [offer16] }), {
+      server: adapter,
+      limits: { pingIntervalMs: 0 },
+      security: { profile: 1 },
+      authorize: () => ({ ok: false }),
+    });
+    later(() => close(listener));
+    // A Bun server that upgrades nothing: the request is refused before.
+    const bun: BunServer = { upgrade: () => false, requestIP: () => ({ address: "127.0.0.1" }) };
+    const fromBun = await adapter.fetch(
+      new Request("http://127.0.0.1:8080/ocpp/AL1000", {
+        headers: {
+          Connection: "Upgrade",
+          Upgrade: "websocket",
+          "Sec-WebSocket-Protocol": "ocpp1.6",
+          Authorization: authorization,
+        },
+      }),
+      bun,
+    );
+    expect([fromWs.status, fromBun?.status]).toStrictEqual([401, 401]);
+    expect(fromBun?.headers.get("www-authenticate")).toBe(fromWs.headers["www-authenticate"]);
+    expect(fromWs.headers["www-authenticate"]).toBe(BASIC_CHALLENGE);
   });
 });

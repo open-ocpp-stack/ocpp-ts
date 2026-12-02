@@ -17,6 +17,7 @@
 // `handleProtocols(protocols, request)`, whose falsy value completes the
 // handshake without a Sec-WebSocket-Protocol header (`completeUpgrade`). A
 // `WebSocketServer` built by the host could not guarantee either.
+import { BASIC_CHALLENGE } from "../core/basic-auth.js";
 import type { ServerAdapter, UpgradeRequest } from "../core/server.js";
 import type { AcceptedSocket, ConnectionInfo } from "../core/socket.js";
 import { parseProtocols } from "../core/subprotocol.js";
@@ -169,9 +170,8 @@ export function wsServerAdapter(WebSocketServer: WsServerClass, http: WsHttpServ
             if (!once()) return;
             const reason = reasons[status] ?? "Error";
             // HTTP's rule, not OCPP's: a 401 MUST carry WWW-Authenticate
-            // (RFC 7235 §3.1), and Basic requires its realm (RFC 7617 §2).
-            // No charset parameter: a 1.6 AuthorizationKey need not be UTF-8.
-            const challenge = status === 401 ? 'WWW-Authenticate: Basic realm="OCPP"\r\n' : "";
+            // (RFC 9110 §15.5.2), see `BASIC_CHALLENGE`.
+            const challenge = status === 401 ? `WWW-Authenticate: ${BASIC_CHALLENGE}\r\n` : "";
             socket.write(`HTTP/1.1 ${status} ${reason}\r\n${challenge}Connection: close\r\n\r\n`);
             socket.destroy();
           },

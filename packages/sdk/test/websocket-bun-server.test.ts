@@ -14,6 +14,7 @@ import type {
   BunServerWebSocket,
 } from "../src/transports/websocket/adapters/bun-server.js";
 import { close } from "../src/transports/websocket/close.js";
+import { BASIC_CHALLENGE } from "../src/transports/websocket/core/basic-auth.js";
 import type { UpgradeRequest } from "../src/transports/websocket/core/server.js";
 import type { AcceptedSocket, SocketListener } from "../src/transports/websocket/core/socket.js";
 import { listenWebSocket } from "../src/transports/websocket/listen.js";
@@ -187,7 +188,8 @@ describe("the Bun server adapter", () => {
     const { adapter, requests } = listening();
     const { server } = fakeServer();
     const statuses: (number | undefined)[] = [];
-    for (const answer of [409, 503, "abort"] as const) {
+    const challenges: (string | null | undefined)[] = [];
+    for (const answer of [401, 404, 409, 503, "abort"] as const) {
       const pending = adapter.fetch(upgradeRequest("/CP1"), server);
       const request = requests.at(-1);
       if (answer === "abort") request?.abort();
@@ -196,9 +198,12 @@ describe("the Bun server adapter", () => {
       request?.refuse(404);
       const response = await pending;
       statuses.push(response?.status);
+      challenges.push(response?.headers.get("www-authenticate"));
       expect(response?.headers.get("connection")).toBe("close");
     }
-    expect(statuses).toStrictEqual([409, 503, 503]);
+    expect(statuses).toStrictEqual([401, 404, 409, 503, 503]);
+    // The Basic challenge on a 401 only, as the ws adapter writes it.
+    expect(challenges).toStrictEqual([BASIC_CHALLENGE, null, null, null, null]);
   });
 
   it("answers 426 to a request that is no upgrade, and 503 when nothing listens", async () => {
@@ -393,6 +398,8 @@ describe("the Bun server adapter under Bun", () => {
       absent: { status: 101, protocol: null, extensions: deflate },
       identity: { status: 404 },
       duplicate: { status: 409 },
+      // Profile 1, credentials refused: the challenge RFC 9110 §15.5.2 requires.
+      unauthorized: { status: 401, challenge: 'Basic realm="OCPP"' },
       plain: { status: 426 },
       // Delivered whole: the bridge refuses it as no OCPP frame, and the station closes.
       atLimit: {

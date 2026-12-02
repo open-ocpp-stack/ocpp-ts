@@ -817,10 +817,13 @@ other `ok` (missing, `"false"`, `0`), is ignored, and the refusal stays 401;
 on `ok: true` it is ignored too. At profile 3 it is a refusal too, answered with 404,
 not dropped as `identity-mismatch`. At profiles 1 and 2, step 6 runs first, so
 only a request whose Basic username is the identity reaches `authorize`.
-The 401 answer carries `WWW-Authenticate: Basic realm="OCPP"`: HTTP's rule,
-not OCPP's, since a 401 "MUST send a WWW-Authenticate header field" (RFC 7235
-§3.1), and Basic requires a realm (RFC 7617 §2). It has no `charset`
-parameter, since a 1.6 key is not UTF-8. The other refusals carry none.
+The 401 answer carries `WWW-Authenticate: Basic realm="OCPP"`, from the `ws`
+and the `Bun.serve` adapters alike: HTTP's rule, not OCPP's, since "The server
+generating a 401 response MUST send a WWW-Authenticate header field (Section
+11.6.1) containing at least one challenge applicable to the target resource"
+(RFC 9110 §15.5.2), and in a Basic challenge "The authentication parameter
+'realm' is REQUIRED" (RFC 7617 §2). It has no `charset` parameter, since a 1.6
+key is not UTF-8. The other refusals carry none.
 
 **Duplicates after `authorize`.** A second connection of an identity is
 considered only once `authorize` accepted it: an unauthorized peer never
