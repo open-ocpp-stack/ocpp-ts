@@ -106,9 +106,13 @@ export function openConnection(
   let transport: ReturnType<typeof bridgeSocket> | undefined;
   let early: { readonly code: number | undefined } | undefined;
   let session: unknown;
-  // Whether `openSession` returned: the session API knows the session only then,
-  // while `session-opened` is told before. A drain asked from its listeners
-  // starts once `openSession` returned, which it has by the next microtask.
+  // Whether `openSession` returned: the session API knows the session only then.
+  // Kept (#226) for the two cases it still guards. A drain asked from a
+  // `connection-opened` listener, before the session exists, waits for the
+  // next microtask, by which `openSession` returned, and so reaches the
+  // session. A session set by `created` but never registered, because its open
+  // failed (#253), is never drained: `drainSession` would refuse it with a
+  // `TypeError`.
   let ready = false;
   const drained = (): Promise<void> =>
     session === undefined || !ready

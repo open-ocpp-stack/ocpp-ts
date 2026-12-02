@@ -423,6 +423,21 @@ describe("a session that fails to open", () => {
       expect(time.pending).toBe(0);
     },
   );
+
+  // #226: its session never registered, so a drain has nothing to wait for.
+  it("lets a drain of the listener close while its connection ends", async () => {
+    const { time, told, csms } = setup();
+    const fake = adapter();
+    const listener = listen(csms, { server: fake.server });
+    failing.error = new Error("Faulty");
+    const socket = fake.request("/CP1", ["ocpp1.6"]).complete();
+
+    // At once: the connection is still live, closing with 1011.
+    await expect(close(listener, { drain: 5000 })).resolves.toBeUndefined();
+    expect(socket.closes).toStrictEqual([1011]);
+    expect(told.at(-1)).toMatchObject({ type: "connection-closed", code: 1011 });
+    expect(time.pending).toBe(0);
+  });
 });
 
 describe("the limits of a listener", () => {

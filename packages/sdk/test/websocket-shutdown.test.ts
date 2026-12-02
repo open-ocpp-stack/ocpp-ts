@@ -21,6 +21,7 @@ import type {
 import { connectWebSocket } from "../src/transports/websocket/connect.js";
 import { listenWebSocket } from "../src/transports/websocket/listen.js";
 import type { WebSocketListenerLimits } from "../src/transports/websocket/listen.js";
+import { openConnection } from "../src/transports/websocket/open.js";
 import type { OpenConnection } from "../src/transports/websocket/open.js";
 import { deferred } from "./rpc-integration-pair.js";
 import { offer16, offer21, untyped } from "./session-peer.js";
@@ -499,6 +500,39 @@ describe("closing a listener", () => {
     expect(given).toStrictEqual([]);
     expect(live.log).toStrictEqual(["close 1001"]);
     expect(listener.state).toBe("closed");
+    expect(time.pending).toBe(0);
+  });
+
+  // #226: asked before the session exists, the drain still reaches it.
+  it("drains the session of a connection whose drain is asked from connection-opened", async () => {
+    const time = createVirtualTime();
+    const endpoint = createCsms({ offers: [offer16], ...time, ids: createSeededIds(1) });
+    const internals = endpointInternals(endpoint, "csms");
+    const offer = internals.offers[0];
+    if (offer === undefined) throw new Error("No offer");
+    let connection: OpenConnection | undefined;
+    let drained: Promise<void> | undefined;
+    internals.events.on((event) => {
+      if (event.type === "connection-opened") drained = connection?.drain();
+    });
+    const fake = fakeSocket("ocpp1.6");
+    const opened = openConnection(internals, {
+      role: "csms",
+      offer,
+      socket: fake.socket,
+      identity: "CP1",
+      limits: noPing,
+      closeBoundMs: 10_000,
+      opening: { opened: (given) => void (connection = given) },
+    });
+    expect(drained).toBeDefined();
+    await drained;
+    // The session takes no CALL of the application any more.
+    const outcome = await untyped(call, opened.session, "GetConfiguration", {});
+    expect(outcome).toMatchObject({ ok: false, error: { kind: "closed" } });
+    expect(fake.frames()).toStrictEqual([]);
+    opened.close();
+    await opened.ended;
     expect(time.pending).toBe(0);
   });
 
