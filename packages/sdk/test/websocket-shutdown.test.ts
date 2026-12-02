@@ -309,13 +309,17 @@ function csms(options: { limits?: WebSocketListenerLimits; socket?: SocketOption
   endpointInternals(endpoint, "csms").events.on((event) => told.push(event));
   const fake = fakeServer(options.socket);
   const given: string[] = [];
+  const sessions: unknown[] = [];
   const listener = listenWebSocket(endpoint, {
     server: fake.server,
     limits: options.limits ?? noPing,
-    onConnection: ({ identity }) => void given.push(identity),
+    onConnection: ({ identity, session }) => {
+      given.push(identity);
+      sessions.push(session);
+    },
   });
   const flush = () => time.advance(0);
-  return { endpoint, time, told, listener, gate, flush, given, request: fake.request };
+  return { endpoint, time, told, listener, gate, flush, given, sessions, request: fake.request };
 }
 
 /** The events of the connection `id` after its `connection-closed`. */
@@ -416,6 +420,48 @@ describe("closing a listener", () => {
     live.giveUp(1006, false);
     await time.advance(0);
     expect(told).toHaveLength(count);
+  });
+
+  it("settles its CALL in flight and ends within the handshake timeout after a write timeout on a socket without terminate", async () => {
+    const { time, told, listener, sessions, flush, request } = csms({
+      limits: { pingIntervalMs: 0, writeTimeoutMs: 100 },
+      socket: { held: true, silent: true, untermable: true },
+    });
+    const live = request("/CP1");
+    await flush();
+    const outcomes: unknown[] = [];
+    const pending = (untyped(call, sessions[0], "ClearCache", {}) as Promise<unknown>).then(
+      (outcome) => void outcomes.push(outcome),
+    );
+    await time.advance(99);
+    expect(live.log.filter((entry) => entry.startsWith("close"))).toStrictEqual([]);
+    expect(outcomes).toStrictEqual([]);
+    await time.advance(1);
+    await pending;
+    // 1006 is reserved: the wire only ever sees 1001.
+    expect(live.log.filter((entry) => !entry.startsWith("["))).toStrictEqual(["close 1001"]);
+    expect(outcomes).toStrictEqual([
+      expect.objectContaining({
+        ok: false,
+        error: expect.objectContaining({ kind: "outcome-unknown", reason: "transport" }),
+      }),
+    ]);
+    const ends = () => told.filter((event) => event.type === "connection-closed");
+    let closed = false;
+    const closing = close(listener).then(() => (closed = true));
+    await time.advance(9999);
+    expect(closed).toBe(false);
+    expect(ends()).toStrictEqual([]);
+    await time.advance(1);
+    expect(closed).toBe(true);
+    await closing;
+    expect(ends()).toStrictEqual([
+      expect.objectContaining({ code: 1006, clean: false, initiator: "limit" }),
+    ]);
+    expect(told.filter((event) => event.type === "session-ended")).toHaveLength(1);
+    expect(listener.state).toBe("closed");
+    expect(live.log.filter((entry) => !entry.startsWith("["))).toStrictEqual(["close 1001"]);
+    expect(time.pending).toBe(0);
   });
 
   // `session-opened` is told before the listener has its connection back.
