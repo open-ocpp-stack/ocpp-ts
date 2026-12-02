@@ -332,6 +332,14 @@ edition, and counts SENDs.
   station connects again, nothing of its ids is remembered. A generator that gives one of the ids remembered, or one in use on the connection,
   is asked again, up to 16 times. An id repeated after 256 others is not caught: it is sent, and a
   late reply to the first message with it may settle the new CALL.
+- A CSMS keys that memory, and its [orphaned handlers](#limits), on the identity as
+  `identityCase` says, alike over WebSocket (`listenWebSocket`) and over memory (`connectMemory`):
+  a 2.x identity in ASCII lowercase, as 2.0.1 and 2.1 make it case-insensitive (P2-201 §2.1.4,
+  P2-21 §2.1.4), and any other version too by default, `"insensitive"`, so `CP1` and `cp1` share
+  them; `"sensitive"` keeps the case of a 1.6 identity (implementation policy, see
+  [a second connection of an identity](websocket.md#a-second-connection-of-an-identity)). A
+  station keys them on the identity as given, over both transports. Events carry the identity as
+  given on either side.
 - That memory is one endpoint's. Endpoints in several processes or hosts that send for one station
   identity, one after the other or side by side, share none of it: only their generators keep the
   scope, so they must not repeat each other's ids either.
@@ -731,7 +739,9 @@ would handle.
 **Handlers that outlive their connection.** When a connection ends, the handlers that
 have not ended, overdue or not, are orphaned: their signal aborts, and what they give is
 ignored, but JavaScript cannot stop them. The endpoint keeps counting them, by station
-identity and in all, until each one ends. The count of an identity also holds the handlers
+identity and in all, until each one ends. A CSMS counts an identity under the key of its
+[message ids](#message-ids-and-late-replies), which folds its case by default, a station
+under the identity as given. The count of an identity also holds the handlers
 still running in its open sessions. While at least `maxOrphanedPerIdentity` are left of an
 identity, not counting those of the session that receives the message, that session
 answers a new CALL `GenericError` and drops a new SEND, as above the bound, and emits
