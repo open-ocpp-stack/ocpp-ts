@@ -148,10 +148,11 @@ export function bridgeSocket(
     /**
      * Milliseconds a closing handshake this side started may take before the
      * socket is terminated or, without `terminate`, the connection ended here
-     * (1006, not clean, initiator `local`): none by default. It bounds too the
-     * 1001 close that stands in for `terminate` when no pong came or a write
-     * did not end: the connection then ends here with 1006, not clean, and
-     * the initiator `network` or `limit`.
+     * (1006, not clean, and the initiator of the close): none by default. It
+     * bounds every close of this side: a local one (initiator `local`), the
+     * 1009 or 1003 of a limit (`limit`), and the 1001 close that stands in
+     * for `terminate` when no pong came (`network`) or a write did not end
+     * (`limit`).
      */
     readonly closeBoundMs?: number;
   },
@@ -230,7 +231,7 @@ export function bridgeSocket(
       return;
     }
     const { closeBoundMs } = options;
-    if ((abrupt || why === "local") && closeBoundMs !== undefined) {
+    if (closeBoundMs !== undefined) {
       // Canceled with the other timers once the socket has closed, so armed
       // before `close`, within which a runtime may tell it. A socket without
       // `terminate` (a WHATWG `WebSocket`) is ended here: what its runtime
