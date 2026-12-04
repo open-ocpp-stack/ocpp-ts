@@ -78,6 +78,20 @@ const plainServed = Bun.serve({
     },
   },
 });
+// A third CSMS at security profile 1, whose `authorize` refuses every station.
+const securedAdapter = bunServerAdapter();
+const securedListener = listenWebSocket(createCsms({ offers: [offer16] }), {
+  server: securedAdapter,
+  security: { profile: 1 },
+  authorize: () => ({ ok: false }),
+  limits: { pingIntervalMs: 0 },
+});
+const securedServed = Bun.serve({
+  port: 0,
+  hostname: "127.0.0.1",
+  fetch: securedAdapter.fetch,
+  websocket: securedAdapter.websocket,
+});
 const sockets: { destroy(): void }[] = [];
 
 /** The status line and headers of the answer to a request written by hand. */
@@ -182,6 +196,22 @@ try {
     identity: { status: (await handshake("/ocpp/", "ocpp1.6")).status },
     duplicate: { status: (await handshake("/ocpp/CP1", "ocpp1.6")).status },
     plain: { status: (await raw("/ocpp/CP6", {})).status },
+    unauthorized: await (async () => {
+      const answer = await raw(
+        "/ocpp/AL1000",
+        {
+          ...upgrade,
+          "Sec-WebSocket-Protocol": "ocpp1.6",
+          // "AL1000:" then the key "secret": `authorize` refuses it.
+          Authorization: `Basic ${btoa("AL1000:secret")}`,
+        },
+        securedServed.port,
+      );
+      return {
+        status: answer.status,
+        challenge: answer.headers.get("www-authenticate") ?? null,
+      };
+    })(),
     atLimit: await frame("/ocpp/CP7", maxFrameBytes),
     beyondLimit: await frame("/ocpp/CP8", maxFrameBytes + 1),
     // Bun hands `fetch` a URL whose dot segments, even percent-encoded, are
@@ -206,6 +236,8 @@ try {
   for (const socket of sockets) socket.destroy();
   await close(listener);
   await close(plainListener);
+  await close(securedListener);
   served.stop(true);
   plainServed.stop(true);
+  securedServed.stop(true);
 }

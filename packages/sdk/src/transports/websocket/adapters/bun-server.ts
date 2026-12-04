@@ -31,6 +31,7 @@
 // - the URL `fetch` gets is `https:` under `Bun.serve({ tls })` and `http:`
 //   without, whatever the Host or X-Forwarded-Proto headers say (probe of Bun
 //   1.4.5, 2026-11-27, a self-signed certificate on the loopback).
+import { BASIC_CHALLENGE } from "../core/basic-auth.js";
 import type { ServerAdapter, UpgradeRequest } from "../core/server.js";
 import { relay } from "../core/socket.js";
 import { parseProtocols } from "../core/subprotocol.js";
@@ -223,7 +224,9 @@ export function bunServerAdapter(): BunServerAdapter {
             done(undefined);
           },
           refuse(status) {
-            if (once()) resolve(answer(status));
+            if (!once()) return;
+            // A 401 carries its challenge, as the ws adapter writes it.
+            resolve(answer(status, status === 401 ? { "WWW-Authenticate": BASIC_CHALLENGE } : {}));
           },
           // Implementation policy: the closest Bun allows to dropping it.
           abort() {

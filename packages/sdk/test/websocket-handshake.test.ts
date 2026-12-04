@@ -226,6 +226,52 @@ describe("the station identity of a path", () => {
       });
     }
   });
+
+  it("has at most the maximum a 1.6 listener opts into, in UTF-16 code units once decoded", () => {
+    const tooLong = { ok: false, error: { kind: "identity", reason: "too-long" } };
+    expect(decodeIdentity("/" + "a".repeat(8), "1.6", 8)).toEqual({
+      ok: true,
+      value: "a".repeat(8),
+    });
+    expect(decodeIdentity("/" + "a".repeat(9), "1.6", 8)).toEqual(tooLong);
+    // Counted after percent-decoding: 24 characters on the wire, 8 identity units.
+    expect(decodeIdentity("/" + "%41".repeat(8), "1.6", 8)).toEqual({
+      ok: true,
+      value: "A".repeat(8),
+    });
+    // U+212A KELVIN SIGN: three UTF-8 bytes, nine wire characters, one UTF-16 unit.
+    const kelvin = encodeURIComponent("K");
+    expect(decodeIdentity("/" + kelvin.repeat(8), "1.6", 8)).toMatchObject({ ok: true });
+    expect(decodeIdentity("/" + kelvin.repeat(9), "1.6", 8)).toEqual(tooLong);
+    // U+1F600, outside the BMP: two UTF-16 units.
+    expect(decodeIdentity("/" + encodeURIComponent("\u{1F600}").repeat(4), "1.6", 8)).toMatchObject(
+      { ok: true },
+    );
+    expect(decodeIdentity("/a" + encodeURIComponent("\u{1F600}").repeat(4), "1.6", 8)).toEqual(
+      tooLong,
+    );
+    // The other refusals come first.
+    expect(decodeIdentity("/ocpp/..", "1.6", 1)).toEqual({
+      ok: false,
+      error: { kind: "identity", reason: "malformed" },
+    });
+    // Infinity, as no maximum, bounds nothing.
+    const long = "a".repeat(4096);
+    expect(decodeIdentity("/" + long, "1.6", Number.POSITIVE_INFINITY)).toEqual({
+      ok: true,
+      value: long,
+    });
+  });
+
+  it("keeps its 48 characters from 2.0.1, whatever the 1.6 maximum", () => {
+    for (const version of ["2.0.1", "2.1"] as const) {
+      expect(decodeIdentity("/" + "a".repeat(48), version, 8)).toMatchObject({ ok: true });
+      expect(decodeIdentity("/" + "a".repeat(49), version, 100)).toEqual({
+        ok: false,
+        error: { kind: "identity", reason: "too-long" },
+      });
+    }
+  });
 });
 
 describe("the path segment of a station identity", () => {

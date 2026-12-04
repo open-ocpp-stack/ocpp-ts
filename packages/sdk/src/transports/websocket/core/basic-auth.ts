@@ -6,6 +6,16 @@
 // would turn into two UTF-8 bytes. Uses only `btoa`, `atob`, `TextEncoder`
 // and `TextDecoder`, which every runtime has: no runtime is imported.
 
+/**
+ * The `WWW-Authenticate` value of a 401, the same from every server adapter.
+ * HTTP's rule, not OCPP's: "The server generating a 401 response MUST send a
+ * WWW-Authenticate header field (Section 11.6.1) containing at least one
+ * challenge applicable to the target resource" (RFC 9110 §15.5.2), and in a
+ * Basic challenge "The authentication parameter 'realm' is REQUIRED" (RFC 7617
+ * §2). No charset parameter: a 1.6 AuthorizationKey need not be UTF-8.
+ */
+export const BASIC_CHALLENGE = 'Basic realm="OCPP"';
+
 const COLON = 0x3a;
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 

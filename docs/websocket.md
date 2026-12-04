@@ -207,11 +207,19 @@ are left out.
 From 2.0.1, the identity is an identifierString (P2-201 §2.1.4, P2-21 §2.1.4)
 where "the colon ":" character SHALL NOT be used", and "The maximum length of
 the Charging Station identity is: 48 characters." (J201 §3.1.1, J21 §3.1.1). 1.6
-gives neither a charset nor a length, and none is invented: any non-empty
-identity passes on 1.6, but `.` and `..`. These two are dot segments, which URL
-parsers and runtimes remove from a path, percent-encoded or not (RFC 3986
-§5.2.4): both sides refuse them as `malformed`, on every version
+gives neither a charset nor a length, and none is invented: by default, any
+non-empty identity passes on 1.6, but `.` and `..`. These two are dot segments,
+which URL parsers and runtimes remove from a path, percent-encoded or not (RFC
+3986 §5.2.4): both sides refuse them as `malformed`, on every version
 (implementation policy).
+
+A listener can opt into a maximum for 1.6 with `limits.maxIdentityLength`
+(implementation policy, see [limits](#limits)): the most UTF-16 code units
+(`length`) of the identity once percent-decoded, so `%41` counts one, and so
+does U+212A KELVIN SIGN, three bytes in UTF-8. A longer 1.6 identity is refused
+as `too-long`, with 404, and its `handshake-rejected` event carries no
+identity, as for every identity the listener cannot take. It changes nothing on
+2.0.1 and 2.1, whose 48 characters stay.
 
 The CSMS checks the identity for the version it selected, and refuses an
 invalid one with 404 before any upgrade. The specifications ask for 404 only
@@ -498,13 +506,16 @@ without a default).
 | `maxConnections`       | none          | 503 (listener); counts the pending handshakes and the live                                                                       |
 | `maxKeptFrames`        | 64            | `kept`; the replacement is terminated, or closed with 1000 ([second connection](#a-second-connection-of-an-identity)) (listener) |
 | `maxKeptBytes`         | 1 MiB (UTF-8) | `kept`; the replacement is terminated, or closed with 1000 ([second connection](#a-second-connection-of-an-identity)) (listener) |
+| `maxIdentityLength`    | none          | 404, `identity` / `too-long` (listener, 1.6 only: see [identity](#identity))                                                     |
 
 An invalid limit is a programmer error: `listenWebSocket` and
 `connectWebSocket` throw a `TypeError` before any I/O. `maxFrameBytes` is an
 integer from 1 to 2^31 − 1; `maxPendingHandshakes`, `maxKeptFrames`,
 `maxKeptBytes` and `maxConnections` are integers from 0 to 2^31 − 1, and
 `maxConnections` may also be `Infinity`, its
-default; `pingIntervalMs` and `pongTimeoutMs` are finite and at least 0;
+default; `maxIdentityLength` is an integer from 1 to 2^31 − 1, or `Infinity`,
+which says "no maximum" as its default does; `pingIntervalMs` and
+`pongTimeoutMs` are finite and at least 0;
 `handshakeTimeoutMs` and `writeTimeoutMs` are finite and above 0. A limit given
 as `undefined` takes its default.
 
@@ -830,10 +841,13 @@ other `ok` (missing, `"false"`, `0`), is ignored, and the refusal stays 401;
 on `ok: true` it is ignored too. At profile 3 it is a refusal too, answered with 404,
 not dropped as `identity-mismatch`. At profiles 1 and 2, step 6 runs first, so
 only a request whose Basic username is the identity reaches `authorize`.
-The 401 answer carries `WWW-Authenticate: Basic realm="OCPP"`: HTTP's rule,
-not OCPP's, since a 401 "MUST send a WWW-Authenticate header field" (RFC 7235
-§3.1), and Basic requires a realm (RFC 7617 §2). It has no `charset`
-parameter, since a 1.6 key is not UTF-8. The other refusals carry none.
+The 401 answer carries `WWW-Authenticate: Basic realm="OCPP"`, from the `ws`
+and the `Bun.serve` adapters alike: HTTP's rule, not OCPP's, since "The server
+generating a 401 response MUST send a WWW-Authenticate header field (Section
+11.6.1) containing at least one challenge applicable to the target resource"
+(RFC 9110 §15.5.2), and in a Basic challenge "The authentication parameter
+'realm' is REQUIRED" (RFC 7617 §2). It has no `charset` parameter, since a 1.6
+key is not UTF-8. The other refusals carry none.
 
 **Duplicates after `authorize`.** A second connection of an identity is
 considered only once `authorize` accepted it: an unauthorized peer never

@@ -50,6 +50,17 @@ export function checkCount(value: number | undefined, name: string): void {
 }
 
 /**
+ * @throws TypeError when `value` is given and is neither an integer from 1 to
+ * 2^31 - 1 nor Infinity, which says "no maximum", as undefined does.
+ */
+export function checkLength(value: number | undefined, name: string): void {
+  check(
+    value === undefined || value === Number.POSITIVE_INFINITY || isInteger(value, 1),
+    `${name} must be an integer from 1 to 2^31 - 1, or Infinity`,
+  );
+}
+
+/**
  * @throws TypeError when `value` is given and is not a finite number from
  * `min`, or above it when `min` is excluded.
  */

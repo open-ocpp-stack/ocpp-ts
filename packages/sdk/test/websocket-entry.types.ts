@@ -106,6 +106,19 @@ export const keptBytesAsText: WebSocketListenerLimits = {
   // @ts-expect-error The bytes a replacement keeps are a number.
   maxKeptBytes: "1048576",
 };
+export const identityLimits: readonly WebSocketListenerLimits[] = [
+  { maxIdentityLength: 32 },
+  { maxIdentityLength: Number.POSITIVE_INFINITY },
+  {},
+];
+export const identityLengthAsText: WebSocketListenerLimits = {
+  // @ts-expect-error The maximum length of a 1.6 identity is a number.
+  maxIdentityLength: "32",
+};
+export const identityLengthAsBoolean: WebSocketListenerLimits = {
+  // @ts-expect-error The maximum length of a 1.6 identity is a number, not a switch.
+  maxIdentityLength: true,
+};
 const closeOptions: CloseOptions = { drain: 5000 };
 export const stopping: Promise<void> = close(listener, closeOptions);
 
