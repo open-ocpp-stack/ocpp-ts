@@ -7,40 +7,20 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import WebSocket, { WebSocketServer } from "ws";
 
 import { call, createCsms, createStation, onEvent } from "../src/index.js";
-import type { EndpointEvent, Middleware } from "../src/index.js";
+import type { Middleware } from "../src/index.js";
 import { wsClient } from "../src/transports/websocket/adapters/ws-client.js";
 import { wsServerAdapter } from "../src/transports/websocket/adapters/ws-server.js";
 import { retryBackOff } from "../src/transports/websocket/backoff.js";
 import { close } from "../src/transports/websocket/close.js";
 import { connectWebSocket } from "../src/transports/websocket/connect.js";
 import { listenWebSocket } from "../src/transports/websocket/listen.js";
-import { closeAll, later, loopback, until } from "./websocket-loopback.js";
+import { closeAll, later, loopback, nextEvent, until } from "./websocket-loopback.js";
 import { offer16, untyped, unwrap } from "./session-peer.js";
 
 afterEach(closeAll);
 
 const noPing = { pingIntervalMs: 0 };
 type Station = ReturnType<typeof createStation<readonly [typeof offer16]>>;
-
-/** The next event of `type` of `station` that `matches`, within 2 s. */
-function next<T extends EndpointEvent["type"]>(
-  station: Station,
-  type: T,
-  matches: (event: Extract<EndpointEvent, { type: T }>) => boolean = () => true,
-): Promise<Extract<EndpointEvent, { type: T }>> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      off();
-      reject(new Error(`No ${type} within 2 s`));
-    }, 2000);
-    const off = onEvent(station, type, (event) => {
-      if (!matches(event)) return;
-      clearTimeout(timer);
-      off();
-      resolve(event);
-    });
-  });
-}
 
 /** A CSMS that keeps the CALLs of each session, and answers none of its first session. */
 function csmsOf() {
@@ -93,9 +73,9 @@ describe("a station with reconnect, whose CSMS stops and starts again", () => {
     await until(() => received.length === 1, 2000);
     const lostCall = received[0]?.messageId;
 
-    const ended = next(station, "connection-closed");
+    const ended = nextEvent(station, "connection-closed");
     // An attempt while the CSMS is stopped fails, and the next one is scheduled.
-    const failed = next(station, "reconnect-scheduled", ({ attempt }) => attempt === 2);
+    const failed = nextEvent(station, "reconnect-scheduled", ({ attempt }) => attempt === 2);
     await close(first);
     expect(await ended).toMatchObject({ connectionId: lostId });
     expect(await inFlight).toMatchObject({
@@ -105,7 +85,7 @@ describe("a station with reconnect, whose CSMS stops and starts again", () => {
     await failed;
     expect(refused).toBeGreaterThan(0);
 
-    const opened = next(station, "connection-opened");
+    const opened = nextEvent(station, "connection-opened");
     const second = listenWebSocket(csms, {
       server: wsServerAdapter(WebSocketServer, http),
       limits: noPing,

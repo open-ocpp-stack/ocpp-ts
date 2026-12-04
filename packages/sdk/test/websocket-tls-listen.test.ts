@@ -5,7 +5,6 @@
 // fails verification (`rejectUnauthorized: false`), so that the guard of the
 // SDK, not the TLS layer, refuses it. TLS 1.2 or above is the host's option
 // of `https.createServer`, whose `minVersion` defaults to TLSv1.2 on Node.
-import type { ServerOptions } from "node:https";
 import { DEFAULT_MIN_VERSION } from "node:tls";
 
 import { afterEach, describe, expect, it } from "vite-plus/test";
@@ -27,6 +26,7 @@ import { listenWebSocket } from "../src/transports/websocket/listen.js";
 import type { WebSocketSecurity } from "../src/transports/websocket/security.js";
 import { closeAll, later } from "./websocket-loopback.js";
 import { fromHex, httpsLoopback, until } from "./websocket-security-fixtures.js";
+import { serverTls } from "./websocket-secure-reconnect-fixtures.js";
 import { offer16 } from "./session-peer.js";
 import { CLIENT_SERIAL, tlsFixtures } from "./tls-fixtures.js";
 
@@ -60,11 +60,7 @@ const seen = (): Seen => ({ told: [], asked: [], failures: [] });
 
 /** A CSMS listening over HTTPS on the loopback at `profile`. */
 async function csmsOverTls(profile: 2 | 3, decide: Decide, record: Seen = seen()) {
-  const tls: ServerOptions =
-    profile === 2
-      ? fixtures.server
-      : { ...fixtures.server, ca: fixtures.ca, requestCert: true, rejectUnauthorized: false };
-  const { https, url } = await httpsLoopback(tls);
+  const { https, url } = await httpsLoopback(serverTls(profile, fixtures));
   const csms = createCsms({ offers: [offer16] });
   onEvent(csms, "handshake-rejected", (event) => void record.told.push(event));
   onEvent(csms, "connection-opened", (event) => void record.told.push(event));
