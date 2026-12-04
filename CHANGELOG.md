@@ -31,7 +31,7 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 
 ### Changed
 
-- The CSMS of a memory link keys the message-id history and the orphaned handlers of a station as a WebSocket listener does: by default on its identity in ASCII lowercase, so `CP1` and `cp1` now share them; with `identityCase: "sensitive"`, only on 2.x. The station side keeps the identity as given, as over WebSocket, and events carry it as given.
+- **Breaking:** the CSMS of a memory link keys the message-id history and the orphaned handlers of a station as a WebSocket listener does: by default on its identity in ASCII lowercase, so `CP1` and `cp1` now share them, where they were two stations. On 1.6, `identityCase: "sensitive"` keeps them apart, as before; a 2.x identity is folded either way, as 2.0.1 and 2.1 require. The station side keeps the identity as given, as over WebSocket, and events carry it as given.
 - **Breaking:** the `compatibility` event has a new verdict, `over-budget`, with no rule: the rules selected for the message, times the values of its payload, are more than 300,000. An exhaustive `switch` over the verdicts needs a case for it.
 - Listeners of a session are no longer entered again by the events emitted from inside a listener: those wait until every listener has had the current event, so that each listener gets the events of the session in `sequence` order, as the listeners of an endpoint do.
 - A session draws its `connectionId` from the `ids` of its endpoint before its first message id: with `createSeededIds`, its message ids come one draw later than before.
