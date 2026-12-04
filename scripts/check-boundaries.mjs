@@ -64,6 +64,12 @@ export function checkGraph(graph, entries) {
       (path) => path.startsWith("transports/websocket/"),
       (path) => !path.endsWith(".ts") || path.startsWith("../"),
     ],
+    // What both transports share lives below them (rpc/identity-key.ts).
+    [
+      "Memory transport",
+      (path) => path === "transports/memory.ts" || path === "transports/memory-link.ts",
+      (path) => path.startsWith("transports/websocket/"),
+    ],
     ["Validation", (path) => layer(path) === "validation", soap],
     // The validator receives a schema set; importing it loads no schema.
     ["Validation API", (path) => path === "validation/index.ts", (path) => path.startsWith("../")],

@@ -10,13 +10,14 @@ import {
 import type { Endpoint, Offers, SessionOf } from "../../rpc/endpoint.js";
 import { observe } from "../../rpc/events.js";
 import type { HandshakeFailure } from "../../rpc/handshake.js";
+import { identityKey } from "../../rpc/identity-key.js";
 import type { Scheduler } from "../../rpc/ports.js";
 import { authRefused, checkListenerSecurity, checkSecurity, checkTransport } from "./authorize.js";
 import type { WebSocketListenerSecurity } from "./authorize.js";
 import { closable, shutdown } from "./close.js";
 import { boundClose, DEFAULT_MAX_FRAME_BYTES, utf8Length } from "./core/bridge.js";
 import type { SocketLimits } from "./core/bridge.js";
-import { decodeIdentity, identityKey } from "./core/identity.js";
+import { decodeIdentity } from "./core/identity.js";
 import { checkCount, checkDelay, checkLength, checkSocketLimits } from "./core/limits.js";
 import type { ServerAdapter, UpgradeRequest } from "./core/server.js";
 import { relay } from "./core/socket.js";

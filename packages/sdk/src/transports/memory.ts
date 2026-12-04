@@ -13,10 +13,10 @@ import type {
   SessionOf,
 } from "../rpc/index.js";
 import type { Initiator } from "../rpc/events.js";
+import { identityKey } from "../rpc/identity-key.js";
 import { openSession } from "../rpc/session.js";
 import { createMemoryLink, linkInternals } from "./memory-link.js";
 import type { MemoryLink } from "./memory-link.js";
-import { identityKey } from "./websocket/core/identity.js";
 
 export { createMemoryLink } from "./memory-link.js";
 export type { MemoryDelivery, MemoryFrame, MemoryLink } from "./memory-link.js";
