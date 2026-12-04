@@ -497,6 +497,21 @@ describe("a session that fails to open", () => {
     expect(told[1]).toMatchObject({ initiator: "peer" });
     expect(released).toBe(1);
   });
+
+  it("keeps its error over that of the release of its history, and still tells its end", () => {
+    const csms = createCsms({ offers: [offer16] });
+    const told: EndpointEvent[] = [];
+    endpointInternals(csms, "csms").events.on((event) => told.push(event));
+    const error = new Error("Faulty");
+    const release = () => {
+      throw new Error("Release failed");
+    };
+
+    expect(thrown(() => openOn(csms, "csms", faulty(error), undefined, release))).toBe(error);
+
+    expect(told.map(({ type }) => type)).toStrictEqual(["session-opened", "session-ended"]);
+    expect(told[1]).toMatchObject({ initiator: "local" });
+  });
 });
 
 /** Opens a session of `endpoint` on `transport`, as a transport does once connected. */

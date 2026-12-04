@@ -165,7 +165,12 @@ export function connectMemory<const S extends Station, const C extends Csms>(
   } catch (error) {
     // Its session ended, the CSMS closes the link as its transport would (#253):
     // the station session, already open, ends too.
-    link.csms.close();
+    try {
+      link.csms.close();
+    } catch {
+      // The error of the session is the one the caller gets, whatever the
+      // close threw.
+    }
     throw error;
   }
   const sessions: unknown = Object.freeze({ station: stationSession, csms: csmsSession });

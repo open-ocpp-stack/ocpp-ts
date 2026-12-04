@@ -95,7 +95,11 @@ export function openConnection(
     connectionId = events.connectionId(past);
   } catch (error) {
     // 1011 is implementation policy: OCPP names no close code (J16, J201, J21).
-    socket.close(1011);
+    try {
+      socket.close(1011);
+    } catch {
+      // The error of the ids is the one the caller gets, whatever the close threw.
+    }
     throw error;
   }
   const of = { connectionId, identity };
@@ -184,8 +188,13 @@ export function openConnection(
     // connection with 1011, as for the ids above. The bridge tells its end
     // once a listener was: one that drops what is left, whether or not the
     // session had subscribed, so that `connection-closed` is told.
-    bridged.subscribe({ message: () => {}, closed: () => {} });
-    connection.close(1011);
+    try {
+      bridged.subscribe({ message: () => {}, closed: () => {} });
+      connection.close(1011);
+    } catch {
+      // The error of the session is the one the caller gets, whatever the
+      // close threw.
+    }
     throw error;
   }
   ready = true;

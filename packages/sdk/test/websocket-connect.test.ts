@@ -290,6 +290,43 @@ describe("connectWebSocket", () => {
     expect(result.value.connectionId).toBe("c1");
     await close(result.value);
   });
+
+  /** A socket of a custom adapter whose `close` throws `thrown`. */
+  function throwingClose(thrown: Error): ClientSocket {
+    return {
+      ...clientSocket("ocpp1.6").socket,
+      close() {
+        throw thrown;
+      },
+    };
+  }
+
+  it("rejects with the error of a session that fails to open, not that of its close", async () => {
+    const { client, opened } = fakeClient();
+    const error = new Error("Faulty");
+    failing.error = error;
+    const connecting = connectWebSocket(station(), { url: "ws://h", identity: "CP1", client });
+    opened[0]?.done({ kind: "open", socket: throwingClose(new Error("Close failed")) });
+
+    await expect(connecting).rejects.toBe(error);
+  });
+
+  it("rejects with the error of the ids port, not that of the close", async () => {
+    const error = new Error("No id");
+    const endpoint = createStation({
+      offers: [offer16],
+      ids: {
+        next() {
+          throw error;
+        },
+      },
+    });
+    const { client, opened } = fakeClient();
+    const connecting = connectWebSocket(endpoint, { url: "ws://h", identity: "CP1", client });
+    opened[0]?.done({ kind: "open", socket: throwingClose(new Error("Close failed")) });
+
+    await expect(connecting).rejects.toBe(error);
+  });
 });
 
 describe("the ws client adapter", () => {

@@ -79,6 +79,23 @@ describe("a session of connectMemory that fails to open", () => {
     expect(link.connected).toBe(true);
   });
 
+  it("throws the error of the CSMS session, not that of closing the link", () => {
+    // Closing the link cancels the task of a delayed frame, which throws here.
+    const link = createMemoryLink({
+      scheduler: {
+        schedule: () => () => {
+          throw new Error("Cancel failed");
+        },
+      },
+      intercept: () => ({ kind: "delay", ms: 1 }),
+    });
+    void link.csms.write("[]");
+    const { error, thrown } = failOpen("csms", link);
+
+    expect(thrown).toBe(error);
+    expect(link.connected).toBe(false);
+  });
+
   it("leaves the link claimed, as any link that sessions were opened on", () => {
     const { link } = failOpen("csms");
     failing.role = undefined;

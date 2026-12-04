@@ -187,9 +187,13 @@ export function openSession<
   const end = (by: () => Initiator) => {
     if (over) return;
     over = true;
-    release?.();
-    // Nothing of the session reaches the endpoint after this.
-    connection.end(by());
+    try {
+      release?.();
+    } finally {
+      // Nothing of the session reaches the endpoint after this, even when the
+      // release threw.
+      connection.end(by());
+    }
   };
   try {
     const ended = () => end(initiator);
@@ -221,7 +225,11 @@ export function openSession<
     // the events held for it: its connection id and its history are released,
     // and the caller gets the error as it was thrown.
     connection.announce();
-    end(() => "local");
+    try {
+      end(() => "local");
+    } catch {
+      // The error of the open is the one the caller gets, whatever its end threw.
+    }
     throw error;
   }
   connection.announce();
