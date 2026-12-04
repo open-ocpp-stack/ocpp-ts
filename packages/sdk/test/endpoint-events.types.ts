@@ -162,6 +162,10 @@ onEvent(csms, "frame", ({ connectionId, identity, direction, messageType, messag
 onEvent(station, "overload", ({ bound, connectionId }) => {
   void [bound, connectionId];
 });
+onEvent(station, "queue-full", ({ bound, connectionId, identity, endpointSequence }) => {
+  const which: "messages" | "bytes" = bound;
+  void [which, connectionId, identity, endpointSequence];
+});
 
 onEvent(csms, "handshake-rejected", ({ failure, identity, sequence }) => {
   const kind: HandshakeFailure["kind"] = failure.kind;

@@ -131,6 +131,7 @@ export const eventTypes = [
   "invalid-response",
   "late-response",
   "overload",
+  "queue-full",
   "receive-error",
   "refused-frame",
   "write-failure",

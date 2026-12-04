@@ -241,6 +241,7 @@ describe.each(roles)("on 2.1, a %s", (role) => {
     await x.receive(...["a-2", "a-3"].map(resultError));
     expect(x.written).toEqual(["a-1", "a-2"].map((id) => [3, id, response]));
     expect(x.faults()).toEqual([
+      { type: "queue-full", messageType: 3, messageId: "a-3", bound: "messages" },
       { type: "write-failure", messageType: 3, messageId: "a-3" },
       told("a-1"),
       told("a-2", false),

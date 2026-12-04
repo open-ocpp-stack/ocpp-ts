@@ -8,8 +8,8 @@ on the version of the subprotocol the handshake selected. It supports 1.6,
 
 This is the transport of [#25][i25] with the
 [security profiles](#security-profiles) of [#26][i26] and the
-[lifecycle](#lifecycle) of [#27][i27]. The events of the queue come with
-[#28][i28].
+[lifecycle](#lifecycle) of [#27][i27]. A message that the queue of a session
+refuses gives its [`queue-full` event](rpc.md#events).
 
 Section references use these abbreviations for the pinned OCA documents (see
 [normative provenance](normative-provenance.md)):
@@ -1077,5 +1077,4 @@ consumer.
 [i25]: https://github.com/open-ocpp-stack/ocpp-ts/issues/25
 [i26]: https://github.com/open-ocpp-stack/ocpp-ts/issues/26
 [i27]: https://github.com/open-ocpp-stack/ocpp-ts/issues/27
-[i28]: https://github.com/open-ocpp-stack/ocpp-ts/issues/28
 [i29]: https://github.com/open-ocpp-stack/ocpp-ts/issues/29

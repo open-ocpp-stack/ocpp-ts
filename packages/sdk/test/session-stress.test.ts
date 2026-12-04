@@ -159,7 +159,7 @@ describe.each(editions)("a connection of OCPP %s with much traffic", (version) =
   it.each([
     ["messages", { maxMessages: 64, maxBytes: 2 ** 20 }],
     ["bytes", { maxMessages: 2 * BURST, maxBytes: 2 ** 14 }],
-  ])(refuses, { timeout: STRESS_TIMEOUT }, async (_, limits) => {
+  ] as const)(refuses, { timeout: STRESS_TIMEOUT }, async (bound, limits) => {
     /** What one side submitted, and what becomes of it. */
     const createSide = (role: Role) => {
       const live = new Set<Operation<unknown>>();
@@ -282,7 +282,17 @@ describe.each(editions)("a connection of OCPP %s with much traffic", (version) =
     expect(violations).toEqual([]);
     expect(repliesWhileFull).toBeGreaterThan(100);
     expect(readWire(pair.frames).calls).toBe(handled.station.length + handled.csms.length);
-    expect([...pair.station.faults(), ...pair.csms.faults()]).toEqual([]);
+    for (const role of roles) {
+      const faults = pair[role].faults();
+      // Each CALL refused, and nothing else, is told, with the bound that refused it.
+      const told = { type: "queue-full", messageType: 2, action: "DataTransfer", bound };
+      expect(faults).toEqual(
+        Array.from({ length: sides[role].refused() }, () => ({
+          ...told,
+          messageId: expect.any(String),
+        })),
+      );
+    }
     expect(time.pending).toBe(0);
   });
 });

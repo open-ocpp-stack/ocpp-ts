@@ -22,6 +22,7 @@ export const EVERY_EVENT_TYPE = [
   "invalid-response",
   "call-result-error",
   "overload",
+  "queue-full",
   "receive-error",
   "refused-frame",
   "write-failure",
