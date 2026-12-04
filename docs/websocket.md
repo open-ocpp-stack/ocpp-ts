@@ -414,8 +414,10 @@ connection; once it opens, the new one.
   `close(connection)` rejects with the error. The handle then gives the
   previous `session` and `connectionId` again, together: the failed session
   was never registered, so a `call` on it would throw, where one on the
-  previous session fails as `closed`. Its listeners of `connection-opened` and
-  `session-opened` read the failed connection while it opened.
+  previous session fails as `closed`. While it opened, the listeners of its
+  `connection-opened` read the failed `connectionId` but still the previous
+  session, and those of its `session-opened` read the failed `connectionId`
+  and the failed session.
 - A `session` copied out of the handle stays that of its connection. Once that
   connection ended, its calls settle as at any end of a connection and fail as
   `closed` afterwards.

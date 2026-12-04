@@ -171,8 +171,15 @@ describe("a connector with reconnect, once its connection is lost", () => {
   // The new session failed to open, so the endpoint never registered it: the
   // handle keeps the previous session and connection id (#264).
   it("keeps the previous session and connection id when the new session fails to open", async () => {
-    const { open, flush, connection, socket } = await connectedConnector({ backoff: () => 0 });
+    const { station, open, flush, opens, scheduled, connection, socket } = await connectedConnector(
+      { backoff: () => 0 },
+    );
     const { connectionId, session } = connection;
+    const seen: { type: string; id: string; session: typeof session }[] = [];
+    endpointInternals(station, "station").events.on((event) => {
+      if (event.type !== "connection-opened" && event.type !== "session-opened") return;
+      seen.push({ type: event.type, id: connection.connectionId, session: connection.session });
+    });
     const error = new Error("Faulty");
     failing.error = error;
     socket.ends(1006, false);
@@ -182,6 +189,17 @@ describe("a connector with reconnect, once its connection is lost", () => {
     await flush();
     await expect(close(connection)).rejects.toBe(error);
     expect(connection.state).toBe("closed");
+    // The rejection closed the connector: no other attempt after the first.
+    expect(scheduled()).toHaveLength(1);
+    // While it opened, the listeners read the failed connection id, and the
+    // failed session from its session-opened on.
+    const failed = opens()[1];
+    expect(failed).toBeDefined();
+    expect(failed).not.toBe(connectionId);
+    expect(seen.map(({ type, id, session: read }) => [type, id, read === session])).toStrictEqual([
+      ["connection-opened", failed, true],
+      ["session-opened", failed, false],
+    ]);
     expect(connection.connectionId).toBe(connectionId);
     expect(connection.session).toBe(session);
     expect(await call(connection.session, "Heartbeat", {})).toMatchObject({
