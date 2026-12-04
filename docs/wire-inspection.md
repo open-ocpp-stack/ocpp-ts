@@ -103,7 +103,7 @@ refused frame can carry, and an `action` or `errorCode` beyond 64, are cut to
 those code units and marked with `…`, one more code unit. A surrogate pair at
 the cut may be split. A string within its limit is kept as it was read. The 36
 are those of a `refused-frame` event, and the 64 those of the action names in
-the messages of the validator, a bound of this project.
+the messages of the validator, an implementation policy.
 
 The observation and its metadata are frozen.
 
@@ -221,10 +221,10 @@ Trace SDK: the mapping and the export are tracked by #37.
 | `ocppVersion`                        | no       | `version`                                       |                                                                      |
 | `chargePointId`                      | no       | `connection.chargePointId`                      | Only when the caller supplies it                                     |
 | `connectorId`                        | no       | none                                            | Payload-level, not derivable from the envelope                       |
-| `messageId`                          | no       | `metadata.messageId`                            |                                                                      |
-| `action`                             | no       | `metadata.action`                               | CALL only; see the gaps below                                        |
+| `messageId`                          | no       | `metadata.messageId`                            | Cut beyond 36 code units; see the gaps below                         |
+| `action`                             | no       | `metadata.action`                               | CALL only; cut beyond 64 code units; see the gaps below              |
 | `payload`                            | no       | `raw`, decoded by the mapper                    | Raw capture only                                                     |
-| `error.code`                         | no       | `metadata.errorCode`                            |                                                                      |
+| `error.code`                         | no       | `metadata.errorCode`                            | Cut beyond 64 code units; see the gaps below                         |
 | `error.description`, `error.details` | no       | `raw`, decoded by the mapper                    | Raw capture only                                                     |
 | `raw`                                | no       | `raw`                                           | Verbatim; must decode to the record's other fields                   |
 | `meta`                               | no       | `encoding`, `connection`, `metadata.diagnostic` |                                                                      |
@@ -240,6 +240,9 @@ Trace SDK: the mapping and the export are tracked by #37.
   outside 2 to 4.
 - A truncated or metadata-only observation must omit `raw`, and `payload`
   with it, because a record's `raw` must decode to the record's fields.
+- A `messageId`, `action` or `errorCode` cut and marked with `…` no longer
+  matches `raw`: a mapper must take that field from `raw`, or omit `raw`, as
+  for a truncated observation.
 - `action` on a CALLRESULT or a CALLERROR needs correlation with the CALL,
   which the stateless inspector does not do (#28, #37).
 - The signed CALL of OCPP 2.0.1 and 2.1 (P4-201/P4-21 §7.1,

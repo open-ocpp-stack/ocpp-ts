@@ -208,7 +208,7 @@ export const maxMessageIdLength = 36; // J16 §4.1.4, P4-201/P4-21 §4.1.4
 /**
  * Code units of an action name kept where the name, read from the wire, is
  * reported: the messages of the validator and the wire observations, which
- * also bound an error code by it. A bound of this project.
+ * also bound an error code by it. An implementation policy.
  */
 export const ACTION_NAME_LIMIT = 64;
 
