@@ -391,8 +391,8 @@ describe("closing a listener", () => {
     expect(time.pending).toBe(0);
   });
 
-  // #263: the 1009 close that refused a frame is bounded as a local close.
-  it("settles within the handshake timeout after a 1009 close whose peer does not answer", async () => {
+  // #263: the 1009 close that refused a frame is bounded as a local close, from that close.
+  it("settles within the handshake timeout of a 1009 close whose peer does not answer", async () => {
     const { time, told, listener, flush, request } = csms({
       limits: { pingIntervalMs: 0, maxFrameBytes: 8 },
       socket: { silent: true },
@@ -402,9 +402,12 @@ describe("closing a listener", () => {
     live.receive([2, "m1", "Heartbeat", {}]);
     await flush();
     expect(live.log).toStrictEqual(["close 1009"]);
+    // The listener closes 4 s after the 1009 close: the bound keeps counting from the latter.
+    await time.advance(4000);
+    expect(live.log).toStrictEqual(["close 1009"]);
     let closed = false;
     const closing = close(listener).then(() => (closed = true));
-    await time.advance(9999);
+    await time.advance(5999);
     expect(closed).toBe(false);
     await time.advance(1);
     expect(closed).toBe(true);
