@@ -3,11 +3,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import type { Version } from "../src/index.js";
-import {
-  decodeIdentity,
-  encodeIdentity,
-  identityKey,
-} from "../src/transports/websocket/core/identity.js";
+import { identityKey } from "../src/rpc/identity-key.js";
+import { decodeIdentity, encodeIdentity } from "../src/transports/websocket/core/identity.js";
 import {
   checkSelected,
   selectSubprotocol,

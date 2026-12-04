@@ -13,6 +13,7 @@ import type {
   SessionOf,
 } from "../rpc/index.js";
 import type { Initiator } from "../rpc/events.js";
+import { identityKey } from "../rpc/identity-key.js";
 import { openSession } from "../rpc/session.js";
 import { createMemoryLink, linkInternals } from "./memory-link.js";
 import type { MemoryLink } from "./memory-link.js";
@@ -64,8 +65,9 @@ export interface MemorySessions<S extends Station, C extends Csms> {
  * default. It is checked as that of the offer, against the version negotiated,
  * before the sessions open: a refused one leaves the link free.
  *
- * @throws TypeError when an endpoint was not created with its role, or the
- * identity is not a string or is empty. Also when the link was not created by
+ * @throws TypeError when an endpoint was not created with its role, the
+ * identity is not a string or is empty, or `identityCase` is neither
+ * `"insensitive"` nor `"sensitive"`. Also when the link was not created by
  * {@link createMemoryLink}, which an object that wraps or copies one was not, or
  * when sessions were already opened on it, even if it has ended since. Also
  * when the compatibility of the connection is malformed, as that of
@@ -79,6 +81,15 @@ export function connectMemory<const S extends Station, const C extends Csms>(
   options: {
     /** Station identity of the connection. Default: `"station"`. */
     readonly identity?: string;
+    /**
+     * Whether the case of the identity tells two stations apart for the CSMS,
+     * in its message-id history and its orphaned handlers, as the
+     * `identityCase` of `listenWebSocket`: a 2.x identity is always
+     * case-insensitive (P2-201 §2.1.4, P2-21 §2.1.4), any other version follows
+     * this option. Default: `"insensitive"`. The station keys them by the
+     * identity as given, and events carry it as given.
+     */
+    readonly identityCase?: "insensitive" | "sensitive";
     /** The connection. Default: a link without faults. */
     readonly link?: MemoryLink;
     /**
@@ -98,9 +109,17 @@ export function connectMemory<const S extends Station, const C extends Csms>(
     station: endpointInternals(station, "station"),
     csms: endpointInternals(csms, "csms"),
   };
-  const { identity = "station", link = createMemoryLink(), compatibility } = options;
+  const {
+    identity = "station",
+    identityCase = "insensitive",
+    link = createMemoryLink(),
+    compatibility,
+  } = options;
   if (typeof identity !== "string" || identity === "") {
     throw new TypeError("The station identity must be a string that is not empty");
+  }
+  if (identityCase !== "insensitive" && identityCase !== "sensitive") {
+    throw new TypeError('The identityCase of a connection is "insensitive" or "sensitive"');
   }
   // Read once and checked before negotiation, which gives the version.
   const overrides = checkConnectionCompatibility(compatibility);
@@ -135,7 +154,11 @@ export function connectMemory<const S extends Station, const C extends Csms>(
   const open = (role: Role) => {
     const { clock, scheduler, ids, limits, deadlines, historyOf, orphansOf, middleware, handlers } =
       endpoints[role];
-    const { history, release } = historyOf(identity);
+    // As over WebSocket: the CSMS keys the identity as its listener would, the
+    // station keeps it as given.
+    const key =
+      role === "csms" ? identityKey(identity, offers.csms.version, identityCase) : identity;
+    const { history, release } = historyOf(key);
     return openSession({
       offer: offers[role],
       binding: "json",
@@ -149,7 +172,7 @@ export function connectMemory<const S extends Station, const C extends Csms>(
       ended: release,
       middleware,
       handlers,
-      orphans: orphansOf(identity),
+      orphans: orphansOf(key),
       identity,
       transport: link[role],
       endpoint: {

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import WebSocket, { WebSocketServer } from "ws";
 
-import { createStation, onCall, onEvent } from "../src/index.js";
+import { call, createStation, onCall, onEvent } from "../src/index.js";
 import type { EndpointEvent } from "../src/index.js";
 import type * as Engine from "../src/rpc/engine.js";
 import { endpointInternals } from "../src/rpc/endpoint.js";
@@ -17,7 +17,7 @@ import type { ClientAdapter, ClientOutcome } from "../src/transports/websocket/c
 import type { ClientSocket, SocketListener } from "../src/transports/websocket/core/socket.js";
 import { connectWebSocket } from "../src/transports/websocket/connect.js";
 import { closeAll, later, loopback, spyClient } from "./websocket-loopback.js";
-import { offer12, offer15, offer16, offer201, offer21 } from "./session-peer.js";
+import { offer12, offer15, offer16, offer201, offer21, untyped } from "./session-peer.js";
 
 afterEach(closeAll);
 
@@ -373,6 +373,50 @@ describe("connectWebSocket", () => {
     expect(base.closes).toStrictEqual([1011]);
     expect(time.pending).toBe(0);
   });
+
+  /**
+   * A station whose ids are `c1`, `m1`, `c2`, `m1`, `m2`: connects as `CP1` then
+   * `second`, sends a DataTransfer on each connection, and gives the ids of the
+   * CALLs.
+   */
+  async function callIds(
+    offers: Parameters<typeof createStation>[0]["offers"],
+    protocol: string,
+    second: string,
+  ) {
+    const queue = ["c1", "m1", "c2", "m1", "m2"];
+    const endpoint = createStation({ offers, ids: { next: () => queue.shift() ?? "spare" } });
+    const { client, opened } = fakeClient();
+    const ids: string[] = [];
+    for (const identity of ["CP1", second]) {
+      const connecting = connectWebSocket(endpoint, { url: "ws://h", identity, client });
+      const socket: ClientSocket = {
+        ...clientSocket(protocol).socket,
+        send: (text) => void ids.push(JSON.parse(text)[1]),
+      };
+      opened.at(-1)?.done({ kind: "open", socket });
+      const result = await connecting;
+      if (!result.ok) throw new Error("Not connected");
+      void untyped(call, result.value.session, "DataTransfer", { vendorId: "v" });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await close(result.value);
+    }
+    return ids;
+  }
+
+  // Unlike the listener, which keys them as `identityCase` says
+  // (websocket-listen.test.ts), and as the station of connectMemory.
+  it.each([
+    ["ocpp1.6", [offer16]],
+    ["ocpp2.0.1", [offer201]],
+  ] as const)(
+    "keys its message-id history by the identity as given, on %s",
+    async (protocol, offers) => {
+      // cp1 may use m1 again: its history is not that of CP1.
+      expect(await callIds(offers, protocol, "cp1")).toStrictEqual(["m1", "m1"]);
+      expect(await callIds(offers, protocol, "CP1")).toStrictEqual(["m1", "m2"]);
+    },
+  );
 });
 
 describe("the ws client adapter", () => {

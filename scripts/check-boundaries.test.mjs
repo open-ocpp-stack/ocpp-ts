@@ -33,6 +33,7 @@ for (const [start, target, entries, expected] of [
   ["rpc/index.ts", "@vendor/wsdl", [], /Model\/RPC/],
   ["wire/index.ts", "@vendor/ocpp-simulator", [], /SDK runtime/],
   ["toolkit/index.ts", "viewer/index.ts", [], /Toolkit/],
+  ["transports/memory.ts", "transports/websocket/core/identity.ts", [], /Memory transport/],
 ]) {
   test("rejects a transitive edge from " + start + " to " + target, () => {
     const graph = new Map([

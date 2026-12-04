@@ -1,8 +1,20 @@
-import { createMemoryLink } from "../src/transports/memory.js";
+import { connectMemory, createMemoryLink } from "../src/transports/memory.js";
 import type { MemoryDelivery, MemoryFrame, MemoryLink } from "../src/transports/memory.js";
+import { createCsms, createStation, defineOffer } from "../src/index.js";
 import type { Role } from "../src/model/index.js";
 import type { Transport } from "../src/rpc/index.js";
 import { createVirtualTime } from "../src/testing/index.js";
+import { schemas as schemas16 } from "../src/validation/v16.js";
+
+const offer16 = defineOffer({ binding: "json", version: "1.6", schemas: schemas16 });
+const station16 = createStation({ offers: [offer16] });
+const csms16 = createCsms({ offers: [offer16] });
+connectMemory(station16, csms16, { identity: "CP1", identityCase: "sensitive" });
+connectMemory(station16, csms16, { identityCase: "insensitive" });
+// @ts-expect-error The case of an identity is kept or folded, never raised.
+connectMemory(station16, csms16, { identityCase: "upper" });
+// @ts-expect-error The case of an identity is named, not a flag.
+connectMemory(station16, csms16, { identityCase: true });
 
 const { scheduler } = createVirtualTime();
 const link: MemoryLink = createMemoryLink();

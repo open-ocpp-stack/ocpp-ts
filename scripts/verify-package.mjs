@@ -918,6 +918,7 @@ try {
     "rpc/handlers",
     "rpc/handshake",
     "rpc/history",
+    "rpc/identity-key",
     "rpc/in-flight",
     "rpc/inbound",
     "rpc/json-channel",
