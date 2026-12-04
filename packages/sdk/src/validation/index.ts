@@ -32,6 +32,7 @@ import type {
   SendPayloadOf,
   Version,
 } from "../model/index.js";
+import { ACTION_NAME_LIMIT } from "../wire/frames.js";
 import { categoryCodes, categoryOf } from "./codes.js";
 import type { DiagnosticCategory, ValidationErrorCode } from "./codes.js";
 import { NO_BROKEN_RULE, createRuleChecker, divergenceLevel } from "./divergences.js";
@@ -176,9 +177,6 @@ export interface ValidationFailure<V extends Version> {
 
 /** Whether a DataTransfer response `status` lets a registration's `required` apply. */
 const isDataAgreed = (status: unknown) => status === "Accepted" || status === "Rejected";
-
-/** Code units of an action name kept in a message; the name comes from the wire. */
-const ACTION_NAME_LIMIT = 64;
 
 /** The action name quoted on one line, cut after {@link ACTION_NAME_LIMIT} code units. */
 const quoteAction = (action: string) =>

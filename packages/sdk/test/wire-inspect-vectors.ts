@@ -21,7 +21,14 @@ export const fidelityVectors = [
   ["CALLERROR with details", '[4,"a1","GenericError","Boom",{"trace":["a","b"],"n":1.0}]'],
   ["unknown vendor action", '[2,"a1","AcmeProbe",{}]'],
   ["unknown message type", '[9,"a1"]'],
+  ["over-long message id (refused, bounded)", `[2,"${"i".repeat(37)}","Heartbeat",{}]`],
+  ["over-long action (bounded)", `[2,"a1","${"A".repeat(65)}",{}]`],
+  ["over-long error code (bounded)", `[4,"a1","${"E".repeat(65)}","",{}]`],
 ] as const;
+
+/** The peer's string cut after `limit` code units and marked with `…`. */
+const bound = (text: string, limit: number) =>
+  text.length > limit ? `${text.slice(0, limit)}…` : text;
 
 /** What the inspector should report, derived from the codec itself. */
 export function expectedMetadata(raw: string, version: Version): WireObservationMetadata {
@@ -30,18 +37,18 @@ export function expectedMetadata(raw: string, version: Version): WireObservation
     const { reason, messageType, messageId } = result.diagnostic;
     return {
       ...(messageType === undefined ? {} : { messageType }),
-      ...(messageId === undefined ? {} : { messageId }),
+      ...(messageId === undefined ? {} : { messageId: bound(messageId, 36) }),
       diagnostic: reason,
     };
   }
   const [messageType, messageId] = result.frame;
   if (messageType === 2) {
     const action = result.frame.length === 5 ? result.frame[3] : result.frame[2];
-    return { messageType, messageId, action };
+    return { messageType, messageId, action: bound(action, 64) };
   }
-  if (messageType === 6) return { messageType, messageId, action: result.frame[2] };
+  if (messageType === 6) return { messageType, messageId, action: bound(result.frame[2], 64) };
   if (messageType === 4 || messageType === 5) {
-    return { messageType, messageId, errorCode: result.frame[2] };
+    return { messageType, messageId, errorCode: bound(result.frame[2], 64) };
   }
   return { messageType, messageId };
 }

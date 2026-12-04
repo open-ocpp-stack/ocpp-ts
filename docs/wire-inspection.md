@@ -97,6 +97,14 @@ A `WireObservation` holds:
 - `diagnostic`: the codec's refusal reason (`invalid-json`,
   `invalid-message-id`, ...), set iff `decodeFrame` refused the frame.
 
+These strings come from the peer, so each is bounded: a `messageId` beyond the
+36 UTF-16 code units of a message id (J16 §4.1.4, P4 §4.1.4), which only a
+refused frame can carry, and an `action` or `errorCode` beyond 64, are cut to
+those code units and marked with `…`, one more code unit. A surrogate pair at
+the cut may be split. A string within its limit is kept as it was read. The 36
+are those of a `refused-frame` event, and the 64 those of the action names in
+the messages of the validator, a bound of this project.
+
 The observation and its metadata are frozen.
 
 ## Payload limits

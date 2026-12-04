@@ -205,6 +205,28 @@ export const versionRules: { readonly [V in Version]: VersionRules<V> } = Object
 // Frame checks shared by the decoder and the encoder (internal, not re-exported).
 export const maxMessageIdLength = 36; // J16 §4.1.4, P4-201/P4-21 §4.1.4
 
+/**
+ * Code units of an action name kept where the name, read from the wire, is
+ * reported: the messages of the validator and the wire observations, which
+ * also bound an error code by it. A bound of this project.
+ */
+export const ACTION_NAME_LIMIT = 64;
+
+/**
+ * A string read from the peer as it is reported: cut after `limit` code units,
+ * then marked with `…`, one more code unit beyond them. A surrogate pair at the
+ * cut may be split. A string within the limit, empty included, is kept as it was.
+ */
+export const boundText = (text: string, limit: number) =>
+  text.length > limit ? `${text.slice(0, limit)}…` : text;
+
+/**
+ * The peer's message id as an event or an observation carries it: bounded by
+ * {@link boundText} after the {@link maxMessageIdLength} code units of a message
+ * id (J16 §4.1.4, P4 §4.1.4).
+ */
+export const boundId = (messageId: string) => boundText(messageId, maxMessageIdLength);
+
 /** Expected element count per message type (J16 §4.2.1-4.2.3, P4 §4.2.1-4.2.4). */
 export const arity: Readonly<Record<number, number>> = Object.freeze({
   2: 4,

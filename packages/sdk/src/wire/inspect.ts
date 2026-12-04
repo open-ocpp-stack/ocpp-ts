@@ -1,6 +1,6 @@
 import type { Version } from "../model/index.js";
 import { decodeFrame } from "./decode.js";
-import { isVersion, signedCallArity } from "./frames.js";
+import { ACTION_NAME_LIMIT, boundId, boundText, isVersion, signedCallArity } from "./frames.js";
 import type { DiagnosticReason } from "./frames.js";
 
 /** Who sent the frame, named after the peers (matches the model `Role`). */
@@ -185,14 +185,20 @@ function measure(text: string, limit: number): { size: number; end: number } {
   return { size, end };
 }
 
-/** Envelope metadata from the codec's verdict; payloads are never copied. */
+/** An action or an error code read from the peer, bounded as it is reported. */
+const boundName = (name: string) => boundText(name, ACTION_NAME_LIMIT);
+
+/**
+ * Envelope metadata from the codec's verdict; payloads are never copied, and
+ * the peer's strings are bounded ({@link boundId}, {@link boundName}).
+ */
 function describeFrame(raw: string, version: Version): WireObservationMetadata {
   const result = decodeFrame(raw, { version });
   if (!result.ok) {
     const { reason, messageType, messageId } = result.diagnostic;
     const metadata: Mutable<WireObservationMetadata> = {};
     if (messageType !== undefined) metadata.messageType = messageType;
-    if (messageId !== undefined) metadata.messageId = messageId;
+    if (messageId !== undefined) metadata.messageId = boundId(messageId);
     metadata.diagnostic = reason;
     return metadata;
   }
@@ -203,13 +209,13 @@ function describeFrame(raw: string, version: Version): WireObservationMetadata {
       return {
         messageType: 2,
         messageId: frame[1],
-        action: frame.length === signedCallArity ? frame[3] : frame[2],
+        action: boundName(frame.length === signedCallArity ? frame[3] : frame[2]),
       };
     case 6:
-      return { messageType: 6, messageId: frame[1], action: frame[2] };
+      return { messageType: 6, messageId: frame[1], action: boundName(frame[2]) };
     case 4:
     case 5:
-      return { messageType: frame[0], messageId: frame[1], errorCode: frame[2] };
+      return { messageType: frame[0], messageId: frame[1], errorCode: boundName(frame[2]) };
     default:
       return { messageType: frame[0], messageId: frame[1] };
   }
