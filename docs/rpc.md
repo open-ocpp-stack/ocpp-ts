@@ -1376,10 +1376,11 @@ from:
   ended at once, after the events held for it, with `initiator` `local`: this side ends it,
   unless its transport ended it before throwing, whose end stands.
   Its connection id leaves the live connections, so the `ids` may give it again, and the
-  caller gets the error as it was thrown. With `connectMemory`, a CSMS session that fails to
-  open also closes the link, as `link.csms.close()` does, so the station session, already
-  open, ends with `peer`; a station session that fails to open leaves the CSMS unopened and
-  the link connected. Either way the link stays claimed. Over a WebSocket, this side then
+  caller gets the error as it was thrown. With `connectMemory`, both sessions open or the
+  link is closed: a CSMS session that fails to open closes it, as `link.csms.close()` does,
+  so the station session, already open, ends with `peer`; a station session that fails to
+  open closes it as `link.station.close()` does, and the CSMS opens none. Either way the
+  link stays claimed. Over a WebSocket, this side then
   closes the connection with 1011, unless it was already closing, and `connection-closed`
   ends it after the `session-ended` ([WebSocket](websocket.md#failures)).
 - Listeners are isolated as those of a session: one that throws or rejects changes nothing for

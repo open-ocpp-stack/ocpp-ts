@@ -6,6 +6,8 @@ import { createCsms, createStation } from "../src/index.js";
 import type { EndpointEvent, Role } from "../src/index.js";
 import type * as Engine from "../src/rpc/engine.js";
 import { endpointInternals } from "../src/rpc/endpoint.js";
+import { NotTransmittedError } from "../src/rpc/index.js";
+import { linkInternals } from "../src/transports/memory-link.js";
 import { connectMemory, createMemoryLink } from "../src/transports/memory.js";
 import { offer16 } from "./session-peer.js";
 
@@ -68,7 +70,7 @@ describe("a session of connectMemory that fails to open", () => {
     expect(link.connected).toBe(false);
   });
 
-  it("opens no CSMS session when it is that of the station, and leaves the link as it was", async () => {
+  it("opens no CSMS session when it is that of the station, which closes the link", async () => {
     const { error, thrown, told, link } = failOpen("station");
     await settle();
 
@@ -76,7 +78,27 @@ describe("a session of connectMemory that fails to open", () => {
     expect(told.station.map(({ type }) => type)).toStrictEqual(["session-opened", "session-ended"]);
     expect(told.station[1]).toMatchObject({ initiator: "local" });
     expect(told.csms).toStrictEqual([]);
-    expect(link.connected).toBe(true);
+    expect(link.connected).toBe(false);
+    expect(linkInternals(link).ended()).toMatchObject({ by: "station" });
+    // A later write finds the link disconnected.
+    await expect(link.csms.write("[]")).rejects.toBeInstanceOf(NotTransmittedError);
+  });
+
+  it("throws the error of the station session, not that of closing the link", () => {
+    // Closing the link cancels the task of a delayed frame, which throws here.
+    const link = createMemoryLink({
+      scheduler: {
+        schedule: () => () => {
+          throw new Error("Cancel failed");
+        },
+      },
+      intercept: () => ({ kind: "delay", ms: 1 }),
+    });
+    void link.station.write("[]");
+    const { error, thrown } = failOpen("station", link);
+
+    expect(thrown).toBe(error);
+    expect(link.connected).toBe(false);
   });
 
   it("throws the error of the CSMS session, not that of closing the link", () => {
