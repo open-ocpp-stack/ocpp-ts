@@ -458,9 +458,10 @@ this is the project's derivation. It differs from a 1.6 session in these points:
   of the [matrix](#compatibility-matrix): no `DataTransfer` on 1.2,
   `heartbeatInterval` in the `BootNotification` response.
 - **The [divergence rules](#divergence-rules).** 1.6 has none. A session
-  validates at the default level, `"warn"`, and an offer cannot choose
-  another: a payload that only a rule refuses is accepted, and the session
-  reports no warning.
+  validates at the level of its offer, `specificationDivergences`, `"warn"` by
+  default: a payload that only a rule refuses is accepted, and the session
+  reports no warning. At `"block"` it is refused as any invalid payload
+  ([sessions and RPC](rpc.md#specification-divergences)).
 
 As on 1.6, a SEND is refused as `unsupported-action`.
 

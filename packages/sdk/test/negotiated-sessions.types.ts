@@ -68,6 +68,38 @@ const unnamed16 = defineOffer({
 });
 export type OfferedUnnamed = Expect<Equal<typeof unnamed16, Offer<"1.6">>>;
 
+// The level of the specification divergences: on OCPP 1.2 and 1.5 only.
+const blocking15 = defineOffer({
+  ...json,
+  version: "1.5",
+  schemas: schemas15,
+  specificationDivergences: "block",
+});
+export type OfferedBlocking = Expect<Equal<typeof blocking15, Offer<"1.5">>>;
+defineOffer({ ...json, version: "1.2", schemas: schemas12, specificationDivergences: "ignore" });
+defineOffer({ ...json, version: "1.5", schemas: schemas15, specificationDivergences: "warn" });
+defineOffer({
+  ...json,
+  version: "1.5",
+  schemas: schemas15,
+  // @ts-expect-error A level is one of ignore, warn and block.
+  specificationDivergences: "strict",
+});
+defineOffer({
+  ...json,
+  version: "1.6",
+  schemas: schemas16,
+  // @ts-expect-error OCPP 1.6 has no specification divergences.
+  specificationDivergences: "warn",
+});
+defineOffer({
+  ...json,
+  version: "2.0.1",
+  schemas: schemas201,
+  // @ts-expect-error OCPP 2.0.1 has no specification divergences.
+  specificationDivergences: "block",
+});
+
 const station = createStation({ offers: [offer21, vendor16] });
 const csms = createCsms({ offers: [offer16, offer201, offer21] });
 const csms16 = createCsms({ offers: [offer16] });

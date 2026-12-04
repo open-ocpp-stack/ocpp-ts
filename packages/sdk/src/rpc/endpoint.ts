@@ -96,6 +96,12 @@ interface OfferOptions<V extends OfferVersion, X extends ActionDescriptor> {
    */
   readonly extensions?: ValidatorOptions<V, X>["extensions"];
   /**
+   * OCPP 1.2 and 1.5 only: what the validator of the offer does with a payload
+   * that breaks a specification divergence rule, as `createValidator` says.
+   * Default `"warn"`, whose warnings a session drops.
+   */
+  readonly specificationDivergences?: ValidatorOptions<V, X>["specificationDivergences"];
+  /**
    * The deviations of the peer to accept. Read once, and copied. Nothing the peer
    * says of itself selects a profile. A rule for what the endpoint never receives
    * never runs.
@@ -227,16 +233,24 @@ function snapshot(extensions: unknown): Registries {
  * Defines a profile that endpoints can offer, and creates its validator.
  *
  * @throws TypeError when OCPP `version` has no session, the binding is not
- * `json`, the schemas are malformed or of another version, the extensions are
- * refused by `createValidator`, or, in any mode, the compatibility is malformed:
- * its mode, its list, a profile that `defineCompatibilityProfile` would refuse or
- * that does not list `version`, two profiles with the same id, or more than 256
- * rules in all.
+ * `json`, the schemas are malformed or of another version, the extensions or
+ * `specificationDivergences` are refused by `createValidator` (a level on a
+ * version other than 1.2 and 1.5 included), or, in any mode, the compatibility
+ * is malformed: its mode, its list, a profile that `defineCompatibilityProfile`
+ * would refuse or that does not list `version`, two profiles with the same id, or
+ * more than 256 rules in all.
  */
 export function defineOffer<const V extends OfferVersion, X extends ActionDescriptor = never>(
   options: OfferOptions<V, X>,
 ): Offer<V, "json", X> {
-  const { version, binding, schemas, compatibility: given, capture } = options;
+  const {
+    version,
+    binding,
+    schemas,
+    specificationDivergences,
+    compatibility: given,
+    capture,
+  } = options;
   expect(
     capture === undefined || typeof capture === "function",
     "The capture of an offer must be a function",
@@ -248,7 +262,12 @@ export function defineOffer<const V extends OfferVersion, X extends ActionDescri
     `Expected the OCPP ${version} schemas`,
   );
   const extensions = snapshot(options.extensions);
-  const [validatorOptions, propertyOf] = withPropertyLookup({ version, schemas, extensions });
+  const [validatorOptions, propertyOf] = withPropertyLookup({
+    version,
+    schemas,
+    extensions,
+    specificationDivergences,
+  });
   const validator = createValidator<OfferVersion>(
     validatorOptions as unknown as ValidatorOptions<OfferVersion, never>,
   );
