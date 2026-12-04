@@ -52,6 +52,12 @@ export interface MemorySessions<S extends Station, C extends Csms> {
  * compatibility draws no id and tells nothing. When the ids of an endpoint
  * throw or keep giving ids of live connections, nothing is told and the link
  * stays free, but the ids already drawn are spent: the station draws first.
+ * A session that fails to open once told ends at once, with `local`, and what
+ * it threw reaches the caller: both sessions open, or the link is closed by the
+ * side whose session failed, as its transport would. When it is that of the
+ * CSMS, the station session ends with `peer`; when it is that of the station,
+ * the CSMS opens none. Either way the link stays claimed, and a later write on
+ * it rejects as on any link that has ended.
  *
  * `compatibility` replaces, for this connection alone, the `compatibility` of
  * the offer that a side negotiated: its profiles and its mode, `strict` by
@@ -153,6 +159,24 @@ export function connectMemory<const S extends Station, const C extends Csms>(
       },
     });
   };
-  const sessions: unknown = Object.freeze({ station: open("station"), csms: open("csms") });
+  // Both sessions open, or the link is closed (#253): the side whose session
+  // failed closes it as its transport would. When it is the CSMS, the station
+  // session, already open, ends too; when it is the station, the CSMS opens none.
+  const opened = (role: Role): unknown => {
+    try {
+      return open(role);
+    } catch (error) {
+      try {
+        link[role].close();
+      } catch {
+        // The error of the session is the one the caller gets, whatever the
+        // close threw.
+      }
+      throw error;
+    }
+  };
+  const stationSession = opened("station");
+  const csmsSession = opened("csms");
+  const sessions: unknown = Object.freeze({ station: stationSession, csms: csmsSession });
   return { ok: true, value: sessions as MemorySessions<S, C> };
 }

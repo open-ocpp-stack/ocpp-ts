@@ -1,12 +1,14 @@
 // What a station does to open a WebSocket (ADR 0016): the URL and the
 // subprotocols it offers, the identity it checks before any I/O, and how each
 // outcome of a client adapter becomes a connection or a HandshakeFailure.
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import WebSocket, { WebSocketServer } from "ws";
 
 import { createStation, onCall, onEvent } from "../src/index.js";
 import type { EndpointEvent } from "../src/index.js";
+import type * as Engine from "../src/rpc/engine.js";
+import { endpointInternals } from "../src/rpc/endpoint.js";
 import { createVirtualTime } from "../src/testing/index.js";
 import { globalClient } from "../src/transports/websocket/adapters/global-client.js";
 import { wsClient } from "../src/transports/websocket/adapters/ws-client.js";
@@ -18,6 +20,32 @@ import { closeAll, later, loopback, spyClient } from "./websocket-loopback.js";
 import { offer12, offer15, offer16, offer201, offer21 } from "./session-peer.js";
 
 afterEach(closeAll);
+
+// No shipped transport throws on opening: the engine of a session does here
+// while `failing.error` is set (#253). With `subscribed`, it throws once a real
+// engine has subscribed to the transport, and `subscribed` has run.
+const failing = vi.hoisted(() => ({
+  error: undefined as Error | undefined,
+  subscribed: undefined as (() => void) | undefined,
+}));
+vi.mock("../src/rpc/engine.js", async (importOriginal) => {
+  const original = await importOriginal<typeof Engine>();
+  return {
+    ...original,
+    createEngine(options: Parameters<typeof original.createEngine>[0]) {
+      if (failing.error === undefined) return original.createEngine(options);
+      if (failing.subscribed !== undefined) {
+        original.createEngine(options);
+        failing.subscribed();
+      }
+      throw failing.error;
+    },
+  };
+});
+afterEach(() => {
+  failing.error = undefined;
+  failing.subscribed = undefined;
+});
 
 interface Opened {
   readonly url: string;
@@ -235,6 +263,115 @@ describe("connectWebSocket", () => {
     await closing;
     expect(closes).toStrictEqual([1000]);
     expect(told.at(-1)).toBe("connection-closed");
+  });
+
+  it("ends a session that fails to open, closes its connection with 1011, and rejects with its error (#253)", async () => {
+    // Always the same id: one still live would be refused.
+    const endpoint = createStation({ offers: [offer16], ids: { next: () => "c1" } });
+    const told: EndpointEvent[] = [];
+    endpointInternals(endpoint, "station").events.on((event) => told.push(event));
+    const { client, opened } = fakeClient();
+    const error = new Error("Faulty");
+    failing.error = error;
+    const connecting = connectWebSocket(endpoint, { url: "ws://h", identity: "CP1", client });
+    const { socket, closes } = clientSocket("ocpp1.6");
+    opened[0]?.done({ kind: "open", socket });
+    // The same error, not a copy or a wrapper.
+    await expect(connecting).rejects.toBe(error);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(closes).toStrictEqual([1011]);
+    expect(told.map(({ type }) => type)).toStrictEqual([
+      "connection-opened",
+      "session-opened",
+      "session-ended",
+      "connection-closed",
+    ]);
+    expect(told[2]).toMatchObject({ initiator: "local" });
+    expect(told[3]).toMatchObject({ code: 1011, clean: true, initiator: "local" });
+    for (const event of told) expect(event).toMatchObject({ connectionId: "c1", identity: "CP1" });
+
+    failing.error = undefined;
+    const next = connectWebSocket(endpoint, { url: "ws://h", identity: "CP1", client });
+    opened[1]?.done({ kind: "open", socket: clientSocket("ocpp1.6").socket });
+    const result = await next;
+    if (!result.ok) throw new Error("Not connected");
+    expect(result.value.connectionId).toBe("c1");
+    await close(result.value);
+  });
+
+  /** A socket of a custom adapter whose `close` throws `thrown`. */
+  function throwingClose(thrown: Error): ClientSocket {
+    return {
+      ...clientSocket("ocpp1.6").socket,
+      close() {
+        throw thrown;
+      },
+    };
+  }
+
+  it("rejects with the error of a session that fails to open, not that of its close", async () => {
+    const { client, opened } = fakeClient();
+    const error = new Error("Faulty");
+    failing.error = error;
+    const connecting = connectWebSocket(station(), { url: "ws://h", identity: "CP1", client });
+    opened[0]?.done({ kind: "open", socket: throwingClose(new Error("Close failed")) });
+
+    await expect(connecting).rejects.toBe(error);
+  });
+
+  it("rejects with the error of the ids port, not that of the close", async () => {
+    const error = new Error("No id");
+    const endpoint = createStation({
+      offers: [offer16],
+      ids: {
+        next() {
+          throw error;
+        },
+      },
+    });
+    const { client, opened } = fakeClient();
+    const connecting = connectWebSocket(endpoint, { url: "ws://h", identity: "CP1", client });
+    opened[0]?.done({ kind: "open", socket: throwingClose(new Error("Close failed")) });
+
+    await expect(connecting).rejects.toBe(error);
+  });
+
+  it("hands no kept frame to the engine of a session that failed once subscribed, and leaves no timer", async () => {
+    const time = createVirtualTime();
+    const reached: string[] = [];
+    const endpoint = createStation({
+      offers: [offer16],
+      clock: time.clock,
+      scheduler: time.scheduler,
+      middleware: [(context, next) => (reached.push(context.action), next())],
+    });
+    const { client, opened } = fakeClient();
+    const base = clientSocket("ocpp1.6");
+    let peer: SocketListener | undefined;
+    const sent: string[] = [];
+    const socket: ClientSocket = {
+      ...base.socket,
+      send: (text) => void sent.push(text),
+      listen(listener) {
+        peer = listener;
+        base.socket.listen(listener);
+      },
+    };
+    const error = new Error("Faulty");
+    failing.error = error;
+    // Kept by the bridge, the engine subscribed: delivered from a later microtask.
+    failing.subscribed = () => peer?.text('[2,"m1","Reset",{"type":"Soft"}]');
+    const connecting = connectWebSocket(endpoint, { url: "ws://h", identity: "CP1", client });
+    opened[0]?.done({ kind: "open", socket });
+
+    await expect(connecting).rejects.toBe(error);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(reached).toStrictEqual([]);
+    expect(sent).toStrictEqual([]);
+    expect(base.closes).toStrictEqual([1011]);
+    expect(time.pending).toBe(0);
   });
 });
 

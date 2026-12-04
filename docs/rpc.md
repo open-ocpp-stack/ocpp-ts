@@ -1371,6 +1371,18 @@ from:
   row that live connections have, throws what they threw or an `Error`, gives no event and
   leaves the link free, but the ids already drawn are spent: the station draws before the
   CSMS.
+- Every `session-opened` is followed by exactly one `session-ended`. A session that fails to
+  open once it has been told, because its transport throws in `subscribe` for instance, is
+  ended at once, after the events held for it, with `initiator` `local`: this side ends it,
+  unless its transport ended it before throwing, whose end stands.
+  Its connection id leaves the live connections, so the `ids` may give it again, and the
+  caller gets the error as it was thrown. With `connectMemory`, both sessions open or the
+  link is closed: a CSMS session that fails to open closes it, as `link.csms.close()` does,
+  so the station session, already open, ends with `peer`; a station session that fails to
+  open closes it as `link.station.close()` does, and the CSMS opens none. Either way the
+  link stays claimed. Over a WebSocket, this side then
+  closes the connection with 1011, unless it was already closing, and `connection-closed`
+  ends it after the `session-ended` ([WebSocket](websocket.md#failures)).
 - Listeners are isolated as those of a session: one that throws or rejects changes nothing for
   the protocol or for the other listeners. A slow one delays every session of the endpoint,
   not only the one whose event it gets.

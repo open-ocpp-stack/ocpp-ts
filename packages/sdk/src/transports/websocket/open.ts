@@ -55,7 +55,10 @@ export interface Opening {
  * Opens the session of `socket` on `offer`.
  *
  * @throws Error when the ids of the endpoint give 16 ids in a row that its live
- * connections or `past` have, and what they throw.
+ * connections or `past` have, and what they throw: the socket is closed with
+ * 1011, and no connection was told. What the opening of its session throws,
+ * once `connection-opened` was told: the session is ended, and the connection
+ * closed with 1011, which `connection-closed` ends.
  */
 export function openConnection(
   endpoint: EndpointInternals,
@@ -92,7 +95,11 @@ export function openConnection(
     connectionId = events.connectionId(past);
   } catch (error) {
     // 1011 is implementation policy: OCPP names no close code (J16, J201, J21).
-    socket.close(1011);
+    try {
+      socket.close(1011);
+    } catch {
+      // The error of the ids is the one the caller gets, whatever the close threw.
+    }
     throw error;
   }
   const of = { connectionId, identity };
@@ -103,9 +110,13 @@ export function openConnection(
   let transport: ReturnType<typeof bridgeSocket> | undefined;
   let early: { readonly code: number | undefined } | undefined;
   let session: unknown;
-  // Whether `openSession` returned: the session API knows the session only then,
-  // while `session-opened` is told before. A drain asked from its listeners
-  // starts once `openSession` returned, which it has by the next microtask.
+  // Whether `openSession` returned: the session API knows the session only then.
+  // Kept (#226) for the two cases it still guards. A drain asked from a
+  // `connection-opened` listener, before the session exists, waits for the
+  // next microtask, by which `openSession` returned, and so reaches the
+  // session. A session set by `created` but never registered, because its open
+  // failed (#253), is never drained: `drainSession` would refuse it with a
+  // `TypeError`.
   let ready = false;
   const drained = (): Promise<void> =>
     session === undefined || !ready
@@ -148,29 +159,44 @@ export function openConnection(
   if (early !== undefined) bridged.close(early.code);
   const { clock, scheduler, ids, deadlines, historyOf, orphansOf, middleware, handlers } = endpoint;
   const { history, release } = historyOf(key);
-  openSession({
-    created(created) {
-      session = created;
-      opening?.created?.(created);
-    },
-    offer,
-    binding: "json",
-    role,
-    clock,
-    scheduler,
-    ids,
-    limits: endpoint.limits,
-    deadlines,
-    history,
-    ended: release,
-    middleware,
-    handlers,
-    orphans: orphansOf(key),
-    identity,
-    transport: bridged,
-    // Known before the session is told its end.
-    endpoint: { events, connectionId, initiator: () => end?.initiator ?? "network" },
-  });
+  try {
+    openSession({
+      created(created) {
+        session = created;
+        opening?.created?.(created);
+      },
+      offer,
+      binding: "json",
+      role,
+      clock,
+      scheduler,
+      ids,
+      limits: endpoint.limits,
+      deadlines,
+      history,
+      ended: release,
+      middleware,
+      handlers,
+      orphans: orphansOf(key),
+      identity,
+      transport: bridged,
+      // Known before the session is told its end.
+      endpoint: { events, connectionId, initiator: () => end?.initiator ?? "network" },
+    });
+  } catch (error) {
+    // The session failed to open, and was ended (#253): this side closes its
+    // connection with 1011, as for the ids above. The bridge tells its end
+    // once a listener was: one that drops what is left, whether or not the
+    // session had subscribed, so that `connection-closed` is told.
+    try {
+      bridged.subscribe({ message: () => {}, closed: () => {} });
+      connection.close(1011);
+    } catch {
+      // The error of the session is the one the caller gets, whatever the
+      // close threw.
+    }
+    throw error;
+  }
   ready = true;
   return connection;
 }

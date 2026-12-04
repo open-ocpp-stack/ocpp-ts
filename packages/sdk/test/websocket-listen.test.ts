@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { call, createCsms, onCall } from "../src/index.js";
 import type { EndpointEvent } from "../src/index.js";
+import type * as Engine from "../src/rpc/engine.js";
 import { endpointInternals } from "../src/rpc/endpoint.js";
 import { createSeededIds, createVirtualTime } from "../src/testing/index.js";
 import { close } from "../src/transports/websocket/close.js";
@@ -45,6 +46,25 @@ vi.mock("../src/transports/websocket/core/socket.js", async (importOriginal) => 
       };
     },
   };
+});
+
+// No shipped transport throws on opening: the engine of a session does here
+// while `failing.error` is set (#253), once it has subscribed when `subscribed`.
+const failing = vi.hoisted(() => ({ error: undefined as Error | undefined, subscribed: false }));
+vi.mock("../src/rpc/engine.js", async (importOriginal) => {
+  const original = await importOriginal<typeof Engine>();
+  return {
+    ...original,
+    createEngine(options: Parameters<typeof original.createEngine>[0]) {
+      if (failing.error === undefined) return original.createEngine(options);
+      if (failing.subscribed) options.channel.subscribe({ message: () => {}, closed: () => {} });
+      throw failing.error;
+    },
+  };
+});
+afterEach(() => {
+  failing.error = undefined;
+  failing.subscribed = false;
 });
 
 interface FakeSocket extends AcceptedSocket {
@@ -344,6 +364,100 @@ describe("a session that fails to open", () => {
       "connection-opened",
       "session-opened",
     ]);
+  });
+
+  it.each([false, true])(
+    "ends it, then closes its connection with 1011, and releases its id, identity and slot (#253), subscribed: %s",
+    async (subscribed) => {
+      const time = createVirtualTime();
+      // Always the same id: one still live would be refused.
+      const csms = createCsms({
+        offers: [offer16],
+        clock: time.clock,
+        scheduler: time.scheduler,
+        ids: { next: () => "c1" },
+      });
+      const told: EndpointEvent[] = [];
+      endpointInternals(csms, "csms").events.on((event) => told.push(event));
+      const fake = adapter();
+      const given: string[] = [];
+      const listener = listen(csms, {
+        server: fake.server,
+        duplicates: "refuse",
+        // `settle` frees the pending slot before the session opens; the live
+        // one is freed only by the end of the connection.
+        limits: { maxPendingHandshakes: 1, maxConnections: 1 },
+        onConnection: ({ connectionId }) => void given.push(connectionId),
+      });
+      failing.error = new Error("Faulty");
+      failing.subscribed = subscribed;
+      let request: FakeRequest | undefined;
+      // Nothing reaches the runtime's upgrade listener, as when the ids fail.
+      expect(() => (request = fake.request("/CP1", ["ocpp1.6"]))).not.toThrow();
+      expect(request?.answer).toStrictEqual({ accepted: "ocpp1.6" });
+      const socket = request?.complete();
+      await settle();
+
+      expect(socket?.closes).toStrictEqual([1011]);
+      expect(told.map(({ type }) => type)).toStrictEqual([
+        "connection-opened",
+        "session-opened",
+        "session-ended",
+        "connection-closed",
+      ]);
+      expect(told[2]).toMatchObject({ initiator: "local" });
+      expect(told[3]).toMatchObject({ code: 1011, clean: true, initiator: "local" });
+      for (const event of told)
+        expect(event).toMatchObject({ connectionId: "c1", identity: "CP1" });
+      expect(given).toStrictEqual([]);
+
+      failing.error = undefined;
+      told.length = 0;
+      const next = fake.request("/CP1", ["ocpp1.6"]);
+      expect(next.answer).toStrictEqual({ accepted: "ocpp1.6" });
+      expect(told.map(({ type }) => type)).toStrictEqual(["connection-opened", "session-opened"]);
+      expect(given).toStrictEqual(["c1"]);
+      next.complete().peer.close(1000, true);
+      await settle();
+      // Nothing live is left for the listener to close.
+      await close(listener);
+      expect(socket?.closes).toStrictEqual([1011]);
+      expect(time.pending).toBe(0);
+    },
+  );
+
+  it("keeps the close a connection-opened listener started, not 1011 (#253)", async () => {
+    const { told, csms } = setup();
+    const fake = adapter();
+    const listener = listen(csms, { server: fake.server });
+    // The close of the listener closes its live connection with 1001, before the bridge exists.
+    endpointInternals(csms, "csms").events.on(({ type }) => {
+      if (type === "connection-opened") void close(listener);
+    });
+    failing.error = new Error("Faulty");
+    const socket = fake.request("/CP1", ["ocpp1.6"]).complete();
+    await settle();
+
+    expect(socket.closes).toStrictEqual([1001]);
+    const ended = told.filter(({ type }) => type === "session-ended");
+    expect(ended).toMatchObject([{ initiator: "local" }]);
+    const closed = told.filter(({ type }) => type === "connection-closed");
+    expect(closed).toMatchObject([{ code: 1001, initiator: "local" }]);
+  });
+
+  // #226: its session never registered, so a drain has nothing to wait for.
+  it("lets a drain of the listener close while its connection ends", async () => {
+    const { time, told, csms } = setup();
+    const fake = adapter();
+    const listener = listen(csms, { server: fake.server });
+    failing.error = new Error("Faulty");
+    const socket = fake.request("/CP1", ["ocpp1.6"]).complete();
+
+    // At once: the connection is still live, closing with 1011.
+    await expect(close(listener, { drain: 5000 })).resolves.toBeUndefined();
+    expect(socket.closes).toStrictEqual([1011]);
+    expect(told.at(-1)).toMatchObject({ type: "connection-closed", code: 1011 });
+    expect(time.pending).toBe(0);
   });
 });
 
