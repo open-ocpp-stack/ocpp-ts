@@ -148,7 +148,10 @@ export function bridgeSocket(
     /**
      * Milliseconds a closing handshake this side started may take before the
      * socket is terminated or, without `terminate`, the connection ended here
-     * (1006, not clean, initiator `local`): none by default.
+     * (1006, not clean, initiator `local`): none by default. It bounds too the
+     * 1001 close that stands in for `terminate` when no pong came or a write
+     * did not end: the connection then ends here with 1006, not clean, and
+     * the initiator `network` or `limit`.
      */
     readonly closeBoundMs?: number;
   },
@@ -216,34 +219,48 @@ export function bridgeSocket(
   };
 
   // Without a close frame when the peer does not answer or does not read: a
-  // socket without `terminate` is closed, with 1001.
+  // socket without `terminate` is closed, with 1001 (1006 is never sent), and
+  // ended here after `closeBoundMs`, with 1006 and the initiator of `why`.
   const closeBy = (why: Ours, code: number, abrupt = why === "pong-timeout"): void => {
     if (ours !== undefined || end !== undefined) return;
     ours = { why, code };
     stopTimers();
+    const { closeBoundMs } = options;
     if (abrupt) {
-      if (socket.terminate) socket.terminate();
-      else socket.close(1001);
+      if (socket.terminate) {
+        socket.terminate();
+        return;
+      }
+      if (closeBoundMs !== undefined) {
+        const initiator = initiatorOf(why, false);
+        bound(
+          closeBoundMs,
+          () => false,
+          () => abandon(code, initiator),
+        );
+      }
+      socket.close(1001);
       return;
     }
-    const { closeBoundMs } = options;
     if (why === "local" && closeBoundMs !== undefined) {
-      // Canceled with the other timers once the socket has closed, so armed
-      // before `close`, within which a runtime may tell it. A socket without
-      // `terminate` (a WHATWG `WebSocket`) is ended here: what its runtime
-      // tells afterwards is ignored.
       const terminate = (): boolean => {
         socket.terminate?.();
         return socket.terminate !== undefined;
       };
-      timers.add(boundClose(scheduler, closeBoundMs, terminate, abandon));
+      bound(closeBoundMs, terminate, () => abandon(codes.dropped, "local"));
     }
     socket.close(code);
   };
+  // Canceled with the other timers once the socket has closed, so armed
+  // before `close`, within which a runtime may tell it. A socket without
+  // `terminate` (a WHATWG `WebSocket`) is ended here: what its runtime tells
+  // afterwards is ignored.
+  const bound = (ms: number, terminate: () => boolean, stuck: () => void): void =>
+    void timers.add(boundClose(scheduler, ms, terminate, stuck));
   /** Ends the connection without the runtime, which may keep the socket until it gives up. */
-  const abandon = (): void => {
+  const abandon = (code: number, initiator: Initiator): void => {
     if (end !== undefined) return;
-    endWith({ code: codes.dropped, clean: false, initiator: "local" });
+    endWith({ code, clean: false, initiator });
   };
   const refuse = (bound: FrameBound): void => {
     if (ours !== undefined || end !== undefined) return;

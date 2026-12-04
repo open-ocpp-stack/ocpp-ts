@@ -54,7 +54,7 @@ function listen(): TransportListener & { readonly told: unknown[] } {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-function bridge(socket: Socket, limits = {}) {
+function bridge(socket: Socket, limits = {}, closeBoundMs?: number) {
   const time = createVirtualTime();
   const ends: SocketEnd[] = [];
   const bounds: string[] = [];
@@ -63,6 +63,7 @@ function bridge(socket: Socket, limits = {}) {
     limits,
     limit: (bound) => bounds.push(bound),
     ended: (end) => ends.push(end),
+    ...(closeBoundMs === undefined ? {} : { closeBoundMs }),
   });
   return { time, ends, bounds, transport };
 }
@@ -388,13 +389,33 @@ describe("a write that never ends", () => {
     ).toBe(true);
   });
 
-  it("closes a socket without terminate at writeTimeoutMs, as without a pong", async () => {
+  it("closes a socket without terminate at writeTimeoutMs with 1001, and ends it at closeBoundMs", async () => {
     const socket = stuck();
     delete (socket as { terminate?: unknown }).terminate;
-    const { time, bounds, transport } = bridge(socket, { writeTimeoutMs: 100 });
-    void transport.write("[1]").catch(() => {});
+    const { time, bounds, ends, transport } = bridge(socket, { writeTimeoutMs: 100 }, 50);
+    const listener = listen();
+    transport.subscribe(listener);
+    const written = transport.write("[1]").catch((e: unknown) => e);
     await time.advance(100);
     expect(bounds).toEqual(["write"]);
+    // 1006 is reserved: the wire only ever sees 1001.
+    expect(socket.closes).toEqual([1001]);
+    // Outcome unknown: the socket may have written part of the text.
+    const error = await written;
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(NotTransmittedError);
+    await time.advance(49);
+    expect(ends).toEqual([]);
+    await time.advance(1);
+    await settle();
+    expect(ends).toEqual([{ code: 1006, clean: false, initiator: "limit" }]);
+    expect(listener.told).toEqual([{ cause: undefined }]);
+    expect(time.pending).toBe(0);
+    // What the runtime tells afterwards is ignored.
+    socket.peer.close(1001, true);
+    await settle();
+    expect(ends).toHaveLength(1);
+    expect(listener.told).toHaveLength(1);
     expect(socket.closes).toEqual([1001]);
   });
 
@@ -493,6 +514,44 @@ describe("the keepalive", () => {
     await settle();
     expect(ends).toEqual([{ code: 1006, clean: false, initiator: "network" }]);
     expect(time.pending).toBe(0);
+  });
+
+  it("closes a socket without terminate with 1001 without a pong, and ends it at closeBoundMs", async () => {
+    const socket = fake({ ping: () => void (socket.pings += 1) });
+    const limits = { pingIntervalMs: 100, pongTimeoutMs: 30 };
+    const { time, ends, transport } = bridge(socket, limits, 50);
+    const listener = listen();
+    transport.subscribe(listener);
+    await time.advance(130);
+    // 1006 is reserved: the wire only ever sees 1001.
+    expect(socket.closes).toEqual([1001]);
+    await time.advance(49);
+    expect(ends).toEqual([]);
+    await time.advance(1);
+    await settle();
+    expect(ends).toEqual([{ code: 1006, clean: false, initiator: "network" }]);
+    expect(listener.told).toEqual([{ cause: undefined }]);
+    expect(time.pending).toBe(0);
+    // What the runtime tells afterwards is ignored, and closing again sends nothing.
+    socket.peer.close(1001, true);
+    transport.close();
+    await settle();
+    expect(ends).toHaveLength(1);
+    expect(listener.told).toHaveLength(1);
+    expect(socket.closes).toEqual([1001]);
+    expect(socket.pings).toBe(1);
+  });
+
+  it("leaves no bound once the runtime closes a socket without terminate in time", async () => {
+    const socket = fake({ ping: () => void (socket.pings += 1) });
+    const limits = { pingIntervalMs: 100, pongTimeoutMs: 30 };
+    const { time, ends, transport } = bridge(socket, limits, 50);
+    transport.subscribe(listen());
+    await time.advance(130);
+    socket.peer.close(1001, true);
+    expect(time.pending).toBe(0);
+    await settle();
+    expect(ends).toEqual([{ code: 1006, clean: true, initiator: "network" }]);
   });
 
   it("pings every 30 s by default, and waits 10 s for a pong", async () => {

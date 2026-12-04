@@ -20,6 +20,7 @@ import type {
 } from "../src/transports/websocket/core/socket.js";
 import { connectWebSocket } from "../src/transports/websocket/connect.js";
 import { listenWebSocket } from "../src/transports/websocket/listen.js";
+import type { WebSocketListenerLimits } from "../src/transports/websocket/listen.js";
 import type { OpenConnection } from "../src/transports/websocket/open.js";
 import { deferred } from "./rpc-integration-pair.js";
 import { offer16, offer21, untyped } from "./session-peer.js";
@@ -28,18 +29,23 @@ const heartbeat = { currentTime: "2026-01-01T00:00:00.000Z" };
 const stream = { id: 0, pending: 0, basetime: "2026-01-01T00:00:00Z", data: [{ t: 0, v: "10" }] };
 const noPing = { pingIntervalMs: 0 };
 
+interface SocketOptions {
+  readonly silent?: boolean;
+  readonly held?: boolean;
+  readonly untermable?: boolean;
+  readonly pinging?: boolean;
+}
+
 type Frame = readonly [type: number, messageId: string, ...rest: unknown[]];
 
 /**
  * A socket that logs what this side does with it, in order: each text, each
  * close and terminate. Its peer answers a close unless `silent`; with `held`,
  * its writes complete only when `release` is called; with `untermable`, it has
- * no `terminate`, as a WHATWG `WebSocket`.
+ * no `terminate`, as a WHATWG `WebSocket`; with `pinging`, it has a `ping`
+ * that its peer never answers.
  */
-function fakeSocket(
-  protocol: string,
-  options: { silent?: boolean; held?: boolean; untermable?: boolean } = {},
-) {
+function fakeSocket(protocol: string, options: SocketOptions = {}) {
   let peer: SocketListener | undefined;
   const log: string[] = [];
   const pending: (() => void)[] = [];
@@ -64,6 +70,7 @@ function fakeSocket(
     listen: (listener) => void (peer = listener),
   };
   if (options.untermable) delete socket.terminate;
+  if (options.pinging) socket.ping = () => void log.push("ping");
   const frames = () =>
     log.filter((entry) => entry.startsWith("[")).map((raw) => JSON.parse(raw) as Frame);
   return {
@@ -247,7 +254,7 @@ describe("closing a station connector", () => {
 });
 
 /** A server adapter whose requests a test makes; `accept` gives a fake socket at once, or holds it. */
-function fakeServer() {
+function fakeServer(socketOptions: SocketOptions = {}) {
   let upgrade: ((request: UpgradeRequest) => void) | undefined;
   const server: ServerAdapter = {
     listen(next) {
@@ -256,7 +263,7 @@ function fakeServer() {
     },
   };
   const request = (path: string, hold = false) => {
-    const fake = fakeSocket("ocpp1.6");
+    const fake = fakeSocket("ocpp1.6", socketOptions);
     const answers: string[] = [];
     let held: ((socket: AcceptedSocket) => void) | undefined;
     upgrade?.({
@@ -278,7 +285,7 @@ function fakeServer() {
 }
 
 /** A CSMS listening on a fake server, whose Heartbeat handler waits for `gate`. */
-function csms() {
+function csms(options: { limits?: WebSocketListenerLimits; socket?: SocketOptions } = {}) {
   const time = createVirtualTime();
   const gate = deferred();
   let bound = false;
@@ -300,15 +307,19 @@ function csms() {
   });
   const told: EndpointEvent[] = [];
   endpointInternals(endpoint, "csms").events.on((event) => told.push(event));
-  const fake = fakeServer();
+  const fake = fakeServer(options.socket);
   const given: string[] = [];
+  const sessions: unknown[] = [];
   const listener = listenWebSocket(endpoint, {
     server: fake.server,
-    limits: noPing,
-    onConnection: ({ identity }) => void given.push(identity),
+    limits: options.limits ?? noPing,
+    onConnection: ({ identity, session }) => {
+      given.push(identity);
+      sessions.push(session);
+    },
   });
   const flush = () => time.advance(0);
-  return { endpoint, time, told, listener, gate, flush, given, request: fake.request };
+  return { endpoint, time, told, listener, gate, flush, given, sessions, request: fake.request };
 }
 
 /** The events of the connection `id` after its `connection-closed`. */
@@ -376,6 +387,80 @@ describe("closing a listener", () => {
     await closing;
     expect(live.log).toStrictEqual(["close 1001"]);
     expect(told.find((event) => event.type === "connection-closed")).toMatchObject({ code: 1001 });
+    expect(time.pending).toBe(0);
+  });
+
+  it("settles within the handshake timeout after a pong timeout on a socket without terminate", async () => {
+    const { time, told, listener, flush, request } = csms({
+      limits: { pingIntervalMs: 100, pongTimeoutMs: 30 },
+      socket: { silent: true, untermable: true, pinging: true },
+    });
+    const live = request("/CP1");
+    await flush();
+    await time.advance(130);
+    // 1006 is reserved: the wire only ever sees 1001.
+    expect(live.log).toStrictEqual(["ping", "close 1001"]);
+    let closed = false;
+    const closing = close(listener).then(() => (closed = true));
+    await time.advance(9999);
+    expect(closed).toBe(false);
+    await time.advance(1);
+    expect(closed).toBe(true);
+    await closing;
+    expect(listener.state).toBe("closed");
+    expect(live.log).toStrictEqual(["ping", "close 1001"]);
+    const ends = () => told.filter((event) => event.type === "connection-closed");
+    expect(ends()).toStrictEqual([
+      expect.objectContaining({ code: 1006, clean: false, initiator: "network" }),
+    ]);
+    expect(told.filter((event) => event.type === "session-ended")).toHaveLength(1);
+    expect(time.pending).toBe(0);
+    // The runtime gives up later: nothing of that socket is told again.
+    const count = told.length;
+    live.giveUp(1006, false);
+    await time.advance(0);
+    expect(told).toHaveLength(count);
+  });
+
+  it("settles its CALL in flight and ends within the handshake timeout after a write timeout on a socket without terminate", async () => {
+    const { time, told, listener, sessions, flush, request } = csms({
+      limits: { pingIntervalMs: 0, writeTimeoutMs: 100 },
+      socket: { held: true, silent: true, untermable: true },
+    });
+    const live = request("/CP1");
+    await flush();
+    const outcomes: unknown[] = [];
+    const pending = (untyped(call, sessions[0], "ClearCache", {}) as Promise<unknown>).then(
+      (outcome) => void outcomes.push(outcome),
+    );
+    await time.advance(99);
+    expect(live.log.filter((entry) => entry.startsWith("close"))).toStrictEqual([]);
+    expect(outcomes).toStrictEqual([]);
+    await time.advance(1);
+    await pending;
+    // 1006 is reserved: the wire only ever sees 1001.
+    expect(live.log.filter((entry) => !entry.startsWith("["))).toStrictEqual(["close 1001"]);
+    expect(outcomes).toStrictEqual([
+      expect.objectContaining({
+        ok: false,
+        error: expect.objectContaining({ kind: "outcome-unknown", reason: "transport" }),
+      }),
+    ]);
+    const ends = () => told.filter((event) => event.type === "connection-closed");
+    let closed = false;
+    const closing = close(listener).then(() => (closed = true));
+    await time.advance(9999);
+    expect(closed).toBe(false);
+    expect(ends()).toStrictEqual([]);
+    await time.advance(1);
+    expect(closed).toBe(true);
+    await closing;
+    expect(ends()).toStrictEqual([
+      expect.objectContaining({ code: 1006, clean: false, initiator: "limit" }),
+    ]);
+    expect(told.filter((event) => event.type === "session-ended")).toHaveLength(1);
+    expect(listener.state).toBe("closed");
+    expect(live.log.filter((entry) => !entry.startsWith("["))).toStrictEqual(["close 1001"]);
     expect(time.pending).toBe(0);
   });
 

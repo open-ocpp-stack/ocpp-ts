@@ -419,6 +419,15 @@ implementation policy: no edition gives a default `WebSocketPingInterval` (J16
 §7 Table 8, J201 §8.4, J21 §8.4), and none was found that defines a pong
 timeout (unverified).
 
+The connection is dropped by terminating the socket. A socket without
+`terminate`, as a custom adapter may have, is closed with 1001 instead (1006 is
+never sent), and the SDK ends the connection when the socket tells its close
+or, at the latest, `handshakeTimeoutMs` after the missed pong: `connection-closed`
+with the code 1006, `clean: false` and the initiator `network`, and nothing
+that socket tells afterwards is heard. That end is the SDK's: the runtime may
+keep the socket itself until it gives up on its own. The WHATWG `WebSocket`
+(the default client) never gets there, since it cannot ping.
+
 There is no idle timeout: "The Client (Charging Station) SHALL keep this
 WebSocket connection open all the time." — J201 §3.1, J21 §3.1.
 
@@ -448,7 +457,10 @@ WebSocket connection open all the time." — J201 §3.1, J21 §3.1.
    `connection-closed` with the code 1006, `clean: false` and the initiator
    `local`, and nothing that socket tells afterwards is heard. Its runtime may
    keep the socket until it gives up on its own: the WHATWG `WebSocket` has no
-   way to terminate it.
+   way to terminate it. A connection already closing because a pong did not
+   come or a write did not end ([liveness](#liveness), [limits](#limits)) keeps
+   that close and its bound, which `close` then waits for: it still settles
+   within `handshakeTimeoutMs` of that close.
 
 `close` is idempotent: every call gives the same promise, which resolves once
 every connection it closed has ended. The options of a later call, its `drain`
@@ -507,9 +519,10 @@ it wrote is bounded so: the `ws` adapters, whose sockets have
 writes are not bounded. A socket that tells when it wrote but has no
 `terminate`, as a custom adapter may, is closed with 1001 instead, as when a
 pong does not come: the writes pending still reject, and the connection ends
-once the socket tells its close, with the code 1006 and the initiator `limit`.
-No bound applies to that wait: a peer that never answers the close frame keeps
-the connection open until its runtime gives up.
+once the socket tells its close, with the code 1006 and the initiator `limit`,
+or at the latest `handshakeTimeoutMs` after the timeout, `clean: false`. The
+SDK then hears nothing more of that socket, which its runtime may keep until it
+gives up on its own.
 
 The outbound queue keeps the `QueueLimits` of the [session](rpc.md#limits).
 
@@ -525,7 +538,7 @@ OCPP names no close code (J16, J201, J21). These are implementation policy:
 | 1003 | a binary frame                                                                                                       |
 | 1009 | a text beyond `maxFrameBytes`, once inflated when compressed                                                         |
 | 1011 | the `ids` port of the endpoint threw while opening the session                                                       |
-| —    | a write beyond `writeTimeoutMs`; terminated, the peer sees 1006, or closed with 1001 by a socket without `terminate` |
+| —    | a write beyond `writeTimeoutMs`, or a missed pong: terminated, or else closed with 1001 and ended by the SDK as 1006 |
 
 ### Compression
 
