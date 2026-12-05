@@ -366,8 +366,7 @@ written, and not the CALL in flight.
 - A reply beyond them is not sent: the peer gets none, and the session emits `queue-full`,
   then `write-failure`.
 - The `bound` of a `queue-full` event is `bytes` when the text alone is larger than
-  `maxBytes`, or would make those that wait larger, and `messages` when `maxMessages` of them
-  wait.
+  `maxBytes`, or would make those that wait larger, and `messages` otherwise.
 - What a listener of outgoing `frame` events sends waits, and is bounded, until the text of the
   event has given its turn.
 - What a scheduler sends while a CALL that would start at once sets its deadlines is counted

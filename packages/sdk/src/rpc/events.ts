@@ -182,7 +182,7 @@ type Occurrence =
       readonly action?: string;
       /**
        * `bytes` when the text alone exceeds `maxBytes`, or would with those
-       * that wait; `messages` when `maxMessages` of them wait.
+       * that wait; `messages` otherwise.
        */
       readonly bound: "messages" | "bytes";
     }
