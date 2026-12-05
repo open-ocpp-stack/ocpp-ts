@@ -373,6 +373,24 @@ written, and not the CALL in flight.
   as waiting: with a bound of 0, it is refused and the CALL is written. With room, a SEND or a
   reply is written before that CALL, like any of them ahead of the CALLs that wait.
 
+#### Transport limits
+
+The bounds above are limits of the session: they protect its memory, bounding what it holds
+before the transport takes a text. A `queue-full` refuses a message ([#280][i280]) and leaves the
+connection open. What the transport holds once it took a text is bounded by the transport, and
+protects another resource: the socket. Over WebSocket ([limits](websocket.md#limits)),
+`writeTimeoutMs` bounds a socket that tells when it wrote (the `ws` adapters), and
+`maxBufferedBytes` one that takes the text at once and holds it unsent (WHATWG, Bun):
+
+- a text that would take the socket beyond `maxBufferedBytes` is not handed over: its operation
+  ends as `transport`, with a `NotTransmittedError`, never as `queue-full`;
+- the endpoint emits a `limit` event with the `bound` `write`, and the connection ends: the
+  operations pending end as `outcome-unknown`;
+- a text the socket took is only taken: no event or result says it was sent.
+
+The two kinds are configured apart (`limits` of the endpoint, `limits` of `connectWebSocket` and
+`listenWebSocket`) and neither replaces the other ([#283][i283]).
+
 ### Message ids and late replies
 
 The id of a CALL "MUST be different from all message IDs previously used by the same sender" for
@@ -1551,7 +1569,11 @@ A reader that writes events elsewhere does it in its loop, and bounds that write
 - Any retry after a reconnection: the [WebSocket transport](websocket.md#lifecycle)
   reconnects a station and drains a `close`, but never sends again what a lost connection
   had. A connection whose write never ends is terminated over the `ws` adapters
-  ([#219][i219]); over a socket that does not tell when it wrote, it is not.
+  ([#219][i219]). Over a socket that does not tell when it wrote, the connection
+  ends once the socket would hold more than `maxBufferedBytes` unsent
+  ([#283][i283], [transport limits](#transport-limits)), but a WHATWG
+  `WebSocket` cannot be terminated: its runtime may keep the socket and its
+  unsent bytes until TCP gives up.
 - Signed messages ([#54][i54], M6).
 - SOAP sessions ([#30][i30], [#31][i31]).
 
@@ -1562,3 +1584,5 @@ A reader that writes events elsewhere does it in its loop, and bounds that write
 [i31]: https://github.com/open-ocpp-stack/ocpp-ts/issues/31
 [i54]: https://github.com/open-ocpp-stack/ocpp-ts/issues/54
 [i219]: https://github.com/open-ocpp-stack/ocpp-ts/issues/219
+[i280]: https://github.com/open-ocpp-stack/ocpp-ts/issues/280
+[i283]: https://github.com/open-ocpp-stack/ocpp-ts/issues/283
