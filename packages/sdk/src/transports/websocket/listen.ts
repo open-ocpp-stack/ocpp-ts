@@ -14,7 +14,12 @@ import { identityKey } from "../../rpc/identity-key.js";
 import { authRefused, checkListenerSecurity, checkSecurity, checkTransport } from "./authorize.js";
 import type { WebSocketListenerSecurity } from "./authorize.js";
 import { closable, shutdown } from "./close.js";
-import { boundClose, DEFAULT_MAX_FRAME_BYTES, utf8Length } from "./core/bridge.js";
+import {
+  boundClose,
+  DEFAULT_MAX_BUFFERED_BYTES,
+  DEFAULT_MAX_FRAME_BYTES,
+  utf8Length,
+} from "./core/bridge.js";
 import type { SocketLimits } from "./core/bridge.js";
 import { decodeIdentity } from "./core/identity.js";
 import { checkCount, checkDelay, checkLength, checkSocketLimits } from "./core/limits.js";
@@ -672,6 +677,7 @@ export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
 
   const stop = server.listen(upgrade, {
     maxFrameBytes: limits.maxFrameBytes ?? DEFAULT_MAX_FRAME_BYTES,
+    maxBufferedBytes: limits.maxBufferedBytes ?? DEFAULT_MAX_BUFFERED_BYTES,
     compression,
   });
   const handle = Object.freeze({

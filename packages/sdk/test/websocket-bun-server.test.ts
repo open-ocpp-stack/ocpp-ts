@@ -122,6 +122,48 @@ describe("the Bun server adapter", () => {
     });
   });
 
+  it("passes Bun a backpressureLimit above the listener's bound, read once before Bun.serve", () => {
+    const adapter = bunServerAdapter();
+    expect(() => adapter.websocket.backpressureLimit).toThrow(TypeError);
+    const listener = listenWebSocket(createCsms({ offers: [offer16] }), {
+      server: adapter,
+      limits: { pingIntervalMs: 0 },
+    });
+    // The default bound of 4 MiB, plus the 1 KiB margin.
+    expect(adapter.websocket.backpressureLimit).toBe(4 * 1024 * 1024 + 1024);
+    cleanups.push(() => close(listener));
+
+    // Above Bun's own 16 MiB default.
+    const above = bunServerAdapter();
+    const bound = 24 * 1024 * 1024;
+    const wide = listenWebSocket(createCsms({ offers: [offer16] }), {
+      server: above,
+      limits: { pingIntervalMs: 0, maxBufferedBytes: bound },
+    });
+    cleanups.push(() => close(wide));
+    expect(above.websocket.backpressureLimit).toBe(bound + 1024);
+  });
+
+  it("keeps Bun's 16 MiB backpressureLimit when listen gives no bound", () => {
+    const adapter = bunServerAdapter();
+    cleanups.push(adapter.listen(() => {}, { maxFrameBytes: 2048 }));
+    expect(adapter.websocket.backpressureLimit).toBe(16 * 1024 * 1024);
+  });
+
+  it("keeps closeOnBackpressureLimit false", () => {
+    const adapter = bunServerAdapter();
+    expect(adapter.websocket.closeOnBackpressureLimit).toBe(false);
+  });
+
+  it("throws the backpressureLimit before the listener has listened, and once it stopped", () => {
+    const adapter = bunServerAdapter();
+    expect(() => adapter.websocket.backpressureLimit).toThrow(TypeError);
+    const stop = adapter.listen(() => {}, { maxFrameBytes: 2048, maxBufferedBytes: 4096 });
+    expect(adapter.websocket.backpressureLimit).toBe(4096 + 1024);
+    stop();
+    expect(() => adapter.websocket.backpressureLimit).toThrow(TypeError);
+  });
+
   it("accepts permessage-deflate when the listener asks for it", () => {
     const adapter = bunServerAdapter();
     cleanups.push(adapter.listen(() => {}, { maxFrameBytes: 2048, compression: true }));

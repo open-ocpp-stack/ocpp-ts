@@ -509,7 +509,7 @@ describe("the limits of a listener", () => {
     },
   );
 
-  it("tells the adapter to accept permessage-deflate, unless compression is false", () => {
+  it("tells the adapter its bounds, and to accept permessage-deflate unless compression is false", () => {
     const { csms } = setup();
     const given: unknown[] = [];
     const server: ServerAdapter = {
@@ -518,11 +518,11 @@ describe("the limits of a listener", () => {
         return () => {};
       },
     };
-    listen(csms, { server, limits: { maxFrameBytes: 64 } });
+    listen(csms, { server, limits: { maxFrameBytes: 64, maxBufferedBytes: 128 } });
     listen(csms, { server, compression: false });
     expect(given).toStrictEqual([
-      { maxFrameBytes: 64, compression: true },
-      { maxFrameBytes: 1_048_576, compression: false },
+      { maxFrameBytes: 64, maxBufferedBytes: 128, compression: true },
+      { maxFrameBytes: 1_048_576, maxBufferedBytes: 4 * 1024 * 1024, compression: false },
     ]);
     expect(() => listen(csms, { server, compression: "yes" as never })).toThrow(
       "The compression of a listener is true or false",
