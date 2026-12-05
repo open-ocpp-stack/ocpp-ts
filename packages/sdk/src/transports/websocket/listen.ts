@@ -11,7 +11,6 @@ import type { Endpoint, Offers, SessionOf } from "../../rpc/endpoint.js";
 import { observe } from "../../rpc/events.js";
 import type { HandshakeFailure } from "../../rpc/handshake.js";
 import { identityKey } from "../../rpc/identity-key.js";
-import type { Scheduler } from "../../rpc/ports.js";
 import { authRefused, checkListenerSecurity, checkSecurity, checkTransport } from "./authorize.js";
 import type { WebSocketListenerSecurity } from "./authorize.js";
 import { closable, shutdown } from "./close.js";
