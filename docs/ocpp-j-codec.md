@@ -180,6 +180,66 @@ Notes:
   conform the JSON schema (P4 §4.2.3). The due response is what the codec
   proposes; a [session](rpc.md#answers) sends it, except for a malformed signed CALL
   (#54) and for a CALL that it refuses first for its id or its action.
+- The OCPP CP Simulator answers differently on rows 1, 2 and 5 on 1.6 (D1), the
+  code of rows 6 and 7 on 1.6 (D2), row 3 (D3), row 5 for a CALLRESULT (D4) and for
+  an id over 36 characters (D5), and the 2.1 CALLRESULTERROR of rows 6 and 8 (D6).
+  [Upstream simulator regressions (#112)](#upstream-simulator-regressions-112) gives
+  the pinned text for each case and the verdict proposed for it. Row 5 calls the
+  2.1 CALLRESULT case _not specified_; D4 reads P2-21 FR.06 as covering it, and
+  that reading is under owner review.
+
+### Upstream simulator regressions (#112)
+
+The [OCPP CP Simulator](https://github.com/shiv3/ocpp-cp-simulator) answers
+malformed frames since its #1124 (commit `c77e17f9`) and checks the subprotocol a
+CSMS selects since its #1122 (commit `a8cb9066`). This section compares its choices
+with this codec's, re-derived from the pinned sources; no upstream code is copied.
+The upstream tests are `malformedFrames.bun.test.ts` ("malformed frames from the
+CSMS (#1060)") and `RpcEndpoint.test.ts` ("answers %s %s with a CALLERROR",
+"reports %s %s to onProtocolError and sends nothing") at `c77e17f9`, and
+`selectedSubprotocol.bun.test.ts` ("selected subprotocol (#1061)") at `a8cb9066`.
+
+The verdicts are proposals that the owner reviews case by case. "Ships today" is
+the behaviour of this codec and of the session; nothing in this section changes it.
+A verdict is _keep_ when the text is silent or permissive, _change_ when it
+mandates another behaviour, and _tolerance_ when it is ambiguous.
+
+| #   | Frame received                                                              | Upstream                                     | Ships today                                                                   | Pinned text                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Proposed verdict                                                                                  |
+| --- | --------------------------------------------------------------------------- | -------------------------------------------- | ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| D1  | 1.6: text that is not JSON, not an array, or a CALL whose id cannot be read | CALLERROR `"-1"` `GenericError`              | ignore (rows 1, 2 and 5)                                                      | J16E §3.3 adds "When a server needs to report a 'failure to process the message', the server SHALL use a Message Type: CallError": the SHALL fixes the form of a report, not a duty to send one. J16 has no rule for the id of an unreadable message, and its Table 6 says the id "must be the exact same id that is in the call request". The `"-1"` id is a 2.x rule (P4 §4.2.3).                                                                                                                                                                                                                                                                  | keep                                                                                              |
+| D2  | 1.6: CALL with a malformed action or the wrong number of elements           | CALLERROR id `GenericError`                  | CALLERROR id `FormationViolation` (rows 6 and 7)                              | J16 Table 6: the code "must contain a string from the ErrorCode table"; no code is named for this case. Table 7 describes `FormationViolation` as "Payload for Action is syntactically incorrect or not conform the PDU structure for Action" and `GenericError` as "Any other error not covered by the previous ones".                                                                                                                                                                                                                                                                                                                              | keep: both codes are allowed                                                                      |
+| D3  | element 0 missing or not a number, every version                            | CALLERROR, with the id if readable or `"-1"` | ignore (row 3)                                                                | J16 §4.1.3 and P4 §4.1.3: "When a [server, system] receives a message with a Message Type Number not in this list, it SHALL ignore the message payload". E201 §4.1 and E21 §4.1: "the intention was to ignore the entire message". P2-201 and P2-21 FR.03 ("SHALL respond with a RPC Framework: CALLERROR") apply to "an invalid OCPP request message", and a frame whose type cannot be read is not known to be a request.                                                                                                                                                                                                                          | keep                                                                                              |
+| D4  | 2.x: CALLRESULT whose id cannot be read                                     | ignore                                       | CALLERROR `"-1"` `RpcFrameworkError` (row 5, type 3)                          | 2.0.1: no SHALL covers an invalid response (FR.03 names requests), and P4-201 §4.2.3 says "the system is allowed to drop the message"; P4-201 Table 3 describes a CALLERROR as an "Error response to a request message". 2.1: P2-21 FR.06, on "an invalid OCPP response message according to the JSON schemas / RPC Framework", "SHALL respond with a RPC Framework: CALLRESULTERROR"; P4-21 §4.2.3: "A CALLERROR, rather than a CALLRESULT, is sent in response to a CALL message type". The `"-1"` sentence of P4-21 §4.2.3 names the CALLERROR only, and a CALLRESULTERROR's id "MUST be equal to that of the CALLRESULT message" (P4-21 §4.1.4). | 2.0.1: keep. 2.1: **change, pending owner review**: a CALLRESULTERROR `"-1"`, or ignore the frame |
+| D5  | message id longer than 36 characters                                        | not checked: handled as a valid id           | 1.6: ignore; 2.x CALL: CALLERROR `"-1"` `RpcFrameworkError` (row 5)           | J16 §4.1.4 and P4 §4.1.4 limit the id to 36 characters. J16 and P4 §4.2.3 list "unique identifier too long" among the uses of a CALLERROR, with no modal verb; FR.03 "SHALL respond" with a CALLERROR to an invalid request on 2.x. The answer cannot both carry "the exact same id" (J16 Table 6 "must", P4 Table 7 "MUST") and keep to 36 characters. The 2.x `"-1"` applies "When also the MessageId cannot be read", and a long id can be read: using it here is this codec's interpretation. 1.6 has no `"-1"` rule.                                                                                                                            | keep                                                                                              |
+| D6  | 2.1: malformed CALLRESULT with a readable id, the first reply to a CALL     | ignore                                       | CALLRESULTERROR (rows 6 and 8, [invalid responses](rpc.md#invalid-responses)) | P2-21 FR.06: "SHALL respond with a RPC Framework: CALLRESULTERROR". P4-21 §4.2.3 also allows the receiver to drop it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | keep                                                                                              |
+
+Both sides agree on these cases, and the verdict for each is _keep_:
+
+- An unknown numeric message type is ignored: J16 §4.1.3 and P4 §4.1.3 "SHALL
+  ignore the message payload". E201 §4.3 removes P4-201 §4.4, which said "it SHALL
+  respond with an CALLERROR with errorCode: MessageTypeNotSupported", as
+  "contradictory to section 4.1". E201 §4.2 and E21 §4.3 deprecate the code.
+- A SEND, valid or malformed, is never answered: "The receiver SHALL NOT respond
+  to a SEND message with a CALLRESULT or CALLERROR message" (P4-21 §4.2.4), and
+  "CSMS SHALL NOT respond with a message" (P2-21 FR.07).
+- A CALLERROR or a CALLRESULTERROR is never answered. No pinned text says so: it is
+  implementation policy, which also rules out a reply loop.
+- A valid CALL of an unknown action gets `NotImplemented`, "Requested Action is not
+  known by receiver" (J16 Table 7, P4 §4.3). P4 §4.1.7 makes "Action is a known
+  Action" a condition of validity: "When a message is not valid, the server SHALL
+  respond with a CALLERROR".
+
+Subprotocol negotiation agrees as well. On the server side, J16 §3.2, P4-201 §3.2
+and P4-21 §3.3 say that a server that "does not agree to using one of the
+subprotocols offered by the client" "MUST complete the WebSocket handshake with a
+response without a Sec-WebSocket-Protocol header and then immediately close the
+WebSocket connection". The SDK does so (`websocket-listen.test.ts`). On the station
+side, the simulator closes with 1002 when the CSMS selects no subprotocol, or one it
+did not offer, compared case-sensitively. The SDK compares the token exactly and
+opens no session for either (`websocket-handshake.test.ts`); it closes with 1002
+(`websocket-connect.test.ts`), or the WHATWG client fails the handshake itself, as
+`network` (`websocket-sessions.test.ts`). The pinned sources do not say what a
+client does in that case: on both sides it is implementation policy.
 
 ## Encoder checks
 

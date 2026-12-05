@@ -522,6 +522,10 @@ payload that its public type admits.
   its action does not end with `-Signed`, and on 1.6, which defines no signed message.
 - [Decoder decisions](ocpp-j-codec.md#decoder-decisions) lists what the codec reports
   as due for each refusal.
+- [Upstream simulator regressions (#112)](ocpp-j-codec.md#upstream-simulator-regressions-112)
+  compares these answers with the OCPP CP Simulator's, with the pinned text and a
+  proposed verdict for each case. The answer to a CALLRESULT whose id cannot be read,
+  on 2.1, is under owner review there; the table above is what ships today.
 
 ### No reply loop
 

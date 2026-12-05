@@ -15,6 +15,12 @@ Separately, the simulator's
 [OCA schema notice](https://github.com/shiv3/ocpp-cp-simulator/blob/0b96e7d482922f85367e4f1e364bd2f45931a836/packages/ocpp/vendor/ocpp-schemas/NOTICE)
 attributes its vendored schemas to Open Charge Alliance under CC BY-ND 4.0.
 The inventory links to upstream paths for review.
+The [#112 comparison](../ocpp-j-codec.md#upstream-simulator-regressions-112) names
+upstream tests at commits
+[`c77e17f9`](https://github.com/shiv3/ocpp-cp-simulator/tree/c77e17f9e422f4e13f11d4c6d2c036a320f34776)
+and
+[`a8cb9066`](https://github.com/shiv3/ocpp-cp-simulator/tree/a8cb90661a2226b2d866b4328f9b4e9284e09f1e)
+of the same repository; it copies none of their code.
 
 ## ocpp-interop license
 
