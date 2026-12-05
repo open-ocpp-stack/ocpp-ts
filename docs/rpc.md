@@ -118,7 +118,9 @@ errors throw ([ADR 0001](decisions/0001-functional-session-api.md)).
 - `send` takes a `signal` too, and `deadlines` with `writeMs` only: the other deadlines do not
   compile, and are not read. An invalid option rejects before anything is queued.
 - `send` is for the SEND actions of a 2.1 station. Its receipt says that the
-  transport took the text. It says nothing about the peer.
+  transport took the text: `written: true` means that, not that the peer or the socket
+  confirmed the text was written. A socket that does not tell when it wrote may still hold
+  it unsent ([WebSocket limits](websocket.md#limits)).
 - There is one handler per action. Removing a handler twice does nothing more.
 - The functions that `onCall`, `onSend` and `onEvent` return never throw.
 
@@ -1385,7 +1387,10 @@ New event types may be added in a minor release: a `switch` on `type` keeps a de
   already have been received then: `sequence` is the order of emission.
 - An outgoing message goes through four stages, each told once: `message-queued` when the
   session takes it into its queue; the outgoing `frame` once the transport has taken the text
-  (the write is complete then: there is no separate event for it); for a CALL, the incoming
+  (there is no separate event for the write: a socket that tells when it wrote, as with `ws`,
+  has written the text by then; one that does not, as on Bun or a WHATWG `WebSocket`, may
+  still hold it unsent, within `maxBufferedBytes` when it reports `bufferedAmount`, see the
+  [WebSocket limits](websocket.md#limits)); for a CALL, the incoming
   `frame` of its reply, with `invalid-response` or `late-response` when the reply settles
   nothing or is refused; and its business outcome, which is the `Result` of the operation and
   never an event. `message-queued` always comes before the outgoing `frame` of the same
