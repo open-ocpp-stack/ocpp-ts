@@ -120,6 +120,17 @@ void connectWebSocket(station, {
   // @ts-expect-error A write timeout is a number of milliseconds, not a string.
   limits: { writeTimeoutMs: "5s" },
 });
+void connectWebSocket(station, {
+  url: "ws://h",
+  identity: "CP1",
+  limits: { maxBufferedBytes: 4 * 1024 * 1024 },
+});
+void connectWebSocket(station, {
+  url: "ws://h",
+  identity: "CP1",
+  // @ts-expect-error a string bound: maxBufferedBytes is a number of bytes.
+  limits: { maxBufferedBytes: "4 MiB" },
+});
 // @ts-expect-error A station connects as an identity.
 void connectWebSocket(station, { url: "ws://h" });
 // @ts-expect-error A client is an adapter, not the class of ws.
@@ -139,6 +150,15 @@ void listenWebSocket(csms, {
   server: wsServerAdapter(WebSocketServer, http),
   // @ts-expect-error A write timeout is a number of milliseconds, not a string.
   limits: { writeTimeoutMs: "5s" },
+});
+void listenWebSocket(csms, {
+  server: wsServerAdapter(WebSocketServer, http),
+  limits: { maxBufferedBytes: 65_536 },
+});
+void listenWebSocket(csms, {
+  server: wsServerAdapter(WebSocketServer, http),
+  // @ts-expect-error a string bound: maxBufferedBytes is a number of bytes.
+  limits: { maxBufferedBytes: "64 KiB" },
 });
 export const stopping: Promise<void> = close(listener);
 export type Listens = Expect<Equal<WebSocketListener["state"], ListenerState>>;

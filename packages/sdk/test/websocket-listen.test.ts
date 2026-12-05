@@ -496,6 +496,19 @@ describe("the limits of a listener", () => {
     expect(() => fake.request("/CP1", ["ocpp1.6"])).toThrow("Not listening");
   });
 
+  it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 31, "4096"])(
+    "refuses a maxBufferedBytes of %o, not an integer from 1, before any I/O",
+    (maxBufferedBytes) => {
+      const { csms } = setup();
+      const fake = adapter();
+      const limits = { maxBufferedBytes } as never;
+      expect(() => listen(csms, { server: fake.server, limits })).toThrow(
+        new TypeError("maxBufferedBytes must be an integer from 1 to 2^31 - 1"),
+      );
+      expect(() => fake.request("/CP1", ["ocpp1.6"])).toThrow("Not listening");
+    },
+  );
+
   it("tells the adapter to accept permessage-deflate, unless compression is false", () => {
     const { csms } = setup();
     const given: unknown[] = [];

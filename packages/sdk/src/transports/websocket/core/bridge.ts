@@ -28,6 +28,17 @@ export interface SocketLimits {
    * (`sendWithCompletion`, the `ws` adapter) is bounded so.
    */
   readonly writeTimeoutMs?: number;
+  /**
+   * The most UTF-8 bytes a socket that does not tell when it wrote may hold
+   * unsent, as it reports them in `bufferedAmount`: 4 MiB by default. A text
+   * that would take them beyond is not handed over: a `limit` event names
+   * the bound `write` and the connection ends as at `writeTimeoutMs`. A
+   * socket that holds none takes one text whatever its size. A socket with
+   * `sendWithCompletion`, bounded by `writeTimeoutMs`, or that reports no
+   * `bufferedAmount`, is not bounded so. A bound of what this SDK lets pile
+   * up, not of the memory of the runtime.
+   */
+  readonly maxBufferedBytes?: number;
 }
 
 /** How a connection ended. */
@@ -56,6 +67,7 @@ const defaults = {
   pingIntervalMs: 30_000,
   pongTimeoutMs: 10_000,
   writeTimeoutMs: 30_000,
+  maxBufferedBytes: 4 * 1024 * 1024,
 };
 const codes = {
   local: 1000,
