@@ -2,8 +2,14 @@
 import { deepFreeze } from "../model/deep-freeze.js";
 import type { JsonProfile, Result, Role, Version } from "../model/index.js";
 import { expect, withPropertyLookup } from "../validation/extensions.js";
+import type { DivergentVersion } from "../validation/divergences.js";
 import { createValidator } from "../validation/index.js";
-import type { ActionDescriptor, ValidatorOptions, VersionSchemas } from "../validation/index.js";
+import type {
+  ActionDescriptor,
+  SpecificationDivergenceLevel,
+  ValidatorOptions,
+  VersionSchemas,
+} from "../validation/index.js";
 import { isObject } from "../wire/frames.js";
 import type { OfferInternals, VendorActions } from "./actions.js";
 import { checkCompatibility, compileCompatibility, createCompatibility } from "./compatibility.js";
@@ -100,7 +106,9 @@ interface OfferOptions<V extends OfferVersion, X extends ActionDescriptor> {
    * that breaks a specification divergence rule, as `createValidator` says.
    * Default `"warn"`, whose warnings a session drops.
    */
-  readonly specificationDivergences?: ValidatorOptions<V, X>["specificationDivergences"];
+  readonly specificationDivergences?: [V] extends [DivergentVersion]
+    ? SpecificationDivergenceLevel
+    : never;
   /**
    * The deviations of the peer to accept. Read once, and copied. Nothing the peer
    * says of itself selects a profile. A rule for what the endpoint never receives

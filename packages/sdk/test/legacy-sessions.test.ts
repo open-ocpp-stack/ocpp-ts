@@ -20,6 +20,7 @@ import { schemas as schemas12 } from "../src/validation/v12.js";
 import { schemas as schemas15 } from "../src/validation/v15.js";
 import { schemas as schemas16 } from "../src/validation/v16.js";
 import { schemas as schemas201 } from "../src/validation/v201.js";
+import { schemas as schemas21 } from "../src/validation/v21.js";
 import { lengthCases } from "./divergence-cases.js";
 import { offer12, offer15, offer16, openPeer, untyped, unwrap } from "./session-peer.js";
 
@@ -302,6 +303,42 @@ describe("the specificationDivergences of an OCPP 1.2 or 1.5 offer", () => {
     expect(handled).toBe(0);
   });
 
+  it("settle a call whose CALLRESULT breaks a rule at block as invalid-response", async () => {
+    const entry = rule("1.5-get-diagnostics-response-file-name");
+    const written: unknown[] = [];
+    const { session, listener } = openPeer(
+      "1.5",
+      "csms",
+      async (raw) => {
+        written.push(JSON.parse(raw));
+      },
+      { offer: offerInternals(offerAt("1.5", "block")) as never },
+    );
+    const pending = untyped(call, session, "GetDiagnostics", { location: "ftp://example.com/" });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const [[, messageId]] = written as [[number, string]];
+    listener.message(JSON.stringify([3, messageId, entry.broken]));
+    await expect(pending).resolves.toMatchObject({
+      ok: false,
+      error: { kind: "invalid-response" },
+    });
+  });
+
+  it("replace a handler response that breaks a rule at block with InternalError", async () => {
+    const offer = offerAt("1.5", "block") as unknown as typeof offer15;
+    const sessions = unwrap(
+      connectMemory(createStation({ offers: [offer] }), createCsms({ offers: [offer] })),
+    );
+    const entry = rule("1.5-get-diagnostics-response-file-name");
+    onCall(sessions.station, "GetDiagnostics", () => entry.broken as never);
+    await expect(
+      untyped(call, sessions.csms, "GetDiagnostics", { location: "ftp://example.com/" }),
+    ).resolves.toStrictEqual({
+      ok: false,
+      error: { kind: "remote", code: "InternalError", description: "", details: {} },
+    });
+  });
+
   it("deliver a call that breaks a rule by default, the warning dropped", async () => {
     const sessions = connect15();
     const entry = rule("1.5-data-transfer-request-vendor-id");
@@ -319,6 +356,7 @@ describe("the specificationDivergences of an OCPP 1.2 or 1.5 offer", () => {
   it.each([
     ["1.6", schemas16],
     ["2.0.1", schemas201],
+    ["2.1", schemas21],
   ] as const)("is refused on OCPP %s, which has no divergences", (version, schemas) => {
     for (const level of ["ignore", "warn", "block"]) {
       expect(() =>

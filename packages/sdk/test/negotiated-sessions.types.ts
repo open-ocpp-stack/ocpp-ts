@@ -99,6 +99,23 @@ defineOffer({
   // @ts-expect-error OCPP 2.0.1 has no specification divergences.
   specificationDivergences: "block",
 });
+defineOffer({
+  ...json,
+  version: "2.1",
+  schemas: schemas21,
+  // @ts-expect-error OCPP 2.1 has no specification divergences.
+  specificationDivergences: "ignore",
+});
+// An offer whose version may be one without divergences does not take a level.
+declare const version15or16: "1.5" | "1.6";
+declare const schemas15or16: Parameters<typeof defineOffer<"1.5" | "1.6">>[0]["schemas"];
+defineOffer({
+  ...json,
+  version: version15or16,
+  schemas: schemas15or16,
+  // @ts-expect-error OCPP 1.6 has no specification divergences.
+  specificationDivergences: "warn",
+});
 
 const station = createStation({ offers: [offer21, vendor16] });
 const csms = createCsms({ offers: [offer16, offer201, offer21] });

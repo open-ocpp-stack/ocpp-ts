@@ -188,9 +188,11 @@ the payloads its sessions send and receive: `"ignore"`, `"warn"` (the default) o
 throws a `TypeError` when it is given anyway.
 
 - At `"block"`, a payload that only a rule refuses is invalid, as any invalid
-  payload: `call`, `submit` and `send` fail with `invalid-payload`, whose
-  diagnostics name the rule in `rule`, and an incoming CALL gets a CALLERROR
-  before any handler ([incoming messages](#incoming-messages)).
+  payload: `call` and `submit` fail with `invalid-payload`, whose diagnostics
+  name the rule in `rule`, and an incoming CALL gets a CALLERROR before any
+  handler ([incoming messages](#incoming-messages)). An incoming CALLRESULT
+  that breaks a rule settles the call as `invalid-response`, and a handler
+  response that breaks one is replaced by `InternalError`.
 - At `"warn"`, the payload is valid, and a session drops the warnings of the
   validator: it emits no event for them and returns none. Validate the payload
   with `createValidator` to read them.
