@@ -2,10 +2,11 @@
 // connection is lost, it waits the delay of its backoff, then makes a new
 // attempt, with a new connection id and session, until one opens or `close`
 // ends it. Over a fake client adapter on virtual time.
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { createStation } from "../src/index.js";
+import { call, createStation } from "../src/index.js";
 import type { EndpointEvent } from "../src/index.js";
+import type * as Engine from "../src/rpc/engine.js";
 import type { IdGenerator } from "../src/rpc/ports.js";
 import { endpointInternals } from "../src/rpc/endpoint.js";
 import { createSeededIds, createVirtualTime } from "../src/testing/index.js";
@@ -20,6 +21,23 @@ import {
   fakeClient,
   reconnectingConnector,
 } from "./websocket-fake-client.js";
+
+// No shipped transport throws on opening: the engine of a session does here
+// while `failing.error` is set, as in `websocket-connect.test.ts`.
+const failing = vi.hoisted(() => ({ error: undefined as Error | undefined }));
+vi.mock("../src/rpc/engine.js", async (importOriginal) => {
+  const original = await importOriginal<typeof Engine>();
+  return {
+    ...original,
+    createEngine(options: Parameters<typeof original.createEngine>[0]) {
+      if (failing.error !== undefined) throw failing.error;
+      return original.createEngine(options);
+    },
+  };
+});
+afterEach(() => {
+  failing.error = undefined;
+});
 
 describe("a connector with reconnect, once its connection is lost", () => {
   it.each([
@@ -148,6 +166,46 @@ describe("a connector with reconnect, once its connection is lost", () => {
     expect(connection.state).toBe("reconnect-wait");
     expect(scheduled()).toHaveLength(2);
     await close(connection);
+  });
+
+  // The new session failed to open, so the endpoint never registered it: the
+  // handle keeps the previous session and connection id (#264).
+  it("keeps the previous session and connection id when the new session fails to open", async () => {
+    const { station, open, flush, opens, scheduled, connection, socket } = await connectedConnector(
+      { backoff: () => 0 },
+    );
+    const { connectionId, session } = connection;
+    const seen: { type: string; id: string; session: typeof session }[] = [];
+    endpointInternals(station, "station").events.on((event) => {
+      if (event.type !== "connection-opened" && event.type !== "session-opened") return;
+      seen.push({ type: event.type, id: connection.connectionId, session: connection.session });
+    });
+    const error = new Error("Faulty");
+    failing.error = error;
+    socket.ends(1006, false);
+    await flush();
+    await flush();
+    open(1);
+    await flush();
+    await expect(close(connection)).rejects.toBe(error);
+    expect(connection.state).toBe("closed");
+    // The rejection closed the connector: no other attempt after the first.
+    expect(scheduled()).toHaveLength(1);
+    // While it opened, the listeners read the failed connection id, and the
+    // failed session from its session-opened on.
+    const failed = opens()[1];
+    expect(failed).toBeDefined();
+    expect(failed).not.toBe(connectionId);
+    expect(seen.map(({ type, id, session: read }) => [type, id, read === session])).toStrictEqual([
+      ["connection-opened", failed, true],
+      ["session-opened", failed, false],
+    ]);
+    expect(connection.connectionId).toBe(connectionId);
+    expect(connection.session).toBe(session);
+    expect(await call(connection.session, "Heartbeat", {})).toMatchObject({
+      ok: false,
+      error: { kind: "closed" },
+    });
   });
 });
 

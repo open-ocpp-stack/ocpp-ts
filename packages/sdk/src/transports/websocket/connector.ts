@@ -180,6 +180,9 @@ export function connectStation(
         machine.to("connecting");
         const controller = new AbortController();
         stop = () => controller.abort();
+        // A session that fails to open is never registered (#264): the handle
+        // then gives the previous session and connection again, together.
+        const previous = { current, session };
         attempting = attempt(controller.signal, past, opening()).then(
           (outcome) => {
             stop = undefined;
@@ -191,6 +194,7 @@ export function connectStation(
           (error: unknown) => {
             stop = undefined;
             attempting = undefined;
+            ({ current, session } = previous);
             fail(error);
           },
         );
