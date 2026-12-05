@@ -517,7 +517,8 @@ const memoryLinkErrorsResult = [
 const rpcExchange = readFileSync(join(root, "scripts", "consumer-rpc-exchange.mjs"), "utf8");
 // Run by each consumer once its dependency tree is checked: the WebSocket
 // examples, compiled, exchange a BootNotification over a loopback port. Node
-// runs them with `ws`, installed then, and Bun with `Bun.serve` and its global
+// runs them with `ws`, installed then, and once more with the station on its
+// global WebSocket (`globalClient`); Bun with `Bun.serve` and its global
 // WebSocket. The port is left out of what they print.
 const websocketExamples = ["websocket-csms.ts", "websocket-station.ts"];
 const websocketExchange = {
@@ -530,6 +531,19 @@ const websocketExchange = {
     ],
     station: [
       "station: connecting to ws://127.0.0.1:<port>/ocpp/CP1 offering ocpp1.6 (Node, ws)",
+      "station: connected with ocpp1.6",
+      "station: BootNotification Accepted",
+    ],
+  },
+  nodeGlobal: {
+    csms: [
+      "csms: listening on ws://127.0.0.1:<port>/ocpp (Node with ws, all)",
+      "csms: connection opened (CP1)",
+      "csms: BootNotification answered on 1.6",
+      "csms: connection closed (1000)",
+    ],
+    station: [
+      "station: connecting to ws://127.0.0.1:<port>/ocpp/CP1 offering ocpp1.6 (Node, global WebSocket)",
       "station: connected with ocpp1.6",
       "station: BootNotification Accepted",
     ],
@@ -693,18 +707,28 @@ function exchangeOverWebSocket(directory, runtime, executable, env, wsArchive) {
       env,
     );
   }
-  const ran = spawnSync(executable, ["websocket-exchange.mjs"], {
-    cwd: directory,
-    env,
-    encoding: "utf8",
-    timeout: consumerScriptTimeoutMs,
-  });
-  const cause = ran.error?.message ?? ran.signal ?? "exit code " + ran.status;
-  assert.equal(ran.status, 0, "websocket-exchange.mjs failed: " + cause + "\n" + ran.stderr);
-  assert.equal(ran.stderr, "", "websocket-exchange.mjs must print no warning");
-  const result = JSON.parse(ran.stdout);
-  assert.deepEqual(result, exchangeResult(websocketExchange[runtime]), "websocket-exchange.mjs");
-  return result;
+  const exchange = (arguments_, expected) => {
+    const ran = spawnSync(executable, ["websocket-exchange.mjs", ...arguments_], {
+      cwd: directory,
+      env,
+      encoding: "utf8",
+      timeout: consumerScriptTimeoutMs,
+    });
+    const what = ["websocket-exchange.mjs", ...arguments_].join(" ");
+    const cause = ran.error?.message ?? ran.signal ?? "exit code " + ran.status;
+    assert.equal(ran.status, 0, what + " failed: " + cause + "\n" + ran.stderr);
+    assert.equal(ran.stderr, "", what + " must print no warning");
+    const result = JSON.parse(ran.stdout);
+    assert.deepEqual(result, exchangeResult(expected), what);
+    return result;
+  };
+  if (runtime === "bun") return exchange([], websocketExchange.bun);
+  // Every Node.js of the engines range has a global WebSocket: the station
+  // runs once on `ws`, once on `globalClient`.
+  return {
+    ws: exchange([], websocketExchange.node),
+    global: exchange(["--client", "global"], websocketExchange.nodeGlobal),
+  };
 }
 
 function verifyConsumer(directory, archive, runtime, node = process.execPath, wsArchive) {

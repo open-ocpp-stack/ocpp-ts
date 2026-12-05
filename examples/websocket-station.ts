@@ -1,7 +1,8 @@
-// A minimal station over WebSocket: the `ws` client under Node, the global
-// `WebSocket` under Bun. It sends BootNotification and closes.
+// A minimal station over WebSocket: the `ws` client under Node, unless
+// `--client global` is given, and the global `WebSocket` under Bun. It sends
+// BootNotification and closes.
 //
-//   node examples/websocket-station.ts --url ws://127.0.0.1:9000/ocpp [--identity CP1] [--subprotocol ocpp1.6]
+//   node examples/websocket-station.ts --url ws://127.0.0.1:9000/ocpp [--identity CP1] [--subprotocol ocpp1.6] [--client ws|global]
 //   bun examples/websocket-station.ts ...
 //
 // It prints one line per step: exit 0 once the CSMS accepted it, 1 otherwise.
@@ -36,11 +37,13 @@ function fail(message: string): never {
 }
 
 const bun = "Bun" in globalThis;
+// `--client global` takes the global `WebSocket` under Node too.
+const globalWebSocket = bun || option("client", "ws") === "global";
 // A specifier in a variable: a consumer compiles this file without the types
 // of `ws`, and runs it under Bun without `ws` installed.
 const ws = "ws";
-const client = bun ? globalClient() : wsClient((await import(ws)).default);
-const runtime = bun ? "Bun, global WebSocket" : "Node, ws";
+const client = globalWebSocket ? globalClient() : wsClient((await import(ws)).default);
+const runtime = (bun ? "Bun" : "Node") + (globalWebSocket ? ", global WebSocket" : ", ws");
 // The origin and the path only: the userinfo and the query may hold secrets.
 const { origin, pathname } = new URL(url);
 const shown = origin + pathname.replace(/\/$/, "");

@@ -44,6 +44,11 @@ which the host builds from its own objects:
 | `wsServerAdapter(WebSocketServer, http)` | CSMS    | Node.js, with the `ws` package and a `node:http` server |
 | `bunServerAdapter()`                     | CSMS    | `Bun.serve`                                             |
 
+On Node.js, the tests of this repository run `globalClient` on 26.13.1, and
+`package:verify` runs a station on it, from the packed package, against a CSMS
+on `ws` on every Node.js of the CI matrix: 22.13.0, 24.0.0, 24.22.3 and 26.0.0
+(see [package verification](package-boundaries.md)). No browser is tested.
+
 The published types need the `DOM` lib or `@types/node` in the host's
 TypeScript configuration: the public API uses `AbortSignal`, which neither the
 package nor its entry point declares.
