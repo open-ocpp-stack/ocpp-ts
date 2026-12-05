@@ -275,11 +275,14 @@ function watched(
   const sendWithCompletion = socket.sendWithCompletion?.bind(socket);
   const ping = socket.ping?.bind(socket);
   const terminate = socket.terminate?.bind(socket);
+  // Accepted, so its handshake, and what it negotiated, is over.
+  const { extensions } = socket;
   const kept: AcceptedSocket = {
     get readyState() {
       return socket.readyState;
     },
     connection: socket.connection,
+    ...(extensions !== undefined && { extensions }),
     send: (text) => socket.send(text),
     ...(sendWithCompletion !== undefined && { sendWithCompletion }),
     close: (code, reason) => socket.close(code, reason),

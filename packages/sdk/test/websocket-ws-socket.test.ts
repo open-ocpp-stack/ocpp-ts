@@ -14,6 +14,7 @@ function fakeWs() {
     readyState: 1,
     bufferedAmount: 0,
     protocol: "ocpp1.6",
+    extensions: "",
     send: (data, callback) => void sent.push({ data, callback }),
     ping: () => {},
     close: () => {},

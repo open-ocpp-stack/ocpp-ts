@@ -11,6 +11,8 @@ export interface WsSocket {
   readonly readyState: number;
   readonly bufferedAmount: number;
   readonly protocol: string;
+  /** The names of the negotiated extensions, `""` when none (ws 8 `extensions`). */
+  readonly extensions: string;
   send(data: string, callback: (error?: Error) => void): void;
   ping(): void;
   close(code?: number, reason?: string): void;
@@ -26,7 +28,9 @@ export interface WsSocket {
 
 /**
  * The core socket of `ws`. Its events are listened to at once, and kept until
- * the core listens: `ws` drops what no listener takes.
+ * the core listens: `ws` drops what no listener takes. Its `extensions` are
+ * those of `ws`, which names the negotiated extensions without their
+ * parameters (lib/websocket.js `extensions`).
  */
 export function fromWs(ws: WsSocket): Socket {
   const { tell, listen } = relay();
@@ -52,6 +56,9 @@ export function fromWs(ws: WsSocket): Socket {
     },
     get bufferedAmount() {
       return ws.bufferedAmount;
+    },
+    get extensions() {
+      return ws.extensions;
     },
     send: (text) => ws.send(text, () => {}),
     sendWithCompletion: (text, done) => ws.send(text, done),
