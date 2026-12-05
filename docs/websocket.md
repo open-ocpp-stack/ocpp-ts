@@ -579,15 +579,22 @@ its size: the bound caps what the SDK lets pile up, not the size of one
 message. A text handed over is only taken: the SDK never learns whether it was
 sent. A socket that reports no `bufferedAmount`, as a custom adapter may give,
 is not bounded so, and a socket with `sendWithCompletion` (the `ws` adapters)
-is bounded by `writeTimeoutMs` instead.
+is bounded by `writeTimeoutMs` instead. Bun checks its own `backpressureLimit`
+(16 MB by default) before it queues a text on a socket of `bunServerAdapter`,
+and refuses the text past it: the write fails as not transmitted, with no
+`limit` event, and the connection stays open, so with `maxBufferedBytes` above
+that limit Bun refuses the text first. Handing the bound to Bun is follow-up
+work. On Bun, the bound of `globalClient` is not yet verified against a peer
+that stops reading.
 
 How such a connection ends depends on the socket:
 
-- **Logical closure, by the SDK.** The session ends, the `limit`,
-  `session-ended` and `connection-closed` events are told, and the operations
-  pending end with their outcome unknown, within the close bound
-  (`handshakeTimeoutMs`) at the latest.
-  Every socket gets it.
+- **Logical closure, by the SDK.** Every socket gets it: the session ends, the
+  `limit`, `session-ended` and `connection-closed` events are told, and the
+  operations pending end with their outcome unknown. The close bound
+  (`handshakeTimeoutMs`) applies to a socket without `terminate`, which ends
+  within it at the latest; a socket with `terminate` ends when its runtime
+  tells the close that follows its termination.
 - **Physical termination, of the socket.** A socket with `terminate`, as that
   of `bunServerAdapter`, is terminated at once: the peer sees 1006. A WHATWG
   `WebSocket` has none: the SDK asks it to close, with no code since a script
@@ -1048,23 +1055,23 @@ Node.js 24, and `package:verify`, whose station exchanges a BootNotification
 with `ws` and with `globalClient` on Node.js 22.13.0, 24.0.0, 24.22.3 and
 26.0.0. No browser is tested here.
 
-| Capability                                               | Node.js, `ws`            | Node.js, global `WebSocket`             | Bun                                           | Browser (untested)  |
-| -------------------------------------------------------- | ------------------------ | --------------------------------------- | --------------------------------------------- | ------------------- |
-| Station adapter                                          | `wsClient`               | `globalClient`                          | `globalClient`                                | `globalClient`      |
-| CSMS adapter                                             | `wsServerAdapter`        | none                                    | `bunServerAdapter`                            | none                |
-| Station offers `permessage-deflate`                      | no                       | yes, cannot be disabled                 | yes, cannot be disabled                       | as the browser does |
-| Frame limit before buffering                             | yes (station and CSMS)   | no: whole message first                 | CSMS: yes; station: no                        | no                  |
-| Refused upgrade, station side                            | `http-status` and status | `network`                               | `network`                                     | `network`           |
-| Absent and mismatched subprotocol told apart             | yes                      | no: both `network`                      | no: both `network`                            | no                  |
-| Station keepalive pings                                  | yes                      | none                                    | none                                          | none                |
-| CSMS keepalive pings                                     | yes                      | -                                       | yes, by the SDK (`idleTimeout` 0)             | -                   |
-| Station `Authorization` header (profiles 1-2)            | yes                      | yes                                     | yes                                           | no (not probed)     |
-| Station TLS material (`ca`, `cert`, `key`, `servername`) | yes                      | no: profile 3 and `tls` need `wsClient` | yes                                           | no (not probed)     |
-| Station TLS failures                                     | `tls` with its reason    | —                                       | `network`: the event has no code              | —                   |
-| CSMS tells `secure` (profiles 2-3)                       | yes, over `node:https`   | -                                       | yes, from the scheme `Bun.serve` gives        | -                   |
-| CSMS client certificate (profile 3)                      | yes, over `node:https`   | -                                       | no (bun#14097, #16834): profile 3 refuses all | -                   |
-| What bounds the writes a socket holds                    | `writeTimeoutMs`         | `maxBufferedBytes`                      | `maxBufferedBytes` (station and CSMS)         | `maxBufferedBytes`  |
-| Socket terminated when the SDK ends a connection         | yes                      | no: closed logically                    | CSMS: yes; station: no, closed logically      | no                  |
+| Capability                                               | Node.js, `ws`            | Node.js, global `WebSocket`             | Bun                                                                               | Browser (untested)  |
+| -------------------------------------------------------- | ------------------------ | --------------------------------------- | --------------------------------------------------------------------------------- | ------------------- |
+| Station adapter                                          | `wsClient`               | `globalClient`                          | `globalClient`                                                                    | `globalClient`      |
+| CSMS adapter                                             | `wsServerAdapter`        | none                                    | `bunServerAdapter`                                                                | none                |
+| Station offers `permessage-deflate`                      | no                       | yes, cannot be disabled                 | yes, cannot be disabled                                                           | as the browser does |
+| Frame limit before buffering                             | yes (station and CSMS)   | no: whole message first                 | CSMS: yes; station: no                                                            | no                  |
+| Refused upgrade, station side                            | `http-status` and status | `network`                               | `network`                                                                         | `network`           |
+| Absent and mismatched subprotocol told apart             | yes                      | no: both `network`                      | no: both `network`                                                                | no                  |
+| Station keepalive pings                                  | yes                      | none                                    | none                                                                              | none                |
+| CSMS keepalive pings                                     | yes                      | -                                       | yes, by the SDK (`idleTimeout` 0)                                                 | -                   |
+| Station `Authorization` header (profiles 1-2)            | yes                      | yes                                     | yes                                                                               | no (not probed)     |
+| Station TLS material (`ca`, `cert`, `key`, `servername`) | yes                      | no: profile 3 and `tls` need `wsClient` | yes                                                                               | no (not probed)     |
+| Station TLS failures                                     | `tls` with its reason    | —                                       | `network`: the event has no code                                                  | —                   |
+| CSMS tells `secure` (profiles 2-3)                       | yes, over `node:https`   | -                                       | yes, from the scheme `Bun.serve` gives                                            | -                   |
+| CSMS client certificate (profile 3)                      | yes, over `node:https`   | -                                       | no (bun#14097, #16834): profile 3 refuses all                                     | -                   |
+| What bounds the writes a socket holds                    | `writeTimeoutMs`         | `maxBufferedBytes`                      | CSMS: `maxBufferedBytes`, below Bun's own limit; station: not yet verified on Bun | `maxBufferedBytes`  |
+| Socket terminated when the SDK ends a connection         | yes                      | no: closed logically                    | CSMS: yes; station: no, closed logically                                          | no                  |
 
 A WHATWG `WebSocket` (the Node.js global one, Bun's station socket, a browser)
 cannot be terminated. When the SDK ends its connection, for a limit for
