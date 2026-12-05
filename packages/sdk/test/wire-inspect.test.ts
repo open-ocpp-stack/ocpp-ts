@@ -129,7 +129,60 @@ describe("createWireInspector metadata", () => {
     const observation = observeOne(raw, { direction: "station-to-csms", version });
     expect(observation.metadata).toStrictEqual({ ...evidence, diagnostic: reason });
   });
+});
 
+// The peer's strings are cut after their limit and marked with `…`: 36 code
+// units for a message id (J16 §4.1.4, P4 §4.1.4), 64 for an action or an
+// error code, as action names are in the messages of the validator.
+describe("createWireInspector bounds the peer's strings", () => {
+  const id36 = "i".repeat(36);
+  const name64 = "A".repeat(64);
+  const metadataOf = (raw: string) => observeOne(raw).metadata;
+
+  it.each([
+    ["over the limit", `${id36}x`, `${id36}…`],
+    ["at the limit", id36, id36],
+    ["short", "a1", "a1"],
+  ])("bounds a refused message id %s", (_label, id, expected) => {
+    expect(metadataOf(`[2,${JSON.stringify(id)},"Heartbeat",{}]`).messageId).toBe(expected);
+  });
+
+  // Every action ends with "-Signed", which the signed CALL requires (P4 §7.1).
+  const signed64 = `${"A".repeat(57)}-Signed`;
+  it.each([
+    ["over the limit", `A${signed64}`, `A${signed64.slice(0, 63)}…`],
+    ["at the limit", signed64, signed64],
+    ["short", "BootNotification-Signed", "BootNotification-Signed"],
+  ])("bounds a CALL and a SEND action %s", (_label, action, expected) => {
+    const name = JSON.stringify(action);
+    expect(metadataOf(`[2,"a1",${name},{}]`).action).toBe(expected);
+    expect(metadataOf(`[2,"a1",{},${name},{"payload":"eyJ9"}]`).action).toBe(expected);
+    expect(metadataOf(`[6,"a1",${name},{}]`).action).toBe(expected);
+  });
+
+  it.each([
+    ["over the limit", `${name64}x`, `${name64}…`],
+    ["at the limit", name64, name64],
+    ["short", "NotSupported", "NotSupported"],
+  ])("bounds a CALLERROR and a CALLRESULTERROR code %s", (_label, code, expected) => {
+    const name = JSON.stringify(code);
+    expect(metadataOf(`[4,"a1",${name},"",{}]`).errorCode).toBe(expected);
+    expect(metadataOf(`[5,"a1",${name},"",{}]`).errorCode).toBe(expected);
+  });
+
+  // A pair across the cut is left out whole: no lone surrogate before `…`.
+  it("never splits a surrogate pair at the cut", () => {
+    const id = `${"i".repeat(35)}😀x`;
+    const code = `${"A".repeat(63)}😀x`;
+    const { messageId } = metadataOf(`[2,${JSON.stringify(id)},"Heartbeat",{}]`);
+    const { errorCode } = metadataOf(`[4,"a1",${JSON.stringify(code)},"",{}]`);
+    expect(messageId).toBe(`${"i".repeat(35)}…`);
+    expect(errorCode).toBe(`${"A".repeat(63)}…`);
+    for (const bounded of [messageId, errorCode]) expect(bounded).not.toMatch(/\p{Surrogate}/u);
+  });
+});
+
+describe("createWireInspector observation", () => {
   it("freezes the observation and its metadata", () => {
     const observation = observeOne('[2,"a","Heartbeat",{}]');
     expect(Object.isFrozen(observation)).toBe(true);

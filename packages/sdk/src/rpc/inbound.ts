@@ -2,7 +2,7 @@
 import { deepFreeze } from "../model/deep-freeze.js";
 import type { Result } from "../model/index.js";
 import type { PayloadKind, ValidationContext, ValidationFailure } from "../validation/index.js";
-import { isObject, isRpcErrorCode, maxMessageIdLength, versionRules } from "../wire/frames.js";
+import { boundId, isObject, isRpcErrorCode, versionRules } from "../wire/frames.js";
 import type { Payload } from "../wire/index.js";
 import { peer, refusalOf } from "./actions.js";
 import type { ActionScope, EngineScope, OfferInternals } from "./actions.js";
@@ -148,16 +148,6 @@ function invalidResponse(message: string, refusal?: string, failure?: Failure): 
   const error = { kind: "invalid-response", message, ...(failure && { failure }) } as const;
   return { result: { ok: false, error }, refusal };
 }
-
-/**
- * The peer's id of a refused frame as its event carries it: cut after the
- * {@link maxMessageIdLength} code units of a message id (J16 §4.1.4, P4 §4.1.4),
- * then marked with `…`, one more code unit beyond them, as action names are in
- * the messages of the validator. A surrogate pair at the cut may be split. An id
- * within the limit, empty included, is kept as it was read.
- */
-const boundId = (messageId: string) =>
-  messageId.length > maxMessageIdLength ? `${messageId.slice(0, maxMessageIdLength)}…` : messageId;
 
 /** The CALL or SEND that was refused only for its payload (an array or a scalar). */
 function refusedPayload({

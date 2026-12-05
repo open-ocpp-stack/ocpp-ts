@@ -158,6 +158,7 @@ describe.each(editions)("incoming messages on %s", (version) => {
   // The peer's id is cut to the 36 code units of J16 and P4 §4.1.4, then marked.
   it.each([
     ["an over-long", `${"x".repeat(36)}yz`, cutId],
+    ["a surrogate pair across the limit of an", `${"x".repeat(35)}😀`, `${"x".repeat(35)}…`],
     ["a 36-unit", "y".repeat(36), "y".repeat(36)],
     ["a short", "1", "1"],
     ["an empty", "", ""],

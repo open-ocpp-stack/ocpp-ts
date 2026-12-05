@@ -205,6 +205,43 @@ export const versionRules: { readonly [V in Version]: VersionRules<V> } = Object
 // Frame checks shared by the decoder and the encoder (internal, not re-exported).
 export const maxMessageIdLength = 36; // J16 §4.1.4, P4-201/P4-21 §4.1.4
 
+/**
+ * Code units of an action name kept where the name, read from the wire, is
+ * reported: the messages of the validator and the wire observations, which
+ * also bound an error code by it. An implementation policy.
+ */
+export const ACTION_NAME_LIMIT = 64;
+
+/**
+ * A string read from the peer as it is reported: cut after `limit` code units,
+ * then marked with `…`, one more code unit beyond them. A surrogate pair across
+ * the cut is left out whole, so the cut never leaves a lone high surrogate. A
+ * string within the limit, empty included, is kept as it was.
+ */
+export const boundText = (text: string, limit: number) =>
+  text.length <= limit ? text : `${cutText(text, limit)}…`;
+
+/**
+ * The first `limit` code units of a string, one fewer when a surrogate pair
+ * spans the cut, so the prefix never ends on a lone high surrogate. Callers
+ * that mark the cut themselves use it, as {@link boundText} does.
+ */
+export const cutText = (text: string, limit: number) => {
+  const splitsPair =
+    isHighSurrogate(text.charCodeAt(limit - 1)) && isLowSurrogate(text.charCodeAt(limit));
+  return text.slice(0, splitsPair ? limit - 1 : limit);
+};
+
+const isHighSurrogate = (unit: number) => unit >= 0xd800 && unit <= 0xdbff;
+const isLowSurrogate = (unit: number) => unit >= 0xdc00 && unit <= 0xdfff;
+
+/**
+ * The peer's message id as an event or an observation carries it: bounded by
+ * {@link boundText} after the {@link maxMessageIdLength} code units of a message
+ * id (J16 §4.1.4, P4 §4.1.4).
+ */
+export const boundId = (messageId: string) => boundText(messageId, maxMessageIdLength);
+
 /** Expected element count per message type (J16 §4.2.1-4.2.3, P4 §4.2.1-4.2.4). */
 export const arity: Readonly<Record<number, number>> = Object.freeze({
   2: 4,
