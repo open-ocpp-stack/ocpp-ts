@@ -169,6 +169,23 @@ type Occurrence =
        */
       readonly bound: "in-flight" | "overdue" | "orphaned-per-identity" | "orphaned";
     }
+  /**
+   * An outgoing message was refused for a bound of the queue of the session: its
+   * operation ends as `queue-full`, and a reply refused is never sent. No
+   * `message-queued` event comes before it.
+   */
+  | {
+      readonly type: "queue-full";
+      readonly messageType: OcppFrame[0];
+      readonly messageId: string;
+      /** That of a CALL or a SEND of this session. Absent for a reply. */
+      readonly action?: string;
+      /**
+       * `bytes` when the text alone exceeds `maxBytes`, or would with those
+       * that wait; `messages` otherwise.
+       */
+      readonly bound: "messages" | "bytes";
+    }
   /** A message could not be processed, or its reply could not be encoded. */
   | { readonly type: "receive-error" }
   /** A text was received that the edition of the session does not admit. */

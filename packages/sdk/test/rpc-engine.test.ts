@@ -457,6 +457,8 @@ describe("a response that is not handed over", () => {
     expect(written).toEqual([]);
     expect(events.slice(1)).toEqual([
       { type: "handler-error", reason: "response", messageId: "a-1", action: "Reset" },
+      // A reply has no action in it: the peer's CALL named it.
+      { type: "queue-full", messageType: 4, messageId: "a-1", bound: "bytes" },
       writeFailure("a-1"),
     ]);
   });

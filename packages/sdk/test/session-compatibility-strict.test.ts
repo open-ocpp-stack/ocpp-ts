@@ -415,7 +415,7 @@ describe.each(everywhere)("the traffic of a $version $role", ({ version, role })
         .sort()
         .filter(
           (type) =>
-            !["compatibility", "receive-error", "write-failure"].includes(type) &&
+            !["compatibility", "queue-full", "receive-error", "write-failure"].includes(type) &&
             (type !== "call-result-error" || version === "2.1"),
         ),
     );

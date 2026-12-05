@@ -24,6 +24,7 @@ export type Types = Expect<
     | "late-response"
     | "message-queued"
     | "overload"
+    | "queue-full"
     | "receive-error"
     | "refused-frame"
     | "write-failure"
@@ -223,6 +224,25 @@ onEvent(session, "overload", (event) => {
   // @ts-expect-error The bound is one of four.
   const queued: "queue" = event.bound;
   void queued;
+});
+export type QueueFullKeys = Expect<
+  Equal<
+    keyof EventOf<"queue-full">,
+    "type" | "messageType" | "messageId" | "action" | "bound" | "sequence" | "at"
+  >
+>;
+export type QueueFullBound = Expect<Equal<EventOf<"queue-full">["bound"], "messages" | "bytes">>;
+onEvent(session, "queue-full", ({ messageType, messageId, action, bound }) => {
+  const type: 2 | 3 | 4 | 5 | 6 = messageType;
+  const id: string = messageId;
+  const named: string | undefined = action;
+  const which: "messages" | "bytes" = bound;
+  void [type, id, named, which];
+  // @ts-expect-error The bound is that of the queue, never one of the handlers.
+  const handlers: "in-flight" = bound;
+  // @ts-expect-error A reply has no action.
+  const always: string = action;
+  void [handlers, always];
 });
 
 // What the peer sent with an event: only the capture of an offer gets it.

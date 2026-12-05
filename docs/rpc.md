@@ -359,10 +359,14 @@ written, and not the CALL in flight.
 
 - CALLs, SENDs and replies are counted apart, so no kind takes the room of another, and at most
   three times the limits wait.
-- A CALL or a SEND beyond them is refused at once, as `queue-full`. Nothing is kept of it.
+- A CALL or a SEND beyond them is refused at once, as `queue-full`, with a `queue-full`
+  [event](#events). Nothing is kept of it.
 - A response or a [call error](#call-errors) that is larger than `maxBytes` is answered
   `InternalError`, with a `handler-error` event.
-- A reply beyond them is not sent: the peer gets none, and the session emits `write-failure`.
+- A reply beyond them is not sent: the peer gets none, and the session emits `queue-full`,
+  then `write-failure`.
+- The `bound` of a `queue-full` event is `bytes` when the text alone is larger than
+  `maxBytes`, or would make those that wait larger, and `messages` otherwise.
 - What a listener of outgoing `frame` events sends waits, and is bounded, until the text of the
   event has given its turn.
 - What a scheduler sends while a CALL that would start at once sets its deadlines is counted
@@ -1312,9 +1316,11 @@ has these fields:
 - `at`: the time of the event, in ISO 8601 and UTC, from the `date()` of the clock of the
   endpoint. When `date()` throws or returns no valid date, the system clock dates the event.
 
+New event types may be added in a minor release: a `switch` on `type` keeps a default branch.
+
 | `type`              | Other fields                                                                 | When                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `message-queued`    | `messageType`, `messageId`                                                   | An outgoing message was taken into the queue of the session, before its write starts: a CALL, a SEND, or a reply (CALLRESULT, CALLERROR, CALLRESULTERROR). One refused before, by its encoding, its validation, a bound or the end of the session, has none: its `Result` tells why.                                                                                                                                |
+| `message-queued`    | `messageType`, `messageId`                                                   | An outgoing message was taken into the queue of the session, before its write starts: a CALL, a SEND, or a reply (CALLRESULT, CALLERROR, CALLRESULTERROR). One refused before, by its encoding, its validation, a bound or the end of the session, has none: its `Result` tells why, and a bound of the queue gives `queue-full`.                                                                                   |
 | `frame`             | `direction`, `messageType`, `messageId`                                      | A message that the codec accepts was received, or a message was handed to the transport. Signed CALLs give none.                                                                                                                                                                                                                                                                                                    |
 | `refused-frame`     | `reason`, `messageType?`, `messageId?`                                       | The codec refused a text. `messageType` is absent when it cannot be read or is none of OCPP-J. `messageId` is as it was read, possibly empty, but an id beyond the 36 UTF-16 code units of a message id is cut to them and marked with `…`.                                                                                                                                                                         |
 | `invalid-payload`   | `messageType`, `messageId`, `action`                                         | The payload of a CALL or a SEND that passed steps 1 and 2 is not an object or is refused.                                                                                                                                                                                                                                                                                                                           |
@@ -1324,6 +1330,7 @@ has these fields:
 | `handler-error`     | `messageId`, `action`, `reason`                                              | A message was admitted and not handled as it should be. `reason` says why, as below.                                                                                                                                                                                                                                                                                                                                |
 | `late-response`     | `messageType`, `messageId`, `action?`, `reply`                               | A CALLRESULT or a CALLERROR settles nothing: `late`, `duplicate` or `unmatched`, which has no `action`. Refused ones with a usable id too.                                                                                                                                                                                                                                                                          |
 | `overload`          | `messageType`, `messageId`, `action`, `bound`                                | A CALL or a SEND was refused for a [bound](#limits): `bound` is `in-flight` for the messages being handled, `overdue` for the handlers past their deadline that have not ended.                                                                                                                                                                                                                                     |
+| `queue-full`        | `messageType`, `messageId`, `action?`, `bound`                               | An outgoing message was refused for a [bound of the queue](#bounds): a CALL or a SEND, whose operation ends as `queue-full`, or a reply, which the peer never gets. `bound` is `bytes` or `messages`. `action` is absent for a reply. No `message-queued` event comes before it.                                                                                                                                    |
 | `write-failure`     | `messageType`, `messageId`                                                   | A reply, CALLRESULTERROR included, was not handed over, or perhaps not: refused by the transport, no room, a deadline, a scheduler that throws, or the end of the connection before it was written. It is not tried again. After a write that had started, the peer may be left without it, and an outgoing `frame` event may still follow if the write ends late. Replies only: a CALL or a SEND has its `Result`. |
 | `receive-error`     | none                                                                         | An incoming message could not be processed: the validator threw, or a reply could not be encoded.                                                                                                                                                                                                                                                                                                                   |
 
@@ -1542,7 +1549,6 @@ A reader that writes events elsewhere does it in its loop, and bounds that write
   had. A connection whose write never ends is terminated over the `ws` adapters
   ([#219][i219]); over a socket that does not tell when it wrote, it is not.
 - Security profiles over WebSocket: authentication and TLS ([#26][i26]).
-- Events for the pressure of the queue ([#28][i28]).
 - Signed messages ([#54][i54]).
 - SOAP sessions ([#30][i30], [#31][i31]).
 

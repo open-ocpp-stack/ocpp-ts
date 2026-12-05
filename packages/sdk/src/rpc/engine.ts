@@ -161,6 +161,16 @@ export function createEngine({
     () =>
       events.emit({ type: "message-queued", messageType: messageTypes[kind], messageId });
 
+  /** The action of a reply is the peer's: the event of its refusal has none. */
+  const refused = (message: OutboundMessage) => (bound: "messages" | "bytes") =>
+    events.emit({
+      type: "queue-full",
+      messageType: messageTypes[message.kind],
+      messageId: message.messageId,
+      ...("action" in message && { action: message.action }),
+      bound,
+    });
+
   /**
    * Encodes a CALL or a SEND, then checks the text: what the caller's object
    * returns to another read, or later, does not change the message.
@@ -186,6 +196,7 @@ export function createEngine({
       raw,
       ...(message.kind === "send" && { messageId: message.messageId }),
       queued: queued(message),
+      refused: refused(message),
       written: written(message),
     });
     return track(outcome);
@@ -209,6 +220,7 @@ export function createEngine({
       raw,
       context: { action, context: responseContext(action, payload) },
       queued: queued(message),
+      refused: refused(message),
       written: written(message),
     });
   }

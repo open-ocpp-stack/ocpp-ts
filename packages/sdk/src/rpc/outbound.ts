@@ -72,6 +72,7 @@ interface OutboundCall<Context> extends CallOptions {
   readonly raw: string;
   /** As those of {@link OutboundText}. */
   readonly queued?: (() => void) | undefined;
+  readonly refused?: OutboundText["refused"];
   readonly written?: (() => void) | undefined;
   /** What reading the reply takes. The history keeps it from the start of the write. */
   readonly context: Context;
@@ -90,6 +91,12 @@ export interface OutboundText {
    * for one refused or after the end. What it throws is ignored.
    */
   readonly queued?: (() => void) | undefined;
+  /**
+   * Called once the queue refused the text (`queue-full`), after its operation
+   * ended: with `bytes` when the text alone exceeds `maxBytes` or the bytes of
+   * those that wait would, `messages` otherwise. What it throws is ignored.
+   */
+  readonly refused?: ((bound: "messages" | "bytes") => void) | undefined;
   /** Called when the write starts, before the transport has the text. As {@link written}. */
   readonly started?: (() => void) | undefined;
   /**
@@ -575,7 +582,12 @@ export function createOutbound<Context, Value, Failure>(
   /** Takes a job in, unless it fails at once. Leaves nothing of it when it throws. */
   function enqueue(
     { job, abort }: { readonly job: Job; readonly abort: () => void },
-    { messageId, signal, queued }: Pick<OutboundText, "messageId" | "signal" | "queued">,
+    {
+      messageId,
+      signal,
+      queued,
+      refused,
+    }: Pick<OutboundText, "messageId" | "signal" | "queued" | "refused">,
     armTimers: () => void,
   ): void {
     if (closed !== undefined || (refusing && job.backlog !== replies)) {
@@ -592,8 +604,13 @@ export function createOutbound<Context, Value, Failure>(
       direct.size > 0 ||
       (calls.messages > 0 && slot === undefined) ||
       (backlog === calls && (backlog.messages > 0 || slot !== undefined));
-    const isFull = backlog.messages >= maxMessages || backlog.bytes + bytes > maxBytes;
-    if (bytes > maxBytes || (waits && isFull)) return job.fail({ kind: "queue-full" });
+    const overBytes = backlog.bytes + bytes > maxBytes;
+    if (bytes > maxBytes || (waits && (overBytes || backlog.messages >= maxMessages))) {
+      job.fail({ kind: "queue-full" });
+      const bound = overBytes ? "bytes" : "messages";
+      if (refused) ignoreErrors(() => refused(bound));
+      return;
+    }
     // First, since it throws on what is not a signal.
     signal?.addEventListener("abort", abort);
     live.add(job);
