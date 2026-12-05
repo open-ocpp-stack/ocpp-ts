@@ -33,6 +33,7 @@ const samples: readonly {
     doc: "docs/rpc.md",
     fixtures: [
       "rpc.ts",
+      "offer-divergences.ts",
       "refuse-result.ts",
       "refuse-before-boot.ts",
       "compatibility.ts",
@@ -40,6 +41,7 @@ const samples: readonly {
     ],
     run: async () => {
       await import("./samples/rpc.js");
+      await import("./samples/offer-divergences.js");
       await import("./samples/compatibility.js");
       // Defines a reader, and reads nothing.
       await import("./samples/event-stream.js");

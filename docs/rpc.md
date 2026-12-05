@@ -178,6 +178,61 @@ Which extensions both ends support is an agreement between their parties, as OCP
 1.6 Edition 2 §4.3 says of the data of a DataTransfer. The application owns it: the
 session neither checks nor records it.
 
+## Specification divergences
+
+An offer of OCPP 1.2 or 1.5 takes `specificationDivergences`, the level at which
+its validator applies the
+[specification divergence rules](validation.md#specification-divergences) to
+the payloads its sessions send and receive: `"ignore"`, `"warn"` (the default) or
+`"block"`. On any other version the option does not compile, and `defineOffer`
+throws a `TypeError` when it is given anyway.
+
+- At `"block"`, a payload that only a rule refuses is invalid, as any invalid
+  payload: `call` and `submit` fail with `invalid-payload`, whose diagnostics
+  name the rule in `rule`, and an incoming CALL gets a CALLERROR before any
+  handler ([incoming messages](#incoming-messages)). An incoming CALLRESULT
+  that breaks a rule settles the call as `invalid-response`, and a handler
+  response that breaks one is replaced by `InternalError`.
+- At `"warn"`, the payload is valid, and a session drops the warnings of the
+  validator: it emits no event for them and returns none. Validate the payload
+  with `createValidator` to read them.
+- At `"ignore"`, the rules are not evaluated.
+
+```ts
+import {
+  call,
+  connectMemory,
+  createCsms,
+  createStation,
+  defineOffer,
+  onCall,
+} from "@open-ocpp-stack/ocpp-ts";
+import { schemas } from "@open-ocpp-stack/ocpp-ts/validation/v15";
+
+const offer = defineOffer({
+  version: "1.5",
+  binding: "json",
+  schemas,
+  specificationDivergences: "block",
+});
+const connection = connectMemory(
+  createStation({ offers: [offer] }),
+  createCsms({ offers: [offer] }),
+);
+if (!connection.ok) throw new Error(connection.error.kind);
+const { station, csms } = connection.value;
+// Never called: the station does not send what a rule refuses.
+onCall(csms, "DataTransfer", () => ({ status: "Rejected" }));
+
+// The schema accepts this vendorId, and a divergence rule refuses it.
+const result = await call(station, "DataTransfer", { vendorId: "x".repeat(256) });
+if (!result.ok && result.error.kind === "invalid-payload") {
+  const [diagnostic] = result.error.failure.diagnostics;
+  // PropertyConstraintViolation 1.5-data-transfer-request-vendor-id
+  console.log(result.error.failure.code, diagnostic && "rule" in diagnostic && diagnostic.rule);
+}
+```
+
 ## Scheduling
 
 [ADR 0012](decisions/0012-outbound-scheduling-of-sessions.md) records why. Unless a clause is

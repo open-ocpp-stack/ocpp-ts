@@ -15,8 +15,13 @@ import {
 } from "../src/index.js";
 import type * as v12 from "../src/model/v12.js";
 import type * as v15 from "../src/model/v15.js";
+import { offerInternals } from "../src/rpc/endpoint.js";
 import { schemas as schemas12 } from "../src/validation/v12.js";
 import { schemas as schemas15 } from "../src/validation/v15.js";
+import { schemas as schemas16 } from "../src/validation/v16.js";
+import { schemas as schemas201 } from "../src/validation/v201.js";
+import { schemas as schemas21 } from "../src/validation/v21.js";
+import { lengthCases } from "./divergence-cases.js";
 import { offer12, offer15, offer16, openPeer, untyped, unwrap } from "./session-peer.js";
 
 const at = "2026-01-01T00:00:00Z";
@@ -205,4 +210,169 @@ describe("OCPP 1.2 and 1.5 sessions over the memory link", () => {
       expect(handled).toBe(0);
     },
   );
+});
+
+describe("the specificationDivergences of an OCPP 1.2 or 1.5 offer", () => {
+  const rule = (id: string) => {
+    const found = lengthCases.find((entry) => entry.id === id);
+    if (found === undefined) throw new Error(`No divergence case ${id}`);
+    return found;
+  };
+  const cases = [
+    ["1.2", schemas12, rule("1.2-boot-notification-request-charge-point-vendor")],
+    ["1.5", schemas15, rule("1.5-data-transfer-request-vendor-id")],
+  ] as const;
+  const offerAt = (version: "1.2" | "1.5", level?: string) =>
+    untyped(defineOffer, {
+      version,
+      binding: "json",
+      schemas: version === "1.2" ? schemas12 : schemas15,
+      ...(level !== undefined && { specificationDivergences: level }),
+    }) as typeof offer12;
+
+  it.each(cases)(
+    "refuse at block on %s, with a diagnostic naming the rule",
+    (version, _, entry) => {
+      const { validator } = offerInternals(offerAt(version, "block"));
+      expect(validator.validate(entry.action, entry.kind, entry.broken)).toMatchObject({
+        ok: false,
+        error: { diagnostics: [{ rule: entry.id, instancePath: entry.instancePath }] },
+      });
+    },
+  );
+
+  it.each(cases)("do not run the rules at ignore on %s", (version, _, entry) => {
+    const { validator } = offerInternals(offerAt(version, "ignore"));
+    expect(validator.validate(entry.action, entry.kind, entry.broken)).toStrictEqual({
+      ok: true,
+      value: undefined,
+    });
+  });
+
+  it.each(cases)("warn by default on %s", (version, _, entry) => {
+    for (const level of ["warn", undefined]) {
+      const { validator } = offerInternals(offerAt(version, level));
+      expect(validator.validate(entry.action, entry.kind, entry.broken)).toMatchObject({
+        ok: true,
+        warnings: [{ rule: entry.id }],
+      });
+    }
+  });
+
+  it("refuse a call that breaks a rule at block, before the peer gets it", async () => {
+    const offer = offerAt("1.5", "block") as unknown as typeof offer15;
+    const sessions = unwrap(
+      connectMemory(createStation({ offers: [offer] }), createCsms({ offers: [offer] })),
+    );
+    const entry = rule("1.5-data-transfer-request-vendor-id");
+    let handled = 0;
+    onCall(sessions.csms, "DataTransfer", () => {
+      handled += 1;
+      return { status: "Accepted" };
+    });
+    const result = await untyped(call, sessions.station, "DataTransfer", entry.broken);
+    expect(result).toMatchObject({
+      ok: false,
+      error: {
+        kind: "invalid-payload",
+        failure: { code: entry.code, diagnostics: [{ rule: entry.id }] },
+      },
+    });
+    expect(handled).toBe(0);
+  });
+
+  it("answer an incoming call that breaks a rule at block with a CALLERROR", async () => {
+    const entry = rule("1.5-data-transfer-request-vendor-id");
+    const written: unknown[] = [];
+    const { session, listener } = openPeer(
+      "1.5",
+      "csms",
+      async (raw) => {
+        written.push(JSON.parse(raw));
+      },
+      { offer: offerInternals(offerAt("1.5", "block")) as never },
+    );
+    let handled = 0;
+    untyped(onCall, session, "DataTransfer", () => {
+      handled += 1;
+      return { status: "Accepted" };
+    });
+    listener.message(JSON.stringify([2, "call-1", "DataTransfer", entry.broken]));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(written).toStrictEqual([[4, "call-1", entry.code, "", {}]]);
+    expect(handled).toBe(0);
+  });
+
+  it("settle a call whose CALLRESULT breaks a rule at block as invalid-response", async () => {
+    const entry = rule("1.5-get-diagnostics-response-file-name");
+    const written: unknown[] = [];
+    const { session, listener } = openPeer(
+      "1.5",
+      "csms",
+      async (raw) => {
+        written.push(JSON.parse(raw));
+      },
+      { offer: offerInternals(offerAt("1.5", "block")) as never },
+    );
+    const pending = untyped(call, session, "GetDiagnostics", { location: "ftp://example.com/" });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const [[, messageId]] = written as [[number, string]];
+    listener.message(JSON.stringify([3, messageId, entry.broken]));
+    await expect(pending).resolves.toMatchObject({
+      ok: false,
+      error: { kind: "invalid-response" },
+    });
+  });
+
+  it("replace a handler response that breaks a rule at block with InternalError", async () => {
+    const offer = offerAt("1.5", "block") as unknown as typeof offer15;
+    const sessions = unwrap(
+      connectMemory(createStation({ offers: [offer] }), createCsms({ offers: [offer] })),
+    );
+    const entry = rule("1.5-get-diagnostics-response-file-name");
+    onCall(sessions.station, "GetDiagnostics", () => entry.broken as never);
+    await expect(
+      untyped(call, sessions.csms, "GetDiagnostics", { location: "ftp://example.com/" }),
+    ).resolves.toStrictEqual({
+      ok: false,
+      error: { kind: "remote", code: "InternalError", description: "", details: {} },
+    });
+  });
+
+  it("deliver a call that breaks a rule by default, the warning dropped", async () => {
+    const sessions = connect15();
+    const entry = rule("1.5-data-transfer-request-vendor-id");
+    const received: unknown[] = [];
+    onCall(sessions.csms, "DataTransfer", (request) => {
+      received.push(request);
+      return { status: "Accepted" };
+    });
+    await expect(
+      untyped(call, sessions.station, "DataTransfer", entry.broken),
+    ).resolves.toStrictEqual({ ok: true, value: { status: "Accepted" } });
+    expect(received).toStrictEqual([entry.broken]);
+  });
+
+  it.each([
+    ["1.6", schemas16],
+    ["2.0.1", schemas201],
+    ["2.1", schemas21],
+  ] as const)("is refused on OCPP %s, which has no divergences", (version, schemas) => {
+    for (const level of ["ignore", "warn", "block"]) {
+      expect(() =>
+        untyped(defineOffer, {
+          version,
+          binding: "json",
+          schemas,
+          specificationDivergences: level,
+        }),
+      ).toThrow(new TypeError(`OCPP ${version} has no specification divergences`));
+    }
+  });
+
+  it("refuses a level that is not one", () => {
+    expect(() => offerAt("1.5", "strict")).toThrow(
+      new TypeError('specificationDivergences must be "ignore", "warn" or "block"'),
+    );
+  });
 });
