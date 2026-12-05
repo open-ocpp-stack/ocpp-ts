@@ -43,7 +43,10 @@ export interface TlsFixtures {
   readonly clientOfOtherCa: KeyPair;
   /**
    * A client certificate whose CN is {@link CLIENT_SERIAL}, signed by `ca`,
-   * that expired a day ago: it was valid from two days ago to one day ago.
+   * whose validity window has ended: its notBefore is two days and its
+   * notAfter one day before the fixtures are built. It is expired whatever
+   * the validity of the CA that signed it, which starts when the fixtures
+   * are built, so no instant ever made it acceptable.
    */
   readonly expiredClient: KeyPair;
 }
