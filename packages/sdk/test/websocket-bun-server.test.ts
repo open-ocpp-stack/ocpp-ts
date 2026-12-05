@@ -481,3 +481,37 @@ describe("the Bun server adapter under Bun", () => {
     });
   });
 });
+
+// maxBufferedBytes over Bun's own sockets (#283), from
+// `websocket-bun-backpressure.ts` run by `bun`: what a peer that never reads
+// makes of the SDK's bound, and whether Bun drops a frame first.
+describe("maxBufferedBytes under Bun", () => {
+  const script = fileURLToPath(new URL("websocket-bun-backpressure.ts", import.meta.url));
+  const run = (...args: string[]): unknown => {
+    const ran = spawnSync("bun", [script, ...args], { encoding: "utf8", timeout: 40_000 });
+    expect(ran.stderr).toBe("");
+    expect(ran.status).toBe(0);
+    return JSON.parse(ran.stdout);
+  };
+  // No `drop` anywhere: Bun's `send` never answered 0 before the core's own
+  // refusal, which a drop would have kept from ever coming.
+  const ended = ["limit:write", "session-ended", "connection-closed"];
+
+  it("under Bun, ends a stalled station's connection with limit write before Bun drops a frame", () => {
+    expect(run("station")).toStrictEqual({ timeline: ended });
+  }, 45_000);
+
+  it("under Bun, ends a stalled station's connection with limit write before Bun drops a frame, with a bound above Bun's 16 MB default", () => {
+    expect(run("station", String(24 * 1024 * 1024))).toStrictEqual({ timeline: ended });
+  }, 45_000);
+
+  it("under Bun, ends globalClient's connection with limit write when the stalled CSMS's backlog passes the bound", () => {
+    // Bun's client `WebSocket` counts what it holds unsent in `bufferedAmount`:
+    // the bound (64 KiB) refuses a text once the kernel buffers are full.
+    expect(run("client")).toStrictEqual({
+      timeline: ended,
+      taken: expect.any(Number),
+      refused: "NotTransmittedError: The WebSocket holds too many bytes unsent",
+    });
+  }, 45_000);
+});
