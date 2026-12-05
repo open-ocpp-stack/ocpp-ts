@@ -229,6 +229,26 @@ try {
       selected: await handshake("/ocpp/CP10", "ocpp1.6", plainServed.port),
       beyondLimit: await plainFrame("/ocpp/CP11", maxFrameBytes + 1),
     },
+    // What connection-opened reports: Bun tells no extension it negotiated.
+    compression: await (async () => {
+      await raw("/ocpp/CP12", {
+        ...upgrade,
+        "Sec-WebSocket-Protocol": "ocpp1.6",
+        "Sec-WebSocket-Extensions": "x-unknown",
+      });
+      const of = (log: readonly EndpointEvent[], identity: string) => async () => {
+        const opened = () =>
+          log.find((event) => event.type === "connection-opened" && event.identity === identity);
+        await until(() => opened() !== undefined);
+        const event = opened();
+        return event?.type === "connection-opened" ? event.compression : undefined;
+      };
+      return {
+        offered: await of(told, "CP1")(),
+        notOffered: await of(told, "CP12")(),
+        off: await of(plainTold, "CP10")(),
+      };
+    })(),
   };
   await until(() => told.some(({ type }) => type === "session-opened"));
   // The identities that got a session, and the handshakes refused: none of CP2 and CP3.
