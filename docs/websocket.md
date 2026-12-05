@@ -579,13 +579,44 @@ its size: the bound caps what the SDK lets pile up, not the size of one
 message. A text handed over is only taken: the SDK never learns whether it was
 sent. A socket that reports no `bufferedAmount`, as a custom adapter may give,
 is not bounded so, and a socket with `sendWithCompletion` (the `ws` adapters)
-is bounded by `writeTimeoutMs` instead. Bun checks its own `backpressureLimit`
-(16 MB by default) before it queues a text on a socket of `bunServerAdapter`,
-and refuses the text past it: the write fails as not transmitted, with no
-`limit` event, and the connection stays open, so with `maxBufferedBytes` above
-that limit Bun refuses the text first. Handing the bound to Bun is follow-up
-work. On Bun, the bound of `globalClient` is not yet verified against a peer
-that stops reading.
+is bounded by `writeTimeoutMs` instead.
+
+Bun has a limit of its own on a socket of `bunServerAdapter`, which the SDK
+sets so that its bound trips first:
+
+- **SDK guarantee.** `listenWebSocket` hands the adapter its
+  `maxBufferedBytes`, and the adapter gives `Bun.serve` a `backpressureLimit`
+  of that bound plus 1024 bytes, with `closeOnBackpressureLimit: false`, even
+  for a bound above Bun's default. The SDK takes a text only while what Bun
+  holds stays within the bound, where Bun never drops one, so a stalled peer
+  ends in the `limit` event with the bound `write` and the end of the
+  connection described above, never in a text Bun drops. The 1024 bytes are
+  for what Bun queues after the last text the SDK let through, which the SDK
+  does not check: that text's frame header, the keepalive pings and a close
+  frame. Tests run under Bun 1.4.5 pin it with a station that never reads, at
+  the default bound and at 24 MiB.
+- **Runtime limitation.** Bun's `send` returns -1 for a text it took with
+  backpressure: it holds it in its own queue, and the SDK reads this as taken,
+  never as sent. It returns 0 for a text it dropped, which still fails as not
+  transmitted, with no `limit` event, and leaves the connection open; with the
+  bound handed over, only a custom caller of the adapter's `listen` that gives
+  no `maxBufferedBytes` meets it, since Bun then keeps its default limit.
+  Bun's default and range come from the pinned bun-types
+  (bun-v1.4.5 `packages/bun-types/serve.d.ts`, lines 5-7 and 533-540): `1024 * 1024 * 16` bytes
+  (16 MiB), `0` for no limit, and `send` returns 0 (dropped), -1
+  (backpressure) or the bytes sent. A probe of Bun 1.4.5 with a station that
+  never reads measured the rest: Bun drops a text only when the bytes it holds
+  before the `send` (`getBufferedAmount()`) are strictly above the limit, so a
+  socket may hold the limit plus one message; that count includes the frame
+  headers and the pings; and with no limit given, the first drop came just
+  past 16,777,216 bytes. Once the SDK terminates the socket, what Bun still
+  holds is Bun's to release.
+
+Bun's `WebSocket`, the socket of `globalClient` under Bun, counts what it holds
+unsent in `bufferedAmount`, which grows while the peer does not read (a probe
+of Bun 1.4.5 against a peer that answers the upgrade and never reads), so
+`maxBufferedBytes` bounds it as on Node.js; a test under Bun pins the `limit`
+event with the bound `write`.
 
 How such a connection ends depends on the socket:
 
@@ -1055,23 +1086,23 @@ Node.js 24, and `package:verify`, whose station exchanges a BootNotification
 with `ws` and with `globalClient` on Node.js 22.13.0, 24.0.0, 24.22.3 and
 26.0.0. No browser is tested here.
 
-| Capability                                               | Node.js, `ws`            | Node.js, global `WebSocket`             | Bun                                                                               | Browser (untested)  |
-| -------------------------------------------------------- | ------------------------ | --------------------------------------- | --------------------------------------------------------------------------------- | ------------------- |
-| Station adapter                                          | `wsClient`               | `globalClient`                          | `globalClient`                                                                    | `globalClient`      |
-| CSMS adapter                                             | `wsServerAdapter`        | none                                    | `bunServerAdapter`                                                                | none                |
-| Station offers `permessage-deflate`                      | no                       | yes, cannot be disabled                 | yes, cannot be disabled                                                           | as the browser does |
-| Frame limit before buffering                             | yes (station and CSMS)   | no: whole message first                 | CSMS: yes; station: no                                                            | no                  |
-| Refused upgrade, station side                            | `http-status` and status | `network`                               | `network`                                                                         | `network`           |
-| Absent and mismatched subprotocol told apart             | yes                      | no: both `network`                      | no: both `network`                                                                | no                  |
-| Station keepalive pings                                  | yes                      | none                                    | none                                                                              | none                |
-| CSMS keepalive pings                                     | yes                      | -                                       | yes, by the SDK (`idleTimeout` 0)                                                 | -                   |
-| Station `Authorization` header (profiles 1-2)            | yes                      | yes                                     | yes                                                                               | no (not probed)     |
-| Station TLS material (`ca`, `cert`, `key`, `servername`) | yes                      | no: profile 3 and `tls` need `wsClient` | yes                                                                               | no (not probed)     |
-| Station TLS failures                                     | `tls` with its reason    | —                                       | `network`: the event has no code                                                  | —                   |
-| CSMS tells `secure` (profiles 2-3)                       | yes, over `node:https`   | -                                       | yes, from the scheme `Bun.serve` gives                                            | -                   |
-| CSMS client certificate (profile 3)                      | yes, over `node:https`   | -                                       | no (bun#14097, #16834): profile 3 refuses all                                     | -                   |
-| What bounds the writes a socket holds                    | `writeTimeoutMs`         | `maxBufferedBytes`                      | CSMS: `maxBufferedBytes`, below Bun's own limit; station: not yet verified on Bun | `maxBufferedBytes`  |
-| Socket terminated when the SDK ends a connection         | yes                      | no: closed logically                    | CSMS: yes; station: no, closed logically                                          | no                  |
+| Capability                                               | Node.js, `ws`            | Node.js, global `WebSocket`             | Bun                                                                         | Browser (untested)  |
+| -------------------------------------------------------- | ------------------------ | --------------------------------------- | --------------------------------------------------------------------------- | ------------------- |
+| Station adapter                                          | `wsClient`               | `globalClient`                          | `globalClient`                                                              | `globalClient`      |
+| CSMS adapter                                             | `wsServerAdapter`        | none                                    | `bunServerAdapter`                                                          | none                |
+| Station offers `permessage-deflate`                      | no                       | yes, cannot be disabled                 | yes, cannot be disabled                                                     | as the browser does |
+| Frame limit before buffering                             | yes (station and CSMS)   | no: whole message first                 | CSMS: yes; station: no                                                      | no                  |
+| Refused upgrade, station side                            | `http-status` and status | `network`                               | `network`                                                                   | `network`           |
+| Absent and mismatched subprotocol told apart             | yes                      | no: both `network`                      | no: both `network`                                                          | no                  |
+| Station keepalive pings                                  | yes                      | none                                    | none                                                                        | none                |
+| CSMS keepalive pings                                     | yes                      | -                                       | yes, by the SDK (`idleTimeout` 0)                                           | -                   |
+| Station `Authorization` header (profiles 1-2)            | yes                      | yes                                     | yes                                                                         | no (not probed)     |
+| Station TLS material (`ca`, `cert`, `key`, `servername`) | yes                      | no: profile 3 and `tls` need `wsClient` | yes                                                                         | no (not probed)     |
+| Station TLS failures                                     | `tls` with its reason    | —                                       | `network`: the event has no code                                            | —                   |
+| CSMS tells `secure` (profiles 2-3)                       | yes, over `node:https`   | -                                       | yes, from the scheme `Bun.serve` gives                                      | -                   |
+| CSMS client certificate (profile 3)                      | yes, over `node:https`   | -                                       | no (bun#14097, #16834): profile 3 refuses all                               | -                   |
+| What bounds the writes a socket holds                    | `writeTimeoutMs`         | `maxBufferedBytes`                      | `maxBufferedBytes`; CSMS: Bun's `backpressureLimit` set 1024 bytes above it | `maxBufferedBytes`  |
+| Socket terminated when the SDK ends a connection         | yes                      | no: closed logically                    | CSMS: yes; station: no, closed logically                                    | no                  |
 
 A WHATWG `WebSocket` (the Node.js global one, Bun's station socket, a browser)
 cannot be terminated. When the SDK ends its connection, for a limit for
@@ -1082,6 +1113,23 @@ reads shows on Node.js. The socket itself is not
 torn down: the runtime may keep it, and the bytes it holds unsent, until TCP
 gives up. `maxBufferedBytes` bounds what the SDK lets pile up there, not the
 memory of the runtime ([limits](#limits)).
+
+Under Bun, both adapters are bounded by `maxBufferedBytes`, and tests run
+under Bun 1.4.5 pin the `limit` event with the bound `write` against a peer
+that never reads, for `bunServerAdapter` and for `globalClient`:
+
+- **SDK guarantee.** `bunServerAdapter` gives `Bun.serve` a
+  `backpressureLimit` of the listener's `maxBufferedBytes` plus 1024 bytes,
+  with `closeOnBackpressureLimit: false`, so the SDK refuses a text and ends
+  the connection before Bun would drop one. `globalClient` reads Bun's
+  `WebSocket` `bufferedAmount`, which grows while the peer does not read, as
+  on Node.js.
+- **Runtime limitation.** Bun's own limit is `1024 * 1024 * 16` bytes
+  (16 MiB) by default (bun-v1.4.5 `packages/bun-types/serve.d.ts`, line 538), measured
+  to the byte by a probe of Bun 1.4.5. A text Bun's `send` answers -1 for is
+  taken with backpressure, held in Bun's queue, not sent; on its own, Bun
+  lets a socket hold its limit plus one message; and what it holds once the SDK ends the connection
+  is Bun's to release, on the station side until TCP gives up.
 
 A profile the adapter cannot honour is refused with `headers-unsupported` or
 `tls-unsupported` before any I/O: dropping the material would widen trust.
