@@ -8,6 +8,7 @@ import { drainSession, openSession } from "../../rpc/session.js";
 import type { NegotiatedSession } from "../../rpc/session.js";
 import { bridgeSocket } from "./core/bridge.js";
 import type { SocketEnd, SocketLimits } from "./core/bridge.js";
+import { compressionOf } from "./core/socket.js";
 import type { Socket } from "./core/socket.js";
 import { stateMachine, transitions } from "./states.js";
 
@@ -142,7 +143,7 @@ export function openConnection(
   };
   opening?.opened(connection);
   // Before the bridge: it may refuse a frame kept while a replaced connection ended.
-  events.report({ type: "connection-opened", ...of });
+  events.report({ type: "connection-opened", ...of, ...compressionOf(socket.extensions) });
   const bridged = bridgeSocket(socket, {
     scheduler: endpoint.scheduler,
     ...(limits !== undefined && { limits }),

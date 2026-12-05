@@ -61,7 +61,12 @@ describe("what an endpoint reports of its connections", () => {
     const { events, told, record } = setup();
     events.report({ type: "handshake-rejected", failure: { kind: "subprotocol-absent" } });
     record();
-    events.report({ type: "connection-opened", connectionId: "c1", identity: "CP1" });
+    events.report({
+      type: "connection-opened",
+      connectionId: "c1",
+      identity: "CP1",
+      compression: "none",
+    });
     const opened = events.open({ connectionId: "c1", identity: "CP1" });
     opened.announce();
     opened.end("peer");
@@ -85,6 +90,7 @@ describe("what an endpoint reports of its connections", () => {
       type: "connection-opened",
       connectionId: "c1",
       identity: "CP1",
+      compression: "none",
       sequence: 2,
       endpointSequence: 2,
       at: "2026-01-01T00:00:00.000Z",
@@ -126,7 +132,12 @@ describe("what an endpoint reports of its connections", () => {
   it("tells nothing of a connection after it closed", () => {
     const { events, told, record } = setup();
     record();
-    events.report({ type: "connection-opened", connectionId: "c1", identity: "CP1" });
+    events.report({
+      type: "connection-opened",
+      connectionId: "c1",
+      identity: "CP1",
+      compression: "none",
+    });
     const closed = {
       type: "connection-closed",
       connectionId: "c1",
@@ -161,10 +172,20 @@ describe("the endpointSequence of an event", () => {
   it("numbers every event of the endpoint from 1, across interleaved connections", () => {
     const { events, told, record } = setup();
     record();
-    events.report({ type: "connection-opened", connectionId: "c1", identity: "CP1" });
+    events.report({
+      type: "connection-opened",
+      connectionId: "c1",
+      identity: "CP1",
+      compression: "none",
+    });
     const one = events.open({ connectionId: "c1", identity: "CP1" });
     one.announce();
-    events.report({ type: "connection-opened", connectionId: "c2", identity: "CP2" });
+    events.report({
+      type: "connection-opened",
+      connectionId: "c2",
+      identity: "CP2",
+      compression: "none",
+    });
     const two = events.open({ connectionId: "c2", identity: "CP2" });
     two.announce();
     one.forward(frame(1, "a1"));
@@ -302,7 +323,12 @@ describe("the id of a connection", () => {
     const [one, two] = [createSeededIds(4).next(), createSeededIds(5).next()];
     const { events } = setup(scripted(repeated, repeated, one, repeated, two, repeated));
     expect(events.connectionId()).toBe(repeated);
-    events.report({ type: "connection-opened", connectionId: repeated, identity: "CP1" });
+    events.report({
+      type: "connection-opened",
+      connectionId: repeated,
+      identity: "CP1",
+      compression: "none",
+    });
     // Before its session opened.
     expect(events.connectionId()).toBe(one);
     const opened = events.open({ connectionId: repeated, identity: "CP1" });
@@ -368,7 +394,7 @@ describe("a session over a WebSocket", () => {
     });
     // Arrives while the session is not open yet.
     socket.peer.text('[2,"m1","Heartbeat",{}]');
-    events.report({ type: "connection-opened", connectionId, identity });
+    events.report({ type: "connection-opened", connectionId, identity, compression: "none" });
     const { history, release } = internals.historyOf(identity);
     const offer = internals.offers[0];
     if (offer === undefined) throw new Error("No offer");
