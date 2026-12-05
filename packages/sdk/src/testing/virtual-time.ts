@@ -33,19 +33,33 @@ export interface VirtualTime {
 
 interface Task {
   readonly due: number;
+  readonly sequence: number;
   readonly run: () => void;
+  /** Its place in the heap, -1 once run or canceled. */
+  index: number;
 }
 
+const before = (a: Task, b: Task): boolean =>
+  a.due < b.due || (a.due === b.due && a.sequence < b.sequence);
+
+let channel: { readonly receiver: MessagePort; readonly sender: MessagePort } | undefined;
+const waiting: (() => void)[] = [];
 /** Resolves once the microtasks queued so far, and those they queue, have run. */
 function settleMicrotasks(): Promise<void> {
   return new Promise((resolve) => {
-    const { port1, port2 } = new MessageChannel();
-    port1.onmessage = () => {
-      // An open port would keep the process alive.
-      port1.close();
-      resolve();
-    };
-    port2.postMessage(undefined);
+    if (channel === undefined) {
+      const { port1, port2 } = new MessageChannel();
+      port1.onmessage = () => {
+        const next = waiting.shift();
+        // An idle port must not keep the process alive, a waiting one must.
+        if (waiting.length === 0) (port1 as { unref?: () => void }).unref?.();
+        next?.();
+      };
+      channel = { receiver: port1, sender: port2 };
+    }
+    if (waiting.length === 0) (channel.receiver as { ref?: () => void }).ref?.();
+    waiting.push(resolve);
+    channel.sender.postMessage(undefined);
   });
 }
 
@@ -58,17 +72,51 @@ function settleMicrotasks(): Promise<void> {
 export function createVirtualTime(options: { readonly start?: Date } = {}): VirtualTime {
   const start = options.start?.getTime() ?? 0;
   if (Number.isNaN(start)) throw new RangeError("The start must be a valid date");
-  // In scheduling order.
-  const tasks = new Set<Task>();
+  // A binary heap by due time, then scheduling order.
+  const heap: Task[] = [];
+  let sequence = 0;
+  const place = (task: Task, index: number) => {
+    heap[index] = task;
+    task.index = index;
+  };
+  const up = (index: number) => {
+    const task = heap[index]!;
+    while (index > 0) {
+      const parent = (index - 1) >> 1;
+      if (!before(task, heap[parent]!)) break;
+      place(heap[parent]!, index);
+      index = parent;
+    }
+    place(task, index);
+  };
+  const down = (index: number) => {
+    const task = heap[index]!;
+    for (;;) {
+      let child = 2 * index + 1;
+      if (child >= heap.length) break;
+      if (child + 1 < heap.length && before(heap[child + 1]!, heap[child]!)) child += 1;
+      if (!before(heap[child]!, task)) break;
+      place(heap[child]!, index);
+      index = child;
+    }
+    place(task, index);
+  };
+  const remove = (task: Task) => {
+    const index = task.index;
+    if (index < 0) return;
+    task.index = -1;
+    const last = heap.pop()!;
+    if (last === task) return;
+    place(last, index);
+    up(index);
+    down(last.index);
+  };
   let now = 0;
   let lastAdvance: Promise<void> = Promise.resolve();
 
   const nextDue = (limit: number): Task | undefined => {
-    let next: Task | undefined;
-    for (const task of tasks) {
-      if (task.due <= limit && (next === undefined || task.due < next.due)) next = task;
-    }
-    return next;
+    const next = heap[0];
+    return next !== undefined && next.due <= limit ? next : undefined;
   };
 
   const run = async (ms: number): Promise<void> => {
@@ -78,7 +126,7 @@ export function createVirtualTime(options: { readonly start?: Date } = {}): Virt
       await settleMicrotasks();
       const task = nextDue(end);
       if (task === undefined) break;
-      tasks.delete(task);
+      remove(task);
       now = task.due;
       task.run();
     }
@@ -89,10 +137,16 @@ export function createVirtualTime(options: { readonly start?: Date } = {}): Virt
     clock: Object.freeze({ now: () => now, date: () => new Date(start + now) }),
     scheduler: Object.freeze({
       schedule(delayMs: number, task: () => void) {
-        const scheduled = { due: now + normalizeDelay(delayMs), run: task };
-        tasks.add(scheduled);
+        const scheduled: Task = {
+          due: now + normalizeDelay(delayMs),
+          sequence: sequence++,
+          run: task,
+          index: heap.length,
+        };
+        heap.push(scheduled);
+        up(scheduled.index);
         return () => {
-          tasks.delete(scheduled);
+          remove(scheduled);
         };
       },
     }),
@@ -105,7 +159,7 @@ export function createVirtualTime(options: { readonly start?: Date } = {}): Virt
       await advance;
     },
     get pending() {
-      return tasks.size;
+      return heap.length;
     },
   });
 }

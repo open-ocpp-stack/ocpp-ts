@@ -151,6 +151,63 @@ describe("virtual scheduler", () => {
     expect(ran).toEqual([]);
   });
 
+  it("runs many pending tasks by due time then scheduling order, cancellations included", async () => {
+    const time = createVirtualTime();
+    // A fixed Lehmer sequence: the same draws on every run.
+    let seed = 266;
+    const draw = (bound: number): number => {
+      seed = (seed * 48_271) % 2_147_483_647;
+      return seed % bound;
+    };
+    const ran: number[] = [];
+    const scheduled: { due: number; order: number }[] = [];
+    const cancels: (() => void)[] = [];
+    // Scheduled first, so it runs before every other task due at 25.
+    time.scheduler.schedule(25, () => {
+      ran.push(-1);
+      cancels[victim]!();
+    });
+    for (let order = 0; order < 2_000; order += 1) {
+      const due = draw(50);
+      cancels.push(time.scheduler.schedule(due, () => ran.push(order)));
+      scheduled.push({ due, order });
+    }
+    const canceled = new Set<number>();
+    for (let order = 0; order < 2_000; order += 7) {
+      cancels[order]!();
+      canceled.add(order);
+    }
+    const victim = scheduled.findIndex(({ due, order }) => due === 25 && !canceled.has(order));
+    expect(victim).toBeGreaterThanOrEqual(0);
+    canceled.add(victim);
+    scheduled.push({ due: 25, order: -1 });
+    await time.advance(50);
+    const expected = scheduled
+      .filter(({ order }) => !canceled.has(order))
+      .sort((a, b) => a.due - b.due || a.order - b.order)
+      .map(({ order }) => order);
+    expect(ran).toEqual(expected);
+    expect(time.pending).toBe(0);
+  });
+
+  it("does not run a task canceled by one due at the same time among many", async () => {
+    const time = createVirtualTime();
+    const ran: string[] = [];
+    for (let index = 0; index < 100; index += 1) {
+      time.scheduler.schedule(10 + (index % 3), () => ran.push(`other ${index}`));
+    }
+    time.scheduler.schedule(10, () => {
+      ran.push("canceller");
+      cancel();
+    });
+    const cancel = time.scheduler.schedule(10, () => ran.push("canceled"));
+    await time.advance(20);
+    expect(ran).toContain("canceller");
+    expect(ran).not.toContain("canceled");
+    expect(ran).toHaveLength(101);
+    expect(time.pending).toBe(0);
+  });
+
   it("keeps a delay above 2^31-1 ms, and an infinite one pending", async () => {
     const time = createVirtualTime();
     const ran: string[] = [];
@@ -220,6 +277,30 @@ describe("virtual time and microtasks", () => {
     expect(ran).toEqual(["before", "task", "after"]);
   });
 
+  it("settles chained microtasks a task queues before the next task", async () => {
+    const time = createVirtualTime();
+    const ran: string[] = [];
+    const chain = async (label: string): Promise<void> => {
+      for (let turn = 0; turn < 50; turn += 1) await Promise.resolve();
+      await Promise.resolve().then(() => {
+        queueMicrotask(() => {
+          void Promise.resolve().then(() => ran.push(label));
+        });
+      });
+    };
+    void chain("before");
+    time.scheduler.schedule(10, () => {
+      ran.push("first");
+      void chain("after first");
+    });
+    time.scheduler.schedule(10, () => {
+      ran.push("second");
+      void chain("after second");
+    });
+    await time.advance(10);
+    expect(ran).toEqual(["before", "first", "after first", "second", "after second"]);
+  });
+
   it("runs a task that they schedule in time", async () => {
     const time = createVirtualTime();
     const sleep = (scheduler: Scheduler, ms: number): Promise<void> =>
@@ -251,6 +332,67 @@ describe("virtual time and microtasks", () => {
     expect(time.clock.now()).toBe(25);
     expect(ran).toEqual([10, 20]);
     await first;
+  });
+
+  it("advances several times at once, each with its own clock, order and microtasks", async () => {
+    // The channel that settles microtasks is shared by every time: three run
+    // together, each task leaving a chain behind that must settle before the
+    // next task of its own time.
+    const chain = async (turns: number): Promise<void> => {
+      for (let turn = 0; turn < turns; turn += 1) await Promise.resolve();
+    };
+    const times = [
+      { target: 30, tasks: [20, 10, 10, 30] },
+      { target: 25, tasks: [5, 25, 5, 15] },
+      { target: 12, tasks: [12, 0, 12] },
+    ].map(({ target, tasks }, instance) => {
+      const time = createVirtualTime();
+      const ran: string[] = [];
+      tasks.forEach((delayMs, order) => {
+        time.scheduler.schedule(delayMs, () => {
+          ran.push(`task ${order} at ${time.clock.now()}`);
+          void chain(500 * (instance + 1) + 37 * order).then(() =>
+            ran.push(`chain ${order} at ${time.clock.now()}`),
+          );
+        });
+      });
+      return { time, target, ran };
+    });
+
+    await Promise.all(times.map(({ time, target }) => time.advance(target)));
+
+    expect(times.map(({ time }) => time.clock.now())).toEqual([30, 25, 12]);
+    expect(times.map(({ ran }) => ran)).toEqual([
+      [
+        "task 1 at 10",
+        "chain 1 at 10",
+        "task 2 at 10",
+        "chain 2 at 10",
+        "task 0 at 20",
+        "chain 0 at 20",
+        "task 3 at 30",
+        "chain 3 at 30",
+      ],
+      [
+        "task 0 at 5",
+        "chain 0 at 5",
+        "task 2 at 5",
+        "chain 2 at 5",
+        "task 3 at 15",
+        "chain 3 at 15",
+        "task 1 at 25",
+        "chain 1 at 25",
+      ],
+      [
+        "task 1 at 0",
+        "chain 1 at 0",
+        "task 0 at 12",
+        "chain 0 at 12",
+        "task 2 at 12",
+        "chain 2 at 12",
+      ],
+    ]);
+    expect(times.map(({ time }) => time.pending)).toEqual([0, 0, 0]);
   });
 
   it("runs an advance that follows a failed one", async () => {
