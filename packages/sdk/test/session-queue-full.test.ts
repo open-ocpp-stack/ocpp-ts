@@ -183,6 +183,87 @@ describe("the queue-full event", () => {
     expect(x.refused()).toEqual([]);
   });
 
+  it("lets its listener call and send on the queue that refused a CALL", async () => {
+    // The first CALL is being written, the second waits: the CALLs are full,
+    // and the CALL of the listener is refused too. SENDs are counted apart, so
+    // its SEND is taken and waits behind the CALL being written.
+    const x = opened({ maxMessages: 1 });
+    let inner: { call: Promise<unknown>; send: Promise<unknown> } | undefined;
+    onEvent(x.session, "queue-full", () => {
+      inner ??= {
+        call: x.call(),
+        send: untyped(send, x.session, "NotifyPeriodicEventStream", periodic) as Promise<unknown>,
+      };
+    });
+    x.submit();
+    x.submit();
+    const third = x.submit();
+    await expect(third.outcome).resolves.toStrictEqual({
+      ok: false,
+      error: { kind: "queue-full" },
+    });
+    await expect(inner?.call).resolves.toStrictEqual({
+      ok: false,
+      error: { kind: "queue-full" },
+    });
+    let settled = false;
+    void inner?.send.then(() => (settled = true));
+    await x.receive();
+    expect(settled).toBe(false);
+    expect(x.refused()).toMatchObject([
+      { messageType: 2, messageId: third.messageId, bound: "messages" },
+      { messageType: 2, bound: "messages" },
+    ]);
+    const queued = x.all.flatMap((event) =>
+      event.type === "message-queued" ? [event.messageType] : [],
+    );
+    expect(queued).toEqual([2, 2, 6]);
+    expect(x.written).toHaveLength(1);
+  });
+
+  it("lets its listener call on the queue that has room for it", async () => {
+    // The SEND alone exceeds `maxBytes`; the CALL of the listener does not.
+    const x = opened({ maxBytes: 30 }, false);
+    let inner: Promise<unknown> | undefined;
+    onEvent(x.session, "queue-full", () => void (inner ??= x.call()));
+    const sent = untyped(send, x.session, "NotifyPeriodicEventStream", periodic);
+    await expect(sent).resolves.toStrictEqual({ ok: false, error: { kind: "queue-full" } });
+    expect(inner).toBeDefined();
+    expect(x.refused()).toMatchObject([{ messageType: 6, bound: "bytes" }]);
+    expect(x.written).toMatchObject([[2, expect.any(String), "Heartbeat", {}]]);
+    const [, id] = x.written[0] ?? [];
+    await x.receive([3, id, { currentTime: at }]);
+    await expect(inner).resolves.toMatchObject({ ok: true });
+  });
+
+  it("keeps the queue whole when its listener throws", async () => {
+    const x = opened({ maxMessages: 1 });
+    onEvent(x.session, "queue-full", () => {
+      throw new Error("listener");
+    });
+    x.submit();
+    x.submit();
+    const third = x.submit();
+    await expect(third.outcome).resolves.toStrictEqual({
+      ok: false,
+      error: { kind: "queue-full" },
+    });
+    // Replies are counted apart: c-1 waits, c-2 is refused and still ends with
+    // its write-failure.
+    x.handle(() => ({ status: "Accepted" }));
+    await x.receive(
+      [2, "c-1", "Reset", { type: "Immediate" }],
+      [2, "c-2", "Reset", { type: "Immediate" }],
+    );
+    expect(x.refused()).toMatchObject([
+      { messageType: 2, messageId: third.messageId, bound: "messages" },
+      { messageType: 3, messageId: "c-2", bound: "messages" },
+    ]);
+    expect(x.all.filter(({ type }) => type === "write-failure")).toHaveLength(1);
+    expect(x.all.filter(({ type }) => type === "message-queued")).toHaveLength(3);
+    expect(x.written).toHaveLength(1);
+  });
+
   it("reaches the endpoint with the connection it came from", async () => {
     const station = createStation({ offers: [offer16], limits: { maxBytes: 8 } });
     const csms = createCsms({ offers: [offer16] });
