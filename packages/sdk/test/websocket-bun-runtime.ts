@@ -231,7 +231,12 @@ try {
     },
   };
   await until(() => told.some(({ type }) => type === "session-opened"));
-  process.stdout.write(JSON.stringify(result));
+  // The identities that got a session, and the handshakes refused: none of CP2 and CP3.
+  const opened = told.flatMap((event) => (event.type === "session-opened" ? [event.identity] : []));
+  const rejected = told.flatMap((event) =>
+    event.type === "handshake-rejected" ? [event.failure.kind] : [],
+  );
+  process.stdout.write(JSON.stringify({ ...result, opened, rejected }));
 } finally {
   for (const socket of sockets) socket.destroy();
   await close(listener);
