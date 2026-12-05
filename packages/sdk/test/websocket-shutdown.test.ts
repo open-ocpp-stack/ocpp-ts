@@ -720,6 +720,58 @@ describe("a write beyond maxBufferedBytes, with the limits of the queue", () => 
     await close(connection);
     expect(time.pending).toBe(0);
   });
+
+  it("refuses with queue-full what the session holds back, and with the socket what reaches it", async () => {
+    // Both bounds armed: the socket holds the first CALL, the second CALL fills
+    // the queue of the CALLs. The SEND does not wait behind them: it reaches the socket.
+    const { told, connection, session, frames, flush, time } = await station(
+      offer21,
+      { buffered: 0 },
+      { ...limits, socketLimits: { maxBufferedBytes: 1 } },
+    );
+    const first = calling(session);
+    const second = calling(session);
+    const third = calling(session);
+    await flush();
+    expect(await third.promise).toStrictEqual({ ok: false, error: { kind: "queue-full" } });
+    expect(first.outcomes).toStrictEqual([]);
+    expect(second.outcomes).toStrictEqual([]);
+    expect(frames()).toHaveLength(1);
+    expect(short(told)).toStrictEqual([
+      "connection-opened",
+      "session-opened",
+      "queue-full messages",
+    ]);
+
+    const sent = untyped(send, session, "NotifyPeriodicEventStream", stream);
+    await flush();
+    expect(await sent).toMatchObject({
+      ok: false,
+      error: { kind: "transport", cause: { name: "NotTransmittedError" } },
+    });
+    expect(await sent).not.toMatchObject({ error: { kind: "queue-full" } });
+    expect(await first.promise).toMatchObject({
+      ok: false,
+      error: { kind: "outcome-unknown", reason: "closed" },
+    });
+    expect(await second.promise).toMatchObject({ ok: false });
+    expect(await second.promise).not.toMatchObject({ error: { kind: "queue-full" } });
+    expect(frames()).toHaveLength(1);
+    expect(short(told)).toStrictEqual([
+      "connection-opened",
+      "session-opened",
+      "queue-full messages",
+      "limit write",
+      "session-ended",
+      "connection-closed",
+      "reconnect-scheduled",
+    ]);
+    expect(told.find(({ type }) => type === "connection-closed")).toMatchObject({
+      initiator: "limit",
+    });
+    await close(connection);
+    expect(time.pending).toBe(0);
+  });
 });
 
 describe("the options of close", () => {
