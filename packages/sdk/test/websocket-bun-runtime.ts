@@ -3,12 +3,14 @@
 // and read by hand on a `node:net` socket. Prints one JSON object.
 import { connect } from "node:net";
 
-import { createCsms } from "../src/index.js";
+import { createCsms, createStation, onEvent } from "../src/index.js";
 import type { EndpointEvent } from "../src/index.js";
 import { endpointInternals } from "../src/rpc/endpoint.js";
+import { globalClient } from "../src/transports/websocket/adapters/global-client.js";
 import { bunServerAdapter } from "../src/transports/websocket/adapters/bun-server.js";
 import type { BunServerAdapter } from "../src/transports/websocket/adapters/bun-server.js";
 import { close } from "../src/transports/websocket/close.js";
+import { connectWebSocket } from "../src/transports/websocket/connect.js";
 import { listenWebSocket } from "../src/transports/websocket/listen.js";
 import { offer16 } from "./session-peer.js";
 
@@ -248,6 +250,22 @@ try {
         notOffered: await of(told, "CP12")(),
         off: await of(plainTold, "CP10")(),
       };
+    })(),
+    // What a station on globalClient reads from Bun's WebSocket once open.
+    station: await (async () => {
+      const station = createStation({ offers: [offer16] });
+      const opened: EndpointEvent[] = [];
+      onEvent(station, "connection-opened", (event) => void opened.push(event));
+      const connected = await connectWebSocket(station, {
+        url: `ws://127.0.0.1:${served.port}/ocpp`,
+        identity: "CP13",
+        client: globalClient(),
+        limits: { pingIntervalMs: 0 },
+      });
+      if (!connected.ok) throw new Error("Not connected");
+      await close(connected.value);
+      const [event] = opened;
+      return event?.type === "connection-opened" ? { compression: event.compression } : undefined;
     })(),
   };
   await until(() => told.some(({ type }) => type === "session-opened"));

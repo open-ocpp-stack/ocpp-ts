@@ -499,7 +499,7 @@ describe("the Bun server adapter under Bun", () => {
         },
       },
       // A refused subprotocol (CP2, CP3) is told as such, and opens no session.
-      opened: ["CP1", "CP7", "CP8", "C/P9", "CP12"],
+      opened: ["CP1", "CP7", "CP8", "C/P9", "CP12", "CP13"],
       rejected: [
         "subprotocol-mismatch",
         "subprotocol-absent",
@@ -510,6 +510,8 @@ describe("the Bun server adapter under Bun", () => {
       ],
       // Bun may decline an offer and tells nothing of it: unknown when offered.
       compression: { offered: "unknown", notOffered: "none", off: "none" },
+      // globalClient on Bun's WebSocket reads what Bun negotiated from `extensions`.
+      station: { compression: "permessage-deflate" },
     });
   });
 });
