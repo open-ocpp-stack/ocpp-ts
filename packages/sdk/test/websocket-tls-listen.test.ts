@@ -193,7 +193,7 @@ describe("a profile 3 listener over TLS", () => {
     expect(Object.isFrozen(certificate)).toBe(true);
   });
 
-  it("has an expired certificate that differs from the accepted one by its dates only", () => {
+  it("has an expired certificate of the trusted CA with the accepted one's subject", () => {
     const ca = new X509Certificate(fixtures.ca);
     const expired = new X509Certificate(fixtures.expiredClient.cert);
     expect(expired.checkIssued(ca)).toBe(true);
