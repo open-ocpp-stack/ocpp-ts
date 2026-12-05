@@ -41,6 +41,14 @@ export interface TlsFixtures {
   readonly renewedClient: KeyPair;
   /** A client certificate whose CN is {@link CLIENT_SERIAL}, signed by `otherCa`. */
   readonly clientOfOtherCa: KeyPair;
+  /**
+   * A client certificate whose CN is {@link CLIENT_SERIAL}, signed by `ca`,
+   * whose validity window has ended: its notBefore is two days and its
+   * notAfter one day before the fixtures are built. It is expired whatever
+   * the validity of the CA that signed it, which starts when the fixtures
+   * are built, so no instant ever made it acceptable.
+   */
+  readonly expiredClient: KeyPair;
 }
 
 /** The serial number a charging station puts in the CN of its certificate (A00.FR.511). */
@@ -78,7 +86,21 @@ keyUsage = critical, digitalSignature, keyEncipherment
 extendedKeyUsage = clientAuth
 subjectKeyIdentifier = hash
 authorityKeyIdentifier = keyid
+[backdating_ca]
+database = index.txt
+new_certs_dir = .
+certificate = ca.pem
+private_key = ca.key
+serial = serial.txt
+default_md = sha256
+policy = any_subject
+unique_subject = no
+[any_subject]
+commonName = supplied
 `;
+
+/** `date` as the UTCTime of `openssl ca -startdate`, `YYMMDDHHMMSSZ`. */
+const utcTime = (date: Date): string => `${date.toISOString().slice(2, 19).replace(/[-T:]/g, "")}Z`;
 
 let generated: TlsFixtures | undefined;
 
@@ -116,13 +138,11 @@ function generate(): TlsFixtures {
         `${name}.pem`,
       );
     };
-    let serial = 0;
-    const leaf = (
-      name: string,
-      issuer: string,
-      commonName: string,
-      extensions: string,
-    ): KeyPair => {
+    const keyPair = (name: string): KeyPair => ({
+      cert: readFileSync(path(`${name}.pem`), "utf8"),
+      key: readFileSync(path(`${name}.key`), "utf8"),
+    });
+    const request = (name: string, commonName: string): void => {
       writeFileSync(path("openssl.cnf"), config(commonName));
       openssl(
         "req",
@@ -138,6 +158,15 @@ function generate(): TlsFixtures {
         "-out",
         `${name}.csr`,
       );
+    };
+    let serial = 0;
+    const leaf = (
+      name: string,
+      issuer: string,
+      commonName: string,
+      extensions: string,
+    ): KeyPair => {
+      request(name, commonName);
       serial += 1;
       openssl(
         "x509",
@@ -160,10 +189,38 @@ function generate(): TlsFixtures {
         "-out",
         `${name}.pem`,
       );
-      return {
-        cert: readFileSync(path(`${name}.pem`), "utf8"),
-        key: readFileSync(path(`${name}.key`), "utf8"),
-      };
+      return keyPair(name);
+    };
+    // A client certificate of `ca` whose validity ended a day ago. `x509 -req`
+    // takes no start date before OpenSSL 3.4 (`-not_before`) and refuses a
+    // negative `-days`, so it is signed with `openssl ca`, whose `-startdate`
+    // and `-enddate` every OpenSSL and LibreSSL take.
+    const expiredClient = (name: string): KeyPair => {
+      request(name, CLIENT_SERIAL);
+      serial += 1;
+      writeFileSync(path("index.txt"), "");
+      writeFileSync(path("serial.txt"), `${serial.toString(16).padStart(2, "0")}\n`);
+      const day = 24 * 60 * 60 * 1000;
+      openssl(
+        "ca",
+        "-batch",
+        "-notext",
+        "-config",
+        "openssl.cnf",
+        "-name",
+        "backdating_ca",
+        "-extensions",
+        "client",
+        "-startdate",
+        utcTime(new Date(Date.now() - 2 * day)),
+        "-enddate",
+        utcTime(new Date(Date.now() - day)),
+        "-in",
+        `${name}.csr`,
+        "-out",
+        `${name}.pem`,
+      );
+      return keyPair(name);
     };
     ca("ca");
     ca("other-ca");
@@ -177,6 +234,7 @@ function generate(): TlsFixtures {
       clientOfOtherCa: leaf("client-other-ca", "other-ca", CLIENT_SERIAL, "client"),
       // Last: the serial numbers of the others stay as they were.
       renewedClient: leaf("renewed-client", "ca", CLIENT_SERIAL, "client"),
+      expiredClient: expiredClient("expired-client"),
     };
   } finally {
     rmSync(directory, { recursive: true, force: true });

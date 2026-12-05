@@ -5,6 +5,7 @@
 // fails verification (`rejectUnauthorized: false`), so that the guard of the
 // SDK, not the TLS layer, refuses it. TLS 1.2 or above is the host's option
 // of `https.createServer`, whose `minVersion` defaults to TLSv1.2 on Node.
+import { X509Certificate } from "node:crypto";
 import { DEFAULT_MIN_VERSION } from "node:tls";
 
 import { afterEach, describe, expect, it } from "vite-plus/test";
@@ -136,6 +137,12 @@ const runs = {
     await until(() => csms.told.length > 0);
     return { csms, result };
   },
+  async profile3Expired(record?: Seen) {
+    const csms = await csmsOverTls(3, anyone, record);
+    const result = await station(csms, profile3(fixtures.expiredClient));
+    await until(() => csms.told.length > 0);
+    return { csms, result };
+  },
   async profile3OtherStation(record?: Seen) {
     const csms = await csmsOverTls(3, serialOfIdentity, record);
     const result = await station(csms, profile3(), "AL1001");
@@ -186,9 +193,19 @@ describe("a profile 3 listener over TLS", () => {
     expect(Object.isFrozen(certificate)).toBe(true);
   });
 
+  it("has an expired certificate of the trusted CA with the accepted one's subject", () => {
+    const ca = new X509Certificate(fixtures.ca);
+    const expired = new X509Certificate(fixtures.expiredClient.cert);
+    expect(expired.checkIssued(ca)).toBe(true);
+    expect(expired.verify(ca.publicKey)).toBe(true);
+    expect(expired.subject).toBe(new X509Certificate(fixtures.client.cert).subject);
+    expect(Date.parse(expired.validTo)).toBeLessThan(Date.now());
+  });
+
   it.each<readonly [string, keyof typeof runs]>([
     ["no client certificate", "profile3WithoutCertificate"],
     ["a client certificate of another CA", "profile3OtherCa"],
+    ["an expired client certificate of the trusted CA", "profile3Expired"],
   ])("drops a station with %s, before authorize and any session", async (_case, run) => {
     const { csms, result } = await runs[run]();
     expect(result).toStrictEqual({ ok: false, error: { kind: "network" } });
@@ -223,14 +240,17 @@ describe("the runs of a listener over TLS", () => {
   it("tell no key, certificate or password", async () => {
     const record = seen();
     for (const run of Object.values(runs)) await run(record);
-    expect(record.told.filter(({ type }) => type === "handshake-rejected")).toHaveLength(4);
+    expect(record.told.filter(({ type }) => type === "handshake-rejected")).toHaveLength(5);
     expect(record.asked.length).toBeGreaterThanOrEqual(4);
-    expect(record.failures).toHaveLength(4);
+    expect(record.failures).toHaveLength(5);
     const certificates = record.asked.map(({ peerCertificate }) => peerCertificate);
     const body = (pem: string): string => pem.split("\n").slice(1, -2).join("");
-    const pems = [fixtures.client, fixtures.clientOfOtherCa, fixtures.server].flatMap(
-      ({ cert, key }) => [cert, key],
-    );
+    const pems = [
+      fixtures.client,
+      fixtures.clientOfOtherCa,
+      fixtures.expiredClient,
+      fixtures.server,
+    ].flatMap(({ cert, key }) => [cert, key]);
     const secrets = [...pems.map(body), body(fixtures.ca)];
     for (const text of [
       JSON.stringify([record.told, certificates, record.failures]),
