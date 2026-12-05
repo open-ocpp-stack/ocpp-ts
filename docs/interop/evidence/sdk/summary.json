@@ -5,6 +5,12 @@
       "id": "C-mh-16",
       "reasons": [],
       "status": "pass"
+    },
+    {
+      "evidence": "16-S-go-16.json",
+      "id": "S-go-16",
+      "reasons": [],
+      "status": "pass"
     }
   ],
   "interop": {
@@ -13,6 +19,7 @@
     "version": "v0.10.1"
   },
   "peers": {
+    "lorenzodonini": "ghcr.io/otfabric/ocpp-interop-lorenzodonini@sha256:30f8a53e1a3f9c90054c9c685459dde0390c96bab31611755f51054369060e80",
     "mobilityhouse": "ghcr.io/otfabric/ocpp-interop-mobilityhouse@sha256:8c71c8c5806a7cc4f0a8373dff039fef07ea23d1f98474c2a9fc111e757d7d94"
   }
 }
