@@ -911,9 +911,9 @@ nor the error of its verification. At profile 3 it is always there with
   `subjectO`.
 - **Expired certificates are refused.** The TLS layer does not verify an
   expired certificate, so the profile 3 check refuses it, as it refuses one of
-  another CA: a certificate signed by the trusted CA whose notAfter has
-  passed is dropped, whatever the validity of that CA, before
-  `authorize` with the failure `{ kind: "tls", reason: "certificate" }`
+  another CA. A client certificate signed by a valid, trusted CA is rejected
+  when the certificate's `notAfter` date has passed, before `authorize`, with
+  the failure `{ kind: "tls", reason: "certificate" }`
   ([test](../packages/sdk/test/websocket-tls-listen.test.ts)). The option of
   accepting it in a pending BootNotification ("CSMS MAY accept", P2-201
   A00.FR.429, SW16 A00.FR.430) is not offered.
