@@ -214,11 +214,19 @@ export const ACTION_NAME_LIMIT = 64;
 
 /**
  * A string read from the peer as it is reported: cut after `limit` code units,
- * then marked with `…`, one more code unit beyond them. A surrogate pair at the
- * cut may be split. A string within the limit, empty included, is kept as it was.
+ * then marked with `…`, one more code unit beyond them. A surrogate pair across
+ * the cut is left out whole, so the cut never leaves a lone high surrogate. A
+ * string within the limit, empty included, is kept as it was.
  */
-export const boundText = (text: string, limit: number) =>
-  text.length > limit ? `${text.slice(0, limit)}…` : text;
+export const boundText = (text: string, limit: number) => {
+  if (text.length <= limit) return text;
+  const splitsPair =
+    isHighSurrogate(text.charCodeAt(limit - 1)) && isLowSurrogate(text.charCodeAt(limit));
+  return `${text.slice(0, splitsPair ? limit - 1 : limit)}…`;
+};
+
+const isHighSurrogate = (unit: number) => unit >= 0xd800 && unit <= 0xdbff;
+const isLowSurrogate = (unit: number) => unit >= 0xdc00 && unit <= 0xdfff;
 
 /**
  * The peer's message id as an event or an observation carries it: bounded by

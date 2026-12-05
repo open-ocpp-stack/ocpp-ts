@@ -169,6 +169,17 @@ describe("createWireInspector bounds the peer's strings", () => {
     expect(metadataOf(`[4,"a1",${name},"",{}]`).errorCode).toBe(expected);
     expect(metadataOf(`[5,"a1",${name},"",{}]`).errorCode).toBe(expected);
   });
+
+  // A pair across the cut is left out whole: no lone surrogate before `…`.
+  it("never splits a surrogate pair at the cut", () => {
+    const id = `${"i".repeat(35)}😀x`;
+    const code = `${"A".repeat(63)}😀x`;
+    const { messageId } = metadataOf(`[2,${JSON.stringify(id)},"Heartbeat",{}]`);
+    const { errorCode } = metadataOf(`[4,"a1",${JSON.stringify(code)},"",{}]`);
+    expect(messageId).toBe(`${"i".repeat(35)}…`);
+    expect(errorCode).toBe(`${"A".repeat(63)}…`);
+    for (const bounded of [messageId, errorCode]) expect(bounded).not.toMatch(/\p{Surrogate}/u);
+  });
 });
 
 describe("createWireInspector observation", () => {

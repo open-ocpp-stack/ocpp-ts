@@ -1284,7 +1284,7 @@ has these fields:
   `call-result-error`, go to the [capture](#captured-content) only.
 - The peer's id of a `refused-frame` is cut after the 36 UTF-16 code units of a message id
   (J16 §4.1.4, P4 §4.1.4), then marked with `…`, one code unit beyond them: an id too long has
-  37, and a surrogate pair at the cut may be split. Every other `messageId` was read by the codec
+  37, or 36 when a surrogate pair across the cut is left out whole. Every other `messageId` was read by the codec
   within that limit, or is the session's own. The `action` of `handler-error`,
   `invalid-payload`, `compatibility` and `overload` is kept as it was read: the session admits a
   peer's action first, as one of its edition or one that the offer registers, and refuses any
