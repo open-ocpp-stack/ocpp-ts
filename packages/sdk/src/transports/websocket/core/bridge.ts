@@ -141,7 +141,9 @@ export function utf8Length(text: string, max = Number.POSITIVE_INFINITY): number
  *
  * A write resolves once the socket took the text, or wrote it when it tells. It
  * rejects with a `NotTransmittedError` when the socket is not open, has started
- * to close or throws on `send`, and with another error, outcome unknown, when
+ * to close or throws on `send`, or, when it does not tell when it wrote, holds
+ * bytes unsent that the text would take beyond `maxBufferedBytes`, which ends
+ * the connection, and with another error, outcome unknown, when
  * the socket tells that the write failed, or has not told it wrote the text
  * within `writeTimeoutMs`, which ends the connection, or when the connection
  * ends before it told. Nothing is sent again.
@@ -317,6 +319,18 @@ export function bridgeSocket(
   const notTransmitted = (): NotTransmittedError =>
     new NotTransmittedError("The WebSocket is not open");
 
+  /**
+   * Whether `raw` would take the bytes the socket holds unsent beyond
+   * `maxBufferedBytes`. A socket that holds none, or does not tell, takes it.
+   */
+  const overflows = (raw: string): boolean => {
+    const held = socket.bufferedAmount;
+    if (held === undefined || !(held > 0)) return false;
+    const room = limits.maxBufferedBytes - held;
+    // Counted up to one byte beyond the room, no further.
+    return room < 0 || utf8Length(raw, room) > room;
+  };
+
   return Object.freeze({
     write(raw: string): Promise<void> {
       if (ours !== undefined || end !== undefined || socket.readyState !== OPEN) {
@@ -325,6 +339,11 @@ export function bridgeSocket(
       return new Promise<void>((resolve, reject) => {
         const send = socket.sendWithCompletion?.bind(socket);
         if (send === undefined) {
+          if (overflows(raw)) {
+            refuse("write");
+            reject(new NotTransmittedError("The WebSocket holds too many bytes unsent"));
+            return;
+          }
           try {
             socket.send(raw);
             resolve();
