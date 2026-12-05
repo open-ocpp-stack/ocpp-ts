@@ -31,6 +31,15 @@ export const cells = Object.freeze(
       profile: 0,
       runtime: "node",
     },
+    {
+      id: "S-go-16",
+      sdkRole: "station",
+      peer: "lorenzodonini",
+      peerRole: "csms",
+      version: "1.6",
+      profile: 0,
+      runtime: "node",
+    },
   ].map((cell) => Object.freeze(cell)),
 );
 
