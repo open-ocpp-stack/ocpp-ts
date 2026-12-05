@@ -1,0 +1,163 @@
+// The SDK as a CSMS, for the interop harness (#29). run-sdk.mjs copies it
+// into the consumer directory that consumer.mjs installs the packed SDK into,
+// and runs it there: it imports only the public subpaths of the package, as
+// examples/websocket-csms.ts does, never the sources.
+//
+//   node sdk-csms.mjs [--version 1.6] [--timeout-ms 30000]
+//
+// It listens on 0.0.0.0 at an ephemeral port, answers the BootNotification of
+// the first station, then calls Reset on it once it read the line `reset` on
+// its standard input, closes and exits: 0 when Reset was answered Accepted, 1
+// on any other outcome or after the timeout. run-sdk.mjs writes that line once
+// the peer's BootNotification call returned, so the peer logs its result
+// before it receives Reset in every run. Every step is one JSON line on
+// stdout, which run-sdk.mjs asserts on.
+//
+// Node with `ws` only: the Bun runtime (A5) adds the `Bun.serve` branch of
+// examples/websocket-csms.ts.
+
+import { createServer } from "node:http";
+import { createInterface } from "node:readline";
+import { createCsms, defineOffer, onCall, onEvent, submit } from "@open-ocpp-stack/ocpp-ts/rpc";
+import {
+  close,
+  listenWebSocket,
+  wsServerAdapter,
+} from "@open-ocpp-stack/ocpp-ts/transports/websocket";
+import { schemas as v16 } from "@open-ocpp-stack/ocpp-ts/validation/v16";
+
+// `ws` is a dependency of the consumer directory, not of this repository's
+// root: a specifier in a variable keeps knip from reading it as one, as
+// examples/websocket-csms.ts does.
+const modules = { ws: "ws" };
+const { WebSocketServer } = await import(modules.ws);
+
+const print = (record) => process.stdout.write(JSON.stringify(record) + "\n");
+
+/** The value of `--name`, or `fallback`. */
+const option = (name, fallback) => {
+  const at = process.argv.indexOf("--" + name);
+  return at < 0 ? fallback : (process.argv[at + 1] ?? fallback);
+};
+
+// The Reset each edition calls: on 1.6, the one the M0 peer-to-peer baseline
+// sends (docs/interop/run-ocpp16j.sh), which the peer station's baseline
+// fixture answers Accepted (ocpp-interop fixtures/v16/baseline/fixture.json:52).
+const editions = {
+  1.6: {
+    offer: defineOffer({ version: "1.6", binding: "json", schemas: v16 }),
+    reset: { type: "Soft" },
+  },
+};
+
+const version = option("version", "1.6");
+const timeoutMs = Number(option("timeout-ms", "30000"));
+const edition = editions[version];
+if (edition === undefined || !(timeoutMs > 0)) {
+  print({ event: "error", detail: "usage: --version 1.6 [--timeout-ms N]" });
+  process.exit(2);
+}
+
+const csms = createCsms({ offers: [edition.offer] });
+const http = createServer();
+let listener;
+let finishing = false;
+
+/** Closes the listener and its connections, then exits with `code`, once. */
+const finish = (code) => {
+  if (finishing) return;
+  finishing = true;
+  clearTimeout(timer);
+  const closed = listener === undefined ? Promise.resolve() : close(listener);
+  void closed.then(() => {
+    http.closeAllConnections();
+    http.close();
+    process.exit(code);
+  });
+};
+
+const timer = setTimeout(() => {
+  print({ event: "error", detail: "timed out after " + timeoutMs + " ms" });
+  finish(1);
+}, timeoutMs);
+
+onEvent(csms, "handshake-rejected", (event) => {
+  print({ event: "handshake-rejected", failure: event.failure.kind, identity: event.identity });
+  // Told before the answer to the station: closing at once would cut it short.
+  setTimeout(() => finish(1), 500);
+});
+onEvent(csms, "connection-opened", ({ identity, connectionId }) => {
+  print({ event: "connection-opened", identity, connectionId });
+});
+onEvent(csms, "connection-closed", ({ identity, connectionId, code, clean, initiator }) => {
+  print({ event: "connection-closed", identity, connectionId, code, clean, initiator });
+});
+
+// Resolved by the line `reset` on standard input, which the timeout bounds.
+let onReleased;
+const released = new Promise((done) => (onReleased = done));
+createInterface({ input: process.stdin }).on("line", (line) => {
+  if (line.trim() === "reset") onReleased();
+});
+
+/** Calls Reset on the station, prints its result, then ends the run. */
+async function reset(session) {
+  const operation = submit(session, "Reset", edition.reset);
+  const result = await operation.outcome;
+  const accepted = result.ok && result.value.status === "Accepted";
+  print({
+    event: "call-result",
+    action: "Reset",
+    messageId: operation.messageId,
+    ok: result.ok,
+    ...(result.ok ? { response: result.value } : { error: result.error.kind }),
+  });
+  finish(accepted ? 0 : 1);
+}
+
+// The listener gives each session once its `session-opened` was told
+// (listen.ts, `onConnection`). The session's version is the one its
+// subprotocol named during the handshake, which the JSON binding spells
+// `ocpp<version>` (transports/websocket/core/subprotocol.ts). No endpoint
+// event carries the subprotocol itself: the peer's `connection-opened` is
+// the record of the one negotiated on the wire.
+const onConnection = ({ session, identity, connectionId }) => {
+  print({
+    event: "session-opened",
+    identity,
+    connectionId,
+    subprotocol: "ocpp" + session.version,
+  });
+  let boot;
+  const response = {
+    currentTime: new Date().toISOString(),
+    interval: 300,
+    status: "Accepted",
+  };
+  onCall(session, "BootNotification", (request, context) => {
+    boot = context.messageId;
+    print({
+      event: "call-received",
+      action: "BootNotification",
+      messageId: boot,
+      payload: request,
+    });
+    return response;
+  });
+  // Reset follows the CALLRESULT of BootNotification once the transport took
+  // it, so the station has its answer before the CSMS calls it, and once the
+  // harness released it.
+  onEvent(session, "frame", ({ direction, messageType, messageId }) => {
+    if (direction !== "outgoing" || messageType !== 3 || messageId !== boot) return;
+    print({ event: "call-answered", action: "BootNotification", messageId, response });
+    void released.then(() => reset(session));
+  });
+};
+
+listener = listenWebSocket(csms, {
+  server: wsServerAdapter(WebSocketServer, http),
+  onConnection,
+});
+http.listen(0, "0.0.0.0", () => {
+  print({ event: "listening", port: http.address().port });
+});
