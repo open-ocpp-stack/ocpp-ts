@@ -641,6 +641,32 @@ describe("the limits of a listener", () => {
     expect(after[1]).toMatchObject({ code: 1006, initiator: "limit" });
   });
 
+  it("hands maxBufferedBytes to a connection whose socket tells no completion of a write", async () => {
+    const { csms, told } = setup();
+    const sessions: unknown[] = [];
+    const fake = adapter();
+    listen(csms, {
+      server: fake.server,
+      limits: { pingIntervalMs: 0, maxBufferedBytes: 8 },
+      onConnection: ({ session }) => sessions.push(session),
+    });
+    const made = fake.request("/CP1", ["ocpp1.6"]).complete();
+    // Far below the 4 MiB default, beyond the 8 bytes of this listener.
+    Object.defineProperty(made, "bufferedAmount", { get: () => 4 });
+    await settle();
+    const outcome = untyped(call, sessions[0], "DataTransfer", { vendorId: "v" });
+    await settle();
+    expect(await outcome).toMatchObject({
+      ok: false,
+      error: { kind: "transport", cause: { name: "NotTransmittedError" } },
+    });
+    expect(made.sent).toStrictEqual([]);
+    expect(made.terminated).toBe(true);
+    const after = told.filter(({ type }) => ["limit", "connection-closed"].includes(type));
+    expect(after[0]).toMatchObject({ type: "limit", bound: "write", identity: "CP1" });
+    expect(after[1]).toMatchObject({ code: 1006, initiator: "limit" });
+  });
+
   it("refuses a handshake beyond the pending ones with 503", () => {
     const { csms, told } = setup();
     const fake = adapter({ hold: true });

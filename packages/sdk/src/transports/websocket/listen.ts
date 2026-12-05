@@ -282,6 +282,12 @@ function watched(
     ...(terminate !== undefined && { terminate }),
     listen,
   };
+  // Relayed live, so `maxBufferedBytes` bounds the connection. A socket that
+  // tells none reads as undefined, which keeps its writes unbounded.
+  Object.defineProperty(kept, "bufferedAmount", {
+    get: () => socket.bufferedAmount,
+    enumerable: true,
+  });
   return { kept, watch };
 }
 
