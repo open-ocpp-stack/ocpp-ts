@@ -162,7 +162,7 @@ describe.each(editions)("a connection of OCPP %s with much traffic", (version) =
   ])(refuses, { timeout: STRESS_TIMEOUT }, async (_, limits) => {
     /** What one side submitted, and what becomes of it. */
     const createSide = (role: Role) => {
-      const live = new Map<Operation<unknown>, number>();
+      const live = new Set<Operation<unknown>>();
       /**
        * The operations that may still be queued, in the order of submission, and
        * the totals of what they hold. An operation never returns to "queued", and
@@ -207,7 +207,7 @@ describe.each(editions)("a connection of OCPP %s with much traffic", (version) =
           return;
         }
         accepted.push(data);
-        live.set(operation, size);
+        live.add(operation);
         if (expected === "queued") {
           queue.push({ operation, size });
           waiting.messages += 1;

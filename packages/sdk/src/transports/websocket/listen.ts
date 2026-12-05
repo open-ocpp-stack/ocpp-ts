@@ -11,7 +11,6 @@ import type { Endpoint, Offers, SessionOf } from "../../rpc/endpoint.js";
 import { observe } from "../../rpc/events.js";
 import type { HandshakeFailure } from "../../rpc/handshake.js";
 import { identityKey } from "../../rpc/identity-key.js";
-import type { Scheduler } from "../../rpc/ports.js";
 import { authRefused, checkListenerSecurity, checkSecurity, checkTransport } from "./authorize.js";
 import type { WebSocketListenerSecurity } from "./authorize.js";
 import { closable, shutdown } from "./close.js";
@@ -333,9 +332,9 @@ const GOING_AWAY = 1001;
  * that of `defineOffer`, or has a profile that does not list the version of an
  * offer of the CSMS, or a limit is invalid: `maxFrameBytes` not an integer from
  * 1 to 2^31 - 1, `maxPendingHandshakes`, `maxKeptFrames`, `maxKeptBytes` or
- * `maxConnections` (but Infinity) not one from 0, `pingIntervalMs` or
- * `pongTimeoutMs` not a finite number from 0, `handshakeTimeoutMs` or
- * `writeTimeoutMs` not one above 0.
+ * `maxConnections` (but Infinity) not one from 0, `maxIdentityLength` (but
+ * Infinity) not one from 1, `pingIntervalMs` or `pongTimeoutMs` not a finite
+ * number from 0, `handshakeTimeoutMs` or `writeTimeoutMs` not one above 0.
  */
 export function listenWebSocket<const C extends Endpoint<"csms", Offers>>(
   csms: C,
