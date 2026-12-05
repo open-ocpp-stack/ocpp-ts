@@ -3,7 +3,9 @@
 `/transports/websocket` carries [sessions](rpc.md) over OCPP-J: a station
 connects to a CSMS, a CSMS listens for stations, and each side opens a session
 on the version of the subprotocol the handshake selected. It supports 1.6,
-2.0.1 and 2.1 over JSON. The design is recorded in
+2.0.1 and 2.1 over JSON. On 2.0.1 and 2.1, a session drops a signed CALL, with
+no reply and no event: signed messages wait for [#54][i54] (M6). The design is
+recorded in
 [ADR 0016](decisions/0016-websocket-transport-and-endpoint-events.md).
 
 This is the transport of [#25][i25] with the
@@ -1078,3 +1080,4 @@ consumer.
 [i26]: https://github.com/open-ocpp-stack/ocpp-ts/issues/26
 [i27]: https://github.com/open-ocpp-stack/ocpp-ts/issues/27
 [i29]: https://github.com/open-ocpp-stack/ocpp-ts/issues/29
+[i54]: https://github.com/open-ocpp-stack/ocpp-ts/issues/54

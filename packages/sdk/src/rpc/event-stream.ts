@@ -29,7 +29,7 @@ export interface EventStreamOptions<T extends string> {
 /**
  * Events as an `AsyncIterable`, which is its own iterator: one reader. It never
  * ends by itself, only by `return()`, which `break` calls in a `for await`:
- * the close of an endpoint does not end it yet (#27).
+ * an endpoint has no close, and closing a connector or a listener does not end it.
  */
 export interface EventStream<E> extends AsyncIterable<E> {
   /** How many events the stream dropped because its buffer or its byte budget was full. */
