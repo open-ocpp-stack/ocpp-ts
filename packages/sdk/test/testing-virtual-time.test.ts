@@ -334,6 +334,67 @@ describe("virtual time and microtasks", () => {
     await first;
   });
 
+  it("advances several times at once, each with its own clock, order and microtasks", async () => {
+    // The channel that settles microtasks is shared by every time: three run
+    // together, each task leaving a chain behind that must settle before the
+    // next task of its own time.
+    const chain = async (turns: number): Promise<void> => {
+      for (let turn = 0; turn < turns; turn += 1) await Promise.resolve();
+    };
+    const times = [
+      { target: 30, tasks: [20, 10, 10, 30] },
+      { target: 25, tasks: [5, 25, 5, 15] },
+      { target: 12, tasks: [12, 0, 12] },
+    ].map(({ target, tasks }, instance) => {
+      const time = createVirtualTime();
+      const ran: string[] = [];
+      tasks.forEach((delayMs, order) => {
+        time.scheduler.schedule(delayMs, () => {
+          ran.push(`task ${order} at ${time.clock.now()}`);
+          void chain(500 * (instance + 1) + 37 * order).then(() =>
+            ran.push(`chain ${order} at ${time.clock.now()}`),
+          );
+        });
+      });
+      return { time, target, ran };
+    });
+
+    await Promise.all(times.map(({ time, target }) => time.advance(target)));
+
+    expect(times.map(({ time }) => time.clock.now())).toEqual([30, 25, 12]);
+    expect(times.map(({ ran }) => ran)).toEqual([
+      [
+        "task 1 at 10",
+        "chain 1 at 10",
+        "task 2 at 10",
+        "chain 2 at 10",
+        "task 0 at 20",
+        "chain 0 at 20",
+        "task 3 at 30",
+        "chain 3 at 30",
+      ],
+      [
+        "task 0 at 5",
+        "chain 0 at 5",
+        "task 2 at 5",
+        "chain 2 at 5",
+        "task 3 at 15",
+        "chain 3 at 15",
+        "task 1 at 25",
+        "chain 1 at 25",
+      ],
+      [
+        "task 1 at 0",
+        "chain 1 at 0",
+        "task 0 at 12",
+        "chain 0 at 12",
+        "task 2 at 12",
+        "chain 2 at 12",
+      ],
+    ]);
+    expect(times.map(({ time }) => time.pending)).toEqual([0, 0, 0]);
+  });
+
   it("runs an advance that follows a failed one", async () => {
     const time = createVirtualTime();
     time.scheduler.schedule(10, () => {
