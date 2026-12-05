@@ -218,11 +218,18 @@ export const ACTION_NAME_LIMIT = 64;
  * the cut is left out whole, so the cut never leaves a lone high surrogate. A
  * string within the limit, empty included, is kept as it was.
  */
-export const boundText = (text: string, limit: number) => {
-  if (text.length <= limit) return text;
+export const boundText = (text: string, limit: number) =>
+  text.length <= limit ? text : `${cutText(text, limit)}…`;
+
+/**
+ * The first `limit` code units of a string, one fewer when a surrogate pair
+ * spans the cut, so the prefix never ends on a lone high surrogate. Callers
+ * that mark the cut themselves use it, as {@link boundText} does.
+ */
+export const cutText = (text: string, limit: number) => {
   const splitsPair =
     isHighSurrogate(text.charCodeAt(limit - 1)) && isLowSurrogate(text.charCodeAt(limit));
-  return `${text.slice(0, splitsPair ? limit - 1 : limit)}…`;
+  return text.slice(0, splitsPair ? limit - 1 : limit);
 };
 
 const isHighSurrogate = (unit: number) => unit >= 0xd800 && unit <= 0xdbff;

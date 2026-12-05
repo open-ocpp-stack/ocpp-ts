@@ -339,6 +339,24 @@ describe("diagnostics", () => {
     expect(message).not.toContain("\n");
     expect(message.length).toBeLessThan(200);
   });
+
+  it("never splits a surrogate pair when it bounds the action name", () => {
+    // Code units 63 and 64 are the two halves of one emoji.
+    const action = `${"x".repeat(63)}\u{1F600}tail`;
+    const { message } = new ValidationError({
+      version: "2.0.1",
+      action,
+      kind: "request",
+      code: "ProtocolError",
+      diagnostics: [],
+    });
+    expect(message).toBe(
+      `OCPP 2.0.1 "${"x".repeat(63)}"… request payload is invalid: 0 diagnostics`,
+    );
+    // JSON.stringify writes a lone surrogate as an escape, not as a code unit.
+    expect(message).not.toMatch(/\\ud[89a-f]/i);
+    expect(message).not.toMatch(/[\uD800-\uDFFF]/);
+  });
 });
 
 describe("throw contract", () => {

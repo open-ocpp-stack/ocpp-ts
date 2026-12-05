@@ -32,7 +32,7 @@ import type {
   SendPayloadOf,
   Version,
 } from "../model/index.js";
-import { ACTION_NAME_LIMIT } from "../wire/frames.js";
+import { ACTION_NAME_LIMIT, cutText } from "../wire/frames.js";
 import { categoryCodes, categoryOf } from "./codes.js";
 import type { DiagnosticCategory, ValidationErrorCode } from "./codes.js";
 import { NO_BROKEN_RULE, createRuleChecker, divergenceLevel } from "./divergences.js";
@@ -178,9 +178,9 @@ export interface ValidationFailure<V extends Version> {
 /** Whether a DataTransfer response `status` lets a registration's `required` apply. */
 const isDataAgreed = (status: unknown) => status === "Accepted" || status === "Rejected";
 
-/** The action name quoted on one line, cut after {@link ACTION_NAME_LIMIT} code units. */
+/** The action name quoted on one line, cut by {@link cutText} after {@link ACTION_NAME_LIMIT} code units. */
 const quoteAction = (action: string) =>
-  JSON.stringify(action.slice(0, ACTION_NAME_LIMIT)) +
+  JSON.stringify(cutText(action, ACTION_NAME_LIMIT)) +
   (action.length > ACTION_NAME_LIMIT ? "…" : "");
 
 /** Thrown by {@link Validator.parse} for an invalid payload; carries the failure. */
