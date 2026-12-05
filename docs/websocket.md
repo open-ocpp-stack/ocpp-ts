@@ -709,11 +709,12 @@ The station clients do not bound an inflated message themselves:
   inflating (limitation).
 
 `connection-opened` reports the `compression` of its connection, read once at
-open from the `Sec-WebSocket-Extensions` value the adapter saw, never inferred
-from what was offered or configured: `"permessage-deflate"` when it was
-negotiated, `"none"` when nothing was, `"unknown"` when the adapter cannot
-tell or the value does not parse (RFC 6455 §9.1). The negotiated parameters
-(RFC 7692) are not reported.
+open as the adapter observes it: `"permessage-deflate"` only from the
+`Sec-WebSocket-Extensions` value the handshake negotiated, never from an offer
+or a configuration; `"none"` when nothing was negotiated, or nothing could be
+(`bunServerAdapter`: compression off or no offer); `"unknown"` when the adapter
+cannot tell or the value does not parse (RFC 6455 §9.1). The negotiated
+parameters (RFC 7692) are not reported.
 
 What each adapter can tell:
 
