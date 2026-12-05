@@ -476,9 +476,12 @@ WebSocket connection open all the time." — J201 §3.1, J21 §3.1.
    `local`, and nothing that socket tells afterwards is heard. Its runtime may
    keep the socket until it gives up on its own: the WHATWG `WebSocket` has no
    way to terminate it. A connection already closing because a pong did not
-   come or a write did not end ([liveness](#liveness), [limits](#limits)) keeps
-   that close and its bound, which `close` then waits for: it still settles
-   within `handshakeTimeoutMs` of that close.
+   come or a write did not end ([liveness](#liveness), [limits](#limits)), or
+   closed with 1009 for a frame over `maxFrameBytes` or 1003 for a binary
+   frame, keeps that close and its bound, which `close` then waits for: it
+   still settles within `handshakeTimeoutMs` of that close. The initiator of
+   such an end stays `network` or `limit`, and a 1009 or 1003 connection that
+   was terminated keeps that code.
 
 `close` is idempotent: every call gives the same promise, which resolves once
 every connection it closed has ended. The options of a later call, its `drain`

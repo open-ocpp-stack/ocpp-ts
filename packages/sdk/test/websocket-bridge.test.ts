@@ -486,6 +486,84 @@ describe("the end of a connection", () => {
     await settle();
     expect(order).toEqual([{ code: 1009, clean: true, initiator: "limit" }, "closed"]);
   });
+
+  // #263: a limit close waits for the peer no longer than a local close.
+  const unanswered = [
+    { bound: "frame-bytes", code: 1009, refuse: (socket: Fake) => socket.peer.text("[é]") },
+    { bound: "binary-frame", code: 1003, refuse: (socket: Fake) => socket.peer.binary() },
+  ] as const;
+
+  it.each(unanswered)(
+    "terminates at closeBoundMs a peer that does not answer its $code close",
+    async ({ bound, code, refuse }) => {
+      const socket = fake({ terminate: () => void (socket.terminated = true) });
+      const { time, bounds, ends, transport } = bridge(socket, { maxFrameBytes: 3 }, 50);
+      const listener = listen();
+      transport.subscribe(listener);
+      refuse(socket);
+      expect(socket.closes).toEqual([code]);
+      expect(bounds).toEqual([bound]);
+      await time.advance(49);
+      expect(socket.terminated).toBe(false);
+      await time.advance(1);
+      expect(socket.terminated).toBe(true);
+      expect(time.pending).toBe(0);
+      socket.peer.close(1006, false);
+      await settle();
+      expect(ends).toEqual([{ code, clean: false, initiator: "limit" }]);
+      expect(listener.told).toEqual([{ cause: undefined }]);
+    },
+  );
+
+  it.each(unanswered)(
+    "ends at closeBoundMs a socket without terminate whose peer does not answer its $code close",
+    async ({ bound, code, refuse }) => {
+      const socket = fake();
+      const { time, bounds, ends, transport } = bridge(socket, { maxFrameBytes: 3 }, 50);
+      const listener = listen();
+      transport.subscribe(listener);
+      refuse(socket);
+      expect(socket.closes).toEqual([code]);
+      expect(bounds).toEqual([bound]);
+      await time.advance(49);
+      expect(ends).toEqual([]);
+      await time.advance(1);
+      await settle();
+      expect(ends).toEqual([{ code: 1006, clean: false, initiator: "limit" }]);
+      expect(listener.told).toEqual([{ cause: undefined }]);
+      expect(time.pending).toBe(0);
+      // What the runtime tells afterwards is ignored, and closing again sends nothing.
+      socket.peer.close(code, true);
+      transport.close();
+      await settle();
+      expect(ends).toHaveLength(1);
+      expect(listener.told).toHaveLength(1);
+      expect(socket.closes).toEqual([code]);
+    },
+  );
+
+  it.each(unanswered)(
+    "stops the close bound when the peer answers its $code close in time",
+    async ({ bound, code, refuse }) => {
+      const socket = fake({ terminate: () => void (socket.terminated = true) });
+      const { time, bounds, ends, transport } = bridge(socket, { maxFrameBytes: 3 }, 50);
+      const listener = listen();
+      transport.subscribe(listener);
+      refuse(socket);
+      expect(bounds).toEqual([bound]);
+      await time.advance(49);
+      socket.peer.close(code, true);
+      await settle();
+      expect(ends).toEqual([{ code, clean: true, initiator: "limit" }]);
+      expect(socket.terminated).toBe(false);
+      expect(time.pending).toBe(0);
+      await time.advance(1);
+      await settle();
+      expect(ends).toHaveLength(1);
+      expect(listener.told).toEqual([{ cause: undefined }]);
+      expect(socket.terminated).toBe(false);
+    },
+  );
 });
 
 describe("the keepalive", () => {
