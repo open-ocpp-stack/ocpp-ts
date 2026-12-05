@@ -4,13 +4,14 @@
 import { createHash } from "node:crypto";
 import type { Duplex } from "node:stream";
 
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import WebSocket, { WebSocketServer } from "ws";
 
 import { globalClient } from "../src/transports/websocket/adapters/global-client.js";
 import { wsClient } from "../src/transports/websocket/adapters/ws-client.js";
 import type { ClientAdapter, ClientOutcome } from "../src/transports/websocket/core/client.js";
+import { compressionOf } from "../src/transports/websocket/core/socket.js";
 import { closeAll, later, loopback } from "./websocket-loopback.js";
 
 afterEach(closeAll);
@@ -118,6 +119,50 @@ describe("the socket of the ws client adapter", () => {
     await until(() => told.length > 0);
     expect(pinged).toStrictEqual([1]);
     expect(told).toStrictEqual(["pong"]);
+  });
+});
+
+describe("the compression of the globalClient adapter", () => {
+  it("reports what globalClient's runtime negotiated", async () => {
+    const { http, url } = await loopback();
+    const wss = new WebSocketServer({
+      server: http,
+      perMessageDeflate: { serverNoContextTakeover: true },
+      handleProtocols: () => "ocpp1.6",
+    });
+    later(() => new Promise<void>((resolve) => wss.close(() => resolve())));
+    const { socket } = await opened(globalClient(), url);
+    expect(compressionOf(socket.extensions)).toStrictEqual({ compression: "permessage-deflate" });
+  });
+
+  it("reports none when the server negotiated none", async () => {
+    const { url } = await server();
+    const { socket } = await opened(globalClient(), url);
+    expect(compressionOf(socket.extensions)).toStrictEqual({ compression: "none" });
+  });
+
+  it("reports unknown from a runtime whose WebSocket has no extensions", async () => {
+    /** A WHATWG `WebSocket` that opens at once, without `extensions`. */
+    class Bare extends EventTarget {
+      readonly readyState = 1;
+      readonly bufferedAmount = 0;
+      readonly protocol = "ocpp1.6";
+      binaryType = "blob";
+      constructor() {
+        super();
+        setTimeout(() => this.dispatchEvent(new Event("open")), 0);
+      }
+      send(): void {}
+      close(): void {}
+    }
+    vi.stubGlobal("WebSocket", Bare);
+    later(() => void vi.unstubAllGlobals());
+    const outcome = await new Promise<ClientOutcome>((resolve) =>
+      globalClient().open("ws://127.0.0.1/CP1", ["ocpp1.6"], limits, resolve),
+    );
+    if (outcome.kind !== "open") throw new Error(`Not opened: ${outcome.kind}`);
+    expect(outcome.socket.extensions).toBeUndefined();
+    expect(compressionOf(outcome.socket.extensions)).toStrictEqual({ compression: "unknown" });
   });
 });
 
