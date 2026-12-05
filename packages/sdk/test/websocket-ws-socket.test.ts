@@ -5,6 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { fromWs } from "../src/transports/websocket/adapters/ws-socket.js";
 import type { WsSocket } from "../src/transports/websocket/adapters/ws-socket.js";
+import { compressionOf } from "../src/transports/websocket/core/socket.js";
 
 /** A `ws` WebSocket that records what the adapter asks of it. */
 function fakeWs() {
@@ -37,6 +38,15 @@ describe("the core socket of ws", () => {
     sent[1]?.callback(lost);
     sent[0]?.callback();
     expect(told).toEqual([lost, undefined]);
+  });
+
+  it("reports unknown compression from a ws-like socket without extensions", () => {
+    const { ws } = fakeWs();
+    const { extensions: _, ...withoutExtensions } = ws;
+    const socket = fromWs(withoutExtensions);
+    expect(socket.extensions).toBeUndefined();
+    expect(compressionOf(socket.extensions)).toStrictEqual({ compression: "unknown" });
+    expect(fromWs(ws).extensions).toBe("");
   });
 
   it("terminates the WebSocket", () => {
