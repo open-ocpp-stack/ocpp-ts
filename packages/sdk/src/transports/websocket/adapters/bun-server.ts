@@ -23,7 +23,9 @@
 // - Bun reads `maxPayloadLength` once, in `Bun.serve`;
 // - `send` drops a frame only when `getBufferedAmount()` before it is beyond
 //   `backpressureLimit`, never at it, and takes one frame of any size below
-//   it; that count holds the frame headers and the pings, and the default
+//   it; that count holds the frame headers and the pings (2 bytes for an
+//   empty one), which `ping` drops beyond the limit as `send` does; Bun reads
+//   `backpressureLimit` once, in `Bun.serve`; and the default
 //   applies to an absent or undefined `backpressureLimit` (16,777,216 bytes,
 //   to the byte), where 0 means none (a probe with a station that never
 //   reads, #283);
@@ -112,15 +114,20 @@ const TOO_BIG = "Received too big message";
 const BUN_BACKPRESSURE_LIMIT = 1024 * 1024 * 16;
 
 /**
- * What `backpressureLimit` adds to the listener's bound. The core takes a
- * text only when `getBufferedAmount()`, Bun's own count, is 0 or would stay
- * within the bound with the text's bytes, so below the bound, where Bun never
- * drops (probe above): the bound alone protects every text. The margin is for
- * what Bun queues after the last text taken, which the core does not check:
- * that text's header (10 bytes at most), a ping (2 bytes each) and a close
- * frame (127 bytes at most, RFC 6455 §5.5). A bound of at most 2^31 - 1 plus
- * it stays within Bun's range, up to 2^32 - 1, and is never 0, which Bun
- * takes as no limit.
+ * What `backpressureLimit` adds to the listener's bound. The core hands Bun a
+ * text only while `getBufferedAmount()`, Bun's own count, is within the bound
+ * before it (a text on a socket that holds nothing passes whatever its size),
+ * and Bun drops a frame only when its count before it is beyond its limit
+ * (probe above): no text the core hands over is dropped, even with no margin.
+ * The margin is for what Bun counts that the core does not check, so that a
+ * ping still passes after a text that took the count to the bound: that
+ * text's header (10 bytes at most) and the pings (2 bytes each). A text on
+ * an empty socket larger than the bound plus the margin takes the count past
+ * the limit, where Bun drops the core's pings without a word (`ping` ignores
+ * what Bun returns): with no text after it, such a connection ends at the
+ * pong timeout, not at the bound. A bound of at most 2^31 - 1 plus the margin
+ * stays within Bun's range, up to 2^32 - 1, and is never 0, which Bun takes
+ * as no limit.
  */
 const BACKPRESSURE_MARGIN = 1024;
 

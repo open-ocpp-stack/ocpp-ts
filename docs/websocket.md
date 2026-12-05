@@ -587,14 +587,21 @@ sets so that its bound trips first:
 - **SDK guarantee.** `listenWebSocket` hands the adapter its
   `maxBufferedBytes`, and the adapter gives `Bun.serve` a `backpressureLimit`
   of that bound plus 1024 bytes, with `closeOnBackpressureLimit: false`, even
-  for a bound above Bun's default. The SDK takes a text only while what Bun
-  holds stays within the bound, where Bun never drops one, so a stalled peer
-  ends in the `limit` event with the bound `write` and the end of the
-  connection described above, never in a text Bun drops. The 1024 bytes are
-  for what Bun queues after the last text the SDK let through, which the SDK
-  does not check: that text's frame header, the keepalive pings and a close
-  frame. Tests run under Bun 1.4.5 pin it with a station that never reads, at
-  the default bound and at 24 MiB.
+  for a bound above Bun's default. The SDK hands Bun a text only while what
+  Bun holds before it is within the bound (a socket that holds nothing takes
+  one text whatever its size, as above), and Bun drops a frame only when what
+  it holds before the `send` is strictly above its limit: no text the SDK
+  hands over is dropped, even with no margin, so a stalled peer ends in the
+  `limit` event with the bound `write` and the end of the connection
+  described above, never in a text Bun drops. The 1024 bytes are for what Bun
+  counts that the SDK does not check, so that a keepalive ping still passes
+  after a text that took Bun's count to the bound: that text's frame header
+  and the pings themselves. A text larger than the bound plus 1024 bytes,
+  taken by a socket that held nothing, takes Bun's count past its limit, and
+  Bun then drops the SDK's pings without telling it: with no text after it,
+  such a connection ends at `pongTimeoutMs` rather than with the `limit`
+  event. Tests run under Bun 1.4.5 pin the `limit` event with a station that
+  never reads, at the default bound and at 24 MiB.
 - **Runtime limitation.** Bun's `send` returns -1 for a text it took with
   backpressure: it holds it in its own queue, and the SDK reads this as taken,
   never as sent. It returns 0 for a text it dropped, which still fails as not
@@ -608,7 +615,8 @@ sets so that its bound trips first:
   never reads measured the rest: Bun drops a text only when the bytes it holds
   before the `send` (`getBufferedAmount()`) are strictly above the limit, so a
   socket may hold the limit plus one message; that count includes the frame
-  headers and the pings; and with no limit given, the first drop came just
+  headers and the pings (2 bytes for an empty one), and Bun drops a ping past
+  its limit as it drops a text; and with no limit given, the first drop came just
   past 16,777,216 bytes. Once the SDK terminates the socket, what Bun still
   holds is Bun's to release.
 
