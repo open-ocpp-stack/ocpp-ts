@@ -3,12 +3,14 @@
 // and runs it there: it imports only the public subpaths of the package, as
 // examples/websocket-csms.ts does, never the sources.
 //
-//   node sdk-csms.mjs [--version 1.6] [--timeout-ms 30000]
+//   node sdk-csms.mjs [--version 1.6|2.0.1] [--timeout-ms 30000]
 //
 // It listens on 0.0.0.0 at an ephemeral port, answers the BootNotification of
 // the first station, then calls Reset on it once it read the line `reset` on
-// its standard input, closes and exits: 0 when Reset was answered Accepted, 1
-// on any other outcome or after the timeout. run-sdk.mjs writes that line once
+// its standard input, closes and exits: 0 once the station replied to Reset,
+// whatever the reply (run-sdk.mjs asserts that it is Accepted, or, on a cell
+// with a listed upstream defect, that the SDK refused it), 1 when no reply
+// came, on a refused handshake or after the timeout. run-sdk.mjs writes that line once
 // the peer's BootNotification call returned, so the peer logs its result
 // before it receives Reset in every run. Every step is one JSON line on
 // stdout, which run-sdk.mjs asserts on.
@@ -25,6 +27,7 @@ import {
   wsServerAdapter,
 } from "@open-ocpp-stack/ocpp-ts/transports/websocket";
 import { schemas as v16 } from "@open-ocpp-stack/ocpp-ts/validation/v16";
+import { schemas as v201 } from "@open-ocpp-stack/ocpp-ts/validation/v201";
 
 // `ws` is a dependency of the consumer directory, not of this repository's
 // root: a specifier in a variable keeps knip from reading it as one, as
@@ -40,21 +43,26 @@ const option = (name, fallback) => {
   return at < 0 ? fallback : (process.argv[at + 1] ?? fallback);
 };
 
-// The Reset each edition calls: on 1.6, the one the M0 peer-to-peer baseline
-// sends (docs/interop/run-ocpp16j.sh), which the peer station's baseline
-// fixture answers Accepted (ocpp-interop fixtures/v16/baseline/fixture.json:52).
+// The Reset each edition calls, which the peer station's baseline fixture
+// answers Accepted (ocpp-interop fixtures/v16/baseline/fixture.json:52,
+// v201/baseline/fixture.json:67): on 1.6, the one the M0 peer-to-peer
+// baseline sends (docs/interop/run-ocpp16j.sh); on 2.0.1, the fixture's
+// `resetImmediate` sample (v201/baseline/fixture.json:155). Another edition
+// is one more entry.
+const calling = (version, schemas, type) => ({
+  offer: defineOffer({ version, binding: "json", schemas }),
+  reset: { type },
+});
 const editions = {
-  1.6: {
-    offer: defineOffer({ version: "1.6", binding: "json", schemas: v16 }),
-    reset: { type: "Soft" },
-  },
+  1.6: calling("1.6", v16, "Soft"),
+  "2.0.1": calling("2.0.1", v201, "Immediate"),
 };
 
 const version = option("version", "1.6");
 const timeoutMs = Number(option("timeout-ms", "30000"));
 const edition = editions[version];
 if (edition === undefined || !(timeoutMs > 0)) {
-  print({ event: "error", detail: "usage: --version 1.6 [--timeout-ms N]" });
+  print({ event: "error", detail: "usage: --version 1.6|2.0.1 [--timeout-ms N]" });
   process.exit(2);
 }
 
@@ -100,11 +108,18 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (line.trim() === "reset") onReleased();
 });
 
+// The failures of a Reset whose reply came from the station: a CALLERROR, or
+// a CALLRESULT the SDK refused: the run exits 0 on them, 1 when no reply
+// came. The exit code does not decide a C-mh verdict: run-sdk.mjs asserts
+// « SDK Reset result is Accepted » on the printed result, pinned by the test
+// « a C-mh cell whose SDK Reset result is not Accepted is a failure »
+// (run-sdk.test.mjs).
+const replied = new Set(["remote", "invalid-response"]);
+
 /** Calls Reset on the station, prints its result, then ends the run. */
 async function reset(session) {
   const operation = submit(session, "Reset", edition.reset);
   const result = await operation.outcome;
-  const accepted = result.ok && result.value.status === "Accepted";
   print({
     event: "call-result",
     action: "Reset",
@@ -112,7 +127,7 @@ async function reset(session) {
     ok: result.ok,
     ...(result.ok ? { response: result.value } : { error: result.error.kind }),
   });
-  finish(accepted ? 0 : 1);
+  finish(result.ok || replied.has(result.error.kind) ? 0 : 1);
 }
 
 // The listener gives each session once its `session-opened` was told

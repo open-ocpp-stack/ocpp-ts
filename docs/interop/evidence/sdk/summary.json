@@ -11,6 +11,27 @@
       "id": "S-go-16",
       "reasons": [],
       "status": "pass"
+    },
+    {
+      "evidence": "201-S-go-201.json",
+      "id": "S-go-201",
+      "reasons": [],
+      "status": "pass"
+    },
+    {
+      "evidence": "201-C-mh-201.json",
+      "id": "C-mh-201",
+      "reasons": [],
+      "status": "pass"
+    },
+    {
+      "evidence": "201-C-go-201.json",
+      "id": "C-go-201",
+      "reasons": [
+        "the ocpp-go 2.0.1 station answers Reset with statusInfo null (ocpp-interop docs/COMPATIBILITY.md:300)",
+        "SDK Reset result is Accepted"
+      ],
+      "status": "known-upstream-defect"
     }
   ],
   "interop": {

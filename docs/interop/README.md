@@ -232,21 +232,27 @@ before the SDK is launched.
 
 In a cell where the SDK is the CSMS, the SDK listens on the host and the peer
 station connects to it. The harness has the station send the BootNotification
-of its built-in fixture. The SDK answers it, then calls `Reset` with type
-`Soft` once the harness tells it, on its standard input, that the peer's
-call returned: the peer logs its BootNotification result before it receives
-`Reset`, so its events keep the same order in every run. The SDK then closes
-the connection. The verdict is asserted from both ends:
+of its built-in fixture. The SDK answers it, then calls `Reset` once the
+harness tells it, on its standard input, that the peer's call returned: the
+peer logs its BootNotification result before it receives `Reset`, so its
+events keep the same order in every run. The type of `Reset` depends on the
+edition: `Soft` on 1.6, as the M0 baseline sends, and `Immediate` on 2.0.1,
+the fixture's `resetImmediate` sample. The SDK then closes the connection.
+The verdict is asserted from both ends:
 
 - the peer's call result: BootNotification `Accepted` in the cell's edition;
-- the SDK's call result: Reset `Accepted`;
+- the SDK's call result: Reset `Accepted`, and the peer received `Reset` with
+  the edition's type;
 - message-ID correlation, on the raw data before normalisation: the
   BootNotification ID of the peer's result equals the one the SDK answered,
   and the Reset ID of the SDK's result equals the one the peer received;
 - the WebSocket subprotocol of the cell's edition: the peer's
   `connection-opened` reports the one negotiated on the wire, while the SDK's
   events do not carry it, so the SDK program derives it from the session's
-  version (`ocpp` followed by the version, as the JSON binding spells it);
+  version (`ocpp` followed by the version, as the JSON binding spells it).
+  The ocpp-go station reports `null` in every run (the
+  [C-go-201 evidence](evidence/sdk/201-C-go-201.json)), which only that
+  station is allowed; every other station must report the subprotocol;
 - the lifecycle events of each end: `connection-opened`, `session-opened` and
   `connection-closed` from the SDK's endpoint events; `ready`,
   `connection-opened`, `call-received` and `connection-closed` from the
@@ -256,14 +262,16 @@ the connection. The verdict is asserted from both ends:
   reports one;
 - the peer station exits 1 once the SDK closes the connection, as the
   container contract specifies for `client run`;
-- the SDK process exits 0, the peer reports readiness, and nothing times out.
+- the SDK process exits 0, which it does once the station replied to `Reset`,
+  whatever the reply, the peer reports readiness, and nothing times out.
 
 In a cell where the SDK is the station, the peer CSMS runs `server` and
 publishes its port 9000 on the host's loopback, at an ephemeral port that
 `docker port` reads. The SDK connects to `/ocpp/OT-FABRIC-TEST-001`, the
 identity of the peer's built-in fixture, and sends that fixture's
 BootNotification. Once the SDK reported the answer, the harness has the peer
-call `Reset` with type `Soft` on the SDK, which answers `Accepted`. The SDK
+call `Reset` on the SDK, with the edition's type as in a CSMS cell, and the
+SDK answers `Accepted`. The SDK
 closes the connection once that answer is written and the harness tells it,
 on its standard input, that the peer's call returned: a close as soon as the
 answer is written can cut the peer's call short, which then reports a lost
@@ -272,7 +280,7 @@ The verdict is asserted from both ends:
 
 - the SDK's call result: BootNotification `Accepted`;
 - the peer's call result: Reset `Accepted` in the cell's edition, and the SDK
-  received it with type `Soft`;
+  received it with the edition's type;
 - message-ID correlation, on the raw data: the BootNotification ID of the
   SDK's result equals the one the peer received, and the Reset ID of the
   peer's result equals the one the SDK received;
@@ -300,8 +308,12 @@ The verdict is asserted from both ends:
 | `known-upstream-defect` | The cell ran, and every failed assertion is explained by an upstream defect listed with its citation in the pinned compatibility report. It is never counted as a pass.                                                                                                                |
 
 Every failure signal makes the cell `fail`, never an unsupported status: a
-failure wins over an unsupported status and over a listed upstream defect. No
-SDK limitation and no upstream defect is listed today.
+failure wins over an unsupported status and over a listed upstream defect. A
+listed defect also names the assertions, specific to it, that show it: a run
+where any of them is missing or fails is `fail`, so a defect fixed upstream
+turns its cell red instead of leaving it `known-upstream-defect` or passing it
+silently. No SDK limitation is listed today, and one upstream defect is, for
+`C-go-201` (see [Cells](#cells)).
 
 ### Evidence
 
@@ -321,10 +333,30 @@ the SDK's sources, through the tarball's digest, so it is not committed.
 
 ### Cells
 
-| Cell      | SDK role | Peer                                                                                       | Edition   | Profile | Runtime      | Status                                 |
-| --------- | -------- | ------------------------------------------------------------------------------------------ | --------- | ------- | ------------ | -------------------------------------- |
-| `C-mh-16` | CSMS     | Mobility House 2.1.0 station, ocpp-interop v0.10.1, [digest `sha256:8c71c8c5…`](pins.json) | OCPP 1.6J | 0       | Node 26.13.1 | [`pass`](evidence/sdk/16-C-mh-16.json) |
-| `S-go-16` | Station  | ocpp-go v0.19.0 CSMS, ocpp-interop v0.10.1, [digest `sha256:30f8a53e…`](pins.json)         | OCPP 1.6J | 0       | Node 26.13.1 | [`pass`](evidence/sdk/16-S-go-16.json) |
+| Cell       | SDK role | Peer                                                                                       | Edition     | Profile | Runtime      | Status                                                    |
+| ---------- | -------- | ------------------------------------------------------------------------------------------ | ----------- | ------- | ------------ | --------------------------------------------------------- |
+| `C-mh-16`  | CSMS     | Mobility House 2.1.0 station, ocpp-interop v0.10.1, [digest `sha256:8c71c8c5…`](pins.json) | OCPP 1.6J   | 0       | Node 26.13.1 | [`pass`](evidence/sdk/16-C-mh-16.json)                    |
+| `S-go-16`  | Station  | ocpp-go v0.19.0 CSMS, ocpp-interop v0.10.1, [digest `sha256:30f8a53e…`](pins.json)         | OCPP 1.6J   | 0       | Node 26.13.1 | [`pass`](evidence/sdk/16-S-go-16.json)                    |
+| `S-go-201` | Station  | ocpp-go v0.19.0 CSMS, ocpp-interop v0.10.1, [digest `sha256:30f8a53e…`](pins.json)         | OCPP 2.0.1J | 0       | Node 26.13.1 | [`pass`](evidence/sdk/201-S-go-201.json)                  |
+| `C-mh-201` | CSMS     | Mobility House 2.1.0 station, ocpp-interop v0.10.1, [digest `sha256:8c71c8c5…`](pins.json) | OCPP 2.0.1J | 0       | Node 26.13.1 | [`pass`](evidence/sdk/201-C-mh-201.json)                  |
+| `C-go-201` | CSMS     | ocpp-go v0.19.0 station, ocpp-interop v0.10.1, [digest `sha256:30f8a53e…`](pins.json)      | OCPP 2.0.1J | 0       | Node 26.13.1 | [`known-upstream-defect`](evidence/sdk/201-C-go-201.json) |
 
-The 2.0.1J and 2.1J cells are not yet run. They join this table with their
-evidence as they land ([#29](https://github.com/open-ocpp-stack/ocpp-ts/issues/29)).
+`C-go-201` is `known-upstream-defect`. The ocpp-go v0.19.0 2.0.1 station
+answers `Reset` with `"statusInfo": null` (ocpp-interop
+`docs/COMPATIBILITY.md:300`), where the OCPP 2.0.1 `ResetResponse` schema
+types `statusInfo` as an object (`StatusInfoType`). The SDK validates the
+answer and refuses it as `invalid-response`, so only the assertion « SDK
+Reset result is Accepted » fails. Two assertions show the defect, on the raw
+data: the peer's `call-answered` for the SDK's `Reset`, same message ID,
+carries `statusInfo: null`, and the SDK's result is `invalid-response`.
+OCPP 2.0.1 has no CALLRESULTERROR, so the SDK writes nothing back for the
+refused answer: the peer logs nothing more, and the SDK closes the
+connection as in every CSMS cell.
+
+In `S-go-201`, the ocpp-go CSMS's result document shows the SDK's `Reset`
+answer as `{"status": "Accepted", "statusInfo": null}`. That is the peer
+writing back the answer it decoded, with the same defect, not what the SDK
+sent: the SDK's `call-answered` records `{"status": "Accepted"}`.
+
+The 2.1J cells are not yet run. They join this table with their evidence as
+they land ([#29](https://github.com/open-ocpp-stack/ocpp-ts/issues/29)).

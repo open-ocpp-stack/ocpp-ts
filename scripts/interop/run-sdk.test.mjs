@@ -15,10 +15,23 @@ import {
   stationAssertions,
   waitedExit,
 } from "./run-sdk.mjs";
-import { cells, classify } from "./scenarios.mjs";
+import { cells, classify, upstreamDefects } from "./scenarios.mjs";
 
-const cMh16 = cells.find(({ id }) => id === "C-mh-16");
-const sGo16 = cells.find(({ id }) => id === "S-go-16");
+const cell = (id) => cells.find((entry) => entry.id === id);
+const cMh16 = cell("C-mh-16");
+const sGo16 = cell("S-go-16");
+const cGo201 = cell("C-go-201");
+
+// The Reset type of each edition: `Soft` on 1.6 (the M0 baseline's), the
+// fixture's `resetImmediate` on 2.0.1.
+const csmsEditions = [
+  { cell: cMh16, version: "1.6", reset: "Soft" },
+  { cell: cell("C-mh-201"), version: "2.0.1", reset: "Immediate" },
+];
+const stationEditions = [
+  { cell: sGo16, version: "1.6", reset: "Soft" },
+  { cell: cell("S-go-201"), version: "2.0.1", reset: "Immediate" },
+];
 
 test("takes the run directory, --write-evidence and --runtime, node by default", () => {
   assert.deepEqual(parseArguments(["out"]), { out: "out", writeEvidence: false, runtime: "node" });
@@ -44,10 +57,10 @@ test("an output directory that already exists is a usage error", () => {
   }
 });
 
-const sdkEvents = () => [
+const sdkEvents = (version = "1.6") => [
   { event: "listening", port: 50123 },
   { event: "connection-opened", identity: "OT-FABRIC-TEST-001", connectionId: "c1" },
-  { event: "session-opened", identity: "OT-FABRIC-TEST-001", subprotocol: "ocpp1.6" },
+  { event: "session-opened", identity: "OT-FABRIC-TEST-001", subprotocol: "ocpp" + version },
   {
     event: "call-answered",
     action: "BootNotification",
@@ -70,18 +83,23 @@ const sdkEvents = () => [
   },
 ];
 
-const peerEvents = () => [
-  { event: "ready", version: "1.6" },
-  { event: "connection-opened", subprotocol: "ocpp1.6" },
+const peerEvents = (version = "1.6", reset = "Soft") => [
+  { event: "ready", version },
+  { event: "connection-opened", subprotocol: "ocpp" + version },
   { event: "call-sent", messageId: "boot-1", action: "BootNotification" },
-  { event: "call-received", messageId: "reset-1", action: "Reset", payload: { type: "Soft" } },
-  { event: "call-answered", messageId: "reset-1", action: "Reset" },
+  { event: "call-received", messageId: "reset-1", action: "Reset", payload: { type: reset } },
+  {
+    event: "call-answered",
+    messageId: "reset-1",
+    action: "Reset",
+    payload: { status: "Accepted" },
+  },
   { event: "connection-closed", code: 1001 },
 ];
 
-const bootResult = () => ({
+const bootResult = (version = "1.6") => ({
   ok: true,
-  version: "1.6",
+  version,
   operation: "BootNotification",
   messageId: "boot-1",
   response: { status: "Accepted" },
@@ -89,72 +107,75 @@ const bootResult = () => ({
 
 const failed = (assertions) => assertions.filter(({ ok }) => !ok).map(({ name }) => name);
 
-test("asserts the SDK CSMS cell from both ends", () => {
-  const observed = { sdk: sdkEvents(), peer: peerEvents(), boot: bootResult(), peerExit: 1 };
-  assert.deepEqual(failed(csmsAssertions(cMh16, observed)), []);
+test.each(csmsEditions)(
+  "asserts the SDK CSMS cell from both ends ($version)",
+  ({ cell: edition, version, reset }) => {
+    const sdk = () => sdkEvents(version);
+    const peer = () => peerEvents(version, reset);
+    const boot = () => bootResult(version);
+    const observed = { sdk: sdk(), peer: peer(), boot: boot(), peerExit: 1 };
+    const assertFailed = (changed, names) =>
+      assert.deepEqual(failed(csmsAssertions(edition, { ...observed, ...changed })), names);
+    assertFailed({}, []);
 
-  const otherReset = {
-    ...observed,
-    peer: peerEvents().map((event) =>
-      event.event === "call-received" ? { ...event, messageId: "reset-2" } : event,
-    ),
-  };
-  assert.deepEqual(failed(csmsAssertions(cMh16, otherReset)), ["Reset message ids correlate"]);
+    const peerReset = (fields) =>
+      peer().map((event) => (event.event === "call-received" ? { ...event, ...fields } : event));
+    assertFailed({ peer: peerReset({ messageId: "reset-2" }) }, ["Reset message ids correlate"]);
+    assertFailed({ peer: peerReset({ payload: { type: "Other" } }) }, [
+      "peer receives Reset " + reset,
+    ]);
+    assertFailed({ peer: peer().filter(({ action }) => action !== "Reset") }, [
+      "Reset message ids correlate",
+      "peer receives Reset " + reset,
+      "peer emits call-received",
+    ]);
+    assertFailed({ boot: { ...boot(), messageId: "boot-2" } }, [
+      "BootNotification message ids correlate",
+    ]);
+    assertFailed({ boot: { ...boot(), response: { status: "Rejected" } } }, [
+      "peer BootNotification is Accepted",
+    ]);
+    assertFailed({ boot: { ...boot(), version: "9" } }, ["peer BootNotification is Accepted"]);
+    // Only the ocpp-go station is tolerated a `subprotocol: null`: the
+    // mobilityhouse station must report the one it negotiated.
+    const peerSubprotocol = (value) =>
+      peer().map((event) =>
+        event.event === "connection-opened" ? { ...event, subprotocol: value } : event,
+      );
+    assertFailed({ peer: peerSubprotocol(null) }, ["peer session negotiates ocpp" + version]);
+    assertFailed({ peer: peerSubprotocol("ocpp9") }, ["peer session negotiates ocpp" + version]);
+    assertFailed(
+      {
+        sdk: sdk().map((event) =>
+          event.action === "Reset" ? { ...event, response: { status: "Rejected" } } : event,
+        ),
+      },
+      ["SDK Reset result is Accepted"],
+    );
+    assertFailed(
+      {
+        sdk: sdk().map((event) =>
+          event.event === "session-opened" ? { ...event, subprotocol: "ocpp9" } : event,
+        ),
+      },
+      ["SDK session negotiates ocpp" + version],
+    );
+    assertFailed({ sdk: sdk().filter(({ event }) => event !== "connection-closed"), peerExit: 0 }, [
+      "SDK closes the connection first",
+      "SDK closes the connection cleanly with 1001",
+      "both ends report the same close code",
+      "SDK emits connection-closed",
+      "peer station exits 1 once the SDK closes the connection",
+    ]);
 
-  const noReset = { ...observed, peer: peerEvents().filter(({ action }) => action !== "Reset") };
-  assert.deepEqual(failed(csmsAssertions(cMh16, noReset)), [
-    "Reset message ids correlate",
-    "peer emits call-received",
-  ]);
-
-  const otherBoot = { ...observed, boot: { ...bootResult(), messageId: "boot-2" } };
-  assert.deepEqual(failed(csmsAssertions(cMh16, otherBoot)), [
-    "BootNotification message ids correlate",
-  ]);
-
-  const rejected = { ...observed, boot: { ...bootResult(), response: { status: "Rejected" } } };
-  assert.deepEqual(failed(csmsAssertions(cMh16, rejected)), ["peer BootNotification is Accepted"]);
-
-  const resetRefused = {
-    ...observed,
-    sdk: sdkEvents().map((event) =>
-      event.action === "Reset" ? { ...event, response: { status: "Rejected" } } : event,
-    ),
-  };
-  assert.deepEqual(failed(csmsAssertions(cMh16, resetRefused)), ["SDK Reset result is Accepted"]);
-
-  const otherSubprotocol = {
-    ...observed,
-    sdk: sdkEvents().map((event) =>
-      event.event === "session-opened" ? { ...event, subprotocol: "ocpp2.0.1" } : event,
-    ),
-  };
-  assert.deepEqual(failed(csmsAssertions(cMh16, otherSubprotocol)), [
-    "SDK session negotiates ocpp1.6",
-  ]);
-
-  const unclosed = {
-    ...observed,
-    sdk: sdkEvents().filter(({ event }) => event !== "connection-closed"),
-    peerExit: 0,
-  };
-  assert.deepEqual(failed(csmsAssertions(cMh16, unclosed)), [
-    "SDK closes the connection first",
-    "SDK closes the connection cleanly with 1001",
-    "both ends report the same close code",
-    "SDK emits connection-closed",
-    "peer station exits 1 once the SDK closes the connection",
-  ]);
-
-  assert.deepEqual(
-    failed(csmsAssertions(cMh16, { sdk: [], peer: [], boot: null, peerExit: null })),
-    [
+    assertFailed({ sdk: [], peer: [], boot: null, peerExit: null }, [
       "peer BootNotification is Accepted",
       "BootNotification message ids correlate",
       "SDK Reset result is Accepted",
       "Reset message ids correlate",
-      "SDK session negotiates ocpp1.6",
-      "peer session negotiates ocpp1.6",
+      "peer receives Reset " + reset,
+      "SDK session negotiates ocpp" + version,
+      "peer session negotiates ocpp" + version,
       "SDK closes the connection first",
       "SDK closes the connection cleanly with 1001",
       "SDK emits connection-opened",
@@ -165,8 +186,135 @@ test("asserts the SDK CSMS cell from both ends", () => {
       "peer emits call-received",
       "peer emits connection-closed",
       "peer station exits 1 once the SDK closes the connection",
-    ],
+    ]);
+  },
+);
+
+/**
+ * A C-go-201 run: the ocpp-go station answers Reset with `statusInfo: null`
+ * (ocpp-interop docs/COMPATIBILITY.md:300), and the SDK refuses that answer.
+ */
+const statusInfoNull = ({ peerPayload, sdkResult } = {}) => ({
+  sdk: sdkEvents("2.0.1").map((event) =>
+    event.action === "Reset" && event.event === "call-result"
+      ? {
+          event: "call-result",
+          action: "Reset",
+          messageId: "reset-1",
+          ok: false,
+          error: "invalid-response",
+          ...sdkResult,
+        }
+      : event,
+  ),
+  peer: peerEvents("2.0.1", "Immediate").map((event) =>
+    event.event === "call-answered"
+      ? { ...event, payload: peerPayload ?? { status: "Accepted", statusInfo: null } }
+      : event,
+  ),
+  boot: bootResult("2.0.1"),
+  peerExit: 1,
+});
+
+test("classifies C-go-201 as known-upstream-defect only while it shows the statusInfo null defect", () => {
+  const verdict = (observed) =>
+    classify(cGo201, {
+      attempted: true,
+      peerExits: [0, 0],
+      ready: true,
+      timedOut: false,
+      sdkLaunched: true,
+      sdk: { exitCode: 0, signal: null },
+      assertions: csmsAssertions(cGo201, observed),
+    });
+  const shown = verdict(statusInfoNull());
+  assert.equal(shown.status, "known-upstream-defect", shown.reasons.join("; "));
+  assert.match(shown.reasons[0], /COMPATIBILITY\.md:300/);
+  assert.deepEqual(shown.reasons.slice(1), ["SDK Reset result is Accepted"]);
+
+  // Upstream fixed: the station answers without the null, the SDK accepts it.
+  const fixed = verdict(
+    statusInfoNull({
+      peerPayload: { status: "Accepted" },
+      sdkResult: { ok: true, response: { status: "Accepted" }, error: undefined },
+    }),
   );
+  assert.equal(fixed.status, "fail");
+  assert.ok(fixed.reasons.includes("assertion failed: peer Reset answer carries statusInfo null"));
+  // The SDK accepts the null: the SDK changed, not the peer.
+  const accepting = verdict(
+    statusInfoNull({ sdkResult: { ok: true, response: { status: "Accepted" }, error: undefined } }),
+  );
+  assert.equal(accepting.status, "fail");
+  assert.deepEqual(accepting.reasons, [
+    "assertion failed: SDK refuses the Reset answer as invalid-response",
+  ]);
+  // The null must be on the answer to the SDK's own Reset.
+  const otherCall = statusInfoNull();
+  otherCall.peer = otherCall.peer.map((event) =>
+    event.event === "call-answered" ? { ...event, messageId: "reset-2" } : event,
+  );
+  assert.equal(verdict(otherCall).status, "fail");
+  // Any other failure still wins over the defect.
+  assert.equal(verdict({ ...statusInfoNull(), peerExit: 0 }).status, "fail");
+});
+
+test("tolerates the ocpp-go station's null subprotocol, and only a null one", () => {
+  const withSubprotocol = (value) => {
+    const observed = statusInfoNull();
+    observed.peer = observed.peer.map((event) =>
+      event.event === "connection-opened" ? { ...event, subprotocol: value } : event,
+    );
+    return failed(csmsAssertions(cGo201, observed));
+  };
+  // The run recorded in docs/interop/evidence/sdk/201-C-go-201.json.
+  assert.deepEqual(withSubprotocol(null), ["SDK Reset result is Accepted"]);
+  assert.deepEqual(withSubprotocol("ocpp1.6"), [
+    "SDK Reset result is Accepted",
+    "peer session negotiates ocpp2.0.1",
+  ]);
+});
+
+test("a C-mh cell whose SDK Reset result is not Accepted is a failure", () => {
+  const observed = {
+    sdk: sdkEvents().map((event) =>
+      event.action === "Reset" ? { ...event, response: { status: "Rejected" } } : event,
+    ),
+    peer: peerEvents(),
+    boot: bootResult(),
+    peerExit: 1,
+  };
+  const verdict = classify(cMh16, {
+    attempted: true,
+    peerExits: [0, 0],
+    ready: true,
+    timedOut: false,
+    sdkLaunched: true,
+    sdk: { exitCode: 0, signal: null },
+    assertions: csmsAssertions(cMh16, observed),
+  });
+  assert.equal(verdict.status, "fail");
+  assert.deepEqual(verdict.reasons, ["assertion failed: SDK Reset result is Accepted"]);
+});
+
+test("every listed upstream defect names assertions its cell makes", () => {
+  const builders = { csms: csmsAssertions, station: stationAssertions };
+  for (const defect of upstreamDefects) {
+    const defectCell = cell(defect.cell);
+    const names = builders[defectCell.sdkRole](defectCell, {
+      sdk: [],
+      peer: [],
+      boot: null,
+      reset: null,
+      peerExit: null,
+    }).map(({ name }) => name);
+    for (const name of [...defect.explains, ...defect.reproduces]) {
+      assert.ok(names.includes(name), defect.cell + ": " + name);
+    }
+  }
+  // A cell with no listed defect makes no defect assertion.
+  const names = csmsAssertions(cMh16, { sdk: [], peer: [], boot: null, peerExit: null });
+  assert.ok(!names.some(({ name }) => name.includes("statusInfo")));
 });
 
 test("a station that closes the connection first fails the cell", () => {
@@ -319,40 +467,61 @@ test("a peer exit 5 once the SDK was launched keeps the SDK's report and fails t
   assert.ok(verdict.reasons.includes("peer exited 5 after the SDK was launched"));
 });
 
-test("releases the SDK's Reset only once the peer's BootNotification call returned", async () => {
-  // The peer must log the result of its BootNotification before it receives
-  // Reset, so that its event order is the same in every run.
-  const sdk = fakeSdk();
-  const raw = mkdtempSync(join(tmpdir(), "ocpp-ts-interop-cell-"));
-  const docker = fakeDocker({
-    run: (args) => (args[1] === "-d" ? { code: 0 } : supported(args)),
-    exec: (args) =>
-      args.includes("call")
-        ? { code: 0, stdout: JSON.stringify({ ok: true, operation: "BootNotification" }) }
-        : { code: 0 },
-    wait: { code: 0, stdout: "1\n" },
-  });
-  // Released, the SDK calls Reset, closes and exits.
-  sdk.release = () => {
-    docker.calls.push(["<release>"]);
-    sdk.child.kill(null);
-  };
-  try {
-    const context = { image: "peer", consumer: {}, raw, created: { containers: [], networks: [] } };
-    await runCsmsCell(
-      cMh16,
-      { ...context, suffix: "t" },
-      { docker: docker.run, launch: () => sdk },
-    );
-  } finally {
-    rmSync(raw, { recursive: true, force: true });
-  }
-  const at = (predicate) => docker.calls.findIndex(predicate);
-  const boot = at((args) => args[0] === "exec" && args.includes("BootNotification"));
-  const released = at((args) => args[0] === "<release>");
-  const waited = at((args) => args[0] === "wait");
-  assert.ok(boot >= 0 && boot < released && released < waited, JSON.stringify(docker.calls));
-});
+test.each(csmsEditions)(
+  "releases the SDK's Reset only once the peer's BootNotification call returned ($version)",
+  async ({ cell: edition, version }) => {
+    // The peer must log the result of its BootNotification before it receives
+    // Reset, so that its event order is the same in every run.
+    const sdk = fakeSdk(sdkEvents(version));
+    const raw = mkdtempSync(join(tmpdir(), "ocpp-ts-interop-cell-"));
+    const docker = fakeDocker({
+      run: (args) => (args[1] === "-d" ? { code: 0 } : supported(args)),
+      exec: (args) =>
+        args.includes("call")
+          ? { code: 0, stdout: JSON.stringify({ ok: true, operation: "BootNotification" }) }
+          : { code: 0 },
+      wait: { code: 0, stdout: "1\n" },
+    });
+    // Released, the SDK calls Reset, closes and exits.
+    sdk.release = () => {
+      docker.calls.push(["<release>"]);
+      sdk.child.kill(null);
+    };
+    let launchArgs;
+    const launch = (_consumer, _script, args) => {
+      launchArgs = args;
+      return sdk;
+    };
+    try {
+      const context = {
+        image: "peer",
+        consumer: {},
+        raw,
+        created: { containers: [], networks: [] },
+      };
+      await runCsmsCell(edition, { ...context, suffix: "t" }, { docker: docker.run, launch });
+    } finally {
+      rmSync(raw, { recursive: true, force: true });
+    }
+    const at = (predicate) => docker.calls.findIndex(predicate);
+    const boot = at((args) => args[0] === "exec" && args.includes("BootNotification"));
+    const released = at((args) => args[0] === "<release>");
+    const waited = at((args) => args[0] === "wait");
+    assert.ok(boot >= 0 && boot < released && released < waited, JSON.stringify(docker.calls));
+
+    // The SDK, the peer's fixture and the peer's client all run the cell's edition.
+    assert.equal(launchArgs[launchArgs.indexOf("--version") + 1], version);
+    const fixtureCall = docker.calls.find((args) => args.includes("print-fixture"));
+    assert.deepEqual(fixtureCall.slice(fixtureCall.indexOf("print-fixture")), [
+      "print-fixture",
+      "--version",
+      version,
+    ]);
+    const detached = docker.calls.find((args) => args[0] === "run" && args[1] === "-d");
+    const client = detached.slice(detached.indexOf("client"));
+    assert.deepEqual(client.slice(0, 4), ["client", "run", "--version", version]);
+  },
+);
 
 test("runs every cell through the runner of its SDK role, and refuses a role with none", () => {
   // A cell whose role has no runner would otherwise stay not-tested, and the
@@ -368,9 +537,14 @@ test("runs every cell through the runner of its SDK role, and refuses a role wit
 
 const stationId = "OT-FABRIC-TEST-001";
 
-const stationSdkEvents = () => [
+const stationSdkEvents = (version = "1.6", reset = "Soft") => [
   { event: "connection-opened", identity: stationId, connectionId: "c1" },
-  { event: "session-opened", identity: stationId, connectionId: "c1", subprotocol: "ocpp1.6" },
+  {
+    event: "session-opened",
+    identity: stationId,
+    connectionId: "c1",
+    subprotocol: "ocpp" + version,
+  },
   {
     event: "call-result",
     action: "BootNotification",
@@ -378,7 +552,7 @@ const stationSdkEvents = () => [
     ok: true,
     response: { currentTime: "2026-12-05T10:00:00Z", interval: 300, status: "Accepted" },
   },
-  { event: "call-received", action: "Reset", messageId: "reset-1", payload: { type: "Soft" } },
+  { event: "call-received", action: "Reset", messageId: "reset-1", payload: { type: reset } },
   {
     event: "call-answered",
     action: "Reset",
@@ -388,9 +562,9 @@ const stationSdkEvents = () => [
   { event: "connection-closed", identity: stationId, code: 1000, clean: true, initiator: "local" },
 ];
 
-const csmsPeerEvents = () => [
-  { event: "ready", version: "1.6", port: 9000 },
-  { event: "connection-opened", station: stationId, subprotocol: "ocpp1.6" },
+const csmsPeerEvents = (version = "1.6") => [
+  { event: "ready", version, port: 9000 },
+  { event: "connection-opened", station: stationId, subprotocol: "ocpp" + version },
   { event: "call-received", station: stationId, messageId: "boot-1", action: "BootNotification" },
   { event: "call-answered", station: stationId, messageId: "boot-1", action: "BootNotification" },
   { event: "call-sent", station: stationId, messageId: "reset-1", action: "Reset" },
@@ -399,145 +573,157 @@ const csmsPeerEvents = () => [
   { event: "stopped" },
 ];
 
-const resetResult = () => ({
+const resetResult = (version = "1.6") => ({
   ok: true,
-  version: "1.6",
+  version,
   operation: "Reset",
   messageId: "reset-1",
   response: { status: "Accepted" },
 });
 
-test("asserts the SDK station cell from both ends", () => {
-  const observed = {
-    sdk: stationSdkEvents(),
-    peer: csmsPeerEvents(),
-    reset: resetResult(),
-    peerExit: 0,
-  };
-  assert.deepEqual(failed(stationAssertions(sGo16, observed)), []);
+test.each(stationEditions)(
+  "asserts the SDK station cell from both ends ($version)",
+  ({ cell: edition, version, reset }) => {
+    const sdkOf = () => stationSdkEvents(version, reset);
+    const peerOf = () => csmsPeerEvents(version);
+    const resetOf = () => resetResult(version);
+    const observed = {
+      sdk: sdkOf(),
+      peer: peerOf(),
+      reset: resetOf(),
+      peerExit: 0,
+    };
+    assert.deepEqual(failed(stationAssertions(edition, observed)), []);
 
-  const otherBoot = {
-    ...observed,
-    peer: csmsPeerEvents().map((event) =>
-      event.event === "call-received" ? { ...event, messageId: "boot-2" } : event,
-    ),
-  };
-  assert.deepEqual(failed(stationAssertions(sGo16, otherBoot)), [
-    "BootNotification message ids correlate",
-  ]);
-
-  const bootRejected = {
-    ...observed,
-    sdk: stationSdkEvents().map((event) =>
-      event.action === "BootNotification" ? { ...event, response: { status: "Rejected" } } : event,
-    ),
-  };
-  assert.deepEqual(failed(stationAssertions(sGo16, bootRejected)), [
-    "SDK BootNotification is Accepted",
-  ]);
-
-  const otherReset = { ...observed, reset: { ...resetResult(), messageId: "reset-2" } };
-  assert.deepEqual(failed(stationAssertions(sGo16, otherReset)), ["Reset message ids correlate"]);
-
-  const resetRefused = {
-    ...observed,
-    reset: { ...resetResult(), response: { status: "Rejected" } },
-  };
-  assert.deepEqual(failed(stationAssertions(sGo16, resetRefused)), [
-    "peer Reset result is Accepted",
-  ]);
-
-  const hardReset = {
-    ...observed,
-    sdk: stationSdkEvents().map((event) =>
-      event.event === "call-received" ? { ...event, payload: { type: "Hard" } } : event,
-    ),
-  };
-  assert.deepEqual(failed(stationAssertions(sGo16, hardReset)), ["SDK receives Reset Soft"]);
-
-  const peerClosedFirst = {
-    ...observed,
-    sdk: stationSdkEvents().map((event) =>
-      event.event === "connection-closed" ? { ...event, initiator: "peer" } : event,
-    ),
-  };
-  assert.deepEqual(failed(stationAssertions(sGo16, peerClosedFirst)), [
-    "SDK closes the connection first",
-  ]);
-
-  // A lost connection (1006, not clean) or another close code must not pass
-  // with evidence that differs from the committed clean 1000 close.
-  const sdkClose = (fields) => ({
-    ...observed,
-    sdk: stationSdkEvents().map((event) =>
-      event.event === "connection-closed" ? { ...event, ...fields } : event,
-    ),
-  });
-  assert.deepEqual(failed(stationAssertions(sGo16, sdkClose({ code: 1006, clean: false }))), [
-    "SDK closes the connection cleanly with 1000",
-    "both ends report the same close code",
-  ]);
-  assert.deepEqual(failed(stationAssertions(sGo16, sdkClose({ clean: false }))), [
-    "SDK closes the connection cleanly with 1000",
-  ]);
-  assert.deepEqual(failed(stationAssertions(sGo16, sdkClose({ code: 1001 }))), [
-    "SDK closes the connection cleanly with 1000",
-    "both ends report the same close code",
-  ]);
-
-  // The ocpp-go CSMS writes `code: null`, an unexposed value
-  // (docs/CONTAINER_CONTRACT.md:453-458): it is not held to the SDK's code,
-  // while a code it does report is.
-  const unexposedCode = (code) => ({
-    ...observed,
-    peer: csmsPeerEvents().map((event) =>
-      event.event === "connection-closed" ? { ...event, code } : event,
-    ),
-  });
-  assert.deepEqual(failed(stationAssertions(sGo16, unexposedCode(null))), []);
-  assert.deepEqual(failed(stationAssertions(sGo16, unexposedCode(1011))), [
-    "both ends report the same close code",
-  ]);
-
-  const killed = {
-    ...observed,
-    peer: csmsPeerEvents().filter(({ event }) => event !== "stopped"),
-    peerExit: 137,
-  };
-  assert.deepEqual(failed(stationAssertions(sGo16, killed)), [
-    "peer emits stopped",
-    "peer CSMS exits 0 once stopped",
-  ]);
-
-  assert.deepEqual(
-    failed(stationAssertions(sGo16, { sdk: [], peer: [], reset: null, peerExit: null })),
-    [
-      "SDK BootNotification is Accepted",
+    const otherBoot = {
+      ...observed,
+      peer: peerOf().map((event) =>
+        event.event === "call-received" ? { ...event, messageId: "boot-2" } : event,
+      ),
+    };
+    assert.deepEqual(failed(stationAssertions(edition, otherBoot)), [
       "BootNotification message ids correlate",
-      "peer Reset result is Accepted",
+    ]);
+
+    const bootRejected = {
+      ...observed,
+      sdk: sdkOf().map((event) =>
+        event.action === "BootNotification"
+          ? { ...event, response: { status: "Rejected" } }
+          : event,
+      ),
+    };
+    assert.deepEqual(failed(stationAssertions(edition, bootRejected)), [
+      "SDK BootNotification is Accepted",
+    ]);
+
+    const otherReset = { ...observed, reset: { ...resetOf(), messageId: "reset-2" } };
+    assert.deepEqual(failed(stationAssertions(edition, otherReset)), [
       "Reset message ids correlate",
-      "SDK receives Reset Soft",
-      "SDK answers Reset",
-      "SDK Reset answer message ids correlate",
-      "SDK Reset answer is Accepted",
-      "SDK session negotiates ocpp1.6",
-      "peer session negotiates ocpp1.6",
+    ]);
+
+    const resetRefused = {
+      ...observed,
+      reset: { ...resetOf(), response: { status: "Rejected" } },
+    };
+    assert.deepEqual(failed(stationAssertions(edition, resetRefused)), [
+      "peer Reset result is Accepted",
+    ]);
+
+    const hardReset = {
+      ...observed,
+      sdk: sdkOf().map((event) =>
+        event.event === "call-received" ? { ...event, payload: { type: "Hard" } } : event,
+      ),
+    };
+    assert.deepEqual(failed(stationAssertions(edition, hardReset)), [
+      "SDK receives Reset " + reset,
+    ]);
+
+    const peerClosedFirst = {
+      ...observed,
+      sdk: sdkOf().map((event) =>
+        event.event === "connection-closed" ? { ...event, initiator: "peer" } : event,
+      ),
+    };
+    assert.deepEqual(failed(stationAssertions(edition, peerClosedFirst)), [
       "SDK closes the connection first",
+    ]);
+
+    // A lost connection (1006, not clean) or another close code must not pass
+    // with evidence that differs from the committed clean 1000 close.
+    const sdkClose = (fields) => ({
+      ...observed,
+      sdk: sdkOf().map((event) =>
+        event.event === "connection-closed" ? { ...event, ...fields } : event,
+      ),
+    });
+    assert.deepEqual(failed(stationAssertions(edition, sdkClose({ code: 1006, clean: false }))), [
       "SDK closes the connection cleanly with 1000",
-      "SDK emits connection-opened",
-      "SDK emits session-opened",
-      "SDK emits call-received",
-      "SDK emits call-answered",
-      "SDK emits connection-closed",
-      "peer emits ready",
-      "peer emits connection-opened",
-      "peer emits call-received",
-      "peer emits connection-closed",
+      "both ends report the same close code",
+    ]);
+    assert.deepEqual(failed(stationAssertions(edition, sdkClose({ clean: false }))), [
+      "SDK closes the connection cleanly with 1000",
+    ]);
+    assert.deepEqual(failed(stationAssertions(edition, sdkClose({ code: 1001 }))), [
+      "SDK closes the connection cleanly with 1000",
+      "both ends report the same close code",
+    ]);
+
+    // The ocpp-go CSMS writes `code: null`, an unexposed value
+    // (docs/CONTAINER_CONTRACT.md:453-458): it is not held to the SDK's code,
+    // while a code it does report is.
+    const unexposedCode = (code) => ({
+      ...observed,
+      peer: peerOf().map((event) =>
+        event.event === "connection-closed" ? { ...event, code } : event,
+      ),
+    });
+    assert.deepEqual(failed(stationAssertions(edition, unexposedCode(null))), []);
+    assert.deepEqual(failed(stationAssertions(edition, unexposedCode(1011))), [
+      "both ends report the same close code",
+    ]);
+
+    const killed = {
+      ...observed,
+      peer: peerOf().filter(({ event }) => event !== "stopped"),
+      peerExit: 137,
+    };
+    assert.deepEqual(failed(stationAssertions(edition, killed)), [
       "peer emits stopped",
       "peer CSMS exits 0 once stopped",
-    ],
-  );
-});
+    ]);
+
+    assert.deepEqual(
+      failed(stationAssertions(edition, { sdk: [], peer: [], reset: null, peerExit: null })),
+      [
+        "SDK BootNotification is Accepted",
+        "BootNotification message ids correlate",
+        "peer Reset result is Accepted",
+        "Reset message ids correlate",
+        "SDK receives Reset " + reset,
+        "SDK answers Reset",
+        "SDK Reset answer message ids correlate",
+        "SDK Reset answer is Accepted",
+        "SDK session negotiates ocpp" + version,
+        "peer session negotiates ocpp" + version,
+        "SDK closes the connection first",
+        "SDK closes the connection cleanly with 1000",
+        "SDK emits connection-opened",
+        "SDK emits session-opened",
+        "SDK emits call-received",
+        "SDK emits call-answered",
+        "SDK emits connection-closed",
+        "peer emits ready",
+        "peer emits connection-opened",
+        "peer emits call-received",
+        "peer emits connection-closed",
+        "peer emits stopped",
+        "peer CSMS exits 0 once stopped",
+      ],
+    );
+  },
+);
 
 test("an SDK station that does not answer the received Reset with Accepted fails the cell", () => {
   const observed = {
@@ -591,8 +777,8 @@ test("an SDK station that does not answer the received Reset with Accepted fails
  * An SDK station that reports its BootNotification result once `boot()` is
  * called, and ends when killed; every step is recorded in `calls`.
  */
-function fakeStation(calls) {
-  const sdk = fakeSdk(stationSdkEvents());
+function fakeStation(calls, { version, reset } = stationEditions[0]) {
+  const sdk = fakeSdk(stationSdkEvents(version, reset));
   let onBooted;
   const booted = new Promise((done) => (onBooted = done));
   sdk.boot = () => {
@@ -618,18 +804,23 @@ const jsonl = (events) => events.map((event) => JSON.stringify(event) + "\n").jo
  * otherwise. The SDK answers Reset, then closes and exits 0 once the runner
  * released it, or, with `exits: false`, never ends until it is killed.
  */
-async function runStation(answers, { boot = true, exits = true } = {}) {
+async function runStation(
+  answers,
+  { boot = true, exits = true, edition = stationEditions[0] } = {},
+) {
   const raw = mkdtempSync(join(tmpdir(), "ocpp-ts-interop-cell-"));
   const docker = fakeDocker({
     run: (args) => (args.includes("print-fixture") ? { code: 0, stdout: fixture } : { code: 0 }),
     port: { code: 0, stdout: "127.0.0.1:55001\n" },
     exec: (args) =>
-      args.includes("call") ? { code: 0, stdout: JSON.stringify(resetResult()) } : { code: 0 },
+      args.includes("call")
+        ? { code: 0, stdout: JSON.stringify(resetResult(edition.version)) }
+        : { code: 0 },
     wait: { code: 0, stdout: "0\n" },
-    logs: { code: 0, stdout: jsonl(csmsPeerEvents()) },
+    logs: { code: 0, stdout: jsonl(csmsPeerEvents(edition.version)) },
     ...answers,
   });
-  const sdk = fakeStation(docker.calls);
+  const sdk = fakeStation(docker.calls, edition);
   sdk.release = (line) => {
     docker.calls.push(["<release>", line]);
     if (exits) sdk.exit(0);
@@ -645,7 +836,7 @@ async function runStation(answers, { boot = true, exits = true } = {}) {
   };
   try {
     const context = { image: "peer", consumer: {}, raw, created, suffix: "t" };
-    const result = await runStationCell(sGo16, context, { docker: docker.run, launch }).then(
+    const result = await runStationCell(edition.cell, context, { docker: docker.run, launch }).then(
       undefined,
       (error) => ({ error }),
     );
@@ -655,54 +846,65 @@ async function runStation(answers, { boot = true, exits = true } = {}) {
   }
 }
 
-test("drives the peer's Reset only once the SDK station's BootNotification was answered", async () => {
-  const { result, calls, launchArgs } = await runStation({});
-  const at = (predicate) => calls.findIndex(predicate);
-  const started = at((args) => args[0] === "run" && args[1] === "-d");
-  const port = at((args) => args[0] === "port");
-  const launched = at((args) => args[0] === "<launch>");
-  const booted = at((args) => args[0] === "<booted>");
-  const reset = at((args) => args[0] === "exec" && args.includes("Reset"));
-  // The SDK closes only once the peer's Reset call returned: a close as soon
-  // as the answer is out races the peer's control socket, whose call then
-  // reports connection-lost.
-  const released = at((args) => args[0] === "<release>" && args[1] === "close");
-  const stopped = at((args) => args[0] === "stop");
-  const waited = at((args) => args[0] === "wait");
-  const order = [started, port, launched, booted, reset, released, stopped, waited];
-  assert.ok(
-    order.every((index, i) => index >= 0 && (i === 0 || order[i - 1] < index)),
-    JSON.stringify(calls),
-  );
+test.each(stationEditions)(
+  "drives the peer's Reset only once the SDK station's BootNotification was answered ($version)",
+  async (edition) => {
+    const { result, calls, launchArgs } = await runStation({}, { edition });
+    const at = (predicate) => calls.findIndex(predicate);
+    const started = at((args) => args[0] === "run" && args[1] === "-d");
+    const port = at((args) => args[0] === "port");
+    const launched = at((args) => args[0] === "<launch>");
+    const booted = at((args) => args[0] === "<booted>");
+    const reset = at((args) => args[0] === "exec" && args.includes("Reset"));
+    // The SDK closes only once the peer's Reset call returned: a close as soon
+    // as the answer is out races the peer's control socket, whose call then
+    // reports connection-lost.
+    const released = at((args) => args[0] === "<release>" && args[1] === "close");
+    const stopped = at((args) => args[0] === "stop");
+    const waited = at((args) => args[0] === "wait");
+    const order = [started, port, launched, booted, reset, released, stopped, waited];
+    assert.ok(
+      order.every((index, i) => index >= 0 && (i === 0 || order[i - 1] < index)),
+      JSON.stringify(calls),
+    );
 
-  // The peer CSMS publishes 9000 on the loopback only, at profile 0.
-  const detached = calls[started];
-  assert.deepEqual(detached.slice(detached.indexOf("-p"), detached.indexOf("-p") + 2), [
-    "-p",
-    "127.0.0.1::9000",
-  ]);
-  assert.deepEqual(detached.slice(-5), ["server", "--version", "1.6", "--security-profile", "0"]);
-  assert.deepEqual(calls[reset].slice(-6), [
-    "call",
-    "--station",
-    stationId,
-    "Reset",
-    "--payload",
-    JSON.stringify({ type: "Soft" }),
-  ]);
-  // The SDK reaches the published port, and sends the fixture's boot payload.
-  assert.equal(launchArgs[launchArgs.indexOf("--url") + 1], "ws://127.0.0.1:55001/ocpp");
-  assert.deepEqual(JSON.parse(launchArgs[launchArgs.indexOf("--boot") + 1]), {
-    chargePointModel: "m",
-  });
-  // SIGTERM through docker stop: the server writes stopped and exits 0.
-  assert.equal(result.observation.ready, true);
-  assert.equal(result.observation.sdkLaunched, true);
-  assert.deepEqual(result.observation.sdk, { exitCode: 0, signal: null });
-  assert.ok(result.records.some(({ side, value }) => side === "peer" && value.result));
-  assert.ok(result.records.some(({ side, value }) => side === "peer" && value.event === "stopped"));
-  assert.deepEqual(classify(sGo16, result.observation), { status: "pass", reasons: [] });
-});
+    // The peer CSMS publishes 9000 on the loopback only, at profile 0.
+    const detached = calls[started];
+    assert.deepEqual(detached.slice(detached.indexOf("-p"), detached.indexOf("-p") + 2), [
+      "-p",
+      "127.0.0.1::9000",
+    ]);
+    assert.deepEqual(detached.slice(-5), [
+      "server",
+      "--version",
+      edition.version,
+      "--security-profile",
+      "0",
+    ]);
+    assert.deepEqual(calls[reset].slice(-6), [
+      "call",
+      "--station",
+      stationId,
+      "Reset",
+      "--payload",
+      JSON.stringify({ type: edition.reset }),
+    ]);
+    // The SDK reaches the published port, and sends the fixture's boot payload.
+    assert.equal(launchArgs[launchArgs.indexOf("--url") + 1], "ws://127.0.0.1:55001/ocpp");
+    assert.deepEqual(JSON.parse(launchArgs[launchArgs.indexOf("--boot") + 1]), {
+      chargePointModel: "m",
+    });
+    // SIGTERM through docker stop: the server writes stopped and exits 0.
+    assert.equal(result.observation.ready, true);
+    assert.equal(result.observation.sdkLaunched, true);
+    assert.deepEqual(result.observation.sdk, { exitCode: 0, signal: null });
+    assert.ok(result.records.some(({ side, value }) => side === "peer" && value.result));
+    assert.ok(
+      result.records.some(({ side, value }) => side === "peer" && value.event === "stopped"),
+    );
+    assert.deepEqual(classify(edition.cell, result.observation), { status: "pass", reasons: [] });
+  },
+);
 
 test("never drives Reset when the SDK station's BootNotification is not answered", async () => {
   const { result, calls } = await runStation({}, { boot: false });
