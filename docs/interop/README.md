@@ -117,7 +117,12 @@ an exchange red: run the workflow by hand for it.
 - A run longer than 15 minutes.
 
 The comparison and the guard run even when a cell failed, so one run reports
-all three.
+all three. When the install or the build fails, the harness never starts and
+both are skipped: the failed step is the one to read.
+
+A newer commit of a pull request cancels the older run of that pull request.
+Each push to `main` and each manual run has a concurrency group of its own, so
+none of them is cancelled by a later one.
 
 CI never rewrites the documentation. When the difference is expected (new
 scenarios, new pins), regenerate the evidence locally with `--write-evidence`

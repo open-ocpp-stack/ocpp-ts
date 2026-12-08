@@ -30,9 +30,12 @@ on:
       - "scripts/verify-package.mjs"
 permissions:
   contents: read
-# A new commit of a pull request replaces its run; a push to main always runs to the end.
+# A newer commit of a pull request cancels its older run. Each push to main
+# and each manual run gets a group of its own: in a shared group, GitHub
+# would cancel a pending run when a newer one is queued, even without
+# cancel-in-progress.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   sdk-interop:
@@ -54,7 +57,7 @@ jobs:
       # The committed evidence is the expected result: a cell added, removed or
       # changed by the run differs from it.
       - name: Compare the evidence with the committed evidence
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.harness.conclusion != 'skipped' }}
         run: |
           evidence="$RUNNER_TEMP/sdk-interop/evidence"
           if [ ! -d "$evidence" ]; then
@@ -67,7 +70,7 @@ jobs:
           fi
       # The normalised evidence only: the raw outputs hold runner paths.
       - name: Check the evidence for credentials and host paths
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.harness.conclusion != 'skipped' }}
         run: mise exec -- node scripts/interop/check-evidence-secrets.mjs "$RUNNER_TEMP/sdk-interop/evidence"
       - name: Keep the outputs of the run
         if: always()
