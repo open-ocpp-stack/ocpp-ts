@@ -50,13 +50,13 @@ const usage =
 // The runtimes the SDK may run under here, each with cells: consumer.mjs
 // knows how to install and launch each. A run covers them all unless
 // `--runtime` names one.
-const runtimes = ["node", "bun"];
+export const runtimes = ["node", "bun"];
 
 /**
  * `{ out, writeEvidence, runtimes, filtered }` from the command line, where
  * `runtimes` lists the runtimes to run and `filtered` tells whether
- * `--runtime` narrowed them; throws on misuse, an output directory that
- * already exists included.
+ * `--runtime` narrowed them; throws on misuse, a repeated `--runtime` and
+ * an output directory that already exists included.
  */
 export function parseArguments(argv) {
   const positional = [];
@@ -67,6 +67,7 @@ export function parseArguments(argv) {
     if (argument === "--write-evidence") {
       writeEvidence = true;
     } else if (argument === "--runtime") {
+      if (runtime !== undefined) throw new TypeError(usage);
       runtime = argv[index + 1];
       index += 1;
       if (runtime === undefined) throw new TypeError(usage);
@@ -406,7 +407,8 @@ function writeFiles(directory, files) {
  * An unfiltered run replaces every JSON file of the directory. A `filtered`
  * run (`--runtime`) replaces only the files of the cells it ran, and its
  * summary keeps the committed entries of the listed cells it did not run, so
- * that it still lists every cell, in the order of the `cells` option.
+ * that it still lists every cell, in the order of the `cells` option; the
+ * files of cells no longer listed go, like their entries.
  */
 export function publishEvidence(
   directory,
@@ -422,6 +424,12 @@ export function publishEvidence(
     kept = committedEntries(directory).filter(
       ({ id }) => !ran.has(id) && order.some((cell) => cell.id === id),
     );
+    const listed = new Set(order.map(evidenceFileName));
+    for (const name of readdirSync(directory)) {
+      if (name.endsWith(".json") && name !== "summary.json" && !listed.has(name)) {
+        rmSync(join(directory, name));
+      }
+    }
   } else {
     for (const name of readdirSync(directory)) {
       if (name.endsWith(".json")) rmSync(join(directory, name));

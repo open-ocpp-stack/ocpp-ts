@@ -220,8 +220,8 @@ mise exec -- node scripts/interop/run-sdk.mjs <new-output-directory> [--write-ev
 - `--write-evidence` replaces the JSON files of
   [`evidence/sdk/`](evidence/sdk/) with the run's evidence. With `--runtime`,
   it replaces only the files of the cells run, keeps the other runtimes'
-  files, and writes a `summary.json` that still lists every cell, in the
-  order of the cell list. When a cell failed, it leaves that directory
+  files, removes those of cells no longer in the cell list, and writes a
+  `summary.json` that still lists every cell, in the order of the cell list. When a cell failed, it leaves that directory
   untouched.
 - The script exits 0 when no cell failed, 1 when a cell failed or Docker is
   unavailable, and 2 on a usage error.

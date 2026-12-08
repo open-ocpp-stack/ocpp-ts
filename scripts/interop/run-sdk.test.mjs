@@ -13,6 +13,7 @@ import {
   runCsmsCell,
   runnerFor,
   runStationCell,
+  runtimes,
   stationAssertions,
   waitedExit,
 } from "./run-sdk.mjs";
@@ -55,6 +56,8 @@ test("takes the run directory, --write-evidence and --runtime, every runtime by 
   assert.throws(() => parseArguments(["out", "--verbose"]), /Usage/);
   assert.throws(() => parseArguments(["out", "--runtime"]), /Usage/);
   assert.throws(() => parseArguments(["out", "--runtime", "deno"]), /runtime/);
+  assert.throws(() => parseArguments(["out", "--runtime", "node", "--runtime", "bun"]), /Usage/);
+  assert.throws(() => parseArguments(["out", "--runtime", "node", "--runtime", "node"]), /Usage/);
 });
 
 test("records the version of each runtime run in environment.json", () => {
@@ -1239,4 +1242,61 @@ test("an unfiltered write removes the files of the cells it did not run", () => 
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test("a filtered write removes the files of the cells no longer listed, and their entries", () => {
+  const directory = mkdtempSync(join(tmpdir(), "ocpp-ts-interop-evidence-"));
+  try {
+    publishEvidence(directory, [...nodeOutcomes, ...bunOutcomes], twoPeers, {
+      cells: twoRuntimes,
+    });
+    const bunFile = read(directory, "16-C-mh-16-bun.json");
+
+    // S-go-16-bun leaves the list: its committed entry and file both go.
+    const listed = [cMh16, bunMh16, sGo16];
+    assert.equal(
+      publishEvidence(directory, nodeOutcomes, twoPeers, { cells: listed, filtered: true }),
+      true,
+    );
+    assert.deepEqual(readdirSync(directory).toSorted(), [
+      "16-C-mh-16-bun.json",
+      "16-C-mh-16.json",
+      "16-S-go-16.json",
+      "summary.json",
+    ]);
+    assert.deepEqual(
+      JSON.parse(read(directory, "summary.json")).cells.map(({ id }) => id),
+      ["C-mh-16", "C-mh-16-bun", "S-go-16"],
+    );
+    assert.equal(read(directory, "16-C-mh-16-bun.json"), bunFile);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("a filtered write into a directory without a summary lists only the cells it ran", () => {
+  const directory = mkdtempSync(join(tmpdir(), "ocpp-ts-interop-evidence-"));
+  try {
+    const filtered = { cells: twoRuntimes, filtered: true };
+    assert.equal(publishEvidence(directory, nodeOutcomes, twoPeers, filtered), true);
+    assert.deepEqual(readdirSync(directory).toSorted(), [
+      "16-C-mh-16.json",
+      "16-S-go-16.json",
+      "summary.json",
+    ]);
+    assert.deepEqual(
+      JSON.parse(read(directory, "summary.json")).cells.map(({ id }) => id),
+      ["C-mh-16", "S-go-16"],
+    );
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("every runtime of the cells is a runtime the runner knows", () => {
+  const unknown = cells.filter(({ runtime }) => !runtimes.includes(runtime));
+  assert.deepEqual(
+    unknown.map(({ id }) => id),
+    [],
+  );
 });
