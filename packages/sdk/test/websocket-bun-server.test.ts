@@ -453,13 +453,22 @@ describe("the Bun server adapter", () => {
 // The wire facts that only Bun can show, from `websocket-bun-runtime.ts` run by
 // `bun`, which CI installs with mise.
 describe("the Bun server adapter under Bun", () => {
-  it("writes what OCPP requires on the raw HTTP answers", () => {
+  // One run of the script serves every test of this block.
+  let output: Record<string, unknown> | undefined;
+  const run = (): Record<string, unknown> => {
+    if (output !== undefined) return output;
     const script = fileURLToPath(new URL("websocket-bun-runtime.ts", import.meta.url));
     const ran = spawnSync("bun", [script], { encoding: "utf8", timeout: 20_000 });
     expect(ran.stderr).toBe("");
     expect(ran.status).toBe(0);
+    output = JSON.parse(ran.stdout) as Record<string, unknown>;
+    return output;
+  };
+
+  it("writes what OCPP requires on the raw HTTP answers", () => {
+    const { stationSubprotocol: _, ...rest } = run();
     const deflate = "permessage-deflate; client_no_context_takeover; server_no_context_takeover";
-    expect(JSON.parse(ran.stdout)).toStrictEqual({
+    expect(rest).toStrictEqual({
       selected: {
         status: 101,
         protocol: "ocpp1.6",
@@ -553,6 +562,14 @@ describe("the Bun server adapter under Bun", () => {
         },
       },
     });
+  });
+
+  it("opens no session on a globalClient station whose server answers with no subprotocol or a foreign one", () => {
+    // Bun's `WebSocket` fails the handshake itself, as Node's does: a
+    // `network` failure, no event, and the peer reads the end of the TCP
+    // connection without a close frame.
+    const refused = { result: { kind: "network" }, events: [], received: ["end"] };
+    expect(run().stationSubprotocol).toStrictEqual({ absent: refused, foreign: refused });
   });
 });
 
