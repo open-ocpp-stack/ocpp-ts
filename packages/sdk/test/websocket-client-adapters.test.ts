@@ -8,11 +8,16 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import WebSocket, { WebSocketServer } from "ws";
 
+import { createStation, onEvent } from "../src/index.js";
+import type { EndpointEvent } from "../src/index.js";
 import { globalClient } from "../src/transports/websocket/adapters/global-client.js";
 import { wsClient } from "../src/transports/websocket/adapters/ws-client.js";
 import type { ClientAdapter, ClientOutcome } from "../src/transports/websocket/core/client.js";
 import { compressionOf } from "../src/transports/websocket/core/socket.js";
+import { close } from "../src/transports/websocket/close.js";
+import { connectWebSocket } from "../src/transports/websocket/connect.js";
 import { closeAll, later, loopback } from "./websocket-loopback.js";
+import { offer16, unwrap } from "./session-peer.js";
 
 afterEach(closeAll);
 
@@ -202,5 +207,46 @@ describe.each(clients)("a handshake of the %s client adapter", (_name, make) => 
     await until(() => dropped);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(outcomes).toStrictEqual([]);
+  });
+});
+
+describe("a station through globalClient, sent a text beyond maxFrameBytes", () => {
+  it("ends the connection with limit frame-bytes, its runtime sending the peer no close code", async () => {
+    const maxFrameBytes = 1024;
+    const { wss, url } = await server();
+    // What the peer receives: the code of the station's close frame.
+    const received: number[] = [];
+    wss.on("connection", (ws) => {
+      ws.on("close", (code) => void received.push(code));
+      // ASCII: one byte a character.
+      ws.send("x".repeat(maxFrameBytes + 1));
+    });
+    const station = createStation({ offers: [offer16] });
+    const told: EndpointEvent[] = [];
+    for (const type of ["limit", "session-ended", "connection-closed"] as const) {
+      onEvent(station, type, (event) => void told.push(event));
+    }
+    const connection = unwrap(
+      await connectWebSocket(station, {
+        url: `${url}/ocpp`,
+        identity: "CP1",
+        client: globalClient(),
+        limits: { pingIntervalMs: 0, maxFrameBytes },
+      }),
+    );
+    later(() => close(connection));
+    await until(() => received.length > 0 && told.some(({ type }) => type === "connection-closed"));
+    expect(told.map(({ type }) => type)).toStrictEqual([
+      "limit",
+      "session-ended",
+      "connection-closed",
+    ]);
+    expect(told[0]).toMatchObject({ bound: "frame-bytes", identity: "CP1" });
+    expect(told[1]).toMatchObject({ initiator: "limit" });
+    // The station tells the code it chose; its runtime sends none: a WHATWG
+    // `WebSocket` lets a script close with 1000 or 3000-4999 only.
+    expect(told[2]).toMatchObject({ code: 1009, clean: true, initiator: "limit" });
+    expect(received).toStrictEqual([1005]);
+    expect(connection.state).toBe("closed");
   });
 });

@@ -96,6 +96,76 @@ const securedServed = Bun.serve({
 });
 const sockets: { destroy(): void }[] = [];
 
+/** The part of `Bun.serve` a raw WebSocket server uses, without the SDK. */
+interface RawBun {
+  serve(options: {
+    readonly port: 0;
+    readonly hostname: string;
+    readonly fetch: (
+      request: Request,
+      server: { upgrade(request: Request, options: { headers: HeadersInit }): boolean },
+    ) => Response | undefined;
+    readonly websocket: {
+      open(ws: { send(text: string): number }): void;
+      message(): void;
+      close(ws: unknown, code: number): void;
+    };
+  }): { readonly port: number; stop(force: boolean): void };
+}
+
+/**
+ * A station on globalClient, Bun's `WebSocket`, sent one text beyond its
+ * `maxFrameBytes` by a raw `Bun.serve` peer: the station's events, and the
+ * code of the close frame the peer received.
+ */
+async function oversizedToStation() {
+  const received: number[] = [];
+  const peer = (Bun as unknown as RawBun).serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: (request, server) =>
+      server.upgrade(request, { headers: { "Sec-WebSocket-Protocol": "ocpp1.6" } })
+        ? undefined
+        : new Response(null, { status: 400 }),
+    websocket: {
+      // ASCII: one byte a character.
+      open: (ws) => void ws.send("x".repeat(maxFrameBytes + 1)),
+      message: () => {},
+      close: (_ws, code) => void received.push(code),
+    },
+  });
+  try {
+    const station = createStation({ offers: [offer16] });
+    const events: EndpointEvent[] = [];
+    for (const type of ["limit", "session-ended", "connection-closed"] as const) {
+      onEvent(station, type, (event) => void events.push(event));
+    }
+    const connected = await connectWebSocket(station, {
+      url: `ws://127.0.0.1:${peer.port}/ocpp`,
+      identity: "CP14",
+      client: globalClient(),
+      limits: { pingIntervalMs: 0, maxFrameBytes },
+    });
+    if (!connected.ok) throw new Error("Not connected");
+    await until(
+      () => received.length > 0 && events.some(({ type }) => type === "connection-closed"),
+    );
+    return {
+      events: events.map((event) =>
+        event.type === "limit"
+          ? `limit:${event.bound}`
+          : event.type === "connection-closed"
+            ? `connection-closed:${event.initiator}:${event.code}:${event.clean}`
+            : event.type,
+      ),
+      received,
+      state: connected.value.state,
+    };
+  } finally {
+    peer.stop(true);
+  }
+}
+
 /** The status line and headers of the answer to a request written by hand. */
 function raw(
   path: string,
@@ -267,6 +337,7 @@ try {
       const [event] = opened;
       return event?.type === "connection-opened" ? { compression: event.compression } : undefined;
     })(),
+    stationBeyondLimit: await oversizedToStation(),
   };
   await until(() => told.some(({ type }) => type === "session-opened"));
   // The identities that got a session, and the handshakes refused: none of CP2 and CP3.

@@ -512,6 +512,14 @@ describe("the Bun server adapter under Bun", () => {
       compression: { offered: "unknown", notOffered: "none", off: "none" },
       // globalClient on Bun's WebSocket reads what Bun negotiated from `extensions`.
       station: { compression: "permessage-deflate" },
+      // A station on globalClient sent a text beyond maxFrameBytes: it tells
+      // 1009, while Bun's `WebSocket`, which a script may close with 1000 or
+      // 3000-4999 only, sends the peer a close frame without a code (1005).
+      stationBeyondLimit: {
+        events: ["limit:frame-bytes", "session-ended", "connection-closed:limit:1009:true"],
+        received: [1005],
+        state: "closed",
+      },
     });
   });
 });
