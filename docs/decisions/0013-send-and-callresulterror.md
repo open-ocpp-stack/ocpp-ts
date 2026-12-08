@@ -230,7 +230,7 @@ Limits left to other issues:
   over the JSON binding only. The contract of the endpoint events is to wire it, and to decide
   whether the capture moves there. The session redacts nothing in what it captures. No event
   carries the code of a CALLRESULTERROR sent.
-- [#29](https://github.com/open-ocpp-stack/ocpp-ts/issues/29): exchanges with other
+- [#38](https://github.com/open-ocpp-stack/ocpp-ts/issues/38): exchanges with other
   implementations (T76).
 
 ### Confirmation
