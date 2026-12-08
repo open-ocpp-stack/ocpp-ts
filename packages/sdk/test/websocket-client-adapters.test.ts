@@ -294,10 +294,14 @@ describe("a station through globalClient, closing with a code its runtime refuse
         },
       },
     });
+    const told: EndpointEvent[] = [];
+    onEvent(station, "connection-closed", (event) => void told.push(event));
     await expect(
       connectWebSocket(station, { url: `${url}/ocpp`, identity: "CP1", client: globalClient() }),
     ).rejects.toBe(error);
     await until(() => received.length > 0);
     expect(received).toStrictEqual([1005]);
+    // No connection was told, so none is closed.
+    expect(told).toStrictEqual([]);
   });
 });

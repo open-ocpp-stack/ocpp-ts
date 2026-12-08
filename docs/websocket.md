@@ -676,11 +676,18 @@ a WHATWG `WebSocket` throws on `close(code)` unless `code` is 1000 or in
 
 - 1009, clean, initiator `limit`: pinned under Node.js 26.13.1 and Bun 1.4.5.
 - 1003, clean, initiator `limit`: pinned under Node.js 26.13.1.
-- 1011, when the `ids` port throws: the peer receiving 1005 is pinned under
-  Node.js 26.13.1; when the session fails to open, it follows from `closable`
-  alone.
+- 1011, when the session fails to open: follows from `closable` alone.
+
+Two of these codes are not told that way:
+
+- 1011, when the `ids` port throws: no connection was told, so no
+  `connection-closed` comes, and `connectWebSocket` rejects with the error of
+  the port; the peer receiving 1005 is pinned under Node.js 26.13.1.
 - 1001, which stands in for the `terminate` a WHATWG `WebSocket` lacks after a
-  missed pong: follows from `closable` alone.
+  write beyond `maxBufferedBytes` (`globalClient` has no ping, so no pong is
+  ever missed): `connection-closed` then reports 1006, not clean, initiator
+  `limit`, pinned under Node.js 26.13.1 by
+  [`websocket-unreported-writes.test.ts`](../packages/sdk/test/websocket-unreported-writes.test.ts).
 
 1002 is never asked of `globalClient`: a WHATWG `WebSocket` fails a handshake
 whose response acknowledges none of the subprotocols offered, so the station
