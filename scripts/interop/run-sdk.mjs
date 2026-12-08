@@ -49,8 +49,8 @@ const usage =
 
 // The runtimes the SDK may run under here, each with cells: consumer.mjs
 // knows how to install and launch each. A run covers them all unless
-// `--runtime` names one. A5 adds Bun to both.
-const runtimes = ["node"];
+// `--runtime` names one.
+const runtimes = ["node", "bun"];
 
 /**
  * `{ out, writeEvidence, runtimes, filtered }` from the command line, where

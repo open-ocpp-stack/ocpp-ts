@@ -4,6 +4,7 @@
 // examples/websocket-csms.ts does, never the sources.
 //
 //   node sdk-csms.mjs [--version 1.6|2.0.1|2.1] [--timeout-ms 30000]
+//   bun sdk-csms.mjs [--version 1.6|2.0.1|2.1] [--timeout-ms 30000]
 //
 // It listens on 0.0.0.0 at an ephemeral port, answers the BootNotification of
 // the first station, then calls Reset on it once it read the line `reset` on
@@ -15,13 +16,14 @@
 // before it receives Reset in every run. Every step is one JSON line on
 // stdout, which run-sdk.mjs asserts on.
 //
-// Node with `ws` only: the Bun runtime (A5) adds the `Bun.serve` branch of
-// examples/websocket-csms.ts.
+// Under Node it serves through `ws` and node:http; under Bun through
+// `Bun.serve` and bunServerAdapter, as examples/websocket-csms.ts does, and
+// never loads `ws`, which the Bun consumer does not install.
 
-import { createServer } from "node:http";
 import { createInterface } from "node:readline";
 import { createCsms, defineOffer, onCall, onEvent, submit } from "@open-ocpp-stack/ocpp-ts/rpc";
 import {
+  bunServerAdapter,
   close,
   listenWebSocket,
   wsServerAdapter,
@@ -29,12 +31,6 @@ import {
 import { schemas as v16 } from "@open-ocpp-stack/ocpp-ts/validation/v16";
 import { schemas as v201 } from "@open-ocpp-stack/ocpp-ts/validation/v201";
 import { schemas as v21 } from "@open-ocpp-stack/ocpp-ts/validation/v21";
-
-// `ws` is a dependency of the consumer directory, not of this repository's
-// root: a specifier in a variable keeps knip from reading it as one, as
-// examples/websocket-csms.ts does.
-const modules = { ws: "ws" };
-const { WebSocketServer } = await import(modules.ws);
 
 const print = (record) => process.stdout.write(JSON.stringify(record) + "\n");
 
@@ -70,8 +66,9 @@ if (edition === undefined || !(timeoutMs > 0)) {
 }
 
 const csms = createCsms({ offers: [edition.offer] });
-const http = createServer();
 let listener;
+// Stops the server once the listener closed its connections.
+let stop = () => {};
 let finishing = false;
 
 /** Closes the listener and its connections, then exits with `code`, once. */
@@ -81,8 +78,7 @@ const finish = (code) => {
   clearTimeout(timer);
   const closed = listener === undefined ? Promise.resolve() : close(listener);
   void closed.then(() => {
-    http.closeAllConnections();
-    http.close();
+    stop();
     process.exit(code);
   });
 };
@@ -172,10 +168,36 @@ const onConnection = ({ session, identity, connectionId }) => {
   });
 };
 
-listener = listenWebSocket(csms, {
-  server: wsServerAdapter(WebSocketServer, http),
-  onConnection,
-});
-http.listen(0, "0.0.0.0", () => {
-  print({ event: "listening", port: http.address().port });
-});
+const { Bun } = globalThis;
+if (Bun !== undefined) {
+  // `listenWebSocket` first: `Bun.serve` reads the frame limit it sets.
+  const server = bunServerAdapter();
+  listener = listenWebSocket(csms, { server, onConnection });
+  const served = Bun.serve({
+    port: 0,
+    hostname: "0.0.0.0",
+    fetch: server.fetch,
+    websocket: server.websocket,
+  });
+  stop = () => served.stop(true);
+  print({ event: "listening", port: served.port });
+} else {
+  // `ws` is a dependency of the Node consumer directory, not of this
+  // repository's root: a specifier in a variable keeps knip from reading it
+  // as one, as examples/websocket-csms.ts does.
+  const modules = { http: "node:http", ws: "ws" };
+  const { createServer } = await import(modules.http);
+  const { WebSocketServer } = await import(modules.ws);
+  const http = createServer();
+  listener = listenWebSocket(csms, {
+    server: wsServerAdapter(WebSocketServer, http),
+    onConnection,
+  });
+  stop = () => {
+    http.closeAllConnections();
+    http.close();
+  };
+  http.listen(0, "0.0.0.0", () => {
+    print({ event: "listening", port: http.address().port });
+  });
+}

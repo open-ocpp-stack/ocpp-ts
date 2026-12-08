@@ -40,7 +40,7 @@ test("takes the run directory, --write-evidence and --runtime, every runtime by 
   assert.deepEqual(parseArguments(["out"]), {
     out: "out",
     writeEvidence: false,
-    runtimes: ["node"],
+    runtimes: ["node", "bun"],
     filtered: false,
   });
   assert.deepEqual(parseArguments(["--write-evidence", "out", "--runtime", "node"]), {
@@ -49,6 +49,7 @@ test("takes the run directory, --write-evidence and --runtime, every runtime by 
     runtimes: ["node"],
     filtered: true,
   });
+  assert.deepEqual(parseArguments(["out", "--runtime", "bun"]).runtimes, ["bun"]);
   assert.throws(() => parseArguments([]), /Usage/);
   assert.throws(() => parseArguments(["a", "b"]), /Usage/);
   assert.throws(() => parseArguments(["out", "--verbose"]), /Usage/);
@@ -385,6 +386,42 @@ test("an abnormal close by the SDK fails the cell", () => {
   };
   assert.deepEqual(failed(csmsAssertions(cMh16, dropped)), [
     "SDK closes the connection cleanly with 1001",
+  ]);
+});
+
+// Under Bun, the SDK CSMS serves through Bun.serve and the SDK station
+// connects through the global WebSocket: the runs report the close codes of
+// Node (docs/websocket.md, Close codes), 1001 from the listener and 1000
+// from the station, both clean and initiated by the SDK, so the Bun cells
+// take the same assertions, and an abnormal close fails them too.
+test("asserts the Bun cells' clean closes, and fails them on an abnormal one", () => {
+  const bunCsms = cell("C-mh-16-bun");
+  const bunStation = cell("S-go-16-bun");
+  const csms = { sdk: sdkEvents(), peer: peerEvents(), boot: bootResult(), peerExit: 1 };
+  // The ocpp-go CSMS reports no close code (null).
+  const station = {
+    sdk: stationSdkEvents(),
+    peer: csmsPeerEvents().map((event) =>
+      event.event === "connection-closed" ? { ...event, code: null } : event,
+    ),
+    reset: resetResult(),
+    peerExit: 0,
+  };
+  assert.deepEqual(failed(csmsAssertions(bunCsms, csms)), []);
+  assert.deepEqual(failed(stationAssertions(bunStation, station)), []);
+
+  const dropped = (observed) => ({
+    ...observed,
+    sdk: observed.sdk.map((event) =>
+      event.event === "connection-closed" ? { ...event, code: 1006, clean: false } : event,
+    ),
+  });
+  assert.deepEqual(failed(csmsAssertions(bunCsms, dropped(csms))), [
+    "SDK closes the connection cleanly with 1001",
+    "both ends report the same close code",
+  ]);
+  assert.deepEqual(failed(stationAssertions(bunStation, dropped(station))), [
+    "SDK closes the connection cleanly with 1000",
   ]);
 });
 
@@ -1107,11 +1144,11 @@ test("publishes the evidence only when no cell failed, and leaves the directory 
   }
 });
 
-// Cells of a second runtime, which the real list does not have yet: the
-// order interleaves the runtimes, so that a summary built in run order would
-// differ from one built in the order of the cells.
-const bunMh16 = { ...cMh16, id: "C-mh-16-bun", runtime: "bun" };
-const bunGo16 = { ...sGo16, id: "S-go-16-bun", runtime: "bun" };
+// The cells of a second runtime: the order interleaves the runtimes, so
+// that a summary built in run order would differ from one built in the
+// order of the cells.
+const bunMh16 = cell("C-mh-16-bun");
+const bunGo16 = cell("S-go-16-bun");
 const twoRuntimes = [cMh16, bunMh16, sGo16, bunGo16];
 const twoPeers = {
   ...pins,

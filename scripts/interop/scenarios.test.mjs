@@ -580,6 +580,8 @@ test("the captured capabilities of the pinned peers give every cell its expected
     "S-go-21-callresulterror": unsupported,
     "C-go-21-send": unsupported,
     "C-go-21-callresulterror": unsupported,
+    "C-mh-16-bun": "not-tested",
+    "S-go-16-bun": "not-tested",
   });
 });
 
@@ -655,6 +657,8 @@ test("lists each cell of the matrix once, with its role, peer and version", () =
         "node",
         "callResultError",
       ],
+      ["C-mh-16-bun", "csms", "mobilityhouse", "station", "1.6", 0, "bun", undefined],
+      ["S-go-16-bun", "station", "lorenzodonini", "csms", "1.6", 0, "bun", undefined],
     ],
   );
   assert.equal(new Set(cells.map(({ id }) => id)).size, cells.length);
