@@ -81,8 +81,9 @@ The SDK conformance and interoperability matrix is tracked in
 
 The job `sdk-interop` of [`interop.yml`](../../.github/workflows/interop.yml)
 runs the [SDK runs](#sdk-runs) on GitHub's hosted runners. It packs the SDK,
-runs every cell against its pinned peer, and checks the run against the
-committed evidence.
+runs every cell of every runtime, Node and Bun, against its pinned peer, and
+checks the run against the committed evidence. `jdx/mise-action` installs both
+runtimes from `mise.toml`.
 
 ### Triggers
 
@@ -130,20 +131,19 @@ and commit it with the change.
 
 ### Cost
 
-About 1 to 3 minutes of runner time per run: an estimate, until the first runs
-of the workflow measure it. It rests on the reference replay of `deep.yml`,
-19 s with its two image pulls
-([run 48159343164](https://github.com/open-ocpp-stack/ocpp-ts/actions/runs/48159343164)),
-on about 5 s for mise and the install and 2 s for the build in `ci.yml`, and on
-6 to 10 s for two cells in a local run with the images cached.
+About 1.5 minutes of runner time per run. With the Node cells only, the
+harness step took 70 s and the whole job about 85 s
+([run 48173321962](https://github.com/open-ocpp-stack/ocpp-ts/actions/runs/48173321962)).
+The Bun cells add a few seconds: locally, with the images cached, a run of
+every runtime takes 57 s and a Node-only run (`--runtime node`) 53 s.
 
 ### Artifact
 
 Every run, failed ones included, uploads the artifact `sdk-interop`, kept 14
 days: `environment.json`, the raw outputs of each cell and the normalised
-evidence in `evidence/`. It leaves out the installed consumer
-(`consumer/node_modules`) and the tarballs (`packs`), which the commit
-reproduces. A re-run replaces the artifact of its run. The raw outputs hold
+evidence in `evidence/`. It leaves out the installed consumers
+(`consumer-*/node_modules`), Bun's install cache (`consumer-bun/bun-cache`)
+and the tarballs (`packs`), which the commit reproduces. A re-run replaces the artifact of its run. The raw outputs hold
 runner paths, which is why the guard scans `evidence/` only.
 
 ### Reproduce it locally

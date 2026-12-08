@@ -48,8 +48,9 @@ jobs:
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
       - run: mise exec -- bun install --frozen-lockfile --linker isolated
       - run: mise exec -- bun run build
-      # Packs the SDK, runs every cell against its pinned peer container and
-      # writes the normalised evidence to sdk-interop/evidence, even when a cell
+      # Packs the SDK, runs every cell of every runtime (Node and Bun, both
+      # installed by mise above) against its pinned peer container and writes
+      # the normalised evidence to sdk-interop/evidence, even when a cell
       # fails. A failed cell fails this step.
       - id: harness
         name: Run the SDK against the reference peers
@@ -77,10 +78,12 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sdk-interop
-          # The installed consumer and the tarballs come back from the commit.
+          # The installed consumers, Bun's install cache and the tarballs come
+          # back from the commit.
           path: |
             ${{ runner.temp }}/sdk-interop
-            !${{ runner.temp }}/sdk-interop/consumer/node_modules
+            !${{ runner.temp }}/sdk-interop/consumer-*/node_modules
+            !${{ runner.temp }}/sdk-interop/consumer-bun/bun-cache
             !${{ runner.temp }}/sdk-interop/packs
           # The harness may stop before it writes anything.
           if-no-files-found: warn
