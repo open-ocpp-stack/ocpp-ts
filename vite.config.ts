@@ -6,8 +6,12 @@ import { configDefaults, defineConfig } from "vite-plus";
 // Subdirectories only, so manifest.json and NOTICE.md stay formatted.
 const pinnedSchemas = ["packages/sdk/schemas/*/**", "packages/sdk/derived-schemas/*/**"];
 
+// Written by stableStringify (run-sdk.mjs --write-evidence) and diffed byte for
+// byte against a fresh run by interop.yml: formatting them would fail CI.
+const sdkEvidence = ["docs/interop/evidence/sdk/**"];
+
 export default defineConfig({
-  fmt: { ignorePatterns: pinnedSchemas },
+  fmt: { ignorePatterns: [...pinnedSchemas, ...sdkEvidence] },
   lint: { ignorePatterns: pinnedSchemas },
   // Scratch copies of a test, whose relative imports do not resolve there.
   test: {

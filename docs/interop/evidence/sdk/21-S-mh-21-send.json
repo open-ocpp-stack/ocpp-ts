@@ -1,0 +1,18 @@
+{
+  "cell": {
+    "feature": "send",
+    "id": "S-mh-21-send",
+    "peer": "mobilityhouse",
+    "peerRole": "csms",
+    "profile": 0,
+    "runtime": "node",
+    "sdkRole": "station",
+    "version": "2.1"
+  },
+  "peer": [],
+  "reasons": [
+    "peer capabilities declare features.send false for 2.1"
+  ],
+  "sdk": [],
+  "status": "unsupported-by-peer"
+}
