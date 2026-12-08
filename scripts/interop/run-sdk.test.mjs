@@ -23,14 +23,16 @@ const sGo16 = cell("S-go-16");
 const cGo201 = cell("C-go-201");
 
 // The Reset type of each edition: `Soft` on 1.6 (the M0 baseline's), the
-// fixture's `resetImmediate` on 2.0.1.
+// fixture's `resetImmediate` on 2.0.1 and 2.1.
 const csmsEditions = [
   { cell: cMh16, version: "1.6", reset: "Soft" },
   { cell: cell("C-mh-201"), version: "2.0.1", reset: "Immediate" },
+  { cell: cell("C-mh-21"), version: "2.1", reset: "Immediate" },
 ];
 const stationEditions = [
   { cell: sGo16, version: "1.6", reset: "Soft" },
   { cell: cell("S-go-201"), version: "2.0.1", reset: "Immediate" },
+  { cell: cell("S-mh-21"), version: "2.1", reset: "Immediate" },
 ];
 
 test("takes the run directory, --write-evidence and --runtime, node by default", () => {

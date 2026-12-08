@@ -3,7 +3,7 @@
 // and runs it there: it imports only the public subpaths of the package, as
 // examples/websocket-csms.ts does, never the sources.
 //
-//   node sdk-csms.mjs [--version 1.6|2.0.1] [--timeout-ms 30000]
+//   node sdk-csms.mjs [--version 1.6|2.0.1|2.1] [--timeout-ms 30000]
 //
 // It listens on 0.0.0.0 at an ephemeral port, answers the BootNotification of
 // the first station, then calls Reset on it once it read the line `reset` on
@@ -28,6 +28,7 @@ import {
 } from "@open-ocpp-stack/ocpp-ts/transports/websocket";
 import { schemas as v16 } from "@open-ocpp-stack/ocpp-ts/validation/v16";
 import { schemas as v201 } from "@open-ocpp-stack/ocpp-ts/validation/v201";
+import { schemas as v21 } from "@open-ocpp-stack/ocpp-ts/validation/v21";
 
 // `ws` is a dependency of the consumer directory, not of this repository's
 // root: a specifier in a variable keeps knip from reading it as one, as
@@ -45,10 +46,11 @@ const option = (name, fallback) => {
 
 // The Reset each edition calls, which the peer station's baseline fixture
 // answers Accepted (ocpp-interop fixtures/v16/baseline/fixture.json:52,
-// v201/baseline/fixture.json:67): on 1.6, the one the M0 peer-to-peer
-// baseline sends (docs/interop/run-ocpp16j.sh); on 2.0.1, the fixture's
-// `resetImmediate` sample (v201/baseline/fixture.json:155). Another edition
-// is one more entry.
+// v201/baseline/fixture.json:67, v21/baseline/fixture.json:78): on 1.6, the
+// one the M0 peer-to-peer baseline sends (docs/interop/run-ocpp16j.sh); on
+// 2.0.1 and 2.1, the fixture's `resetImmediate` sample
+// (v201/baseline/fixture.json:155, v21/baseline/fixture.json:200). Another
+// edition is one more entry.
 const calling = (version, schemas, type) => ({
   offer: defineOffer({ version, binding: "json", schemas }),
   reset: { type },
@@ -56,13 +58,14 @@ const calling = (version, schemas, type) => ({
 const editions = {
   1.6: calling("1.6", v16, "Soft"),
   "2.0.1": calling("2.0.1", v201, "Immediate"),
+  2.1: calling("2.1", v21, "Immediate"),
 };
 
 const version = option("version", "1.6");
 const timeoutMs = Number(option("timeout-ms", "30000"));
 const edition = editions[version];
 if (edition === undefined || !(timeoutMs > 0)) {
-  print({ event: "error", detail: "usage: --version 1.6|2.0.1 [--timeout-ms N]" });
+  print({ event: "error", detail: "usage: --version 1.6|2.0.1|2.1 [--timeout-ms N]" });
   process.exit(2);
 }
 
