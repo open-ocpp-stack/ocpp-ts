@@ -1122,7 +1122,9 @@ What each runtime can do, from the tests of this repository, run on Node.js
 26.13.1 and Bun 1.4.5 (see `global-client.ts` and `bun-server.ts`), probes of
 Node.js 24, and `package:verify`, whose station exchanges a BootNotification
 with `ws` and with `globalClient` on Node.js 22.13.0, 24.0.0, 24.22.3 and
-26.0.0. No browser is tested here.
+26.0.0. No browser is tested here. The
+[runtime and interoperability matrix](interop/README.md#supported-runtime-and-interoperability-matrix)
+links the evidence for each runtime, adapter and pinned peer.
 
 | Capability                                               | Node.js, `ws`            | Node.js, global `WebSocket`             | Bun                                                                         | Browser (untested)  |
 | -------------------------------------------------------- | ------------------------ | --------------------------------------- | --------------------------------------------------------------------------- | ------------------- |

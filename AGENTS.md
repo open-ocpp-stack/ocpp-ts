@@ -37,7 +37,10 @@ and the compatibility rules at their budget with `scripts/measure-compatibility.
 Import boundaries are checked by `package:verify` only, not by `check` or `test`;
 check them alone with `mise exec -- node scripts/check-boundaries.mjs`.
 
-For the complete runtime matrix, see [package verification](docs/package-boundaries.md).
+For the runtime and interoperability matrix, see
+[docs/interop](docs/interop/README.md#supported-runtime-and-interoperability-matrix);
+[package verification](docs/package-boundaries.md#verification) covers the
+`package:verify` runtime runs.
 A new entry point needs `packages/sdk/package.json` `exports`, `knip.json`
 entries, `scripts/verify-package.mjs` (entry points, exports and the exact
 tarball allowlist) and `docs/package-boundaries.md` updated together. A new
