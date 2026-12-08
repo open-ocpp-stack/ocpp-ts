@@ -3,7 +3,8 @@
 The SDK is run against independent OCPP implementations packaged by
 [ocpp-interop v0.10.1](https://github.com/otfabric/ocpp-interop/releases/tag/v0.10.1):
 a Mobility House station and a lorenzodonini ocpp-go CSMS. The current
-results, cell by cell, are in [SDK runs](#sdk-runs).
+results, cell by cell, are in [SDK runs](#sdk-runs), and
+[continuous verification](#continuous-verification) says when CI runs them.
 
 The sections up to [coverage and decisions](#coverage-and-decisions) describe
 the reference baseline recorded in M0: a replay between the two pinned
@@ -75,6 +76,109 @@ The container contract is still at revision 0.8. Keep the pin when running
 regressions and compare capability and fixture revisions on upgrade.
 The SDK conformance and interoperability matrix is tracked in
 [#38](https://github.com/open-ocpp-stack/ocpp-ts/issues/38).
+
+## Continuous verification
+
+The job `sdk-interop` of [`interop.yml`](../../.github/workflows/interop.yml)
+runs the [SDK runs](#sdk-runs) on GitHub's hosted runners. It packs the SDK,
+runs every cell against its pinned peer, and checks the run against the
+committed evidence.
+
+### Triggers
+
+It runs on a pull request and on a push to `main` that change one of these
+paths, and by hand:
+
+| Path                                                                                    | Why                                                                                                  |
+| --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `packages/sdk/src/transports/**`, `packages/sdk/src/rpc/**`, `packages/sdk/src/wire/**` | the code every exchange with a peer goes through                                                     |
+| `packages/sdk/package.json`                                                             | the `ws` range and the exports the consumer imports                                                  |
+| `package.json`, `bun.lock`                                                              | the build script and the dependency versions actually installed, `ws` included                       |
+| `scripts/verify-package.mjs`                                                            | the reference packing, which `scripts/interop/consumer.mjs` copies: a change there may need its twin |
+| `mise.toml`                                                                             | the Node and Bun versions the SDK runs on                                                            |
+| `scripts/interop/**`                                                                    | the harness, its scenarios and the credential guard                                                  |
+| `docs/interop/**`                                                                       | the peer pins in [pins.json](pins.json) and the committed evidence the run is compared with          |
+| `.github/workflows/interop.yml`                                                         | the workflow itself, so that the pull request that changes it runs it                                |
+
+A change outside these paths, a validation rule for example, can still turn
+an exchange red: run the workflow by hand for it.
+
+### What fails it
+
+- A failed cell, or a harness that cannot run (Docker unavailable, a usage
+  error): the harness exits non-zero.
+- Any difference between the run's normalised evidence and
+  [`evidence/sdk/`](evidence/sdk/), compared with `diff -ru`: a changed
+  verdict or exchange, and a cell added or removed, since each cell is a file.
+  A run that wrote no evidence fails too.
+- A credential or an absolute host path in the run's evidence, found by
+  `scripts/interop/check-evidence-secrets.mjs`, or evidence without any JSON
+  file to scan.
+- A run longer than 15 minutes.
+
+The comparison and the guard run even when a cell failed, so one run reports
+all three.
+
+CI never rewrites the documentation. When the difference is expected (new
+scenarios, new pins), regenerate the evidence locally with `--write-evidence`
+and commit it with the change.
+
+### Cost
+
+About 1 to 3 minutes of runner time per run: an estimate, until the first runs
+of the workflow measure it. It rests on the reference replay of `deep.yml`,
+19 s with its two image pulls
+([run 48159343164](https://github.com/open-ocpp-stack/ocpp-ts/actions/runs/48159343164)),
+on about 5 s for mise and the install and 2 s for the build in `ci.yml`, and on
+6 to 10 s for two cells in a local run with the images cached.
+
+### Artifact
+
+Every run, failed ones included, uploads the artifact `sdk-interop`, kept 14
+days: `environment.json`, the raw outputs of each cell and the normalised
+evidence in `evidence/`. It leaves out the installed consumer
+(`consumer/node_modules`) and the tarballs (`packs`), which the commit
+reproduces. A re-run replaces the artifact of its run. The raw outputs hold
+runner paths, which is why the guard scans `evidence/` only.
+
+### Reproduce it locally
+
+With the prerequisites of [Reproduce an SDK run](#reproduce-an-sdk-run):
+
+```sh
+mise exec -- bun run build
+mise exec -- node scripts/interop/run-sdk.mjs <new-output-directory>
+diff -ru docs/interop/evidence/sdk <new-output-directory>/evidence
+mise exec -- node scripts/interop/check-evidence-secrets.mjs <new-output-directory>/evidence
+```
+
+### Not a required check
+
+`sdk-interop` is not required to merge: GitHub leaves the checks of a
+path-filtered workflow pending on a pull request outside its paths, so a
+required one would block it for ever. The [merge policy](../merge-policy.md)
+asks for it to be green when it ran, and
+[`scripts/ruleset.test.mjs`](../../scripts/ruleset.test.mjs) refuses any job of
+a path-filtered workflow as a required check.
+
+### Run it by hand
+
+A manual run needs the workflow on the default branch. GitHub's documentation
+([`content/actions/how-tos/manage-workflow-runs/manually-run-a-workflow.md`](https://github.com/github/docs/blob/main/content/actions/how-tos/manage-workflow-runs/manually-run-a-workflow.md)):
+
+> To trigger the `workflow_dispatch` event, your workflow must be in the default branch.
+
+and
+([`content/actions/reference/workflows-and-actions/events-that-trigger-workflows.md`](https://github.com/github/docs/blob/main/content/actions/reference/workflows-and-actions/events-that-trigger-workflows.md)):
+
+> Once a workflow has run at least once, you can dispatch it against any branch or tag via the GitHub API or GitHub CLI.
+
+So the pull request that adds `interop.yml` proves it through its
+`pull_request` trigger. Once merged:
+
+```sh
+gh workflow run interop.yml --ref <branch>
+```
 
 ## SDK runs
 
