@@ -45,6 +45,14 @@ function unreadable(rules: Rules): AnyDue {
   return rules.unreadable ? callError(unreadableId, rules.unreadable.code) : ignore;
 }
 
+/** Row 5: the message id cannot be read, so the answer, if any, carries "-1". */
+function unreadableMessageId(rules: Rules, type: number): AnyDue {
+  if (!rules.unreadable?.messageTypes.includes(type)) return ignore;
+  if (type !== 3) return unreadable(rules);
+  if (!rules.callResultError || !rules.unreadable) return ignore;
+  return { kind: "call-result-error", messageId: unreadableId, code: rules.unreadable.code };
+}
+
 /**
  * Decodes one OCPP-J text frame for a negotiated version. Never throws for a
  * string input: refusals come back as a diagnostic carrying the response the
@@ -100,12 +108,12 @@ function decode(raw: string, version: Version): DecodeResult<Version> {
       `Message type ${type} is not defined in OCPP ${version}`,
     );
   }
-  // Row 5: unreadable id (P4 §4.2.3, §4.3; empty or too long: not specified).
+  // Row 5: unreadable id (P4 §4.2.3, §4.3, P2-21 FR.06; empty or too long: not specified).
   if (!isNonEmptyString(id) || id.length > maxMessageIdLength) {
     return fail(
       "invalid-message-id",
       `Message id is not a string of 1 to ${maxMessageIdLength} characters`,
-      rules.unreadable?.messageTypes.includes(type) ? unreadable(rules) : ignore,
+      unreadableMessageId(rules, type),
     );
   }
   // Response owed for a refused CALL or CALLRESULT; other types are ignored.

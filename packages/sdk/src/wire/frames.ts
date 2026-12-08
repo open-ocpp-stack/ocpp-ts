@@ -143,9 +143,13 @@ type VersionRules<V extends Version> = {
   /** A 5-element CALL is a signed message (P4 §7.1); otherwise it has the wrong arity. */
   readonly signedCall: boolean;
   /**
-   * Answer owed when the frame or its message id cannot be read: CALLERROR
-   * `"-1"` with `code` (P4 §4.2.3, §4.3), for unreadable ids on `messageTypes`
-   * only. Absent: such frames are ignored (not specified on 1.6).
+   * Answer owed, with id `"-1"` and `code` (P4 §4.2.3, §4.3), when a frame
+   * cannot be read, and when its message id cannot be on `messageTypes`. A
+   * CALLERROR, but for a CALLRESULT: a CALLRESULTERROR (P2-21 FR.06 "SHALL"),
+   * whose id no reply can match (P4-21 §4.1.4 "MUST"); `"-1"` on it is this
+   * SDK's reading, P4-21 §4.2.3 defining it for a CALLERROR. Other types are
+   * dropped, which the receiver "is allowed to" (P4-201 and P4-21 §4.2.3).
+   * Absent: all such frames are ignored (not specified on 1.6).
    */
   readonly unreadable?: {
     readonly code: RpcErrorCode<V>;
@@ -162,7 +166,13 @@ type VersionRules<V extends Version> = {
   readonly errorCodes: (typeof rpcErrorCodes)[V];
 };
 
-const modernUnreadable = Object.freeze({
+// 2.0.1 has no CALLRESULTERROR to answer a CALLRESULT with: it drops one.
+const unreadable201 = Object.freeze({
+  code: "RpcFrameworkError",
+  messageTypes: Object.freeze([2]),
+} as const);
+
+const unreadable21 = Object.freeze({
   code: "RpcFrameworkError",
   messageTypes: Object.freeze([2, 3]),
 } as const);
@@ -183,7 +193,7 @@ export const versionRules: { readonly [V in Version]: VersionRules<V> } = Object
   "2.0.1": Object.freeze({
     messageTypes: Object.freeze([2, 3, 4]),
     signedCall: true,
-    unreadable: modernUnreadable,
+    unreadable: unreadable201,
     wrapperCode: "RpcFrameworkError",
     payloadCode: "ProtocolError",
     callResultError: false,
@@ -193,7 +203,7 @@ export const versionRules: { readonly [V in Version]: VersionRules<V> } = Object
   "2.1": Object.freeze({
     messageTypes: Object.freeze([2, 3, 4, 5, 6]),
     signedCall: true,
-    unreadable: modernUnreadable,
+    unreadable: unreadable21,
     wrapperCode: "RpcFrameworkError",
     payloadCode: "ProtocolError",
     callResultError: true,

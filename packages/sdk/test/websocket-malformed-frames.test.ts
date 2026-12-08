@@ -153,6 +153,15 @@ const unreadable = (version: Version, count: number): string[] =>
     ? []
     : Array.from({ length: count }, () => callError("-1", "RpcFrameworkError"));
 
+/**
+ * The CALLRESULTERROR with id "-1" that 2.1 owes for a CALLRESULT it cannot read
+ * (P2-21 FR.06); dropped on 1.6 and 2.0.1 (P4-201 §4.2.3, "allowed to drop").
+ */
+const unreadableResult = (version: Version, count: number): string[] =>
+  version === "2.1"
+    ? Array.from({ length: count }, () => JSON.stringify([5, "-1", "RpcFrameworkError", "", {}]))
+    : [];
+
 /** The code of a CALL whose envelope is wrong: rows 6 and 7 of the decoder table. */
 const wrapperCode = (version: Version): string =>
   version === "1.6" ? "FormationViolation" : "RpcFrameworkError";
@@ -293,11 +302,11 @@ describe.each(sides)("an SDK %s", (_name, open) => {
   );
 
   it.each(versions)(
-    'answers a CALLRESULT whose id cannot be read with "-1" on 2.x and ignores it on 1.6 (%s)',
+    'answers a CALLRESULT whose id cannot be read with "-1" on 2.1 and ignores it on 1.6 and 2.0.1 (%s)',
     async (version) => {
       const peer = await open(version);
       const frames = ["[3,7,{}]", '[3,"",{}]', `[3,"${"r".repeat(37)}",{}]`];
-      expect(await replay(peer, frames)).toStrictEqual(unreadable(version, frames.length));
+      expect(await replay(peer, frames)).toStrictEqual(unreadableResult(version, frames.length));
     },
   );
 

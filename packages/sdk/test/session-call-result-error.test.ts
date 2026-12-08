@@ -127,7 +127,7 @@ describe.each(everywhere)("on $version, a $role", ({ version, role, answers }) =
     const operation = x.submit();
     await x.receive([3, 1, {}]);
     expect(x.written.slice(1)).toEqual(
-      version === "1.6" ? [] : [[4, "-1", "RpcFrameworkError", "", {}]],
+      version === "2.1" ? [[5, "-1", "RpcFrameworkError", "", {}]] : [],
     );
     expect(operation.state).toBe("awaiting-response");
   });

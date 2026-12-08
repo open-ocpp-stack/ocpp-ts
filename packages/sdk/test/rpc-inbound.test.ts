@@ -88,6 +88,8 @@ const cutId = `${"x".repeat(36)}…`;
 describe.each(editions)("incoming messages on %s", (version) => {
   const wrapperCode = version === "1.6" ? "FormationViolation" : "RpcFrameworkError";
   const unreadable = version === "1.6" ? [] : [error("RpcFrameworkError", "-1")];
+  // Dropped on 2.0.1 (P4-201 §4.2.3, "allowed to drop"), a CALLRESULTERROR on 2.1 (FR.06).
+  const unreadableResult = version === "2.1" ? [[5, "-1", "RpcFrameworkError", "", {}]] : [];
   const longResult = { reason: "invalid-arity", messageType: 3, messageId: "1" };
   const resultError = (code: string) => (version === "2.1" ? [[5, "1", code, "", {}]] : []);
 
@@ -136,6 +138,18 @@ describe.each(editions)("incoming messages on %s", (version) => {
       [2, longId, "Reset", {}],
       { reason: "invalid-message-id", messageType: 2, messageId: cutId },
       unreadable,
+    ],
+    [
+      "a CALLRESULT without an id",
+      [3, 1, accepted],
+      { reason: "invalid-message-id", messageType: 3 },
+      unreadableResult,
+    ],
+    [
+      "a CALLRESULT with a long id",
+      [3, longId, accepted],
+      { reason: "invalid-message-id", messageType: 3, messageId: cutId },
+      unreadableResult,
     ],
     [
       "a short CALL",
