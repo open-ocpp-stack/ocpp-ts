@@ -372,6 +372,102 @@ export function stationAssertions(cell, { sdk, peer, reset, peerExit }) {
   ];
 }
 
+/**
+ * The assertions of the reconnect scenario, where the SDK is a station that
+ * loses its first peer CSMS (killed) and reconnects to a second one on the
+ * same port (runReconnectCell), from both ends. `peer` holds the events of
+ * both peers, each tagged with its `instance`, 1 or 2; `firstExit` and
+ * `secondExit` are the exit codes `docker wait` gave for each.
+ */
+export function reconnectAssertions(cell, { sdk, peer, firstExit, secondExit }) {
+  const subprotocol = "ocpp" + cell.version;
+  const of = (name) => sdk.filter((event) => event?.event === name);
+  const opened = of("connection-opened");
+  const sessions = of("session-opened");
+  const closed = of("connection-closed");
+  const boots = of("call-result").filter(({ action }) => action === "BootNotification");
+  const scheduled = of("reconnect-scheduled");
+  const peerOf = (instance) => peer.filter((event) => event?.instance === instance);
+  const bootReceived = (instance) =>
+    find(
+      peerOf(instance),
+      (event) => event.event === "call-received" && event.action === "BootNotification",
+    );
+  const peerOpened = (instance) =>
+    find(peerOf(instance), (event) => event.event === "connection-opened");
+  const accepted = (result) => result?.ok === true && result.response?.status === "Accepted";
+  const [firstClosed, lastClosed] = closed;
+  return [
+    runtimeAssertion(cell, sdk),
+    { name: "SDK first BootNotification is Accepted", ok: accepted(boots[0]) },
+    correlateMessageIds("first BootNotification", boots[0], bootReceived(1)),
+    {
+      name: "SDK first session negotiates " + subprotocol,
+      ok: sessions[0]?.subprotocol === subprotocol,
+    },
+    {
+      name: "first peer session negotiates " + subprotocol,
+      ok: peerOpened(1)?.subprotocol === subprotocol,
+    },
+    // A killed process sends no close frame: the SDK sees the socket end,
+    // 1006, and an unclean close it did not start is the network's
+    // (transports/websocket/core/bridge.ts). A clean close would mean the
+    // peer closed it, which is not the scenario.
+    {
+      name: "SDK loses the first connection as 1006, unclean, network",
+      ok:
+        firstClosed !== undefined &&
+        firstClosed.connectionId === opened[0]?.connectionId &&
+        firstClosed.code === 1006 &&
+        firstClosed.clean === false &&
+        firstClosed.initiator === "network",
+    },
+    // Only the first attempt is printed: how many the second peer refuses
+    // while it boots varies between runs.
+    {
+      name: "SDK schedules reconnection attempt 1",
+      ok: scheduled.length === 1 && scheduled[0].attempt === 1,
+    },
+    {
+      name: "SDK reopens on a new connection negotiating " + subprotocol,
+      ok:
+        opened[1] !== undefined &&
+        opened[1].connectionId !== opened[0]?.connectionId &&
+        sessions[1]?.connectionId === opened[1].connectionId &&
+        sessions[1].subprotocol === subprotocol,
+    },
+    {
+      name: "second peer session negotiates " + subprotocol,
+      ok: peerOpened(2)?.subprotocol === subprotocol,
+    },
+    { name: "SDK second BootNotification is Accepted", ok: accepted(boots[1]) },
+    correlateMessageIds("second BootNotification", boots[1], bootReceived(2)),
+    {
+      name: "SDK closes the second connection cleanly with 1000",
+      ok:
+        lastClosed !== undefined &&
+        lastClosed.connectionId === opened[1]?.connectionId &&
+        lastClosed.code === 1000 &&
+        lastClosed.clean === true &&
+        lastClosed.initiator === "local",
+    },
+    {
+      name: "SDK opens two connections",
+      ok: opened.length === 2 && sessions.length === 2 && closed.length === 2 && boots.length === 2,
+    },
+    ...eventAssertions("second peer", peerOf(2), [
+      "ready",
+      "connection-opened",
+      "call-received",
+      "connection-closed",
+      "stopped",
+    ]),
+    // `docker kill` sends SIGKILL: 128 + 9.
+    { name: "first peer CSMS is killed (137)", ok: firstExit === 137 },
+    { name: "second peer CSMS exits 0 once stopped", ok: secondExit === 0 },
+  ];
+}
+
 /** `16-C-mh-16.json`: the version without its dots, then the cell id. */
 export function evidenceFileName(cell) {
   return cell.version.replaceAll(".", "") + "-" + cell.id + ".json";
@@ -552,7 +648,7 @@ async function waitReady(container, run = docker) {
 /**
  * The SDK program, its JSON lines as they come, and its end. `release`
  * writes one line on its standard input and ends it: `reset` tells
- * sdk-csms.mjs to call Reset, `close` tells sdk-station.mjs to close.
+ * sdk-csms.mjs to call Reset, `close` tells sdk-station.mjs and sdk-station-reconnect.mjs to close.
  * `awaitEvent` resolves with the first line that matches, or undefined once
  * the program ended without one.
  */
@@ -876,6 +972,191 @@ export async function runStationCell(
   }
 }
 
+// The bounds of the reconnect scenario, in milliseconds. `reconnect` runs from
+// the second peer's readiness to the SDK's second BootNotification result:
+// the SDK retries every 500 ms (sdk-station-reconnect.mjs), and reconnected
+// within about 500 ms of the loss in the runs this was written with, so a
+// station that has not reconnected within it is not going to. `program` is
+// the SDK program's own timeout, above the sum of the others; `portRetry`
+// the delay between two starts of the second peer.
+const reconnectTimeouts = {
+  boot: 20_000,
+  lost: 10_000,
+  reconnect: 30_000,
+  exit: 20_000,
+  program: 90_000,
+  portRetry: 500,
+};
+
+// How many times the second peer is started while the first one's port is
+// still allocated, `portRetry` apart: Docker frees it once the killed container
+// is gone, which `docker wait` already waited for.
+const portAttempts = 5;
+
+/** Whether a failed `docker run` failed on its published port. */
+const portAllocated = (started) => /port is already allocated/.test(started.stderr);
+
+/**
+ * Runs the reconnect scenario, where the SDK is a station that reconnects
+ * (sdk-station-reconnect.mjs, `reconnect` on): a first peer CSMS (`server`)
+ * publishes its port 9000 on the host's loopback, the SDK connects to it and
+ * sends the fixture's BootNotification; the harness then kills that peer
+ * (`docker kill`, no close frame) and starts a second one, from the same
+ * image, on the same host port. The SDK reconnects on its own and sends its
+ * BootNotification again, which the fresh peer must receive; the harness
+ * then releases it, it closes, and `docker stop` ends the second peer. The
+ * first peer's 137 is asserted, never read as a peer exit.
+ * Returns the observation classify takes and the evidence records, the
+ * peer's tagged with the `instance` they came from. `docker` and `launch`
+ * replace the docker CLI and the SDK program in tests, `timeouts` some of
+ * reconnectTimeouts.
+ */
+export async function runReconnectCell(
+  cell,
+  { image, consumer, raw, created, suffix },
+  { docker: run = docker, launch = launchSdk, timeouts: overrides = {} } = {},
+) {
+  const timeouts = { ...reconnectTimeouts, ...overrides };
+  const peerExits = [];
+  const records = [];
+  const observation = { attempted: true, peerExits, ready: false, timedOut: false };
+
+  const fixture = await run(offline(image, "print-fixture", "--version", cell.version));
+  writeFileSync(join(raw, "fixture.json"), fixture.stdout);
+  peerExits.push(fixture.code ?? -1);
+  const bootPayload = parseJson(fixture.stdout)?.samples?.boot?.payload;
+  if (fixture.code !== 0 || bootPayload === undefined) return { observation, records };
+
+  const network = "ocpp-ts-sdk-interop-" + suffix;
+  // Recorded before they are created, as in runCsmsCell.
+  created.networks.push(network);
+  const madeNetwork = await run(["network", "create", network]);
+  if (madeNetwork.code !== 0) throw new Error("docker network create: " + madeNetwork.stderr);
+  const containers = [1, 2].map((instance) => {
+    return "ocpp-ts-sdk-interop-" + cell.id + "-" + suffix + "-" + instance;
+  });
+  const server = ["server", "--version", cell.version, "--security-profile", String(cell.profile)];
+  /** `docker run` of a peer CSMS publishing 9000 at `host`, on the loopback only. */
+  const startPeer = (container, host) => {
+    const detached = ["run", "-d", "--name", container, "--network", network];
+    return run([...detached, "-p", "127.0.0.1:" + host + ":9000", image, ...server]);
+  };
+  /** Collects the events of a peer, tagged with its instance. */
+  const collectPeer = async (instance) => {
+    const logs = await run(["logs", containers[instance - 1]]);
+    writeFileSync(join(raw, "peer-" + instance + ".jsonl"), logs.stdout);
+    writeFileSync(join(raw, "peer-" + instance + ".stderr.log"), logs.stderr);
+    for (const value of jsonLines(logs.stdout)) {
+      records.push({ side: "peer", value: { instance, ...value } });
+    }
+  };
+  /** The exit code of a container, once it ended, or null. */
+  const waitFor = async (container) => {
+    const waited = await run(["wait", container], { timeoutMs: 30_000 });
+    if (waited.timedOut) observation.timedOut = true;
+    return waited.timedOut ? null : waitedExit(waited);
+  };
+
+  created.containers.push(containers[0]);
+  const started = await startPeer(containers[0], "");
+  if (started.code !== 0) throw new Error("docker run: " + started.stderr);
+  const readiness = await waitReady(containers[0], run);
+  observation.ready = readiness.ready;
+  if (!readiness.ready) {
+    if (readiness.exitCode !== undefined) peerExits.push(readiness.exitCode);
+    await collectPeer(1);
+    return { observation, records };
+  }
+  const port = publishedPort((await run(["port", containers[0], "9000/tcp"])).stdout);
+  if (port === undefined) throw new Error("docker port: no host port for 9000/tcp");
+
+  const target = ["--version", cell.version, "--url", "ws://127.0.0.1:" + port + "/ocpp"];
+  const boot = ["--boot", JSON.stringify(bootPayload)];
+  const bound = ["--timeout-ms", String(timeouts.program)];
+  const sdk = launch(consumer, "sdk-station-reconnect.mjs", [...target, ...boot, ...bound], raw);
+  observation.sdkLaunched = true;
+  const isBoot = (event) => event.event === "call-result" && event.action === "BootNotification";
+  let reported = false;
+  try {
+    let firstExit = null;
+    let secondExit = null;
+    let second = false;
+    const firstBoot = await within(sdk.awaitEvent(isBoot), timeouts.boot, undefined);
+    if (firstBoot?.ok === true) {
+      await run(["kill", containers[0]], { timeoutMs: 30_000 });
+      firstExit = await waitFor(containers[0]);
+      await collectPeer(1);
+      const lost = await within(
+        sdk.awaitEvent((event) => event.event === "connection-closed"),
+        timeouts.lost,
+        undefined,
+      );
+      if (lost !== undefined) {
+        // Recorded before it is created, as the first.
+        created.containers.push(containers[1]);
+        let restarted = await startPeer(containers[1], port);
+        for (let attempt = 1; attempt < portAttempts && portAllocated(restarted); attempt += 1) {
+          // The container was created before its port failed: its name is taken.
+          await run(["rm", "-f", containers[1]]);
+          await sleep(timeouts.portRetry);
+          restarted = await startPeer(containers[1], port);
+        }
+        if (restarted.code !== 0) throw new Error("docker run: " + restarted.stderr);
+        second = true;
+        const secondReadiness = await waitReady(containers[1], run);
+        observation.ready = secondReadiness.ready;
+        if (secondReadiness.exitCode !== undefined) peerExits.push(secondReadiness.exitCode);
+        const secondBoot = await within(
+          sdk.awaitEvent((event) => isBoot(event) && event.messageId !== firstBoot.messageId),
+          timeouts.reconnect,
+          undefined,
+        );
+        if (secondBoot === undefined) observation.timedOut = true;
+        else sdk.release("close");
+      } else {
+        observation.timedOut = true;
+      }
+    }
+
+    // A station that did not get this far is stopped rather than waited for.
+    const ended = observation.timedOut
+      ? undefined
+      : await within(sdk.exited, timeouts.exit, undefined);
+    if (ended === undefined) {
+      observation.timedOut = true;
+      sdk.child.kill("SIGKILL");
+      observation.sdk = await sdk.exited;
+    } else {
+      observation.sdk = ended;
+    }
+
+    // SIGTERM: the server closes its sessions, writes `stopped` and exits 0.
+    if (second) {
+      await run(["stop", containers[1]], { timeoutMs: 30_000 });
+      secondExit = await waitFor(containers[1]);
+      await collectPeer(2);
+    } else if (firstExit === null) {
+      // The first peer was never killed: stopped, its events still collected.
+      await run(["stop", containers[0]], { timeoutMs: 30_000 });
+      await waitFor(containers[0]);
+      await collectPeer(1);
+    }
+
+    records.unshift(...sdk.events.map((value) => ({ side: "sdk", value })));
+    const peerEvents = records.filter(({ side }) => side === "peer").map(({ value }) => value);
+    observation.assertions = reconnectAssertions(cell, {
+      sdk: sdk.events,
+      peer: peerEvents,
+      firstExit,
+      secondExit,
+    });
+    reported = true;
+    return { observation, records };
+  } finally {
+    if (!reported) sdk.child.kill("SIGKILL");
+  }
+}
+
 // The runner of each SDK role. A cell whose role has none must never be left
 // not-tested while the run exits 0: runnerFor throws, and main with it.
 const cellRunners = new Map([
@@ -883,12 +1164,23 @@ const cellRunners = new Map([
   ["station", runStationCell],
 ]);
 
-/** The runner of a cell's SDK role; throws when there is none. */
+// The runner of each scenario (a cell's `scenario`), and the SDK role it runs.
+const scenarioRunners = new Map([["reconnect", { sdkRole: "station", runner: runReconnectCell }]]);
+
+/** The runner of a cell's scenario, or of its SDK role; throws when there is none. */
 export function runnerFor(cell) {
   // The runners drive Boot/Reset only: a SEND or CALLRESULTERROR cell whose
   // peer declares the feature must stop the run, not pass on that exchange.
   if (cell.feature !== undefined) {
     throw new Error("No runner for the feature " + cell.feature + " (cell " + cell.id + ")");
+  }
+  // A scenario has its own runner, for one SDK role only.
+  if (cell.scenario !== undefined) {
+    const scenario = scenarioRunners.get(cell.scenario);
+    if (scenario === undefined || scenario.sdkRole !== cell.sdkRole) {
+      throw new Error("No runner for the scenario " + cell.scenario + " (cell " + cell.id + ")");
+    }
+    return scenario.runner;
   }
   const runner = cellRunners.get(cell.sdkRole);
   if (runner === undefined) {
@@ -923,7 +1215,7 @@ async function main(argv) {
   const pins = JSON.parse(readFileSync(join(root, "docs", "interop", "pins.json"), "utf8"));
   const { sdkSha256, consumers } = prepareConsumers(out, options.runtimes);
   for (const consumer of consumers.values()) {
-    for (const program of ["sdk-csms.mjs", "sdk-station.mjs"]) {
+    for (const program of ["sdk-csms.mjs", "sdk-station.mjs", "sdk-station-reconnect.mjs"]) {
       copyFileSync(
         fileURLToPath(new URL(program, import.meta.url)),
         join(consumer.directory, program),

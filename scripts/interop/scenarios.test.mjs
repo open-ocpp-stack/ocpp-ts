@@ -682,3 +682,16 @@ test("lists each cell of the matrix once, with its role, peer and version", () =
     "unsupported-by-sdk",
   ]);
 });
+
+test("the evidence of a scenario cell names its scenario, and of another none", () => {
+  const reconnect = { ...stationCsms16, id: "T-16-reconnect", scenario: "reconnect" };
+  const named = normaliseEvidence({ cell: reconnect, status: "pass", reasons: [], records: [] });
+  assert.equal(named.cell.scenario, "reconnect");
+  const plain = normaliseEvidence({
+    cell: stationCsms16,
+    status: "pass",
+    reasons: [],
+    records: [],
+  });
+  assert.ok(!Object.hasOwn(plain.cell, "scenario"));
+});
