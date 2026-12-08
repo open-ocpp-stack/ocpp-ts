@@ -352,10 +352,10 @@ Consequences:
   a CALLERROR, `"-1"` included.
 - Bad, because a strict 2.1 peer may drop a CALLRESULTERROR whose id is not that of its
   CALLRESULT.
-- Neutral, because a CALL whose own id is `"-1"`, which only an id generator given by the
-  application can produce, is settled by a CALLERROR `"-1"` of the peer on every edition, and is
-  not settled by a 2.1 CALLRESULTERROR `"-1"`: a received CALLRESULTERROR settles nothing, as
-  above. `session-call-result-error.test.ts` pins both.
+- Neutral, because no CALL carries the id `"-1"`: on every edition the session never gives it to
+  a CALL, and asks an id generator given by the application again when it returns `"-1"`, as for
+  an id in use. A CALLERROR `"-1"` of the peer therefore settles no CALL in flight, and a received
+  CALLRESULTERROR settles nothing, as above. `session-call-result-error.test.ts` pins both.
 
 Confirmation: `rpc-inbound.test.ts`, `wire-refusals.test.ts`,
 `session-call-result-error.test.ts` and `websocket-unreadable-id.test.ts`.

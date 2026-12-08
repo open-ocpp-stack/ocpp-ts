@@ -7,6 +7,7 @@ import {
   isVersion,
   maxMessageIdLength,
   signedCallArity,
+  unreadableMessageId as unreadableId,
   versionRules,
 } from "./frames.js";
 import type {
@@ -17,8 +18,6 @@ import type {
   FrameFor,
   RpcErrorCode,
 } from "./frames.js";
-
-const unreadableId = "-1"; // P4 §4.2.3
 
 const ignore = Object.freeze({ kind: "ignore" } as const);
 

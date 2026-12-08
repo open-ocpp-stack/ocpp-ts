@@ -132,52 +132,40 @@ describe.each(everywhere)("on $version, a $role", ({ version, role, answers }) =
     expect(operation.state).toBe("awaiting-response");
   });
 
-  // The ids an application gives may be "-1" (`ids` of the endpoint, checked
-  // for 1 to 36 characters only): a reply that carries it is read as any other,
-  // since the SDK never writes a frame its peer could not read.
-  it('settles a CALL whose own id is "-1" with the CALLERROR "-1" of the peer', async () => {
-    const x = open(version, role, { ids: { next: () => "-1" } });
-    const outcome = x.call();
-    expect(x.written).toEqual([expect.arrayContaining([2, "-1"])]);
+  // "-1" is the id of the answers to a frame whose own id cannot be read
+  // (P4 §4.2.3): the session asks the application `ids` for another, so a
+  // CALLERROR "-1" of the peer never settles a CALL.
+  it('never gives a CALL the reserved id "-1", which a CALLERROR "-1" settles not', async () => {
+    const given = ["-1", "7"];
+    const x = open(version, role, { ids: { next: () => given.shift()! } });
+    const operation = x.submit();
+    expect(x.written).toEqual([expect.arrayContaining([2, "7"])]);
     await x.receive([4, "-1", "GenericError", "", {}]);
-    await expect(outcome).resolves.toEqual({
-      ok: false,
-      error: expect.objectContaining({ kind: "remote" }),
-    });
-    expect(x.written).toHaveLength(1);
+    await x.receive([3, 1, response]);
+    expect(operation.state).toBe("awaiting-response");
+    await x.receive([3, "7", response]);
+    await expect(operation.outcome).resolves.toEqual({ ok: true, value: response });
   });
 
-  // The answer to a CALLRESULT whose id cannot be read carries "-1" on 2.1,
-  // but that frame was never a reply to the CALL that has the same id.
-  it('leaves a CALL whose own id is "-1" to the CALLRESULT that carries it', async () => {
+  it('refuses a CALL when the application ids give only "-1"', () => {
     const x = open(version, role, { ids: { next: () => "-1" } });
-    const operation = x.submit();
-    await x.receive([3, 1, response]);
-    await x.receive([3, "x".repeat(37), response]);
-    expect(operation.state).toBe("awaiting-response");
-    expect(x.written.slice(1)).toEqual(
-      version === "2.1" ? Array(2).fill([5, "-1", "RpcFrameworkError", "", {}]) : [],
-    );
-    await x.receive([3, "-1", response]);
-    await expect(operation.outcome).resolves.toEqual({ ok: true, value: response });
-    expect(x.written).toHaveLength(version === "2.1" ? 3 : 1);
+    expect(() => x.submit()).toThrow("16 ids in a row");
+    expect(x.written).toEqual([]);
   });
 });
 
-describe('on 2.1, a CALL whose own id is "-1"', () => {
-  it.each(roles)(
-    'is not settled by a CALLRESULTERROR "-1", but by its CALLRESULT (%s)',
-    async (role) => {
-      const { response } = exchanges[role]("2.1");
-      const x = open("2.1", role, { ids: { next: () => "-1" } });
-      const operation = x.submit();
-      await x.receive([5, "-1", "RpcFrameworkError", "", {}]);
-      expect(operation.state).toBe("awaiting-response");
-      await x.receive([3, "-1", response]);
-      await expect(operation.outcome).resolves.toEqual({ ok: true, value: response });
-      expect(x.written).toHaveLength(1);
-    },
-  );
+describe('on 2.1, a CALL asked for the reserved id "-1"', () => {
+  it.each(roles)('is settled by no CALLRESULTERROR "-1" (%s)', async (role) => {
+    const { response } = exchanges[role]("2.1");
+    const given = ["-1", "7"];
+    const x = open("2.1", role, { ids: { next: () => given.shift()! } });
+    const operation = x.submit();
+    await x.receive([5, "-1", "RpcFrameworkError", "", {}]);
+    expect(operation.state).toBe("awaiting-response");
+    await x.receive([3, "7", response]);
+    await expect(operation.outcome).resolves.toEqual({ ok: true, value: response });
+    expect(x.written).toHaveLength(1);
+  });
 });
 
 describe.each(roles)("on 2.1, a %s", (role) => {

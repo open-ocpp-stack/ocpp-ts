@@ -39,7 +39,11 @@ export interface Scheduler {
  * improbable, not excluded. `createSeededIds` of `/testing` is for tests only.
  */
 export interface IdGenerator {
-  /** Gives a new id of 1 to 36 characters, the limits of `/wire` (docs/ocpp-j-codec.md). */
+  /**
+   * Gives a new id of 1 to 36 characters, the limits of `/wire` (docs/ocpp-j-codec.md).
+   * `"-1"` is reserved for the answers to a frame whose id cannot be read: a session
+   * asks again when given it, as for an id in use.
+   */
   next(): string;
 }
 

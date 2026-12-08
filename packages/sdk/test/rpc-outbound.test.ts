@@ -1537,6 +1537,28 @@ describe("message ids", () => {
     expect(given).toBe(17);
     h.outbound.close();
   });
+
+  // "-1" is the id of the answers to a frame whose own id cannot be read
+  // (P4 §4.2.3): a CALL that had it could be settled by one of them.
+  it('asks again for the reserved id "-1", as for an id already used', () => {
+    const given = ["-1", "b"];
+    const h = harness({ ids: { next: () => given.shift()! } });
+    expect(h.outbound.nextId()).toBe("b");
+    expect(given).toEqual([]);
+    h.outbound.close();
+  });
+
+  it('throws on a generator that only gives the reserved id "-1"', () => {
+    let given = 0;
+    const next = () => {
+      given += 1;
+      return "-1";
+    };
+    const h = harness({ ids: { next } });
+    expect(() => h.outbound.nextId()).toThrow("16 ids in a row");
+    expect(given).toBe(16);
+    h.outbound.close();
+  });
 });
 
 describe("disconnection", () => {

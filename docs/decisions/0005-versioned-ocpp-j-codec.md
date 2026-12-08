@@ -235,15 +235,16 @@ Consequences:
   and §4.2.3 does not define for its type: a strict peer may drop it.
 - Bad, because 2.0.1 tells the peer nothing, and its CALL waits for its
   timeout.
-- Neutral, because an application may give the endpoint an id generator that
-  produces a real CALL id `"-1"` (the default and seeded generators produce
-  UUIDs). A CALLERROR `"-1"` from the peer then settles that CALL, on every
-  edition, while a 2.1 CALLRESULTERROR `"-1"` does not. Pinned by
-  `session-call-result-error.test.ts`; not changed by this amendment.
+- Neutral, because `"-1"` is reserved, on every edition: the session never
+  gives it to a CALL, and asks an id generator given by the application again
+  when it returns `"-1"`, as for an id in use (the default and seeded
+  generators produce UUIDs). No CALL in flight can therefore be settled by a
+  CALLERROR `"-1"` from the peer, nor by a 2.1 CALLRESULTERROR `"-1"`. Pinned
+  by `session-call-result-error.test.ts`.
 
 Confirmation: `wire-refusals.test.ts` (the due response per edition),
 `rpc-inbound.test.ts` (what the session writes, and that such a CALLRESULT
-settles no CALL), `session-call-result-error.test.ts` (a CALL whose own id is
-`"-1"`), `websocket-malformed-frames.test.ts` and
+settles no CALL), `session-call-result-error.test.ts` (no CALL is given the
+id `"-1"`), `websocket-malformed-frames.test.ts` and
 `websocket-unreadable-id.test.ts` (real sockets, both roles, per edition, with
 no error loop and a pending CALL left to its own reply).

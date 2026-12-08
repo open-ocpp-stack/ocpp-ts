@@ -218,6 +218,9 @@ export const versionRules: { readonly [V in Version]: VersionRules<V> } = Object
 // Frame checks shared by the decoder and the encoder (internal, not re-exported).
 export const maxMessageIdLength = 36; // J16 §4.1.4, P4-201/P4-21 §4.1.4
 
+/** The id of an answer to a frame whose own id cannot be read (P4 §4.2.3). */
+export const unreadableMessageId = "-1";
+
 /**
  * Code units of an action name kept where the name, read from the wire, is
  * reported: the messages of the validator and the wire observations, which

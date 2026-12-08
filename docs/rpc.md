@@ -405,6 +405,10 @@ edition, and counts SENDs.
   own, and the endpoint does not prove it. The default `ids` are random version 4 UUIDs, which
   make a repeat improbable, not impossible. `createSeededIds` of `/testing` is for tests only: two
   generators with one seed give the same ids.
+- `"-1"` is reserved, in every edition: it is the id of the answers to a frame whose own id
+  cannot be read (P4 §4.2.3, see [wire](ocpp-j-codec.md)), so a CALLERROR `"-1"` of the peer must
+  never settle a CALL. A generator that gives `"-1"` is asked again, as for an id in use, and the
+  same limit of 16 applies.
 - An endpoint also remembers the last 256 ids it gave for each station identity, over successive
   and overlapping connections. It keeps the memories of the identities with a connection, and of
   the last 1,024 that disconnected. Beyond, it forgets the identity disconnected first: when that
