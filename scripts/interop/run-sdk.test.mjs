@@ -517,6 +517,9 @@ test("asserts the SDK station cell from both ends", () => {
       "peer Reset result is Accepted",
       "Reset message ids correlate",
       "SDK receives Reset Soft",
+      "SDK answers Reset",
+      "SDK Reset answer message ids correlate",
+      "SDK Reset answer is Accepted",
       "SDK session negotiates ocpp1.6",
       "peer session negotiates ocpp1.6",
       "SDK closes the connection first",
@@ -524,6 +527,7 @@ test("asserts the SDK station cell from both ends", () => {
       "SDK emits connection-opened",
       "SDK emits session-opened",
       "SDK emits call-received",
+      "SDK emits call-answered",
       "SDK emits connection-closed",
       "peer emits ready",
       "peer emits connection-opened",
@@ -532,6 +536,54 @@ test("asserts the SDK station cell from both ends", () => {
       "peer emits stopped",
       "peer CSMS exits 0 once stopped",
     ],
+  );
+});
+
+test("an SDK station that does not answer the received Reset with Accepted fails the cell", () => {
+  const observed = {
+    sdk: stationSdkEvents(),
+    peer: csmsPeerEvents(),
+    reset: resetResult(),
+    peerExit: 0,
+  };
+  const resetAnswer = (change) => ({
+    ...observed,
+    sdk: stationSdkEvents().flatMap((event) =>
+      event.event === "call-answered" && event.action === "Reset" ? change(event) : [event],
+    ),
+  });
+
+  assert.deepEqual(
+    failed(
+      stationAssertions(
+        sGo16,
+        resetAnswer(() => []),
+      ),
+    ),
+    [
+      "SDK answers Reset",
+      "SDK Reset answer message ids correlate",
+      "SDK Reset answer is Accepted",
+      "SDK emits call-answered",
+    ],
+  );
+  assert.deepEqual(
+    failed(
+      stationAssertions(
+        sGo16,
+        resetAnswer((event) => [{ ...event, messageId: "reset-2" }]),
+      ),
+    ),
+    ["SDK Reset answer message ids correlate"],
+  );
+  assert.deepEqual(
+    failed(
+      stationAssertions(
+        sGo16,
+        resetAnswer((event) => [{ ...event, response: { status: "Rejected" } }]),
+      ),
+    ),
+    ["SDK Reset answer is Accepted"],
   );
 });
 

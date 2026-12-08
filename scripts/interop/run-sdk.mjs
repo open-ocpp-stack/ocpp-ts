@@ -179,6 +179,10 @@ export function stationAssertions(cell, { sdk, peer, reset, peerExit }) {
     sdk,
     (event) => event.event === "call-received" && event.action === "Reset",
   );
+  const resetAnswered = find(
+    sdk,
+    (event) => event.event === "call-answered" && event.action === "Reset",
+  );
   const sdkSession = find(sdk, (event) => event.event === "session-opened");
   const peerSession = find(peer, (event) => event.event === "connection-opened");
   const sdkClosed = find(sdk, (event) => event.event === "connection-closed");
@@ -208,6 +212,11 @@ export function stationAssertions(cell, { sdk, peer, reset, peerExit }) {
         expectedReset !== undefined &&
         JSON.stringify(resetReceived?.payload) === JSON.stringify(expectedReset),
     },
+    // sdk-station.mjs prints `call-answered` once the transport took its
+    // CALLRESULT for Reset: it must answer the Reset it received, Accepted.
+    { name: "SDK answers Reset", ok: resetAnswered !== undefined },
+    correlateMessageIds("SDK Reset answer", resetReceived, resetAnswered),
+    { name: "SDK Reset answer is Accepted", ok: resetAnswered?.response?.status === "Accepted" },
     { name: "SDK session negotiates " + subprotocol, ok: sdkSession?.subprotocol === subprotocol },
     {
       name: "peer session negotiates " + subprotocol,
@@ -235,6 +244,7 @@ export function stationAssertions(cell, { sdk, peer, reset, peerExit }) {
       "connection-opened",
       "session-opened",
       "call-received",
+      "call-answered",
       "connection-closed",
     ]),
     ...eventAssertions("peer", peer, [
