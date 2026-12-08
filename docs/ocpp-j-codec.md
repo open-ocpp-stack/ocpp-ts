@@ -312,8 +312,7 @@ double the text per level: 25 such levels are 928 Mi characters, which Bun 1.4.5
 writes and Node.js 26.13.1 refuses as `invalid-payload`, without a pointer.
 Bounding outgoing messages belongs to the session, which
 [refuses a text beyond its `maxBytes`](rpc.md#bounds), and to the transport, which does
-not do it yet ([#29](https://github.com/open-ocpp-stack/ocpp-ts/issues/29)).
-[#39](https://github.com/open-ocpp-stack/ocpp-ts/issues/39) tracks huge payloads.
+not do it yet: [#39](https://github.com/open-ocpp-stack/ocpp-ts/issues/39) tracks huge payloads.
 A limit on the text applies only after `encodeFrame` has built it.
 
 Text that `encodeFrame` wrote decodes then encodes to the same text. Other JSON
