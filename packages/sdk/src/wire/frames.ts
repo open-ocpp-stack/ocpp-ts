@@ -143,14 +143,21 @@ type VersionRules<V extends Version> = {
   /** A 5-element CALL is a signed message (P4 §7.1); otherwise it has the wrong arity. */
   readonly signedCall: boolean;
   /**
-   * Answer owed when the frame or its message id cannot be read: CALLERROR
-   * `"-1"` with `code` (P4 §4.2.3, §4.3), for unreadable ids on `messageTypes`
-   * only. Absent: such frames are ignored (not specified on 1.6).
+   * Answer owed, with id `"-1"` and `code` (P4 §4.2.3, §4.3), when a frame
+   * cannot be read, and when one of `messageTypes` has an unreadable id. A
+   * CALLERROR, but for a CALLRESULT: a CALLRESULTERROR (P2-21 FR.06 "SHALL"),
+   * whose id no reply can match (P4-21 §4.1.4 "MUST"); `"-1"` on it is this
+   * SDK's reading, P4-21 §4.2.3 defining it for a CALLERROR. Other types are
+   * dropped, which the receiver "is allowed to" (P4-201 and P4-21 §4.2.3).
+   * Absent: all such frames are ignored (not specified on 1.6, which cannot
+   * set it).
    */
-  readonly unreadable?: {
-    readonly code: RpcErrorCode<V>;
-    readonly messageTypes: readonly number[];
-  };
+  readonly unreadable?: "RpcFrameworkError" extends RpcErrorCode<V>
+    ? {
+        readonly code: RpcErrorCode<V>;
+        readonly messageTypes: readonly number[];
+      }
+    : never;
   /** Code for a CALL whose wrapper (arity, action) is malformed (by table description). */
   readonly wrapperCode: RpcErrorCode<V>;
   /** Code for a CALL whose payload is malformed ("not conform the PDU structure"). */
@@ -162,7 +169,13 @@ type VersionRules<V extends Version> = {
   readonly errorCodes: (typeof rpcErrorCodes)[V];
 };
 
-const modernUnreadable = Object.freeze({
+// 2.0.1 has no CALLRESULTERROR to answer a CALLRESULT with: it drops one.
+const unreadable201 = Object.freeze({
+  code: "RpcFrameworkError",
+  messageTypes: Object.freeze([2]),
+} as const);
+
+const unreadable21 = Object.freeze({
   code: "RpcFrameworkError",
   messageTypes: Object.freeze([2, 3]),
 } as const);
@@ -183,7 +196,7 @@ export const versionRules: { readonly [V in Version]: VersionRules<V> } = Object
   "2.0.1": Object.freeze({
     messageTypes: Object.freeze([2, 3, 4]),
     signedCall: true,
-    unreadable: modernUnreadable,
+    unreadable: unreadable201,
     wrapperCode: "RpcFrameworkError",
     payloadCode: "ProtocolError",
     callResultError: false,
@@ -193,7 +206,7 @@ export const versionRules: { readonly [V in Version]: VersionRules<V> } = Object
   "2.1": Object.freeze({
     messageTypes: Object.freeze([2, 3, 4, 5, 6]),
     signedCall: true,
-    unreadable: modernUnreadable,
+    unreadable: unreadable21,
     wrapperCode: "RpcFrameworkError",
     payloadCode: "ProtocolError",
     callResultError: true,
@@ -204,6 +217,9 @@ export const versionRules: { readonly [V in Version]: VersionRules<V> } = Object
 
 // Frame checks shared by the decoder and the encoder (internal, not re-exported).
 export const maxMessageIdLength = 36; // J16 §4.1.4, P4-201/P4-21 §4.1.4
+
+/** The id of an answer to a frame whose own id cannot be read (P4 §4.2.3). */
+export const unreadableMessageId = "-1";
 
 /**
  * Code units of an action name kept where the name, read from the wire, is

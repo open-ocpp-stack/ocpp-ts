@@ -1,6 +1,6 @@
 import type { Result } from "../model/index.js";
 import { expect } from "../validation/extensions.js";
-import { isObject } from "../wire/frames.js";
+import { isObject, unreadableMessageId } from "../wire/frames.js";
 import { createHistory } from "./history.js";
 import type { History } from "./history.js";
 import type { OperationState, OutboundFailure } from "./operations.js";
@@ -192,7 +192,10 @@ export interface Outbound<Context, Value, Failure> {
   fits(raw: string): boolean;
   /** Whether this id is in use or in the history. */
   isUsed(messageId: string): boolean;
-  /** Gives an id that is not used. Throws an `Error` on a generator that repeats itself. */
+  /**
+   * Gives an id that is not used, and never the reserved `"-1"`, which it treats as
+   * used. Throws an `Error` on a generator that repeats itself.
+   */
   nextId(): string;
   /** The connection ended: settles every operation and clears every timer. */
   close(cause?: unknown): void;
@@ -736,7 +739,8 @@ export function createOutbound<Context, Value, Failure>(
     },
     fits: (raw: string) => sizeOf(raw) <= maxBytes,
     isUsed,
-    nextId: () => drawUnused(ids, isUsed),
+    // A reply "-1" may answer a frame whose id could not be read: never a CALL's.
+    nextId: () => drawUnused(ids, (id) => id === unreadableMessageId || isUsed(id)),
     close(cause?: unknown) {
       if (closed !== undefined) return;
       closed = { cause };

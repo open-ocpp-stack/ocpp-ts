@@ -127,9 +127,44 @@ describe.each(everywhere)("on $version, a $role", ({ version, role, answers }) =
     const operation = x.submit();
     await x.receive([3, 1, {}]);
     expect(x.written.slice(1)).toEqual(
-      version === "1.6" ? [] : [[4, "-1", "RpcFrameworkError", "", {}]],
+      version === "2.1" ? [[5, "-1", "RpcFrameworkError", "", {}]] : [],
     );
     expect(operation.state).toBe("awaiting-response");
+  });
+
+  // "-1" is the id of the answers to a frame whose own id cannot be read
+  // (P4 §4.2.3): the session asks the application `ids` for another, so a
+  // CALLERROR "-1" of the peer never settles a CALL.
+  it('never gives a CALL the reserved id "-1", which a CALLERROR "-1" settles not', async () => {
+    const given = ["-1", "7"];
+    const x = open(version, role, { ids: { next: () => given.shift()! } });
+    const operation = x.submit();
+    expect(x.written).toEqual([expect.arrayContaining([2, "7"])]);
+    await x.receive([4, "-1", "GenericError", "", {}]);
+    await x.receive([3, 1, response]);
+    expect(operation.state).toBe("awaiting-response");
+    await x.receive([3, "7", response]);
+    await expect(operation.outcome).resolves.toEqual({ ok: true, value: response });
+  });
+
+  it('refuses a CALL when the application ids give only "-1"', () => {
+    const x = open(version, role, { ids: { next: () => "-1" } });
+    expect(() => x.submit()).toThrow("16 ids in a row");
+    expect(x.written).toEqual([]);
+  });
+});
+
+describe('on 2.1, a CALL asked for the reserved id "-1"', () => {
+  it.each(roles)('is settled by no CALLRESULTERROR "-1" (%s)', async (role) => {
+    const { response } = exchanges[role]("2.1");
+    const given = ["-1", "7"];
+    const x = open("2.1", role, { ids: { next: () => given.shift()! } });
+    const operation = x.submit();
+    await x.receive([5, "-1", "RpcFrameworkError", "", {}]);
+    expect(operation.state).toBe("awaiting-response");
+    await x.receive([3, "7", response]);
+    await expect(operation.outcome).resolves.toEqual({ ok: true, value: response });
+    expect(x.written).toHaveLength(1);
   });
 });
 

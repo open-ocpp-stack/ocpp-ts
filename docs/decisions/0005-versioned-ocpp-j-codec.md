@@ -173,3 +173,78 @@ are decoded without extracting or verifying the signature (#54). Sending
 owed responses belongs to the RPC engine
 ([ADR 0011](0011-rpc-engine-on-decoded-messages.md) and, for the CALLRESULTERROR,
 [ADR 0013](0013-send-and-callresulterror.md), #21).
+
+## Amendment 2026-12-08: a CALLRESULT whose id cannot be read (#112)
+
+Until this amendment, a CALLRESULT whose message id cannot be read (missing,
+not a string, empty, or longer than 36 characters) was due a CALLERROR `"-1"`
+`RpcFrameworkError` on 2.0.1 and 2.1: an error response to a request, sent in
+reply to a response. The owner decided (#112), and row 5 of the
+[decoder decisions](../ocpp-j-codec.md#decoder-decisions) now shows:
+
+- **2.0.1: the frame is dropped.** P4-201 §4.2.3 (`p4-201.txt:572`, a
+  permission): "When a message contains any invalid OCPP and/or it is not
+  conform the JSON schema, the system is allowed to drop the message." No
+  SHALL asks for an answer: P2-201 FR.03 (`p2-201.txt:1174-1179`, SHALL) names
+  "an invalid OCPP request message" only, and P4-201 Table 3
+  (`p4-201.txt:418`, descriptive) describes a CALLERROR as an "Error response
+  to a request message".
+- **2.1: the frame is due a CALLRESULTERROR `"-1"` `RpcFrameworkError`.** P2-21
+  FR.06 (`p2-21.txt:1453-1456`, SHALL): when a side "receives an invalid OCPP
+  response message according to the JSON schemas / RPC Framework", it "SHALL
+  respond with a RPC Framework: CALLRESULTERROR." The code is the one whose
+  P4-21 §4.3 description fits, as on row 5 for a CALL.
+
+The `"-1"` id on that CALLRESULTERROR is an **SDK interpretation**, not a
+normative requirement. The pinned texts do not give it:
+
+- P4-21 §4.1.4 (`p4-21.txt:453-454`, MUST): "A message ID for a CALLRESULTERROR
+  message MUST be equal to that of the CALLRESULT message that caused the
+  CALLRESULTERROR message to be sent." No id can meet it when the CALLRESULT's
+  cannot be read.
+- P4-21 §4.2.3 defines `"-1"` for a CALLERROR only (`p4-21.txt:596`, SHALL):
+  "When also the MessageId cannot be read, the CALLERROR SHALL contain "-1" as
+  MessageId." Its reporting sentence names the CALLERROR too
+  (`p4-21.txt:592-593`, conditional SHALL): "When a server needs to report a
+  'failure to process the message', the server SHALL use a Message Type:
+  CALLERROR (MessageTypeNumber = 4)."
+- P4-21 §4.2.3 (`p4-21.txt:581`, descriptive): "CALLERROR and CALLRESULTERROR
+  are basically the same." The SDK reads it as extending the `"-1"` of the
+  CALLERROR to the CALLRESULTERROR, so that FR.06 is met. P4-21 §4.2.3 also
+  says that "the system is allowed to drop the message" (`p4-21.txt:598`): for
+  a CALLRESULT whose id cannot be read, the SDK does not use that permission
+  on 2.1, as FR.06 is the only duty that names a message type for an invalid
+  response. It does use it on 2.1 for a duplicate or an unmatched CALLRESULT,
+  which the session drops
+  ([ADR 0013](0013-send-and-callresulterror.md#callresulterror-sent)): a
+  duplicate has the id of a first reply that may have been processed, and an
+  unmatched one answers no known CALL, so no schema says that it is invalid.
+  The two cases are therefore not handled alike: an unreadable id is
+  answered, a duplicate or unmatched one is not.
+
+Unchanged: rows 1 and 2 (text that is not JSON, JSON that is not an array) and
+a CALL whose id cannot be read keep their CALLERROR `"-1"` on 2.x, 1.6 ignores
+every unreadable id, and an error frame or a SEND is never answered.
+
+Consequences:
+
+- Good, because 2.0.1 sends no request error in reply to a response, and 2.1
+  sends the message type that FR.06 names.
+- Good, because no loop follows: a CALLRESULTERROR is never answered.
+- Bad, because the 2.1 answer carries an id that P4-21 §4.1.4 does not allow
+  and §4.2.3 does not define for its type: a strict peer may drop it.
+- Bad, because 2.0.1 tells the peer nothing, and its CALL waits for its
+  timeout.
+- Neutral, because `"-1"` is reserved, on every edition: the session never
+  gives it to a CALL, and asks an id generator given by the application again
+  when it returns `"-1"`, as for an id in use (the default and seeded
+  generators produce UUIDs). No CALL in flight can therefore be settled by a
+  CALLERROR `"-1"` from the peer, nor by a 2.1 CALLRESULTERROR `"-1"`. Pinned
+  by `session-call-result-error.test.ts`.
+
+Confirmation: `wire-refusals.test.ts` (the due response per edition),
+`rpc-inbound.test.ts` (what the session writes, and that such a CALLRESULT
+settles no CALL), `session-call-result-error.test.ts` (no CALL is given the
+id `"-1"`), `websocket-malformed-frames.test.ts` and
+`websocket-unreadable-id.test.ts` (real sockets, both roles, per edition, with
+no error loop and a pending CALL left to its own reply).

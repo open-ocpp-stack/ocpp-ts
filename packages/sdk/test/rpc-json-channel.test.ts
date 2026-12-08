@@ -104,13 +104,19 @@ describe("JSON channel, incoming", () => {
 
 const longId = "x".repeat(37);
 
-// What is due: P4-201 and P4-21 §4.2.3 for "-1"; FR.06 of P2-21 for a CALLRESULT.
+// What is due: P4-201 and P4-21 §4.2.3 for "-1"; FR.06 of P2-21 for a CALLRESULT,
+// with "-1" when its id cannot be read.
 describe("JSON channel, refused frames", () => {
   describe.each(editions)("on %s", (version) => {
     const unreadable =
       version === "1.6"
         ? {}
         : { due: { kind: "error", messageId: "-1", code: "RpcFrameworkError" } };
+    // Dropped on 2.0.1 (P4-201 §4.2.3, "allowed to drop"), a CALLRESULTERROR on 2.1 (FR.06).
+    const unreadableResult =
+      version === "2.1"
+        ? { due: { kind: "result-error", messageId: "-1", code: "RpcFrameworkError" } }
+        : {};
     const wrapperCode = version === "1.6" ? "FormationViolation" : "RpcFrameworkError";
     const payloadCode = version === "1.6" ? "FormationViolation" : "ProtocolError";
     const error = (code: string) => ({ due: { kind: "error", messageId: "a-1", code } });
@@ -143,7 +149,12 @@ describe("JSON channel, refused frames", () => {
       [
         "a CALLRESULT without a readable id",
         [3, 1, {}],
-        { reason: "invalid-message-id", refused: "result", ...unreadable },
+        { reason: "invalid-message-id", refused: "result", ...unreadableResult },
+      ],
+      [
+        "a CALLRESULT with a long id",
+        [3, longId, {}],
+        { reason: "invalid-message-id", refused: "result", messageId: longId, ...unreadableResult },
       ],
       [
         "a CALLERROR with an empty id",

@@ -7,6 +7,7 @@ import {
   isVersion,
   maxMessageIdLength,
   signedCallArity,
+  unreadableMessageId as unreadableId,
   versionRules,
 } from "./frames.js";
 import type {
@@ -17,8 +18,6 @@ import type {
   FrameFor,
   RpcErrorCode,
 } from "./frames.js";
-
-const unreadableId = "-1"; // P4 §4.2.3
 
 const ignore = Object.freeze({ kind: "ignore" } as const);
 
@@ -43,6 +42,13 @@ function resultRefusal(
 /** Rows 1-2: the frame could not be read at all (P4 §4.2.3 "-1" rule; not specified on 1.6). */
 function unreadable(rules: Rules): AnyDue {
   return rules.unreadable ? callError(unreadableId, rules.unreadable.code) : ignore;
+}
+
+/** Row 5: the message id cannot be read, so the answer, if any, carries "-1". */
+function unreadableMessageId(rules: Rules, type: number): AnyDue {
+  if (!rules.unreadable?.messageTypes.includes(type)) return ignore;
+  if (type !== 3) return unreadable(rules);
+  return { kind: "call-result-error", messageId: unreadableId, code: rules.unreadable.code };
 }
 
 /**
@@ -100,12 +106,12 @@ function decode(raw: string, version: Version): DecodeResult<Version> {
       `Message type ${type} is not defined in OCPP ${version}`,
     );
   }
-  // Row 5: unreadable id (P4 §4.2.3, §4.3; empty or too long: not specified).
+  // Row 5: unreadable id (P4 §4.2.3, §4.3, P2-21 FR.06; empty or too long: not specified).
   if (!isNonEmptyString(id) || id.length > maxMessageIdLength) {
     return fail(
       "invalid-message-id",
       `Message id is not a string of 1 to ${maxMessageIdLength} characters`,
-      rules.unreadable?.messageTypes.includes(type) ? unreadable(rules) : ignore,
+      unreadableMessageId(rules, type),
     );
   }
   // Response owed for a refused CALL or CALLRESULT; other types are ignored.

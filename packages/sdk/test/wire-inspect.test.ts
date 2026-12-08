@@ -121,6 +121,9 @@ describe("createWireInspector metadata", () => {
       "unsupported-message-type",
     ],
     ["2.1", '[2,123,"Heartbeat",{}]', { messageType: 2 }, "invalid-message-id"],
+    // The response owed for an unreadable id is no part of an observation.
+    ["2.0.1", "[3,123,{}]", { messageType: 3 }, "invalid-message-id"],
+    ["2.1", "[3,123,{}]", { messageType: 3 }, "invalid-message-id"],
     ["2.1", '[2,"a","Heartbeat"]', { messageType: 2, messageId: "a" }, "invalid-arity"],
     ["2.1", '[9,"a"]', { messageType: 9, messageId: "a" }, "unknown-message-type"],
     ["2.1", '{"not":"an array"}', {}, "not-an-array"],

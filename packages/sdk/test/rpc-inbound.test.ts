@@ -88,6 +88,8 @@ const cutId = `${"x".repeat(36)}…`;
 describe.each(editions)("incoming messages on %s", (version) => {
   const wrapperCode = version === "1.6" ? "FormationViolation" : "RpcFrameworkError";
   const unreadable = version === "1.6" ? [] : [error("RpcFrameworkError", "-1")];
+  // Dropped on 2.0.1 (P4-201 §4.2.3, "allowed to drop"), a CALLRESULTERROR on 2.1 (FR.06).
+  const unreadableResult = version === "2.1" ? [[5, "-1", "RpcFrameworkError", "", {}]] : [];
   const longResult = { reason: "invalid-arity", messageType: 3, messageId: "1" };
   const resultError = (code: string) => (version === "2.1" ? [[5, "1", code, "", {}]] : []);
 
@@ -99,6 +101,7 @@ describe.each(editions)("incoming messages on %s", (version) => {
       [`a short ${type}`, [type, "1"]],
       [`a ${type} without an id`, [type, 1, "InternalError", "", {}]],
       [`a ${type} with a long id`, [type, longId, "InternalError", "", {}]],
+      [`a ${type} with the id "-1"`, [type, "-1", "RpcFrameworkError", "", {}]],
     ]),
   )("are not answered: %s", async (_, frame) => {
     const { written, receive } = open(version);
@@ -137,6 +140,18 @@ describe.each(editions)("incoming messages on %s", (version) => {
       unreadable,
     ],
     [
+      "a CALLRESULT without an id",
+      [3, 1, accepted],
+      { reason: "invalid-message-id", messageType: 3 },
+      unreadableResult,
+    ],
+    [
+      "a CALLRESULT with a long id",
+      [3, longId, accepted],
+      { reason: "invalid-message-id", messageType: 3, messageId: cutId },
+      unreadableResult,
+    ],
+    [
       "a short CALL",
       [2, "1", "Reset"],
       { reason: "invalid-arity", messageType: 2, messageId: "1" },
@@ -153,6 +168,28 @@ describe.each(editions)("incoming messages on %s", (version) => {
     const late = refusal === longResult ? [unmatched(3, "1")] : [];
     expect(faults().slice(1)).toEqual(late);
     expect(events).toHaveLength(1 + late.length + answers.length);
+  });
+
+  // "-1" read from the peer is a message id like any other, not the one of an unreadable frame.
+  it('read a malformed CALLRESULT whose id is "-1" as a reply to no CALL', async () => {
+    const { written, faults, receive } = open(version);
+    await receive([3, "-1", {}, {}]);
+    expect(written).toEqual([]);
+    expect(faults()).toEqual([
+      { type: "refused-frame", reason: "invalid-arity", messageType: 3, messageId: "-1" },
+      unmatched(3, "-1"),
+    ]);
+  });
+
+  it("settle no CALL with a CALLRESULT whose id cannot be read", async () => {
+    const csms = open(version, "csms");
+    const outcome = csms.call("Reset", resetOf(version));
+    let settled = false;
+    void outcome.then(() => (settled = true));
+    for (const id of [1, null, "", longId]) await csms.receive([3, id, accepted]);
+    expect(settled).toBe(false);
+    await csms.receive([3, "1", accepted]);
+    await expect(outcome).resolves.toEqual({ ok: true, value: accepted });
   });
 
   // The peer's id is cut to the 36 code units of J16 and P4 §4.1.4, then marked.

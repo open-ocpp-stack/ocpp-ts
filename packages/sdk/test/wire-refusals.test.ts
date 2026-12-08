@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { decodeFrame } from "../src/index.js";
 import type { DiagnosticReason, DueResponse, Version } from "../src/index.js";
+import { versionRules } from "../src/wire/frames.js";
 import { legacy as legacyVersions } from "./wire-versions.js";
 
 type Row<V extends Version> = readonly [
@@ -293,13 +294,6 @@ const modern: readonly Row<ModernVersion>[] = [
     unreadableAnswer,
   ],
   [
-    "5 CALLRESULT id not a string (P4 §4.2.3)",
-    "[3,null,{}]",
-    "invalid-message-id",
-    { messageType: 3 },
-    unreadableAnswer,
-  ],
-  [
     "5 CALLERROR id not a string (never answered, not specified)",
     '[4,{},"GenericError","",{}]',
     "invalid-message-id",
@@ -481,6 +475,27 @@ const v201: readonly Row<"2.0.1">[] = [
     ignore,
   ],
   [
+    "5 CALLRESULT id not a string, dropped (P4-201 §4.2.3 allowed to drop)",
+    "[3,null,{}]",
+    "invalid-message-id",
+    { messageType: 3 },
+    ignore,
+  ],
+  [
+    "5 CALLRESULT empty id, dropped (not specified)",
+    '[3,"",{}]',
+    "invalid-message-id",
+    { messageType: 3, messageId: "" },
+    ignore,
+  ],
+  [
+    "5 CALLRESULT id over 36 characters, dropped (P4-201 §4.1.4)",
+    `[3,"${tooLongId}",{}]`,
+    "invalid-message-id",
+    { messageType: 3, messageId: tooLongId },
+    ignore,
+  ],
+  [
     "6 CALLRESULT with 4 elements, no FR.06 on 2.0.1 (P4-201 §4.2.2)",
     '[3,"1",{},{}]',
     "invalid-arity",
@@ -501,6 +516,29 @@ const resultError = (messageId: string, code: "RpcFrameworkError" | "ProtocolErr
 
 // OCPP 2.1 only: CALLRESULTERROR (P2-21 FR.06), SEND never answered (P4-21 §4.2.4).
 const v21: readonly Row<"2.1">[] = [
+  // FR.06 owes a CALLRESULTERROR, which no id can match (P4-21 §4.1.4): "-1"
+  // is this SDK's reading, §4.2.3 defines it for a CALLERROR only.
+  [
+    "5 CALLRESULT id not a string (P2-21 FR.06, P4-21 §4.2.3)",
+    "[3,null,{}]",
+    "invalid-message-id",
+    { messageType: 3 },
+    resultError("-1", "RpcFrameworkError"),
+  ],
+  [
+    "5 CALLRESULT empty id (P2-21 FR.06, not specified)",
+    '[3,"",{}]',
+    "invalid-message-id",
+    { messageType: 3, messageId: "" },
+    resultError("-1", "RpcFrameworkError"),
+  ],
+  [
+    "5 CALLRESULT id over 36 characters (P2-21 FR.06, P4-21 §4.1.4)",
+    `[3,"${tooLongId}",{}]`,
+    "invalid-message-id",
+    { messageType: 3, messageId: tooLongId },
+    resultError("-1", "RpcFrameworkError"),
+  ],
   [
     "5 CALLRESULTERROR id not a string (never answered)",
     '[5,null,"ProtocolError","",{}]',
@@ -617,6 +655,14 @@ describe("decodeFrame refusals on OCPP 2.0.1 and 2.1", () => {
     expect(diagnostic).toStrictEqual({ reason, ...evidence, response });
     expect(message).toEqual(expect.any(String));
     expect(message).not.toBe("");
+  });
+});
+
+// P2-21 FR.06: only an edition with a CALLRESULTERROR answers a CALLRESULT.
+describe.each(Object.keys(versionRules) as Version[])("the OCPP %s decoder rules", (version) => {
+  it("answer an unreadable CALLRESULT id only where a CALLRESULTERROR exists", () => {
+    const { unreadable, callResultError } = versionRules[version];
+    expect(callResultError || !unreadable?.messageTypes.includes(3)).toBe(true);
   });
 });
 
