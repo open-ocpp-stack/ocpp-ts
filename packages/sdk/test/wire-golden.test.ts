@@ -56,10 +56,10 @@ const signed: readonly Golden[] = [
   ],
 ];
 
-// CALLRESULTERROR (5) and SEND (6): 2.1 only (P4-21 §4.2.4).
+// CALLRESULTERROR (5) and SEND (6): 2.1 only (P4-21 §4.1.3, §4.2.3, §4.2.4).
 const v21: readonly Golden[] = [
   [
-    "CALLRESULTERROR (P4-21 §4.2.4)",
+    "CALLRESULTERROR (P4-21 §4.2.3)",
     '[5,"19223201","ProtocolError","Tariff rejected",{"field":"tariffId"}]',
     [5, "19223201", "ProtocolError", "Tariff rejected", { field: "tariffId" }],
   ],
