@@ -56,7 +56,13 @@ const sdkEvents = () => [
     ok: true,
     response: { status: "Accepted" },
   },
-  { event: "connection-closed", identity: "OT-FABRIC-TEST-001", code: 1000, initiator: "local" },
+  {
+    event: "connection-closed",
+    identity: "OT-FABRIC-TEST-001",
+    code: 1001,
+    clean: true,
+    initiator: "local",
+  },
 ];
 
 const peerEvents = () => [
@@ -65,7 +71,7 @@ const peerEvents = () => [
   { event: "call-sent", messageId: "boot-1", action: "BootNotification" },
   { event: "call-received", messageId: "reset-1", action: "Reset", payload: { type: "Soft" } },
   { event: "call-answered", messageId: "reset-1", action: "Reset" },
-  { event: "connection-closed", code: 1000 },
+  { event: "connection-closed", code: 1001 },
 ];
 
 const bootResult = () => ({
@@ -129,6 +135,7 @@ test("asserts the SDK CSMS cell from both ends", () => {
   };
   assert.deepEqual(failed(csmsAssertions(cMh16, unclosed)), [
     "SDK closes the connection first",
+    "SDK closes the connection cleanly with 1001",
     "both ends report the same close code",
     "SDK emits connection-closed",
     "peer station exits 1 once the SDK closes the connection",
@@ -144,6 +151,7 @@ test("asserts the SDK CSMS cell from both ends", () => {
       "SDK session negotiates ocpp1.6",
       "peer session negotiates ocpp1.6",
       "SDK closes the connection first",
+      "SDK closes the connection cleanly with 1001",
       "SDK emits connection-opened",
       "SDK emits session-opened",
       "SDK emits connection-closed",
@@ -169,6 +177,7 @@ test("a station that closes the connection first fails the cell", () => {
   };
   assert.deepEqual(failed(csmsAssertions(cMh16, crashed)), [
     "SDK closes the connection first",
+    "SDK closes the connection cleanly with 1001",
     "peer emits connection-closed",
   ]);
 
@@ -190,6 +199,24 @@ test("a station that closes the connection first fails the cell", () => {
     ),
   };
   assert.deepEqual(failed(csmsAssertions(cMh16, noPeerCode)), []);
+});
+
+test("an abnormal close by the SDK fails the cell", () => {
+  const observed = { sdk: sdkEvents(), peer: peerEvents(), boot: bootResult(), peerExit: 1 };
+  // The SDK initiates the close, both ends agree on the code, but the
+  // connection drops instead of closing normally.
+  const dropped = {
+    ...observed,
+    sdk: sdkEvents().map((event) =>
+      event.event === "connection-closed" ? { ...event, code: 1006, clean: false } : event,
+    ),
+    peer: peerEvents().map((event) =>
+      event.event === "connection-closed" ? { ...event, code: 1006 } : event,
+    ),
+  };
+  assert.deepEqual(failed(csmsAssertions(cMh16, dropped)), [
+    "SDK closes the connection cleanly with 1001",
+  ]);
 });
 
 /**

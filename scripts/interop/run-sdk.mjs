@@ -129,6 +129,13 @@ export function csmsAssertions(cell, { sdk, peer, boot, peerExit }) {
     // A station that crashed or closed on its own would leave the SDK a
     // remote close: the cell asserts that the SDK ended the session.
     { name: "SDK closes the connection first", ok: sdkClosed?.initiator === "local" },
+    // sdk-csms.mjs ends with close(listener), and a listener closes its
+    // connections with 1001, going away (transports/websocket/listen.ts),
+    // not 1000: anything else, or an unclean close, is a dropped connection.
+    {
+      name: "SDK closes the connection cleanly with 1001",
+      ok: sdkClosed?.clean === true && sdkClosed.code === 1001,
+    },
     {
       name: "both ends report the same close code",
       ok: peerClosed?.code === undefined || sdkClosed?.code === peerClosed.code,
