@@ -15,6 +15,10 @@ const rules = (value) => findSecrets(value).map(({ rule }) => rule);
 test.each([
   ["an HTTP Basic credential", "Authorization: Basic dXNlcjpwYXNzd29yZA==", "http-credential"],
   ["an HTTP Bearer credential", "Bearer eyJhbGciOiJIUzI1NiJ9.e30.x", "http-credential"],
+  ["a lowercase dotted Bearer credential", "Bearer abc.def.ghi", "http-credential"],
+  ["a Basic credential", "Basic dXNlcjpwYXNz", "http-credential"],
+  ["a PEM private key", "-----BEGIN PRIVATE KEY-----\nMIIE\n", "private-key"],
+  ["a PEM EC private key", "x -----BEGIN EC PRIVATE KEY----- y", "private-key"],
   ["a URL with a user and a password", "ws://station:s3cret@csms:9000/ocpp/X", "url-userinfo"],
   ["a URL with a user", "https://token@example.com/", "url-userinfo"],
   ["a classic GitHub token", "ghp_" + "a1B2".repeat(9), "github-token"],
@@ -41,6 +45,10 @@ test.each([
 test.each([
   ["a word after Basic", "Security profile 1 uses Basic authentication"],
   ["a word after Bearer", "the Bearer token is not sent"],
+  ["a capitalised word after Basic", "The station uses Basic Authentication"],
+  ["a capitalised word after Basic, then a period", "It uses Basic Authentication."],
+  ["a capitalised word after Bearer", "Send a Bearer Credential"],
+  ["a PEM certificate", "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----"],
   ["a URL without user information", "ws://host.docker.internal:<port>/ocpp/X"],
   ["an at sign outside the authority", "ws://csms:9000/ocpp/a@b"],
   ["an e-mail address", "someone@example.com"],
@@ -84,6 +92,86 @@ test.each([
   ["an OCPP idTag", { idTag: "04E91C5A" }],
   ["an OCPP idToken", { idToken: { idToken: "04E91C5A", type: "ISO14443" } }],
   ["a key that only contains a secret name", { secretary: "x", passwordless: "y" }],
+])("lets %s through", (_, value) => {
+  assert.deepEqual(findSecrets(value), []);
+});
+
+test.each([
+  [
+    "a 1.6 ChangeConfiguration request",
+    [2, "1", "ChangeConfiguration", { key: "AuthorizationKey", value: "0123456789abcdef" }],
+    "$[3].value",
+  ],
+  [
+    "a 1.6 GetConfiguration result",
+    [3, "1", { configurationKey: [{ key: "authorizationkey", readonly: false, value: "s3" }] }],
+    "$[2].configurationKey[0].value",
+  ],
+  [
+    "a 2.0.1 SetVariables request",
+    {
+      setVariableData: [
+        {
+          attributeValue: "s3cret-password",
+          component: { name: "SecurityCtrlr" },
+          variable: { name: "BasicAuthPassword" },
+        },
+      ],
+    },
+    "$.setVariableData[0].attributeValue",
+  ],
+  [
+    "a 2.0.1 GetVariables result",
+    {
+      getVariableResult: [
+        {
+          attributeStatus: "Accepted",
+          attributeValue: "s3cret-password",
+          component: { name: "SecurityCtrlr" },
+          variable: { name: "BasicAuthPassword" },
+        },
+      ],
+    },
+    "$.getVariableResult[0].attributeValue",
+  ],
+  [
+    "a 2.0.1 NotifyReport request",
+    {
+      reportData: [
+        {
+          component: { name: "SecurityCtrlr" },
+          variable: { name: "BasicAuthPassword" },
+          variableAttribute: [{ type: "Actual" }, { type: "Target", value: "s3cret" }],
+        },
+      ],
+    },
+    "$.reportData[0].variableAttribute[1].value",
+  ],
+])("flags the value of a secret setting in %s", (_, value, path) => {
+  assert.deepEqual(findSecrets(value), [{ path, rule: "secret-setting" }]);
+});
+
+test.each([
+  ["a 1.6 GetConfiguration request", { key: ["AuthorizationKey", "HeartbeatInterval"] }],
+  ["a 1.6 secret key with an empty value", { key: "AuthorizationKey", value: "" }],
+  ["a 1.6 secret key without a value", { key: "AuthorizationKey", readonly: true }],
+  ["a 1.6 setting that is no secret", { key: "HeartbeatInterval", value: "300" }],
+  [
+    "a 2.0.1 GetVariables request",
+    { getVariableData: [{ component: { name: "X" }, variable: { name: "BasicAuthPassword" } }] },
+  ],
+  [
+    "a 2.0.1 report without a value",
+    {
+      reportData: [
+        { variable: { name: "BasicAuthPassword" }, variableAttribute: [{ type: "Actual" }] },
+      ],
+    },
+  ],
+  [
+    "a 2.0.1 variable that is no secret",
+    { variable: { name: "HeartbeatInterval" }, attributeValue: "300" },
+  ],
 ])("lets %s through", (_, value) => {
   assert.deepEqual(findSecrets(value), []);
 });

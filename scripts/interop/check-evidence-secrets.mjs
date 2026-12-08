@@ -10,9 +10,15 @@ import { fileURLToPath } from "node:url";
 // Rules on the value of any string. OCPP identifiers (idTag, idToken) are no
 // secrets, so no rule looks at those keys.
 const valueRules = [
-  // A token68 of 8 characters or more that is not a plain lowercase word: "Basic
-  // authentication" is prose, "Basic dXNlcjpwYXNz" is a credential.
-  ["http-credential", /\b(?:Basic|Bearer) +(?![a-z]+\b)[\w.~+/-]{8,}=*/],
+  // A token68 of 8 characters or more that is not a plain word, lowercase or
+  // capitalised: "Basic Authentication." is prose, "Basic dXNlcjpwYXNz" and
+  // "Bearer abc.def.ghi" are credentials. A word ends where no token68
+  // character follows, or at a period that ends the sentence.
+  [
+    "http-credential",
+    /\b(?:Basic|Bearer) +(?![A-Z]?[a-z]+(?![\w~+/=-]|\.[\w.~+/-]))[\w.~+/-]{8,}=*/,
+  ],
+  ["private-key", /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
   ["url-userinfo", /\b[a-z][\w+.-]*:\/\/[^\s/?#@]+@/i],
   ["github-token", /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,})/],
   // Not inside a URL path or a relative path: the character before the slash
@@ -42,8 +48,34 @@ const secretKeys = new Set(
 const member = (path, key) =>
   /^[A-Za-z_$][\w$]*$/.test(key) ? `${path}.${key}` : `${path}[${JSON.stringify(key)}]`;
 
+const namesSecret = (name) => typeof name === "string" && secretKeys.has(name.toLowerCase());
+const filled = (value) => typeof value === "string" && value !== "";
+
 /**
- * Lists the credentials and host paths of a parsed JSON value, in document order.
+ * The filled values of a setting whose name is a secret, where the name is a
+ * value rather than a key: a 1.6 configuration key ({ key, value }), or a 2.x
+ * device-model variable ({ variable: { name }, attributeValue } or
+ * variableAttribute[].value).
+ */
+function secretSettings(object, path) {
+  const paths = [];
+  if (namesSecret(object.key) && filled(object.value)) paths.push(member(path, "value"));
+  if (namesSecret(object.variable?.name)) {
+    if (filled(object.attributeValue)) paths.push(member(path, "attributeValue"));
+    if (Array.isArray(object.variableAttribute)) {
+      object.variableAttribute.forEach((attribute, index) => {
+        if (filled(attribute?.value)) {
+          paths.push(`${member(path, "variableAttribute")}[${index}].value`);
+        }
+      });
+    }
+  }
+  return paths.map((settingPath) => ({ path: settingPath, rule: "secret-setting" }));
+}
+
+/**
+ * Lists the credentials and host paths of a parsed JSON value, in document
+ * order; the secret settings of an object come after its members' findings.
  * @returns {{ path: string, rule: string }[]}
  */
 export function findSecrets(value, path = "$", key = undefined) {
@@ -60,9 +92,9 @@ export function findSecrets(value, path = "$", key = undefined) {
     return value.flatMap((item, index) => findSecrets(item, `${path}[${index}]`));
   }
   if (value !== null && typeof value === "object") {
-    return Object.entries(value).flatMap(([name, item]) =>
-      findSecrets(item, member(path, name), name),
-    );
+    return Object.entries(value)
+      .flatMap(([name, item]) => findSecrets(item, member(path, name), name))
+      .concat(secretSettings(value, path));
   }
   return [];
 }
