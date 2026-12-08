@@ -668,11 +668,33 @@ OCPP names no close code (J16, J201, J21). These are implementation policy:
 | 1011 | the `ids` port of the endpoint threw while opening the session, or the session failed to open                        |
 | —    | a write beyond `writeTimeoutMs`, or a missed pong: terminated, or else closed with 1001 and ended by the SDK as 1006 |
 
-A station on `globalClient` cannot send 1009: a WHATWG `WebSocket` lets a
-script close with 1000 or 3000–4999 only (`closable` in `global-client.ts`),
-so it closes without a code and the peer receives 1005, under Node.js 26.13.1
-and Bun 1.4.5 alike. Its `connection-closed` still tells 1009, clean, with the
-initiator `limit` (tests pin it on both runtimes).
+A station on `globalClient` sends none of the reserved codes it closes with:
+a WHATWG `WebSocket` throws on `close(code)` unless `code` is 1000 or in
+3000–4999 ([WebSockets Standard, `close()`][whatwg-close]), so `closable` in
+`global-client.ts` closes it without a code and the peer receives 1005. Its
+`connection-closed` still tells the code the SDK chose:
+
+- 1009, clean, initiator `limit`: pinned under Node.js 26.13.1 and Bun 1.4.5.
+- 1003, clean, initiator `limit`: pinned under Node.js 26.13.1.
+- 1011, when the session fails to open: follows from `closable` alone.
+
+Two of these codes are not told that way:
+
+- 1011, when the `ids` port throws: no connection was told, so no
+  `connection-closed` comes, and `connectWebSocket` rejects with the error of
+  the port; the peer receiving 1005 is pinned under Node.js 26.13.1.
+- 1001, which stands in for the `terminate` a WHATWG `WebSocket` lacks after a
+  write beyond `maxBufferedBytes` (`globalClient` has no ping, so no pong is
+  ever missed): `connection-closed` then reports 1006, not clean, initiator
+  `limit`, pinned under Node.js 26.13.1 by
+  [`websocket-unreported-writes.test.ts`](../packages/sdk/test/websocket-unreported-writes.test.ts).
+
+1002 is never asked of `globalClient`: a WHATWG `WebSocket` fails a handshake
+whose response acknowledges none of the subprotocols offered, so the station
+reports a `network` failure and opens no connection (probed under Node.js
+26.13.1).
+
+[whatwg-close]: https://websockets.spec.whatwg.org/#dom-websocket-close
 
 ### Compression
 
@@ -1122,7 +1144,9 @@ What each runtime can do, from the tests of this repository, run on Node.js
 26.13.1 and Bun 1.4.5 (see `global-client.ts` and `bun-server.ts`), probes of
 Node.js 24, and `package:verify`, whose station exchanges a BootNotification
 with `ws` and with `globalClient` on Node.js 22.13.0, 24.0.0, 24.22.3 and
-26.0.0. No browser is tested here.
+26.0.0. No browser is tested here. The
+[runtime and interoperability matrix](interop/README.md#supported-runtime-and-interoperability-matrix)
+links the evidence for each runtime, adapter and pinned peer.
 
 | Capability                                               | Node.js, `ws`            | Node.js, global `WebSocket`             | Bun                                                                         | Browser (untested)  |
 | -------------------------------------------------------- | ------------------------ | --------------------------------------- | --------------------------------------------------------------------------- | ------------------- |

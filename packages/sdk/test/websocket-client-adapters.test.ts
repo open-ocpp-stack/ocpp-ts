@@ -250,3 +250,58 @@ describe("a station through globalClient, sent a text beyond maxFrameBytes", () 
     expect(connection.state).toBe("closed");
   });
 });
+
+describe("a station through globalClient, closing with a code its runtime refuses", () => {
+  it("ends the connection with limit binary-frame on a binary frame, the peer receiving no close code", async () => {
+    const { wss, url } = await server();
+    const received: number[] = [];
+    wss.on("connection", (ws) => {
+      ws.on("close", (code) => void received.push(code));
+      ws.send(Buffer.from([1, 2, 3]));
+    });
+    const station = createStation({ offers: [offer16] });
+    const told: EndpointEvent[] = [];
+    for (const type of ["limit", "connection-closed"] as const) {
+      onEvent(station, type, (event) => void told.push(event));
+    }
+    const connection = unwrap(
+      await connectWebSocket(station, {
+        url: `${url}/ocpp`,
+        identity: "CP1",
+        client: globalClient(),
+        limits: { pingIntervalMs: 0 },
+      }),
+    );
+    later(() => close(connection));
+    await until(() => received.length > 0 && told.some(({ type }) => type === "connection-closed"));
+    expect(told[0]).toMatchObject({ type: "limit", bound: "binary-frame", identity: "CP1" });
+    // The station tells the code it chose; a WHATWG `WebSocket` lets a script
+    // close with 1000 or 3000-4999 only, so its runtime sends none.
+    expect(told[1]).toMatchObject({ code: 1003, clean: true, initiator: "limit" });
+    expect(received).toStrictEqual([1005]);
+  });
+
+  it("closes without a code when the ids port throws, which 1011 stands for", async () => {
+    const { wss, url } = await server();
+    const received: number[] = [];
+    wss.on("connection", (ws) => void ws.on("close", (code) => void received.push(code)));
+    const error = new Error("Faulty ids");
+    const station = createStation({
+      offers: [offer16],
+      ids: {
+        next: () => {
+          throw error;
+        },
+      },
+    });
+    const told: EndpointEvent[] = [];
+    onEvent(station, "connection-closed", (event) => void told.push(event));
+    await expect(
+      connectWebSocket(station, { url: `${url}/ocpp`, identity: "CP1", client: globalClient() }),
+    ).rejects.toBe(error);
+    await until(() => received.length > 0);
+    expect(received).toStrictEqual([1005]);
+    // No connection was told, so none is closed.
+    expect(told).toStrictEqual([]);
+  });
+});

@@ -141,6 +141,9 @@ installation boundary.
 
 ## Verification
 
+The [runtime and interoperability matrix](interop/README.md#supported-runtime-and-interoperability-matrix)
+shows which runtime, adapter and peer each check below covers.
+
 Bun uses the isolated linker with hoisting disabled to expose undeclared
 workspace dependencies. CI verifies the frozen installation. Knip checks
 unused dependencies and code with the nineteen public SDK entry points declared.

@@ -82,7 +82,7 @@ const modernCases: readonly Case[] = [
   ["signed CALL with an empty id", [2, "", {}, "Heartbeat-Signed", {}], "invalid-message-id"],
 ];
 
-// OCPP 2.0.1 defines types 2-4 only (E201 §4.1); 2.1 adds 5 and 6 (P4-21 §4.2.4).
+// OCPP 2.0.1 defines types 2-4 only (E201 §4.1); 2.1 adds 5 and 6 (P4-21 §4.1.3, §4.2.3, §4.2.4).
 const v201: readonly Case[] = [
   [
     "CALLRESULTERROR (5) not in 2.0.1",
@@ -167,7 +167,7 @@ const accepted: readonly Accepted[] = [
   ...modern.flatMap((version) => modernOnly.map((row): Accepted => [version, ...row])),
   [
     "2.1",
-    "CALLRESULTERROR (P4-21 §4.2.4)",
+    "CALLRESULTERROR (P4-21 §4.2.3)",
     [5, "19223201", "ProtocolError", "Bad tariff", { field: "x" }],
   ],
   ["2.1", "SEND (P4-21 §4.2.4)", [6, "19223201", "NotifyPeriodicEventStream", { id: 1 }]],
