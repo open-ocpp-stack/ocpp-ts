@@ -34,6 +34,17 @@ import { schemas as v21 } from "@open-ocpp-stack/ocpp-ts/validation/v21";
 
 const print = (record) => process.stdout.write(JSON.stringify(record) + "\n");
 
+// The first line: the runtime this program observes and the transport it
+// serves through, which run-sdk.mjs asserts against the cell's runtime. No
+// version number, so that the evidence is the same on every machine.
+const { Bun } = globalThis;
+const bun = process.versions.bun !== undefined;
+print({
+  event: "runtime",
+  runtime: bun ? "bun" : "node",
+  transport: bun ? "bunServerAdapter" : "wsServerAdapter",
+});
+
 /** The value of `--name`, or `fallback`. */
 const option = (name, fallback) => {
   const at = process.argv.indexOf("--" + name);
@@ -168,8 +179,7 @@ const onConnection = ({ session, identity, connectionId }) => {
   });
 };
 
-const { Bun } = globalThis;
-if (Bun !== undefined) {
+if (bun) {
   // `listenWebSocket` first: `Bun.serve` reads the frame limit it sets.
   const server = bunServerAdapter();
   listener = listenWebSocket(csms, { server, onConnection });

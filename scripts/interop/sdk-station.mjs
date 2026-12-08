@@ -36,6 +36,16 @@ import { schemas as v21 } from "@open-ocpp-stack/ocpp-ts/validation/v21";
 
 const print = (record) => process.stdout.write(JSON.stringify(record) + "\n");
 
+// The first line: the runtime this program observes and the client it
+// connects through, which run-sdk.mjs asserts against the cell's runtime. No
+// version number, so that the evidence is the same on every machine.
+const bun = process.versions.bun !== undefined;
+print({
+  event: "runtime",
+  runtime: bun ? "bun" : "node",
+  transport: bun ? "globalClient" : "wsClient",
+});
+
 /** The value of `--name`, or `fallback`. */
 const option = (name, fallback) => {
   const at = process.argv.indexOf("--" + name);
@@ -118,8 +128,7 @@ onEvent(
 // repository's root: a specifier in a variable keeps knip from reading it as
 // one, as examples/websocket-station.ts does.
 const modules = { ws: "ws" };
-const client =
-  globalThis.Bun === undefined ? wsClient((await import(modules.ws)).default) : globalClient();
+const client = bun ? globalClient() : wsClient((await import(modules.ws)).default);
 const connected = await connectWebSocket(station, { url, identity, client });
 if (!connected.ok) {
   print({ event: "connect-failed", failure: connected.error.kind });

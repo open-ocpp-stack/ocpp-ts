@@ -77,7 +77,20 @@ test("an output directory that already exists is a usage error", () => {
   }
 });
 
-const sdkEvents = (version = "1.6") => [
+// The first line of each SDK program: the runtime it observed and the
+// transport it picked for it (sdk-csms.mjs, sdk-station.mjs).
+const transports = {
+  csms: { node: "wsServerAdapter", bun: "bunServerAdapter" },
+  station: { node: "wsClient", bun: "globalClient" },
+};
+const runtimeRecord = (role, runtime = "node") => ({
+  event: "runtime",
+  runtime,
+  transport: transports[role][runtime],
+});
+
+const sdkEvents = (version = "1.6", runtime = "node") => [
+  runtimeRecord("csms", runtime),
   { event: "listening", port: 50123 },
   { event: "connection-opened", identity: "OT-FABRIC-TEST-001", connectionId: "c1" },
   { event: "session-opened", identity: "OT-FABRIC-TEST-001", subprotocol: "ocpp" + version },
@@ -189,6 +202,7 @@ test.each(csmsEditions)(
     ]);
 
     assertFailed({ sdk: [], peer: [], boot: null, peerExit: null }, [
+      "SDK runs under node through wsServerAdapter",
       "peer BootNotification is Accepted",
       "BootNotification message ids correlate",
       "SDK Reset result is Accepted",
@@ -400,10 +414,15 @@ test("an abnormal close by the SDK fails the cell", () => {
 test("asserts the Bun cells' clean closes, and fails them on an abnormal one", () => {
   const bunCsms = cell("C-mh-16-bun");
   const bunStation = cell("S-go-16-bun");
-  const csms = { sdk: sdkEvents(), peer: peerEvents(), boot: bootResult(), peerExit: 1 };
+  const csms = {
+    sdk: sdkEvents("1.6", "bun"),
+    peer: peerEvents(),
+    boot: bootResult(),
+    peerExit: 1,
+  };
   // The ocpp-go CSMS reports no close code (null).
   const station = {
-    sdk: stationSdkEvents(),
+    sdk: stationSdkEvents("1.6", "Soft", "bun"),
     peer: csmsPeerEvents().map((event) =>
       event.event === "connection-closed" ? { ...event, code: null } : event,
     ),
@@ -425,6 +444,93 @@ test("asserts the Bun cells' clean closes, and fails them on an abnormal one", (
   ]);
   assert.deepEqual(failed(stationAssertions(bunStation, dropped(station))), [
     "SDK closes the connection cleanly with 1000",
+  ]);
+});
+
+// Each SDK program prints, first, the runtime it observed and the transport
+// it picked: nothing else in a cell's evidence tells a Bun run from a Node
+// one, since the cell's id and runtime come from its static definition.
+test("fails a cell whose SDK program did not first report the cell's runtime and transport", () => {
+  const csms = (sdk) => ({
+    sdk,
+    peer: peerEvents(),
+    boot: bootResult(),
+    peerExit: 1,
+  });
+  const station = (sdk) => ({
+    sdk,
+    peer: csmsPeerEvents().map((event) =>
+      event.event === "connection-closed" ? { ...event, code: null } : event,
+    ),
+    reset: resetResult(),
+    peerExit: 0,
+  });
+  const csmsEvents = (record) => [record, ...sdkEvents().slice(1)];
+  const stationEvents = (record) => [record, ...stationSdkEvents().slice(1)];
+  const withoutRecord = (events) => events.slice(1);
+  const bunCsms = cell("C-mh-16-bun");
+  const bunStation = cell("S-go-16-bun");
+
+  // The matching record passes, in both roles and both runtimes.
+  assert.deepEqual(failed(csmsAssertions(cMh16, csms(sdkEvents()))), []);
+  assert.deepEqual(failed(csmsAssertions(bunCsms, csms(sdkEvents("1.6", "bun")))), []);
+  assert.deepEqual(failed(stationAssertions(sGo16, station(stationSdkEvents()))), []);
+  assert.deepEqual(
+    failed(stationAssertions(bunStation, station(stationSdkEvents("1.6", "Soft", "bun")))),
+    [],
+  );
+
+  // A Bun cell that ran under Node, or whose program printed no record.
+  const bunCsmsFailed = ["SDK runs under bun through bunServerAdapter"];
+  assert.deepEqual(failed(csmsAssertions(bunCsms, csms(sdkEvents()))), bunCsmsFailed);
+  assert.deepEqual(
+    failed(csmsAssertions(bunCsms, csms(withoutRecord(sdkEvents("1.6", "bun"))))),
+    bunCsmsFailed,
+  );
+  const bunStationFailed = ["SDK runs under bun through globalClient"];
+  assert.deepEqual(
+    failed(stationAssertions(bunStation, station(stationSdkEvents()))),
+    bunStationFailed,
+  );
+  assert.deepEqual(
+    failed(
+      stationAssertions(bunStation, station(withoutRecord(stationSdkEvents("1.6", "Soft", "bun")))),
+    ),
+    bunStationFailed,
+  );
+
+  // A Node cell that ran under Bun.
+  assert.deepEqual(failed(csmsAssertions(cMh16, csms(sdkEvents("1.6", "bun")))), [
+    "SDK runs under node through wsServerAdapter",
+  ]);
+  assert.deepEqual(
+    failed(stationAssertions(sGo16, station(stationSdkEvents("1.6", "Soft", "bun")))),
+    ["SDK runs under node through wsClient"],
+  );
+
+  // The right runtime through another transport, or a record that is not
+  // the program's first line.
+  assert.deepEqual(
+    failed(
+      csmsAssertions(
+        cMh16,
+        csms(csmsEvents({ ...runtimeRecord("csms"), transport: "bunServerAdapter" })),
+      ),
+    ),
+    ["SDK runs under node through wsServerAdapter"],
+  );
+  assert.deepEqual(
+    failed(
+      stationAssertions(
+        sGo16,
+        station(stationEvents({ ...runtimeRecord("station"), transport: "globalClient" })),
+      ),
+    ),
+    ["SDK runs under node through wsClient"],
+  );
+  const [record, ...rest] = sdkEvents();
+  assert.deepEqual(failed(csmsAssertions(cMh16, csms([...rest, record]))), [
+    "SDK runs under node through wsServerAdapter",
   ]);
 });
 
@@ -605,7 +711,8 @@ test("refuses to run a SEND or CALLRESULTERROR cell, which no runner drives", ()
 
 const stationId = "OT-FABRIC-TEST-001";
 
-const stationSdkEvents = (version = "1.6", reset = "Soft") => [
+const stationSdkEvents = (version = "1.6", reset = "Soft", runtime = "node") => [
+  runtimeRecord("station", runtime),
   { event: "connection-opened", identity: stationId, connectionId: "c1" },
   {
     event: "session-opened",
@@ -765,6 +872,7 @@ test.each(stationEditions)(
     assert.deepEqual(
       failed(stationAssertions(edition, { sdk: [], peer: [], reset: null, peerExit: null })),
       [
+        "SDK runs under node through wsClient",
         "SDK BootNotification is Accepted",
         "BootNotification message ids correlate",
         "peer Reset result is Accepted",
@@ -851,12 +959,12 @@ function fakeStation(calls, { version, reset } = stationEditions[0]) {
   const booted = new Promise((done) => (onBooted = done));
   sdk.boot = () => {
     calls.push(["<booted>"]);
-    onBooted(sdk.events[2]);
+    onBooted(sdk.events[3]);
   };
   // A station whose BootNotification got no answer reports no result and
   // exits 1, and the wait ends empty.
   sdk.fail = () => {
-    sdk.events.splice(0, sdk.events.length, ...sdk.events.slice(0, 2));
+    sdk.events.splice(0, sdk.events.length, ...sdk.events.slice(0, 3));
     sdk.exit(1);
     onBooted(undefined);
   };

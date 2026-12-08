@@ -200,7 +200,8 @@ mapped with `--add-host=host.docker.internal:host-gateway`. The SDK listens on
 `0.0.0.0` at an ephemeral port, so the host must accept connections from
 Docker's networks. Once its arguments are checked, the harness checks
 `docker info` before it creates or runs anything.
-Node and Bun are the versions pinned in `mise.toml`.
+Node and Bun are the versions pinned in `mise.toml`. A default run needs both
+(`mise install`); `--runtime node` runs without Bun.
 
 ```sh
 mise exec -- bun run build

@@ -115,6 +115,32 @@ const find = (events, predicate) => events.find((event) => event && predicate(ev
 // report the subprotocol of the cell's edition.
 const unexposedSubprotocol = new Set(["lorenzodonini"]);
 
+// The transport each SDK program picks, by role and runtime: sdk-csms.mjs
+// serves through `ws` under Node and `Bun.serve` under Bun, sdk-station.mjs
+// connects through `ws` under Node and Bun's global WebSocket under Bun.
+const sdkTransports = {
+  csms: { node: "wsServerAdapter", bun: "bunServerAdapter" },
+  station: { node: "wsClient", bun: "globalClient" },
+};
+
+/**
+ * The SDK program's first line reports the runtime it observed and the
+ * transport it picked: the only record of either in a cell's evidence,
+ * since the cell's id and runtime come from its static definition.
+ */
+function runtimeAssertion(cell, sdk) {
+  const transport = sdkTransports[cell.sdkRole]?.[cell.runtime];
+  const [first] = sdk;
+  return {
+    name: "SDK runs under " + cell.runtime + " through " + transport,
+    ok:
+      transport !== undefined &&
+      first?.event === "runtime" &&
+      first.runtime === cell.runtime &&
+      first.transport === transport,
+  };
+}
+
 /**
  * The assertions of a cell where the SDK is the CSMS and the peer the
  * station, from both ends: the peer's result document and events
@@ -137,6 +163,7 @@ export function csmsAssertions(cell, { sdk, peer, boot, peerExit }) {
   const sdkClosed = find(sdk, (event) => event.event === "connection-closed");
   const peerClosed = find(peer, (event) => event.event === "connection-closed");
   return [
+    runtimeAssertion(cell, sdk),
     {
       name: "peer BootNotification is Accepted",
       ok:
@@ -271,6 +298,7 @@ export function stationAssertions(cell, { sdk, peer, reset, peerExit }) {
   const sdkClosed = find(sdk, (event) => event.event === "connection-closed");
   const peerClosed = find(peer, (event) => event.event === "connection-closed");
   return [
+    runtimeAssertion(cell, sdk),
     {
       name: "SDK BootNotification is Accepted",
       ok: booted?.ok === true && booted.response?.status === "Accepted",
