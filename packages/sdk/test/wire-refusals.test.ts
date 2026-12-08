@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { decodeFrame } from "../src/index.js";
 import type { DiagnosticReason, DueResponse, Version } from "../src/index.js";
+import { versionRules } from "../src/wire/frames.js";
 import { legacy as legacyVersions } from "./wire-versions.js";
 
 type Row<V extends Version> = readonly [
@@ -654,6 +655,14 @@ describe("decodeFrame refusals on OCPP 2.0.1 and 2.1", () => {
     expect(diagnostic).toStrictEqual({ reason, ...evidence, response });
     expect(message).toEqual(expect.any(String));
     expect(message).not.toBe("");
+  });
+});
+
+// P2-21 FR.06: only an edition with a CALLRESULTERROR answers a CALLRESULT.
+describe.each(Object.keys(versionRules) as Version[])("the OCPP %s decoder rules", (version) => {
+  it("answer an unreadable CALLRESULT id only where a CALLRESULTERROR exists", () => {
+    const { unreadable, callResultError } = versionRules[version];
+    expect(callResultError || !unreadable?.messageTypes.includes(3)).toBe(true);
   });
 });
 

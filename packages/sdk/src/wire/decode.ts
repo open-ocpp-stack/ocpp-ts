@@ -49,7 +49,6 @@ function unreadable(rules: Rules): AnyDue {
 function unreadableMessageId(rules: Rules, type: number): AnyDue {
   if (!rules.unreadable?.messageTypes.includes(type)) return ignore;
   if (type !== 3) return unreadable(rules);
-  if (!rules.callResultError || !rules.unreadable) return ignore;
   return { kind: "call-result-error", messageId: unreadableId, code: rules.unreadable.code };
 }
 

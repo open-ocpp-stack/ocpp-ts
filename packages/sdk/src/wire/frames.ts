@@ -144,17 +144,20 @@ type VersionRules<V extends Version> = {
   readonly signedCall: boolean;
   /**
    * Answer owed, with id `"-1"` and `code` (P4 §4.2.3, §4.3), when a frame
-   * cannot be read, and when its message id cannot be on `messageTypes`. A
+   * cannot be read, and when one of `messageTypes` has an unreadable id. A
    * CALLERROR, but for a CALLRESULT: a CALLRESULTERROR (P2-21 FR.06 "SHALL"),
    * whose id no reply can match (P4-21 §4.1.4 "MUST"); `"-1"` on it is this
    * SDK's reading, P4-21 §4.2.3 defining it for a CALLERROR. Other types are
    * dropped, which the receiver "is allowed to" (P4-201 and P4-21 §4.2.3).
-   * Absent: all such frames are ignored (not specified on 1.6).
+   * Absent: all such frames are ignored (not specified on 1.6, which cannot
+   * set it).
    */
-  readonly unreadable?: {
-    readonly code: RpcErrorCode<V>;
-    readonly messageTypes: readonly number[];
-  };
+  readonly unreadable?: "RpcFrameworkError" extends RpcErrorCode<V>
+    ? {
+        readonly code: RpcErrorCode<V>;
+        readonly messageTypes: readonly number[];
+      }
+    : never;
   /** Code for a CALL whose wrapper (arity, action) is malformed (by table description). */
   readonly wrapperCode: RpcErrorCode<V>;
   /** Code for a CALL whose payload is malformed ("not conform the PDU structure"). */

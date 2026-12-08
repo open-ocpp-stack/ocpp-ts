@@ -146,6 +146,22 @@ describe.each(everywhere)("on $version, a $role", ({ version, role, answers }) =
     });
     expect(x.written).toHaveLength(1);
   });
+
+  // The answer to a CALLRESULT whose id cannot be read carries "-1" on 2.1,
+  // but that frame was never a reply to the CALL that has the same id.
+  it('leaves a CALL whose own id is "-1" to the CALLRESULT that carries it', async () => {
+    const x = open(version, role, { ids: { next: () => "-1" } });
+    const operation = x.submit();
+    await x.receive([3, 1, response]);
+    await x.receive([3, "x".repeat(37), response]);
+    expect(operation.state).toBe("awaiting-response");
+    expect(x.written.slice(1)).toEqual(
+      version === "2.1" ? Array(2).fill([5, "-1", "RpcFrameworkError", "", {}]) : [],
+    );
+    await x.receive([3, "-1", response]);
+    await expect(operation.outcome).resolves.toEqual({ ok: true, value: response });
+    expect(x.written).toHaveLength(version === "2.1" ? 3 : 1);
+  });
 });
 
 describe('on 2.1, a CALL whose own id is "-1"', () => {
