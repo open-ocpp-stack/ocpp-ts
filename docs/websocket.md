@@ -692,7 +692,16 @@ Two of these codes are not told that way:
 1002 is never asked of `globalClient`: a WHATWG `WebSocket` fails a handshake
 whose response acknowledges none of the subprotocols offered, so the station
 reports a `network` failure and opens no connection (probed under Node.js
-26.13.1).
+26.13.1). Bun's `WebSocket` does the same, for a response with no
+subprotocol and for one with a subprotocol not offered: `network`, no event,
+and the server reads the end of the TCP connection with no close frame,
+pinned under Bun 1.4.5 by
+[`websocket-bun-server.test.ts`](../packages/sdk/test/websocket-bun-server.test.ts)
+("opens no session on a globalClient station whose server answers with no
+subprotocol or a foreign one"). The runtime refuses before the adapter sees a
+socket, so that test holds whatever the SDK's own check does. Its server is
+written on `node:net`: `Bun.serve` answered with the subprotocol offered when
+its `upgrade` gave none (probed under Bun 1.4.5 with one offered).
 
 [whatwg-close]: https://websockets.spec.whatwg.org/#dom-websocket-close
 

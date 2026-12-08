@@ -1,7 +1,9 @@
 // Run by `bun` from `websocket-bun-server.test.ts`: a CSMS behind `Bun.serve`
 // on the loopback, and what a station reads on the raw HTTP answers, written
 // and read by hand on a `node:net` socket. Prints one JSON object.
-import { connect } from "node:net";
+import { createHash } from "node:crypto";
+import { connect, createServer } from "node:net";
+import type { AddressInfo, Socket } from "node:net";
 
 import { createCsms, createStation, onEvent } from "../src/index.js";
 import type { EndpointEvent } from "../src/index.js";
@@ -263,6 +265,77 @@ async function oversizedToStation() {
   }
 }
 
+/**
+ * A station on globalClient, Bun's `WebSocket`, offering ocpp1.6 to a peer
+ * written by hand on `node:net` that answers 101 with `protocol`, or with no
+ * subprotocol (`Bun.serve` answers with the one offered when its `upgrade`
+ * gives none): what `connectWebSocket` returns, the events the station told, and
+ * what the peer read after its answer, a close frame's code or "end".
+ */
+async function stationSubprotocol(protocol?: string) {
+  const received: (number | "end")[] = [];
+  const peers: Socket[] = [];
+  const peer = createServer((socket) => {
+    peers.push(socket);
+    let request = "";
+    let answered = false;
+    socket.on("error", () => {});
+    socket.on("end", () => void received.push("end"));
+    socket.on("data", (data: Buffer) => {
+      if (answered) {
+        // A client frame is masked: its payload starts after the 4 mask bytes.
+        if ((data[0]! & 0x0f) === 0x8 && (data[1]! & 0x7f) >= 2) {
+          received.push(((data[6]! ^ data[2]!) << 8) | (data[7]! ^ data[3]!));
+        }
+        return;
+      }
+      request += data.toString("latin1");
+      const key = /sec-websocket-key: *(\S+)/i.exec(request)?.[1];
+      if (!request.includes("\r\n\r\n") || key === undefined) return;
+      answered = true;
+      const accept = createHash("sha1")
+        .update(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")
+        .digest("base64");
+      socket.write(
+        "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
+          `Sec-WebSocket-Accept: ${accept}\r\n` +
+          (protocol === undefined ? "" : `Sec-WebSocket-Protocol: ${protocol}\r\n`) +
+          "\r\n",
+      );
+    });
+  });
+  await new Promise<void>((resolve) => peer.listen(0, "127.0.0.1", resolve));
+  const { port } = peer.address() as AddressInfo;
+  try {
+    const station = createStation({ offers: [offer16] });
+    const events: EndpointEvent[] = [];
+    for (const type of [
+      "connection-opened",
+      "session-opened",
+      "session-ended",
+      "connection-closed",
+    ] as const) {
+      onEvent(station, type, (event) => void events.push(event));
+    }
+    const connected = await connectWebSocket(station, {
+      url: `ws://127.0.0.1:${port}/ocpp`,
+      identity: "CP19",
+      client: globalClient(),
+      limits: { pingIntervalMs: 0 },
+    });
+    // Leaves Bun the time to tell the peer of a close, if any comes.
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    return {
+      result: connected.ok ? "connected" : connected.error,
+      events: events.map(summary),
+      received,
+    };
+  } finally {
+    for (const socket of peers) socket.destroy();
+    await new Promise((resolve) => peer.close(resolve));
+  }
+}
+
 /** The status line and headers of the answer to a request written by hand. */
 function raw(
   path: string,
@@ -457,6 +530,10 @@ try {
       }
     })(),
     stationBeyondLimit: await oversizedToStation(),
+    stationSubprotocol: {
+      absent: await stationSubprotocol(),
+      foreign: await stationSubprotocol("ocpp2.0.1"),
+    },
     goingAway: await goingAway(),
     saturated: await saturated(),
   };
