@@ -105,6 +105,11 @@
   "reasons": [],
   "sdk": [
     {
+      "event": "runtime",
+      "runtime": "node",
+      "transport": "wsClient"
+    },
+    {
       "connectionId": "<connection-id>",
       "event": "connection-opened",
       "identity": "OT-FABRIC-TEST-001"

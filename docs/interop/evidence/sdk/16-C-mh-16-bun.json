@@ -108,6 +108,11 @@
   "reasons": [],
   "sdk": [
     {
+      "event": "runtime",
+      "runtime": "bun",
+      "transport": "bunServerAdapter"
+    },
+    {
       "event": "listening",
       "port": "<port>"
     },
