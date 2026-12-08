@@ -22,7 +22,7 @@ const runtimes = {
   node: {
     install: (archives) => ({
       command: "npm",
-      args: ["install", "--ignore-scripts", "--no-audit", "--no-fund", ...archives],
+      args: ["install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", ...archives],
     }),
     launch: (script) => ({ command: process.execPath, args: [script] }),
   },

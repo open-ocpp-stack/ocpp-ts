@@ -6,7 +6,15 @@ test("installs the packed SDK and ws offline and launches scripts with the chose
   const node = runtimeCommands("node");
   assert.deepEqual(node.install(["/p/sdk.tgz", "/p/ws.tgz"]), {
     command: "npm",
-    args: ["install", "--ignore-scripts", "--no-audit", "--no-fund", "/p/sdk.tgz", "/p/ws.tgz"],
+    args: [
+      "install",
+      "--offline",
+      "--ignore-scripts",
+      "--no-audit",
+      "--no-fund",
+      "/p/sdk.tgz",
+      "/p/ws.tgz",
+    ],
   });
   assert.deepEqual(node.launch("sdk-csms.mjs"), {
     command: process.execPath,
