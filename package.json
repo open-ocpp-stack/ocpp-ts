@@ -17,15 +17,15 @@
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "0.18.5",
-    "@changesets/cli": "3.0.3",
-    "@types/node": "26.6.10",
+    "@changesets/cli": "3.1.0",
+    "@types/node": "26.6.11",
     "@typescript/typescript6": "6.0.2",
     "@vitest/coverage-v8": "5.1.1",
     "ajv": "8.20.0",
     "ajv-draft-04": "1.0.0",
     "ajv-formats": "3.0.1",
     "fast-check": "4.11.0",
-    "knip": "6.48.0",
+    "knip": "6.50.0",
     "publint": "0.3.25",
     "typescript": "7.0.2",
     "vite-plus": "1.8.0"
