@@ -92,8 +92,13 @@ type tests for public API changes. Type tests are `packages/sdk/test/*.types.ts`
 compiled by `check` (not `test`), with negative cases as
 `// @ts-expect-error <reason>`. Review generated diffs and run the
 [reference interop replay](docs/interop/README.md) for changes to the harness.
-Run `gh workflow run deep.yml --ref <branch>` (reference interop and normative
-sources) on the top branch of a change to the codec, session or schemas.
+`interop.yml` runs the SDK against the pinned peers by itself when its paths
+change (transports, RPC, wire, dependencies, packaging, pins, harness; see
+[continuous verification](docs/interop/README.md#continuous-verification)); by hand, once it is on
+`main`, with `gh workflow run interop.yml --ref <branch>`.
+Run `gh workflow run deep.yml --ref <branch>` (reference replay without the SDK,
+normative sources, derived schemas) on the top branch of a change to the codec,
+session or schemas.
 
 `json-schema-differential.test.ts` compares the JSON Schema engine with Ajv.
 Settle a new disagreement by fixing the engine, or by a narrow entry in
