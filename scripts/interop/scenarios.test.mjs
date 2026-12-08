@@ -384,14 +384,17 @@ test("lists each cell of the matrix once, with its role, peer and version", () =
       profile,
       runtime,
     ]),
-    [["C-mh-16", "csms", "mobilityhouse", "station", "1.6", 0, "node"]],
+    [
+      ["C-mh-16", "csms", "mobilityhouse", "station", "1.6", 0, "node"],
+      ["S-go-16", "station", "lorenzodonini", "csms", "1.6", 0, "node"],
+    ],
   );
   assert.equal(new Set(cells.map(({ id }) => id)).size, cells.length);
   const tuple = ({ sdkRole, peer, version, profile, runtime }) =>
     [sdkRole, peer, version, profile, runtime].join("|");
   assert.equal(new Set(cells.map(tuple)).size, cells.length);
   assert.ok(Object.isFrozen(cells));
-  // The A1 cell is neither a declared SDK limitation nor a listed upstream defect.
+  // No 1.6J cell is a declared SDK limitation nor a listed upstream defect.
   assert.deepEqual(sdkLimitations, []);
   assert.deepEqual(upstreamDefects, []);
   assert.deepEqual(Object.values(statuses).toSorted(), [

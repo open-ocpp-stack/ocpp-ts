@@ -112,10 +112,14 @@ mise exec -- node scripts/interop/run-sdk.mjs <new-output-directory> [--write-ev
 
 ### What a cell asserts
 
-Before a cell runs, the harness reads the peer's `print-capabilities`, then
-probes the peer's command on a container with no network: the peer exits 5 on
-an unsupported edition, role or profile before any network access, and the
-cell then stops before the SDK is launched.
+Before a cell runs, the harness reads the peer's `print-capabilities`: a
+cell whose edition or role the peer omits is not run. Every other cell is run
+by the runner of its SDK role, and a cell whose role has no runner stops the
+harness with an error rather than staying `not-tested`. The peer exits 5 on an
+unsupported edition, role or profile before any network access: a peer
+station is probed on a container with no network, and a peer CSMS that exits
+5 before its readiness file appears stops the cell. Either way the cell stops
+before the SDK is launched.
 
 In a cell where the SDK is the CSMS, the SDK listens on the host and the peer
 station connects to it. The harness has the station send the BootNotification
@@ -143,6 +147,36 @@ the connection. The verdict is asserted from both ends:
   reports one;
 - the peer station exits 1 once the SDK closes the connection, as the
   container contract specifies for `client run`;
+- the SDK process exits 0, the peer reports readiness, and nothing times out.
+
+In a cell where the SDK is the station, the peer CSMS runs `server` and
+publishes its port 9000 on the host's loopback, at an ephemeral port that
+`docker port` reads. The SDK connects to `/ocpp/OT-FABRIC-TEST-001`, the
+identity of the peer's built-in fixture, and sends that fixture's
+BootNotification. Once the SDK reported the answer, the harness has the peer
+call `Reset` with type `Soft` on the SDK, which answers `Accepted`. The SDK
+closes the connection once that answer is written and the harness tells it,
+on its standard input, that the peer's call returned: a close as soon as the
+answer is written can cut the peer's call short, which then reports a lost
+connection. `docker stop` then ends the peer.
+The verdict is asserted from both ends:
+
+- the SDK's call result: BootNotification `Accepted`;
+- the peer's call result: Reset `Accepted` in the cell's edition, and the SDK
+  received it with type `Soft`;
+- message-ID correlation, on the raw data: the BootNotification ID of the
+  SDK's result equals the one the peer received, and the Reset ID of the
+  peer's result equals the one the SDK received;
+- the WebSocket subprotocol of the cell's edition, as in a CSMS cell;
+- the lifecycle events of each end: `connection-opened`, `session-opened`,
+  `call-received` and `connection-closed` from the SDK; `ready`,
+  `connection-opened`, `call-received`, `connection-closed` and `stopped`
+  from the peer's JSONL;
+- the SDK closes the connection itself, and both ends report the same close
+  code when the peer reports one (the ocpp-go CSMS reports `null`, the
+  contract's value for what it does not expose);
+- the peer CSMS writes `stopped` and exits 0 on the `SIGTERM` of
+  `docker stop`, as the container contract specifies for `server`;
 - the SDK process exits 0, the peer reports readiness, and nothing times out.
 
 ### Statuses
@@ -181,7 +215,7 @@ the SDK's sources, through the tarball's digest, so it is not committed.
 | Cell      | SDK role | Peer                                                                                       | Edition   | Profile | Runtime      | Status                                 |
 | --------- | -------- | ------------------------------------------------------------------------------------------ | --------- | ------- | ------------ | -------------------------------------- |
 | `C-mh-16` | CSMS     | Mobility House 2.1.0 station, ocpp-interop v0.10.1, [digest `sha256:8c71c8c5…`](pins.json) | OCPP 1.6J | 0       | Node 26.13.1 | [`pass`](evidence/sdk/16-C-mh-16.json) |
+| `S-go-16` | Station  | ocpp-go v0.19.0 CSMS, ocpp-interop v0.10.1, [digest `sha256:30f8a53e…`](pins.json)         | OCPP 1.6J | 0       | Node 26.13.1 | [`pass`](evidence/sdk/16-S-go-16.json) |
 
-The SDK station against the ocpp-go CSMS in 1.6J, and the 2.0.1J and 2.1J
-cells, are not yet run. They join this table with their evidence as they land
-([#29](https://github.com/open-ocpp-stack/ocpp-ts/issues/29)).
+The 2.0.1J and 2.1J cells are not yet run. They join this table with their
+evidence as they land ([#29](https://github.com/open-ocpp-stack/ocpp-ts/issues/29)).
