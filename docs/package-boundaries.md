@@ -1,4 +1,4 @@
-# M0 package boundaries
+# Package boundaries
 
 The prerelease is one ESM package, `@open-ocpp-stack/ocpp-ts`. Runtime imports are
 side-effect free and portable across Node.js 22.13+, 24.x, 26.x and Bun 1.4.5. Its public exports are:

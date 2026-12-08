@@ -452,7 +452,7 @@ still works, without effect.
 | CALLRESULT            | Settles the CALL in flight with its id, as a success or as `invalid-response`. On 2.1, an [invalid one](#invalid-responses) may be answered.                                                                                               |
 | CALLERROR             | Settles the CALL in flight with its id, as `remote`.                                                                                                                                                                                       |
 | CALLRESULTERROR (2.1) | Emits `call-result-error` and does nothing else ([received CALLRESULTERROR](#received-callresulterror)).                                                                                                                                   |
-| Signed CALL (2.x)     | Ignores it: no event and no answer, when it is valid and when only its extension or its payload is malformed ([#54][i54]). P4 §7.2 says that the receiver "SHALL extract the encapsulated normal message".                                 |
+| Signed CALL (2.x)     | Ignores it: no event and no answer, when it is valid and when only its extension or its payload is malformed: signed messages wait for [#54][i54] (M6). P4 §7.2 says that the receiver "SHALL extract the encapsulated normal message".    |
 | Refused by the codec  | Emits `refused-frame`, settles the CALL in flight if it is a CALLRESULT or a CALLERROR with its id, and sends the answer that the codec reports as due. A CALLRESULTERROR is due only for the [first reply](#invalid-responses) to a CALL. |
 
 A reply that matches no CALL in flight settles nothing: a
@@ -1509,9 +1509,9 @@ export async function watch(): Promise<number> {
 - `types`, optional, keeps only the events of those types, and narrows the type of the events
   read. Events of other types are neither kept, measured nor counted.
 - The stream is its own iterator, for one reader. It never ends by itself, not even when a
-  session ends, and the close of an endpoint does not end it yet ([#27][i27]): `return()`,
-  which `break` calls in a `for await`, removes its listener, drops what it kept, frees its
-  budget and ends every read that waits. Calling it again does nothing.
+  session ends or `close` ends a connector or a listener, since an endpoint has no close:
+  `return()`, which `break` calls in a `for await`, removes its listener, drops what it kept,
+  frees its budget and ends every read that waits. Calling it again does nothing.
 - It uses no timer and holds the endpoint's events only through its listener: a stream that is
   neither read nor ended keeps at most `buffer` events of at most `bufferBytes` in all, and
   counts the rest. The calls of the endpoint never wait for it.
@@ -1548,13 +1548,10 @@ A reader that writes events elsewhere does it in its loop, and bounds that write
   reconnects a station and drains a `close`, but never sends again what a lost connection
   had. A connection whose write never ends is terminated over the `ws` adapters
   ([#219][i219]); over a socket that does not tell when it wrote, it is not.
-- Security profiles over WebSocket: authentication and TLS ([#26][i26]).
-- Signed messages ([#54][i54]).
+- Signed messages ([#54][i54], M6).
 - SOAP sessions ([#30][i30], [#31][i31]).
 
 [codes]: validation.md#error-codes
-[i26]: https://github.com/open-ocpp-stack/ocpp-ts/issues/26
-[i27]: https://github.com/open-ocpp-stack/ocpp-ts/issues/27
 [i28]: https://github.com/open-ocpp-stack/ocpp-ts/issues/28
 [i214]: https://github.com/open-ocpp-stack/ocpp-ts/issues/214
 [i30]: https://github.com/open-ocpp-stack/ocpp-ts/issues/30
