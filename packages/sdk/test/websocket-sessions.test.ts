@@ -131,7 +131,18 @@ describe("a server that selects a subprotocol the station did not offer", () => 
       for (const client of server.clients) client.terminate();
       return new Promise<void>((resolve) => server.close(() => resolve()));
     });
-    expect(await connecting([offer16], url, client())).toStrictEqual({ ok: false, error: failure });
+    const station = createStation({ offers: [offer16] });
+    const opened: EndpointEvent[] = [];
+    onEvent(station, "session-opened", (event) => void opened.push(event));
+    expect(
+      await connectWebSocket(station, {
+        url: `${url}/ocpp`,
+        identity: "CP1",
+        client: client(),
+        limits: noPing,
+      }),
+    ).toStrictEqual({ ok: false, error: failure });
+    expect(opened).toStrictEqual([]);
   });
 });
 

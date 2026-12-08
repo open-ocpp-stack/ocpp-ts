@@ -426,6 +426,16 @@ describe("the Bun server adapter under Bun", () => {
           events: ["limit", "session-ended", "connection-closed"],
         },
       },
+      // A refused subprotocol (CP2, CP3) is told as such, and opens no session.
+      opened: ["CP1", "CP7", "CP8", "C/P9"],
+      rejected: [
+        "subprotocol-mismatch",
+        "subprotocol-absent",
+        "identity",
+        "duplicate-identity",
+        "identity",
+        "identity",
+      ],
     });
   });
 });
