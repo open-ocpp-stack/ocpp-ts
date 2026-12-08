@@ -511,7 +511,12 @@ describe("the Bun server adapter under Bun", () => {
       // Bun may decline an offer and tells nothing of it: unknown when offered.
       compression: { offered: "unknown", notOffered: "none", off: "none" },
       // globalClient on Bun's WebSocket reads what Bun negotiated from `extensions`.
-      station: { compression: "permessage-deflate" },
+      // Its connector closes with 1000, which the Bun CSMS receives.
+      station: {
+        compression: "permessage-deflate",
+        closed: ["connection-closed:local:1000:true"],
+        received: ["connection-closed:peer:1000:true"],
+      },
       // A station on globalClient sent a text beyond maxFrameBytes: it tells
       // 1009, while Bun's `WebSocket`, which a script may close with 1000 or
       // 3000-4999 only, sends the peer a close frame without a code (1005).
@@ -519,6 +524,31 @@ describe("the Bun server adapter under Bun", () => {
         events: ["limit:frame-bytes", "session-ended", "connection-closed:limit:1009:true"],
         received: [1005],
         state: "closed",
+      },
+      // A listener closing with a drain closes its connection with 1001, and
+      // Bun holds no WebSocket open once `close` has resolved.
+      goingAway: {
+        station: ["connection-closed:peer:1001:true"],
+        csms: ["connection-closed:local:1001:true"],
+        state: "closed",
+        pendingWebSockets: { before: 1, after: 0 },
+      },
+      // At maxConnections, and at maxPendingHandshakes 0: 503, and no session
+      // for the refused handshake.
+      saturated: {
+        connections: {
+          statuses: [101, 503],
+          events: [
+            "connection-opened",
+            "session-opened",
+            "limit:connections",
+            "handshake-rejected:limit:connections",
+          ],
+        },
+        handshakes: {
+          status: 503,
+          events: ["limit:handshakes", "handshake-rejected:limit:handshakes"],
+        },
       },
     });
   });

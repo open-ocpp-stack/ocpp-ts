@@ -54,6 +54,44 @@ export async function loopback(Wss: WsServerClass = WebSocketServer) {
 }
 
 /**
+ * A `WebSocketServer` class to give {@link loopback}: it keeps each server the
+ * adapter builds, to read its real `clients`, and counts the server-side
+ * sockets whose `close` came.
+ */
+export function recordedServer() {
+  const servers: WebSocketServer[] = [];
+  let closed = 0;
+  class Recorded extends WebSocketServer {
+    constructor(...args: ConstructorParameters<typeof WebSocketServer>) {
+      super(...args);
+      servers.push(this);
+    }
+
+    override handleUpgrade(
+      ...[request, socket, head, done]: Parameters<WebSocketServer["handleUpgrade"]>
+    ): void {
+      super.handleUpgrade(request, socket, head, (ws, upgraded) => {
+        ws.on("close", () => void (closed += 1));
+        done(ws, upgraded);
+      });
+    }
+  }
+  return {
+    Wss: Recorded,
+    servers,
+    /** The sockets the servers track, open or closing. */
+    clients: (): number => servers.reduce((count, server) => count + server.clients.size, 0),
+    closed: (): number => closed,
+  };
+}
+
+/** The TCP connections `http` holds, upgraded ones included. */
+export const connections = (http: Server): Promise<number> =>
+  new Promise((resolve, reject) =>
+    http.getConnections((error, count) => (error ? reject(error) : resolve(count))),
+  );
+
+/**
  * A peer on the loopback that never reads: a TCP server that answers the
  * upgrade by hand, with no extension and the first subprotocol the client
  * offered, then pauses the socket. What the client sends piles up in the

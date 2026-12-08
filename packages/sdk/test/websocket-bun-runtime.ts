@@ -21,7 +21,12 @@ interface BunRuntime {
     readonly hostname: string;
     readonly fetch: BunServerAdapter["fetch"];
     readonly websocket: BunServerAdapter["websocket"];
-  }): { readonly port: number; stop(force: boolean): void };
+  }): {
+    readonly port: number;
+    /** The WebSockets this server holds open, as Bun counts them. */
+    readonly pendingWebSockets: number;
+    stop(force: boolean): void;
+  };
 }
 
 const { Bun } = globalThis as unknown as { Bun: BunRuntime };
@@ -96,6 +101,104 @@ const securedServed = Bun.serve({
 });
 const sockets: { destroy(): void }[] = [];
 
+/** An event as a line: its type, then its bound or its close. */
+const summary = (event: EndpointEvent): string =>
+  event.type === "limit"
+    ? `limit:${event.bound}`
+    : event.type === "handshake-rejected"
+      ? `handshake-rejected:${event.failure.kind}${"bound" in event.failure ? `:${event.failure.bound}` : ""}`
+      : event.type === "connection-closed"
+        ? `connection-closed:${event.initiator}:${event.code}:${event.clean}`
+        : event.type;
+
+/** A CSMS behind a `Bun.serve` of its own, with `limits`: its events and its listener. */
+function serving(limits: {
+  readonly maxConnections?: number;
+  readonly maxPendingHandshakes?: number;
+}) {
+  const own = createCsms({ offers: [offer16] });
+  const log: EndpointEvent[] = [];
+  endpointInternals(own, "csms").events.on((event) => log.push(event));
+  const ownAdapter = bunServerAdapter();
+  const ownListener = listenWebSocket(own, {
+    server: ownAdapter,
+    limits: { pingIntervalMs: 0, ...limits },
+  });
+  const bun = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: ownAdapter.fetch,
+    websocket: ownAdapter.websocket,
+  });
+  return { log, listener: ownListener, bun };
+}
+
+/**
+ * A station on globalClient connected to a Bun CSMS whose listener closes with
+ * a drain: the close each side tells, and what Bun counts of open WebSockets
+ * before and after.
+ */
+async function goingAway() {
+  const { log, listener: going, bun } = serving({});
+  try {
+    const station = createStation({ offers: [offer16] });
+    const closed: EndpointEvent[] = [];
+    onEvent(station, "connection-closed", (event) => void closed.push(event));
+    const connected = await connectWebSocket(station, {
+      url: `ws://127.0.0.1:${bun.port}/ocpp`,
+      identity: "CP15",
+      client: globalClient(),
+      limits: { pingIntervalMs: 0 },
+    });
+    if (!connected.ok) throw new Error("Not connected");
+    await until(() => log.some(({ type }) => type === "session-opened"));
+    const before = bun.pendingWebSockets;
+    await close(going, { drain: 1000 });
+    const after = bun.pendingWebSockets;
+    await until(() => closed.length > 0);
+    return {
+      station: closed.map(summary),
+      csms: log.filter(({ type }) => type === "connection-closed").map(summary),
+      state: connected.value.state,
+      pendingWebSockets: { before, after },
+    };
+  } finally {
+    await close(going);
+    bun.stop(true);
+  }
+}
+
+/**
+ * Two listeners at their limit: `maxConnections: 1` with one station
+ * connected, and `maxPendingHandshakes: 0`. The raw answers, and the events
+ * each CSMS told.
+ */
+async function saturated() {
+  const full = serving({ maxConnections: 1 });
+  const none = serving({ maxPendingHandshakes: 0 });
+  const from = sockets.length;
+  try {
+    const first = await handshake("/ocpp/CP16", "ocpp1.6", full.bun.port);
+    await until(() => full.log.some(({ type }) => type === "session-opened"));
+    const beyond = await handshake("/ocpp/CP17", "ocpp1.6", full.bun.port);
+    const refused = await handshake("/ocpp/CP18", "ocpp1.6", none.bun.port);
+    return {
+      connections: {
+        statuses: [first.status, beyond.status],
+        events: full.log.map(summary),
+      },
+      handshakes: { status: refused.status, events: none.log.map(summary) },
+    };
+  } finally {
+    // The raw station never answers the close: without it, close waits for its bound.
+    for (const socket of sockets.slice(from)) socket.destroy();
+    await close(full.listener);
+    await close(none.listener);
+    full.bun.stop(true);
+    none.bun.stop(true);
+  }
+}
+
 /** The part of `Bun.serve` a raw WebSocket server uses, without the SDK. */
 interface RawBun {
   serve(options: {
@@ -151,13 +254,7 @@ async function oversizedToStation() {
       () => received.length > 0 && events.some(({ type }) => type === "connection-closed"),
     );
     return {
-      events: events.map((event) =>
-        event.type === "limit"
-          ? `limit:${event.bound}`
-          : event.type === "connection-closed"
-            ? `connection-closed:${event.initiator}:${event.code}:${event.clean}`
-            : event.type,
-      ),
+      events: events.map(summary),
       received,
       state: connected.value.state,
     };
@@ -326,6 +423,8 @@ try {
       const station = createStation({ offers: [offer16] });
       const opened: EndpointEvent[] = [];
       onEvent(station, "connection-opened", (event) => void opened.push(event));
+      const closed: EndpointEvent[] = [];
+      onEvent(station, "connection-closed", (event) => void closed.push(event));
       const connected = await connectWebSocket(station, {
         url: `ws://127.0.0.1:${served.port}/ocpp`,
         identity: "CP13",
@@ -334,10 +433,22 @@ try {
       });
       if (!connected.ok) throw new Error("Not connected");
       await close(connected.value);
+      // What the Bun CSMS told of the close of the station.
+      const received = () =>
+        told.filter((event) => event.type === "connection-closed" && event.identity === "CP13");
+      await until(() => received().length > 0);
       const [event] = opened;
-      return event?.type === "connection-opened" ? { compression: event.compression } : undefined;
+      return event?.type === "connection-opened"
+        ? {
+            compression: event.compression,
+            closed: closed.map(summary),
+            received: received().map(summary),
+          }
+        : undefined;
     })(),
     stationBeyondLimit: await oversizedToStation(),
+    goingAway: await goingAway(),
+    saturated: await saturated(),
   };
   await until(() => told.some(({ type }) => type === "session-opened"));
   // The identities that got a session, and the handshakes refused: none of CP2 and CP3.

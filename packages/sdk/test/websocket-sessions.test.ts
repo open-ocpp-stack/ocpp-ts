@@ -114,6 +114,38 @@ describe.each(clients)("a station through %s", (_name, client, absent) => {
   });
 });
 
+describe.each(clients)("a station through %s that closes its connector", (_name, client) => {
+  it("closes with 1000 cleanly, and the CSMS reads the 1000 it sent", async () => {
+    const csms = createCsms({ offers: [offer16] });
+    const received: EndpointEvent[] = [];
+    onEvent(csms, "connection-closed", (event) => void received.push(event));
+    const { server, url } = await loopback();
+    const listener = listenWebSocket(csms, { server, limits: noPing });
+    later(() => close(listener));
+    const station = createStation({ offers: [offer16] });
+    const told: EndpointEvent[] = [];
+    onEvent(station, "connection-closed", (event) => void told.push(event));
+    const connection = unwrap(
+      await connectWebSocket(station, {
+        url: `${url}/ocpp`,
+        identity: "CP1",
+        client: client(),
+        limits: noPing,
+      }),
+    );
+
+    await close(connection);
+    await until(() => received.length > 0);
+    expect(connection.state).toBe("closed");
+    expect(told).toMatchObject([
+      { type: "connection-closed", code: 1000, clean: true, initiator: "local" },
+    ]);
+    expect(received).toMatchObject([
+      { type: "connection-closed", code: 1000, clean: true, initiator: "peer" },
+    ]);
+  });
+});
+
 describe("a server that selects a subprotocol the station did not offer", () => {
   it.each<readonly [string, () => ClientAdapter, unknown]>([
     [

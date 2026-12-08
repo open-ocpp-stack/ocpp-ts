@@ -6,7 +6,7 @@
 // assert the events and the bytes `ws` holds, never a count of texts.
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import WebSocket, { WebSocketServer } from "ws";
+import WebSocket from "ws";
 
 import { call, createCsms, createStation, onCall, onEvent, send } from "../src/index.js";
 import type { Endpoint, EndpointEvent, Offers, Result } from "../src/index.js";
@@ -16,9 +16,11 @@ import { connectWebSocket } from "../src/transports/websocket/connect.js";
 import { listenWebSocket } from "../src/transports/websocket/listen.js";
 import {
   closeAll,
+  connections,
   later,
   loopback,
   maskedText,
+  recordedServer,
   stalledPeer,
   stalledStation,
   until,
@@ -55,18 +57,12 @@ const ended = (told: readonly EndpointEvent[]): boolean =>
   told.some(({ type }) => type === "connection-closed");
 
 describe("a CSMS through wsServerAdapter, against a station that never reads", () => {
-  it("terminates the connection at writeTimeoutMs, with ws holding one reply at most", async () => {
+  it("terminates the connection at writeTimeoutMs, with ws holding one reply at most, and leaves no socket", async () => {
     // The `WebSocketServer` the adapter builds, to read its client's `bufferedAmount`.
-    const servers: WebSocketServer[] = [];
-    class Recorded extends WebSocketServer {
-      constructor(...args: ConstructorParameters<typeof WebSocketServer>) {
-        super(...args);
-        servers.push(this);
-      }
-    }
+    const recorded = recordedServer();
     const buffered = (): number => {
       let bytes = 0;
-      for (const client of servers[0]?.clients ?? []) bytes += client.bufferedAmount;
+      for (const client of recorded.servers[0]?.clients ?? []) bytes += client.bufferedAmount;
       return bytes;
     };
     /** Each reply: 256 KiB of data, under the 1 MiB a session queue takes for a text alone. */
@@ -77,7 +73,7 @@ describe("a CSMS through wsServerAdapter, against a station that never reads", (
       "123456789",
       { status: "Accepted", data: "x".repeat(reply) },
     ]).length;
-    const { server, url } = await loopback(Recorded);
+    const { server, url, http } = await loopback(recorded.Wss);
     const csms = createCsms({ offers: [offer16] });
     const told = record(csms);
     let atLimit: number | undefined;
@@ -125,6 +121,10 @@ describe("a CSMS through wsServerAdapter, against a station that never reads", (
     expect(atLimit).toBeGreaterThan(0);
     expect(Math.max(peak, atLimit ?? 0)).toBeLessThanOrEqual(text + framing);
     expect(listener.state).toBe("listening");
+    // Terminated: the server-side socket closes, and so does its TCP connection.
+    await until(() => recorded.closed() === 1, 2000);
+    expect(recorded.clients()).toBe(0);
+    expect(await connections(http)).toBe(0);
   }, 30_000);
 });
 
