@@ -499,7 +499,7 @@ describe("the Bun server adapter under Bun", () => {
         },
       },
       // A refused subprotocol (CP2, CP3) is told as such, and opens no session.
-      opened: ["CP1", "CP7", "CP8", "C/P9", "CP12", "CP13"],
+      opened: ["CP1", "CP7", "CP8", "C/P9", "CP12"],
       rejected: [
         "subprotocol-mismatch",
         "subprotocol-absent",
@@ -516,6 +516,8 @@ describe("the Bun server adapter under Bun", () => {
         compression: "permessage-deflate",
         closed: ["connection-closed:local:1000:true"],
         received: ["connection-closed:peer:1000:true"],
+        // Bun holds its WebSocket no more once it told the CSMS of the close.
+        pendingWebSockets: { before: 1, after: 0 },
       },
       // A station on globalClient sent a text beyond maxFrameBytes: it tells
       // 1009, while Bun's `WebSocket`, which a script may close with 1000 or
@@ -571,12 +573,16 @@ describe("maxBufferedBytes under Bun", () => {
   // close frame) before the scenario's `cleanup` closed anything.
   const ended = ["limit:write", "session-ended", "connection-closed:limit:1006:false", "cleanup"];
 
+  // Once Bun told the close of the terminated socket, it holds no WebSocket open.
   it("under Bun, ends a stalled station's connection with limit write before Bun drops a frame", () => {
-    expect(run("station")).toStrictEqual({ timeline: ended });
+    expect(run("station")).toStrictEqual({ timeline: ended, pendingWebSockets: 0 });
   }, 45_000);
 
   it("under Bun, ends a stalled station's connection with limit write before Bun drops a frame, with a bound above Bun's 16 MB default", () => {
-    expect(run("station", String(24 * 1024 * 1024))).toStrictEqual({ timeline: ended });
+    expect(run("station", String(24 * 1024 * 1024))).toStrictEqual({
+      timeline: ended,
+      pendingWebSockets: 0,
+    });
   }, 45_000);
 
   it("under Bun, ends globalClient's connection with limit write when the stalled CSMS's backlog passes the bound", () => {

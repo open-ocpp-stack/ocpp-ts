@@ -37,7 +37,12 @@ interface BunRuntime {
     readonly hostname: string;
     readonly fetch: BunServerAdapter["fetch"];
     readonly websocket: BunServerAdapter["websocket"];
-  }): { readonly port: number; stop(force: boolean): void };
+  }): {
+    readonly port: number;
+    /** The WebSockets this server holds open, as Bun counts them. */
+    readonly pendingWebSockets: number;
+    stop(force: boolean): void;
+  };
 }
 
 const { Bun } = globalThis as unknown as { Bun: BunRuntime };
@@ -59,7 +64,15 @@ function record(endpoint: Endpoint<"station" | "csms", Offers>): void {
 
 const closed = (): boolean => timeline.some((entry) => entry.startsWith("connection-closed"));
 
-async function behindStalledStation(maxBufferedBytes: number | undefined): Promise<void> {
+/**
+ * The bounded connection of a CSMS with a station that never reads, and what
+ * Bun counts of open WebSockets once it told the close of the socket.
+ */
+async function behindStalledStation(
+  maxBufferedBytes: number | undefined,
+): Promise<{ pendingWebSockets: number | undefined }> {
+  let bunClosed = false;
+  let pendingWebSockets: number | undefined;
   const csms = createCsms({ offers: [offer16] });
   record(csms);
   const adapter = bunServerAdapter();
@@ -85,6 +98,11 @@ async function behindStalledStation(maxBufferedBytes: number | undefined): Promi
         };
         adapter.websocket.open(ws);
       },
+      // The server-side close, which Bun tells once it let the socket go.
+      close(ws, code, reason) {
+        bunClosed = true;
+        adapter.websocket.close(ws, code, reason);
+      },
     },
   });
   try {
@@ -98,11 +116,16 @@ async function behindStalledStation(maxBufferedBytes: number | undefined): Promi
       await new Promise((resolve) => setTimeout(resolve, 2));
     }
     await until(closed, 5000).catch(() => {});
+    if (closed()) {
+      await until(() => bunClosed, 5000).catch(() => {});
+      if (bunClosed) pendingWebSockets = served.pendingWebSockets;
+    }
   } finally {
     timeline.push("cleanup");
     await close(listener);
     served.stop(true);
   }
+  return { pendingWebSockets };
 }
 
 /** About 25 KB of UTF-8 per SEND: the values within their 2500 characters. */
@@ -148,8 +171,10 @@ async function stalledCsms(): Promise<{ taken: number; refused: string | undefin
 try {
   const [mode, bound] = process.argv.slice(2);
   if (mode === "station") {
-    await behindStalledStation(bound === undefined ? undefined : Number(bound));
-    process.stdout.write(JSON.stringify({ timeline }));
+    const { pendingWebSockets } = await behindStalledStation(
+      bound === undefined ? undefined : Number(bound),
+    );
+    process.stdout.write(JSON.stringify({ timeline, pendingWebSockets }));
   } else if (mode === "client") {
     const { taken, refused } = await stalledCsms();
     process.stdout.write(JSON.stringify({ timeline, taken, refused }));

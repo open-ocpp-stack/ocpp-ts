@@ -418,33 +418,43 @@ try {
         off: await of(plainTold, "CP10")(),
       };
     })(),
-    // What a station on globalClient reads from Bun's WebSocket once open.
+    // What a station on globalClient reads from Bun's WebSocket once open, on
+    // a Bun CSMS of its own: what Bun counts of open WebSockets is its alone.
     station: await (async () => {
-      const station = createStation({ offers: [offer16] });
-      const opened: EndpointEvent[] = [];
-      onEvent(station, "connection-opened", (event) => void opened.push(event));
-      const closed: EndpointEvent[] = [];
-      onEvent(station, "connection-closed", (event) => void closed.push(event));
-      const connected = await connectWebSocket(station, {
-        url: `ws://127.0.0.1:${served.port}/ocpp`,
-        identity: "CP13",
-        client: globalClient(),
-        limits: { pingIntervalMs: 0 },
-      });
-      if (!connected.ok) throw new Error("Not connected");
-      await close(connected.value);
-      // What the Bun CSMS told of the close of the station.
-      const received = () =>
-        told.filter((event) => event.type === "connection-closed" && event.identity === "CP13");
-      await until(() => received().length > 0);
-      const [event] = opened;
-      return event?.type === "connection-opened"
-        ? {
-            compression: event.compression,
-            closed: closed.map(summary),
-            received: received().map(summary),
-          }
-        : undefined;
+      const { log, listener: own, bun } = serving({});
+      try {
+        const station = createStation({ offers: [offer16] });
+        const opened: EndpointEvent[] = [];
+        onEvent(station, "connection-opened", (event) => void opened.push(event));
+        const closed: EndpointEvent[] = [];
+        onEvent(station, "connection-closed", (event) => void closed.push(event));
+        const connected = await connectWebSocket(station, {
+          url: `ws://127.0.0.1:${bun.port}/ocpp`,
+          identity: "CP13",
+          client: globalClient(),
+          limits: { pingIntervalMs: 0 },
+        });
+        if (!connected.ok) throw new Error("Not connected");
+        await until(() => log.some(({ type }) => type === "session-opened"));
+        const before = bun.pendingWebSockets;
+        await close(connected.value);
+        // What the Bun CSMS told of the close of the station.
+        const received = () => log.filter(({ type }) => type === "connection-closed");
+        await until(() => received().length > 0);
+        const after = bun.pendingWebSockets;
+        const [event] = opened;
+        return event?.type === "connection-opened"
+          ? {
+              compression: event.compression,
+              closed: closed.map(summary),
+              received: received().map(summary),
+              pendingWebSockets: { before, after },
+            }
+          : undefined;
+      } finally {
+        await close(own);
+        bun.stop(true);
+      }
     })(),
     stationBeyondLimit: await oversizedToStation(),
     goingAway: await goingAway(),

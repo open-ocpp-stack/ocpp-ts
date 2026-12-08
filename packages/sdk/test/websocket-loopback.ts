@@ -171,7 +171,8 @@ export function rawSocket(
 /**
  * A station on a raw socket that completes the upgrade, then never reads:
  * what a server sends it piles up in the kernel buffers, then in the server.
- * It can still write, as {@link maskedText} frames.
+ * It can still write, as {@link maskedText} frames; an error on its socket
+ * is ignored.
  */
 export async function stalledStation(
   url: string,
@@ -179,6 +180,9 @@ export async function stalledStation(
   headers: Readonly<Record<string, string>> = {},
 ): Promise<Duplex> {
   const station = await rawSocket(url, path, headers);
+  // A write after the server ended the connection fails with EPIPE or
+  // ECONNRESET: the test reads the end from the SDK's events, not from here.
+  station.on("error", () => {});
   station.pause();
   return station;
 }

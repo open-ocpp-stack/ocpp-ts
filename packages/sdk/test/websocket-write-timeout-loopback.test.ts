@@ -39,10 +39,14 @@ const limits = { pingIntervalMs: 0, writeTimeoutMs: 1000 } as const;
 /** Well past what the loopback kernel buffers take, on macOS as on Linux. */
 const most = 64 * 1024 * KiB;
 /**
- * The header of a frame beyond 64 KiB (RFC 6455 §5.2): 2 bytes, 8 of length,
- * and 4 of mask from a client.
+ * The header of a frame (RFC 6455 §5.2): 2 bytes, then an extended payload
+ * length of 2 bytes from 126 to 65535 bytes of payload, of 8 bytes beyond,
+ * then 4 bytes of masking key from a client only. A server's frame beyond
+ * 65535 bytes: 2 + 8.
  */
-const framing = 14;
+const serverFraming = 10;
+/** A client's frame of 126 to 65535 bytes: 2 + 2 + 4. */
+const clientFraming = 8;
 
 /** The `limit`, `session-ended` and `connection-closed` events of `endpoint`. */
 function record(endpoint: Endpoint<"station" | "csms", Offers>): EndpointEvent[] {
@@ -55,6 +59,8 @@ function record(endpoint: Endpoint<"station" | "csms", Offers>): EndpointEvent[]
 
 const ended = (told: readonly EndpointEvent[]): boolean =>
   told.some(({ type }) => type === "connection-closed");
+const limited = (told: readonly EndpointEvent[]): boolean =>
+  told.some(({ type }) => type === "limit");
 
 describe("a CSMS through wsServerAdapter, against a station that never reads", () => {
   it("terminates the connection at writeTimeoutMs, with ws holding one reply at most, and leaves no socket", async () => {
@@ -73,6 +79,8 @@ describe("a CSMS through wsServerAdapter, against a station that never reads", (
       "123456789",
       { status: "Accepted", data: "x".repeat(reply) },
     ]).length;
+    // ASCII: one byte a character, and beyond 65535 bytes, an 8-byte length.
+    expect(text).toBeGreaterThan(65_535);
     const { server, url, http } = await loopback(recorded.Wss);
     const csms = createCsms({ offers: [offer16] });
     const told = record(csms);
@@ -91,12 +99,13 @@ describe("a CSMS through wsServerAdapter, against a station that never reads", (
     later(() => close(listener));
     const station = await stalledStation(url, "/ocpp/CP1", { "Sec-WebSocket-Protocol": "ocpp1.6" });
 
-    // One CALL a turn, as a station would send, until the connection ends or
-    // the replies far exceed every buffer. `ws` holds at most the reply being
-    // written: the session hands it one text at a time.
+    // One CALL a turn, as a station would send, until the bound ends the
+    // connection or the replies far exceed every buffer: no write once the
+    // CSMS terminated the socket. `ws` holds at most the reply being written:
+    // the session hands it one text at a time.
     let calls = 0;
     let peak = 0;
-    while (calls * reply < most && !ended(told)) {
+    while (calls * reply < most && !limited(told)) {
       station.write(maskedText(`[2,"${calls}","DataTransfer",{"vendorId":"v"}]`));
       calls += 1;
       peak = Math.max(peak, buffered());
@@ -119,7 +128,7 @@ describe("a CSMS through wsServerAdapter, against a station that never reads", (
     });
     // A reply was stuck in `ws` when the bound ended the connection, and never more than one.
     expect(atLimit).toBeGreaterThan(0);
-    expect(Math.max(peak, atLimit ?? 0)).toBeLessThanOrEqual(text + framing);
+    expect(Math.max(peak, atLimit ?? 0)).toBeLessThanOrEqual(text + serverFraming);
     expect(listener.state).toBe("listening");
     // Terminated: the server-side socket closes, and so does its TCP connection.
     await until(() => recorded.closed() === 1, 2000);
@@ -152,6 +161,9 @@ describe("a station through wsClient, against a CSMS that never reads", () => {
       "NotifyPeriodicEventStream",
       stream,
     ]).length;
+    // ASCII: one byte a character, from 126 to 65535 bytes, a 2-byte length.
+    expect(size).toBeGreaterThan(125);
+    expect(size).toBeLessThanOrEqual(65_535);
     const peer = await stalledPeer();
     const station = createStation({ offers: [offer21] });
     const told = record(station);
@@ -192,7 +204,7 @@ describe("a station through wsClient, against a CSMS that never reads", () => {
     expect(told[1]).toMatchObject({ initiator: "limit" });
     expect(told[2]).toMatchObject({ code: 1006, clean: false, initiator: "limit" });
     expect(atLimit).toBeGreaterThan(0);
-    expect(Math.max(peak, atLimit ?? 0)).toBeLessThanOrEqual(size + framing);
+    expect(Math.max(peak, atLimit ?? 0)).toBeLessThanOrEqual(size + clientFraming);
     expect(connection.state).toBe("closed");
   }, 30_000);
 });
