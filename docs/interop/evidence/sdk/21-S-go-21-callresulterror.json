@@ -1,0 +1,18 @@
+{
+  "cell": {
+    "feature": "callResultError",
+    "id": "S-go-21-callresulterror",
+    "peer": "lorenzodonini",
+    "peerRole": "csms",
+    "profile": 0,
+    "runtime": "node",
+    "sdkRole": "station",
+    "version": "2.1"
+  },
+  "peer": [],
+  "reasons": [
+    "peer capabilities omit server 2.1"
+  ],
+  "sdk": [],
+  "status": "unsupported-by-peer"
+}

@@ -236,8 +236,8 @@ of its built-in fixture. The SDK answers it, then calls `Reset` once the
 harness tells it, on its standard input, that the peer's call returned: the
 peer logs its BootNotification result before it receives `Reset`, so its
 events keep the same order in every run. The type of `Reset` depends on the
-edition: `Soft` on 1.6, as the M0 baseline sends, and `Immediate` on 2.0.1,
-the fixture's `resetImmediate` sample. The SDK then closes the connection.
+edition: `Soft` on 1.6, as the M0 baseline sends, and `Immediate` on 2.0.1
+and 2.1, the fixture's `resetImmediate` sample. The SDK then closes the connection.
 The verdict is asserted from both ends:
 
 - the peer's call result: BootNotification `Accepted` in the cell's edition;
@@ -298,14 +298,14 @@ The verdict is asserted from both ends:
 
 ### Statuses
 
-| Status                  | Meaning                                                                                                                                                                                                                                                                                |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pass`                  | The cell ran and every assertion held.                                                                                                                                                                                                                                                 |
-| `fail`                  | Any failure signal: a failed assertion, a peer exit other than 0 or 5, a peer exit 5 once the SDK was launched, a missing readiness file, a timeout, an SDK exit other than 0, nothing asserted, or peer capabilities that could not be read or whose shape the harness does not know. |
-| `unsupported-by-sdk`    | The cell was not run because the SDK declares a limitation for it, with its reason. A cell that ran is never classified so.                                                                                                                                                            |
-| `unsupported-by-peer`   | The peer's capabilities do not list the edition, or mark the role `supported: false` in it, or the peer exited 5 before any network access, and nothing else failed.                                                                                                                   |
-| `not-tested`            | The cell was not run, and neither side declares it unsupported.                                                                                                                                                                                                                        |
-| `known-upstream-defect` | The cell ran, and every failed assertion is explained by an upstream defect listed with its citation in the pinned compatibility report. It is never counted as a pass.                                                                                                                |
+| Status                  | Meaning                                                                                                                                                                                                                                                                                                                                                      |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pass`                  | The cell ran and every assertion held.                                                                                                                                                                                                                                                                                                                       |
+| `fail`                  | Any failure signal: a failed assertion, a peer exit other than 0 or 5, a peer exit 5 once the SDK was launched, a missing readiness file, a timeout, an SDK exit other than 0, nothing asserted, or peer capabilities that could not be read or whose shape the harness does not know.                                                                       |
+| `unsupported-by-sdk`    | The cell was not run because the SDK declares a limitation for it, with its reason. A cell that ran is never classified so.                                                                                                                                                                                                                                  |
+| `unsupported-by-peer`   | The peer's capabilities do not list the edition, or mark the role `supported: false` in it, or set to `false` the `features` flag of the frame a SEND or CALLRESULTERROR cell exercises, or omit from the peer role's `sends` or `handles` list an action a Boot/Reset cell drives; or the peer exited 5 before any network access, and nothing else failed. |
+| `not-tested`            | The cell was not run, and neither side declares it unsupported.                                                                                                                                                                                                                                                                                              |
+| `known-upstream-defect` | The cell ran, and every failed assertion is explained by an upstream defect listed with its citation in the pinned compatibility report. It is never counted as a pass.                                                                                                                                                                                      |
 
 Every failure signal makes the cell `fail`, never an unsupported status: a
 failure wins over an unsupported status and over a listed upstream defect. A
@@ -331,15 +331,59 @@ digests and the SHA-256 of the packed SDK) is written to the output directory
 only. It differs from one machine to the next and changes with every edit of
 the SDK's sources, through the tarball's digest, so it is not committed.
 
+### 2.1 SEND and CALLRESULTERROR
+
+M3 has no external evidence for the 2.1 SEND (P4-21 §4.2.4) or
+CALLRESULTERROR (P4-21 §4.1.3, §4.2.3) frames. The pinned peers declare
+neither: Mobility House's 2.1 capabilities have `features.send` and
+`features.callResultError` set to `false`, ocpp-go has no 2.1 at all, and no other peer is pinned (owner
+decision). Each SDK role and peer still has a `-send` and a
+`-callresulterror` cell, decided from the peer's capabilities alone: a
+`false` flag or a missing edition makes it `unsupported-by-peer`, a flag that
+is not a boolean makes it `fail`, and a peer that declared one would stop the
+run, since no runner drives either frame yet. The Boot/Reset cells are also
+`unsupported-by-peer` when the peer role's `sends` or `handles` list omits an
+action they drive.
+
+The SDK's own evidence for both frames lives in its tests instead:
+
+- SDK↔SDK over a memory link:
+  [`session-send.test.ts`](../../packages/sdk/test/session-send.test.ts) (SEND),
+  [`session-call-result-error.test.ts`](../../packages/sdk/test/session-call-result-error.test.ts)
+  (a CALLRESULTERROR sent, the invalid CALLRESULT that triggers it written
+  by the test) and
+  [`session-call-result-error-received.test.ts`](../../packages/sdk/test/session-call-result-error-received.test.ts)
+  (a CALLRESULTERROR received, the frames written on the link by the test);
+- SDK↔SDK over a WebSocket:
+  [`websocket-wire-fixtures.test.ts`](../../packages/sdk/test/websocket-wire-fixtures.test.ts)
+  (SEND only);
+- unit, codec only: [`wire-golden.test.ts`](../../packages/sdk/test/wire-golden.test.ts)
+  (both frames).
+
+[#38](https://github.com/open-ocpp-stack/ocpp-ts/issues/38) tracks the
+release-wide interoperability matrix.
+
 ### Cells
 
-| Cell       | SDK role | Peer                                                                                       | Edition     | Profile | Runtime      | Status                                                    |
-| ---------- | -------- | ------------------------------------------------------------------------------------------ | ----------- | ------- | ------------ | --------------------------------------------------------- |
-| `C-mh-16`  | CSMS     | Mobility House 2.1.0 station, ocpp-interop v0.10.1, [digest `sha256:8c71c8c5…`](pins.json) | OCPP 1.6J   | 0       | Node 26.13.1 | [`pass`](evidence/sdk/16-C-mh-16.json)                    |
-| `S-go-16`  | Station  | ocpp-go v0.19.0 CSMS, ocpp-interop v0.10.1, [digest `sha256:30f8a53e…`](pins.json)         | OCPP 1.6J   | 0       | Node 26.13.1 | [`pass`](evidence/sdk/16-S-go-16.json)                    |
-| `S-go-201` | Station  | ocpp-go v0.19.0 CSMS, ocpp-interop v0.10.1, [digest `sha256:30f8a53e…`](pins.json)         | OCPP 2.0.1J | 0       | Node 26.13.1 | [`pass`](evidence/sdk/201-S-go-201.json)                  |
-| `C-mh-201` | CSMS     | Mobility House 2.1.0 station, ocpp-interop v0.10.1, [digest `sha256:8c71c8c5…`](pins.json) | OCPP 2.0.1J | 0       | Node 26.13.1 | [`pass`](evidence/sdk/201-C-mh-201.json)                  |
-| `C-go-201` | CSMS     | ocpp-go v0.19.0 station, ocpp-interop v0.10.1, [digest `sha256:30f8a53e…`](pins.json)      | OCPP 2.0.1J | 0       | Node 26.13.1 | [`known-upstream-defect`](evidence/sdk/201-C-go-201.json) |
+| Cell                      | SDK role | Peer                                                                                       | Edition     | Exchange                | Profile | Runtime      | Status                                                                |
+| ------------------------- | -------- | ------------------------------------------------------------------------------------------ | ----------- | ----------------------- | ------- | ------------ | --------------------------------------------------------------------- |
+| `C-mh-16`                 | CSMS     | Mobility House 2.1.0 station, ocpp-interop v0.10.1, [digest `sha256:8c71c8c5…`](pins.json) | OCPP 1.6J   | BootNotification, Reset | 0       | Node 26.13.1 | [`pass`](evidence/sdk/16-C-mh-16.json)                                |
+| `S-go-16`                 | Station  | ocpp-go v0.19.0 CSMS, ocpp-interop v0.10.1, [digest `sha256:30f8a53e…`](pins.json)         | OCPP 1.6J   | BootNotification, Reset | 0       | Node 26.13.1 | [`pass`](evidence/sdk/16-S-go-16.json)                                |
+| `S-go-201`                | Station  | ocpp-go v0.19.0 CSMS, ocpp-interop v0.10.1, [digest `sha256:30f8a53e…`](pins.json)         | OCPP 2.0.1J | BootNotification, Reset | 0       | Node 26.13.1 | [`pass`](evidence/sdk/201-S-go-201.json)                              |
+| `C-mh-201`                | CSMS     | Mobility House 2.1.0 station, ocpp-interop v0.10.1, [digest `sha256:8c71c8c5…`](pins.json) | OCPP 2.0.1J | BootNotification, Reset | 0       | Node 26.13.1 | [`pass`](evidence/sdk/201-C-mh-201.json)                              |
+| `C-go-201`                | CSMS     | ocpp-go v0.19.0 station, ocpp-interop v0.10.1, [digest `sha256:30f8a53e…`](pins.json)      | OCPP 2.0.1J | BootNotification, Reset | 0       | Node 26.13.1 | [`known-upstream-defect`](evidence/sdk/201-C-go-201.json)             |
+| `S-mh-21`                 | Station  | Mobility House 2.1.0 CSMS, ocpp-interop v0.10.1, [digest `sha256:8c71c8c5…`](pins.json)    | OCPP 2.1J   | BootNotification, Reset | 0       | Node 26.13.1 | [`pass`](evidence/sdk/21-S-mh-21.json)                                |
+| `C-mh-21`                 | CSMS     | Mobility House 2.1.0 station, ocpp-interop v0.10.1, [digest `sha256:8c71c8c5…`](pins.json) | OCPP 2.1J   | BootNotification, Reset | 0       | Node 26.13.1 | [`pass`](evidence/sdk/21-C-mh-21.json)                                |
+| `S-go-21`                 | Station  | ocpp-go v0.19.0 CSMS, ocpp-interop v0.10.1, [digest `sha256:30f8a53e…`](pins.json)         | OCPP 2.1J   | BootNotification, Reset | 0       | Node 26.13.1 | [`unsupported-by-peer`](evidence/sdk/21-S-go-21.json)                 |
+| `C-go-21`                 | CSMS     | ocpp-go v0.19.0 station, ocpp-interop v0.10.1, [digest `sha256:30f8a53e…`](pins.json)      | OCPP 2.1J   | BootNotification, Reset | 0       | Node 26.13.1 | [`unsupported-by-peer`](evidence/sdk/21-C-go-21.json)                 |
+| `S-mh-21-send`            | Station  | Mobility House 2.1.0 CSMS, ocpp-interop v0.10.1, [digest `sha256:8c71c8c5…`](pins.json)    | OCPP 2.1J   | SEND                    | 0       | Node 26.13.1 | [`unsupported-by-peer`](evidence/sdk/21-S-mh-21-send.json)            |
+| `S-mh-21-callresulterror` | Station  | Mobility House 2.1.0 CSMS, ocpp-interop v0.10.1, [digest `sha256:8c71c8c5…`](pins.json)    | OCPP 2.1J   | CALLRESULTERROR         | 0       | Node 26.13.1 | [`unsupported-by-peer`](evidence/sdk/21-S-mh-21-callresulterror.json) |
+| `C-mh-21-send`            | CSMS     | Mobility House 2.1.0 station, ocpp-interop v0.10.1, [digest `sha256:8c71c8c5…`](pins.json) | OCPP 2.1J   | SEND                    | 0       | Node 26.13.1 | [`unsupported-by-peer`](evidence/sdk/21-C-mh-21-send.json)            |
+| `C-mh-21-callresulterror` | CSMS     | Mobility House 2.1.0 station, ocpp-interop v0.10.1, [digest `sha256:8c71c8c5…`](pins.json) | OCPP 2.1J   | CALLRESULTERROR         | 0       | Node 26.13.1 | [`unsupported-by-peer`](evidence/sdk/21-C-mh-21-callresulterror.json) |
+| `S-go-21-send`            | Station  | ocpp-go v0.19.0 CSMS, ocpp-interop v0.10.1, [digest `sha256:30f8a53e…`](pins.json)         | OCPP 2.1J   | SEND                    | 0       | Node 26.13.1 | [`unsupported-by-peer`](evidence/sdk/21-S-go-21-send.json)            |
+| `S-go-21-callresulterror` | Station  | ocpp-go v0.19.0 CSMS, ocpp-interop v0.10.1, [digest `sha256:30f8a53e…`](pins.json)         | OCPP 2.1J   | CALLRESULTERROR         | 0       | Node 26.13.1 | [`unsupported-by-peer`](evidence/sdk/21-S-go-21-callresulterror.json) |
+| `C-go-21-send`            | CSMS     | ocpp-go v0.19.0 station, ocpp-interop v0.10.1, [digest `sha256:30f8a53e…`](pins.json)      | OCPP 2.1J   | SEND                    | 0       | Node 26.13.1 | [`unsupported-by-peer`](evidence/sdk/21-C-go-21-send.json)            |
+| `C-go-21-callresulterror` | CSMS     | ocpp-go v0.19.0 station, ocpp-interop v0.10.1, [digest `sha256:30f8a53e…`](pins.json)      | OCPP 2.1J   | CALLRESULTERROR         | 0       | Node 26.13.1 | [`unsupported-by-peer`](evidence/sdk/21-C-go-21-callresulterror.json) |
 
 `C-go-201` is `known-upstream-defect`. The ocpp-go v0.19.0 2.0.1 station
 answers `Reset` with `"statusInfo": null` (ocpp-interop
@@ -357,6 +401,3 @@ In `S-go-201`, the ocpp-go CSMS's result document shows the SDK's `Reset`
 answer as `{"status": "Accepted", "statusInfo": null}`. That is the peer
 writing back the answer it decoded, with the same defect, not what the SDK
 sent: the SDK's `call-answered` records `{"status": "Accepted"}`.
-
-The 2.1J cells are not yet run. They join this table with their evidence as
-they land ([#29](https://github.com/open-ocpp-stack/ocpp-ts/issues/29)).

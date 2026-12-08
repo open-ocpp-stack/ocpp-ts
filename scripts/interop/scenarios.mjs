@@ -15,10 +15,38 @@ export const statuses = Object.freeze({
   knownUpstreamDefect: "known-upstream-defect",
 });
 
+// The SEND (P4-21 §4.2.4) and CALLRESULTERROR (P4-21 §4.1.3, §4.2.3) cells
+// of 2.1. `feature` names the flag of the peer's capabilities that decides
+// them. The capability answers once per version, not per role, yet each SDK
+// role gets its own cell: each direction would be its own exchange, and both
+// roles of a peer read the same flag.
+const featureCells = ["mobilityhouse", "lorenzodonini"].flatMap((peer) => {
+  const short = peer === "mobilityhouse" ? "mh" : "go";
+  return [
+    ["S", "station", "csms"],
+    ["C", "csms", "station"],
+  ].flatMap(([prefix, sdkRole, peerRole]) =>
+    [
+      ["send", "send"],
+      ["callresulterror", "callResultError"],
+    ].map(([suffix, feature]) => ({
+      id: prefix + "-" + short + "-21-" + suffix,
+      sdkRole,
+      peer,
+      peerRole,
+      version: "2.1",
+      profile: 0,
+      runtime: "node",
+      feature,
+    })),
+  );
+});
+
 /**
- * One cell per SDK role, peer, OCPP version, security profile and runtime.
- * Later cells (the SDK station, 2.0.1J, 2.1J, the Bun runtime) are appended;
- * the shape stays.
+ * One cell per SDK role, peer, OCPP version, security profile and runtime,
+ * and an optional `feature` (a key of the capabilities' `features`) for a
+ * cell that exercises that frame type rather than the Boot/Reset exchange.
+ * Later cells (the Bun runtime) are appended; the shape stays.
  */
 export const cells = Object.freeze(
   [
@@ -67,8 +95,62 @@ export const cells = Object.freeze(
       profile: 0,
       runtime: "node",
     },
+    {
+      id: "S-mh-21",
+      sdkRole: "station",
+      peer: "mobilityhouse",
+      peerRole: "csms",
+      version: "2.1",
+      profile: 0,
+      runtime: "node",
+    },
+    {
+      id: "C-mh-21",
+      sdkRole: "csms",
+      peer: "mobilityhouse",
+      peerRole: "station",
+      version: "2.1",
+      profile: 0,
+      runtime: "node",
+    },
+    {
+      id: "S-go-21",
+      sdkRole: "station",
+      peer: "lorenzodonini",
+      peerRole: "csms",
+      version: "2.1",
+      profile: 0,
+      runtime: "node",
+    },
+    {
+      id: "C-go-21",
+      sdkRole: "csms",
+      peer: "lorenzodonini",
+      peerRole: "station",
+      version: "2.1",
+      profile: 0,
+      runtime: "node",
+    },
+    ...featureCells,
   ].map((cell) => Object.freeze(cell)),
 );
+
+/**
+ * The actions the Boot/Reset runners drive, by peer role: the lists of the
+ * peer role's capabilities (`sends`, `handles`) that must name each one. On
+ * mobilityhouse 2.1 a CALL without a handler gets no answer, so a cell is
+ * not run against a peer role that does not declare them.
+ */
+export const drivenActions = Object.freeze({
+  csms: Object.freeze({
+    handles: Object.freeze(["BootNotification"]),
+    sends: Object.freeze(["Reset"]),
+  }),
+  station: Object.freeze({
+    sends: Object.freeze(["BootNotification"]),
+    handles: Object.freeze(["Reset"]),
+  }),
+});
 
 /**
  * Declared SDK limitations: `{ cell, reason }`. A cell listed here is
@@ -145,26 +227,60 @@ function checkLists({ sdkLimitations: limitations, upstreamDefects: defects }) {
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
 /**
- * What the peer's capabilities say of a cell: `{ supported: boolean }`, or
- * `{ unknown: detail }` when the document does not have the shape the pinned
- * images print (docs/CAPABILITIES.md:126-150): a `versions` object whose
- * entries each name both roles with a boolean `supported`. Only an explicit
- * `supported: false`, or a version absent from that object, is an omission:
- * a format the harness does not know must never read as one.
+ * What the peer's capabilities say of a cell: `{ omitted: reason }` when the
+ * peer cannot run it, `{ unknown: detail }` when the document does not have
+ * the shape the pinned images print (docs/CAPABILITIES.md:126-150), or `{}`.
+ * That shape is a `versions` object whose entries each name both roles with
+ * a boolean `supported` and `sends` and `handles` arrays, and a `features`
+ * object of booleans. Only an explicit `supported: false` or feature
+ * `false`, a version absent from `versions`, or a driven action absent from
+ * its list, is an omission: a format the harness does not know must never
+ * read as one. An explicit `supported: false` is read before `features`,
+ * `sends` and `handles`: a role the peer declares unsupported need not carry
+ * its lists or the features, and is a declared omission, not an unknown
+ * format.
  */
 function peerSupport(cell, capabilities) {
   const role = capabilityRole[cell.peerRole];
+  const { version } = cell;
   const { versions } = capabilities;
   if (!isRecord(versions)) return { unknown: "no versions object" };
-  if (!Object.hasOwn(versions, cell.version)) return { supported: false };
-  const entry = versions[cell.version];
-  if (!isRecord(entry)) return { unknown: "version " + cell.version + " is not an object" };
-  if (!isRecord(entry[role])) return { unknown: "version " + cell.version + " has no " + role };
+  if (!Object.hasOwn(versions, version)) {
+    return { omitted: "peer capabilities omit " + role + " " + version };
+  }
+  const entry = versions[version];
+  if (!isRecord(entry)) return { unknown: "version " + version + " is not an object" };
+  if (!isRecord(entry[role])) return { unknown: "version " + version + " has no " + role };
   const { supported } = entry[role];
   if (typeof supported !== "boolean") {
-    return { unknown: role + " " + cell.version + " has no boolean supported" };
+    return { unknown: role + " " + version + " has no boolean supported" };
   }
-  return { supported };
+  if (!supported) return { omitted: "peer capabilities omit " + role + " " + version };
+  if (cell.feature !== undefined) {
+    const flag = isRecord(entry.features) ? entry.features[cell.feature] : undefined;
+    if (typeof flag !== "boolean") {
+      return { unknown: "version " + version + " has no boolean features." + cell.feature };
+    }
+    if (!flag) {
+      return {
+        omitted: "peer capabilities declare features." + cell.feature + " false for " + version,
+      };
+    }
+    return {};
+  }
+  for (const [list, actions] of Object.entries(drivenActions[cell.peerRole])) {
+    const declared = entry[role][list];
+    if (!Array.isArray(declared)) {
+      return { unknown: role + " " + version + " has no " + list + " array" };
+    }
+    const missing = actions.find((action) => !declared.includes(action));
+    if (missing !== undefined) {
+      return {
+        omitted: "peer capabilities omit " + missing + " from " + role + " " + version + " " + list,
+      };
+    }
+  }
+  return {};
 }
 
 /**
@@ -204,11 +320,8 @@ export function classify(cell, observation, lists = { sdkLimitations, upstreamDe
           reasons: ["peer capabilities have an unknown shape: " + support.unknown],
         };
       }
-      if (!support.supported) {
-        return {
-          status: statuses.unsupportedByPeer,
-          reasons: ["peer capabilities omit " + capabilityRole[cell.peerRole] + " " + cell.version],
-        };
+      if (support.omitted !== undefined) {
+        return { status: statuses.unsupportedByPeer, reasons: [support.omitted] };
       }
     }
     if (limitation) {
@@ -332,9 +445,18 @@ export function normaliseEvidence({ cell, status, reasons, records }) {
     if (!sides.includes(side)) throw new TypeError("Unknown evidence side: " + side);
     bySide[side].push(scrub(value));
   }
-  const { id, sdkRole, peer, peerRole, version, profile, runtime } = cell;
+  const { id, sdkRole, peer, peerRole, version, profile, runtime, feature } = cell;
   return {
-    cell: { id, sdkRole, peer, peerRole, version, profile, runtime },
+    cell: {
+      id,
+      sdkRole,
+      peer,
+      peerRole,
+      version,
+      profile,
+      runtime,
+      ...(feature === undefined ? {} : { feature }),
+    },
     status,
     reasons: [...reasons],
     sdk: bySide.sdk,

@@ -32,6 +32,98 @@
         "SDK Reset result is Accepted"
       ],
       "status": "known-upstream-defect"
+    },
+    {
+      "evidence": "21-S-mh-21.json",
+      "id": "S-mh-21",
+      "reasons": [],
+      "status": "pass"
+    },
+    {
+      "evidence": "21-C-mh-21.json",
+      "id": "C-mh-21",
+      "reasons": [],
+      "status": "pass"
+    },
+    {
+      "evidence": "21-S-go-21.json",
+      "id": "S-go-21",
+      "reasons": [
+        "peer capabilities omit server 2.1"
+      ],
+      "status": "unsupported-by-peer"
+    },
+    {
+      "evidence": "21-C-go-21.json",
+      "id": "C-go-21",
+      "reasons": [
+        "peer capabilities omit client 2.1"
+      ],
+      "status": "unsupported-by-peer"
+    },
+    {
+      "evidence": "21-S-mh-21-send.json",
+      "id": "S-mh-21-send",
+      "reasons": [
+        "peer capabilities declare features.send false for 2.1"
+      ],
+      "status": "unsupported-by-peer"
+    },
+    {
+      "evidence": "21-S-mh-21-callresulterror.json",
+      "id": "S-mh-21-callresulterror",
+      "reasons": [
+        "peer capabilities declare features.callResultError false for 2.1"
+      ],
+      "status": "unsupported-by-peer"
+    },
+    {
+      "evidence": "21-C-mh-21-send.json",
+      "id": "C-mh-21-send",
+      "reasons": [
+        "peer capabilities declare features.send false for 2.1"
+      ],
+      "status": "unsupported-by-peer"
+    },
+    {
+      "evidence": "21-C-mh-21-callresulterror.json",
+      "id": "C-mh-21-callresulterror",
+      "reasons": [
+        "peer capabilities declare features.callResultError false for 2.1"
+      ],
+      "status": "unsupported-by-peer"
+    },
+    {
+      "evidence": "21-S-go-21-send.json",
+      "id": "S-go-21-send",
+      "reasons": [
+        "peer capabilities omit server 2.1"
+      ],
+      "status": "unsupported-by-peer"
+    },
+    {
+      "evidence": "21-S-go-21-callresulterror.json",
+      "id": "S-go-21-callresulterror",
+      "reasons": [
+        "peer capabilities omit server 2.1"
+      ],
+      "status": "unsupported-by-peer"
+    },
+    {
+      "evidence": "21-C-go-21-send.json",
+      "id": "C-go-21-send",
+      "reasons": [
+        "peer capabilities omit client 2.1"
+      ],
+      "status": "unsupported-by-peer"
+    },
+    {
+      "evidence": "21-C-go-21-callresulterror.json",
+      "id": "C-go-21-callresulterror",
+      "reasons": [
+        "peer capabilities omit client 2.1"
+      ],
+      "status": "unsupported-by-peer"
     }
   ],
   "interop": {

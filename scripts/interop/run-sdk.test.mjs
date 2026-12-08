@@ -23,14 +23,16 @@ const sGo16 = cell("S-go-16");
 const cGo201 = cell("C-go-201");
 
 // The Reset type of each edition: `Soft` on 1.6 (the M0 baseline's), the
-// fixture's `resetImmediate` on 2.0.1.
+// fixture's `resetImmediate` on 2.0.1 and 2.1.
 const csmsEditions = [
   { cell: cMh16, version: "1.6", reset: "Soft" },
   { cell: cell("C-mh-201"), version: "2.0.1", reset: "Immediate" },
+  { cell: cell("C-mh-21"), version: "2.1", reset: "Immediate" },
 ];
 const stationEditions = [
   { cell: sGo16, version: "1.6", reset: "Soft" },
   { cell: cell("S-go-201"), version: "2.0.1", reset: "Immediate" },
+  { cell: cell("S-mh-21"), version: "2.1", reset: "Immediate" },
 ];
 
 test("takes the run directory, --write-evidence and --runtime, node by default", () => {
@@ -526,13 +528,25 @@ test.each(csmsEditions)(
 test("runs every cell through the runner of its SDK role, and refuses a role with none", () => {
   // A cell whose role has no runner would otherwise stay not-tested, and the
   // run would exit 0 without having tried it.
-  for (const cell of cells) assert.equal(typeof runnerFor(cell), "function", cell.id);
+  for (const cell of cells.filter(({ feature }) => feature === undefined)) {
+    assert.equal(typeof runnerFor(cell), "function", cell.id);
+  }
   assert.equal(runnerFor(cMh16), runCsmsCell);
   assert.equal(runnerFor(sGo16), runStationCell);
   assert.throws(
     () => runnerFor({ ...sGo16, sdkRole: "relay" }),
     /No runner for the SDK role relay/,
   );
+});
+
+test("refuses to run a SEND or CALLRESULTERROR cell, which no runner drives", () => {
+  // A peer that declared the feature would leave such a cell not-tested: it
+  // must stop the run, never reach the Boot/Reset runner and pass.
+  const featureCells = cells.filter(({ feature }) => feature !== undefined);
+  assert.notEqual(featureCells.length, 0);
+  for (const cell of [...featureCells, { ...sGo16, feature: "send" }]) {
+    assert.throws(() => runnerFor(cell), /No runner for the feature/, cell.id);
+  }
 });
 
 const stationId = "OT-FABRIC-TEST-001";

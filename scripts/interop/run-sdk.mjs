@@ -175,10 +175,15 @@ export function csmsAssertions(cell, { sdk, peer, boot, peerExit }) {
 // The Reset of each edition, which the peer CSMS calls on the SDK station and
 // the SDK CSMS (sdk-csms.mjs) calls on the peer station: on 1.6, the
 // fixture's `resetSoft` sample (fixtures/v16/baseline/fixture.json:104), the
-// one the M0 baseline sends (docs/interop/run-ocpp16j.sh); on 2.0.1, its
-// `resetImmediate` sample (fixtures/v201/baseline/fixture.json:155). The
-// station fixtures answer both Accepted (v16:52, v201:67).
-const resets = { 1.6: { type: "Soft" }, "2.0.1": { type: "Immediate" } };
+// one the M0 baseline sends (docs/interop/run-ocpp16j.sh); on 2.0.1 and 2.1,
+// its `resetImmediate` sample (fixtures/v201/baseline/fixture.json:155,
+// v21/baseline/fixture.json:200). The station fixtures answer each one
+// Accepted (v16:52, v201:67, v21:78).
+const resets = {
+  1.6: { type: "Soft" },
+  "2.0.1": { type: "Immediate" },
+  2.1: { type: "Immediate" },
+};
 
 // The assertions, by cell, that show the upstream defect scenarios.mjs lists
 // for it (`reproduces`), on the raw data before normalisation.
@@ -776,6 +781,11 @@ const cellRunners = new Map([
 
 /** The runner of a cell's SDK role; throws when there is none. */
 export function runnerFor(cell) {
+  // The runners drive Boot/Reset only: a SEND or CALLRESULTERROR cell whose
+  // peer declares the feature must stop the run, not pass on that exchange.
+  if (cell.feature !== undefined) {
+    throw new Error("No runner for the feature " + cell.feature + " (cell " + cell.id + ")");
+  }
   const runner = cellRunners.get(cell.sdkRole);
   if (runner === undefined) {
     throw new Error("No runner for the SDK role " + cell.sdkRole + " (cell " + cell.id + ")");

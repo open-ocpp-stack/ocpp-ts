@@ -3,7 +3,7 @@
 // and runs it there: it imports only the public subpaths of the package, as
 // examples/websocket-station.ts does, never the sources.
 //
-//   node sdk-station.mjs --url ws://127.0.0.1:PORT/ocpp --boot JSON [--version 1.6|2.0.1] [--timeout-ms 30000]
+//   node sdk-station.mjs --url ws://127.0.0.1:PORT/ocpp --boot JSON [--version 1.6|2.0.1|2.1] [--timeout-ms 30000]
 //
 // It connects as OT-FABRIC-TEST-001, the identity the peers' baseline fixture
 // lists (ocpp-interop fixtures/*/baseline/fixture.json:8), sends the
@@ -25,6 +25,7 @@ import { createStation, defineOffer, onCall, onEvent, submit } from "@open-ocpp-
 import { close, connectWebSocket, wsClient } from "@open-ocpp-stack/ocpp-ts/transports/websocket";
 import { schemas as v16 } from "@open-ocpp-stack/ocpp-ts/validation/v16";
 import { schemas as v201 } from "@open-ocpp-stack/ocpp-ts/validation/v201";
+import { schemas as v21 } from "@open-ocpp-stack/ocpp-ts/validation/v21";
 
 // `ws` is a dependency of the consumer directory, not of this repository's
 // root: a specifier in a variable keeps knip from reading it as one, as
@@ -42,13 +43,17 @@ const option = (name, fallback) => {
 
 // What each edition offers, and how it answers the CSMS's Reset: Accepted,
 // as the peer station's baseline fixture does (ocpp-interop
-// fixtures/v16/baseline/fixture.json:52, v201/baseline/fixture.json:67).
-// Another edition is one more entry.
+// fixtures/v16/baseline/fixture.json:52, v201/baseline/fixture.json:67,
+// v21/baseline/fixture.json:78). Another edition is one more entry.
 const answering = (version, schemas) => ({
   offer: defineOffer({ version, binding: "json", schemas }),
   resetAnswer: { status: "Accepted" },
 });
-const editions = { 1.6: answering("1.6", v16), "2.0.1": answering("2.0.1", v201) };
+const editions = {
+  1.6: answering("1.6", v16),
+  "2.0.1": answering("2.0.1", v201),
+  2.1: answering("2.1", v21),
+};
 
 const identity = "OT-FABRIC-TEST-001";
 const version = option("version", "1.6");
@@ -64,7 +69,7 @@ try {
 if (edition === undefined || url === undefined || boot === null || !(timeoutMs > 0)) {
   print({
     event: "error",
-    detail: "usage: --url URL --boot JSON [--version 1.6|2.0.1] [--timeout-ms N]",
+    detail: "usage: --url URL --boot JSON [--version 1.6|2.0.1|2.1] [--timeout-ms N]",
   });
   process.exit(2);
 }

@@ -23,15 +23,51 @@ const stationCsms16 = {
 };
 
 // The shape the pinned images print (docs/CAPABILITIES.md:126-150): every
-// version entry has both roles, each with a boolean `supported`.
-const capabilities = (version, role, supported) => ({
+// version entry has both roles, each with a boolean `supported` and the
+// `sends` and `handles` lists, and the version's `features`.
+const capabilities = (
+  version,
+  role,
+  supported,
+  features = { send: true, callResultError: true },
+) => ({
   versions: {
     [version]: {
-      client: { supported: role === "client" ? supported : false },
-      server: { supported: role === "server" ? supported : false },
+      features,
+      client: {
+        supported: role === "client" ? supported : false,
+        sends: ["BootNotification"],
+        handles: ["Reset"],
+      },
+      server: {
+        supported: role === "server" ? supported : false,
+        sends: ["Reset"],
+        handles: ["BootNotification"],
+      },
     },
   },
 });
+
+// The fields the classifier reads from the captured `print-capabilities` of
+// the pinned images (otfabric/ocpp-interop v0.10.1), each list cut down to
+// the actions the Boot/Reset runners drive.
+const capturedRoles = {
+  client: { supported: true, sends: ["BootNotification"], handles: ["Reset"] },
+  server: { supported: true, sends: ["Reset"], handles: ["BootNotification"] },
+};
+const capturedVersion = {
+  features: { send: false, callResultError: false },
+  ...capturedRoles,
+};
+const captured = {
+  mobilityhouse: {
+    versions: { 1.6: capturedVersion, "2.0.1": capturedVersion, 2.1: capturedVersion },
+  },
+  lorenzodonini: { versions: { 1.6: capturedVersion, "2.0.1": capturedVersion } },
+};
+
+const unattempted = (cell, capabilitiesDocument) =>
+  classify(cell, { attempted: false, capabilities: capabilitiesDocument }, noLists);
 
 const passing = () => ({
   attempted: true,
@@ -397,9 +433,165 @@ test("correlates message ids on raw data before they are stripped", () => {
   assert.equal(correlateMessageIds("Reset", { action: "Reset" }, { action: "Reset" }).ok, false);
 });
 
+test("marks lorenzodonini 2.1 unsupported in both roles from its capabilities", () => {
+  for (const id of ["S-go-21", "C-go-21"]) {
+    const cell = cells.find((entry) => entry.id === id);
+    assert.ok(cell, id);
+    assert.equal(cell.version, "2.1");
+    const verdict = unattempted(cell, captured.lorenzodonini);
+    assert.equal(verdict.status, "unsupported-by-peer", id);
+    const role = cell.peerRole === "csms" ? "server" : "client";
+    assert.deepEqual(verdict.reasons, ["peer capabilities omit " + role + " 2.1"], id);
+  }
+});
+
+const sendCell = {
+  ...stationCsms16,
+  id: "T-21-send",
+  version: "2.1",
+  feature: "send",
+};
+
+test("a feature cell is unsupported by the peer when its capabilities declare the feature false", () => {
+  for (const feature of ["send", "callResultError"]) {
+    for (const peerRole of ["station", "csms"]) {
+      const cell = {
+        ...sendCell,
+        feature,
+        peerRole,
+        sdkRole: peerRole === "csms" ? "station" : "csms",
+      };
+      const role = peerRole === "csms" ? "server" : "client";
+      const verdict = unattempted(
+        cell,
+        capabilities("2.1", role, true, { send: true, callResultError: true, [feature]: false }),
+      );
+      assert.equal(verdict.status, "unsupported-by-peer", feature + " " + peerRole);
+      assert.deepEqual(verdict.reasons, [
+        "peer capabilities declare features." + feature + " false for 2.1",
+      ]);
+    }
+  }
+  // The version and role checks come first.
+  assert.deepEqual(unattempted(sendCell, { versions: {} }).reasons, [
+    "peer capabilities omit client 2.1",
+  ]);
+});
+
+test("a feature cell whose capabilities have no boolean flag is fail, never unsupported", () => {
+  const roles = capabilities("2.1", "client", true).versions["2.1"];
+  for (const features of [
+    undefined,
+    null,
+    [],
+    "send",
+    {},
+    { send: "false" },
+    { send: 0 },
+    { send: null },
+  ]) {
+    const entry = { ...roles, features };
+    if (features === undefined) delete entry.features;
+    const verdict = unattempted(sendCell, { versions: { 2.1: entry } });
+    assert.equal(verdict.status, "fail", JSON.stringify(features));
+    assert.match(verdict.reasons.join(";"), /unknown shape/, JSON.stringify(features));
+  }
+});
+
+test("a role the peer declares unsupported needs neither its lists nor the features", () => {
+  // Malformed `features` and a role without `sends` or `handles`: the
+  // explicit `supported: false` is a declared omission all the same.
+  const document = { versions: { 2.1: { features: "x", server: { supported: false } } } };
+  const stationCell = {
+    ...stationCsms16,
+    id: "T-21",
+    sdkRole: "station",
+    peerRole: "csms",
+    version: "2.1",
+  };
+  for (const cell of [stationCell, { ...stationCell, id: "T-21-send", feature: "send" }]) {
+    const verdict = unattempted(cell, document);
+    assert.equal(verdict.status, "unsupported-by-peer", cell.id);
+    assert.deepEqual(verdict.reasons, ["peer capabilities omit server 2.1"], cell.id);
+  }
+});
+
+test("a feature cell whose flag is true is left not-tested for the runner to refuse", () => {
+  assert.equal(unattempted(sendCell, capabilities("2.1", "client", true)).status, "not-tested");
+});
+
+test("drives on mobilityhouse 2.1 only actions its fixture handles", () => {
+  // On mobilityhouse 2.1 a CALL without a handler gets no answer: a cell
+  // must not be run against a peer role that does not list what it drives.
+  const station21 = { ...stationCsms16, id: "T-21", version: "2.1" };
+  const csms21 = { ...station21, sdkRole: "station", peerRole: "csms" };
+  const withList = (role, list, actions) => {
+    const document = capabilities("2.1", role, true);
+    document.versions["2.1"][role][list] = actions;
+    return document;
+  };
+  for (const [cell, role, list, action] of [
+    [station21, "client", "sends", "BootNotification"],
+    [station21, "client", "handles", "Reset"],
+    [csms21, "server", "handles", "BootNotification"],
+    [csms21, "server", "sends", "Reset"],
+  ]) {
+    const verdict = unattempted(cell, withList(role, list, ["Heartbeat"]));
+    assert.equal(verdict.status, "unsupported-by-peer", role + " " + list);
+    assert.deepEqual(verdict.reasons, [
+      "peer capabilities omit " + action + " from " + role + " 2.1 " + list,
+    ]);
+    for (const broken of [undefined, null, "Reset", { 0: action }]) {
+      const unknown = unattempted(cell, withList(role, list, broken));
+      assert.equal(unknown.status, "fail", role + " " + list + " " + JSON.stringify(broken));
+      assert.match(unknown.reasons.join(";"), /unknown shape/);
+    }
+  }
+  assert.equal(unattempted(station21, captured.mobilityhouse).status, "not-tested");
+  assert.equal(unattempted(csms21, captured.mobilityhouse).status, "not-tested");
+});
+
+test("the captured capabilities of the pinned peers give every cell its expected verdict", () => {
+  // Every captured peer and version lists the driven actions, so the cells
+  // that ran before keep their verdict; the 2.1 cells the peers cannot run
+  // come out unsupported-by-peer.
+  const verdicts = Object.fromEntries(
+    cells.map((cell) => [
+      cell.id,
+      classify(cell, { attempted: false, capabilities: captured[cell.peer] }).status,
+    ]),
+  );
+  const unsupported = "unsupported-by-peer";
+  assert.deepEqual(verdicts, {
+    "C-mh-16": "not-tested",
+    "S-go-16": "not-tested",
+    "S-go-201": "not-tested",
+    "C-mh-201": "not-tested",
+    "C-go-201": "not-tested",
+    "S-mh-21": "not-tested",
+    "C-mh-21": "not-tested",
+    "S-go-21": unsupported,
+    "C-go-21": unsupported,
+    "S-mh-21-send": unsupported,
+    "S-mh-21-callresulterror": unsupported,
+    "C-mh-21-send": unsupported,
+    "C-mh-21-callresulterror": unsupported,
+    "S-go-21-send": unsupported,
+    "S-go-21-callresulterror": unsupported,
+    "C-go-21-send": unsupported,
+    "C-go-21-callresulterror": unsupported,
+  });
+});
+
+test("keeps a cell's feature in its committed evidence", () => {
+  const run = (cell) => normaliseEvidence({ cell, status: "pass", reasons: [], records: [] }).cell;
+  assert.equal(run(sendCell).feature, "send");
+  assert.equal(Object.hasOwn(run(stationCsms16), "feature"), false);
+});
+
 test("lists each cell of the matrix once, with its role, peer and version", () => {
   assert.deepEqual(
-    cells.map(({ id, sdkRole, peer, peerRole, version, profile, runtime }) => [
+    cells.map(({ id, sdkRole, peer, peerRole, version, profile, runtime, feature }) => [
       id,
       sdkRole,
       peer,
@@ -407,18 +599,67 @@ test("lists each cell of the matrix once, with its role, peer and version", () =
       version,
       profile,
       runtime,
+      feature,
     ]),
     [
-      ["C-mh-16", "csms", "mobilityhouse", "station", "1.6", 0, "node"],
-      ["S-go-16", "station", "lorenzodonini", "csms", "1.6", 0, "node"],
-      ["S-go-201", "station", "lorenzodonini", "csms", "2.0.1", 0, "node"],
-      ["C-mh-201", "csms", "mobilityhouse", "station", "2.0.1", 0, "node"],
-      ["C-go-201", "csms", "lorenzodonini", "station", "2.0.1", 0, "node"],
+      ["C-mh-16", "csms", "mobilityhouse", "station", "1.6", 0, "node", undefined],
+      ["S-go-16", "station", "lorenzodonini", "csms", "1.6", 0, "node", undefined],
+      ["S-go-201", "station", "lorenzodonini", "csms", "2.0.1", 0, "node", undefined],
+      ["C-mh-201", "csms", "mobilityhouse", "station", "2.0.1", 0, "node", undefined],
+      ["C-go-201", "csms", "lorenzodonini", "station", "2.0.1", 0, "node", undefined],
+      ["S-mh-21", "station", "mobilityhouse", "csms", "2.1", 0, "node", undefined],
+      ["C-mh-21", "csms", "mobilityhouse", "station", "2.1", 0, "node", undefined],
+      ["S-go-21", "station", "lorenzodonini", "csms", "2.1", 0, "node", undefined],
+      ["C-go-21", "csms", "lorenzodonini", "station", "2.1", 0, "node", undefined],
+      ["S-mh-21-send", "station", "mobilityhouse", "csms", "2.1", 0, "node", "send"],
+      [
+        "S-mh-21-callresulterror",
+        "station",
+        "mobilityhouse",
+        "csms",
+        "2.1",
+        0,
+        "node",
+        "callResultError",
+      ],
+      ["C-mh-21-send", "csms", "mobilityhouse", "station", "2.1", 0, "node", "send"],
+      [
+        "C-mh-21-callresulterror",
+        "csms",
+        "mobilityhouse",
+        "station",
+        "2.1",
+        0,
+        "node",
+        "callResultError",
+      ],
+      ["S-go-21-send", "station", "lorenzodonini", "csms", "2.1", 0, "node", "send"],
+      [
+        "S-go-21-callresulterror",
+        "station",
+        "lorenzodonini",
+        "csms",
+        "2.1",
+        0,
+        "node",
+        "callResultError",
+      ],
+      ["C-go-21-send", "csms", "lorenzodonini", "station", "2.1", 0, "node", "send"],
+      [
+        "C-go-21-callresulterror",
+        "csms",
+        "lorenzodonini",
+        "station",
+        "2.1",
+        0,
+        "node",
+        "callResultError",
+      ],
     ],
   );
   assert.equal(new Set(cells.map(({ id }) => id)).size, cells.length);
-  const tuple = ({ sdkRole, peer, version, profile, runtime }) =>
-    [sdkRole, peer, version, profile, runtime].join("|");
+  const tuple = ({ sdkRole, peer, version, profile, runtime, feature }) =>
+    [sdkRole, peer, version, profile, runtime, feature].join("|");
   assert.equal(new Set(cells.map(tuple)).size, cells.length);
   assert.ok(Object.isFrozen(cells));
   assert.deepEqual(sdkLimitations, []);
