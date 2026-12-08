@@ -494,8 +494,10 @@ describe("maxBufferedBytes under Bun", () => {
     return JSON.parse(ran.stdout);
   };
   // No `drop` anywhere: Bun's `send` never answered 0 before the core's own
-  // refusal, which a drop would have kept from ever coming.
-  const ended = ["limit:write", "session-ended", "connection-closed"];
+  // refusal, which a drop would have kept from ever coming. The bound closed
+  // the connection (initiator `limit`, 1006 and not clean: the peer reads no
+  // close frame) before the scenario's `cleanup` closed anything.
+  const ended = ["limit:write", "session-ended", "connection-closed:limit:1006:false", "cleanup"];
 
   it("under Bun, ends a stalled station's connection with limit write before Bun drops a frame", () => {
     expect(run("station")).toStrictEqual({ timeline: ended });

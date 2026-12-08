@@ -8,9 +8,13 @@
 // - `client`: a station through `globalClient` (Bun's `WebSocket`), against a
 //   peer that answers the upgrade and never reads. `taken` counts the texts
 //   the session took before the first refusal, `refused` names it.
+// `connection-closed` carries its `initiator`, `code` and `clean`, and
+// `cleanup` marks where the scenario starts closing what is left: a
+// `connection-closed` after it came from that cleanup, not from the bound.
 // What the kernel buffers take differs between systems: only the order of the
 // events is printed, never a byte count. A connection that never ends
-// prints its timeline all the same, without `connection-closed`.
+// prints its timeline all the same, with `cleanup` and no
+// `connection-closed` before it.
 import type { Duplex } from "node:stream";
 
 import { createCsms, createStation, onCall, onEvent, send } from "../src/index.js";
@@ -48,12 +52,13 @@ const timeline: string[] = [];
 /** Pushes the `limit`, `session-ended` and `connection-closed` of `endpoint` on the timeline. */
 function record(endpoint: Endpoint<"station" | "csms", Offers>): void {
   onEvent(endpoint, "limit", (event) => void timeline.push(`limit:${event.bound}`));
-  for (const type of ["session-ended", "connection-closed"] as const) {
-    onEvent(endpoint, type, () => void timeline.push(type));
-  }
+  onEvent(endpoint, "session-ended", () => void timeline.push("session-ended"));
+  onEvent(endpoint, "connection-closed", ({ initiator, code, clean }) => {
+    timeline.push(`connection-closed:${initiator}:${code}:${clean}`);
+  });
 }
 
-const closed = (): boolean => timeline.includes("connection-closed");
+const closed = (): boolean => timeline.some((entry) => entry.startsWith("connection-closed"));
 
 /** A text frame from a station: masked, with a zero key, under 126 bytes. */
 function masked(text: string): Buffer {
@@ -102,6 +107,7 @@ async function stalledStation(maxBufferedBytes: number | undefined): Promise<voi
     }
     await until(closed, 5000).catch(() => {});
   } finally {
+    timeline.push("cleanup");
     await close(listener);
     served.stop(true);
   }
@@ -141,6 +147,7 @@ async function stalledCsms(): Promise<{ taken: number; refused: string | undefin
     }
     await until(closed, 5000).catch(() => {});
   } finally {
+    timeline.push("cleanup");
     await close(connection);
   }
   return { taken, refused };
