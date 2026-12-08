@@ -1,0 +1,174 @@
+{
+  "cell": {
+    "id": "C-mh-201",
+    "peer": "mobilityhouse",
+    "peerRole": "station",
+    "profile": 0,
+    "runtime": "node",
+    "sdkRole": "csms",
+    "version": "2.0.1"
+  },
+  "peer": [
+    {
+      "compression": false,
+      "event": "connection-opened",
+      "remote": "<remote>",
+      "station": "OT-FABRIC-TEST-001",
+      "subprotocol": "ocpp2.0.1",
+      "time": "<time>"
+    },
+    {
+      "event": "ready",
+      "station": "OT-FABRIC-TEST-001",
+      "time": "<time>",
+      "url": "ws://host.docker.internal:<port>/ocpp/OT-FABRIC-TEST-001",
+      "version": "2.0.1"
+    },
+    {
+      "action": "BootNotification",
+      "event": "call-sent",
+      "messageId": "<message-id>",
+      "payload": {
+        "chargingStation": {
+          "firmwareVersion": "1.0.0",
+          "model": "TestStation",
+          "serialNumber": "OTF-0001",
+          "vendorName": "OTFabric"
+        },
+        "reason": "PowerUp"
+      },
+      "station": "OT-FABRIC-TEST-001",
+      "time": "<time>"
+    },
+    {
+      "action": "BootNotification",
+      "event": "call-result",
+      "messageId": "<message-id>",
+      "payload": {
+        "currentTime": "<time>",
+        "interval": 300,
+        "status": "Accepted"
+      },
+      "station": "OT-FABRIC-TEST-001",
+      "time": "<time>"
+    },
+    {
+      "action": "Reset",
+      "event": "call-received",
+      "messageId": "<message-id>",
+      "payload": {
+        "type": "Immediate"
+      },
+      "station": "OT-FABRIC-TEST-001",
+      "time": "<time>"
+    },
+    {
+      "action": "Reset",
+      "event": "call-answered",
+      "messageId": "<message-id>",
+      "payload": {
+        "status": "Accepted"
+      },
+      "station": "OT-FABRIC-TEST-001",
+      "time": "<time>"
+    },
+    {
+      "code": 1001,
+      "event": "connection-closed",
+      "reason": "",
+      "station": "OT-FABRIC-TEST-001",
+      "time": "<time>"
+    },
+    {
+      "event": "stopped",
+      "time": "<time>"
+    },
+    {
+      "result": {
+        "adapter": "mobilityhouse",
+        "callError": null,
+        "elapsedMs": "<duration>",
+        "error": null,
+        "messageId": "<message-id>",
+        "ok": true,
+        "operation": "BootNotification",
+        "request": {
+          "chargingStation": {
+            "firmwareVersion": "1.0.0",
+            "model": "TestStation",
+            "serialNumber": "OTF-0001",
+            "vendorName": "OTFabric"
+          },
+          "reason": "PowerUp"
+        },
+        "response": {
+          "currentTime": "<time>",
+          "interval": 300,
+          "status": "Accepted"
+        },
+        "schemaVersion": "1.0",
+        "version": "2.0.1"
+      }
+    }
+  ],
+  "reasons": [],
+  "sdk": [
+    {
+      "event": "listening",
+      "port": "<port>"
+    },
+    {
+      "connectionId": "<connection-id>",
+      "event": "connection-opened",
+      "identity": "OT-FABRIC-TEST-001"
+    },
+    {
+      "connectionId": "<connection-id>",
+      "event": "session-opened",
+      "identity": "OT-FABRIC-TEST-001",
+      "subprotocol": "ocpp2.0.1"
+    },
+    {
+      "action": "BootNotification",
+      "event": "call-received",
+      "messageId": "<message-id>",
+      "payload": {
+        "chargingStation": {
+          "firmwareVersion": "1.0.0",
+          "model": "TestStation",
+          "serialNumber": "OTF-0001",
+          "vendorName": "OTFabric"
+        },
+        "reason": "PowerUp"
+      }
+    },
+    {
+      "action": "BootNotification",
+      "event": "call-answered",
+      "messageId": "<message-id>",
+      "response": {
+        "currentTime": "<time>",
+        "interval": 300,
+        "status": "Accepted"
+      }
+    },
+    {
+      "action": "Reset",
+      "event": "call-result",
+      "messageId": "<message-id>",
+      "ok": true,
+      "response": {
+        "status": "Accepted"
+      }
+    },
+    {
+      "clean": true,
+      "code": 1001,
+      "connectionId": "<connection-id>",
+      "event": "connection-closed",
+      "identity": "OT-FABRIC-TEST-001",
+      "initiator": "local"
+    }
+  ],
+  "status": "pass"
+}

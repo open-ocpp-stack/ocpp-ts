@@ -40,6 +40,33 @@ export const cells = Object.freeze(
       profile: 0,
       runtime: "node",
     },
+    {
+      id: "S-go-201",
+      sdkRole: "station",
+      peer: "lorenzodonini",
+      peerRole: "csms",
+      version: "2.0.1",
+      profile: 0,
+      runtime: "node",
+    },
+    {
+      id: "C-mh-201",
+      sdkRole: "csms",
+      peer: "mobilityhouse",
+      peerRole: "station",
+      version: "2.0.1",
+      profile: 0,
+      runtime: "node",
+    },
+    {
+      id: "C-go-201",
+      sdkRole: "csms",
+      peer: "lorenzodonini",
+      peerRole: "station",
+      version: "2.0.1",
+      profile: 0,
+      runtime: "node",
+    },
   ].map((cell) => Object.freeze(cell)),
 );
 
@@ -51,11 +78,30 @@ export const sdkLimitations = Object.freeze([]);
 
 /**
  * Upstream defects a cell is known to hit: `{ cell, citation, summary,
- * explains }`, where `citation` points into ocpp-interop's
- * docs/COMPATIBILITY.md (lines 294-318 list them) and `explains` names the
- * assertions the defect makes fail. Such a cell is never a pass.
+ * explains, reproduces }`, where `citation` points into ocpp-interop's
+ * docs/COMPATIBILITY.md (lines 294-318 list them), `explains` names the
+ * assertions the defect makes fail, and `reproduces` the assertions, specific
+ * to the defect, that must hold for the run to show it. Such a cell is never
+ * a pass, and a run that does not reproduce its defect is a failure: a fixed
+ * upstream must not stay known-upstream-defect.
  */
-export const upstreamDefects = Object.freeze([]);
+export const upstreamDefects = Object.freeze(
+  [
+    {
+      // The ocpp-go v0.19.0 2.0.1 station writes `"statusInfo": null` in its
+      // Reset answer, which the OCA schema forbids: the SDK, which validates
+      // it, refuses the answer (capabilities report § 6).
+      cell: "C-go-201",
+      citation: "ocpp-interop docs/COMPATIBILITY.md:300",
+      summary: "the ocpp-go 2.0.1 station answers Reset with statusInfo null",
+      explains: ["SDK Reset result is Accepted"],
+      reproduces: [
+        "peer Reset answer carries statusInfo null",
+        "SDK refuses the Reset answer as invalid-response",
+      ],
+    },
+  ].map((defect) => Object.freeze(defect)),
+);
 
 // print-capabilities names the roles after the adapter's command
 // (docs/CAPABILITIES.md:3-20): a peer station runs `client`, a peer CSMS
@@ -80,6 +126,17 @@ function checkLists({ sdkLimitations: limitations, upstreamDefects: defects }) {
     if (!Array.isArray(defect.explains) || defect.explains.length === 0) {
       throw new TypeError(
         "An upstream defect must name the assertions it explains: " + defect.cell,
+      );
+    }
+    const { reproduces } = defect;
+    if (!Array.isArray(reproduces) || reproduces.length === 0) {
+      throw new TypeError(
+        "An upstream defect must name the assertions that reproduce it: " + defect.cell,
+      );
+    }
+    if (reproduces.some((name) => defect.explains.includes(name))) {
+      throw new TypeError(
+        "An assertion that reproduces a defect cannot be one it explains: " + defect.cell,
       );
     }
   }
@@ -186,6 +243,12 @@ export function classify(cell, observation, lists = { sdkLimitations, upstreamDe
   const explained = new Set(defect?.explains ?? []);
   for (const name of failed) {
     if (!explained.has(name)) failures.push("assertion failed: " + name);
+  }
+  // A failed reproduction is already listed above; an absent one is not.
+  for (const name of defect?.reproduces ?? []) {
+    if (!assertions.some((entry) => entry.name === name)) {
+      failures.push("defect not reproduced: " + name);
+    }
   }
 
   if (failures.length > 0) return { status: statuses.fail, reasons: failures };

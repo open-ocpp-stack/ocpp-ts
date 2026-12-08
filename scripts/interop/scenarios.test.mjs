@@ -52,6 +52,15 @@ const defect = {
   citation: "docs/COMPATIBILITY.md:300",
   summary: "Reset answer carries statusInfo null",
   explains: ["SDK Reset result is Accepted"],
+  reproduces: ["peer Reset answer carries statusInfo null"],
+};
+
+/** A run of the defect's cell where the peer shows the defect and the SDK refuses it. */
+const reproduced = () => {
+  const observation = passing();
+  observation.assertions[1] = { name: "SDK Reset result is Accepted", ok: false };
+  observation.assertions.push({ name: "peer Reset answer carries statusInfo null", ok: true });
+  return observation;
 };
 
 test("classifies a peer that exits 5 as unsupported by the peer", () => {
@@ -123,20 +132,35 @@ test("classifies a run whose assertions all hold as pass, and any failed asserti
 
 test("classifies a run on a listed upstream defect as known-upstream-defect, never pass", () => {
   const lists = { sdkLimitations: [], upstreamDefects: [defect] };
-  const reproduced = passing();
-  reproduced.assertions[1] = { name: "SDK Reset result is Accepted", ok: false };
-  const verdict = classify(stationCsms16, reproduced, lists);
+  const verdict = classify(stationCsms16, reproduced(), lists);
   assert.equal(verdict.status, "known-upstream-defect");
   assert.match(verdict.reasons.join("\n"), /docs\/COMPATIBILITY\.md:300/);
-  assert.equal(classify(stationCsms16, passing(), lists).status, "known-upstream-defect");
-  assert.throws(
-    () =>
-      classify(stationCsms16, passing(), {
-        sdkLimitations: [],
-        upstreamDefects: [{ ...defect, citation: "" }],
-      }),
-    /citation/,
+  for (const broken of [
+    { ...defect, citation: "" },
+    { ...defect, reproduces: [] },
+    { ...defect, reproduces: ["SDK Reset result is Accepted"] },
+  ]) {
+    assert.throws(
+      () =>
+        classify(stationCsms16, reproduced(), { sdkLimitations: [], upstreamDefects: [broken] }),
+      /citation|reproduce/,
+      JSON.stringify(broken),
+    );
+  }
+});
+
+test("a listed upstream defect the run does not reproduce is fail, never known-upstream-defect", () => {
+  const lists = { sdkLimitations: [], upstreamDefects: [defect] };
+  // Upstream fixed it: the peer answers without the null, and every other
+  // assertion holds. The cell must not stay known-upstream-defect nor pass.
+  const fixed = classify(stationCsms16, passing(), lists);
+  assert.equal(fixed.status, "fail");
+  assert.ok(
+    fixed.reasons.includes("defect not reproduced: peer Reset answer carries statusInfo null"),
   );
+  const notShown = reproduced();
+  notShown.assertions[2] = { name: "peer Reset answer carries statusInfo null", ok: false };
+  assert.equal(classify(stationCsms16, notShown, lists).status, "fail");
 });
 
 test("a listed upstream defect does not hide a failure it does not explain", () => {
@@ -387,6 +411,9 @@ test("lists each cell of the matrix once, with its role, peer and version", () =
     [
       ["C-mh-16", "csms", "mobilityhouse", "station", "1.6", 0, "node"],
       ["S-go-16", "station", "lorenzodonini", "csms", "1.6", 0, "node"],
+      ["S-go-201", "station", "lorenzodonini", "csms", "2.0.1", 0, "node"],
+      ["C-mh-201", "csms", "mobilityhouse", "station", "2.0.1", 0, "node"],
+      ["C-go-201", "csms", "lorenzodonini", "station", "2.0.1", 0, "node"],
     ],
   );
   assert.equal(new Set(cells.map(({ id }) => id)).size, cells.length);
@@ -394,9 +421,13 @@ test("lists each cell of the matrix once, with its role, peer and version", () =
     [sdkRole, peer, version, profile, runtime].join("|");
   assert.equal(new Set(cells.map(tuple)).size, cells.length);
   assert.ok(Object.isFrozen(cells));
-  // No 1.6J cell is a declared SDK limitation nor a listed upstream defect.
   assert.deepEqual(sdkLimitations, []);
-  assert.deepEqual(upstreamDefects, []);
+  // Only C-go-201 is a listed upstream defect: the ocpp-go 2.0.1 station's
+  // Reset answer, which only the SDK's Reset result may fail on.
+  assert.deepEqual(
+    upstreamDefects.map(({ cell, citation, explains }) => [cell, citation, explains]),
+    [["C-go-201", "ocpp-interop docs/COMPATIBILITY.md:300", ["SDK Reset result is Accepted"]]],
+  );
   assert.deepEqual(Object.values(statuses).toSorted(), [
     "fail",
     "known-upstream-defect",

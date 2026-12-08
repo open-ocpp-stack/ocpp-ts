@@ -82,6 +82,14 @@ export function parseArguments(argv) {
 
 const find = (events, predicate) => events.find((event) => event && predicate(event));
 
+// The peer stations whose `connection-opened` carries `subprotocol: null`
+// instead of the one negotiated on the wire. The contract lists the field
+// (docs/CONTAINER_CONTRACT.md:438) without saying it may be null, so this
+// rests on the runs: the ocpp-go station wrote null in every C-go-201 run
+// (docs/interop/evidence/sdk/201-C-go-201.json). Any other station must
+// report the subprotocol of the cell's edition.
+const unexposedSubprotocol = new Set(["lorenzodonini"]);
+
 /**
  * The assertions of a cell where the SDK is the CSMS and the peer the
  * station, from both ends: the peer's result document and events
@@ -89,6 +97,7 @@ const find = (events, predicate) => events.find((event) => event && predicate(ev
  */
 export function csmsAssertions(cell, { sdk, peer, boot, peerExit }) {
   const subprotocol = "ocpp" + cell.version;
+  const expectedReset = resets[cell.version];
   const answered = find(
     sdk,
     (event) => event.event === "call-answered" && event.action === "BootNotification",
@@ -121,10 +130,19 @@ export function csmsAssertions(cell, { sdk, peer, boot, peerExit }) {
       ok: reset?.ok === true && reset.response?.status === "Accepted",
     },
     correlateMessageIds("Reset", reset, received),
+    {
+      name: "peer receives Reset " + expectedReset?.type,
+      ok:
+        expectedReset !== undefined &&
+        JSON.stringify(received?.payload) === JSON.stringify(expectedReset),
+    },
     { name: "SDK session negotiates " + subprotocol, ok: sdkSession?.subprotocol === subprotocol },
     {
       name: "peer session negotiates " + subprotocol,
-      ok: peerSession?.subprotocol === subprotocol,
+      ok:
+        peerSession !== undefined &&
+        (peerSession.subprotocol === subprotocol ||
+          (peerSession.subprotocol === null && unexposedSubprotocol.has(cell.peer))),
     },
     // A station that crashed or closed on its own would leave the SDK a
     // remote close: the cell asserts that the SDK ended the session.
@@ -150,13 +168,48 @@ export function csmsAssertions(cell, { sdk, peer, boot, peerExit }) {
     // `client run` exits 1 when the CSMS closes the connection
     // (docs/CONTAINER_CONTRACT.md:153-164): the station saw the SDK's close.
     { name: "peer station exits 1 once the SDK closes the connection", ok: peerExit === 1 },
+    ...(reproductions[cell.id]?.({ sdk, peer }) ?? []),
   ];
 }
 
-// The Reset a peer CSMS calls on the SDK station, by edition: on 1.6, the
+// The Reset of each edition, which the peer CSMS calls on the SDK station and
+// the SDK CSMS (sdk-csms.mjs) calls on the peer station: on 1.6, the
 // fixture's `resetSoft` sample (fixtures/v16/baseline/fixture.json:104), the
-// one the M0 baseline sends (docs/interop/run-ocpp16j.sh).
-const stationResets = { 1.6: { type: "Soft" } };
+// one the M0 baseline sends (docs/interop/run-ocpp16j.sh); on 2.0.1, its
+// `resetImmediate` sample (fixtures/v201/baseline/fixture.json:155). The
+// station fixtures answer both Accepted (v16:52, v201:67).
+const resets = { 1.6: { type: "Soft" }, "2.0.1": { type: "Immediate" } };
+
+// The assertions, by cell, that show the upstream defect scenarios.mjs lists
+// for it (`reproduces`), on the raw data before normalisation.
+const reproductions = {
+  // The ocpp-go 2.0.1 station writes `"statusInfo": null` in its Reset answer
+  // (ocpp-interop docs/COMPATIBILITY.md:300), which it logs as it wrote it:
+  // the null must be on its answer to the SDK's own Reset, and the SDK must
+  // refuse that answer for its schema.
+  "C-go-201": ({ sdk, peer }) => {
+    const reset = find(sdk, (event) => event.event === "call-result" && event.action === "Reset");
+    const answered = find(
+      peer,
+      (event) =>
+        event.event === "call-answered" &&
+        event.action === "Reset" &&
+        typeof reset?.messageId === "string" &&
+        event.messageId === reset.messageId,
+    );
+    const { payload } = answered ?? {};
+    return [
+      {
+        name: "peer Reset answer carries statusInfo null",
+        ok: payload !== null && typeof payload === "object" && payload.statusInfo === null,
+      },
+      {
+        name: "SDK refuses the Reset answer as invalid-response",
+        ok: reset?.ok === false && reset.error === "invalid-response",
+      },
+    ];
+  },
+};
 
 /**
  * The assertions of a cell where the SDK is the station and the peer the
@@ -166,7 +219,7 @@ const stationResets = { 1.6: { type: "Soft" } };
  */
 export function stationAssertions(cell, { sdk, peer, reset, peerExit }) {
   const subprotocol = "ocpp" + cell.version;
-  const expectedReset = stationResets[cell.version];
+  const expectedReset = resets[cell.version];
   const booted = find(
     sdk,
     (event) => event.event === "call-result" && event.action === "BootNotification",
@@ -671,7 +724,7 @@ export async function runStationCell(
     );
     if (booted?.ok === true) {
       const call = ["call", "--station", stationIdentity, "Reset"];
-      const payload = ["--payload", JSON.stringify(stationResets[cell.version])];
+      const payload = ["--payload", JSON.stringify(resets[cell.version])];
       const called = await run(["exec", container, "ocpp-interop", ...call, ...payload], {
         timeoutMs: 20_000,
       });
