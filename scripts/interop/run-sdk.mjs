@@ -1,0 +1,547 @@
+// Runs the SDK against the pinned ocpp-interop peers and writes the evidence
+// (#29). The SDK runs on the host as a consumer of its packed tarball
+// (consumer.mjs); each peer runs in a container by the digest of
+// docs/interop/pins.json and reaches the host through host.docker.internal.
+//
+//   mise exec -- bun run build
+//   mise exec -- node scripts/interop/run-sdk.mjs NEW_OUTPUT_DIRECTORY [--write-evidence] [--runtime node]
+//
+// Raw outputs go to the output directory, the normalised evidence to its
+// `evidence/` directory; `--write-evidence` also writes that evidence to
+// docs/interop/evidence/sdk/, unless a cell failed. Exits 1 when a cell
+// failed, 2 on a usage error.
+//
+// Facts about the peers come from otfabric/ocpp-interop v0.10.1; citations
+// are paths in that repository.
+
+import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { join, resolve } from "node:path";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
+import { prepareConsumer } from "./consumer.mjs";
+import {
+  cells,
+  classify,
+  correlateMessageIds,
+  eventAssertions,
+  normaliseEvidence,
+  stableStringify,
+  statuses,
+} from "./scenarios.mjs";
+
+const root = fileURLToPath(new URL("../../", import.meta.url));
+const committedEvidence = join(root, "docs", "interop", "evidence", "sdk");
+const usage =
+  "Usage: node scripts/interop/run-sdk.mjs NEW_OUTPUT_DIRECTORY [--write-evidence] [--runtime node]";
+
+// The runtimes the SDK may run under here: consumer.mjs knows how to install
+// and launch each. A5 adds Bun to both.
+const runtimes = ["node"];
+
+/**
+ * `{ out, writeEvidence, runtime }` from the command line; throws on misuse,
+ * an output directory that already exists included.
+ */
+export function parseArguments(argv) {
+  const positional = [];
+  let writeEvidence = false;
+  let runtime = "node";
+  for (let index = 0; index < argv.length; index += 1) {
+    const argument = argv[index];
+    if (argument === "--write-evidence") {
+      writeEvidence = true;
+    } else if (argument === "--runtime") {
+      runtime = argv[index + 1];
+      index += 1;
+      if (runtime === undefined) throw new TypeError(usage);
+    } else if (argument.startsWith("--")) {
+      throw new TypeError(usage);
+    } else {
+      positional.push(argument);
+    }
+  }
+  if (positional.length !== 1) throw new TypeError(usage);
+  if (existsSync(positional[0])) {
+    throw new TypeError("The output directory already exists: " + positional[0] + "\n" + usage);
+  }
+  if (!runtimes.includes(runtime)) {
+    throw new TypeError("Unsupported runtime: " + runtime + " (" + runtimes.join(", ") + ")");
+  }
+  return { out: positional[0], writeEvidence, runtime };
+}
+
+const find = (events, predicate) => events.find((event) => event && predicate(event));
+
+/**
+ * The assertions of a cell where the SDK is the CSMS and the peer the
+ * station, from both ends: the peer's result document and events
+ * (docs/CONTAINER_CONTRACT.md:426-507), and the SDK program's events.
+ */
+export function csmsAssertions(cell, { sdk, peer, boot, peerExit }) {
+  const subprotocol = "ocpp" + cell.version;
+  const answered = find(
+    sdk,
+    (event) => event.event === "call-answered" && event.action === "BootNotification",
+  );
+  const reset = find(sdk, (event) => event.event === "call-result" && event.action === "Reset");
+  const received = find(
+    peer,
+    (event) => event.event === "call-received" && event.action === "Reset",
+  );
+  const sdkSession = find(sdk, (event) => event.event === "session-opened");
+  const peerSession = find(peer, (event) => event.event === "connection-opened");
+  const sdkClosed = find(sdk, (event) => event.event === "connection-closed");
+  const peerClosed = find(peer, (event) => event.event === "connection-closed");
+  return [
+    {
+      name: "peer BootNotification is Accepted",
+      ok:
+        boot?.ok === true &&
+        boot.version === cell.version &&
+        boot.operation === "BootNotification" &&
+        boot.response?.status === "Accepted",
+    },
+    correlateMessageIds(
+      "BootNotification",
+      { messageId: boot?.messageId, action: boot?.operation },
+      answered,
+    ),
+    {
+      name: "SDK Reset result is Accepted",
+      ok: reset?.ok === true && reset.response?.status === "Accepted",
+    },
+    correlateMessageIds("Reset", reset, received),
+    { name: "SDK session negotiates " + subprotocol, ok: sdkSession?.subprotocol === subprotocol },
+    {
+      name: "peer session negotiates " + subprotocol,
+      ok: peerSession?.subprotocol === subprotocol,
+    },
+    // A station that crashed or closed on its own would leave the SDK a
+    // remote close: the cell asserts that the SDK ended the session.
+    { name: "SDK closes the connection first", ok: sdkClosed?.initiator === "local" },
+    // sdk-csms.mjs ends with close(listener), and a listener closes its
+    // connections with 1001, going away (transports/websocket/listen.ts),
+    // not 1000: anything else, or an unclean close, is a dropped connection.
+    {
+      name: "SDK closes the connection cleanly with 1001",
+      ok: sdkClosed?.clean === true && sdkClosed.code === 1001,
+    },
+    {
+      name: "both ends report the same close code",
+      ok: peerClosed?.code === undefined || sdkClosed?.code === peerClosed.code,
+    },
+    ...eventAssertions("SDK", sdk, ["connection-opened", "session-opened", "connection-closed"]),
+    ...eventAssertions("peer", peer, [
+      "ready",
+      "connection-opened",
+      "call-received",
+      "connection-closed",
+    ]),
+    // `client run` exits 1 when the CSMS closes the connection
+    // (docs/CONTAINER_CONTRACT.md:153-164): the station saw the SDK's close.
+    { name: "peer station exits 1 once the SDK closes the connection", ok: peerExit === 1 },
+  ];
+}
+
+/** `16-C-mh-16.json`: the version without its dots, then the cell id. */
+export function evidenceFileName(cell) {
+  return cell.version.replaceAll(".", "") + "-" + cell.id + ".json";
+}
+
+/**
+ * The committed evidence of a run, by file name: `summary.json`, then one
+ * normalised file per cell. Nothing in it changes between two runs of the
+ * same pins (no time, duration, port or id); environment.json, which does,
+ * is written to the run directory only.
+ */
+export function evidenceFiles(outcomes, pins) {
+  const peers = [...new Set(outcomes.map(({ cell }) => cell.peer))].toSorted();
+  const summary = {
+    interop: { version: pins.version, commit: pins.commit, contract: pins.contract },
+    peers: Object.fromEntries(peers.map((peer) => [peer, pins.images[peer]])),
+    cells: outcomes.map(({ cell, status, reasons }) => ({
+      id: cell.id,
+      status,
+      reasons: [...reasons],
+      evidence: evidenceFileName(cell),
+    })),
+  };
+  const files = new Map([["summary.json", stableStringify(summary)]]);
+  for (const outcome of outcomes) {
+    files.set(evidenceFileName(outcome.cell), stableStringify(normaliseEvidence(outcome)));
+  }
+  return files;
+}
+
+function writeFiles(directory, files) {
+  mkdirSync(directory, { recursive: true });
+  for (const [name, content] of files) writeFileSync(join(directory, name), content);
+}
+
+/**
+ * Replaces the JSON files of `directory`, which the harness owns, with the
+ * evidence of the run, and returns true; returns false and leaves the
+ * directory untouched when any cell failed.
+ */
+export function publishEvidence(directory, outcomes, pins) {
+  if (outcomes.some(({ status }) => status === statuses.fail)) return false;
+  const files = evidenceFiles(outcomes, pins);
+  mkdirSync(directory, { recursive: true });
+  for (const name of readdirSync(directory)) {
+    if (name.endsWith(".json")) rmSync(join(directory, name));
+  }
+  writeFiles(directory, files);
+  return true;
+}
+
+/**
+ * Runs a command to its end, within `timeoutMs`, after which it is killed:
+ * `{ code, signal, stdout, stderr, timedOut }`. Never rejects on its status.
+ */
+function execute(command, args, { timeoutMs = 60_000 } = {}) {
+  return new Promise((done) => {
+    const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    let timedOut = false;
+    child.stdout.setEncoding("utf8").on("data", (chunk) => (stdout += chunk));
+    child.stderr.setEncoding("utf8").on("data", (chunk) => (stderr += chunk));
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill("SIGKILL");
+    }, timeoutMs);
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      done({ code: null, signal: null, stdout, stderr: stderr + error.message, timedOut });
+    });
+    child.on("close", (code, signal) => {
+      clearTimeout(timer);
+      done({ code, signal, stdout, stderr, timedOut });
+    });
+  });
+}
+
+const docker = (args, options) => execute("docker", args, options);
+
+/** Each line of a JSON Lines text that parses, in order. */
+function jsonLines(text) {
+  const records = [];
+  for (const line of text.split("\n")) {
+    if (line.trim() === "") continue;
+    try {
+      records.push(JSON.parse(line));
+    } catch {
+      records.push({ unparsed: line });
+    }
+  }
+  return records;
+}
+
+function parseJson(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+/**
+ * Waits for the readiness file of a peer (docs/CONTAINER_CONTRACT.md:51-64),
+ * as docs/interop/run-ocpp16j.sh does: `{ ready, exitCode }`, where
+ * `exitCode` is that of a container that stopped before it was ready.
+ */
+async function waitReady(container, run = docker) {
+  for (let attempt = 0; attempt < 60; attempt += 1) {
+    const probe = await run(["exec", container, "test", "-f", "/run/ocpp-interop/ready"]);
+    if (probe.code === 0) return { ready: true, exitCode: undefined };
+    const state = await run([
+      "inspect",
+      "--format",
+      "{{.State.Running}} {{.State.ExitCode}}",
+      container,
+    ]);
+    const [running, exitCode] = state.stdout.trim().split(" ");
+    if (running !== "true") return { ready: false, exitCode: Number(exitCode) };
+    await sleep(250);
+  }
+  return { ready: false, exitCode: undefined };
+}
+
+/**
+ * The SDK program, its JSON lines as they come, and its end. `release` tells
+ * it to call Reset (sdk-csms.mjs waits for that line on its standard input).
+ */
+function launchSdk(consumer, script, args, raw) {
+  const { command, args: launchArgs } = consumer.launch(script);
+  const child = spawn(command, [...launchArgs, ...args], {
+    cwd: consumer.directory,
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  // A program that already ended only misses the line: its exit is the report.
+  child.stdin.on("error", () => {});
+  const release = () => child.stdin.end("reset\n");
+  const events = [];
+  let stderr = "";
+  let onListening;
+  const listening = new Promise((done) => (onListening = done));
+  createInterface({ input: child.stdout }).on("line", (line) => {
+    const event = parseJson(line) ?? { unparsed: line };
+    events.push(event);
+    if (event.event === "listening") onListening(event.port);
+  });
+  child.stderr.setEncoding("utf8").on("data", (chunk) => (stderr += chunk));
+  const exited = new Promise((done) => {
+    child.on("close", (exitCode, signal) => {
+      onListening(undefined);
+      writeFileSync(join(raw, "sdk.jsonl"), events.map((e) => JSON.stringify(e) + "\n").join(""));
+      writeFileSync(join(raw, "sdk.stderr.log"), stderr);
+      done({ exitCode, signal });
+    });
+  });
+  return { child, events, listening, exited, release };
+}
+
+/** Resolves `promise`, or `fallback` once `ms` elapsed. */
+const within = (promise, ms, fallback) => Promise.race([promise, sleep(ms).then(() => fallback)]);
+
+// The identity the peers' baseline fixture lists (fixtures/*/baseline/fixture.json:8).
+const stationIdentity = "OT-FABRIC-TEST-001";
+
+// A peer station reaches the SDK on the host by this name, on Linux too.
+const hostGateway = "--add-host=host.docker.internal:host-gateway";
+
+/** `docker run` of a peer command with no network: it exits before any. */
+const offline = (image, ...command) => ["run", "--rm", "--network", "none", image, ...command];
+
+/** A peer station connecting to `url` (docs/CONTAINER_CONTRACT.md:153-174). */
+const clientRun = (cell, url) => {
+  const target = ["--version", cell.version, "--url", url, "--station", stationIdentity];
+  return ["client", "run", ...target, "--security-profile", String(cell.profile)];
+};
+
+/**
+ * Runs one cell where the SDK is the CSMS: the SDK listens on the host, the
+ * peer station connects to it (`client run`), the harness drives the peer's
+ * BootNotification (`call`, docs/CONTAINER_CONTRACT.md:186-198), and the SDK
+ * calls Reset once that call returned, so that the peer logs the result of
+ * its BootNotification before it receives Reset in every run. Returns the observation classify
+ * takes and the evidence records. `docker` and `launch` replace the docker
+ * CLI and the SDK program in tests.
+ */
+export async function runCsmsCell(
+  cell,
+  { image, consumer, raw, created, suffix },
+  { docker: run = docker, launch = launchSdk } = {},
+) {
+  const peerExits = [];
+  const records = [];
+  const observation = { attempted: true, peerExits, ready: false, timedOut: false };
+
+  // A peer exits 5 on an unsupported version, role or profile before any
+  // network access (docs/CONTAINER_CONTRACT.md:115-117): probed on no network
+  // first, so that a 5 stops the cell before the SDK is launched. A supported
+  // combination fails to connect there, and exits 3.
+  const probe = await run(
+    offline(image, ...clientRun(cell, "ws://127.0.0.1:9/ocpp"), "--connect-timeout-ms", "1000"),
+    { timeoutMs: 30_000 },
+  );
+  writeFileSync(join(raw, "probe.log"), probe.stdout + probe.stderr);
+  if (probe.code !== 3) {
+    peerExits.push(probe.code ?? -1);
+    return { observation, records };
+  }
+
+  const fixture = await run(offline(image, "print-fixture", "--version", cell.version));
+  writeFileSync(join(raw, "fixture.json"), fixture.stdout);
+  peerExits.push(fixture.code ?? -1);
+  const bootPayload = parseJson(fixture.stdout)?.samples?.boot?.payload;
+  if (fixture.code !== 0 || bootPayload === undefined) return { observation, records };
+
+  const network = "ocpp-ts-sdk-interop-" + suffix;
+  // Recorded before it is created, so that a create that fails half-way
+  // leaves nothing behind; removing an absent network only fails quietly.
+  created.networks.push(network);
+  const madeNetwork = await run(["network", "create", network]);
+  if (madeNetwork.code !== 0) throw new Error("docker network create: " + madeNetwork.stderr);
+
+  const sdk = launch(
+    consumer,
+    "sdk-csms.mjs",
+    ["--version", cell.version, "--timeout-ms", "30000"],
+    raw,
+  );
+  observation.sdkLaunched = true;
+  // Whatever throws from here on (docker run, a write), the SDK child is
+  // stopped rather than left listening.
+  let reported = false;
+  try {
+    const port = await within(sdk.listening, 15_000, undefined);
+    let boot = null;
+    let peerExit = null;
+    if (port !== undefined) {
+      const container = "ocpp-ts-sdk-interop-" + cell.id + "-" + suffix;
+      const detached = ["run", "-d", "--name", container, "--network", network, hostGateway, image];
+      const url = "ws://host.docker.internal:" + port + "/ocpp";
+      // Recorded first, for the same reason: `rm -f` tolerates its absence.
+      created.containers.push(container);
+      const started = await run([...detached, ...clientRun(cell, url)]);
+      if (started.code !== 0) throw new Error("docker run: " + started.stderr);
+
+      const readiness = await waitReady(container, run);
+      observation.ready = readiness.ready;
+      if (readiness.exitCode === 5) {
+        // The probe found the combination supported, and the contract has the 5
+        // before any network access: with the SDK launched, it is a failure.
+        // Stop the SDK rather than wait for its timeout, and keep its report.
+        peerExits.push(5);
+        sdk.child.kill("SIGKILL");
+      }
+      if (readiness.ready) {
+        const payload = JSON.stringify(bootPayload);
+        const call = await run(
+          ["exec", container, "ocpp-interop", "call", "BootNotification", "--payload", payload],
+          { timeoutMs: 20_000 },
+        );
+        writeFileSync(join(raw, "boot-notification.json"), call.stdout);
+        peerExits.push(call.code ?? -1);
+        boot = parseJson(call.stdout);
+        sdk.release();
+      }
+
+      // The peer's `client run` ends once the SDK closed the connection.
+      const waited = await run(["wait", container], { timeoutMs: 40_000 });
+      if (waited.timedOut) observation.timedOut = true;
+      else peerExit = Number(waited.stdout.trim());
+      const logs = await run(["logs", container]);
+      writeFileSync(join(raw, "peer.jsonl"), logs.stdout);
+      writeFileSync(join(raw, "peer.stderr.log"), logs.stderr);
+      records.push(...jsonLines(logs.stdout).map((value) => ({ side: "peer", value })));
+      if (boot !== null) records.push({ side: "peer", value: { result: boot } });
+    }
+
+    const ended = await within(sdk.exited, 40_000, undefined);
+    if (ended === undefined) {
+      observation.timedOut = true;
+      sdk.child.kill("SIGKILL");
+      observation.sdk = await sdk.exited;
+    } else {
+      observation.sdk = ended;
+    }
+    records.unshift(...sdk.events.map((value) => ({ side: "sdk", value })));
+    const peerEvents = records.filter(({ side }) => side === "peer").map(({ value }) => value);
+    observation.assertions = csmsAssertions(cell, {
+      sdk: sdk.events,
+      peer: peerEvents,
+      boot,
+      peerExit,
+    });
+    reported = true;
+    return { observation, records };
+  } finally {
+    if (!reported) sdk.child.kill("SIGKILL");
+  }
+}
+
+/** The peer's `print-capabilities` (docs/CAPABILITIES.md:3-20), or null. */
+async function peerCapabilities(image, raw) {
+  const printed = await docker(offline(image, "print-capabilities"));
+  writeFileSync(join(raw, "capabilities.json"), printed.stdout);
+  return printed.code === 0 ? parseJson(printed.stdout) : null;
+}
+
+async function main(argv) {
+  let options;
+  try {
+    options = parseArguments(argv);
+  } catch (error) {
+    console.error(error.message);
+    return 2;
+  }
+  // Docker is checked before anything is created or run.
+  const info = await docker(["info", "--format", "{{.ServerVersion}}"]);
+  if (info.code !== 0) {
+    console.error("Docker is not available: " + info.stderr.trim());
+    return 1;
+  }
+  const out = resolve(options.out);
+  mkdirSync(out);
+  const pins = JSON.parse(readFileSync(join(root, "docs", "interop", "pins.json"), "utf8"));
+  const consumer = prepareConsumer(out, { runtime: options.runtime });
+  copyFileSync(
+    fileURLToPath(new URL("sdk-csms.mjs", import.meta.url)),
+    join(consumer.directory, "sdk-csms.mjs"),
+  );
+  // Informational, never committed: it differs between machines and changes
+  // with every edit of the SDK's sources.
+  writeFileSync(
+    join(out, "environment.json"),
+    JSON.stringify(
+      {
+        node: process.version,
+        runtime: options.runtime,
+        docker: info.stdout.trim(),
+        images: pins.images,
+        sdkSha256: consumer.sdkSha256,
+      },
+      null,
+      2,
+    ) + "\n",
+  );
+
+  const created = { containers: [], networks: [] };
+  const outcomes = [];
+  const capabilities = new Map();
+  try {
+    for (const cell of cells.filter(({ runtime }) => runtime === options.runtime)) {
+      const raw = join(out, cell.id);
+      mkdirSync(raw);
+      const image = pins.images[cell.peer];
+      if (!capabilities.has(cell.peer)) {
+        capabilities.set(cell.peer, await peerCapabilities(image, raw));
+      }
+      const unattempted = { attempted: false, capabilities: capabilities.get(cell.peer) };
+      let verdict = classify(cell, unattempted);
+      let records = [];
+      if (verdict.status === statuses.notTested && cell.sdkRole === "csms") {
+        const suffix = process.pid + "-" + randomBytes(3).toString("hex");
+        const run = await runCsmsCell(cell, { image, consumer, raw, created, suffix });
+        verdict = classify(cell, run.observation);
+        records = run.records;
+        writeFileSync(join(raw, "assertions.json"), stableStringify(run.observation));
+      }
+      outcomes.push({ cell, ...verdict, records });
+      console.log(cell.id + ": " + verdict.status + " " + verdict.reasons.join("; "));
+    }
+  } finally {
+    for (const container of created.containers) await docker(["rm", "-f", container]);
+    for (const network of created.networks) await docker(["network", "rm", network]);
+  }
+
+  writeFiles(join(out, "evidence"), evidenceFiles(outcomes, pins));
+  const failed = outcomes.some(({ status }) => status === statuses.fail);
+  if (options.writeEvidence) {
+    if (!publishEvidence(committedEvidence, outcomes, pins)) {
+      console.error("A cell failed: docs/interop/evidence/sdk/ left untouched.");
+      return 1;
+    }
+    console.log("Evidence written to docs/interop/evidence/sdk/.");
+  }
+  console.log("Raw outputs and evidence: " + out);
+  return failed ? 1 : 0;
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  process.exitCode = await main(process.argv.slice(2));
+}

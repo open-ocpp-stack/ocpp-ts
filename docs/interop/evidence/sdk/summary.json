@@ -1,0 +1,18 @@
+{
+  "cells": [
+    {
+      "evidence": "16-C-mh-16.json",
+      "id": "C-mh-16",
+      "reasons": [],
+      "status": "pass"
+    }
+  ],
+  "interop": {
+    "commit": "07f33a0c8a3d944a041a90cfc9a2889fafa5485a",
+    "contract": "0.8",
+    "version": "v0.10.1"
+  },
+  "peers": {
+    "mobilityhouse": "ghcr.io/otfabric/ocpp-interop-mobilityhouse@sha256:8c71c8c5806a7cc4f0a8373dff039fef07ea23d1f98474c2a9fc111e757d7d94"
+  }
+}
