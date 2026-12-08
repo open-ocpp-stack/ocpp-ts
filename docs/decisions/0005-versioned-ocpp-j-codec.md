@@ -211,9 +211,16 @@ normative requirement. The pinned texts do not give it:
 - P4-21 §4.2.3 (`p4-21.txt:581`, descriptive): "CALLERROR and CALLRESULTERROR
   are basically the same." The SDK reads it as extending the `"-1"` of the
   CALLERROR to the CALLRESULTERROR, so that FR.06 is met. P4-21 §4.2.3 also
-  says that "the system is allowed to drop the message" (`p4-21.txt:598`): the
-  SDK does not use that permission on 2.1, as FR.06 is the only duty that names
-  a message type for an invalid response.
+  says that "the system is allowed to drop the message" (`p4-21.txt:598`): for
+  a CALLRESULT whose id cannot be read, the SDK does not use that permission
+  on 2.1, as FR.06 is the only duty that names a message type for an invalid
+  response. It does use it on 2.1 for a duplicate or an unmatched CALLRESULT,
+  which the session drops
+  ([ADR 0013](0013-send-and-callresulterror.md#callresulterror-sent)): a
+  duplicate has the id of a first reply that may have been processed, and an
+  unmatched one answers no known CALL, so no schema says that it is invalid.
+  The two cases are therefore not handled alike: an unreadable id is
+  answered, a duplicate or unmatched one is not.
 
 Unchanged: rows 1 and 2 (text that is not JSON, JSON that is not an array) and
 a CALL whose id cannot be read keep their CALLERROR `"-1"` on 2.x, 1.6 ignores
