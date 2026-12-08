@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test, vi } from "vite-plus/test";
 import {
   csmsAssertions,
+  environment,
   evidenceFileName,
   evidenceFiles,
   parseArguments,
@@ -12,6 +13,7 @@ import {
   runCsmsCell,
   runnerFor,
   runStationCell,
+  runtimes,
   stationAssertions,
   waitedExit,
 } from "./run-sdk.mjs";
@@ -35,19 +37,35 @@ const stationEditions = [
   { cell: cell("S-mh-21"), version: "2.1", reset: "Immediate" },
 ];
 
-test("takes the run directory, --write-evidence and --runtime, node by default", () => {
-  assert.deepEqual(parseArguments(["out"]), { out: "out", writeEvidence: false, runtime: "node" });
+test("takes the run directory, --write-evidence and --runtime, every runtime by default", () => {
+  assert.deepEqual(parseArguments(["out"]), {
+    out: "out",
+    writeEvidence: false,
+    runtimes: ["node", "bun"],
+    filtered: false,
+  });
   assert.deepEqual(parseArguments(["--write-evidence", "out", "--runtime", "node"]), {
     out: "out",
     writeEvidence: true,
-    runtime: "node",
+    runtimes: ["node"],
+    filtered: true,
   });
+  assert.deepEqual(parseArguments(["out", "--runtime", "bun"]).runtimes, ["bun"]);
   assert.throws(() => parseArguments([]), /Usage/);
   assert.throws(() => parseArguments(["a", "b"]), /Usage/);
   assert.throws(() => parseArguments(["out", "--verbose"]), /Usage/);
   assert.throws(() => parseArguments(["out", "--runtime"]), /Usage/);
-  // A5 adds Bun to the consumer's runtimes; until then only node is accepted.
-  assert.throws(() => parseArguments(["out", "--runtime", "bun"]), /runtime/);
+  assert.throws(() => parseArguments(["out", "--runtime", "deno"]), /runtime/);
+  assert.throws(() => parseArguments(["out", "--runtime", "node", "--runtime", "bun"]), /Usage/);
+  assert.throws(() => parseArguments(["out", "--runtime", "node", "--runtime", "node"]), /Usage/);
+});
+
+test("records the version of each runtime run in environment.json", () => {
+  const images = { mobilityhouse: "ghcr.io/otfabric/ocpp-interop-mobilityhouse@sha256:8c71" };
+  assert.deepEqual(
+    environment({ runtimes: ["node"], docker: "29.9.3", images, sdkSha256: "ab12" }),
+    { runtimes: { node: process.version }, docker: "29.9.3", images, sdkSha256: "ab12" },
+  );
 });
 
 test("an output directory that already exists is a usage error", () => {
@@ -59,7 +77,20 @@ test("an output directory that already exists is a usage error", () => {
   }
 });
 
-const sdkEvents = (version = "1.6") => [
+// The first line of each SDK program: the runtime it observed and the
+// transport it picked for it (sdk-csms.mjs, sdk-station.mjs).
+const transports = {
+  csms: { node: "wsServerAdapter", bun: "bunServerAdapter" },
+  station: { node: "wsClient", bun: "globalClient" },
+};
+const runtimeRecord = (role, runtime = "node") => ({
+  event: "runtime",
+  runtime,
+  transport: transports[role][runtime],
+});
+
+const sdkEvents = (version = "1.6", runtime = "node") => [
+  runtimeRecord("csms", runtime),
   { event: "listening", port: 50123 },
   { event: "connection-opened", identity: "OT-FABRIC-TEST-001", connectionId: "c1" },
   { event: "session-opened", identity: "OT-FABRIC-TEST-001", subprotocol: "ocpp" + version },
@@ -171,6 +202,7 @@ test.each(csmsEditions)(
     ]);
 
     assertFailed({ sdk: [], peer: [], boot: null, peerExit: null }, [
+      "SDK runs under node through wsServerAdapter",
       "peer BootNotification is Accepted",
       "BootNotification message ids correlate",
       "SDK Reset result is Accepted",
@@ -374,6 +406,134 @@ test("an abnormal close by the SDK fails the cell", () => {
   ]);
 });
 
+// Under Bun, the SDK CSMS serves through Bun.serve and the SDK station
+// connects through the global WebSocket: the runs report the close codes of
+// Node (docs/websocket.md, Close codes), 1001 from the listener and 1000
+// from the station, both clean and initiated by the SDK, so the Bun cells
+// take the same assertions, and an abnormal close fails them too.
+test("asserts the Bun cells' clean closes, and fails them on an abnormal one", () => {
+  const bunCsms = cell("C-mh-16-bun");
+  const bunStation = cell("S-go-16-bun");
+  const csms = {
+    sdk: sdkEvents("1.6", "bun"),
+    peer: peerEvents(),
+    boot: bootResult(),
+    peerExit: 1,
+  };
+  // The ocpp-go CSMS reports no close code (null).
+  const station = {
+    sdk: stationSdkEvents("1.6", "Soft", "bun"),
+    peer: csmsPeerEvents().map((event) =>
+      event.event === "connection-closed" ? { ...event, code: null } : event,
+    ),
+    reset: resetResult(),
+    peerExit: 0,
+  };
+  assert.deepEqual(failed(csmsAssertions(bunCsms, csms)), []);
+  assert.deepEqual(failed(stationAssertions(bunStation, station)), []);
+
+  const dropped = (observed) => ({
+    ...observed,
+    sdk: observed.sdk.map((event) =>
+      event.event === "connection-closed" ? { ...event, code: 1006, clean: false } : event,
+    ),
+  });
+  assert.deepEqual(failed(csmsAssertions(bunCsms, dropped(csms))), [
+    "SDK closes the connection cleanly with 1001",
+    "both ends report the same close code",
+  ]);
+  assert.deepEqual(failed(stationAssertions(bunStation, dropped(station))), [
+    "SDK closes the connection cleanly with 1000",
+  ]);
+});
+
+// Each SDK program prints, first, the runtime it observed and the transport
+// it picked: nothing else in a cell's evidence tells a Bun run from a Node
+// one, since the cell's id and runtime come from its static definition.
+test("fails a cell whose SDK program did not first report the cell's runtime and transport", () => {
+  const csms = (sdk) => ({
+    sdk,
+    peer: peerEvents(),
+    boot: bootResult(),
+    peerExit: 1,
+  });
+  const station = (sdk) => ({
+    sdk,
+    peer: csmsPeerEvents().map((event) =>
+      event.event === "connection-closed" ? { ...event, code: null } : event,
+    ),
+    reset: resetResult(),
+    peerExit: 0,
+  });
+  const csmsEvents = (record) => [record, ...sdkEvents().slice(1)];
+  const stationEvents = (record) => [record, ...stationSdkEvents().slice(1)];
+  const withoutRecord = (events) => events.slice(1);
+  const bunCsms = cell("C-mh-16-bun");
+  const bunStation = cell("S-go-16-bun");
+
+  // The matching record passes, in both roles and both runtimes.
+  assert.deepEqual(failed(csmsAssertions(cMh16, csms(sdkEvents()))), []);
+  assert.deepEqual(failed(csmsAssertions(bunCsms, csms(sdkEvents("1.6", "bun")))), []);
+  assert.deepEqual(failed(stationAssertions(sGo16, station(stationSdkEvents()))), []);
+  assert.deepEqual(
+    failed(stationAssertions(bunStation, station(stationSdkEvents("1.6", "Soft", "bun")))),
+    [],
+  );
+
+  // A Bun cell that ran under Node, or whose program printed no record.
+  const bunCsmsFailed = ["SDK runs under bun through bunServerAdapter"];
+  assert.deepEqual(failed(csmsAssertions(bunCsms, csms(sdkEvents()))), bunCsmsFailed);
+  assert.deepEqual(
+    failed(csmsAssertions(bunCsms, csms(withoutRecord(sdkEvents("1.6", "bun"))))),
+    bunCsmsFailed,
+  );
+  const bunStationFailed = ["SDK runs under bun through globalClient"];
+  assert.deepEqual(
+    failed(stationAssertions(bunStation, station(stationSdkEvents()))),
+    bunStationFailed,
+  );
+  assert.deepEqual(
+    failed(
+      stationAssertions(bunStation, station(withoutRecord(stationSdkEvents("1.6", "Soft", "bun")))),
+    ),
+    bunStationFailed,
+  );
+
+  // A Node cell that ran under Bun.
+  assert.deepEqual(failed(csmsAssertions(cMh16, csms(sdkEvents("1.6", "bun")))), [
+    "SDK runs under node through wsServerAdapter",
+  ]);
+  assert.deepEqual(
+    failed(stationAssertions(sGo16, station(stationSdkEvents("1.6", "Soft", "bun")))),
+    ["SDK runs under node through wsClient"],
+  );
+
+  // The right runtime through another transport, or a record that is not
+  // the program's first line.
+  assert.deepEqual(
+    failed(
+      csmsAssertions(
+        cMh16,
+        csms(csmsEvents({ ...runtimeRecord("csms"), transport: "bunServerAdapter" })),
+      ),
+    ),
+    ["SDK runs under node through wsServerAdapter"],
+  );
+  assert.deepEqual(
+    failed(
+      stationAssertions(
+        sGo16,
+        station(stationEvents({ ...runtimeRecord("station"), transport: "globalClient" })),
+      ),
+    ),
+    ["SDK runs under node through wsClient"],
+  );
+  const [record, ...rest] = sdkEvents();
+  assert.deepEqual(failed(csmsAssertions(cMh16, csms([...rest, record]))), [
+    "SDK runs under node through wsServerAdapter",
+  ]);
+});
+
 /**
  * A scripted docker: each call answers by its subcommand, from `answers`
  * (a result, or a function of the arguments), and is recorded.
@@ -551,7 +711,8 @@ test("refuses to run a SEND or CALLRESULTERROR cell, which no runner drives", ()
 
 const stationId = "OT-FABRIC-TEST-001";
 
-const stationSdkEvents = (version = "1.6", reset = "Soft") => [
+const stationSdkEvents = (version = "1.6", reset = "Soft", runtime = "node") => [
+  runtimeRecord("station", runtime),
   { event: "connection-opened", identity: stationId, connectionId: "c1" },
   {
     event: "session-opened",
@@ -711,6 +872,7 @@ test.each(stationEditions)(
     assert.deepEqual(
       failed(stationAssertions(edition, { sdk: [], peer: [], reset: null, peerExit: null })),
       [
+        "SDK runs under node through wsClient",
         "SDK BootNotification is Accepted",
         "BootNotification message ids correlate",
         "peer Reset result is Accepted",
@@ -797,12 +959,12 @@ function fakeStation(calls, { version, reset } = stationEditions[0]) {
   const booted = new Promise((done) => (onBooted = done));
   sdk.boot = () => {
     calls.push(["<booted>"]);
-    onBooted(sdk.events[2]);
+    onBooted(sdk.events[3]);
   };
   // A station whose BootNotification got no answer reports no result and
   // exits 1, and the wait ends empty.
   sdk.fail = () => {
-    sdk.events.splice(0, sdk.events.length, ...sdk.events.slice(0, 2));
+    sdk.events.splice(0, sdk.events.length, ...sdk.events.slice(0, 3));
     sdk.exit(1);
     onBooted(undefined);
   };
@@ -1091,4 +1253,158 @@ test("publishes the evidence only when no cell failed, and leaves the directory 
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+// The cells of a second runtime: the order interleaves the runtimes, so
+// that a summary built in run order would differ from one built in the
+// order of the cells.
+const bunMh16 = cell("C-mh-16-bun");
+const bunGo16 = cell("S-go-16-bun");
+const twoRuntimes = [cMh16, bunMh16, sGo16, bunGo16];
+const twoPeers = {
+  ...pins,
+  images: {
+    ...pins.images,
+    lorenzodonini: "ghcr.io/otfabric/ocpp-interop-lorenzodonini@sha256:1f2e",
+  },
+};
+const outcomeOf = (cell, status = "pass", reasons = []) => ({ ...outcome(status), cell, reasons });
+const nodeOutcomes = [outcomeOf(cMh16), outcomeOf(sGo16)];
+const bunOutcomes = [outcomeOf(bunMh16, "unsupported-by-peer", ["no 1.6"]), outcomeOf(bunGo16)];
+const read = (directory, name) => readFileSync(join(directory, name), "utf8");
+
+test("lists the cells of the summary in the order of the cells, not of the run", () => {
+  const summary = (outcomes) =>
+    JSON.parse(evidenceFiles(outcomes, twoPeers, { cells: twoRuntimes }).get("summary.json"));
+  const ids = twoRuntimes.map(({ id }) => id);
+  const ran = [...bunOutcomes, ...nodeOutcomes];
+  assert.deepEqual(
+    summary(ran).cells.map(({ id }) => id),
+    ids,
+  );
+  assert.deepEqual(summary(ran.toReversed()), summary(ran));
+});
+
+test("a filtered write replaces its runtime's cells and keeps the other runtime's files and entries", () => {
+  const directory = mkdtempSync(join(tmpdir(), "ocpp-ts-interop-evidence-"));
+  const options = { cells: twoRuntimes };
+  try {
+    const all = [...nodeOutcomes, ...bunOutcomes];
+    assert.equal(publishEvidence(directory, all, twoPeers, options), true);
+    const full = read(directory, "summary.json");
+    const bunFile = read(directory, "16-C-mh-16-bun.json");
+
+    // The same results, run alone and in another order, write the same bytes.
+    const filtered = { ...options, filtered: true };
+    assert.equal(publishEvidence(directory, nodeOutcomes.toReversed(), twoPeers, filtered), true);
+    assert.equal(read(directory, "summary.json"), full);
+    assert.deepEqual(readdirSync(directory).toSorted(), [
+      "16-C-mh-16-bun.json",
+      "16-C-mh-16.json",
+      "16-S-go-16-bun.json",
+      "16-S-go-16.json",
+      "summary.json",
+    ]);
+    assert.equal(read(directory, "16-C-mh-16-bun.json"), bunFile);
+
+    // A changed result of the runtime run replaces its entry only.
+    const changed = [outcomeOf(cMh16, "known-upstream-defect", ["upstream"]), nodeOutcomes[1]];
+    assert.equal(publishEvidence(directory, changed, twoPeers, filtered), true);
+    const entries = JSON.parse(read(directory, "summary.json")).cells;
+    assert.deepEqual(
+      entries.map(({ id, status }) => [id, status]),
+      [
+        ["C-mh-16", "known-upstream-defect"],
+        ["C-mh-16-bun", "unsupported-by-peer"],
+        ["S-go-16", "pass"],
+        ["S-go-16-bun", "pass"],
+      ],
+    );
+    assert.deepEqual(entries[1].reasons, ["no 1.6"]);
+    assert.equal(read(directory, "16-C-mh-16-bun.json"), bunFile);
+
+    // A failed cell still writes nothing.
+    const before = read(directory, "summary.json");
+    assert.equal(publishEvidence(directory, [outcomeOf(cMh16, "fail")], twoPeers, filtered), false);
+    assert.equal(read(directory, "summary.json"), before);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("an unfiltered write removes the files of the cells it did not run", () => {
+  const directory = mkdtempSync(join(tmpdir(), "ocpp-ts-interop-evidence-"));
+  const options = { cells: twoRuntimes };
+  try {
+    publishEvidence(directory, [...nodeOutcomes, ...bunOutcomes], twoPeers, options);
+    assert.equal(publishEvidence(directory, nodeOutcomes, twoPeers, options), true);
+    assert.deepEqual(readdirSync(directory).toSorted(), [
+      "16-C-mh-16.json",
+      "16-S-go-16.json",
+      "summary.json",
+    ]);
+    assert.deepEqual(
+      JSON.parse(read(directory, "summary.json")).cells.map(({ id }) => id),
+      ["C-mh-16", "S-go-16"],
+    );
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("a filtered write removes the files of the cells no longer listed, and their entries", () => {
+  const directory = mkdtempSync(join(tmpdir(), "ocpp-ts-interop-evidence-"));
+  try {
+    publishEvidence(directory, [...nodeOutcomes, ...bunOutcomes], twoPeers, {
+      cells: twoRuntimes,
+    });
+    const bunFile = read(directory, "16-C-mh-16-bun.json");
+
+    // S-go-16-bun leaves the list: its committed entry and file both go.
+    const listed = [cMh16, bunMh16, sGo16];
+    assert.equal(
+      publishEvidence(directory, nodeOutcomes, twoPeers, { cells: listed, filtered: true }),
+      true,
+    );
+    assert.deepEqual(readdirSync(directory).toSorted(), [
+      "16-C-mh-16-bun.json",
+      "16-C-mh-16.json",
+      "16-S-go-16.json",
+      "summary.json",
+    ]);
+    assert.deepEqual(
+      JSON.parse(read(directory, "summary.json")).cells.map(({ id }) => id),
+      ["C-mh-16", "C-mh-16-bun", "S-go-16"],
+    );
+    assert.equal(read(directory, "16-C-mh-16-bun.json"), bunFile);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("a filtered write into a directory without a summary lists only the cells it ran", () => {
+  const directory = mkdtempSync(join(tmpdir(), "ocpp-ts-interop-evidence-"));
+  try {
+    const filtered = { cells: twoRuntimes, filtered: true };
+    assert.equal(publishEvidence(directory, nodeOutcomes, twoPeers, filtered), true);
+    assert.deepEqual(readdirSync(directory).toSorted(), [
+      "16-C-mh-16.json",
+      "16-S-go-16.json",
+      "summary.json",
+    ]);
+    assert.deepEqual(
+      JSON.parse(read(directory, "summary.json")).cells.map(({ id }) => id),
+      ["C-mh-16", "S-go-16"],
+    );
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("every runtime of the cells is a runtime the runner knows", () => {
+  const unknown = cells.filter(({ runtime }) => !runtimes.includes(runtime));
+  assert.deepEqual(
+    unknown.map(({ id }) => id),
+    [],
+  );
 });

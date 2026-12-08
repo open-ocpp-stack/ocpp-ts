@@ -4,12 +4,15 @@
 // docs/interop/pins.json and reaches the host through host.docker.internal.
 //
 //   mise exec -- bun run build
-//   mise exec -- node scripts/interop/run-sdk.mjs NEW_OUTPUT_DIRECTORY [--write-evidence] [--runtime node]
+//   mise exec -- node scripts/interop/run-sdk.mjs NEW_OUTPUT_DIRECTORY [--write-evidence] [--runtime RUNTIME]
 //
+// A run covers the cells of every runtime, each from its own consumer
+// directory (`consumer-<runtime>`); `--runtime` runs only the cells of one.
 // Raw outputs go to the output directory, the normalised evidence to its
 // `evidence/` directory; `--write-evidence` also writes that evidence to
-// docs/interop/evidence/sdk/, unless a cell failed. Exits 1 when a cell
-// failed, 2 on a usage error.
+// docs/interop/evidence/sdk/, unless a cell failed: replacing the whole
+// directory, or with `--runtime` only that runtime's cells. Exits 1 when a
+// cell failed, 2 on a usage error.
 //
 // Facts about the peers come from otfabric/ocpp-interop v0.10.1; citations
 // are paths in that repository.
@@ -28,7 +31,7 @@ import {
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { prepareConsumer } from "./consumer.mjs";
+import { prepareConsumers, runtimeCommands } from "./consumer.mjs";
 import {
   cells,
   classify,
@@ -42,25 +45,29 @@ import {
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const committedEvidence = join(root, "docs", "interop", "evidence", "sdk");
 const usage =
-  "Usage: node scripts/interop/run-sdk.mjs NEW_OUTPUT_DIRECTORY [--write-evidence] [--runtime node]";
+  "Usage: node scripts/interop/run-sdk.mjs NEW_OUTPUT_DIRECTORY [--write-evidence] [--runtime RUNTIME]";
 
-// The runtimes the SDK may run under here: consumer.mjs knows how to install
-// and launch each. A5 adds Bun to both.
-const runtimes = ["node"];
+// The runtimes the SDK may run under here, each with cells: consumer.mjs
+// knows how to install and launch each. A run covers them all unless
+// `--runtime` names one.
+export const runtimes = ["node", "bun"];
 
 /**
- * `{ out, writeEvidence, runtime }` from the command line; throws on misuse,
+ * `{ out, writeEvidence, runtimes, filtered }` from the command line, where
+ * `runtimes` lists the runtimes to run and `filtered` tells whether
+ * `--runtime` narrowed them; throws on misuse, a repeated `--runtime` and
  * an output directory that already exists included.
  */
 export function parseArguments(argv) {
   const positional = [];
   let writeEvidence = false;
-  let runtime = "node";
+  let runtime;
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
     if (argument === "--write-evidence") {
       writeEvidence = true;
     } else if (argument === "--runtime") {
+      if (runtime !== undefined) throw new TypeError(usage);
       runtime = argv[index + 1];
       index += 1;
       if (runtime === undefined) throw new TypeError(usage);
@@ -74,10 +81,28 @@ export function parseArguments(argv) {
   if (existsSync(positional[0])) {
     throw new TypeError("The output directory already exists: " + positional[0] + "\n" + usage);
   }
+  if (runtime === undefined) {
+    return { out: positional[0], writeEvidence, runtimes: [...runtimes], filtered: false };
+  }
   if (!runtimes.includes(runtime)) {
     throw new TypeError("Unsupported runtime: " + runtime + " (" + runtimes.join(", ") + ")");
   }
-  return { out: positional[0], writeEvidence, runtime };
+  return { out: positional[0], writeEvidence, runtimes: [runtime], filtered: true };
+}
+
+/**
+ * The content of environment.json: the version of each runtime run, the
+ * Docker server version, the image digests and the packed SDK's digest.
+ */
+export function environment({ runtimes: run, docker, images, sdkSha256 }) {
+  return {
+    runtimes: Object.fromEntries(
+      run.map((runtime) => [runtime, runtimeCommands(runtime).version()]),
+    ),
+    docker,
+    images,
+    sdkSha256,
+  };
 }
 
 const find = (events, predicate) => events.find((event) => event && predicate(event));
@@ -89,6 +114,32 @@ const find = (events, predicate) => events.find((event) => event && predicate(ev
 // (docs/interop/evidence/sdk/201-C-go-201.json). Any other station must
 // report the subprotocol of the cell's edition.
 const unexposedSubprotocol = new Set(["lorenzodonini"]);
+
+// The transport each SDK program picks, by role and runtime: sdk-csms.mjs
+// serves through `ws` under Node and `Bun.serve` under Bun, sdk-station.mjs
+// connects through `ws` under Node and Bun's global WebSocket under Bun.
+const sdkTransports = {
+  csms: { node: "wsServerAdapter", bun: "bunServerAdapter" },
+  station: { node: "wsClient", bun: "globalClient" },
+};
+
+/**
+ * The SDK program's first line reports the runtime it observed and the
+ * transport it picked: the only record of either in a cell's evidence,
+ * since the cell's id and runtime come from its static definition.
+ */
+function runtimeAssertion(cell, sdk) {
+  const transport = sdkTransports[cell.sdkRole]?.[cell.runtime];
+  const [first] = sdk;
+  return {
+    name: "SDK runs under " + cell.runtime + " through " + transport,
+    ok:
+      transport !== undefined &&
+      first?.event === "runtime" &&
+      first.runtime === cell.runtime &&
+      first.transport === transport,
+  };
+}
 
 /**
  * The assertions of a cell where the SDK is the CSMS and the peer the
@@ -112,6 +163,7 @@ export function csmsAssertions(cell, { sdk, peer, boot, peerExit }) {
   const sdkClosed = find(sdk, (event) => event.event === "connection-closed");
   const peerClosed = find(peer, (event) => event.event === "connection-closed");
   return [
+    runtimeAssertion(cell, sdk),
     {
       name: "peer BootNotification is Accepted",
       ok:
@@ -246,6 +298,7 @@ export function stationAssertions(cell, { sdk, peer, reset, peerExit }) {
   const sdkClosed = find(sdk, (event) => event.event === "connection-closed");
   const peerClosed = find(peer, (event) => event.event === "connection-closed");
   return [
+    runtimeAssertion(cell, sdk),
     {
       name: "SDK BootNotification is Accepted",
       ok: booted?.ok === true && booted.response?.status === "Accepted",
@@ -329,18 +382,26 @@ export function evidenceFileName(cell) {
  * normalised file per cell. Nothing in it changes between two runs of the
  * same pins (no time, duration, port or id); environment.json, which does,
  * is written to the run directory only.
+ *
+ * The summary lists its cells in the order of the `cells` option (the
+ * `cells` list by default), whatever the order they ran in. `kept` adds
+ * the summary entries of cells that did not run, which take their place in
+ * that order too.
  */
-export function evidenceFiles(outcomes, pins) {
-  const peers = [...new Set(outcomes.map(({ cell }) => cell.peer))].toSorted();
+export function evidenceFiles(outcomes, pins, { cells: order = cells, kept = [] } = {}) {
+  const ran = outcomes.map(({ cell, status, reasons }) => ({
+    cell,
+    entry: { id: cell.id, status, reasons: [...reasons], evidence: evidenceFileName(cell) },
+  }));
+  const keptEntries = kept.map((entry) => ({ cell: cellOf(order, entry.id), entry }));
+  const listed = [...ran, ...keptEntries].toSorted(
+    (left, right) => position(order, left.cell) - position(order, right.cell),
+  );
+  const peers = [...new Set(listed.map(({ cell }) => cell.peer))].toSorted();
   const summary = {
     interop: { version: pins.version, commit: pins.commit, contract: pins.contract },
     peers: Object.fromEntries(peers.map((peer) => [peer, pins.images[peer]])),
-    cells: outcomes.map(({ cell, status, reasons }) => ({
-      id: cell.id,
-      status,
-      reasons: [...reasons],
-      evidence: evidenceFileName(cell),
-    })),
+    cells: listed.map(({ entry }) => entry),
   };
   const files = new Map([["summary.json", stableStringify(summary)]]);
   for (const outcome of outcomes) {
@@ -349,25 +410,68 @@ export function evidenceFiles(outcomes, pins) {
   return files;
 }
 
+function cellOf(order, id) {
+  const cell = order.find((candidate) => candidate.id === id);
+  if (cell === undefined) throw new Error("Unknown cell: " + id);
+  return cell;
+}
+
+function position(order, cell) {
+  const index = order.findIndex((candidate) => candidate.id === cell.id);
+  if (index === -1) throw new Error("Unknown cell: " + cell.id);
+  return index;
+}
+
 function writeFiles(directory, files) {
   mkdirSync(directory, { recursive: true });
   for (const [name, content] of files) writeFileSync(join(directory, name), content);
 }
 
 /**
- * Replaces the JSON files of `directory`, which the harness owns, with the
- * evidence of the run, and returns true; returns false and leaves the
- * directory untouched when any cell failed.
+ * Writes the evidence of the run to `directory`, which the harness owns, and
+ * returns true; returns false and leaves the directory untouched when any
+ * cell failed.
+ *
+ * An unfiltered run replaces every JSON file of the directory. A `filtered`
+ * run (`--runtime`) replaces only the files of the cells it ran, and its
+ * summary keeps the committed entries of the listed cells it did not run, so
+ * that it still lists every cell, in the order of the `cells` option; the
+ * files of cells no longer listed go, like their entries.
  */
-export function publishEvidence(directory, outcomes, pins) {
+export function publishEvidence(
+  directory,
+  outcomes,
+  pins,
+  { filtered = false, cells: order = cells } = {},
+) {
   if (outcomes.some(({ status }) => status === statuses.fail)) return false;
-  const files = evidenceFiles(outcomes, pins);
   mkdirSync(directory, { recursive: true });
-  for (const name of readdirSync(directory)) {
-    if (name.endsWith(".json")) rmSync(join(directory, name));
+  let kept = [];
+  if (filtered) {
+    const ran = new Set(outcomes.map(({ cell }) => cell.id));
+    kept = committedEntries(directory).filter(
+      ({ id }) => !ran.has(id) && order.some((cell) => cell.id === id),
+    );
+    const listed = new Set(order.map(evidenceFileName));
+    for (const name of readdirSync(directory)) {
+      if (name.endsWith(".json") && name !== "summary.json" && !listed.has(name)) {
+        rmSync(join(directory, name));
+      }
+    }
+  } else {
+    for (const name of readdirSync(directory)) {
+      if (name.endsWith(".json")) rmSync(join(directory, name));
+    }
   }
-  writeFiles(directory, files);
+  writeFiles(directory, evidenceFiles(outcomes, pins, { cells: order, kept }));
   return true;
+}
+
+/** The cell entries of the summary.json of `directory`, none without one. */
+function committedEntries(directory) {
+  const summary = join(directory, "summary.json");
+  if (!existsSync(summary)) return [];
+  return JSON.parse(readFileSync(summary, "utf8")).cells;
 }
 
 /**
@@ -817,25 +921,26 @@ async function main(argv) {
   const out = resolve(options.out);
   mkdirSync(out);
   const pins = JSON.parse(readFileSync(join(root, "docs", "interop", "pins.json"), "utf8"));
-  const consumer = prepareConsumer(out, { runtime: options.runtime });
-  for (const program of ["sdk-csms.mjs", "sdk-station.mjs"]) {
-    copyFileSync(
-      fileURLToPath(new URL(program, import.meta.url)),
-      join(consumer.directory, program),
-    );
+  const { sdkSha256, consumers } = prepareConsumers(out, options.runtimes);
+  for (const consumer of consumers.values()) {
+    for (const program of ["sdk-csms.mjs", "sdk-station.mjs"]) {
+      copyFileSync(
+        fileURLToPath(new URL(program, import.meta.url)),
+        join(consumer.directory, program),
+      );
+    }
   }
   // Informational, never committed: it differs between machines and changes
   // with every edit of the SDK's sources.
   writeFileSync(
     join(out, "environment.json"),
     JSON.stringify(
-      {
-        node: process.version,
-        runtime: options.runtime,
+      environment({
+        runtimes: options.runtimes,
         docker: info.stdout.trim(),
         images: pins.images,
-        sdkSha256: consumer.sdkSha256,
-      },
+        sdkSha256,
+      }),
       null,
       2,
     ) + "\n",
@@ -845,7 +950,8 @@ async function main(argv) {
   const outcomes = [];
   const capabilities = new Map();
   try {
-    for (const cell of cells.filter(({ runtime }) => runtime === options.runtime)) {
+    for (const cell of cells.filter(({ runtime }) => options.runtimes.includes(runtime))) {
+      const consumer = consumers.get(cell.runtime);
       const raw = join(out, cell.id);
       mkdirSync(raw);
       const image = pins.images[cell.peer];
@@ -875,7 +981,7 @@ async function main(argv) {
   writeFiles(join(out, "evidence"), evidenceFiles(outcomes, pins));
   const failed = outcomes.some(({ status }) => status === statuses.fail);
   if (options.writeEvidence) {
-    if (!publishEvidence(committedEvidence, outcomes, pins)) {
+    if (!publishEvidence(committedEvidence, outcomes, pins, { filtered: options.filtered })) {
       console.error("A cell failed: docs/interop/evidence/sdk/ left untouched.");
       return 1;
     }

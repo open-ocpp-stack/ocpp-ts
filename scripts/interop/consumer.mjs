@@ -1,6 +1,6 @@
-// Packs the SDK and `ws` and installs them, offline, into a consumer
-// directory: the interop harness runs the SDK as a consumer of its tarball,
-// never from source. The packing follows scripts/verify-package.mjs (packWs
+// Packs the SDK and `ws` and installs them into a consumer directory per
+// runtime (Node offline, both archives; Bun the SDK alone): the interop
+// harness runs the SDK as a consumer of its tarball, never from source. The packing follows scripts/verify-package.mjs (packWs
 // and the SDK pack), copied rather than imported so the two evolve apart.
 
 import { execFileSync } from "node:child_process";
@@ -14,9 +14,9 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const sdk = join(root, "packages", "sdk");
 
 /**
- * How each runtime installs the archives and launches a consumer script.
- * Bun (A5) adds an entry here, installing with `bun add --ignore-scripts` as
- * scripts/verify-package.mjs does.
+ * How each runtime installs the archives (`[sdk, ws]`) into its consumer
+ * directory, with the variables `env` adds to the environment, launches a
+ * consumer script and reports its version (for environment.json).
  */
 const runtimes = {
   node: {
@@ -25,10 +25,23 @@ const runtimes = {
       args: ["install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", ...archives],
     }),
     launch: (script) => ({ command: process.execPath, args: [script] }),
+    version: () => process.version,
+  },
+  // As scripts/verify-package.mjs installs the SDK under Bun: the SDK alone,
+  // since the Bun programs use Bun's own server and client and must never
+  // load `ws`, with a cache in the consumer so the user's stays untouched.
+  bun: {
+    install: ([sdkArchive], directory) => ({
+      command: "bun",
+      args: ["add", "--ignore-scripts", sdkArchive],
+      env: { BUN_INSTALL_CACHE_DIR: join(directory, "bun-cache") },
+    }),
+    launch: (script) => ({ command: "bun", args: [script] }),
+    version: () => run("bun", ["--version"], root),
   },
 };
 
-/** The install and launch commands of a runtime; throws on an unknown one. */
+/** The commands and version of a runtime; throws on an unknown one. */
 export function runtimeCommands(runtime) {
   if (!Object.hasOwn(runtimes, runtime)) throw new TypeError("Unknown runtime: " + runtime);
   return runtimes[runtime];
@@ -72,35 +85,39 @@ export function packWs(destination) {
   return pack(dirname(manifest), destination);
 }
 
+/** The consumer directory of a runtime in the output directory `out`. */
+export function consumerDirectory(out, runtime) {
+  return join(resolve(out), "consumer-" + runtime);
+}
+
 /**
- * Packs the SDK and `ws` into `<out>/packs` and installs both into the new
- * directory `<out>/consumer`, which must not exist yet.
+ * Packs the SDK and `ws` once into `<out>/packs` and installs them, as each
+ * runtime's entry says, into one new directory per runtime, `<out>/consumer-<runtime>`, which must not
+ * exist yet.
  *
- * @returns {{ directory: string, sdkArchive: string, wsArchive: string,
- *   sdkSha256: string, runtime: string,
- *   launch: (script: string) => { command: string, args: string[] } }}
+ * @returns {{ sdkSha256: string, consumers: Map<string, { directory: string,
+ *   runtime: string, launch: (script: string) => { command: string, args: string[] } }> }}
  */
-export function prepareConsumer(out, { runtime = "node" } = {}) {
-  const commands = runtimeCommands(runtime);
+export function prepareConsumers(out, runtimeNames) {
+  const commands = runtimeNames.map((runtime) => [runtime, runtimeCommands(runtime)]);
   const packs = join(resolve(out), "packs");
-  const directory = join(resolve(out), "consumer");
   mkdirSync(packs, { recursive: true });
-  mkdirSync(directory);
-  const sdkArchive = packSdk(packs);
-  const wsArchive = packWs(packs);
-  writeFileSync(
-    join(directory, "package.json"),
-    JSON.stringify({ name: "ocpp-ts-interop-consumer", private: true, type: "module" }) + "\n",
-  );
-  const install = commands.install([sdkArchive, wsArchive]);
-  run(install.command, install.args, directory);
-  const sdkSha256 = createHash("sha256").update(readFileSync(sdkArchive)).digest("hex");
-  return {
-    directory,
-    sdkArchive,
-    wsArchive,
-    sdkSha256,
-    runtime,
-    launch: commands.launch,
-  };
+  const archives = [packSdk(packs), packWs(packs)];
+  const consumers = new Map();
+  for (const [runtime, { install, launch }] of commands) {
+    const directory = consumerDirectory(out, runtime);
+    mkdirSync(directory);
+    writeFileSync(
+      join(directory, "package.json"),
+      JSON.stringify({ name: "ocpp-ts-interop-consumer", private: true, type: "module" }) + "\n",
+    );
+    const installation = install(archives, directory);
+    run(installation.command, installation.args, directory, {
+      ...process.env,
+      ...installation.env,
+    });
+    consumers.set(runtime, { directory, runtime, launch });
+  }
+  const sdkSha256 = createHash("sha256").update(readFileSync(archives[0])).digest("hex");
+  return { sdkSha256, consumers };
 }

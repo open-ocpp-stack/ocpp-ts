@@ -4,6 +4,7 @@
 // examples/websocket-station.ts does, never the sources.
 //
 //   node sdk-station.mjs --url ws://127.0.0.1:PORT/ocpp --boot JSON [--version 1.6|2.0.1|2.1] [--timeout-ms 30000]
+//   bun sdk-station.mjs (the same options)
 //
 // It connects as OT-FABRIC-TEST-001, the identity the peers' baseline fixture
 // lists (ocpp-interop fixtures/*/baseline/fixture.json:8), sends the
@@ -17,23 +18,33 @@
 // call then reports connection-lost. Every step is one JSON line on stdout,
 // which run-sdk.mjs asserts on.
 //
-// Node with `ws` only: the Bun runtime (A5) adds the global WebSocket client
-// of examples/websocket-station.ts.
+// Under Node it connects through `ws`; under Bun through Bun's global
+// WebSocket (globalClient), as examples/websocket-station.ts does, and never
+// loads `ws`, which the Bun consumer does not install.
 
 import { createInterface } from "node:readline";
 import { createStation, defineOffer, onCall, onEvent, submit } from "@open-ocpp-stack/ocpp-ts/rpc";
-import { close, connectWebSocket, wsClient } from "@open-ocpp-stack/ocpp-ts/transports/websocket";
+import {
+  close,
+  connectWebSocket,
+  globalClient,
+  wsClient,
+} from "@open-ocpp-stack/ocpp-ts/transports/websocket";
 import { schemas as v16 } from "@open-ocpp-stack/ocpp-ts/validation/v16";
 import { schemas as v201 } from "@open-ocpp-stack/ocpp-ts/validation/v201";
 import { schemas as v21 } from "@open-ocpp-stack/ocpp-ts/validation/v21";
 
-// `ws` is a dependency of the consumer directory, not of this repository's
-// root: a specifier in a variable keeps knip from reading it as one, as
-// examples/websocket-station.ts does.
-const modules = { ws: "ws" };
-const { default: WebSocket } = await import(modules.ws);
-
 const print = (record) => process.stdout.write(JSON.stringify(record) + "\n");
+
+// The first line: the runtime this program observes and the client it
+// connects through, which run-sdk.mjs asserts against the cell's runtime. No
+// version number, so that the evidence is the same on every machine.
+const bun = process.versions.bun !== undefined;
+print({
+  event: "runtime",
+  runtime: bun ? "bun" : "node",
+  transport: bun ? "globalClient" : "wsClient",
+});
 
 /** The value of `--name`, or `fallback`. */
 const option = (name, fallback) => {
@@ -113,7 +124,12 @@ onEvent(
   },
 );
 
-const connected = await connectWebSocket(station, { url, identity, client: wsClient(WebSocket) });
+// `ws` is a dependency of the Node consumer directory, not of this
+// repository's root: a specifier in a variable keeps knip from reading it as
+// one, as examples/websocket-station.ts does.
+const modules = { ws: "ws" };
+const client = bun ? globalClient() : wsClient((await import(modules.ws)).default);
+const connected = await connectWebSocket(station, { url, identity, client });
 if (!connected.ok) {
   print({ event: "connect-failed", failure: connected.error.kind });
   finish(1);

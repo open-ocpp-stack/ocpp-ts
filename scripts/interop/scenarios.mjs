@@ -46,7 +46,7 @@ const featureCells = ["mobilityhouse", "lorenzodonini"].flatMap((peer) => {
  * One cell per SDK role, peer, OCPP version, security profile and runtime,
  * and an optional `feature` (a key of the capabilities' `features`) for a
  * cell that exercises that frame type rather than the Boot/Reset exchange.
- * Later cells (the Bun runtime) are appended; the shape stays.
+ * Later cells are appended; the shape stays.
  */
 export const cells = Object.freeze(
   [
@@ -132,6 +132,26 @@ export const cells = Object.freeze(
       runtime: "node",
     },
     ...featureCells,
+    // The 1.6 Boot/Reset exchange again, with the SDK under Bun (#29): its
+    // own server (Bun.serve) and client (the global WebSocket).
+    {
+      id: "C-mh-16-bun",
+      sdkRole: "csms",
+      peer: "mobilityhouse",
+      peerRole: "station",
+      version: "1.6",
+      profile: 0,
+      runtime: "bun",
+    },
+    {
+      id: "S-go-16-bun",
+      sdkRole: "station",
+      peer: "lorenzodonini",
+      peerRole: "csms",
+      version: "1.6",
+      profile: 0,
+      runtime: "bun",
+    },
   ].map((cell) => Object.freeze(cell)),
 );
 

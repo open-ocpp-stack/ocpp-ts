@@ -1,0 +1,160 @@
+{
+  "cell": {
+    "id": "S-go-16-bun",
+    "peer": "lorenzodonini",
+    "peerRole": "csms",
+    "profile": 0,
+    "runtime": "bun",
+    "sdkRole": "station",
+    "version": "1.6"
+  },
+  "peer": [
+    {
+      "adapter": "lorenzodonini",
+      "event": "ready",
+      "fixture": "baseline",
+      "port": "<port>",
+      "securityProfile": 0,
+      "time": "<time>",
+      "version": "1.6"
+    },
+    {
+      "compression": false,
+      "event": "connection-opened",
+      "remote": "<remote>",
+      "station": "OT-FABRIC-TEST-001",
+      "subprotocol": "ocpp1.6",
+      "time": "<time>"
+    },
+    {
+      "action": "BootNotification",
+      "event": "call-received",
+      "messageId": "<message-id>",
+      "payload": {
+        "chargePointModel": "TestStation",
+        "chargePointSerialNumber": "OTF-0001",
+        "chargePointVendor": "OTFabric",
+        "firmwareVersion": "1.0.0"
+      },
+      "station": "OT-FABRIC-TEST-001",
+      "time": "<time>"
+    },
+    {
+      "action": "BootNotification",
+      "event": "call-answered",
+      "messageId": "<message-id>",
+      "payload": {
+        "currentTime": "<time>",
+        "interval": 300,
+        "status": "Accepted"
+      },
+      "station": "OT-FABRIC-TEST-001",
+      "time": "<time>"
+    },
+    {
+      "action": "Reset",
+      "event": "call-sent",
+      "messageId": "<message-id>",
+      "payload": {
+        "type": "Soft"
+      },
+      "station": "OT-FABRIC-TEST-001",
+      "time": "<time>"
+    },
+    {
+      "action": "Reset",
+      "event": "call-result",
+      "messageId": "<message-id>",
+      "payload": {
+        "status": "Accepted"
+      },
+      "station": "OT-FABRIC-TEST-001",
+      "time": "<time>"
+    },
+    {
+      "code": null,
+      "event": "connection-closed",
+      "reason": null,
+      "station": "OT-FABRIC-TEST-001",
+      "time": "<time>"
+    },
+    {
+      "event": "stopped",
+      "time": "<time>"
+    },
+    {
+      "result": {
+        "adapter": "lorenzodonini",
+        "callError": null,
+        "elapsedMs": "<duration>",
+        "error": null,
+        "messageId": "<message-id>",
+        "ok": true,
+        "operation": "Reset",
+        "request": {
+          "type": "Soft"
+        },
+        "response": {
+          "status": "Accepted"
+        },
+        "schemaVersion": "1.0",
+        "version": "1.6"
+      }
+    }
+  ],
+  "reasons": [],
+  "sdk": [
+    {
+      "event": "runtime",
+      "runtime": "bun",
+      "transport": "globalClient"
+    },
+    {
+      "connectionId": "<connection-id>",
+      "event": "connection-opened",
+      "identity": "OT-FABRIC-TEST-001"
+    },
+    {
+      "connectionId": "<connection-id>",
+      "event": "session-opened",
+      "identity": "OT-FABRIC-TEST-001",
+      "subprotocol": "ocpp1.6"
+    },
+    {
+      "action": "BootNotification",
+      "event": "call-result",
+      "messageId": "<message-id>",
+      "ok": true,
+      "response": {
+        "currentTime": "<time>",
+        "interval": 300,
+        "status": "Accepted"
+      }
+    },
+    {
+      "action": "Reset",
+      "event": "call-received",
+      "messageId": "<message-id>",
+      "payload": {
+        "type": "Soft"
+      }
+    },
+    {
+      "action": "Reset",
+      "event": "call-answered",
+      "messageId": "<message-id>",
+      "response": {
+        "status": "Accepted"
+      }
+    },
+    {
+      "clean": true,
+      "code": 1000,
+      "connectionId": "<connection-id>",
+      "event": "connection-closed",
+      "identity": "OT-FABRIC-TEST-001",
+      "initiator": "local"
+    }
+  ],
+  "status": "pass"
+}

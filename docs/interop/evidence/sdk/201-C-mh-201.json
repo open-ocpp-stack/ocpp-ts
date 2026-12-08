@@ -114,6 +114,11 @@
   "reasons": [],
   "sdk": [
     {
+      "event": "runtime",
+      "runtime": "node",
+      "transport": "wsServerAdapter"
+    },
+    {
       "event": "listening",
       "port": "<port>"
     },

@@ -124,6 +124,18 @@
         "peer capabilities omit client 2.1"
       ],
       "status": "unsupported-by-peer"
+    },
+    {
+      "evidence": "16-C-mh-16-bun.json",
+      "id": "C-mh-16-bun",
+      "reasons": [],
+      "status": "pass"
+    },
+    {
+      "evidence": "16-S-go-16-bun.json",
+      "id": "S-go-16-bun",
+      "reasons": [],
+      "status": "pass"
     }
   ],
   "interop": {
