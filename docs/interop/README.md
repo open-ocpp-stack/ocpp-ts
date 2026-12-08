@@ -200,7 +200,7 @@ mapped with `--add-host=host.docker.internal:host-gateway`. The SDK listens on
 `0.0.0.0` at an ephemeral port, so the host must accept connections from
 Docker's networks. Once its arguments are checked, the harness checks
 `docker info` before it creates or runs anything.
-Node is the version pinned in `mise.toml`.
+Node and Bun are the versions pinned in `mise.toml`.
 
 ```sh
 mise exec -- bun run build
@@ -212,9 +212,11 @@ mise exec -- node scripts/interop/run-sdk.mjs <new-output-directory> [--write-ev
   JSONL and stderr, the peer's call result, the SDK's event lines and stderr,
   the assertions) and the normalised evidence in `evidence/`. The SDK and
   `ws` are packed once into `packs/` and installed into one consumer
-  directory per runtime, `consumer-<runtime>/`.
+  directory per runtime, `consumer-<runtime>/`: Node takes both, Bun the
+  SDK alone, since under Bun the SDK serves through `Bun.serve` and
+  `bunServerAdapter` and connects through the global `WebSocket`.
 - A run covers the cells of every runtime. `--runtime` runs only the cells
-  of one; `node` is the only runtime so far.
+  of one: `node` or `bun`.
 - `--write-evidence` replaces the JSON files of
   [`evidence/sdk/`](evidence/sdk/) with the run's evidence. With `--runtime`,
   it replaces only the files of the cells run, keeps the other runtimes'
@@ -390,6 +392,15 @@ release-wide interoperability matrix.
 | `S-go-21-callresulterror` | Station  | ocpp-go v0.19.0 CSMS, ocpp-interop v0.10.1, [digest `sha256:30f8a53e…`](pins.json)         | OCPP 2.1J   | CALLRESULTERROR         | 0       | Node 26.13.1 | [`unsupported-by-peer`](evidence/sdk/21-S-go-21-callresulterror.json) |
 | `C-go-21-send`            | CSMS     | ocpp-go v0.19.0 station, ocpp-interop v0.10.1, [digest `sha256:30f8a53e…`](pins.json)      | OCPP 2.1J   | SEND                    | 0       | Node 26.13.1 | [`unsupported-by-peer`](evidence/sdk/21-C-go-21-send.json)            |
 | `C-go-21-callresulterror` | CSMS     | ocpp-go v0.19.0 station, ocpp-interop v0.10.1, [digest `sha256:30f8a53e…`](pins.json)      | OCPP 2.1J   | CALLRESULTERROR         | 0       | Node 26.13.1 | [`unsupported-by-peer`](evidence/sdk/21-C-go-21-callresulterror.json) |
+| `C-mh-16-bun`             | CSMS     | Mobility House 2.1.0 station, ocpp-interop v0.10.1, [digest `sha256:8c71c8c5…`](pins.json) | OCPP 1.6J   | BootNotification, Reset | 0       | Bun 1.4.5    | [`pass`](evidence/sdk/16-C-mh-16-bun.json)                            |
+| `S-go-16-bun`             | Station  | ocpp-go v0.19.0 CSMS, ocpp-interop v0.10.1, [digest `sha256:30f8a53e…`](pins.json)         | OCPP 1.6J   | BootNotification, Reset | 0       | Bun 1.4.5    | [`pass`](evidence/sdk/16-S-go-16-bun.json)                            |
+
+The Bun cells take the assertions of `C-mh-16` and `S-go-16` unchanged. Under
+Bun the SDK reports the close codes it reports under Node
+([close codes](../websocket.md#close-codes)): 1001, clean, when the listener
+closes (the Mobility House station reports 1001 too), and 1000, clean, when
+the station closes (the ocpp-go CSMS reports `null`), each initiated by the
+SDK.
 
 `C-go-201` is `known-upstream-defect`. The ocpp-go v0.19.0 2.0.1 station
 answers `Reset` with `"statusInfo": null` (ocpp-interop
