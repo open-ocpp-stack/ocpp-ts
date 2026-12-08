@@ -50,6 +50,7 @@ Before a merge, look at:
 | the branch                                                                      | up to date with `main`                                                                                                                                                      |
 | `dependency-scan`                                                               | read it. It is not required, because its verdict [changes without a change of code](security-checks.md#checks); the [times](security-checks.md#times) of the triage apply   |
 | `normative-sources`, `derived-schemas`, `reference-interop`                     | green when they ran. [`deep.yml`](../.github/workflows/deep.yml) runs when its paths change; otherwise run it by hand for a change of the codec, the session or the schemas |
+| `sdk-interop`                                                                   | green when it ran. [`interop.yml`](../.github/workflows/interop.yml) runs when one of its paths changes, listed in [Triggers](interop/README.md#triggers)                   |
 | `.github/`, `.semgrep/`, `scripts/`, `*.toml`, `vite.config.ts`, `package.json` | read every change: a pull request runs its own version of the checks                                                                                                        |
 | the last commit message                                                         | no [instruction to skip the workflows](#skip-instructions): with one, GitHub runs none, so the checks are missing instead of red                                            |
 
@@ -205,7 +206,8 @@ which leaves two traps:
 
 - A workflow skipped by a path filter, a branch filter or a commit message leaves
   its checks pending, and a required one would block the merge for ever. No job of
-  `deep.yml`, which has a path filter, is ever required.
+  a workflow with a path filter, `deep.yml` or `interop.yml` (`sdk-interop`), is
+  ever required.
 - A job skipped by a job-level `if:` reports a success, and one skipped by a failed
   `needs` may not block. No required job has either.
 
@@ -294,7 +296,7 @@ Then, as an administrator:
 | a pull request that is behind its base                                     | blocked until it is rebased             |
 | a green and approved pull request: merge commit, then rebase merge         | both refused                            |
 | the same: squash merge                                                     | merged                                  |
-| a pull request that does not touch the paths of `deep.yml`                 | no check stays pending                  |
+| a pull request outside the paths of `deep.yml` and `interop.yml`           | no check stays pending                  |
 
 Several rules can refuse the same push. To see the force push and the deletion
 refused by their own rules, keep only these two in the test ruleset, in the same

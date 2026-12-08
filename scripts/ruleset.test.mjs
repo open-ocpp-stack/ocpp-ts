@@ -137,6 +137,15 @@ const status = (rules) => parameters(rules, "required_status_checks");
 const checks = (rules) => status(rules)?.required_status_checks ?? [];
 const contexts = (rules) => checks(rules).map(({ context }) => context);
 const equal = isDeepStrictEqual;
+const pathFilterInvariant = "requires no job of a workflow whose pull requests have a path filter";
+
+/** The check names of the jobs whose workflow runs only on some paths of a pull request. */
+const pathFiltered = (files) =>
+  readJobs(files)
+    .filter(({ events }) =>
+      ["paths", "paths-ignore"].some((key) => events.get("pull_request")?.children.has(key)),
+    )
+    .map(({ name }) => name);
 
 const invariants = {
   "has these keys only": (rules) =>
@@ -185,9 +194,11 @@ const invariants = {
     ),
   "does not require dependency-scan, whose verdict changes without a commit": (rules) =>
     !contexts(rules).includes("dependency-scan"),
-  "requires no job of deep.yml, which has a path filter": (rules) => {
-    const deep = readJobs({ "deep.yml": workflows["deep.yml"] }).map(({ name }) => name);
-    return deep.length > 0 && !deep.some((name) => contexts(rules).includes(name));
+  // GitHub leaves the checks of a filtered workflow pending. An empty list fails
+  // closed: deep.yml and interop.yml filter their paths today.
+  [pathFilterInvariant]: (rules) => {
+    const filtered = pathFiltered(workflows);
+    return filtered.length > 0 && !filtered.some((name) => contexts(rules).includes(name));
   },
 };
 const broken = (rules) =>
@@ -283,11 +294,8 @@ test.each([
     "does not require dependency-scan, whose verdict changes without a commit",
     [],
   ],
-  [
-    "derived-schemas",
-    "requires no job of deep.yml, which has a path filter",
-    ["pull_request paths"],
-  ],
+  ["derived-schemas", pathFilterInvariant, ["pull_request paths"]],
+  ["sdk-interop", pathFilterInvariant, ["pull_request paths"]],
 ])("%s as a required check is refused", (context, invariant, problems) => {
   const rules = edited((copy) => checks(copy).push({ context, integration_id: githubActions }));
   expect(newlyBroken(rules)).toEqual(["requires these checks", invariant]);
@@ -361,6 +369,15 @@ test.each([
 ])("%s of a required check is refused", (_, from, to, problems) => {
   const files = replaced("pull-request.yml", from, to);
   expect(checkProblems(files, "title")).toEqual(problems);
+});
+
+test.each([
+  ["a path filter", true, 'paths:\n      - "docs/**"'],
+  ["an ignored path", true, "paths-ignore: [docs]"],
+  ["a branch filter", false, "branches: [main]"],
+])("a check whose workflow has %s is path-filtered: %s", (_, found, to) => {
+  expect(pathFiltered(workflows)).not.toContain("title");
+  expect(pathFiltered(replaced("pull-request.yml", types, to)).includes("title")).toBe(found);
 });
 
 test.each([
