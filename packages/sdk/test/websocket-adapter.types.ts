@@ -85,6 +85,24 @@ const server: ServerAdapter = {
 const csms = createCsms({ offers: [offer16] });
 export const listening = listenWebSocket(csms, { server });
 
+// The core hands an adapter the bound of the bytes a socket holds unsent.
+export const bounded: ServerAdapter = {
+  listen(_upgrade, options) {
+    const bound: number | undefined = options.maxBufferedBytes;
+    return () => void bound;
+  },
+};
+export const boundedOptions: Parameters<ServerAdapter["listen"]>[1] = {
+  maxFrameBytes: 1024,
+  maxBufferedBytes: 4096,
+};
+export const unboundedOptions: Parameters<ServerAdapter["listen"]>[1] = { maxFrameBytes: 1024 };
+export const wrongBound: Parameters<ServerAdapter["listen"]>[1] = {
+  maxFrameBytes: 1024,
+  // @ts-expect-error The bound is a number of bytes.
+  maxBufferedBytes: "4 MiB",
+};
+
 // What an adapter cannot hand the core.
 // @ts-expect-error An open outcome carries its socket.
 export const noSocket: ClientOutcome = { kind: "open" };

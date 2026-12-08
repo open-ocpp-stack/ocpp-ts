@@ -9,15 +9,26 @@
 //   closes with 1009), `perMessageDeflate` (true when the listener accepts
 //   compression, else false: never negotiated),
 //   `idleTimeout` (0: neither Bun's idle close nor its own pings, so that the
-//   core alone keeps the connection alive), `sendPings`;
+//   core alone keeps the connection alive), `sendPings`, `backpressureLimit`
+//   (16 MB by default; beyond, `send` drops) and `closeOnBackpressureLimit`
+//   (false: the core ends the connection itself);
 // - the handlers `open`, `message` (a string for a text frame), `pong`, `close`
-//   (code, reason), and `send` returning 0 when it dropped the frame.
+//   (code, reason), and `send` returning 0 when it dropped the frame, and -1
+//   when it took it with backpressure, which says nothing of its writing.
 // What the documentation does not say, and probes of Bun 1.4.5 showed
 // (pinned by `websocket-bun-runtime.ts`):
 // - with no Sec-WebSocket-Protocol in `headers`, the 101 echoes the first
 //   subprotocol offered, which OCPP forbids (J16 §3.2, J201 §3.2, J21 §3.3);
 //   an empty value writes no header at all;
 // - Bun reads `maxPayloadLength` once, in `Bun.serve`;
+// - `send` drops a frame only when `getBufferedAmount()` before it is beyond
+//   `backpressureLimit`, never at it, and takes one frame of any size below
+//   it; that count holds the frame headers and the pings (2 bytes for an
+//   empty one), which `ping` drops beyond the limit as `send` does; Bun reads
+//   `backpressureLimit` once, in `Bun.serve`; and the default
+//   applies to an absent or undefined `backpressureLimit` (16,777,216 bytes,
+//   to the byte), where 0 means none (a probe with a station that never
+//   reads, #283);
 // - beyond it, the `close` handler gets 1006 and "Received too big message",
 //   and the station 1009, for a compressed message too once it inflates
 //   beyond it, which reaches no `message` handler;
@@ -69,6 +80,13 @@ export interface BunWebSocketHandler {
   readonly maxPayloadLength: number;
   /** Whether the listener accepts compression. @throws TypeError before it listens. */
   readonly perMessageDeflate: boolean;
+  /**
+   * Above the listener's `maxBufferedBytes`, so that the core refuses a text
+   * before Bun drops it. @throws TypeError before it listens.
+   */
+  readonly backpressureLimit: number;
+  /** The core ends a connection beyond its bound itself. */
+  readonly closeOnBackpressureLimit: false;
   readonly idleTimeout: 0;
   readonly sendPings: false;
   open(ws: BunServerWebSocket): void;
@@ -92,6 +110,27 @@ export interface BunServerAdapter extends ServerAdapter {
 /** What Bun gives the `close` handler beyond `maxPayloadLength` (probe, Bun 1.4.5). */
 const TOO_BIG = "Received too big message";
 
+/** Bun's own `backpressureLimit`, when `listen` gives no bound (bun-v1.4.5 `serve.d.ts`). */
+const BUN_BACKPRESSURE_LIMIT = 1024 * 1024 * 16;
+
+/**
+ * What `backpressureLimit` adds to the listener's bound. The core hands Bun a
+ * text only while `getBufferedAmount()`, Bun's own count, is within the bound
+ * before it (a text on a socket that holds nothing passes whatever its size),
+ * and Bun drops a frame only when its count before it is beyond its limit
+ * (probe above): no text the core hands over is dropped, even with no margin.
+ * The margin is for what Bun counts that the core does not check, so that a
+ * ping still passes after a text that took the count to the bound: that
+ * text's header (10 bytes at most) and the pings (2 bytes each). A text on
+ * an empty socket larger than the bound plus the margin takes the count past
+ * the limit, where Bun drops the core's pings without a word (`ping` ignores
+ * what Bun returns): with no text after it, such a connection ends at the
+ * pong timeout, not at the bound. A bound of at most 2^31 - 1 plus the margin
+ * stays within Bun's range, up to 2^32 - 1, and is never 0, which Bun takes
+ * as no limit.
+ */
+const BACKPRESSURE_MARGIN = 1024;
+
 /** One upgraded connection, until and after Bun opens its socket. */
 interface Upgraded {
   readonly connection: ConnectionInfo;
@@ -112,6 +151,7 @@ function fromBun(ws: BunServerWebSocket, upgraded: Upgraded): AcceptedSocket {
       return ws.getBufferedAmount();
     },
     send(text) {
+      // -1 is a frame Bun took with backpressure, not one it wrote.
       if (ws.send(text) === 0) throw new Error("The socket dropped the frame");
     },
     close: (code, reason) => ws.close(code, reason),
@@ -128,7 +168,8 @@ const answer = (status: number, headers: Record<string, string> = {}): Response 
 
 /**
  * The server adapter of `Bun.serve`. Call `listenWebSocket` with it before
- * `Bun.serve`, which reads `maxPayloadLength` and `perMessageDeflate` once:
+ * `Bun.serve`, which reads `maxPayloadLength`, `perMessageDeflate` and
+ * `backpressureLimit` once:
  *
  * ```ts
  * const server = bunServerAdapter();
@@ -139,6 +180,7 @@ const answer = (status: number, headers: Record<string, string> = {}): Response 
 export function bunServerAdapter(): BunServerAdapter {
   let upgrade: ((request: UpgradeRequest) => void) | undefined;
   let maxFrameBytes: number | undefined;
+  let backpressureLimit = BUN_BACKPRESSURE_LIMIT;
   let compression = false;
   // Keyed by the `data` given to `server.upgrade`, which Bun hands back as `ws.data`.
   const upgrades = new WeakMap<object, Upgraded>();
@@ -160,6 +202,13 @@ export function bunServerAdapter(): BunServerAdapter {
       }
       return compression;
     },
+    get backpressureLimit() {
+      if (maxFrameBytes === undefined) {
+        throw new TypeError("Call listenWebSocket with the adapter before Bun.serve");
+      }
+      return backpressureLimit;
+    },
+    closeOnBackpressureLimit: false,
     idleTimeout: 0,
     sendPings: false,
     open(ws) {
@@ -182,10 +231,15 @@ export function bunServerAdapter(): BunServerAdapter {
     listen(next, options) {
       upgrade = next;
       maxFrameBytes = options.maxFrameBytes;
+      backpressureLimit =
+        options.maxBufferedBytes === undefined
+          ? BUN_BACKPRESSURE_LIMIT
+          : options.maxBufferedBytes + BACKPRESSURE_MARGIN;
       compression = options.compression === true;
       return () => {
         upgrade = undefined;
         maxFrameBytes = undefined;
+        backpressureLimit = BUN_BACKPRESSURE_LIMIT;
         compression = false;
       };
     },

@@ -122,6 +122,48 @@ describe("the Bun server adapter", () => {
     });
   });
 
+  it("passes Bun a backpressureLimit above the listener's bound, read once before Bun.serve", () => {
+    const adapter = bunServerAdapter();
+    expect(() => adapter.websocket.backpressureLimit).toThrow(TypeError);
+    const listener = listenWebSocket(createCsms({ offers: [offer16] }), {
+      server: adapter,
+      limits: { pingIntervalMs: 0 },
+    });
+    // The default bound of 4 MiB, plus the 1 KiB margin.
+    expect(adapter.websocket.backpressureLimit).toBe(4 * 1024 * 1024 + 1024);
+    cleanups.push(() => close(listener));
+
+    // Above Bun's own 16 MiB default.
+    const above = bunServerAdapter();
+    const bound = 24 * 1024 * 1024;
+    const wide = listenWebSocket(createCsms({ offers: [offer16] }), {
+      server: above,
+      limits: { pingIntervalMs: 0, maxBufferedBytes: bound },
+    });
+    cleanups.push(() => close(wide));
+    expect(above.websocket.backpressureLimit).toBe(bound + 1024);
+  });
+
+  it("keeps Bun's 16 MiB backpressureLimit when listen gives no bound", () => {
+    const adapter = bunServerAdapter();
+    cleanups.push(adapter.listen(() => {}, { maxFrameBytes: 2048 }));
+    expect(adapter.websocket.backpressureLimit).toBe(16 * 1024 * 1024);
+  });
+
+  it("keeps closeOnBackpressureLimit false", () => {
+    const adapter = bunServerAdapter();
+    expect(adapter.websocket.closeOnBackpressureLimit).toBe(false);
+  });
+
+  it("throws the backpressureLimit before the listener has listened, and once it stopped", () => {
+    const adapter = bunServerAdapter();
+    expect(() => adapter.websocket.backpressureLimit).toThrow(TypeError);
+    const stop = adapter.listen(() => {}, { maxFrameBytes: 2048, maxBufferedBytes: 4096 });
+    expect(adapter.websocket.backpressureLimit).toBe(4096 + 1024);
+    stop();
+    expect(() => adapter.websocket.backpressureLimit).toThrow(TypeError);
+  });
+
   it("accepts permessage-deflate when the listener asks for it", () => {
     const adapter = bunServerAdapter();
     cleanups.push(adapter.listen(() => {}, { maxFrameBytes: 2048, compression: true }));
@@ -438,4 +480,40 @@ describe("the Bun server adapter under Bun", () => {
       ],
     });
   });
+});
+
+// maxBufferedBytes over Bun's own sockets (#283), from
+// `websocket-bun-backpressure.ts` run by `bun`: what a peer that never reads
+// makes of the SDK's bound, and whether Bun drops a frame first.
+describe("maxBufferedBytes under Bun", () => {
+  const script = fileURLToPath(new URL("websocket-bun-backpressure.ts", import.meta.url));
+  const run = (...args: string[]): unknown => {
+    const ran = spawnSync("bun", [script, ...args], { encoding: "utf8", timeout: 40_000 });
+    expect(ran.stderr).toBe("");
+    expect(ran.status).toBe(0);
+    return JSON.parse(ran.stdout);
+  };
+  // No `drop` anywhere: Bun's `send` never answered 0 before the core's own
+  // refusal, which a drop would have kept from ever coming. The bound closed
+  // the connection (initiator `limit`, 1006 and not clean: the peer reads no
+  // close frame) before the scenario's `cleanup` closed anything.
+  const ended = ["limit:write", "session-ended", "connection-closed:limit:1006:false", "cleanup"];
+
+  it("under Bun, ends a stalled station's connection with limit write before Bun drops a frame", () => {
+    expect(run("station")).toStrictEqual({ timeline: ended });
+  }, 45_000);
+
+  it("under Bun, ends a stalled station's connection with limit write before Bun drops a frame, with a bound above Bun's 16 MB default", () => {
+    expect(run("station", String(24 * 1024 * 1024))).toStrictEqual({ timeline: ended });
+  }, 45_000);
+
+  it("under Bun, ends globalClient's connection with limit write when the stalled CSMS's backlog passes the bound", () => {
+    // Bun's client `WebSocket` counts what it holds unsent in `bufferedAmount`:
+    // the bound (64 KiB) refuses a text once the kernel buffers are full.
+    expect(run("client")).toStrictEqual({
+      timeline: ended,
+      taken: expect.any(Number),
+      refused: "NotTransmittedError: The WebSocket holds too many bytes unsent",
+    });
+  }, 45_000);
 });

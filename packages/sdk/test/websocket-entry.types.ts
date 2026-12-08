@@ -147,6 +147,21 @@ export type Fetch = Expect<
 >;
 export type Handler = Expect<Equal<BunServerAdapter["websocket"], BunWebSocketHandler>>;
 export type Opened = Expect<Equal<Parameters<BunWebSocketHandler["open"]>[0], BunServerWebSocket>>;
+export type BackpressureLimit = Expect<Equal<BunWebSocketHandler["backpressureLimit"], number>>;
+export type CloseOnBackpressureLimit = Expect<
+  Equal<BunWebSocketHandler["closeOnBackpressureLimit"], false>
+>;
+export const bunKeeps: Pick<BunWebSocketHandler, "closeOnBackpressureLimit"> = {
+  closeOnBackpressureLimit: false,
+};
+export const bunCloses: Pick<BunWebSocketHandler, "closeOnBackpressureLimit"> = {
+  // @ts-expect-error The core ends a connection beyond its bound, never Bun.
+  closeOnBackpressureLimit: true,
+};
+export const limitText: Pick<BunWebSocketHandler, "backpressureLimit"> = {
+  // @ts-expect-error A backpressure limit is a number of bytes.
+  backpressureLimit: "16MB",
+};
 
 // @ts-expect-error A connection option needs an identity.
 export const noIdentity: ConnectWebSocketOptions = { url: "ws://h" };

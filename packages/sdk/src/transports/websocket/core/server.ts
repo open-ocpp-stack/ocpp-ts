@@ -27,10 +27,18 @@ export interface ServerAdapter {
    * buffering them. With `options.compression`, it accepts the
    * `permessage-deflate` a station offers (RFC 7692), and refuses with 1009 a
    * message that inflates beyond `maxFrameBytes`, keeping no more of it: an
-   * adapter that cannot bound it negotiates none. @returns Stops giving them.
+   * adapter that cannot bound it negotiates none. `options.maxBufferedBytes`
+   * is the bound of the bytes a socket may hold unsent, which the core checks
+   * before each text: a runtime with a limit of its own that drops frames sets
+   * it above that bound, so that the core refuses first. @returns Stops
+   * giving them.
    */
   listen(
     upgrade: (request: UpgradeRequest) => void,
-    options: { readonly maxFrameBytes: number; readonly compression?: boolean },
+    options: {
+      readonly maxFrameBytes: number;
+      readonly maxBufferedBytes?: number;
+      readonly compression?: boolean;
+    },
   ): () => void;
 }

@@ -62,12 +62,14 @@ type FrameBound = Exclude<
 const OPEN = 1;
 /** The most UTF-8 bytes a text received may have, when `maxFrameBytes` is not given. */
 export const DEFAULT_MAX_FRAME_BYTES = 1_048_576;
+/** The most bytes a socket may hold unsent, when `maxBufferedBytes` is not given. */
+export const DEFAULT_MAX_BUFFERED_BYTES = 4 * 1024 * 1024;
 const defaults = {
   maxFrameBytes: DEFAULT_MAX_FRAME_BYTES,
   pingIntervalMs: 30_000,
   pongTimeoutMs: 10_000,
   writeTimeoutMs: 30_000,
-  maxBufferedBytes: 4 * 1024 * 1024,
+  maxBufferedBytes: DEFAULT_MAX_BUFFERED_BYTES,
 };
 const codes = {
   local: 1000,
