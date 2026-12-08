@@ -203,9 +203,11 @@ Once the dependency tree of a project is checked, it runs the
 [WebSocket examples](../examples/websocket-csms.ts), compiled with the rest: a
 CSMS listens on a loopback port and a station sends it a BootNotification on
 1.6, which it accepts. Node runs both with `ws`, installed in the project then
-from the copy the SDK develops against, and Bun runs the CSMS on `Bun.serve` and
-the station on its global `WebSocket`. The verifier checks every line each
-process prints, its port left out, and that both exit with 0 within 60 seconds.
+from the copy the SDK develops against, then the exchange again with the
+station on its global `WebSocket` (`globalClient`); Bun runs the CSMS on
+`Bun.serve` and the station on its global `WebSocket`. The verifier checks
+every line each process prints, its port left out, and that both exit with 0
+within 60 seconds.
 A wrong subprotocol is covered by the tests of the transport, not here.
 
 The tarball must hold exactly the allowlisted files. The allowlist takes both

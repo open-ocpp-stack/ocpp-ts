@@ -1,8 +1,10 @@
 // Run by each consumer of the packed package, with the runtime under test: the
 // compiled CSMS and station examples exchange a BootNotification over a
 // loopback port, `ws` under Node and `Bun.serve` with the global WebSocket
-// under Bun. It prints what each process printed, without the port, and their
-// exit codes. Both processes are killed if the exchange outlasts its bound.
+// under Bun. Its own arguments go to the station: `--client global` runs it on
+// the global WebSocket under Node. It prints what each process printed,
+// without the port, and their exit codes. Both processes are killed if the
+// exchange outlasts its bound.
 import { spawn } from "node:child_process";
 
 const boundMs = 30_000;
@@ -51,7 +53,9 @@ const csms = example("websocket-csms.js", ["--once"], (line) => {
 const at = await Promise.race([port, csms.ended.then(() => undefined)]);
 const stationUrl = "ws://127.0.0.1:" + at + "/ocpp?token=secret";
 const station =
-  at === undefined ? undefined : await example("websocket-station.js", ["--url", stationUrl]).ended;
+  at === undefined
+    ? undefined
+    : await example("websocket-station.js", ["--url", stationUrl, ...process.argv.slice(2)]).ended;
 const ended = await csms.ended;
 clearTimeout(bound);
 const withoutPort = (line) => (at === undefined ? line : line.replaceAll(at, "<port>"));
