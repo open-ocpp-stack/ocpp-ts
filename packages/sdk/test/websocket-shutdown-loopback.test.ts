@@ -13,7 +13,14 @@ import { close } from "../src/transports/websocket/close.js";
 import { connectWebSocket } from "../src/transports/websocket/connect.js";
 import { listenWebSocket } from "../src/transports/websocket/listen.js";
 import { deferred } from "./rpc-integration-pair.js";
-import { closeAll, later, loopback } from "./websocket-loopback.js";
+import {
+  closeAll,
+  connections,
+  later,
+  loopback,
+  recordedServer,
+  until,
+} from "./websocket-loopback.js";
 import { offer16, untyped, unwrap } from "./session-peer.js";
 
 afterEach(closeAll);
@@ -68,5 +75,30 @@ describe("a listener closing with a drain over the loopback", () => {
     await vi.waitFor(() => expect(told).not.toHaveLength(0), { timeout: 2000 });
     await close(connection);
     expect(told).toMatchObject([{ type: "connection-closed", code: 1001, initiator: "peer" }]);
+  });
+
+  it("leaves no ws socket and no TCP connection on the server once closed", async () => {
+    const recorded = recordedServer();
+    const csms = createCsms({ offers: [offer16] });
+    const { server, url, http } = await loopback(recorded.Wss);
+    const listener = listenWebSocket(csms, { server, limits: noPing });
+    later(() => close(listener));
+    const connection = unwrap(
+      await connectWebSocket(createStation({ offers: [offer16] }), {
+        url: `${url}/ocpp`,
+        identity: "CP1",
+        client: wsClient(WebSocket),
+        limits: noPing,
+      }),
+    );
+    later(() => close(connection));
+    const before = { clients: recorded.clients(), connections: await connections(http) };
+
+    await close(listener, { drain: 1000 });
+    // The close of the server-side socket, which follows that of its TCP connection.
+    await until(() => recorded.closed() === 1, 2000);
+    expect(before).toStrictEqual({ clients: 1, connections: 1 });
+    expect(recorded.clients()).toBe(0);
+    expect(await connections(http)).toBe(0);
   });
 });

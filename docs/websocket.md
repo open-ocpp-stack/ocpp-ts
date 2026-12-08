@@ -668,6 +668,12 @@ OCPP names no close code (J16, J201, J21). These are implementation policy:
 | 1011 | the `ids` port of the endpoint threw while opening the session, or the session failed to open                        |
 | —    | a write beyond `writeTimeoutMs`, or a missed pong: terminated, or else closed with 1001 and ended by the SDK as 1006 |
 
+A station on `globalClient` cannot send 1009: a WHATWG `WebSocket` lets a
+script close with 1000 or 3000–4999 only (`closable` in `global-client.ts`),
+so it closes without a code and the peer receives 1005, under Node.js 26.13.1
+and Bun 1.4.5 alike. Its `connection-closed` still tells 1009, clean, with the
+initiator `limit` (tests pin it on both runtimes).
+
 ### Compression
 
 2.0.1 and 2.1 require the CSMS to support compression:

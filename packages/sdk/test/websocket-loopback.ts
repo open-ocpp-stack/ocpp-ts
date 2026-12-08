@@ -13,6 +13,7 @@ import { WebSocketServer } from "ws";
 import { onEvent } from "../src/index.js";
 import type { Endpoint, EndpointEvent, Offers } from "../src/index.js";
 import { wsServerAdapter } from "../src/transports/websocket/adapters/ws-server.js";
+import type { WsServerClass } from "../src/transports/websocket/adapters/ws-server.js";
 import type { ClientAdapter } from "../src/transports/websocket/core/client.js";
 import type { ServerAdapter } from "../src/transports/websocket/core/server.js";
 import type { Socket } from "../src/transports/websocket/core/socket.js";
@@ -38,7 +39,7 @@ export async function until(check: () => boolean, timeoutMs = 1000): Promise<voi
 }
 
 /** An HTTP server listening on the loopback, with its `ws` adapter. */
-export async function loopback() {
+export async function loopback(Wss: WsServerClass = WebSocketServer) {
   const http: Server = createServer();
   await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
   later(
@@ -49,8 +50,46 @@ export async function loopback() {
       }),
   );
   const { port } = http.address() as AddressInfo;
-  return { http, server: wsServerAdapter(WebSocketServer, http), url: `ws://127.0.0.1:${port}` };
+  return { http, server: wsServerAdapter(Wss, http), url: `ws://127.0.0.1:${port}` };
 }
+
+/**
+ * A `WebSocketServer` class to give {@link loopback}: it keeps each server the
+ * adapter builds, to read its real `clients`, and counts the server-side
+ * sockets whose `close` came.
+ */
+export function recordedServer() {
+  const servers: WebSocketServer[] = [];
+  let closed = 0;
+  class Recorded extends WebSocketServer {
+    constructor(...args: ConstructorParameters<typeof WebSocketServer>) {
+      super(...args);
+      servers.push(this);
+    }
+
+    override handleUpgrade(
+      ...[request, socket, head, done]: Parameters<WebSocketServer["handleUpgrade"]>
+    ): void {
+      super.handleUpgrade(request, socket, head, (ws, upgraded) => {
+        ws.on("close", () => void (closed += 1));
+        done(ws, upgraded);
+      });
+    }
+  }
+  return {
+    Wss: Recorded,
+    servers,
+    /** The sockets the servers track, open or closing. */
+    clients: (): number => servers.reduce((count, server) => count + server.clients.size, 0),
+    closed: (): number => closed,
+  };
+}
+
+/** The TCP connections `http` holds, upgraded ones included. */
+export const connections = (http: Server): Promise<number> =>
+  new Promise((resolve, reject) =>
+    http.getConnections((error, count) => (error ? reject(error) : resolve(count))),
+  );
 
 /**
  * A peer on the loopback that never reads: a TCP server that answers the
@@ -127,6 +166,32 @@ export function rawSocket(
     sent.on("error", reject);
     sent.end();
   });
+}
+
+/**
+ * A station on a raw socket that completes the upgrade, then never reads:
+ * what a server sends it piles up in the kernel buffers, then in the server.
+ * It can still write, as {@link maskedText} frames; an error on its socket
+ * is ignored.
+ */
+export async function stalledStation(
+  url: string,
+  path: string,
+  headers: Readonly<Record<string, string>> = {},
+): Promise<Duplex> {
+  const station = await rawSocket(url, path, headers);
+  // A write after the server ended the connection fails with EPIPE or
+  // ECONNRESET: the test reads the end from the SDK's events, not from here.
+  station.on("error", () => {});
+  station.pause();
+  return station;
+}
+
+/** A text frame from a station: masked, with a zero key, under 126 bytes. */
+export function maskedText(text: string): Buffer {
+  const payload = Buffer.from(text, "utf8");
+  if (payload.length > 125) throw new RangeError("A masked text of this helper takes 125 bytes");
+  return Buffer.concat([Buffer.from([0x81, 0x80 | payload.length, 0, 0, 0, 0]), payload]);
 }
 
 /** Sends an upgrade request by hand, to read the answer as it is. */

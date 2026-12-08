@@ -15,7 +15,6 @@
 // events is printed, never a byte count. A connection that never ends
 // prints its timeline all the same, with `cleanup` and no
 // `connection-closed` before it.
-import type { Duplex } from "node:stream";
 
 import { createCsms, createStation, onCall, onEvent, send } from "../src/index.js";
 import type { Endpoint, Offers } from "../src/index.js";
@@ -28,7 +27,7 @@ import { globalClient } from "../src/transports/websocket/adapters/global-client
 import { close } from "../src/transports/websocket/close.js";
 import { connectWebSocket } from "../src/transports/websocket/connect.js";
 import { listenWebSocket } from "../src/transports/websocket/listen.js";
-import { closeAll, rawSocket, stalledPeer, until } from "./websocket-loopback.js";
+import { closeAll, maskedText, stalledPeer, stalledStation, until } from "./websocket-loopback.js";
 import { offer16, offer21, unwrap } from "./session-peer.js";
 
 /** The part of `Bun` this script uses: the SDK has no Bun types. */
@@ -38,7 +37,12 @@ interface BunRuntime {
     readonly hostname: string;
     readonly fetch: BunServerAdapter["fetch"];
     readonly websocket: BunServerAdapter["websocket"];
-  }): { readonly port: number; stop(force: boolean): void };
+  }): {
+    readonly port: number;
+    /** The WebSockets this server holds open, as Bun counts them. */
+    readonly pendingWebSockets: number;
+    stop(force: boolean): void;
+  };
 }
 
 const { Bun } = globalThis as unknown as { Bun: BunRuntime };
@@ -60,13 +64,15 @@ function record(endpoint: Endpoint<"station" | "csms", Offers>): void {
 
 const closed = (): boolean => timeline.some((entry) => entry.startsWith("connection-closed"));
 
-/** A text frame from a station: masked, with a zero key, under 126 bytes. */
-function masked(text: string): Buffer {
-  const payload = Buffer.from(text, "utf8");
-  return Buffer.concat([Buffer.from([0x81, 0x80 | payload.length, 0, 0, 0, 0]), payload]);
-}
-
-async function stalledStation(maxBufferedBytes: number | undefined): Promise<void> {
+/**
+ * The bounded connection of a CSMS with a station that never reads, and what
+ * Bun counts of open WebSockets once it told the close of the socket.
+ */
+async function behindStalledStation(
+  maxBufferedBytes: number | undefined,
+): Promise<{ pendingWebSockets: number | undefined }> {
+  let bunClosed = false;
+  let pendingWebSockets: number | undefined;
   const csms = createCsms({ offers: [offer16] });
   record(csms);
   const adapter = bunServerAdapter();
@@ -92,25 +98,34 @@ async function stalledStation(maxBufferedBytes: number | undefined): Promise<voi
         };
         adapter.websocket.open(ws);
       },
+      // The server-side close, which Bun tells once it let the socket go.
+      close(ws, code, reason) {
+        bunClosed = true;
+        adapter.websocket.close(ws, code, reason);
+      },
     },
   });
   try {
-    const station: Duplex = await rawSocket(`ws://127.0.0.1:${served.port}`, "/ocpp/CP1", {
+    const station = await stalledStation(`ws://127.0.0.1:${served.port}`, "/ocpp/CP1", {
       "Sec-WebSocket-Protocol": "ocpp1.6",
     });
-    station.pause();
     // One CALL every few milliseconds, as a station would send, until the
     // connection ends or the replies far exceed every buffer.
     for (let index = 0; index * reply < most && !closed(); index += 1) {
-      station.write(masked(`[2,"${index}","DataTransfer",{"vendorId":"v"}]`));
+      station.write(maskedText(`[2,"${index}","DataTransfer",{"vendorId":"v"}]`));
       await new Promise((resolve) => setTimeout(resolve, 2));
     }
     await until(closed, 5000).catch(() => {});
+    if (closed()) {
+      await until(() => bunClosed, 5000).catch(() => {});
+      if (bunClosed) pendingWebSockets = served.pendingWebSockets;
+    }
   } finally {
     timeline.push("cleanup");
     await close(listener);
     served.stop(true);
   }
+  return { pendingWebSockets };
 }
 
 /** About 25 KB of UTF-8 per SEND: the values within their 2500 characters. */
@@ -156,8 +171,10 @@ async function stalledCsms(): Promise<{ taken: number; refused: string | undefin
 try {
   const [mode, bound] = process.argv.slice(2);
   if (mode === "station") {
-    await stalledStation(bound === undefined ? undefined : Number(bound));
-    process.stdout.write(JSON.stringify({ timeline }));
+    const { pendingWebSockets } = await behindStalledStation(
+      bound === undefined ? undefined : Number(bound),
+    );
+    process.stdout.write(JSON.stringify({ timeline, pendingWebSockets }));
   } else if (mode === "client") {
     const { taken, refused } = await stalledCsms();
     process.stdout.write(JSON.stringify({ timeline, taken, refused }));

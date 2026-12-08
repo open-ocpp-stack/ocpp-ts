@@ -499,7 +499,7 @@ describe("the Bun server adapter under Bun", () => {
         },
       },
       // A refused subprotocol (CP2, CP3) is told as such, and opens no session.
-      opened: ["CP1", "CP7", "CP8", "C/P9", "CP12", "CP13"],
+      opened: ["CP1", "CP7", "CP8", "C/P9", "CP12"],
       rejected: [
         "subprotocol-mismatch",
         "subprotocol-absent",
@@ -511,7 +511,47 @@ describe("the Bun server adapter under Bun", () => {
       // Bun may decline an offer and tells nothing of it: unknown when offered.
       compression: { offered: "unknown", notOffered: "none", off: "none" },
       // globalClient on Bun's WebSocket reads what Bun negotiated from `extensions`.
-      station: { compression: "permessage-deflate" },
+      // Its connector closes with 1000, which the Bun CSMS receives.
+      station: {
+        compression: "permessage-deflate",
+        closed: ["connection-closed:local:1000:true"],
+        received: ["connection-closed:peer:1000:true"],
+        // Bun holds its WebSocket no more once it told the CSMS of the close.
+        pendingWebSockets: { before: 1, after: 0 },
+      },
+      // A station on globalClient sent a text beyond maxFrameBytes: it tells
+      // 1009, while Bun's `WebSocket`, which a script may close with 1000 or
+      // 3000-4999 only, sends the peer a close frame without a code (1005).
+      stationBeyondLimit: {
+        events: ["limit:frame-bytes", "session-ended", "connection-closed:limit:1009:true"],
+        received: [1005],
+        state: "closed",
+      },
+      // A listener closing with a drain closes its connection with 1001, and
+      // Bun holds no WebSocket open once `close` has resolved.
+      goingAway: {
+        station: ["connection-closed:peer:1001:true"],
+        csms: ["connection-closed:local:1001:true"],
+        state: "closed",
+        pendingWebSockets: { before: 1, after: 0 },
+      },
+      // At maxConnections, and at maxPendingHandshakes 0: 503, and no session
+      // for the refused handshake.
+      saturated: {
+        connections: {
+          statuses: [101, 503],
+          events: [
+            "connection-opened",
+            "session-opened",
+            "limit:connections",
+            "handshake-rejected:limit:connections",
+          ],
+        },
+        handshakes: {
+          status: 503,
+          events: ["limit:handshakes", "handshake-rejected:limit:handshakes"],
+        },
+      },
     });
   });
 });
@@ -533,12 +573,16 @@ describe("maxBufferedBytes under Bun", () => {
   // close frame) before the scenario's `cleanup` closed anything.
   const ended = ["limit:write", "session-ended", "connection-closed:limit:1006:false", "cleanup"];
 
+  // Once Bun told the close of the terminated socket, it holds no WebSocket open.
   it("under Bun, ends a stalled station's connection with limit write before Bun drops a frame", () => {
-    expect(run("station")).toStrictEqual({ timeline: ended });
+    expect(run("station")).toStrictEqual({ timeline: ended, pendingWebSockets: 0 });
   }, 45_000);
 
   it("under Bun, ends a stalled station's connection with limit write before Bun drops a frame, with a bound above Bun's 16 MB default", () => {
-    expect(run("station", String(24 * 1024 * 1024))).toStrictEqual({ timeline: ended });
+    expect(run("station", String(24 * 1024 * 1024))).toStrictEqual({
+      timeline: ended,
+      pendingWebSockets: 0,
+    });
   }, 45_000);
 
   it("under Bun, ends globalClient's connection with limit write when the stalled CSMS's backlog passes the bound", () => {
