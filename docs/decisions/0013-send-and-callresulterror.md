@@ -137,8 +137,9 @@ implementation policy where these clauses do not say it.
   connection is. Such a reply is `unmatched`: it settles nothing, has no action in its event,
   and is not answered, even when the codec refuses it. A CALL of another edition is therefore
   never judged by the schemas of this one.
-- A CALLERROR is never answered, refused or not. A CALLRESULT without a usable id keeps its
-  answer, the CALLERROR `"-1"`.
+- A CALLERROR is never answered, refused or not. A CALLRESULT without a usable id reaches no
+  CALL, so the rule above does not apply to it: on 2.1 it gets a CALLRESULTERROR `"-1"`, and
+  2.0.1 drops it (amended on 2026-12-08 by #112; before, a CALLERROR `"-1"` on both).
 
 ### CALLRESULTERROR given by the application
 
@@ -199,8 +200,10 @@ implementation policy where these clauses do not say it.
 - Neutral, because an empty description helps a person less: it "should be filled in if
   possible".
 - Neutral, because a late response is checked for nobody but the peer.
-- Neutral, because the bound is that of CALLRESULTERROR. The CALLERROR `"-1"` still answers each
-  text of the peer whose kind or id cannot be read, one for one.
+- Neutral, because the bound is that of CALLRESULTERROR. On 2.x, the CALLERROR `"-1"` still
+  answers each text of the peer that is not JSON or not an array, and each CALL whose id cannot
+  be read, one for one; on 2.1, the CALLRESULTERROR `"-1"` answers each CALLRESULT whose id
+  cannot be read, one for one (amended on 2026-12-08 by #112).
 - Bad, because the letter of FR.06 covers duplicate and unmatched CALLRESULTs too. If P2-21
   §2.1.2 gives it precedence over P4-21 §4.2.3, dropping them is a deviation.
 - Bad, because a station that answers a CALL on the connection that follows the one where it got
@@ -323,3 +326,36 @@ record takes over the limits that ADR 0011 and ADR 0012 left to #21. It replaces
 ADR 0011 gave to every CALLRESULT refused by its envelope.
 
 Revisit with #28 and #29, and with an erratum that orders FR.06 and P4-21 §4.2.3.
+
+## Amendment 2026-12-08: a CALLRESULT whose id cannot be read (#112)
+
+The owner decided (#112) that a CALLRESULT whose message id cannot be read (missing, not a
+string, empty, or longer than 36 characters) is no longer answered with a CALLERROR `"-1"`:
+
+- On 2.1 it gets one CALLRESULTERROR `"-1"` `RpcFrameworkError` per text, since P2-21 FR.06
+  (`p2-21.txt:1453-1456`) "SHALL respond with a RPC Framework: CALLRESULTERROR". It is a second
+  case beside the one rule: the CALLRESULT reaches no CALL, settles none, and is answered
+  whether or not a CALL is remembered.
+- On 2.0.1 it is dropped, which P4-201 §4.2.3 says the system "is allowed to" do
+  (`p4-201.txt:572`); FR.03 names requests only.
+
+The `"-1"` id is an **SDK interpretation**, not a normative requirement: P4-21 §4.1.4
+(`p4-21.txt:453-454`) says that the id of a CALLRESULTERROR "MUST be equal to that of the
+CALLRESULT message that caused" it, which cannot be read here, and P4-21 §4.2.3
+(`p4-21.txt:596`) gives `"-1"` to a CALLERROR only: "the CALLERROR SHALL contain "-1" as
+MessageId". [ADR 0005](0005-versioned-ocpp-j-codec.md#amendment-2026-12-08-a-callresult-whose-id-cannot-be-read-112)
+records the full reading.
+
+Consequences:
+
+- Good, because no peer can make a loop of it: the session never answers a CALLRESULTERROR or
+  a CALLERROR, `"-1"` included.
+- Bad, because a strict 2.1 peer may drop a CALLRESULTERROR whose id is not that of its
+  CALLRESULT.
+- Neutral, because a CALL whose own id is `"-1"`, which only an id generator given by the
+  application can produce, is settled by a CALLERROR `"-1"` of the peer on every edition, and is
+  not settled by a 2.1 CALLRESULTERROR `"-1"`: a received CALLRESULTERROR settles nothing, as
+  above. `session-call-result-error.test.ts` pins both.
+
+Confirmation: `rpc-inbound.test.ts`, `wire-refusals.test.ts`,
+`session-call-result-error.test.ts` and `websocket-unreadable-id.test.ts`.
