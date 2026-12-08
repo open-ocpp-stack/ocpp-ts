@@ -20,8 +20,10 @@ Two tables, each cell linked to its evidence: the SDK against the pinned peers,
 then what each runtime and adapter is tested for. `docs/websocket.md`
 § [Runtimes](../websocket.md#runtimes) owns the transport guarantees and
 limitations; the tables link it rather than restate them.
-[`matrix.test.mjs`](../../scripts/interop/matrix.test.mjs) fails when the grid
-or § [Cells](#cells) differs from [`summary.json`](evidence/sdk/summary.json).
+[`matrix.test.mjs`](../../scripts/interop/matrix.test.mjs) holds both to
+[`summary.json`](evidence/sdk/summary.json): the grid must show every
+combination it defines once, in its place, with its verdict and evidence link,
+and § [Cells](#cells) every cell it records, by id, verdict and evidence link.
 
 ### Interop grid
 
@@ -42,9 +44,7 @@ external cell runs at security profile 0, with no compression (§ [Cells](#cells
 | OCPP 2.1J   | CALLRESULTERROR         | CSMS     | `C-mh-21-callresulterror` [`unsupported-by-peer`](evidence/sdk/21-C-mh-21-callresulterror.json) | `C-go-21-callresulterror` [`unsupported-by-peer`](evidence/sdk/21-C-go-21-callresulterror.json) | `C-mh-21-callresulterror-bun` `not-tested`               | `C-go-21-callresulterror-bun` `not-tested`               |
 | OCPP 2.1J   | CALLRESULTERROR         | Station  | `S-mh-21-callresulterror` [`unsupported-by-peer`](evidence/sdk/21-S-mh-21-callresulterror.json) | `S-go-21-callresulterror` [`unsupported-by-peer`](evidence/sdk/21-S-go-21-callresulterror.json) | `S-mh-21-callresulterror-bun` `not-tested`               | `S-go-21-callresulterror-bun` `not-tested`               |
 
-The verdicts are those of § [Statuses](#statuses). Of the 40 cells, 8 are
-`pass`, 1 `known-upstream-defect`, 10 `unsupported-by-peer` and 21
-`not-tested`; none is `fail` or `unsupported-by-sdk`. A `not-tested` cell,
+The verdicts are those of § [Statuses](#statuses). A `not-tested` cell,
 shown with the id it would have and no link, is a combination the harness
 defines no cell for: no run recorded it, whatever the peer declares. Each
 linked cell is detailed in § [Cells](#cells). The SDK's own evidence for SEND
@@ -69,7 +69,7 @@ pinned Node.js 26.13.1 and on Bun 1.4.5
 run in [`interop.yml`](../../.github/workflows/interop.yml). Nothing else is
 probed in CI: the other Node.js versions of the range and browsers are untested.
 
-OCPP 1.2 and 1.5 run over a memory link only, on every runtime
+OCPP 1.2 and 1.5 run over a memory link only, tested on Node.js
 ([`legacy-sessions.test.ts`](../../packages/sdk/test/legacy-sessions.test.ts)).
 On 2.0.1J and 2.1J a session drops a signed CALL with no reply and no event
 ([incoming messages](../rpc.md#incoming-messages), #54).
