@@ -333,10 +333,10 @@ the SDK's sources, through the tarball's digest, so it is not committed.
 
 ### 2.1 SEND and CALLRESULTERROR
 
-M3 has no external evidence for the 2.1 SEND or CALLRESULTERROR frames
-(P4-21 §4.2.4). The pinned peers declare neither: Mobility House's 2.1
-capabilities have `features.send` and `features.callResultError` set to
-`false`, ocpp-go has no 2.1 at all, and no other peer is pinned (owner
+M3 has no external evidence for the 2.1 SEND (P4-21 §4.2.4) or
+CALLRESULTERROR (P4-21 §4.1.3, §4.2.3) frames. The pinned peers declare
+neither: Mobility House's 2.1 capabilities have `features.send` and
+`features.callResultError` set to `false`, ocpp-go has no 2.1 at all, and no other peer is pinned (owner
 decision). Each SDK role and peer still has a `-send` and a
 `-callresulterror` cell, decided from the peer's capabilities alone: a
 `false` flag or a missing edition makes it `unsupported-by-peer`, a flag that
@@ -350,7 +350,8 @@ The SDK's own evidence for both frames lives in its tests instead:
 - SDK↔SDK over a memory link:
   [`session-send.test.ts`](../../packages/sdk/test/session-send.test.ts) (SEND),
   [`session-call-result-error.test.ts`](../../packages/sdk/test/session-call-result-error.test.ts)
-  (a CALLRESULTERROR sent) and
+  (a CALLRESULTERROR sent, the invalid CALLRESULT that triggers it written
+  by the test) and
   [`session-call-result-error-received.test.ts`](../../packages/sdk/test/session-call-result-error-received.test.ts)
   (a CALLRESULTERROR received, the frames written on the link by the test);
 - SDK↔SDK over a WebSocket:

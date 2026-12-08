@@ -498,6 +498,24 @@ test("a feature cell whose capabilities have no boolean flag is fail, never unsu
   }
 });
 
+test("a role the peer declares unsupported needs neither its lists nor the features", () => {
+  // Malformed `features` and a role without `sends` or `handles`: the
+  // explicit `supported: false` is a declared omission all the same.
+  const document = { versions: { 2.1: { features: "x", server: { supported: false } } } };
+  const stationCell = {
+    ...stationCsms16,
+    id: "T-21",
+    sdkRole: "station",
+    peerRole: "csms",
+    version: "2.1",
+  };
+  for (const cell of [stationCell, { ...stationCell, id: "T-21-send", feature: "send" }]) {
+    const verdict = unattempted(cell, document);
+    assert.equal(verdict.status, "unsupported-by-peer", cell.id);
+    assert.deepEqual(verdict.reasons, ["peer capabilities omit server 2.1"], cell.id);
+  }
+});
+
 test("a feature cell whose flag is true is left not-tested for the runner to refuse", () => {
   assert.equal(unattempted(sendCell, capabilities("2.1", "client", true)).status, "not-tested");
 });

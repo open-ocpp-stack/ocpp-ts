@@ -15,11 +15,11 @@ export const statuses = Object.freeze({
   knownUpstreamDefect: "known-upstream-defect",
 });
 
-// The SEND and CALLRESULTERROR cells of 2.1 (P4-21 §4.2.4). `feature` names
-// the flag of the peer's capabilities that decides them. The capability
-// answers once per version, not per role, yet each SDK role gets its own
-// cell: each direction would be its own exchange, and both roles of a peer
-// read the same flag.
+// The SEND (P4-21 §4.2.4) and CALLRESULTERROR (P4-21 §4.1.3, §4.2.3) cells
+// of 2.1. `feature` names the flag of the peer's capabilities that decides
+// them. The capability answers once per version, not per role, yet each SDK
+// role gets its own cell: each direction would be its own exchange, and both
+// roles of a peer read the same flag.
 const featureCells = ["mobilityhouse", "lorenzodonini"].flatMap((peer) => {
   const short = peer === "mobilityhouse" ? "mh" : "go";
   return [
@@ -235,7 +235,10 @@ const isRecord = (value) => value !== null && typeof value === "object" && !Arra
  * object of booleans. Only an explicit `supported: false` or feature
  * `false`, a version absent from `versions`, or a driven action absent from
  * its list, is an omission: a format the harness does not know must never
- * read as one.
+ * read as one. An explicit `supported: false` is read before `features`,
+ * `sends` and `handles`: a role the peer declares unsupported need not carry
+ * its lists or the features, and is a declared omission, not an unknown
+ * format.
  */
 function peerSupport(cell, capabilities) {
   const role = capabilityRole[cell.peerRole];
