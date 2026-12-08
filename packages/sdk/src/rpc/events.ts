@@ -264,7 +264,19 @@ export type ConnectionLife =
       readonly failure: HandshakeFailure;
       readonly identity?: string;
     }
-  | ({ readonly type: "connection-opened" } & ConnectionOf)
+  | ({
+      readonly type: "connection-opened";
+      /**
+       * The compression the handshake negotiated, as the transport observes
+       * it: `permessage-deflate` only from a negotiated
+       * `Sec-WebSocket-Extensions`, never from an offer or a configuration.
+       * `none` when nothing was negotiated, or nothing could be (the
+       * listener's compression off, or no offer). `unknown` when the
+       * transport cannot tell, or the header did not parse. The negotiated
+       * parameters are not reported.
+       */
+      readonly compression: "permessage-deflate" | "none" | "unknown";
+    } & ConnectionOf)
   | ({
       readonly type: "connection-closed";
       /** The close code: ours when this side closed it, else the one received. */

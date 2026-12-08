@@ -1,6 +1,7 @@
 // A WebSocket as the core sees it. Typed structurally, importing no runtime: an
 // adapter makes one of the socket of its host (`ws`, `Bun.serve`, the WHATWG
 // `WebSocket`), which expose the same operations under other shapes.
+import type { ConnectionLife } from "../../../rpc/events.js";
 
 /** What a socket tells the core. An adapter calls it from the events of its host. */
 export interface SocketListener {
@@ -30,6 +31,13 @@ export interface Socket {
   readonly readyState: number;
   /** The bytes queued and not sent yet, when the runtime tells. */
   readonly bufferedAmount?: number;
+  /**
+   * The `Sec-WebSocket-Extensions` value the handshake actually negotiated, as
+   * the runtime exposes it: `""` when nothing was negotiated. A socket without
+   * it cannot tell, and its connection reports its compression as `unknown`.
+   * Read once, when the connection opens.
+   */
+  readonly extensions?: string;
   /** Queues a text frame. Throws when it cannot. */
   send(text: string): void;
   /**
@@ -100,6 +108,49 @@ export interface ClientSocket extends Socket {
 /** A socket a CSMS accepted. */
 export interface AcceptedSocket extends Socket {
   readonly connection: ConnectionInfo;
+}
+
+/** The compression of a connection, as its `connection-opened` event reports it. */
+type Compression = Pick<
+  Extract<ConnectionLife, { readonly type: "connection-opened" }>,
+  "compression"
+>;
+
+const UNKNOWN: Compression = Object.freeze({ compression: "unknown" });
+const NONE: Compression = Object.freeze({ compression: "none" });
+const DEFLATE: Compression = Object.freeze({ compression: "permessage-deflate" });
+
+// RFC 9110 §5.6.2 `token`, and the `quoted-string` of an extension parameter
+// (RFC 6455 §9.1), whose unescaped value must be a token.
+const TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+const QUOTED = /^"((?:[^"\\]|\\.)*)"$/;
+
+/** Whether a parameter of an extension parses: a token, with a token or quoted-string value. */
+function parses(part: string): boolean {
+  const equals = part.indexOf("=");
+  if (equals < 0) return TOKEN.test(part.trim());
+  const raw = part.slice(equals + 1).trim();
+  const value = QUOTED.exec(raw)?.[1]?.replace(/\\(.)/g, "$1") ?? raw;
+  return TOKEN.test(part.slice(0, equals).trim()) && TOKEN.test(value);
+}
+
+/**
+ * The compression a `Sec-WebSocket-Extensions` value negotiated: `unknown` when
+ * the socket cannot tell (`undefined`) or the value does not parse (RFC 6455
+ * §9.1), `none` without a `permessage-deflate` element. The parameters are
+ * checked, never kept: no text of the value is ever reported.
+ */
+export function compressionOf(extensions: string | undefined): Compression {
+  if (extensions === undefined) return UNKNOWN;
+  let deflate = false;
+  for (const element of extensions.split(",")) {
+    if (element.trim() === "") continue;
+    const [name = "", ...parts] = element.split(";");
+    const token = name.trim();
+    if (!TOKEN.test(token) || !parts.every(parses)) return UNKNOWN;
+    deflate ||= token.toLowerCase() === "permessage-deflate";
+  }
+  return deflate ? DEFLATE : NONE;
 }
 
 /**

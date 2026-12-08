@@ -294,7 +294,9 @@ is seen only as `session-ended` with `local`, then `connection-closed` with
 1011, or with the code of the close already started.
 An accepted connection is told as
 `connection-opened` before its `session-opened`, and `connection-closed` after
-its `session-ended` ([events](rpc.md#events)).
+its `session-ended` ([events](rpc.md#events)). `connection-opened` carries the
+`compression` of the handshake, as far as the adapter can tell
+([compression](#compression)).
 
 On the CSMS side, the `offered` of a `subprotocol-mismatch` holds what the
 station sent, bounded (implementation policy): at most 8 tokens, each kept only
@@ -705,6 +707,28 @@ The station clients do not bound an inflated message themselves:
   and the runtime inflates each one before `maxFrameBytes` applies: the bound
   holds for what reaches the session, not for the memory the runtime spends on
   inflating (limitation).
+
+`connection-opened` reports the `compression` of its connection, read once at
+open as the adapter observes it: `"permessage-deflate"` only from the
+`Sec-WebSocket-Extensions` value the handshake negotiated, never from an offer
+or a configuration; `"none"` when nothing was negotiated, or nothing could be
+(`bunServerAdapter`: compression off or no offer); `"unknown"` when the adapter
+cannot tell or the value does not parse (RFC 6455 §9.1). The negotiated
+parameters (RFC 7692) are not reported.
+
+What each adapter can tell:
+
+- `wsServerAdapter`: what it negotiated, from the `extensions` of the `ws`
+  socket it accepted.
+- `wsClient`: always `none`, as it never offers `permessage-deflate`.
+- `globalClient`: what its runtime negotiated, from the `extensions` of the
+  WHATWG `WebSocket` once open. A runtime whose `WebSocket` has no `extensions` gives `unknown`.
+- `bunServerAdapter`: Bun's `ServerWebSocket` tells no extension it
+  negotiated. The adapter reports `none` when nothing could be negotiated, the
+  listener refusing compression or the station offering no
+  `permessage-deflate`, and `unknown` otherwise, since Bun may decline an
+  offer it cannot honour.
+- A custom adapter whose socket gives no `extensions` reports `unknown`.
 
 ## A second connection of an identity
 

@@ -21,6 +21,7 @@ import {
   spyServer,
   until,
 } from "./websocket-loopback.js";
+import { isDeepFrozen } from "./deep-frozen.js";
 import { offer16, offer201 } from "./session-peer.js";
 
 afterEach(closeAll);
@@ -83,6 +84,39 @@ describe("the ws server adapter", () => {
     });
     expect(answer.status).toBe(101);
     expect(answer.headers).not.toHaveProperty("sec-websocket-extensions");
+  });
+
+  it("reports permessage-deflate on connection-opened when the ws listener and the station negotiate it", async () => {
+    const { url, told } = await listening();
+    const answer = await rawUpgrade(url, "/ocpp/CP1", {
+      "Sec-WebSocket-Protocol": "ocpp1.6",
+      "Sec-WebSocket-Extensions": "permessage-deflate; server_max_window_bits=9",
+    });
+    expect(answer.headers["sec-websocket-extensions"]).toBe(
+      "permessage-deflate; server_max_window_bits=9; server_no_context_takeover; client_no_context_takeover",
+    );
+    await until(() => told.some(({ type }) => type === "connection-opened"));
+    const opened = told.find(({ type }) => type === "connection-opened");
+    expect(opened).toMatchObject({ compression: "permessage-deflate" });
+    expect(isDeepFrozen(opened)).toBe(true);
+  });
+
+  it("reports none when the listener has compression off, and when the station offers none", async () => {
+    const off = await listening([offer16], {}, undefined, { compression: false });
+    const offered = await rawUpgrade(off.url, "/ocpp/CP1", {
+      "Sec-WebSocket-Protocol": "ocpp1.6",
+      "Sec-WebSocket-Extensions": "permessage-deflate; client_max_window_bits",
+    });
+    expect(offered.status).toBe(101);
+    const on = await listening();
+    const silent = await rawUpgrade(on.url, "/ocpp/CP1", { "Sec-WebSocket-Protocol": "ocpp1.6" });
+    expect(silent.status).toBe(101);
+    for (const { told } of [off, on]) {
+      await until(() => told.some(({ type }) => type === "connection-opened"));
+      expect(told.find(({ type }) => type === "connection-opened")).toMatchObject({
+        compression: "none",
+      });
+    }
   });
 
   // ws answers 400 to an offer whose window it cannot honour once given a

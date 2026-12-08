@@ -41,8 +41,11 @@ export type RejectedFailure = Expect<
 export type ConnectionOpenedKeys = Expect<
   Equal<
     keyof EventOf<"connection-opened">,
-    "type" | "sequence" | "endpointSequence" | "at" | "connectionId" | "identity"
+    "type" | "sequence" | "endpointSequence" | "at" | "connectionId" | "identity" | "compression"
   >
+>;
+export type ConnectionOpenedCompression = Expect<
+  Equal<EventOf<"connection-opened">["compression"], "permessage-deflate" | "none" | "unknown">
 >;
 export type ConnectionClosedKeys = Expect<
   Equal<
@@ -218,6 +221,19 @@ onEvent(csms, "connection-opened", (opened) => {
   // @ts-expect-error An endpointSequence is a number.
   const text: string = opened.endpointSequence;
   void text;
+});
+export function compressionOfEvent(event: EndpointEvent): string | undefined {
+  if (event.type !== "connection-opened") return undefined;
+  const compression: "permessage-deflate" | "none" | "unknown" = event.compression;
+  return compression;
+}
+onEvent(csms, "connection-opened", (opened) => {
+  // @ts-expect-error compressionParameters is not reported
+  void opened.compressionParameters;
+});
+onEvent(csms, "connection-closed", (closed) => {
+  // @ts-expect-error compression is not on connection-closed
+  void closed.compression;
 });
 // @ts-expect-error A session has no session-opened event: its endpoint has.
 onEvent(session, "session-opened", () => {});

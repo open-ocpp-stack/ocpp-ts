@@ -135,6 +135,11 @@ const BACKPRESSURE_MARGIN = 1024;
 interface Upgraded {
   readonly connection: ConnectionInfo;
   readonly done: (socket: AcceptedSocket | undefined) => void;
+  /**
+   * Whether Bun may have negotiated permessage-deflate: the listener accepts
+   * it and the request offered it. Bun tells nothing of what it answered.
+   */
+  readonly mayDeflate: boolean;
   /** What tells the core, once the socket opened. */
   tell?: (event: (to: SocketListener) => void) => void;
 }
@@ -158,9 +163,21 @@ function fromBun(ws: BunServerWebSocket, upgraded: Upgraded): AcceptedSocket {
     ping: () => void ws.ping(),
     terminate: () => ws.terminate(),
     listen,
+    // None when nothing could be negotiated; else unknown, as Bun may decline an offer.
+    ...(!upgraded.mayDeflate && { extensions: "" }),
   };
   return Object.assign(socket, { connection: upgraded.connection });
 }
+
+/**
+ * Whether a `Sec-WebSocket-Extensions` value offers permessage-deflate: the
+ * name of one of its elements, the parameters left unread (RFC 6455 §9.1).
+ */
+const offersDeflate = (header: string | null): boolean =>
+  header !== null &&
+  header
+    .split(",")
+    .some((element) => element.split(";")[0]?.trim().toLowerCase() === "permessage-deflate");
 
 /** An answer that ends the connection: Bun cannot end one without answering. */
 const answer = (status: number, headers: Record<string, string> = {}): Response =>
@@ -262,6 +279,9 @@ export function bunServerAdapter(): BunServerAdapter {
           // Bun does not give the client certificate: profile 3 needs the `ws` adapter.
           peerCertificate: undefined,
         });
+        // A boolean: the station's header is never kept.
+        const mayDeflate =
+          compression && offersDeflate(request.headers.get("sec-websocket-extensions"));
         let answered = false;
         const once = (): boolean => !answered && (answered = true);
         given({
@@ -270,7 +290,7 @@ export function bunServerAdapter(): BunServerAdapter {
           accept(protocol, done) {
             if (!once()) return;
             const data = {};
-            upgrades.set(data, { connection, done });
+            upgrades.set(data, { connection, done, mayDeflate });
             // An empty value, unlike none, makes Bun write no header (probe above).
             const headers = { "Sec-WebSocket-Protocol": protocol ?? "" };
             if (server.upgrade(request, { headers, data })) return resolve(undefined);

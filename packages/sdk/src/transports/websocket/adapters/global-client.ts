@@ -35,6 +35,13 @@ interface WhatwgSocket {
   readonly readyState: number;
   readonly bufferedAmount: number;
   readonly protocol: string;
+  /**
+   * The `Sec-WebSocket-Extensions` value the runtime received, `""` before
+   * open and when none: the whole value on undici and Bun, parameters
+   * included (probed on Node 26.13.1, 2026-12, against a `ws` server).
+   * Missing on a runtime without it.
+   */
+  readonly extensions?: unknown;
   binaryType: string;
   send(data: string): void;
   close(code?: number, reason?: string): void;
@@ -160,7 +167,12 @@ export function globalClient(): ClientAdapter {
         return () => void (finished = true);
       }
       const socket = fromWhatwg(ws);
-      ws.addEventListener("open", () => once({ kind: "open", socket }));
+      ws.addEventListener("open", () => {
+        // Read once open, as before it is "": without it, the core reports unknown.
+        const { extensions } = ws;
+        if (typeof extensions === "string") Object.assign(socket, { extensions });
+        once({ kind: "open", socket });
+      });
       ws.addEventListener("close", () => once({ kind: "network" }));
       return () => {
         finished = true;

@@ -332,6 +332,36 @@ describe("the Bun server adapter", () => {
     expect(() => accepted?.send("[2]")).toThrow(Error);
   });
 
+  it("gives none without an offer or with compression off, and nothing otherwise", () => {
+    const extensionsOf = (compression: boolean, offer?: string): (string | undefined)[] => {
+      const adapter = bunServerAdapter();
+      const requests: UpgradeRequest[] = [];
+      cleanups.push(
+        adapter.listen((request) => requests.push(request), { maxFrameBytes: 1024, compression }),
+      );
+      const { server, upgrades } = fakeServer();
+      const headers = offer === undefined ? {} : { "Sec-WebSocket-Extensions": offer };
+      void adapter.fetch(upgradeRequest("/CP1", headers), server);
+      const given: (string | undefined)[] = [];
+      requests[0]?.accept("ocpp1.6", (socket) =>
+        given.push(socket === undefined ? "no socket" : socket.extensions),
+      );
+      adapter.websocket.open(fakeSocket(upgrades[0]?.data));
+      return given;
+    };
+    // Bun may decline an offer it cannot honour, and tells nothing of it: unknown.
+    expect(extensionsOf(true, "permessage-deflate; client_max_window_bits")).toStrictEqual([
+      undefined,
+    ]);
+    expect(extensionsOf(true, "x-webkit-deflate-frame, Permessage-Deflate")).toStrictEqual([
+      undefined,
+    ]);
+    // Nothing to negotiate: none.
+    expect(extensionsOf(true)).toStrictEqual([""]);
+    expect(extensionsOf(true, "x-webkit-deflate-frame; permessage-deflate=1")).toStrictEqual([""]);
+    expect(extensionsOf(false, "permessage-deflate")).toStrictEqual([""]);
+  });
+
   it("opens a session for listenWebSocket", async () => {
     const csms = createCsms({ offers: [offer16] });
     const told: EndpointEvent[] = [];
@@ -469,7 +499,7 @@ describe("the Bun server adapter under Bun", () => {
         },
       },
       // A refused subprotocol (CP2, CP3) is told as such, and opens no session.
-      opened: ["CP1", "CP7", "CP8", "C/P9"],
+      opened: ["CP1", "CP7", "CP8", "C/P9", "CP12", "CP13"],
       rejected: [
         "subprotocol-mismatch",
         "subprotocol-absent",
@@ -478,6 +508,10 @@ describe("the Bun server adapter under Bun", () => {
         "identity",
         "identity",
       ],
+      // Bun may decline an offer and tells nothing of it: unknown when offered.
+      compression: { offered: "unknown", notOffered: "none", off: "none" },
+      // globalClient on Bun's WebSocket reads what Bun negotiated from `extensions`.
+      station: { compression: "permessage-deflate" },
     });
   });
 });

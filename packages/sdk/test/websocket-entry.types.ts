@@ -89,6 +89,13 @@ export type Refused = Expect<
 >;
 
 const fromWs: ServerAdapter = wsServerAdapter(WebSocketServer satisfies WsServerClass, http);
+// A ws-like class of the host whose sockets lack `extensions` still fits: its
+// connections report their compression as unknown.
+type Without<C extends abstract new (...args: never) => unknown, K extends PropertyKey> = new (
+  ...args: ConstructorParameters<C>
+) => Omit<InstanceType<C>, K>;
+declare const WsLikeClient: Without<WsClientClass, "extensions">;
+export const toWsLike: ClientAdapter = wsClient(WsLikeClient);
 const bun: BunServerAdapter = bunServerAdapter();
 export const fromBun: ServerAdapter = bun;
 const listenOptions: ListenWebSocketOptions = {

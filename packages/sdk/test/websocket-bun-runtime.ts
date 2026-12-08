@@ -3,12 +3,14 @@
 // and read by hand on a `node:net` socket. Prints one JSON object.
 import { connect } from "node:net";
 
-import { createCsms } from "../src/index.js";
+import { createCsms, createStation, onEvent } from "../src/index.js";
 import type { EndpointEvent } from "../src/index.js";
 import { endpointInternals } from "../src/rpc/endpoint.js";
+import { globalClient } from "../src/transports/websocket/adapters/global-client.js";
 import { bunServerAdapter } from "../src/transports/websocket/adapters/bun-server.js";
 import type { BunServerAdapter } from "../src/transports/websocket/adapters/bun-server.js";
 import { close } from "../src/transports/websocket/close.js";
+import { connectWebSocket } from "../src/transports/websocket/connect.js";
 import { listenWebSocket } from "../src/transports/websocket/listen.js";
 import { offer16 } from "./session-peer.js";
 
@@ -229,6 +231,42 @@ try {
       selected: await handshake("/ocpp/CP10", "ocpp1.6", plainServed.port),
       beyondLimit: await plainFrame("/ocpp/CP11", maxFrameBytes + 1),
     },
+    // What connection-opened reports: Bun tells no extension it negotiated.
+    compression: await (async () => {
+      await raw("/ocpp/CP12", {
+        ...upgrade,
+        "Sec-WebSocket-Protocol": "ocpp1.6",
+        "Sec-WebSocket-Extensions": "x-unknown",
+      });
+      const of = (log: readonly EndpointEvent[], identity: string) => async () => {
+        const opened = () =>
+          log.find((event) => event.type === "connection-opened" && event.identity === identity);
+        await until(() => opened() !== undefined);
+        const event = opened();
+        return event?.type === "connection-opened" ? event.compression : undefined;
+      };
+      return {
+        offered: await of(told, "CP1")(),
+        notOffered: await of(told, "CP12")(),
+        off: await of(plainTold, "CP10")(),
+      };
+    })(),
+    // What a station on globalClient reads from Bun's WebSocket once open.
+    station: await (async () => {
+      const station = createStation({ offers: [offer16] });
+      const opened: EndpointEvent[] = [];
+      onEvent(station, "connection-opened", (event) => void opened.push(event));
+      const connected = await connectWebSocket(station, {
+        url: `ws://127.0.0.1:${served.port}/ocpp`,
+        identity: "CP13",
+        client: globalClient(),
+        limits: { pingIntervalMs: 0 },
+      });
+      if (!connected.ok) throw new Error("Not connected");
+      await close(connected.value);
+      const [event] = opened;
+      return event?.type === "connection-opened" ? { compression: event.compression } : undefined;
+    })(),
   };
   await until(() => told.some(({ type }) => type === "session-opened"));
   // The identities that got a session, and the handshakes refused: none of CP2 and CP3.

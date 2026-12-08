@@ -11,6 +11,11 @@ export interface WsSocket {
   readonly readyState: number;
   readonly bufferedAmount: number;
   readonly protocol: string;
+  /**
+   * The names of the negotiated extensions, `""` when none (ws 8
+   * `extensions`); a ws-like socket may lack it.
+   */
+  readonly extensions?: string;
   send(data: string, callback: (error?: Error) => void): void;
   ping(): void;
   close(code?: number, reason?: string): void;
@@ -26,7 +31,10 @@ export interface WsSocket {
 
 /**
  * The core socket of `ws`. Its events are listened to at once, and kept until
- * the core listens: `ws` drops what no listener takes.
+ * the core listens: `ws` drops what no listener takes. Its `extensions` are
+ * those of `ws`, which names the negotiated extensions without their
+ * parameters (lib/websocket.js `extensions`); `undefined`, which the core
+ * reports as `unknown`, for a ws-like socket without them.
  */
 export function fromWs(ws: WsSocket): Socket {
   const { tell, listen } = relay();
@@ -46,7 +54,7 @@ export function fromWs(ws: WsSocket): Socket {
     else tell((to) => to.error());
   });
   ws.on("pong", () => tell((to) => to.pong()));
-  return {
+  const socket: Socket = {
     get readyState() {
       return ws.readyState;
     },
@@ -60,4 +68,9 @@ export function fromWs(ws: WsSocket): Socket {
     terminate: () => ws.terminate(),
     listen,
   };
+  // Read when asked: a client's ws knows its extensions only once open.
+  if ("extensions" in ws) {
+    Object.defineProperty(socket, "extensions", { get: () => ws.extensions, enumerable: true });
+  }
+  return socket;
 }

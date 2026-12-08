@@ -463,6 +463,28 @@ describe("the ws client adapter", () => {
     expect(extensions).toStrictEqual([undefined, undefined]);
   });
 
+  it("reports none for wsClient, which never offers it", async () => {
+    const { http, url } = await loopback();
+    // A server that would negotiate permessage-deflate if offered it.
+    const server = new WebSocketServer({
+      server: http,
+      perMessageDeflate: true,
+      handleProtocols: () => "ocpp1.6",
+    });
+    later(() => new Promise<void>((resolve) => server.close(() => resolve())));
+    const endpoint = createStation({ offers: [offer16] });
+    const opened: EndpointEvent[] = [];
+    onEvent(endpoint, "connection-opened", (event) => void opened.push(event));
+    const result = await connectWebSocket(endpoint, {
+      url,
+      identity: "CP1",
+      client: wsClient(WebSocket),
+    });
+    if (!result.ok) throw new Error("Not connected");
+    later(() => close(result.value));
+    expect(opened).toMatchObject([{ type: "connection-opened", compression: "none" }]);
+  });
+
   it("gives the HTTP status of a refused upgrade, and nothing of the URL", async () => {
     const { http, url } = await loopback();
     http.on("upgrade", (_request, socket) => {
