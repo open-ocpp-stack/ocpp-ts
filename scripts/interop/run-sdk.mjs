@@ -776,6 +776,11 @@ const cellRunners = new Map([
 
 /** The runner of a cell's SDK role; throws when there is none. */
 export function runnerFor(cell) {
+  // The runners drive Boot/Reset only: a SEND or CALLRESULTERROR cell whose
+  // peer declares the feature must stop the run, not pass on that exchange.
+  if (cell.feature !== undefined) {
+    throw new Error("No runner for the feature " + cell.feature + " (cell " + cell.id + ")");
+  }
   const runner = cellRunners.get(cell.sdkRole);
   if (runner === undefined) {
     throw new Error("No runner for the SDK role " + cell.sdkRole + " (cell " + cell.id + ")");

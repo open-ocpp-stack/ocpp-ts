@@ -331,6 +331,37 @@ digests and the SHA-256 of the packed SDK) is written to the output directory
 only. It differs from one machine to the next and changes with every edit of
 the SDK's sources, through the tarball's digest, so it is not committed.
 
+### 2.1 SEND and CALLRESULTERROR
+
+M3 has no external evidence for the 2.1 SEND or CALLRESULTERROR frames
+(P4-21 §4.2.4). The pinned peers declare neither: Mobility House's 2.1
+capabilities have `features.send` and `features.callResultError` set to
+`false`, ocpp-go has no 2.1 at all, and no other peer is pinned (owner
+decision). Each SDK role and peer still has a `-send` and a
+`-callresulterror` cell, decided from the peer's capabilities alone: a
+`false` flag or a missing edition makes it `unsupported-by-peer`, a flag that
+is not a boolean makes it `fail`, and a peer that declared one would stop the
+run, since no runner drives either frame yet. The Boot/Reset cells are also
+`unsupported-by-peer` when the peer role's `sends` or `handles` list omits an
+action they drive.
+
+The SDK's own evidence for both frames lives in its tests instead:
+
+- SDK↔SDK over a memory link:
+  [`session-send.test.ts`](../../packages/sdk/test/session-send.test.ts) (SEND),
+  [`session-call-result-error.test.ts`](../../packages/sdk/test/session-call-result-error.test.ts)
+  (a CALLRESULTERROR sent) and
+  [`session-call-result-error-received.test.ts`](../../packages/sdk/test/session-call-result-error-received.test.ts)
+  (a CALLRESULTERROR received, the frames written on the link by the test);
+- SDK↔SDK over a WebSocket:
+  [`websocket-wire-fixtures.test.ts`](../../packages/sdk/test/websocket-wire-fixtures.test.ts)
+  (SEND only);
+- unit, codec only: [`wire-golden.test.ts`](../../packages/sdk/test/wire-golden.test.ts)
+  (both frames).
+
+[#38](https://github.com/open-ocpp-stack/ocpp-ts/issues/38) tracks the
+release-wide interoperability matrix.
+
 ### Cells
 
 | Cell       | SDK role | Peer                                                                                       | Edition     | Profile | Runtime      | Status                                                    |
