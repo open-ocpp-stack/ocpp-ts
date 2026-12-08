@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test, vi } from "vite-plus/test";
 import {
   csmsAssertions,
+  environment,
   evidenceFileName,
   evidenceFiles,
   parseArguments,
@@ -35,19 +36,32 @@ const stationEditions = [
   { cell: cell("S-mh-21"), version: "2.1", reset: "Immediate" },
 ];
 
-test("takes the run directory, --write-evidence and --runtime, node by default", () => {
-  assert.deepEqual(parseArguments(["out"]), { out: "out", writeEvidence: false, runtime: "node" });
+test("takes the run directory, --write-evidence and --runtime, every runtime by default", () => {
+  assert.deepEqual(parseArguments(["out"]), {
+    out: "out",
+    writeEvidence: false,
+    runtimes: ["node"],
+    filtered: false,
+  });
   assert.deepEqual(parseArguments(["--write-evidence", "out", "--runtime", "node"]), {
     out: "out",
     writeEvidence: true,
-    runtime: "node",
+    runtimes: ["node"],
+    filtered: true,
   });
   assert.throws(() => parseArguments([]), /Usage/);
   assert.throws(() => parseArguments(["a", "b"]), /Usage/);
   assert.throws(() => parseArguments(["out", "--verbose"]), /Usage/);
   assert.throws(() => parseArguments(["out", "--runtime"]), /Usage/);
-  // A5 adds Bun to the consumer's runtimes; until then only node is accepted.
-  assert.throws(() => parseArguments(["out", "--runtime", "bun"]), /runtime/);
+  assert.throws(() => parseArguments(["out", "--runtime", "deno"]), /runtime/);
+});
+
+test("records the version of each runtime run in environment.json", () => {
+  const images = { mobilityhouse: "ghcr.io/otfabric/ocpp-interop-mobilityhouse@sha256:8c71" };
+  assert.deepEqual(
+    environment({ runtimes: ["node"], docker: "29.9.3", images, sdkSha256: "ab12" }),
+    { runtimes: { node: process.version }, docker: "29.9.3", images, sdkSha256: "ab12" },
+  );
 });
 
 test("an output directory that already exists is a usage error", () => {
@@ -1087,6 +1101,103 @@ test("publishes the evidence only when no cell failed, and leaves the directory 
     assert.equal(
       readFileSync(join(directory, "summary.json"), "utf8"),
       evidenceFiles([outcome("pass")], pins).get("summary.json"),
+    );
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+// Cells of a second runtime, which the real list does not have yet: the
+// order interleaves the runtimes, so that a summary built in run order would
+// differ from one built in the order of the cells.
+const bunMh16 = { ...cMh16, id: "C-mh-16-bun", runtime: "bun" };
+const bunGo16 = { ...sGo16, id: "S-go-16-bun", runtime: "bun" };
+const twoRuntimes = [cMh16, bunMh16, sGo16, bunGo16];
+const twoPeers = {
+  ...pins,
+  images: {
+    ...pins.images,
+    lorenzodonini: "ghcr.io/otfabric/ocpp-interop-lorenzodonini@sha256:1f2e",
+  },
+};
+const outcomeOf = (cell, status = "pass", reasons = []) => ({ ...outcome(status), cell, reasons });
+const nodeOutcomes = [outcomeOf(cMh16), outcomeOf(sGo16)];
+const bunOutcomes = [outcomeOf(bunMh16, "unsupported-by-peer", ["no 1.6"]), outcomeOf(bunGo16)];
+const read = (directory, name) => readFileSync(join(directory, name), "utf8");
+
+test("lists the cells of the summary in the order of the cells, not of the run", () => {
+  const summary = (outcomes) =>
+    JSON.parse(evidenceFiles(outcomes, twoPeers, { cells: twoRuntimes }).get("summary.json"));
+  const ids = twoRuntimes.map(({ id }) => id);
+  const ran = [...bunOutcomes, ...nodeOutcomes];
+  assert.deepEqual(
+    summary(ran).cells.map(({ id }) => id),
+    ids,
+  );
+  assert.deepEqual(summary(ran.toReversed()), summary(ran));
+});
+
+test("a filtered write replaces its runtime's cells and keeps the other runtime's files and entries", () => {
+  const directory = mkdtempSync(join(tmpdir(), "ocpp-ts-interop-evidence-"));
+  const options = { cells: twoRuntimes };
+  try {
+    const all = [...nodeOutcomes, ...bunOutcomes];
+    assert.equal(publishEvidence(directory, all, twoPeers, options), true);
+    const full = read(directory, "summary.json");
+    const bunFile = read(directory, "16-C-mh-16-bun.json");
+
+    // The same results, run alone and in another order, write the same bytes.
+    const filtered = { ...options, filtered: true };
+    assert.equal(publishEvidence(directory, nodeOutcomes.toReversed(), twoPeers, filtered), true);
+    assert.equal(read(directory, "summary.json"), full);
+    assert.deepEqual(readdirSync(directory).toSorted(), [
+      "16-C-mh-16-bun.json",
+      "16-C-mh-16.json",
+      "16-S-go-16-bun.json",
+      "16-S-go-16.json",
+      "summary.json",
+    ]);
+    assert.equal(read(directory, "16-C-mh-16-bun.json"), bunFile);
+
+    // A changed result of the runtime run replaces its entry only.
+    const changed = [outcomeOf(cMh16, "known-upstream-defect", ["upstream"]), nodeOutcomes[1]];
+    assert.equal(publishEvidence(directory, changed, twoPeers, filtered), true);
+    const entries = JSON.parse(read(directory, "summary.json")).cells;
+    assert.deepEqual(
+      entries.map(({ id, status }) => [id, status]),
+      [
+        ["C-mh-16", "known-upstream-defect"],
+        ["C-mh-16-bun", "unsupported-by-peer"],
+        ["S-go-16", "pass"],
+        ["S-go-16-bun", "pass"],
+      ],
+    );
+    assert.deepEqual(entries[1].reasons, ["no 1.6"]);
+    assert.equal(read(directory, "16-C-mh-16-bun.json"), bunFile);
+
+    // A failed cell still writes nothing.
+    const before = read(directory, "summary.json");
+    assert.equal(publishEvidence(directory, [outcomeOf(cMh16, "fail")], twoPeers, filtered), false);
+    assert.equal(read(directory, "summary.json"), before);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("an unfiltered write removes the files of the cells it did not run", () => {
+  const directory = mkdtempSync(join(tmpdir(), "ocpp-ts-interop-evidence-"));
+  const options = { cells: twoRuntimes };
+  try {
+    publishEvidence(directory, [...nodeOutcomes, ...bunOutcomes], twoPeers, options);
+    assert.equal(publishEvidence(directory, nodeOutcomes, twoPeers, options), true);
+    assert.deepEqual(readdirSync(directory).toSorted(), [
+      "16-C-mh-16.json",
+      "16-S-go-16.json",
+      "summary.json",
+    ]);
+    assert.deepEqual(
+      JSON.parse(read(directory, "summary.json")).cells.map(({ id }) => id),
+      ["C-mh-16", "S-go-16"],
     );
   } finally {
     rmSync(directory, { recursive: true, force: true });

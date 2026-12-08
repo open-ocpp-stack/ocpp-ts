@@ -204,18 +204,23 @@ Node is the version pinned in `mise.toml`.
 
 ```sh
 mise exec -- bun run build
-mise exec -- node scripts/interop/run-sdk.mjs <new-output-directory> [--write-evidence] [--runtime node]
+mise exec -- node scripts/interop/run-sdk.mjs <new-output-directory> [--write-evidence] [--runtime <runtime>]
 ```
 
 - The output directory must not exist: an existing one is a usage error. It
   receives `environment.json`, one directory of raw outputs per cell (peer
   JSONL and stderr, the peer's call result, the SDK's event lines and stderr,
-  the assertions) and the normalised evidence in `evidence/`.
-- `--runtime` selects the runtime the SDK runs under. `node`, the default, is
-  the only one so far; only the cells of that runtime run.
+  the assertions) and the normalised evidence in `evidence/`. The SDK and
+  `ws` are packed once into `packs/` and installed into one consumer
+  directory per runtime, `consumer-<runtime>/`.
+- A run covers the cells of every runtime. `--runtime` runs only the cells
+  of one; `node` is the only runtime so far.
 - `--write-evidence` replaces the JSON files of
-  [`evidence/sdk/`](evidence/sdk/) with the run's evidence. When a cell
-  failed, it leaves that directory untouched.
+  [`evidence/sdk/`](evidence/sdk/) with the run's evidence. With `--runtime`,
+  it replaces only the files of the cells run, keeps the other runtimes'
+  files, and writes a `summary.json` that still lists every cell, in the
+  order of the cell list. When a cell failed, it leaves that directory
+  untouched.
 - The script exits 0 when no cell failed, 1 when a cell failed or Docker is
   unavailable, and 2 on a usage error.
 
@@ -326,10 +331,11 @@ times, durations, ports, remote addresses and message, connection and run IDs
 with placeholders and keeps their keys, so two runs on the same pins write the
 same bytes. Regenerate the evidence when the scenarios or the pins change.
 
-`environment.json` (Node version, runtime, Docker server version, image
-digests and the SHA-256 of the packed SDK) is written to the output directory
-only. It differs from one machine to the next and changes with every edit of
-the SDK's sources, through the tarball's digest, so it is not committed.
+`environment.json` (the version of each runtime run, under `runtimes`, the
+Docker server version, the image digests and the SHA-256 of the packed SDK)
+is written to the output directory only. It differs from one machine to the
+next and changes with every edit of the SDK's sources, through the tarball's
+digest, so it is not committed.
 
 ### 2.1 SEND and CALLRESULTERROR
 
