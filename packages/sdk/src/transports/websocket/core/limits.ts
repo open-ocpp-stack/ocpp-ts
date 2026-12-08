@@ -17,9 +17,10 @@ const isInteger = (value: unknown, min: number): boolean =>
  * A copy of `given`, each limit read once and those undefined left out,
  * checked as those of a socket.
  *
- * @throws TypeError when `given` is not an object, `maxFrameBytes` is not an
- * integer from 1 to 2^31 - 1, `pingIntervalMs` or `pongTimeoutMs` is not a
- * finite number from 0, or `writeTimeoutMs` is not one above 0.
+ * @throws TypeError when `given` is not an object, `maxFrameBytes` or
+ * `maxBufferedBytes` is not an integer from 1 to 2^31 - 1, `pingIntervalMs`
+ * or `pongTimeoutMs` is not a finite number from 0, or `writeTimeoutMs` is
+ * not one above 0.
  */
 export function checkSocketLimits<L extends SocketLimits>(given: L | undefined, name: string): L {
   check(
@@ -30,10 +31,14 @@ export function checkSocketLimits<L extends SocketLimits>(given: L | undefined, 
   const limits = Object.fromEntries(
     Object.entries({ ...given }).filter(([, value]) => value !== undefined),
   ) as unknown as L;
-  const { maxFrameBytes, pingIntervalMs, pongTimeoutMs, writeTimeoutMs } = limits;
+  const { maxFrameBytes, maxBufferedBytes, pingIntervalMs, pongTimeoutMs, writeTimeoutMs } = limits;
   check(
     maxFrameBytes === undefined || isInteger(maxFrameBytes, 1),
     "maxFrameBytes must be an integer from 1 to 2^31 - 1",
+  );
+  check(
+    maxBufferedBytes === undefined || isInteger(maxBufferedBytes, 1),
+    "maxBufferedBytes must be an integer from 1 to 2^31 - 1",
   );
   checkDelay(pingIntervalMs, "pingIntervalMs", 0);
   checkDelay(pongTimeoutMs, "pongTimeoutMs", 0);

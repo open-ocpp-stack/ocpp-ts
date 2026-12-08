@@ -162,6 +162,18 @@ describe("connectWebSocket", () => {
     expect(opened).toHaveLength(0);
   });
 
+  it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 31, "4096"])(
+    "refuses a maxBufferedBytes of %o, not an integer from 1, before any I/O",
+    (maxBufferedBytes) => {
+      const { client, opened } = fakeClient();
+      const limits = { maxBufferedBytes } as never;
+      expect(() =>
+        connectWebSocket(station(), { url: "ws://h", identity: "CP1", client, limits }),
+      ).toThrow(new TypeError("maxBufferedBytes must be an integer from 1 to 2^31 - 1"));
+      expect(opened).toHaveLength(0);
+    },
+  );
+
   it.each([
     ["1.2", offer12],
     ["1.5", offer15],

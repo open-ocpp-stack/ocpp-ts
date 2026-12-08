@@ -282,6 +282,12 @@ function watched(
     ...(terminate !== undefined && { terminate }),
     listen,
   };
+  // Relayed live, so `maxBufferedBytes` bounds the connection. A socket that
+  // tells none reads as undefined, which keeps its writes unbounded.
+  Object.defineProperty(kept, "bufferedAmount", {
+    get: () => socket.bufferedAmount,
+    enumerable: true,
+  });
   return { kept, watch };
 }
 
@@ -330,8 +336,8 @@ const GOING_AWAY = 1001;
  * or comes without `authorize` from profile 1, or
  * `compatibility` is malformed, as
  * that of `defineOffer`, or has a profile that does not list the version of an
- * offer of the CSMS, or a limit is invalid: `maxFrameBytes` not an integer from
- * 1 to 2^31 - 1, `maxPendingHandshakes`, `maxKeptFrames`, `maxKeptBytes` or
+ * offer of the CSMS, or a limit is invalid: `maxFrameBytes` or
+ * `maxBufferedBytes` not an integer from 1 to 2^31 - 1, `maxPendingHandshakes`, `maxKeptFrames`, `maxKeptBytes` or
  * `maxConnections` (but Infinity) not one from 0, `maxIdentityLength` (but
  * Infinity) not one from 1, `pingIntervalMs` or `pongTimeoutMs` not a finite
  * number from 0, `handshakeTimeoutMs` or `writeTimeoutMs` not one above 0.

@@ -1,10 +1,11 @@
 // Real sockets on the loopback for the WebSocket tests: an HTTP server on
 // 127.0.0.1, port 0, and a raw upgrade request. Everything opened here is
 // closed by `closeAll`, which each test file calls in `afterEach`.
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { createServer, request } from "node:http";
 import type { IncomingHttpHeaders, Server } from "node:http";
-import type { AddressInfo } from "node:net";
+import { createServer as createTcpServer } from "node:net";
+import type { AddressInfo, Socket as TcpSocket } from "node:net";
 import type { Duplex } from "node:stream";
 
 import { WebSocketServer } from "ws";
@@ -49,6 +50,51 @@ export async function loopback() {
   );
   const { port } = http.address() as AddressInfo;
   return { http, server: wsServerAdapter(WebSocketServer, http), url: `ws://127.0.0.1:${port}` };
+}
+
+/**
+ * A peer on the loopback that never reads: a TCP server that answers the
+ * upgrade by hand, with no extension and the first subprotocol the client
+ * offered, then pauses the socket. What the client sends piles up in the
+ * kernel buffers, then in the client. `sockets` are those it accepted.
+ */
+export async function stalledPeer() {
+  const sockets: TcpSocket[] = [];
+  const server = createTcpServer((socket) => {
+    sockets.push(socket);
+    socket.on("error", () => {});
+    let head = "";
+    const read = (data: Buffer): void => {
+      head += data.toString("latin1");
+      const end = head.indexOf("\r\n\r\n");
+      if (end < 0) return;
+      socket.off("data", read);
+      socket.pause();
+      const header = (name: string): string =>
+        new RegExp(`^${name}:[ \\t]*(.*?)[ \\t]*$`, "im").exec(head.slice(0, end))?.[1] ?? "";
+      const accept = createHash("sha1")
+        .update(`${header("Sec-WebSocket-Key")}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+        .digest("base64");
+      const protocol = header("Sec-WebSocket-Protocol").split(",")[0]?.trim() ?? "";
+      socket.write(
+        "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
+          `Sec-WebSocket-Accept: ${accept}\r\n` +
+          (protocol === "" ? "" : `Sec-WebSocket-Protocol: ${protocol}\r\n`) +
+          "\r\n",
+      );
+    };
+    socket.on("data", read);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  later(
+    () =>
+      new Promise<void>((resolve) => {
+        for (const socket of sockets) socket.destroy();
+        server.close(() => resolve());
+      }),
+  );
+  const { port } = server.address() as AddressInfo;
+  return { sockets, url: `ws://127.0.0.1:${port}` };
 }
 
 /** What a server answered to a raw upgrade request. */

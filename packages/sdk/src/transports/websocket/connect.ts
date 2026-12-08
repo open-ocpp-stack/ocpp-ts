@@ -155,8 +155,8 @@ function urlOf(url: string, segment: string): string {
  * offers OCPP 1.2 or 1.5, which have no subprotocol, `url` is
  * not a `ws:` or `wss:` URL, or `compatibility` is malformed, as that of
  * `defineOffer`, or has a profile that does not list the version of an offer,
- * or a limit is invalid: `maxFrameBytes` not an integer from 1 to 2^31 - 1,
- * `pingIntervalMs` or `pongTimeoutMs` not a finite number from 0,
+ * or a limit is invalid: `maxFrameBytes` or `maxBufferedBytes` not an
+ * integer from 1 to 2^31 - 1, `pingIntervalMs` or `pongTimeoutMs` not a finite number from 0,
  * `handshakeTimeoutMs` or `writeTimeoutMs` not one above 0, or the backoff of
  * `reconnect` is not a function.
  */

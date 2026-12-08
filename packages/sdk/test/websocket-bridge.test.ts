@@ -17,6 +17,7 @@ interface Fake extends Socket {
   pings: number;
   terminated: boolean;
   readyState: number;
+  bufferedAmount?: number;
 }
 
 /** A socket under the control of a test. */
@@ -53,6 +54,33 @@ function listen(): TransportListener & { readonly told: unknown[] } {
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+/** The UTF-8 bytes of `text`, measured apart from the bridge. */
+const bytes = (text: string): number => new TextEncoder().encode(text).length;
+
+/**
+ * A socket that does not tell when it wrote, holding `buffered` bytes unsent
+ * and each text it takes besides: it never drains.
+ */
+function holding(buffered: number, overrides: Partial<Socket> = {}): Fake {
+  const socket = fake({
+    bufferedAmount: buffered,
+    send(text) {
+      socket.sent.push(text);
+      socket.bufferedAmount = (socket.bufferedAmount ?? 0) + bytes(text);
+    },
+    terminate: () => void (socket.terminated = true),
+    ...overrides,
+  });
+  return socket;
+}
+
+/** What a write settles with: `taken`, or the error it rejects with. */
+const outcome = (write: Promise<void>): Promise<unknown> =>
+  write.then(
+    () => "taken",
+    (error: unknown) => error,
+  );
 
 function bridge(socket: Socket, limits = {}, closeBoundMs?: number) {
   const time = createVirtualTime();
@@ -423,6 +451,132 @@ describe("a write that never ends", () => {
     const socket = fake({ terminate: () => void (socket.terminated = true) });
     const { time, transport } = bridge(socket, { writeTimeoutMs: 100 });
     await transport.write("[1]");
+    expect(time.pending).toBe(0);
+  });
+});
+
+describe("the bytes a socket holds unsent, when it does not tell when it wrote", () => {
+  it("count the bytes already in bufferedAmount", async () => {
+    const empty = holding(1);
+    expect(await outcome(bridge(empty, { maxBufferedBytes: 16 }).transport.write("[1]"))).toBe(
+      "taken",
+    );
+    const full = holding(14);
+    const { transport, bounds } = bridge(full, { maxBufferedBytes: 16 });
+    expect(await outcome(transport.write("[1]"))).toBeInstanceOf(NotTransmittedError);
+    expect(full.sent).toEqual([]);
+    expect(bounds).toEqual(["write"]);
+  });
+
+  it("count the UTF-8 bytes of the next text, not its characters", async () => {
+    // Six characters each: 8 bytes, then 10.
+    const two = '["éé"]';
+    const three = '["€€"]';
+    expect([two.length, bytes(two), three.length, bytes(three)]).toEqual([6, 8, 6, 10]);
+    const socket = holding(1);
+    expect(await outcome(bridge(socket, { maxBufferedBytes: 10 }).transport.write(two))).toBe(
+      "taken",
+    );
+    const other = holding(1);
+    const { transport, bounds } = bridge(other, { maxBufferedBytes: 10 });
+    expect(await outcome(transport.write(three))).toBeInstanceOf(NotTransmittedError);
+    expect(other.sent).toEqual([]);
+    expect(bounds).toEqual(["write"]);
+  });
+
+  it("take a text up to the bound exactly, and refuse one byte more", async () => {
+    // Six characters each: 9 bytes, then 10, with the byte held: 10, then 11.
+    const edge = '["€é"]';
+    const beyond = '["€€"]';
+    const socket = holding(1);
+    const { transport, bounds } = bridge(socket, { maxBufferedBytes: 10 });
+    expect(await outcome(transport.write(edge))).toBe("taken");
+    expect(socket.bufferedAmount).toBe(10);
+    expect(bounds).toEqual([]);
+    const other = holding(1);
+    const refused = bridge(other, { maxBufferedBytes: 10 });
+    expect(await outcome(refused.transport.write(beyond))).toBeInstanceOf(NotTransmittedError);
+    expect(refused.bounds).toEqual(["write"]);
+  });
+
+  it("are 4 MiB at most by default", async () => {
+    const max = 4 * 1024 * 1024;
+    expect(await outcome(bridge(holding(max - 3)).transport.write("[1]"))).toBe("taken");
+    const { transport, bounds } = bridge(holding(max - 2));
+    expect(await outcome(transport.write("[1]"))).toBeInstanceOf(NotTransmittedError);
+    expect(bounds).toEqual(["write"]);
+  });
+
+  it("grow with each text taken without a notice, until the write that crosses the bound", async () => {
+    const socket = holding(0);
+    const { transport, bounds } = bridge(socket, { maxBufferedBytes: 10 });
+    const outcomes = await Promise.all(
+      ["[1]", "[2]", "[3]", "[4]"].map((raw) => outcome(transport.write(raw))),
+    );
+    expect(outcomes.slice(0, 3)).toEqual(["taken", "taken", "taken"]);
+    expect(outcomes[3]).toBeInstanceOf(NotTransmittedError);
+    expect(socket.sent).toEqual(["[1]", "[2]", "[3]"]);
+    expect(socket.bufferedAmount).toBe(9);
+    expect(bounds).toEqual(["write"]);
+  });
+
+  it("let an empty socket take one text larger than the bound", async () => {
+    const socket = holding(0);
+    const { transport, bounds } = bridge(socket, { maxBufferedBytes: 4 });
+    expect(await outcome(transport.write("[123456]"))).toBe("taken");
+    expect(bounds).toEqual([]);
+    expect(await outcome(transport.write("[]"))).toBeInstanceOf(NotTransmittedError);
+    expect(socket.sent).toEqual(["[123456]"]);
+    expect(bounds).toEqual(["write"]);
+  });
+
+  it("refuse the text that would cross the bound as not transmitted, tell limit once, and end the connection", async () => {
+    const socket = holding(8);
+    const { bounds, ends, transport } = bridge(socket, { maxBufferedBytes: 10 });
+    const listener = listen();
+    transport.subscribe(listener);
+    expect(await outcome(transport.write("[1]"))).toBeInstanceOf(NotTransmittedError);
+    expect(bounds).toEqual(["write"]);
+    // As at writeTimeoutMs: terminated, without a close frame.
+    expect(socket.terminated).toBe(true);
+    expect(socket.closes).toEqual([]);
+    expect(await outcome(transport.write("[2]"))).toBeInstanceOf(NotTransmittedError);
+    expect(socket.sent).toEqual([]);
+    expect(bounds).toEqual(["write"]);
+    socket.peer.close(1006, false);
+    await settle();
+    expect(ends).toEqual([{ code: 1006, clean: false, initiator: "limit" }]);
+    expect(listener.told).toEqual([{ cause: undefined }]);
+  });
+
+  it("close a socket without terminate with 1001 when refused, and end it at closeBoundMs", async () => {
+    const socket = holding(8);
+    delete (socket as { terminate?: unknown }).terminate;
+    const { time, bounds, ends, transport } = bridge(socket, { maxBufferedBytes: 10 }, 50);
+    transport.subscribe(listen());
+    expect(await outcome(transport.write("[1]"))).toBeInstanceOf(NotTransmittedError);
+    expect(bounds).toEqual(["write"]);
+    expect(socket.closes).toEqual([1001]);
+    await time.advance(50);
+    await settle();
+    expect(ends).toEqual([{ code: 1006, clean: false, initiator: "limit" }]);
+    expect(time.pending).toBe(0);
+  });
+
+  it("do not bound a socket that reports no bufferedAmount", async () => {
+    const socket = fake();
+    const { transport, bounds } = bridge(socket, { maxBufferedBytes: 1 });
+    for (const raw of ["[1]", "[2]", "[3]"])
+      expect(await outcome(transport.write(raw))).toBe("taken");
+    expect(bounds).toEqual([]);
+  });
+
+  it("leave a socket with sendWithCompletion to writeTimeoutMs, whatever it reports", async () => {
+    const socket = holding(1_000_000, { sendWithCompletion: (text, done) => done() });
+    const { time, transport, bounds } = bridge(socket, { maxBufferedBytes: 1 });
+    for (const raw of ["[1]", "[2]"]) expect(await outcome(transport.write(raw))).toBe("taken");
+    expect(bounds).toEqual([]);
+    expect(socket.terminated).toBe(false);
     expect(time.pending).toBe(0);
   });
 });

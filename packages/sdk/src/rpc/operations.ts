@@ -89,6 +89,11 @@ export interface Operation<T> {
 
 export interface WriteReceipt {
   readonly messageId: string;
+  /**
+   * The transport took the text. Neither the peer nor the socket confirmed
+   * it was written: a socket that does not tell when it wrote may still
+   * hold it unsent.
+   */
   readonly written: true;
 }
 

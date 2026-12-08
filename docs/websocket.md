@@ -529,6 +529,7 @@ without a default).
 | `pingIntervalMs`       | 30,000        | 0 disables the pings, as a `WebSocketPingInterval` of 0                                                                          |
 | `pongTimeoutMs`        | 10,000        | the connection is dropped ([liveness](#liveness))                                                                                |
 | `writeTimeoutMs`       | 30,000        | `write`; the connection is terminated (`ws` adapter only)                                                                        |
+| `maxBufferedBytes`     | 4 MiB (UTF-8) | `write`; the text is not handed over and the connection ends (sockets without `sendWithCompletion` only)                         |
 | `handshakeTimeoutMs`   | 10,000        | `timeout`; also bounds every close this side starts                                                                              |
 | `maxPendingHandshakes` | 64            | 503 (listener)                                                                                                                   |
 | `maxConnections`       | none          | 503 (listener); counts the pending handshakes and the live                                                                       |
@@ -537,8 +538,8 @@ without a default).
 | `maxIdentityLength`    | none          | 404, `identity` / `too-long` (listener, 1.6 only: see [identity](#identity))                                                     |
 
 An invalid limit is a programmer error: `listenWebSocket` and
-`connectWebSocket` throw a `TypeError` before any I/O. `maxFrameBytes` is an
-integer from 1 to 2^31 − 1; `maxPendingHandshakes`, `maxKeptFrames`,
+`connectWebSocket` throw a `TypeError` before any I/O. `maxFrameBytes` and
+`maxBufferedBytes` are integers from 1 to 2^31 − 1; `maxPendingHandshakes`, `maxKeptFrames`,
 `maxKeptBytes` and `maxConnections` are integers from 0 to 2^31 − 1, and
 `maxConnections` may also be `Infinity`, its
 default; `maxIdentityLength` is an integer from 1 to 2^31 − 1, or `Infinity`,
@@ -554,8 +555,9 @@ written. A write still pending then reports a `limit` event with the bound
 and the connection is terminated without a close frame: the peer sees 1006, and
 the connection ends with the initiator `limit`. Only a socket that tells when
 it wrote is bounded so: the `ws` adapters, whose sockets have
-`sendWithCompletion`. A Bun or WHATWG socket takes the text at once, and its
-writes are not bounded. A socket that tells when it wrote but has no
+`sendWithCompletion`. A Bun or WHATWG socket takes the text at once and never
+tells when it wrote it: `maxBufferedBytes` bounds it instead (below). A socket
+that tells when it wrote but has no
 `terminate`, as a custom adapter may, is closed with 1001 instead, as when a
 pong does not come: the writes pending still reject, and the connection ends
 once the socket tells its close, with the code 1006 and the initiator `limit`,
@@ -563,7 +565,53 @@ or at the latest `handshakeTimeoutMs` after the timeout, `clean: false`. The
 SDK then hears nothing more of that socket, which its runtime may keep until it
 gives up on its own.
 
+`maxBufferedBytes` bounds what a socket without `sendWithCompletion` holds
+unsent: the WHATWG `WebSocket` of `globalClient` (Node.js, Bun, a browser) and
+the socket of `bunServerAdapter`, which take a text at once. Before handing a
+text to such a socket, the SDK reads the bytes it holds unsent, as it reports
+them in `bufferedAmount` (B), and measures the text in UTF-8 (T). When B is
+above 0 and B + T is above `maxBufferedBytes`, the text is not handed over: its
+write fails as not transmitted (`NotTransmittedError`), a `limit` event names
+the bound `write`, and the connection ends with the initiator `limit`, as at
+`writeTimeoutMs`; the operations pending end with their outcome unknown. B + T
+equal to the bound passes. A socket that holds nothing takes one text whatever
+its size: the bound caps what the SDK lets pile up, not the size of one
+message. A text handed over is only taken: the SDK never learns whether it was
+sent. A socket that reports no `bufferedAmount`, as a custom adapter may give,
+is not bounded so, and a socket with `sendWithCompletion` (the `ws` adapters)
+is bounded by `writeTimeoutMs` instead. Bun checks its own `backpressureLimit`
+(16 MB by default) before it queues a text on a socket of `bunServerAdapter`,
+and refuses the text past it: the write fails as not transmitted, with no
+`limit` event, and the connection stays open, so with `maxBufferedBytes` above
+that limit Bun refuses the text first. Handing the bound to Bun is follow-up
+work. On Bun, the bound of `globalClient` is not yet verified against a peer
+that stops reading.
+
+How such a connection ends depends on the socket:
+
+- **Logical closure, by the SDK.** Every socket gets it: the session ends, the
+  `limit`, `session-ended` and `connection-closed` events are told, and the
+  operations pending end with their outcome unknown. The close bound
+  (`handshakeTimeoutMs`) applies to a socket without `terminate`, which ends
+  within it at the latest; a socket with `terminate` ends when its runtime
+  tells the close that follows its termination.
+- **Physical termination, of the socket.** A socket with `terminate`, as that
+  of `bunServerAdapter`, is terminated at once: the peer sees 1006. A WHATWG
+  `WebSocket` has none: the SDK asks it to close, with no code since a script
+  may give only 1000 and 3000–4999, and its close frame waits behind the bytes
+  it holds. A peer that never reads never gets it, so the SDK ends the
+  connection itself `handshakeTimeoutMs` later, with 1006, `clean: false` and
+  the initiator `limit` (a test pins it on Node with a peer that never reads).
+- **Runtime memory.** The runtime may keep that socket and its unsent bytes
+  until TCP gives up on its own. `maxBufferedBytes` is a bound of the SDK, not
+  a guarantee on the memory of the runtime.
+
 The outbound queue keeps the `QueueLimits` of the [session](rpc.md#limits).
+They bound what the session holds before the transport takes a text;
+`writeTimeoutMs` and `maxBufferedBytes` bound what the socket holds once it
+took it. They protect different resources, and a text refused by
+`maxBufferedBytes` is a `limit` of the transport, never a `queue-full` of the
+session ([bounds](rpc.md#bounds)).
 
 ### Close codes
 
@@ -1007,21 +1055,33 @@ Node.js 24, and `package:verify`, whose station exchanges a BootNotification
 with `ws` and with `globalClient` on Node.js 22.13.0, 24.0.0, 24.22.3 and
 26.0.0. No browser is tested here.
 
-| Capability                                               | Node.js, `ws`            | Node.js, global `WebSocket`             | Bun                                           | Browser (untested)  |
-| -------------------------------------------------------- | ------------------------ | --------------------------------------- | --------------------------------------------- | ------------------- |
-| Station adapter                                          | `wsClient`               | `globalClient`                          | `globalClient`                                | `globalClient`      |
-| CSMS adapter                                             | `wsServerAdapter`        | none                                    | `bunServerAdapter`                            | none                |
-| Station offers `permessage-deflate`                      | no                       | yes, cannot be disabled                 | yes, cannot be disabled                       | as the browser does |
-| Frame limit before buffering                             | yes (station and CSMS)   | no: whole message first                 | CSMS: yes; station: no                        | no                  |
-| Refused upgrade, station side                            | `http-status` and status | `network`                               | `network`                                     | `network`           |
-| Absent and mismatched subprotocol told apart             | yes                      | no: both `network`                      | no: both `network`                            | no                  |
-| Station keepalive pings                                  | yes                      | none                                    | none                                          | none                |
-| CSMS keepalive pings                                     | yes                      | -                                       | yes, by the SDK (`idleTimeout` 0)             | -                   |
-| Station `Authorization` header (profiles 1-2)            | yes                      | yes                                     | yes                                           | no (not probed)     |
-| Station TLS material (`ca`, `cert`, `key`, `servername`) | yes                      | no: profile 3 and `tls` need `wsClient` | yes                                           | no (not probed)     |
-| Station TLS failures                                     | `tls` with its reason    | —                                       | `network`: the event has no code              | —                   |
-| CSMS tells `secure` (profiles 2-3)                       | yes, over `node:https`   | -                                       | yes, from the scheme `Bun.serve` gives        | -                   |
-| CSMS client certificate (profile 3)                      | yes, over `node:https`   | -                                       | no (bun#14097, #16834): profile 3 refuses all | -                   |
+| Capability                                               | Node.js, `ws`            | Node.js, global `WebSocket`             | Bun                                                                               | Browser (untested)  |
+| -------------------------------------------------------- | ------------------------ | --------------------------------------- | --------------------------------------------------------------------------------- | ------------------- |
+| Station adapter                                          | `wsClient`               | `globalClient`                          | `globalClient`                                                                    | `globalClient`      |
+| CSMS adapter                                             | `wsServerAdapter`        | none                                    | `bunServerAdapter`                                                                | none                |
+| Station offers `permessage-deflate`                      | no                       | yes, cannot be disabled                 | yes, cannot be disabled                                                           | as the browser does |
+| Frame limit before buffering                             | yes (station and CSMS)   | no: whole message first                 | CSMS: yes; station: no                                                            | no                  |
+| Refused upgrade, station side                            | `http-status` and status | `network`                               | `network`                                                                         | `network`           |
+| Absent and mismatched subprotocol told apart             | yes                      | no: both `network`                      | no: both `network`                                                                | no                  |
+| Station keepalive pings                                  | yes                      | none                                    | none                                                                              | none                |
+| CSMS keepalive pings                                     | yes                      | -                                       | yes, by the SDK (`idleTimeout` 0)                                                 | -                   |
+| Station `Authorization` header (profiles 1-2)            | yes                      | yes                                     | yes                                                                               | no (not probed)     |
+| Station TLS material (`ca`, `cert`, `key`, `servername`) | yes                      | no: profile 3 and `tls` need `wsClient` | yes                                                                               | no (not probed)     |
+| Station TLS failures                                     | `tls` with its reason    | —                                       | `network`: the event has no code                                                  | —                   |
+| CSMS tells `secure` (profiles 2-3)                       | yes, over `node:https`   | -                                       | yes, from the scheme `Bun.serve` gives                                            | -                   |
+| CSMS client certificate (profile 3)                      | yes, over `node:https`   | -                                       | no (bun#14097, #16834): profile 3 refuses all                                     | -                   |
+| What bounds the writes a socket holds                    | `writeTimeoutMs`         | `maxBufferedBytes`                      | CSMS: `maxBufferedBytes`, below Bun's own limit; station: not yet verified on Bun | `maxBufferedBytes`  |
+| Socket terminated when the SDK ends a connection         | yes                      | no: closed logically                    | CSMS: yes; station: no, closed logically                                          | no                  |
+
+A WHATWG `WebSocket` (the Node.js global one, Bun's station socket, a browser)
+cannot be terminated. When the SDK ends its connection, for a limit for
+instance, and the peer does not answer the close, the closure is logical: the
+session ends and its events are told within the close bound
+(`handshakeTimeoutMs`), as a test of `globalClient` against a peer that never
+reads shows on Node.js. The socket itself is not
+torn down: the runtime may keep it, and the bytes it holds unsent, until TCP
+gives up. `maxBufferedBytes` bounds what the SDK lets pile up there, not the
+memory of the runtime ([limits](#limits)).
 
 A profile the adapter cannot honour is refused with `headers-unsupported` or
 `tls-unsupported` before any I/O: dropping the material would widen trust.

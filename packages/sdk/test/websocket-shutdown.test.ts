@@ -7,10 +7,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { call, createCsms, createStation, onCall, send } from "../src/index.js";
-import type { EndpointEvent, Middleware } from "../src/index.js";
+import type { EndpointEvent, Middleware, QueueLimits } from "../src/index.js";
 import { endpointInternals } from "../src/rpc/endpoint.js";
 import { createSeededIds, createVirtualTime } from "../src/testing/index.js";
 import { close, shutdown } from "../src/transports/websocket/close.js";
+import type { SocketLimits } from "../src/transports/websocket/core/bridge.js";
 import type { ClientAdapter, ClientOutcome } from "../src/transports/websocket/core/client.js";
 import type { ServerAdapter, UpgradeRequest } from "../src/transports/websocket/core/server.js";
 import type {
@@ -35,6 +36,8 @@ interface SocketOptions {
   readonly held?: boolean;
   readonly untermable?: boolean;
   readonly pinging?: boolean;
+  /** Bytes held unsent at first: then it does not tell when it wrote, and never drains. */
+  readonly buffered?: number;
 }
 
 type Frame = readonly [type: number, messageId: string, ...rest: unknown[]];
@@ -44,7 +47,8 @@ type Frame = readonly [type: number, messageId: string, ...rest: unknown[]];
  * close and terminate. Its peer answers a close unless `silent`; with `held`,
  * its writes complete only when `release` is called; with `untermable`, it has
  * no `terminate`, as a WHATWG `WebSocket`; with `pinging`, it has a `ping`
- * that its peer never answers.
+ * that its peer never answers; with `buffered`, it has no `sendWithCompletion`
+ * and reports in `bufferedAmount` what it held and each text it took.
  */
 function fakeSocket(protocol: string, options: SocketOptions = {}) {
   let peer: SocketListener | undefined;
@@ -71,6 +75,15 @@ function fakeSocket(protocol: string, options: SocketOptions = {}) {
     listen: (listener) => void (peer = listener),
   };
   if (options.untermable) delete socket.terminate;
+  if (options.buffered !== undefined) {
+    let held = options.buffered;
+    delete socket.sendWithCompletion;
+    socket.send = (text) => {
+      log.push(text);
+      held += new TextEncoder().encode(text).length;
+    };
+    Object.defineProperty(socket, "bufferedAmount", { get: () => held });
+  }
   if (options.pinging) socket.ping = () => void log.push("ping");
   const frames = () =>
     log.filter((entry) => entry.startsWith("[")).map((raw) => JSON.parse(raw) as Frame);
@@ -85,10 +98,14 @@ function fakeSocket(protocol: string, options: SocketOptions = {}) {
   };
 }
 
-/** A station of `offer`, connected over a fake socket. */
-async function station(offer: typeof offer16 | typeof offer21, socketOptions = {}) {
+/** A station of `offer`, connected over a fake socket, with the limits of its queue and socket. */
+async function station(
+  offer: typeof offer16 | typeof offer21,
+  socketOptions: SocketOptions = {},
+  { queue, socketLimits }: { queue?: Partial<QueueLimits>; socketLimits?: SocketLimits } = {},
+) {
   const time = createVirtualTime();
-  const endpoint = createStation({ offers: [offer], ...time });
+  const endpoint = createStation({ offers: [offer], ...time, ...(queue && { limits: queue }) });
   const told: EndpointEvent[] = [];
   endpointInternals(endpoint, "station").events.on((event) => told.push(event));
   let done: ((outcome: ClientOutcome) => void) | undefined;
@@ -102,7 +119,7 @@ async function station(offer: typeof offer16 | typeof offer21, socketOptions = {
     url: "ws://h",
     identity: "CP1",
     client,
-    limits: noPing,
+    limits: { ...noPing, ...socketLimits },
     reconnect: { backoff: () => 1000 },
   });
   const fake = fakeSocket(offer === offer16 ? "ocpp1.6" : "ocpp2.1", socketOptions);
@@ -630,6 +647,129 @@ describe("the shutdown of a connection whose drain fails", () => {
     const closing = shutdown(connection, { drain: 5000, scheduler: time.scheduler, code: 1000 });
     await expect(closing).rejects.toBe(failing);
     expect(codes).toStrictEqual([1000]);
+    expect(time.pending).toBe(0);
+  });
+});
+
+// The queue of a session bounds what waits to be written; maxBufferedBytes
+// bounds what a socket that does not tell when it wrote holds unsent.
+describe("a write beyond maxBufferedBytes, with the limits of the queue", () => {
+  const limits = { queue: { maxMessages: 1, maxBytes: 4096 } };
+  /** The events but those of the frames and of the messages queued, in short. */
+  const short = (told: readonly EndpointEvent[]) =>
+    told
+      .filter(({ type }) => type !== "frame" && type !== "message-queued")
+      .map((event) => ("bound" in event ? `${event.type} ${event.bound}` : event.type));
+
+  it("is a transport limit that ends the connection, not a queue-full", async () => {
+    // The queue takes both texts; the socket takes the CALL, empty, then holds it.
+    const { told, connection, session, frames, flush, time } = await station(
+      offer21,
+      { buffered: 0 },
+      { ...limits, socketLimits: { maxBufferedBytes: 1 } },
+    );
+    const pending = calling(session);
+    await flush();
+    expect(frames()).toHaveLength(1);
+    const sent = untyped(send, session, "NotifyPeriodicEventStream", stream);
+    await flush();
+    expect(await sent).toMatchObject({
+      ok: false,
+      error: { kind: "transport", cause: { name: "NotTransmittedError" } },
+    });
+    expect(await pending.promise).toMatchObject({
+      ok: false,
+      error: { kind: "outcome-unknown", reason: "closed" },
+    });
+    expect(frames()).toHaveLength(1);
+    expect(short(told)).toStrictEqual([
+      "connection-opened",
+      "session-opened",
+      "limit write",
+      "session-ended",
+      "connection-closed",
+      "reconnect-scheduled",
+    ]);
+    expect(told.find(({ type }) => type === "connection-closed")).toMatchObject({
+      code: 1006,
+      clean: false,
+      initiator: "limit",
+    });
+    await close(connection);
+    expect(time.pending).toBe(0);
+  });
+
+  it("leaves queue-full as before when the socket is not the bound", async () => {
+    // The first CALL awaits its reply, the second waits, the third has no room.
+    const { told, connection, session, frames, flush, time } = await station(
+      offer21,
+      { buffered: 0 },
+      limits,
+    );
+    calling(session);
+    calling(session);
+    const third = calling(session);
+    await flush();
+    expect(await third.promise).toStrictEqual({ ok: false, error: { kind: "queue-full" } });
+    expect(frames()).toHaveLength(1);
+    expect(short(told)).toStrictEqual([
+      "connection-opened",
+      "session-opened",
+      "queue-full messages",
+    ]);
+    await close(connection);
+    expect(time.pending).toBe(0);
+  });
+
+  it("refuses with queue-full what the session holds back, and with the socket what reaches it", async () => {
+    // Both bounds armed: the socket holds the first CALL, the second CALL fills
+    // the queue of the CALLs. The SEND does not wait behind them: it reaches the socket.
+    const { told, connection, session, frames, flush, time } = await station(
+      offer21,
+      { buffered: 0 },
+      { ...limits, socketLimits: { maxBufferedBytes: 1 } },
+    );
+    const first = calling(session);
+    const second = calling(session);
+    const third = calling(session);
+    await flush();
+    expect(await third.promise).toStrictEqual({ ok: false, error: { kind: "queue-full" } });
+    expect(first.outcomes).toStrictEqual([]);
+    expect(second.outcomes).toStrictEqual([]);
+    expect(frames()).toHaveLength(1);
+    expect(short(told)).toStrictEqual([
+      "connection-opened",
+      "session-opened",
+      "queue-full messages",
+    ]);
+
+    const sent = untyped(send, session, "NotifyPeriodicEventStream", stream);
+    await flush();
+    expect(await sent).toMatchObject({
+      ok: false,
+      error: { kind: "transport", cause: { name: "NotTransmittedError" } },
+    });
+    expect(await sent).not.toMatchObject({ error: { kind: "queue-full" } });
+    expect(await first.promise).toMatchObject({
+      ok: false,
+      error: { kind: "outcome-unknown", reason: "closed" },
+    });
+    expect(await second.promise).toMatchObject({ ok: false });
+    expect(await second.promise).not.toMatchObject({ error: { kind: "queue-full" } });
+    expect(frames()).toHaveLength(1);
+    expect(short(told)).toStrictEqual([
+      "connection-opened",
+      "session-opened",
+      "queue-full messages",
+      "limit write",
+      "session-ended",
+      "connection-closed",
+      "reconnect-scheduled",
+    ]);
+    expect(told.find(({ type }) => type === "connection-closed")).toMatchObject({
+      initiator: "limit",
+    });
+    await close(connection);
     expect(time.pending).toBe(0);
   });
 });
