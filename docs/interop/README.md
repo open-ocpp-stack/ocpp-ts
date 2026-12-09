@@ -383,10 +383,11 @@ A reconnect cell (`S-go-16-reconnect`, and `S-go-16-reconnect-bun` under
 Bun) runs the SDK station through the loss of its CSMS. The SDK program
 ([`sdk-station-reconnect.mjs`](../../scripts/interop/sdk-station-reconnect.mjs))
 connects with reconnection on, at a constant 500 ms backoff, and sends the
-fixture's BootNotification. Once it is answered, the harness kills the peer
-CSMS (`docker kill`: no close frame) and starts a fresh one from the same
-image on the same host port, retrying up to 5 times, 500 ms apart, while
-Docker still holds the port. The SDK reconnects by its own policy, sends its
+fixture's BootNotification. Once the SDK has its result and the peer has
+logged its `call-answered` (read from its logs for up to 10 s), the harness
+kills the peer CSMS (`docker kill`: no close frame) and starts a fresh one
+from the same image on the same host port, in up to 5 starts (4 retries),
+500 ms apart, while the port is still taken. The SDK reconnects by its own policy, sends its
 BootNotification again on the new session, and closes once the harness
 releases it; `docker stop` then ends the second peer. The verdict is asserted
 from both ends:
@@ -399,7 +400,8 @@ from both ends:
 - the SDK reopens on a new connection and session, then closes it itself,
   1000 and clean: exactly two connections, two sessions and two boots;
 - the second peer's lifecycle events, as in a station cell; the killed peer
-  writes no `connection-closed` or `stopped`;
+  writes exactly `ready`, `connection-opened`, `call-received` and
+  `call-answered`, in that order: no `connection-closed` or `stopped`;
 - the first peer exits 137 (`SIGKILL`), the second exits 0 on `docker stop`;
 - the SDK process exits 0, and nothing times out: the SDK must have its
   second BootNotification answered within 30 s of the second peer's

@@ -1463,6 +1463,13 @@ const reconnectPeerEvents = (instance) => [
     messageId: "boot-" + instance,
     action: "BootNotification",
   },
+  {
+    instance,
+    event: "call-answered",
+    station: stationId,
+    messageId: "boot-" + instance,
+    action: "BootNotification",
+  },
   ...(instance === 2
     ? [
         { instance, event: "connection-closed", station: stationId, code: null },
@@ -1493,8 +1500,8 @@ test("fails the reconnect cell on a clean first close", () => {
 test("fails the reconnect cell when the second BootNotification is not the peer's", () => {
   const observation = reconnectObservation();
   // The second peer received the first BootNotification's id: never the SDK's second one.
-  observation.peer[observation.peer.length - 3] = {
-    ...observation.peer.at(-3),
+  observation.peer[observation.peer.length - 4] = {
+    ...observation.peer.at(-4),
     messageId: "boot-1",
   };
   assert.deepEqual(failed(reconnectAssertions(reconnectCell, observation)), [
@@ -1520,6 +1527,21 @@ test("fails the reconnect cell on a third connection, a reused id or a missing k
   assert.deepEqual(failed(reconnectAssertions(reconnectCell, stopped)), [
     "first peer CSMS is killed (137)",
   ]);
+});
+
+test("fails the reconnect cell when the killed peer writes more, less or out of order", () => {
+  const sequence = "first peer writes ready, connection-opened, call-received, call-answered";
+  for (const extra of ["connection-closed", "stopped"]) {
+    const observation = reconnectObservation();
+    observation.peer.splice(4, 0, { instance: 1, event: extra });
+    assert.deepEqual(failed(reconnectAssertions(reconnectCell, observation)), [sequence], extra);
+  }
+  const unanswered = reconnectObservation();
+  unanswered.peer.splice(3, 1);
+  assert.deepEqual(failed(reconnectAssertions(reconnectCell, unanswered)), [sequence]);
+  const swapped = reconnectObservation();
+  [swapped.peer[2], swapped.peer[3]] = [swapped.peer[3], swapped.peer[2]];
+  assert.deepEqual(failed(reconnectAssertions(reconnectCell, swapped)), [sequence]);
 });
 
 /**
@@ -1656,6 +1678,76 @@ test("kills the first peer CSMS once booted and reconnects to a second on the sa
   assert.deepEqual([...new Set(peers.map(({ instance }) => instance))], [1, 2]);
   assert.deepEqual(classify(reconnectCell, result.observation), { status: "pass", reasons: [] });
 });
+
+test("kills the first peer only once it logged its answer to the first BootNotification", async () => {
+  let reads = 0;
+  const untagged = (instance) =>
+    reconnectPeerEvents(instance).map(({ instance: _instance, ...event }) => event);
+  const answered = untagged(1);
+  const { result, calls } = await runReconnect(
+    {
+      logs: (args) => {
+        if (args[1] !== firstPeer) return { code: 0, stdout: jsonl(untagged(2)) };
+        // Not answered yet on the first two reads, as on a loaded runner.
+        reads += 1;
+        return { code: 0, stdout: jsonl(reads > 2 ? answered : answered.slice(0, 3)) };
+      },
+    },
+    { timeouts: { answeredPoll: 1 } },
+  );
+  assert.equal(result.error, undefined, String(result.error?.stack));
+  const firstLogs = calls
+    .map((args, index) => ({ args, index }))
+    .filter(({ args }) => args[0] === "logs" && args[1] === firstPeer);
+  const kill = calls.findIndex((args) => args[0] === "kill" && args[1] === firstPeer);
+  assert.ok(firstLogs.length >= 3, String(firstLogs.length));
+  assert.ok(kill > firstLogs[2].index, JSON.stringify(calls));
+  assert.equal(classify(reconnectCell, result.observation).status, "pass");
+});
+
+test("a first peer that never logs its answer times the cell out, still killed and cleaned up", async () => {
+  const unanswered = reconnectPeerEvents(1)
+    .slice(0, 3)
+    .map(({ instance: _instance, ...event }) => event);
+  const { result, calls, sdk, created } = await runReconnect(
+    { logs: () => ({ code: 0, stdout: jsonl(unanswered) }) },
+    { timeouts: { answered: 20, answeredPoll: 1 } },
+  );
+  assert.equal(result.error, undefined, String(result.error?.stack));
+  assert.equal(result.observation.timedOut, true);
+  assert.equal(sdk.killed, true);
+  assert.ok(calls.some((args) => args[0] === "kill" && args[1] === firstPeer));
+  assert.ok(calls.some((args) => args[0] === "wait" && args[1] === firstPeer));
+  assert.ok(!calls.some((args) => args[0] === "run" && args.includes(secondPeer)));
+  assert.deepEqual(created.containers, [firstPeer]);
+  const verdict = classify(reconnectCell, result.observation);
+  assert.equal(verdict.status, "fail");
+  assert.ok(verdict.reasons.includes("timed out"), verdict.reasons.join("; "));
+});
+
+for (const stderr of [
+  "Bind for 127.0.0.1:55001 failed: port is already allocated",
+  "Ports are not available: exposing port TCP 127.0.0.1:55001 -> 0.0.0.0:0: " +
+    "listen tcp 127.0.0.1:55001: bind: address already in use",
+  "listen tcp4 127.0.0.1:55001: bind: address already in use",
+]) {
+  test("retries the second peer on: " + stderr, async () => {
+    let refusals = 1;
+    const { result, calls } = await runReconnect(
+      {
+        run: (args) => {
+          if (args.includes("print-fixture")) return { code: 0, stdout: fixture };
+          if (args.includes(secondPeer) && refusals-- > 0) return { code: 125, stderr };
+          return { code: 0 };
+        },
+      },
+      { timeouts: { portRetry: 1 } },
+    );
+    assert.equal(result.error, undefined, String(result.error?.stack));
+    const tries = calls.filter((args) => args[0] === "run" && args.includes(secondPeer));
+    assert.equal(tries.length, 2);
+  });
+}
 
 test("retries the second peer a bounded number of times while its port is still allocated", async () => {
   let refusals = 2;

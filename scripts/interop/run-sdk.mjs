@@ -372,6 +372,9 @@ export function stationAssertions(cell, { sdk, peer, reset, peerExit }) {
   ];
 }
 
+// The events of the killed peer, in order.
+const firstPeerEvents = ["ready", "connection-opened", "call-received", "call-answered"];
+
 /**
  * The assertions of the reconnect scenario, where the SDK is a station that
  * loses its first peer CSMS (killed) and reconnects to a second one on the
@@ -454,6 +457,15 @@ export function reconnectAssertions(cell, { sdk, peer, firstExit, secondExit }) 
     {
       name: "SDK opens two connections",
       ok: opened.length === 2 && sessions.length === 2 && closed.length === 2 && boots.length === 2,
+    },
+    // Killed once it logged its answer (runReconnectCell): nothing after it,
+    // no `connection-closed` nor `stopped`.
+    {
+      name: "first peer writes " + firstPeerEvents.join(", "),
+      ok:
+        peerOf(1)
+          .map((event) => event.event)
+          .join() === firstPeerEvents.join(),
     },
     ...eventAssertions("second peer", peerOf(2), [
       "ready",
@@ -974,13 +986,20 @@ export async function runStationCell(
 
 // The bounds of the reconnect scenario, in milliseconds. `reconnect` runs from
 // the second peer's readiness to the SDK's second BootNotification result:
-// the SDK retries every 500 ms (sdk-station-reconnect.mjs), and reconnected
-// within about 500 ms of the loss in the runs this was written with, so a
-// station that has not reconnected within it is not going to. `program` is
-// the SDK program's own timeout, above the sum of the others; `portRetry`
-// the delay between two starts of the second peer.
+// the SDK retries every 500 ms (sdk-station-reconnect.mjs). What it measures
+// is `afterMs` on its stderr (raw outputs), from the loss of the first
+// connection to the opening of the second: that delay includes the harness
+// waiting for the killed peer and collecting its logs, the second peer's
+// start (port retries included) and boot, and the attempts refused meanwhile,
+// so it varies with the host. `reconnect` bounds only the part after readiness, far
+// above one 500 ms retry. `answered` bounds the wait for the first peer to log
+// its answer to the first BootNotification, read every `answeredPoll`, before
+// it is killed. `program` is the SDK program's own timeout, above the sum of
+// the others; `portRetry` the delay between two starts of the second peer.
 const reconnectTimeouts = {
   boot: 20_000,
+  answered: 10_000,
+  answeredPoll: 100,
   lost: 10_000,
   reconnect: 30_000,
   exit: 20_000,
@@ -988,13 +1007,19 @@ const reconnectTimeouts = {
   portRetry: 500,
 };
 
-// How many times the second peer is started while the first one's port is
-// still allocated, `portRetry` apart: Docker frees it once the killed container
-// is gone, which `docker wait` already waited for.
+// How many times the second peer is started (so one start and up to 4
+// retries) while the first one's port is still taken, `portRetry` apart:
+// Docker frees it once the killed container is gone, which `docker wait`
+// already waited for, but a host process may also grab it meanwhile.
 const portAttempts = 5;
 
-/** Whether a failed `docker run` failed on its published port. */
-const portAllocated = (started) => /port is already allocated/.test(started.stderr);
+/**
+ * Whether a failed `docker run` failed on its published port: the Linux
+ * engine says it is allocated, Docker Desktop that ports are not available,
+ * and either may pass on the host's « address already in use ».
+ */
+const portAllocated = (started) =>
+  /port is already allocated|address already in use|ports are not available/i.test(started.stderr);
 
 /**
  * Runs the reconnect scenario, where the SDK is a station that reconnects
@@ -1057,6 +1082,23 @@ export async function runReconnectCell(
     return waited.timedOut ? null : waitedExit(waited);
   };
 
+  /**
+   * Whether a peer logged its `call-answered` to `messageId`, read every
+   * `answeredPoll` for at most `answered`.
+   */
+  const peerAnswered = async (container, messageId) => {
+    const deadline = performance.now() + timeouts.answered;
+    for (;;) {
+      const logs = await run(["logs", container]);
+      const answer = jsonLines(logs.stdout).some((event) => {
+        return event.event === "call-answered" && event.messageId === messageId;
+      });
+      if (answer) return true;
+      if (performance.now() >= deadline) return false;
+      await sleep(timeouts.answeredPoll);
+    }
+  };
+
   created.containers.push(containers[0]);
   const started = await startPeer(containers[0], "");
   if (started.code !== 0) throw new Error("docker run: " + started.stderr);
@@ -1082,10 +1124,18 @@ export async function runReconnectCell(
     let secondExit = null;
     let second = false;
     const firstBoot = await within(sdk.awaitEvent(isBoot), timeouts.boot, undefined);
+    // The SDK may print its result before the peer logged its answer: killed
+    // earlier, the peer would leave the evidence without it.
+    const answered =
+      firstBoot?.ok === true && (await peerAnswered(containers[0], firstBoot.messageId));
     if (firstBoot?.ok === true) {
       await run(["kill", containers[0]], { timeoutMs: 30_000 });
       firstExit = await waitFor(containers[0]);
       await collectPeer(1);
+    }
+    if (firstBoot?.ok === true && !answered) {
+      observation.timedOut = true;
+    } else if (firstBoot?.ok === true) {
       const lost = await within(
         sdk.awaitEvent((event) => event.event === "connection-closed"),
         timeouts.lost,
