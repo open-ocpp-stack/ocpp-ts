@@ -31,18 +31,20 @@ One cell per SDK role, edition, exchange, peer and runtime, named by its
 harness id and carrying the verdict the committed evidence records. Every
 external cell runs at security profile 0, with no compression (§ [Cells](#cells)).
 
-| Edition     | Exchange                | SDK role | Mobility House 2.1.0, Node 26.13.1                                                              | ocpp-go v0.19.0, Node 26.13.1                                                                   | Mobility House 2.1.0, Bun 1.4.5                          | ocpp-go v0.19.0, Bun 1.4.5                               |
-| ----------- | ----------------------- | -------- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------- | -------------------------------------------------------- |
-| OCPP 1.6J   | BootNotification, Reset | CSMS     | `C-mh-16` [`pass`](evidence/sdk/16-C-mh-16.json)                                                | `C-go-16` `not-tested`                                                                          | `C-mh-16-bun` [`pass`](evidence/sdk/16-C-mh-16-bun.json) | `C-go-16-bun` `not-tested`                               |
-| OCPP 1.6J   | BootNotification, Reset | Station  | `S-mh-16` `not-tested`                                                                          | `S-go-16` [`pass`](evidence/sdk/16-S-go-16.json)                                                | `S-mh-16-bun` `not-tested`                               | `S-go-16-bun` [`pass`](evidence/sdk/16-S-go-16-bun.json) |
-| OCPP 2.0.1J | BootNotification, Reset | CSMS     | `C-mh-201` [`pass`](evidence/sdk/201-C-mh-201.json)                                             | `C-go-201` [`known-upstream-defect`](evidence/sdk/201-C-go-201.json)                            | `C-mh-201-bun` `not-tested`                              | `C-go-201-bun` `not-tested`                              |
-| OCPP 2.0.1J | BootNotification, Reset | Station  | `S-mh-201` `not-tested`                                                                         | `S-go-201` [`pass`](evidence/sdk/201-S-go-201.json)                                             | `S-mh-201-bun` `not-tested`                              | `S-go-201-bun` `not-tested`                              |
-| OCPP 2.1J   | BootNotification, Reset | CSMS     | `C-mh-21` [`pass`](evidence/sdk/21-C-mh-21.json)                                                | `C-go-21` [`unsupported-by-peer`](evidence/sdk/21-C-go-21.json)                                 | `C-mh-21-bun` `not-tested`                               | `C-go-21-bun` `not-tested`                               |
-| OCPP 2.1J   | BootNotification, Reset | Station  | `S-mh-21` [`pass`](evidence/sdk/21-S-mh-21.json)                                                | `S-go-21` [`unsupported-by-peer`](evidence/sdk/21-S-go-21.json)                                 | `S-mh-21-bun` `not-tested`                               | `S-go-21-bun` `not-tested`                               |
-| OCPP 2.1J   | SEND                    | CSMS     | `C-mh-21-send` [`unsupported-by-peer`](evidence/sdk/21-C-mh-21-send.json)                       | `C-go-21-send` [`unsupported-by-peer`](evidence/sdk/21-C-go-21-send.json)                       | `C-mh-21-send-bun` `not-tested`                          | `C-go-21-send-bun` `not-tested`                          |
-| OCPP 2.1J   | SEND                    | Station  | `S-mh-21-send` [`unsupported-by-peer`](evidence/sdk/21-S-mh-21-send.json)                       | `S-go-21-send` [`unsupported-by-peer`](evidence/sdk/21-S-go-21-send.json)                       | `S-mh-21-send-bun` `not-tested`                          | `S-go-21-send-bun` `not-tested`                          |
-| OCPP 2.1J   | CALLRESULTERROR         | CSMS     | `C-mh-21-callresulterror` [`unsupported-by-peer`](evidence/sdk/21-C-mh-21-callresulterror.json) | `C-go-21-callresulterror` [`unsupported-by-peer`](evidence/sdk/21-C-go-21-callresulterror.json) | `C-mh-21-callresulterror-bun` `not-tested`               | `C-go-21-callresulterror-bun` `not-tested`               |
-| OCPP 2.1J   | CALLRESULTERROR         | Station  | `S-mh-21-callresulterror` [`unsupported-by-peer`](evidence/sdk/21-S-mh-21-callresulterror.json) | `S-go-21-callresulterror` [`unsupported-by-peer`](evidence/sdk/21-S-go-21-callresulterror.json) | `S-mh-21-callresulterror-bun` `not-tested`               | `S-go-21-callresulterror-bun` `not-tested`               |
+| Edition     | Exchange                | SDK role | Mobility House 2.1.0, Node 26.13.1                                                              | ocpp-go v0.19.0, Node 26.13.1                                                                   | Mobility House 2.1.0, Bun 1.4.5                          | ocpp-go v0.19.0, Bun 1.4.5                                                   |
+| ----------- | ----------------------- | -------- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| OCPP 1.6J   | BootNotification, Reset | CSMS     | `C-mh-16` [`pass`](evidence/sdk/16-C-mh-16.json)                                                | `C-go-16` `not-tested`                                                                          | `C-mh-16-bun` [`pass`](evidence/sdk/16-C-mh-16-bun.json) | `C-go-16-bun` `not-tested`                                                   |
+| OCPP 1.6J   | BootNotification, Reset | Station  | `S-mh-16` `not-tested`                                                                          | `S-go-16` [`pass`](evidence/sdk/16-S-go-16.json)                                                | `S-mh-16-bun` `not-tested`                               | `S-go-16-bun` [`pass`](evidence/sdk/16-S-go-16-bun.json)                     |
+| OCPP 1.6J   | Reconnect               | CSMS     | `C-mh-16-reconnect` `not-tested`                                                                | `C-go-16-reconnect` `not-tested`                                                                | `C-mh-16-reconnect-bun` `not-tested`                     | `C-go-16-reconnect-bun` `not-tested`                                         |
+| OCPP 1.6J   | Reconnect               | Station  | `S-mh-16-reconnect` `not-tested`                                                                | `S-go-16-reconnect` [`pass`](evidence/sdk/16-S-go-16-reconnect.json)                            | `S-mh-16-reconnect-bun` `not-tested`                     | `S-go-16-reconnect-bun` [`pass`](evidence/sdk/16-S-go-16-reconnect-bun.json) |
+| OCPP 2.0.1J | BootNotification, Reset | CSMS     | `C-mh-201` [`pass`](evidence/sdk/201-C-mh-201.json)                                             | `C-go-201` [`known-upstream-defect`](evidence/sdk/201-C-go-201.json)                            | `C-mh-201-bun` `not-tested`                              | `C-go-201-bun` `not-tested`                                                  |
+| OCPP 2.0.1J | BootNotification, Reset | Station  | `S-mh-201` `not-tested`                                                                         | `S-go-201` [`pass`](evidence/sdk/201-S-go-201.json)                                             | `S-mh-201-bun` `not-tested`                              | `S-go-201-bun` `not-tested`                                                  |
+| OCPP 2.1J   | BootNotification, Reset | CSMS     | `C-mh-21` [`pass`](evidence/sdk/21-C-mh-21.json)                                                | `C-go-21` [`unsupported-by-peer`](evidence/sdk/21-C-go-21.json)                                 | `C-mh-21-bun` `not-tested`                               | `C-go-21-bun` `not-tested`                                                   |
+| OCPP 2.1J   | BootNotification, Reset | Station  | `S-mh-21` [`pass`](evidence/sdk/21-S-mh-21.json)                                                | `S-go-21` [`unsupported-by-peer`](evidence/sdk/21-S-go-21.json)                                 | `S-mh-21-bun` `not-tested`                               | `S-go-21-bun` `not-tested`                                                   |
+| OCPP 2.1J   | SEND                    | CSMS     | `C-mh-21-send` [`unsupported-by-peer`](evidence/sdk/21-C-mh-21-send.json)                       | `C-go-21-send` [`unsupported-by-peer`](evidence/sdk/21-C-go-21-send.json)                       | `C-mh-21-send-bun` `not-tested`                          | `C-go-21-send-bun` `not-tested`                                              |
+| OCPP 2.1J   | SEND                    | Station  | `S-mh-21-send` [`unsupported-by-peer`](evidence/sdk/21-S-mh-21-send.json)                       | `S-go-21-send` [`unsupported-by-peer`](evidence/sdk/21-S-go-21-send.json)                       | `S-mh-21-send-bun` `not-tested`                          | `S-go-21-send-bun` `not-tested`                                              |
+| OCPP 2.1J   | CALLRESULTERROR         | CSMS     | `C-mh-21-callresulterror` [`unsupported-by-peer`](evidence/sdk/21-C-mh-21-callresulterror.json) | `C-go-21-callresulterror` [`unsupported-by-peer`](evidence/sdk/21-C-go-21-callresulterror.json) | `C-mh-21-callresulterror-bun` `not-tested`               | `C-go-21-callresulterror-bun` `not-tested`                                   |
+| OCPP 2.1J   | CALLRESULTERROR         | Station  | `S-mh-21-callresulterror` [`unsupported-by-peer`](evidence/sdk/21-S-mh-21-callresulterror.json) | `S-go-21-callresulterror` [`unsupported-by-peer`](evidence/sdk/21-S-go-21-callresulterror.json) | `S-mh-21-callresulterror-bun` `not-tested`               | `S-go-21-callresulterror-bun` `not-tested`                                   |
 
 The verdicts are those of § [Statuses](#statuses). A `not-tested` cell,
 shown with the id it would have and no link, is a combination the harness
@@ -377,6 +379,43 @@ The verdict is asserted from both ends:
   `docker stop`, as the container contract specifies for `server`;
 - the SDK process exits 0, the peer reports readiness, and nothing times out.
 
+A reconnect cell (`S-go-16-reconnect`, and `S-go-16-reconnect-bun` under
+Bun) runs the SDK station through the loss of its CSMS. The SDK program
+([`sdk-station-reconnect.mjs`](../../scripts/interop/sdk-station-reconnect.mjs))
+connects with reconnection on, at a constant 500 ms backoff, and sends the
+fixture's BootNotification. Once the SDK has an `Accepted` result (on any
+other, the harness stops the peer and the cell fails) and the peer has
+logged its `call-answered` (read from its logs for up to 10 s), the harness
+kills the peer CSMS (`docker kill`: no close frame) and starts a fresh one
+from the same image on the same host port, in up to 5 starts (4 retries),
+500 ms apart, while the port is still taken. The SDK reconnects by its own policy, sends its
+BootNotification again on the new session, and closes once the harness
+releases it; `docker stop` then ends the second peer. The verdict is asserted
+from both ends:
+
+- both BootNotification results `Accepted`, each correlated by message ID
+  with the one the first or the second peer received;
+- the subprotocol `ocpp1.6` on both sessions, from the SDK and from each peer;
+- the SDK loses the first connection as 1006, unclean, initiated by the
+  network, and schedules reconnection attempt 1;
+- the SDK reopens on a new connection and session, then closes it itself,
+  1000 and clean: exactly two connections, two sessions and two boots;
+- the second peer's lifecycle events, as in a station cell; the killed peer
+  writes exactly `ready`, `connection-opened`, `call-received` and
+  `call-answered`, in that order: no `connection-closed` or `stopped`;
+- the first peer exits 137 (`SIGKILL`), the second exits 0 on `docker stop`;
+- the SDK process exits 0, and nothing times out: the SDK must have its
+  second BootNotification answered within 30 s of the second peer's
+  readiness.
+
+The timing stays out of the evidence: the SDK program prints only the first
+`reconnect-scheduled` (attempt 1, the configured 500 ms delay) and writes
+the number of attempts and the observed delay to its stderr, in the raw
+outputs, since both vary between runs with how fast the fresh peer boots.
+Only the SDK station can be the reconnecting side: a peer station exits once
+the SDK CSMS closes the connection, as the container contract specifies for
+`client run`, so it never reconnects.
+
 ### Statuses
 
 | Status                  | Meaning                                                                                                                                                                                                                                                                                                                                                      |
@@ -468,6 +507,8 @@ release-wide interoperability matrix.
 | `C-go-21-callresulterror` | CSMS     | ocpp-go v0.19.0 station, ocpp-interop v0.10.1, [digest `sha256:30f8a53e…`](pins.json)      | OCPP 2.1J   | CALLRESULTERROR         | 0       | Node 26.13.1 | [`unsupported-by-peer`](evidence/sdk/21-C-go-21-callresulterror.json) |
 | `C-mh-16-bun`             | CSMS     | Mobility House 2.1.0 station, ocpp-interop v0.10.1, [digest `sha256:8c71c8c5…`](pins.json) | OCPP 1.6J   | BootNotification, Reset | 0       | Bun 1.4.5    | [`pass`](evidence/sdk/16-C-mh-16-bun.json)                            |
 | `S-go-16-bun`             | Station  | ocpp-go v0.19.0 CSMS, ocpp-interop v0.10.1, [digest `sha256:30f8a53e…`](pins.json)         | OCPP 1.6J   | BootNotification, Reset | 0       | Bun 1.4.5    | [`pass`](evidence/sdk/16-S-go-16-bun.json)                            |
+| `S-go-16-reconnect`       | Station  | ocpp-go v0.19.0 CSMS, ocpp-interop v0.10.1, [digest `sha256:30f8a53e…`](pins.json)         | OCPP 1.6J   | Reconnect               | 0       | Node 26.13.1 | [`pass`](evidence/sdk/16-S-go-16-reconnect.json)                      |
+| `S-go-16-reconnect-bun`   | Station  | ocpp-go v0.19.0 CSMS, ocpp-interop v0.10.1, [digest `sha256:30f8a53e…`](pins.json)         | OCPP 1.6J   | Reconnect               | 0       | Bun 1.4.5    | [`pass`](evidence/sdk/16-S-go-16-reconnect-bun.json)                  |
 
 The Bun cells take the assertions of `C-mh-16` and `S-go-16` unchanged. Under
 Bun the SDK reports the close codes it reports under Node

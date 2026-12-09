@@ -45,8 +45,10 @@ const featureCells = ["mobilityhouse", "lorenzodonini"].flatMap((peer) => {
 /**
  * One cell per SDK role, peer, OCPP version, security profile and runtime,
  * and an optional `feature` (a key of the capabilities' `features`) for a
- * cell that exercises that frame type rather than the Boot/Reset exchange.
- * Later cells are appended; the shape stays.
+ * cell that exercises that frame type rather than the Boot/Reset exchange,
+ * or an optional `scenario` (`reconnect`) for a cell that run-sdk.mjs drives
+ * through the runner of that scenario. Later cells are appended; the shape
+ * stays.
  */
 export const cells = Object.freeze(
   [
@@ -151,6 +153,29 @@ export const cells = Object.freeze(
       version: "1.6",
       profile: 0,
       runtime: "bun",
+    },
+    // The SDK station through a reconnect (#29): the harness kills the
+    // ocpp-go CSMS and starts a fresh one on the same port, and the SDK
+    // reconnects and boots again, under Node and under Bun.
+    {
+      id: "S-go-16-reconnect",
+      sdkRole: "station",
+      peer: "lorenzodonini",
+      peerRole: "csms",
+      version: "1.6",
+      profile: 0,
+      runtime: "node",
+      scenario: "reconnect",
+    },
+    {
+      id: "S-go-16-reconnect-bun",
+      sdkRole: "station",
+      peer: "lorenzodonini",
+      peerRole: "csms",
+      version: "1.6",
+      profile: 0,
+      runtime: "bun",
+      scenario: "reconnect",
     },
   ].map((cell) => Object.freeze(cell)),
 );
@@ -465,7 +490,7 @@ export function normaliseEvidence({ cell, status, reasons, records }) {
     if (!sides.includes(side)) throw new TypeError("Unknown evidence side: " + side);
     bySide[side].push(scrub(value));
   }
-  const { id, sdkRole, peer, peerRole, version, profile, runtime, feature } = cell;
+  const { id, sdkRole, peer, peerRole, version, profile, runtime, feature, scenario } = cell;
   return {
     cell: {
       id,
@@ -476,6 +501,7 @@ export function normaliseEvidence({ cell, status, reasons, records }) {
       profile,
       runtime,
       ...(feature === undefined ? {} : { feature }),
+      ...(scenario === undefined ? {} : { scenario }),
     },
     status,
     reasons: [...reasons],
