@@ -7,6 +7,8 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+## [0.0.1-alpha.3] - 2026-12-09
+
 ### Added
 
 - A WebSocket transport, `/transports/websocket`: `connectWebSocket` for a station and `listenWebSocket` for a CSMS, with adapters for `ws` (`wsClient`, `wsServerAdapter`), `Bun.serve` (`bunServerAdapter`) and the global `WebSocket` (`globalClient`). The handshake negotiates `ocpp1.6`, `ocpp2.0.1` or `ocpp2.1` and checks the station identity; a refusal is a `HandshakeFailure`, told to the CSMS as `handshake-rejected`. Connections report `connection-opened` and `connection-closed`, have configurable limits, checked before any I/O (an invalid one throws a `TypeError`), and a second connection of an identity replaces the first or is refused. `onConnection` gives the CSMS each connection it accepts, so that it can call a station first, and a listener accepts `permessage-deflate`, each message bounded once inflated, unless `compression` is false. `ws` stays the host's: the package has no runtime dependency. See [WebSocket transport](docs/websocket.md).
@@ -40,13 +42,13 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 - **Breaking:** the `compatibility` event has a new verdict, `over-budget`, with no rule: the rules selected for the message, times the values of its payload, are more than 300,000. An exhaustive `switch` over the verdicts needs a case for it.
 - Listeners of a session are no longer entered again by the events emitted from inside a listener: those wait until every listener has had the current event, so that each listener gets the events of the session in `sequence` order, as the listeners of an endpoint do.
 - Virtual time costs less per scheduled task: `createVirtualTime` finds the next task due in a heap rather than by scanning every pending task, and settles microtasks through one reused `MessageChannel`. Tasks run in the same order, and microtasks settle at the same points.
-- A session draws its `connectionId` from the `ids` of its endpoint before its first message id: with `createSeededIds`, its message ids come one draw later than before.
 - The compatibility profiles of an offer, or of one side of a connection, hold at most 256 rules in all: `defineOffer` and the connection throw a `TypeError` beyond, whatever the mode.
 - The compatibility rules selected for a message, times the values of its payload, are at most 300,000 rule-value pairs. Beyond, no rule runs and the message gets its strict answer, in `apply` as in `audit`. The cost measured at this budget is in [Sessions and RPC](docs/rpc.md#when-rules-run).
 - **Breaking for readers of events:** the `code` of a `call-result-error` event is one of the RPC Framework error codes of 2.1, or `non-standard` for any other string of the peer. The capture of the offer keeps the code as sent.
 - **Breaking for readers of events:** the diagnostics of the `failure` of a `compatibility` event have no `instancePath`, which the keys of the peer's payload make, and keep only `keyword`, `category`, `code` and `rule`. The capture of the offer keeps the failure with its paths.
 - **Breaking for readers of events:** a session emits a `message-queued` event for each outgoing message it queues, so every later event of a session that sends has a higher `sequence` than before.
 - **Breaking for readers of captures:** the `details` of a captured `call-result-error` are optional: absent when beyond the bounds of a payload, where the `code` as sent and the `description` are now captured instead of nothing.
+- **Breaking for tests that predict seeded ids:** a session draws its `connectionId` from the `ids` of its endpoint before its first message id: with `createSeededIds`, its message ids come one draw later than before.
 - Against the WebSocket transport of [#25](https://github.com/open-ocpp-stack/ocpp-ts/issues/25): `connectWebSocket` resolves a `ConnectFailure` (`HandshakeFailure | InvalidState | WebSocketConfigurationError`) instead of a `HandshakeFailure | WebSocketConfigurationError`; the `connectionId` and `session` of its handle give the current connection, and a `session` kept from it stays the ended one; a listener closes its connections with 1001 (going away) instead of 1000; `close` takes a second parameter, so `array.map(close)` no longer type-checks.
 - `bunServerAdapter` gives `Bun.serve` a `backpressureLimit` of its `maxBufferedBytes` plus 1,024 bytes, with `closeOnBackpressureLimit: false`, instead of Bun's default of 16 MiB, so the SDK refuses a text before Bun would drop it: a station that stops reading now gets a `limit` event with the bound `write` and the end of its connection, whatever the bound. Before, a bound above 16 MiB let Bun drop a text, which failed as not transmitted with no `limit` event and left the connection open. A custom `ServerAdapter` receives the bound as an optional `maxBufferedBytes` in the options of `listen`, next to `maxFrameBytes`.
 
@@ -189,7 +191,8 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 - An in-memory transport and an external example that exchanges OCPP 1.6J BootNotification.
 - OCA provenance and capability data covering OCPP 1.6 JSON and SOAP, 2.0.1 JSON, and 2.1 JSON.
 
-[Unreleased]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.2...main
+[Unreleased]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.3...main
+[0.0.1-alpha.3]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.2...v0.0.1-alpha.3
 [0.0.1-alpha.2]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.1...v0.0.1-alpha.2
 [0.0.1-alpha.1]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.0...v0.0.1-alpha.1
 [0.0.1-alpha.0]: https://github.com/open-ocpp-stack/ocpp-ts/compare/354f1889acb411a55d7dcc6b47b6c85a389dccfd...v0.0.1-alpha.0
