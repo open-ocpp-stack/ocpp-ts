@@ -16,6 +16,12 @@ session are in `/rpc` and in the root entry point. The frames are those of the
 [OCPP-J codec](ocpp-j-codec.md), and the payloads are checked as
 [validation](validation.md) describes.
 
+M3 delivered [endpoint events](#endpoint-events) and bounded
+[event streams](#event-streams) in
+[0.0.1-alpha.3](https://github.com/open-ocpp-stack/ocpp-ts/releases/tag/v0.0.1-alpha.3).
+SOAP sessions remain part of the [M4 handoff](../ROADMAP.md#m4-execution-handoff).
+Session API stabilization still requires SOAP evidence under ADR 0001.
+
 Section references use the abbreviations of the
 [OCPP-J codec](ocpp-j-codec.md#ocpp-j-codec) page. "Implementation policy" marks a
 choice of this project that no clause settles.

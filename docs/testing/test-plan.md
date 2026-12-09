@@ -23,6 +23,16 @@ statuses describe reviewed evidence and scope. CI supplies execution results.
 
 ## Evidence and execution
 
+M3 closed with [0.0.1-alpha.3](https://github.com/open-ocpp-stack/ocpp-ts/releases/tag/v0.0.1-alpha.3).
+Its [external matrix](../interop/README.md#supported-runtime-and-interoperability-matrix)
+and [normalized evidence](../interop/evidence/sdk/summary.json) record 21 cells:
+10 pass, 1 known upstream defect and 10 unsupported by peer. The latter two
+verdicts are not passes. Existing partial and open cases retain their stated
+scope, including T76's missing external SEND/CALLRESULTERROR evidence.
+The [M4 handoff](../../ROADMAP.md#m4-execution-handoff) sequences the remaining
+SOAP, Lab and legacy qualification; milestone closure does not make all
+T01–T110 complete.
+
 The [PR workflow](../../.github/workflows/ci.yml) runs type checks, provenance,
 generation, lint, unit tests, build and external tarball verification.
 The [deep workflow](../../.github/workflows/deep.yml) adds checks and the
