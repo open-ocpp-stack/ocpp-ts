@@ -13,6 +13,14 @@ This is the transport of [#25][i25] with the
 [lifecycle](#lifecycle) of [#27][i27]. A message that the queue of a session
 refuses gives its [`queue-full` event](rpc.md#events).
 
+M3 delivered this transport in
+[0.0.1-alpha.3](https://github.com/open-ocpp-stack/ocpp-ts/releases/tag/v0.0.1-alpha.3).
+The [runtime and interoperability matrix](interop/README.md#supported-runtime-and-interoperability-matrix)
+separates adapter tests from external qualification: peer exchanges use profile
+0 without compression, and SEND/CALLRESULTERROR lack capable pinned peers.
+The [runtime limits](#runtimes), including the Bun CSMS adapters' refusal of profile 3 and
+WHATWG socket termination limits, still apply.
+
 Section references use these abbreviations for the pinned OCA documents (see
 [normative provenance](normative-provenance.md)):
 

@@ -4,6 +4,13 @@ The monorepo contains the independently consumable TypeScript SDK in `packages/s
 The SDK supports Node.js 22.13+ within 22.x, Node.js 24.x and 26.x, and Bun
 1.4.5. The workspace and CI pin Node.js 26.13.1 for builds and tooling.
 
+M3 (WebSocket and observability) is complete in the GitHub prerelease
+[`v0.0.1-alpha.3`](https://github.com/open-ocpp-stack/ocpp-ts/releases/tag/v0.0.1-alpha.3).
+The package remains private; this release has no npm publication or attached
+artifact. See the [runtime and interoperability matrix](docs/interop/README.md#supported-runtime-and-interoperability-matrix)
+for tested exchanges and limitations, and the [M4 handoff](ROADMAP.md#m4-execution-handoff)
+for the next SOAP and Lab work. No OCA certification is claimed.
+
 ## Documentation
 
 - [SDK specification](docs/specification/README.md) for current behavior,

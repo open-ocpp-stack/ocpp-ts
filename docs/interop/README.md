@@ -14,6 +14,14 @@ the reference baseline recorded in M0: a replay between the two pinned
 adapters, with no SDK involved, which shows that the test bed interoperates on
 its own before the SDK replaces one of its endpoints.
 
+The M3 baseline shipped in the GitHub prerelease
+[0.0.1-alpha.3](https://github.com/open-ocpp-stack/ocpp-ts/releases/tag/v0.0.1-alpha.3),
+with no npm publication or attached artifact. Its
+[summary](evidence/sdk/summary.json) records 21 cells: 10 pass, 1 known upstream
+defect and 10 unsupported by peer. Only the 10 passing cells are successful
+external interoperability. M3 is closed; the
+[roadmap](../../ROADMAP.md#m3-closure-baseline) preserves the deferred qualification.
+
 ## Supported runtime and interoperability matrix
 
 Two tables, each cell linked to its evidence: the SDK against the pinned peers,
