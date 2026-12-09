@@ -31,7 +31,7 @@ Section references use these abbreviations for the pinned OCA documents (see
 Each rule is labelled as in [reference sources](reference-sources.md): a
 **normative** rule cites the pinned edition, its section and its requirement
 level. What OCPP leaves open is labelled **implementation policy**: the choice
-this SDK made, which a later edition or [#29][i29] may change. An
+this SDK made, which a later edition or [#38][i38] may change. An
 **interpretation** or an **unverified** claim says what is still owed.
 
 ## API
@@ -1265,5 +1265,5 @@ consumer.
 [i25]: https://github.com/open-ocpp-stack/ocpp-ts/issues/25
 [i26]: https://github.com/open-ocpp-stack/ocpp-ts/issues/26
 [i27]: https://github.com/open-ocpp-stack/ocpp-ts/issues/27
-[i29]: https://github.com/open-ocpp-stack/ocpp-ts/issues/29
+[i38]: https://github.com/open-ocpp-stack/ocpp-ts/issues/38
 [i54]: https://github.com/open-ocpp-stack/ocpp-ts/issues/54
