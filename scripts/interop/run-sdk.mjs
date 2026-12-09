@@ -1118,29 +1118,39 @@ export async function runReconnectCell(
   const sdk = launch(consumer, "sdk-station-reconnect.mjs", [...target, ...boot, ...bound], raw);
   observation.sdkLaunched = true;
   const isBoot = (event) => event.event === "call-result" && event.action === "BootNotification";
+  /**
+   * The first SDK event that matches, or undefined: once the SDK ended
+   * without it, whose exit is then the report, or past `ms`, which times the
+   * cell out.
+   */
+  const expect = async (predicate, ms) => {
+    const event = await within(sdk.awaitEvent(predicate), ms, undefined);
+    if (event === undefined && (await within(sdk.exited, 0, undefined)) === undefined) {
+      observation.timedOut = true;
+    }
+    return event;
+  };
   let reported = false;
   try {
     let firstExit = null;
     let secondExit = null;
     let second = false;
-    const firstBoot = await within(sdk.awaitEvent(isBoot), timeouts.boot, undefined);
-    // The SDK may print its result before the peer logged its answer: killed
-    // earlier, the peer would leave the evidence without it.
-    const answered =
-      firstBoot?.ok === true && (await peerAnswered(containers[0], firstBoot.messageId));
-    if (firstBoot?.ok === true) {
+    let killed = false;
+    const firstBoot = await expect(isBoot, timeouts.boot);
+    // Only an Accepted station goes on: sdk-station-reconnect.mjs exits 1 on
+    // any other outcome, and the first peer is then stopped below.
+    if (firstBoot?.ok === true && firstBoot.response?.status === "Accepted") {
+      // The SDK may print its result before the peer logged its answer:
+      // killed earlier, the peer would leave the evidence without it.
+      const answered = await peerAnswered(containers[0], firstBoot.messageId);
       await run(["kill", containers[0]], { timeoutMs: 30_000 });
+      killed = true;
       firstExit = await waitFor(containers[0]);
       await collectPeer(1);
+      if (!answered) observation.timedOut = true;
     }
-    if (firstBoot?.ok === true && !answered) {
-      observation.timedOut = true;
-    } else if (firstBoot?.ok === true) {
-      const lost = await within(
-        sdk.awaitEvent((event) => event.event === "connection-closed"),
-        timeouts.lost,
-        undefined,
-      );
+    if (killed && !observation.timedOut) {
+      const lost = await expect((event) => event.event === "connection-closed", timeouts.lost);
       if (lost !== undefined) {
         // Recorded before it is created, as the first.
         created.containers.push(containers[1]);
@@ -1156,15 +1166,11 @@ export async function runReconnectCell(
         const secondReadiness = await waitReady(containers[1], run);
         observation.ready = secondReadiness.ready;
         if (secondReadiness.exitCode !== undefined) peerExits.push(secondReadiness.exitCode);
-        const secondBoot = await within(
-          sdk.awaitEvent((event) => isBoot(event) && event.messageId !== firstBoot.messageId),
+        const secondBoot = await expect(
+          (event) => isBoot(event) && event.messageId !== firstBoot.messageId,
           timeouts.reconnect,
-          undefined,
         );
-        if (secondBoot === undefined) observation.timedOut = true;
-        else sdk.release("close");
-      } else {
-        observation.timedOut = true;
+        if (secondBoot !== undefined) sdk.release("close");
       }
     }
 

@@ -1544,15 +1544,49 @@ test("fails the reconnect cell when the killed peer writes more, less or out of 
   assert.deepEqual(failed(reconnectAssertions(reconnectCell, swapped)), [sequence]);
 });
 
+test("fails the reconnect cell when the SDK's last close is not a clean local 1000", () => {
+  for (const change of [
+    { code: 1006, clean: false, initiator: "network" },
+    { code: 1001 },
+    { clean: false },
+    { initiator: "peer" },
+    { connectionId: "c1" },
+  ]) {
+    const observation = reconnectObservation();
+    observation.sdk[9] = { ...observation.sdk[9], ...change };
+    assert.deepEqual(
+      failed(reconnectAssertions(reconnectCell, observation)),
+      ["SDK closes the second connection cleanly with 1000"],
+      JSON.stringify(change),
+    );
+  }
+});
+
 /**
  * An SDK station that reconnects: it reports its first BootNotification at
  * launch, loses the connection once the first peer is killed, and reopens
- * once the second peer runs, unless `reconnects` is false.
+ * once the second peer runs, unless `reconnects` is false. `boots` false
+ * never reports the first BootNotification, `loses` false never reports the
+ * lost connection; `exitsAt` "lost" or "reconnect" exits 1 instead of that
+ * step. A first BootNotification answered with another `status` than
+ * Accepted exits 1 right after it, as sdk-station-reconnect.mjs does.
+ * Like launchSdk, an exit resolves the pending awaitEvent with undefined.
  */
-function fakeReconnectingStation(calls, { reconnects = true } = {}) {
+function fakeReconnectingStation(
+  calls,
+  { reconnects = true, boots = true, loses = true, exitsAt, status = "Accepted" } = {},
+) {
   const script = reconnectSdkEvents();
+  script[3] = { ...script[3], response: { ...script[3].response, status } };
   const sdk = fakeSdk([]);
   let waiters = [];
+  const end = (exit) => (value) => {
+    for (const { done } of waiters) done(undefined);
+    waiters = [];
+    exit(value);
+  };
+  sdk.exit = end(sdk.exit);
+  sdk.child.kill = end(sdk.child.kill);
   const push = (count) => {
     for (const event of script.splice(0, count)) {
       sdk.events.push(event);
@@ -1567,12 +1601,18 @@ function fakeReconnectingStation(calls, { reconnects = true } = {}) {
     return new Promise((done) => waiters.push({ predicate, done }));
   };
   sdk.boot = () => {
+    if (!boots) return;
     calls.push(["<booted>"]);
     push(4);
+    if (status !== "Accepted") sdk.exit(1);
   };
-  sdk.lose = () => push(2);
+  sdk.lose = () => {
+    if (exitsAt === "lost") sdk.exit(1);
+    else if (loses) push(2);
+  };
   sdk.reconnect = () => {
-    if (reconnects) push(3);
+    if (exitsAt === "reconnect") sdk.exit(1);
+    else if (reconnects) push(3);
   };
   sdk.release = (line) => {
     calls.push(["<release>", line]);
@@ -1589,10 +1629,10 @@ const secondPeer = "ocpp-ts-sdk-interop-R-go-16-t-2";
  * Runs the reconnect cell against two scripted ocpp-go servers that answer
  * as in a passing run, unless `answers` says otherwise.
  */
-async function runReconnect(answers = {}, { reconnects = true, timeouts } = {}) {
+async function runReconnect(answers = {}, { timeouts, ...station } = {}) {
   const raw = mkdtempSync(join(tmpdir(), "ocpp-ts-interop-cell-"));
   const calls = [];
-  const sdk = fakeReconnectingStation(calls, { reconnects });
+  const sdk = fakeReconnectingStation(calls, station);
   const docker = fakeDocker({
     run: (args) => {
       if (args.includes("print-fixture")) return { code: 0, stdout: fixture };
@@ -1775,8 +1815,13 @@ test("retries the second peer a bounded number of times while its port is still 
   refusals = Infinity;
   const refused = await runReconnect(answers(), { timeouts: { portRetry: 1 } });
   assert.match(String(refused.result.error), /port is already allocated/);
+  // 5 starts, so 4 retries, each after removing the refused container.
   const tries = refused.calls.filter((args) => args[0] === "run" && args.includes(secondPeer));
-  assert.ok(tries.length > 1 && tries.length <= 10, String(tries.length));
+  assert.equal(tries.length, 5);
+  const removals = refused.calls.filter(
+    (args) => args.join(" ") === ["rm", "-f", secondPeer].join(" "),
+  );
+  assert.equal(removals.length, 4);
   // Both names were recorded before their containers were created.
   assert.deepEqual(refused.created.containers, [firstPeer, secondPeer]);
   assert.equal(refused.sdk.killed, true);
@@ -1812,6 +1857,90 @@ test("a station that never reconnects within the timeout fails the cell, its chi
   assert.equal(verdict.status, "fail");
   assert.ok(verdict.reasons.includes("timed out"), verdict.reasons.join("; "));
 });
+
+/** Whether the first peer was stopped, never killed, with its events collected. */
+function firstPeerStopped({ calls, result }) {
+  const called = (name) => calls.some((args) => args[0] === name && args[1] === firstPeer);
+  const peers = result.records.filter(({ side }) => side === "peer").map(({ value }) => value);
+  return (
+    called("stop") &&
+    !called("kill") &&
+    called("wait") &&
+    called("logs") &&
+    peers.length > 0 &&
+    peers.every(({ instance }) => instance === 1)
+  );
+}
+
+test("a first BootNotification never answered stops the first peer and kills the SDK", async () => {
+  const run = await runReconnect({}, { boots: false, timeouts: { boot: 20, exit: 60_000 } });
+  const { result, calls, sdk, created } = run;
+  assert.equal(result.error, undefined, String(result.error?.stack));
+  assert.ok(firstPeerStopped(run), JSON.stringify(calls));
+  // Timed out on the boot itself: the SDK is not given `exit` more.
+  assert.equal(result.observation.timedOut, true);
+  assert.equal(sdk.killed, true);
+  assert.ok(!calls.some((args) => args[0] === "run" && args.includes(secondPeer)));
+  assert.deepEqual(created.containers, [firstPeer]);
+  const verdict = classify(reconnectCell, result.observation);
+  assert.equal(verdict.status, "fail");
+  assert.ok(verdict.reasons.includes("timed out"), verdict.reasons.join("; "));
+});
+
+test("an SDK that never reports the lost connection starts no second peer and is killed", async () => {
+  const { result, calls, sdk, created } = await runReconnect(
+    {},
+    { loses: false, timeouts: { lost: 20 } },
+  );
+  assert.equal(result.error, undefined, String(result.error?.stack));
+  assert.ok(calls.some((args) => args[0] === "kill" && args[1] === firstPeer));
+  assert.ok(!calls.some((args) => args.includes(secondPeer)), JSON.stringify(calls));
+  assert.deepEqual(created.containers, [firstPeer]);
+  assert.equal(result.observation.timedOut, true);
+  assert.equal(sdk.killed, true);
+  const verdict = classify(reconnectCell, result.observation);
+  assert.equal(verdict.status, "fail");
+  assert.ok(verdict.reasons.includes("timed out"), verdict.reasons.join("; "));
+});
+
+for (const exitsAt of ["lost", "reconnect"]) {
+  test(
+    "an SDK that exits while waiting for " + exitsAt + " reports its exit, not a timeout",
+    async () => {
+      const { result, calls, sdk } = await runReconnect({}, { exitsAt });
+      assert.equal(result.error, undefined, String(result.error?.stack));
+      assert.equal(result.observation.timedOut, false);
+      assert.equal(sdk.killed, false);
+      assert.deepEqual(result.observation.sdk, { exitCode: 1, signal: null });
+      // The second peer starts only once the SDK lost the first connection.
+      const second = calls.some((args) => args[0] === "run" && args.includes(secondPeer));
+      assert.equal(second, exitsAt === "reconnect");
+      const verdict = classify(reconnectCell, result.observation);
+      assert.equal(verdict.status, "fail");
+      assert.ok(verdict.reasons.includes("SDK exited 1"), verdict.reasons.join("; "));
+      assert.ok(!verdict.reasons.includes("timed out"), verdict.reasons.join("; "));
+    },
+  );
+}
+
+for (const status of ["Rejected", "Pending"]) {
+  test("a first BootNotification " + status + " stops the first peer, never killed", async () => {
+    const run = await runReconnect({}, { status });
+    const { result, calls, created } = run;
+    assert.equal(result.error, undefined, String(result.error?.stack));
+    assert.ok(firstPeerStopped(run), JSON.stringify(calls));
+    assert.ok(!calls.some((args) => args[0] === "run" && args.includes(secondPeer)));
+    assert.deepEqual(created.containers, [firstPeer]);
+    assert.equal(result.observation.timedOut, false);
+    assert.deepEqual(result.observation.sdk, { exitCode: 1, signal: null });
+    const verdict = classify(reconnectCell, result.observation);
+    assert.equal(verdict.status, "fail");
+    assert.ok(
+      verdict.reasons.includes("assertion failed: SDK first BootNotification is Accepted"),
+      verdict.reasons.join("; "),
+    );
+  });
+}
 
 test("routes the reconnect scenario to its runner, and refuses another", () => {
   assert.equal(runnerFor(reconnectCell), runReconnectCell);

@@ -383,7 +383,8 @@ A reconnect cell (`S-go-16-reconnect`, and `S-go-16-reconnect-bun` under
 Bun) runs the SDK station through the loss of its CSMS. The SDK program
 ([`sdk-station-reconnect.mjs`](../../scripts/interop/sdk-station-reconnect.mjs))
 connects with reconnection on, at a constant 500 ms backoff, and sends the
-fixture's BootNotification. Once the SDK has its result and the peer has
+fixture's BootNotification. Once the SDK has an `Accepted` result (on any
+other, the harness stops the peer and the cell fails) and the peer has
 logged its `call-answered` (read from its logs for up to 10 s), the harness
 kills the peer CSMS (`docker kill`: no close frame) and starts a fresh one
 from the same image on the same host port, in up to 5 starts (4 retries),
