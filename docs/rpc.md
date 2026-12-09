@@ -1144,7 +1144,8 @@ median per message of 7 processes, on a loaded machine), the worst rules cost:
 | Generic paths, reaching every value and matching nothing   |     6 | 49,992 |      10.5 ms |   14.0 ms |
 | One generic path, the cost of the largest payload's review |     1 | 49,992 |       6.0 ms |    9.9 ms |
 
-The limit in bytes of the texts received belongs to the transport (issues #39 and #29).
+The limit in bytes of the texts received belongs to the transport: `maxFrameBytes` of the
+[WebSocket adapters](websocket.md#limits); huge payloads stay with issue #39.
 
 A rule matches only where strict validation finds the payload wrong: a diagnostic at or under the
 property, or, for `rename-property`, one at its object that says the property is one too many or

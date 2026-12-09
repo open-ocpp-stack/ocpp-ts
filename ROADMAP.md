@@ -29,9 +29,10 @@ progression. Consult GitHub for active work and actual releases.
   Review upstream [RFC #978](https://github.com/shiv3/ocpp-cp-simulator/issues/978),
   issues #1053–#1063, #1074 and
   [PR #1066](https://github.com/shiv3/ocpp-cp-simulator/pull/1066) against the
-  actual integrations before closing them. Validate malformed reply/silence
-  and WS negotiation against upstream regressions through
-  [#112](https://github.com/open-ocpp-stack/ocpp-ts/issues/112). Preserve
+  actual integrations before closing them. Malformed reply/silence and WS
+  negotiation were checked against upstream regressions in
+  [#112](https://github.com/open-ocpp-stack/ocpp-ts/issues/112)
+  ([comparison](docs/ocpp-j-codec.md#upstream-simulator-regressions-112)). Preserve
   independent wire oracles and import-free fixtures where required.
 - **TCK** ([#35](https://github.com/open-ocpp-stack/ocpp-ts/issues/35)).
   Adopt wire/Lab APIs for generation, injection, capture and correlation.
