@@ -582,6 +582,8 @@ test("the captured capabilities of the pinned peers give every cell its expected
     "C-go-21-callresulterror": unsupported,
     "C-mh-16-bun": "not-tested",
     "S-go-16-bun": "not-tested",
+    "S-go-16-reconnect": "not-tested",
+    "S-go-16-reconnect-bun": "not-tested",
   });
 });
 
@@ -659,11 +661,22 @@ test("lists each cell of the matrix once, with its role, peer and version", () =
       ],
       ["C-mh-16-bun", "csms", "mobilityhouse", "station", "1.6", 0, "bun", undefined],
       ["S-go-16-bun", "station", "lorenzodonini", "csms", "1.6", 0, "bun", undefined],
+      ["S-go-16-reconnect", "station", "lorenzodonini", "csms", "1.6", 0, "node", undefined],
+      ["S-go-16-reconnect-bun", "station", "lorenzodonini", "csms", "1.6", 0, "bun", undefined],
+    ],
+  );
+  assert.deepEqual(
+    cells
+      .filter(({ scenario }) => scenario !== undefined)
+      .map(({ id, scenario }) => [id, scenario]),
+    [
+      ["S-go-16-reconnect", "reconnect"],
+      ["S-go-16-reconnect-bun", "reconnect"],
     ],
   );
   assert.equal(new Set(cells.map(({ id }) => id)).size, cells.length);
-  const tuple = ({ sdkRole, peer, version, profile, runtime, feature }) =>
-    [sdkRole, peer, version, profile, runtime, feature].join("|");
+  const tuple = ({ sdkRole, peer, version, profile, runtime, feature, scenario }) =>
+    [sdkRole, peer, version, profile, runtime, feature, scenario].join("|");
   assert.equal(new Set(cells.map(tuple)).size, cells.length);
   assert.ok(Object.isFrozen(cells));
   assert.deepEqual(sdkLimitations, []);
@@ -681,6 +694,23 @@ test("lists each cell of the matrix once, with its role, peer and version", () =
     "unsupported-by-peer",
     "unsupported-by-sdk",
   ]);
+});
+
+test("classifies a reconnect cell that did not reconnect as fail, never unsupported", () => {
+  const reconnectCells = cells.filter(({ scenario }) => scenario === "reconnect");
+  assert.equal(reconnectCells.length, 2);
+  for (const cell of reconnectCells) {
+    const missed = passing();
+    missed.assertions[1] = { name: "SDK second BootNotification is Accepted", ok: false };
+    const unreconnected = classify(cell, missed);
+    assert.equal(unreconnected.status, "fail", cell.id);
+    assert.match(unreconnected.reasons.join("\n"), /SDK second BootNotification is Accepted/);
+    const timedOut = classify(cell, { ...passing(), timedOut: true });
+    assert.equal(timedOut.status, "fail", cell.id);
+    assert.ok(timedOut.reasons.includes("timed out"), cell.id);
+    const lateUnsupported = { ...passing(), sdkLaunched: true, peerExits: [0, 5] };
+    assert.equal(classify(cell, lateUnsupported).status, "fail", cell.id);
+  }
 });
 
 test("the evidence of a scenario cell names its scenario, and of another none", () => {

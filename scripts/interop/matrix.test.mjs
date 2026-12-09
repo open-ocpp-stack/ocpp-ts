@@ -14,7 +14,7 @@ const summary = JSON.parse(
 const GRID_HEADING = "### Interop grid";
 const CELLS_HEADING = "### Cells";
 // The harness id scheme: role, peer, edition, exchange, runtime.
-const CELL_ID = /^([SC])-(mh|go)-(16|201|21)(-send|-callresulterror)?(-bun)?$/;
+const CELL_ID = /^([SC])-(mh|go)-(16|201|21)(-send|-callresulterror|-reconnect)?(-bun)?$/;
 const VERDICT = String.raw`\[\`([a-z-]+)\`\]\(([^)\s]+)\)|\`([a-z-]+)\``;
 
 // The labels of the grid's rows and column headers, and the part of a cell
@@ -29,6 +29,7 @@ const EXCHANGES = new Map([
   ["BootNotification, Reset", ""],
   ["SEND", "-send"],
   ["CALLRESULTERROR", "-callresulterror"],
+  ["Reconnect", "-reconnect"],
 ]);
 const ROLES = new Map([
   ["CSMS", "C"],
@@ -416,6 +417,22 @@ describe("the interop grid", () => {
       "unexpected grid combination S-go-16-bun",
       "unexpected grid combination C-go-21-bun",
       "unexpected grid combination S-go-21-bun",
+    ]);
+  });
+
+  test("places a reconnect cell in a reconnect row of its edition", () => {
+    const reconnect = ["S-go-16-reconnect", "pass", "16-S-go-16-reconnect.json"];
+    const cells = [...fake, { id: reconnect[0], status: reconnect[1], evidence: reconnect[2] }];
+    const entries = [...good, reconnect];
+    const rows = [...ROWS, row("16", "-reconnect", "C"), row("16", "-reconnect", "S")];
+    assert.ok(gridDocument({ entries, rows }).includes("| OCPP 1.6J | Reconnect | Station |"));
+    assert.deepEqual(check({ entries, rows }, cells), []);
+    assert.deepEqual(check({ entries }, cells), [
+      "missing cell S-go-16-reconnect",
+      "missing grid combination C-mh-16-reconnect",
+      "missing grid combination C-go-16-reconnect",
+      "missing grid combination S-mh-16-reconnect",
+      "missing grid combination S-go-16-reconnect",
     ]);
   });
 

@@ -136,6 +136,18 @@
       "id": "S-go-16-bun",
       "reasons": [],
       "status": "pass"
+    },
+    {
+      "evidence": "16-S-go-16-reconnect.json",
+      "id": "S-go-16-reconnect",
+      "reasons": [],
+      "status": "pass"
+    },
+    {
+      "evidence": "16-S-go-16-reconnect-bun.json",
+      "id": "S-go-16-reconnect-bun",
+      "reasons": [],
+      "status": "pass"
     }
   ],
   "interop": {

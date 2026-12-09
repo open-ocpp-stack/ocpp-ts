@@ -154,6 +154,29 @@ export const cells = Object.freeze(
       profile: 0,
       runtime: "bun",
     },
+    // The SDK station through a reconnect (#29): the harness kills the
+    // ocpp-go CSMS and starts a fresh one on the same port, and the SDK
+    // reconnects and boots again, under Node and under Bun.
+    {
+      id: "S-go-16-reconnect",
+      sdkRole: "station",
+      peer: "lorenzodonini",
+      peerRole: "csms",
+      version: "1.6",
+      profile: 0,
+      runtime: "node",
+      scenario: "reconnect",
+    },
+    {
+      id: "S-go-16-reconnect-bun",
+      sdkRole: "station",
+      peer: "lorenzodonini",
+      peerRole: "csms",
+      version: "1.6",
+      profile: 0,
+      runtime: "bun",
+      scenario: "reconnect",
+    },
   ].map((cell) => Object.freeze(cell)),
 );
 
