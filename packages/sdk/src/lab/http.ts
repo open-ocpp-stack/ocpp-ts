@@ -798,6 +798,8 @@ export function createLabHttpServer(options: LabHttpServerOptions = {}): LabHttp
       throw new TypeError("handle needs a LabHttpIncoming");
     }
     if (capture.ended !== undefined) return unavailable();
+    // A body past the bound is refused unread: never copied, whatever its size.
+    if (incoming.body.length > maxBytes) return complete(lineOf(incoming), incoming.body);
     // Copied first: the caller's buffer may change once this returns, or before.
     return complete(lineOf(incoming), copyOf(incoming.body));
   };

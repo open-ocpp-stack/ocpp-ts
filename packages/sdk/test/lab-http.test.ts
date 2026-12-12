@@ -267,6 +267,21 @@ describe("createLabHttpServer", () => {
     expect((await server.handle(incoming("123"))).status).toBe(200);
   });
 
+  it("refuses a body past maxRequestBytes without reading or copying it", async () => {
+    const server = createLabHttpServer({ maxRequestBytes: 3 });
+    let read = 0;
+    const body = new Proxy(new Uint8Array(1024), {
+      get(target, key) {
+        if (key === Symbol.iterator || (typeof key === "string" && /^\d+$/.test(key))) read += 1;
+        const value: unknown = Reflect.get(target, key, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    expect((await server.handle({ ...incoming(), body })).status).toBe(413);
+    expect(read).toBe(0);
+    expect(server.captured()[0]).toMatchObject({ state: "too-large" });
+  });
+
   it("never reports silence over a request that came", async () => {
     const time = createVirtualTime();
     const server = createLabHttpServer({ clock: time.clock, scheduler: time.scheduler });
@@ -288,6 +303,12 @@ describe("createLabHttpServer", () => {
     });
     expect((await server.handle(incoming())).status).toBe(503);
     expect(server.captured()).toHaveLength(2);
+    const held = await server.next({ after: 0, timeoutMs: 100 });
+    expect(held.ok && held.value.kind).toBe("request");
+    expect(await server.next({ timeoutMs: 100 })).toEqual({
+      ok: false,
+      error: { kind: "ended", ended: { kind: "stopped" } },
+    });
   });
 
   it("fails a wait whose request was evicted", async () => {
