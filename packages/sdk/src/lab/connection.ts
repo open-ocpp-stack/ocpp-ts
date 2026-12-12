@@ -273,6 +273,9 @@ export function labConnection(
   const evict = () => {
     lose(kept[head]!);
     keptBytes -= sizes[head]!;
+    // Released now, not at the next compaction: what the capture references is
+    // what its bounds say it holds.
+    kept[head] = undefined as never;
     head += 1;
     // Compact once half the array is gone: amortized O(1) per frame.
     if (head > 64 && head * 2 > kept.length) {

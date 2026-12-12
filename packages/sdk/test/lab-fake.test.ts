@@ -1,6 +1,9 @@
 // The Lab (#32) over fake adapters on virtual time: the handshake outcomes, the
 // socket events and the close paths that real sockets on the loopback do not
 // produce on demand.
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
+
 import { describe, expect, it } from "vite-plus/test";
 
 import { connectLab, listenLab } from "../src/lab/index.js";
@@ -233,6 +236,44 @@ describe("a Lab connection", () => {
     expect(connection.frames().map(({ text }) => text)).toEqual(["f", "f", "f", "f"]);
     expect(connection.lost()).toEqual({ sent: 197, received: 2, through: 199, receivedThrough: 3 });
     expect(connection.frames().map(({ sequence }) => sequence)).toEqual([200, 201, 202, 203]);
+  });
+
+  it("reads and freezes a message nested deeper than the call stack would allow", () => {
+    const { socket, peer } = rawSocket();
+    const { connection } = lab(socket);
+    const depth = 200_000;
+    peer().text("[".repeat(depth) + "]".repeat(depth));
+    const [frame] = connection.frames();
+    expect(frame?.message?.messageType).toEqual(expect.any(Array));
+    expect(Object.isFrozen(frame?.message?.value[0])).toBe(true);
+  });
+
+  it("references an evicted frame no more, before any compaction", async () => {
+    setFlagsFromString("--expose-gc");
+    const gc = runInNewContext("gc") as () => void;
+    const { socket } = rawSocket();
+    const limited = labConnection(
+      socket,
+      "",
+      {
+        clock: { now: () => 0, date: () => new Date(0) },
+        scheduler: { schedule: () => () => {} },
+        ids: { next: () => "x" },
+        closeBoundMs: 1,
+      },
+      { maxCapturedFrames: 1 },
+    );
+    // In a function of its own, so that no binding of the test holds the frame.
+    const evicted = (() => {
+      const sent = limited.sendText("x".repeat(1024));
+      return new WeakRef(sent.ok ? sent.value : {});
+    })();
+    // Fewer evictions than a compaction needs: only the release frees it.
+    for (let index = 0; index < 10; index += 1) limited.sendText("y");
+    await new Promise((resolve) => setImmediate(resolve));
+    gc();
+    expect(evicted.deref()).toBeUndefined();
+    expect(limited.lost().sent).toBe(10);
   });
 
   it("gives a frame to a wait in flight even when the capture then loses it", async () => {
