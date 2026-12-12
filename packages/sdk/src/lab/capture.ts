@@ -124,8 +124,9 @@ export function createCapture<F extends LabEntry, E>(
   limits: LabCaptureLimits | undefined,
 ): Capture<F, E> {
   const { maxFrames, maxBytes } = checkCaptureLimits(limits);
-  // A ring: `kept[head]` is the oldest entry held.
-  const kept: F[] = [];
+  // A ring: `kept[head]` is the oldest entry held; every slot before `head` is
+  // `undefined`, released at eviction.
+  const kept: (F | undefined)[] = [];
   const sizes: number[] = [];
   let head = 0;
   let keptBytes = 0;
@@ -147,7 +148,7 @@ export function createCapture<F extends LabEntry, E>(
     keptBytes -= sizes[head]!;
     // Released now, not at the next compaction: what the capture references is
     // what its bounds say it holds.
-    kept[head] = undefined as never;
+    kept[head] = undefined;
     head += 1;
     // Compact once half the array is gone: amortized O(1) per entry.
     if (head > 64 && head * 2 > kept.length) {
@@ -241,7 +242,7 @@ export function createCapture<F extends LabEntry, E>(
 
   return {
     record,
-    held: () => kept.slice(head),
+    held: () => kept.slice(head) as F[],
     lost: () =>
       Object.freeze({
         sent: lostCount.sent,
