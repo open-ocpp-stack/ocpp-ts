@@ -155,54 +155,93 @@ ended.
 `sendLabHttp({ url, body, headers, contentType, fetch })` sends one request as
 it is given and reads the answer whole. The body is a string, sent as UTF-8, or
 bytes sent as they are, UTF-8 or not: a malformed XML document, an undeclared
-entity or a document in another encoding is the test's to write. `contentType`
-is the `Content-Type` header, sent first, `application/soap+xml;
-charset=utf-8` by default (`LAB_SOAP_CONTENT_TYPE`); `null` sends none.
-`headers` are `[name, value]` pairs, in order, repeats kept. The method is
-`POST` by default, and any token is passed on.
+entity or a document in another encoding is the test's to write. Bytes are
+copied when the call is made, a Node `Buffer` included, so changing them later
+changes nothing sent or kept. `contentType` is the `Content-Type` header, sent
+first, `application/soap+xml; charset=utf-8` by default
+(`LAB_SOAP_CONTENT_TYPE`); `null` sends none. `headers` are `[name, value]`
+pairs, in order, repeats kept. The method is `POST` by default, and any token is
+passed on.
 
 The request goes through a `fetch`, the global one by default: what it lets
 through is its own. A browser's, and some runtimes', drop or refuse the header
 names their `fetch` forbids, and a WHATWG `Headers` joins the repeats of a
 received name with `", "`, except `Set-Cookie`. A redirect is an answer, never
-followed (`redirect: "manual"`).
+followed (`redirect: "manual"`). A browser's `fetch` answers a redirect with an
+opaque response, status 0 and no headers: the Lab returns it as it is, and a
+test that asserts a redirect needs a runtime that exposes it, as Node, Bun and
+Deno do.
 
 Any status is an answer: `{ ok: true, value: { request, response } }`, each
-with its headers, its body as `text` (decoded leniently, a byte that is no UTF-8
-reads as U+FFFD) and `bytes()` (a copy, byte for byte), and `at`, the clock
-reading. The failures are `timeout`, past `timeoutMs` (30,000 by default) for
-the whole exchange, body included, whether or not the `fetch` honours its
-signal; `aborted`; `network`, with the `cause` the `fetch` or the body stream
-gave; and `response-too-large`, a body past `maxResponseBytes` (1 MiB by
-default), with its status and headers but none of the body read, since part of
-a body read as the whole would answer wrong.
+with its headers, `text()` (the body decoded leniently, a byte that is no UTF-8
+reads as U+FFFD), `bytes()` (a copy, byte for byte), and `at`, the clock
+reading. The failures are:
+
+| Failure              | When                                                                                        |
+| -------------------- | ------------------------------------------------------------------------------------------- |
+| `timeout`            | past `timeoutMs` (30,000 by default) for the whole exchange, body included                  |
+| `aborted`            | `signal` aborted first                                                                      |
+| `network`            | the `fetch` rejected or the body stream failed, with its `cause`                            |
+| `response-too-large` | a body past `maxResponseBytes` (1 MiB by default): its status and headers, none of its body |
+
+A timeout and an abort end the exchange at once, whether or not the `fetch`
+honours its signal. A body the exchange stops reading, for any of these, is
+cancelled and its reader's lock released; an answer that arrives after the
+exchange ended has its body cancelled on arrival, so that its connection is
+freed. The body is read into one buffer, however many chunks it comes in.
 
 `createLabHttpServer({ onRequest })` is an endpoint bound to no socket: give its
 `listener` to a Node `http.createServer`, or call `handle(request)` from
 another runtime's server, with the request's method, target, headers and body
-bytes. Each request is recorded, then answered with what `onRequest` returns,
+bytes. `handle` copies the body before anything reads it, and the listener
+copies each chunk as it arrives, so a buffer the caller or the runtime reuses
+changes nothing kept.
+
+The listener records a request in two entries. Its `head` is recorded as soon
+as the runtime hands the request over, before its body: method, target,
+headers and `action`. Its `request` follows, naming the head's sequence in
+`head`, with a `state`:
+
+| `state`      | When                                                      | Answer                   |
+| ------------ | --------------------------------------------------------- | ------------------------ |
+| `complete`   | the body was read whole                                   | what `onRequest` returns |
+| `too-large`  | the body went past `maxRequestBytes` (1 MiB by default)   | 413, unread              |
+| `incomplete` | the body never arrived whole: the peer went, or it failed | none                     |
+
+A head with no request after it is a request whose body is still arriving.
+`handle` is given a body in hand, so it records the request alone, with no
+`head`. A slow or stalled body is the host server's to time out
+(`requestTimeout`, `headersTimeout` in Node): the Lab sets no timer on it.
+
+A request carries `text()`, `bytes()` and `action`: the `action` parameter of
+its `Content-Type` (SOAP 1.2), its quoted-string escapes honoured and a `;`
+inside quotes kept, else its `SOAPAction` header (SOAP 1.1), unquoted, as
+`readLabSoapAction` reads them. Reading stops at a malformed parameter, so an
+unterminated quote yields no action rather than one made up from it. The body is
+never read for it.
+
+A complete request is answered with what `onRequest` returns,
 `{ status, headers, body }`, a status from 200 to 599; 202 with no body by
 default, as a SOAP 1.2 one-way exchange. An `onRequest` that throws, rejects or
-returns anything else answers 500, and its error goes to `onError`, never to the
-host's event loop. The answer is recorded too, with the sequence of the request
-it `answers`.
-
-A recorded request carries its method, target, headers, `text`, `bytes()` and
-`action`: the `action` parameter of its `Content-Type` (SOAP 1.2), else its
-`SOAPAction` header (SOAP 1.1), unquoted, read leniently by
-`readLabSoapAction`. The body is never read for it. A body past
-`maxRequestBytes` (1 MiB by default) is answered 413 without reaching
-`onRequest`, and recorded with `refused: "too-large"`; one that never arrived
-whole is recorded with `refused: "incomplete"` and answered nothing. Both stay
-in the capture, so that a silence cannot pass over a request that came.
+returns anything else answers 500, and its error goes to `onError`, whose own
+throw or rejection goes nowhere, never to the host's event loop. The answer is
+recorded with the sequence of the request it `answers`, when it is handed to
+the runtime: a write the runtime then fails, because the peer went, is not told
+apart from one it completed.
 
 The server's capture is the one of a connection, with the same
-[bounds](#capture-bounds) and the same waits: `next` and `expectSilence` read
-requests only, `capture-overflow` when the one to read was evicted, and
-`captured()` and `lost()` give both directions. A silence broken by a request
-fails `request`, with it. `stop()` ends the capture: every wait ends `ended`,
-with `{ kind: "stopped" }`, and later requests are answered 503 without being
-recorded. The socket stays the server's: closing it is the host's.
+[bounds](#capture-bounds). `maxCapturedBytes` counts the UTF-8 bytes of the
+method, the target, every header name and value and the body bytes of each
+entry; it does not count the overhead of the objects that hold them. `next`
+reads requests, never heads, and `expectSilence` fails `request` on the first
+head or request that matches, with it as `entry`: a request that started breaks
+the silence whether or not its body ever arrives. Its `match` reads what a head
+and a request share. Both fail `capture-overflow` when the entry to read was
+evicted, and `captured()` and `lost()` give both directions. `stop()` ends the
+waits: every one ends `ended`, with `{ kind: "stopped" }`. A request that
+started before it is still read, recorded and answered; one that starts after
+is answered 503 without being recorded. The socket stays the server's: closing
+it is the host's.
 
 ## What is observable
 

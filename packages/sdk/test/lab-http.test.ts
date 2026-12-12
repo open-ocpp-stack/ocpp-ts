@@ -63,9 +63,9 @@ describe("sendLabHttp", () => {
     expect(new TextDecoder().decode(calls[0]!.init.body)).toBe("<not-xml");
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.value.request.text).toBe("<not-xml");
+    expect(result.value.request.text()).toBe("<not-xml");
     expect(result.value.response.status).toBe(500);
-    expect(result.value.response.text).toBe("nope");
+    expect(result.value.response.text()).toBe("nope");
     expect(result.value.response.headers).toEqual([["Content-Type", "text/plain"]]);
     expect(Object.isFrozen(result.value.response)).toBe(true);
   });
@@ -77,7 +77,7 @@ describe("sendLabHttp", () => {
     expect(calls[0]!.init.headers).toEqual([]);
     expect([...calls[0]!.init.body!]).toEqual([0x3c, 0xff, 0xfe]);
     expect(result.ok && [...result.value.request.bytes()]).toEqual([0x3c, 0xff, 0xfe]);
-    expect(result.ok && result.value.request.text).toBe("<��");
+    expect(result.ok && result.value.request.text()).toBe("<��");
     // A copy: changing it changes nothing captured.
     if (result.ok) result.value.request.bytes()[0] = 0;
     expect(result.ok && result.value.request.bytes()[0]).toBe(0x3c);
@@ -208,10 +208,12 @@ describe("createLabHttpServer", () => {
       direction: "received",
       method: "POST",
       url: "/ocpp",
-      text: "<broken",
+      kind: "request",
+      state: "complete",
       action: "/Boot",
     });
-    expect(request).not.toHaveProperty("refused");
+    expect(request?.kind === "request" && request.text()).toBe("<broken");
+    expect(request).not.toHaveProperty("head");
     expect(sent).toMatchObject({ sequence: 2, direction: "sent", answers: 1, status: 202 });
     expect(Object.isFrozen(request)).toBe(true);
   });
@@ -221,7 +223,7 @@ describe("createLabHttpServer", () => {
       onRequest: async (request) => ({
         status: 200,
         headers: [["Content-Type", "application/soap+xml"]],
-        body: `<echo>${request.text}</echo>`,
+        body: `<echo>${request.text()}</echo>`,
       }),
     });
     const waiting = server.next({
@@ -231,7 +233,7 @@ describe("createLabHttpServer", () => {
     const answer = await server.handle(incoming("a"));
     expect(new TextDecoder().decode(answer.body)).toBe("<echo>a</echo>");
     const next = await waiting;
-    expect(next.ok && next.value.text).toBe("a");
+    expect(next.ok && next.value.text()).toBe("a");
   });
 
   it("answers 500 and reports an onRequest that throws, rejects or answers nonsense", async () => {
@@ -261,7 +263,7 @@ describe("createLabHttpServer", () => {
   it("answers 413 past maxRequestBytes and records the refusal", async () => {
     const server = createLabHttpServer({ maxRequestBytes: 3, onRequest: () => ({ status: 200 }) });
     expect((await server.handle(incoming("1234"))).status).toBe(413);
-    expect(server.captured()[0]).toMatchObject({ refused: "too-large", text: "" });
+    expect(server.captured()[0]).toMatchObject({ kind: "request", state: "too-large" });
     expect((await server.handle(incoming("123"))).status).toBe(200);
   });
 
@@ -315,10 +317,14 @@ describe("createLabHttpServer", () => {
       { writeHead: (...args) => writes.push(args), end: () => writes.push("end") },
     );
     const result = await silence;
-    expect(!result.ok && result.error.kind === "request" && result.error.request).toMatchObject({
-      refused: "incomplete",
+    // The head broke the silence; the request that never completed follows it.
+    expect(!result.ok && result.error.kind === "request" && result.error.entry).toMatchObject({
+      sequence: 1,
+      kind: "head",
       action: "/Boot",
     });
+    await new Promise((done) => setTimeout(done, 0));
+    expect(lab.captured()[1]).toMatchObject({ kind: "request", state: "incomplete", head: 1 });
     expect(writes).toEqual([]);
   });
 
@@ -364,15 +370,19 @@ describe("the HTTP Lab over a Node server on the loopback", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.value.response.status).toBe(200);
-    expect(result.value.response.text).toBe("<Envelope><unclosed>");
+    expect(result.value.response.text()).toBe("<Envelope><unclosed>");
     expect(result.value.response.headers).toContainEqual(["x-lab", "yes"]);
-    const [request] = lab.captured();
+    const [head, request] = lab.captured();
+    expect(head).toMatchObject({ sequence: 1, kind: "head", action: "/BootNotification" });
     expect(request).toMatchObject({
+      kind: "request",
+      state: "complete",
+      head: 1,
       method: "POST",
       url: "/ocpp?x=1",
       action: "/BootNotification",
-      text: "<Envelope>&undefined;</Envelope>",
     });
+    expect(request?.kind === "request" && request.text()).toBe("<Envelope>&undefined;</Envelope>");
     expect(request!.direction === "received" && request!.headers).toContainEqual([
       "X-Station",
       "CP1",
@@ -384,6 +394,282 @@ describe("the HTTP Lab over a Node server on the loopback", () => {
     const target = await serve(lab);
     const result = await sendLabHttp({ url: target, body: "0123456789" });
     expect(result.ok && result.value.response.status).toBe(413);
-    expect(lab.captured()[0]).toMatchObject({ refused: "too-large" });
+    expect(lab.captured()[1]).toMatchObject({ kind: "request", state: "too-large", head: 1 });
+  });
+});
+
+describe("the HTTP Lab never reports what it did not see", () => {
+  it("breaks a silence on a request whose body is still arriving", async () => {
+    const time = createVirtualTime();
+    const lab = createLabHttpServer({ clock: time.clock, scheduler: time.scheduler });
+    const silence = lab.expectSilence({ timeoutMs: 100 });
+    let finish!: () => void;
+    const finished = new Promise<void>((done) => (finish = done));
+    lab.listener(
+      {
+        method: "POST",
+        url: "/ocpp",
+        rawHeaders: [],
+        async *[Symbol.asyncIterator]() {
+          yield "<Envelope>";
+          await finished;
+        },
+      },
+      { writeHead: () => {}, end: () => {} },
+    );
+    // The body has not ended: only the head is there, and it is enough.
+    const result = await silence;
+    expect(!result.ok && result.error.kind === "request" && result.error.entry.kind).toBe("head");
+    // `next` waits for the request itself, not its head.
+    const next = lab.next({ timeoutMs: 100, after: 0 });
+    finish();
+    const request = await next;
+    expect(request.ok && request.value).toMatchObject({ state: "complete", head: 1 });
+  });
+
+  it("matches a silence on what a head and a request share", async () => {
+    const time = createVirtualTime();
+    const lab = createLabHttpServer({ clock: time.clock, scheduler: time.scheduler });
+    const other = lab.expectSilence({ timeoutMs: 100, match: (entry) => entry.action === "/Boot" });
+    await lab.handle({
+      method: "POST",
+      url: "/",
+      headers: [["SOAPAction", "/Heartbeat"]],
+      body: new Uint8Array(),
+    });
+    await time.advance(100);
+    expect(await other).toEqual({ ok: true, value: undefined });
+  });
+});
+
+describe("the HTTP Lab copies every body it keeps", () => {
+  it("is not changed by a Buffer given to handle, nor by what bytes() returns", async () => {
+    const lab = createLabHttpServer({
+      onRequest: (request) => ({ status: 200, body: request.bytes() }),
+    });
+    const given = Buffer.from("<a/>");
+    const answered = await lab.handle({ method: "POST", url: "/", headers: [], body: given });
+    given.fill(0x21);
+    answered.body.fill(0x21);
+    const [request, answer] = lab.captured();
+    expect(request?.kind === "request" && request.text()).toBe("<a/>");
+    expect(answer?.kind === "answer" && answer.text()).toBe("<a/>");
+    const read = request?.kind === "request" ? request.bytes() : new Uint8Array();
+    expect(Buffer.isBuffer(read)).toBe(false);
+    read.fill(0x21);
+    expect(request?.kind === "request" && request.text()).toBe("<a/>");
+  });
+
+  it("is not changed by a chunk the runtime reuses", async () => {
+    const lab = createLabHttpServer();
+    const chunk = Buffer.from("<a/>");
+    lab.listener(
+      {
+        method: "POST",
+        url: "/",
+        rawHeaders: [],
+        async *[Symbol.asyncIterator]() {
+          yield chunk;
+          chunk.fill(0x21);
+        },
+      },
+      { writeHead: () => {}, end: () => {} },
+    );
+    const request = await lab.next({ timeoutMs: 1000 });
+    expect(request.ok && request.value.text()).toBe("<a/>");
+  });
+
+  it("sends and keeps a copy of a Buffer body", async () => {
+    const given = Buffer.from("<a/>");
+    const { fetch, calls } = fakeFetch(() => ({ status: 200, headers: [], body: null }));
+    const pending = sendLabHttp({ url, fetch, body: given });
+    given.fill(0x21);
+    const result = await pending;
+    expect(new TextDecoder().decode(calls[0]!.init.body)).toBe("<a/>");
+    expect(result.ok && result.value.request.text()).toBe("<a/>");
+  });
+});
+
+describe("the HTTP Lab's capture budget", () => {
+  it("counts the method, the target and the headers in UTF-8", async () => {
+    // "é" is one UTF-16 unit and two UTF-8 bytes.
+    const lab = createLabHttpServer({ limits: { maxCapturedBytes: 100 } });
+    await lab.handle({
+      method: "POST",
+      url: "/" + "x".repeat(40),
+      headers: [],
+      body: new Uint8Array(),
+    });
+    await lab.handle({
+      method: "POST",
+      url: "/",
+      headers: [["X", "é".repeat(30)]],
+      body: new Uint8Array(),
+    });
+    // 45 + 4 for the first request, 5 + 1 + 60 for the second, and 0 for each
+    // answer: 115 bytes in all, past 100, so the first request goes.
+    expect(lab.lost()).toMatchObject({ received: 1, receivedThrough: 1 });
+    // The same counted in UTF-16 units, 85, would have kept it.
+  });
+
+  it("loses a request larger than the whole budget, URL included", async () => {
+    const lab = createLabHttpServer({ limits: { maxCapturedBytes: 64 } });
+    await lab.handle({
+      method: "GET",
+      url: "/" + "x".repeat(100),
+      headers: [],
+      body: new Uint8Array(),
+    });
+    expect(lab.lost()).toMatchObject({ received: 1 });
+    const next = await lab.next({ timeoutMs: 10, after: 0 });
+    expect(!next.ok && next.error.kind).toBe("capture-overflow");
+  });
+});
+
+describe("sendLabHttp releases every stream it stops reading", () => {
+  /** A stream that gives `chunks` and then never ends, and tells when it is cancelled. */
+  function tracked(chunks: Uint8Array[] = []) {
+    const state = { cancelled: false };
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const chunk of chunks) controller.enqueue(chunk);
+      },
+      cancel() {
+        state.cancelled = true;
+      },
+    });
+    return { stream, state };
+  }
+
+  it("cancels the body and releases its lock after a timeout", async () => {
+    const time = createVirtualTime();
+    const { stream, state } = tracked([text("a")]);
+    const { fetch } = fakeFetch(() => ({ status: 200, headers: [], body: stream }));
+    const pending = sendLabHttp({
+      url,
+      fetch,
+      timeoutMs: 50,
+      clock: time.clock,
+      scheduler: time.scheduler,
+    });
+    await time.advance(50);
+    expect(await pending).toEqual({ ok: false, error: { kind: "timeout" } });
+    expect(state.cancelled).toBe(true);
+    expect(stream.locked).toBe(false);
+  });
+
+  it("cancels the body and releases its lock after an abort", async () => {
+    const controller = new AbortController();
+    const { stream, state } = tracked();
+    const { fetch } = fakeFetch(() => ({ status: 200, headers: [], body: stream }));
+    const pending = sendLabHttp({ url, fetch, signal: controller.signal });
+    await new Promise((done) => setTimeout(done, 0));
+    controller.abort();
+    expect(await pending).toEqual({ ok: false, error: { kind: "aborted" } });
+    expect(state.cancelled).toBe(true);
+    expect(stream.locked).toBe(false);
+  });
+
+  it("cancels the body and releases its lock past the size bound", async () => {
+    const { stream, state } = tracked([text("12345"), text("6")]);
+    const { fetch } = fakeFetch(() => ({ status: 200, headers: [], body: stream }));
+    const result = await sendLabHttp({ url, fetch, maxResponseBytes: 5 });
+    expect(!result.ok && result.error.kind).toBe("response-too-large");
+    expect(state.cancelled).toBe(true);
+    expect(stream.locked).toBe(false);
+  });
+
+  it("releases the lock of a body read whole", async () => {
+    const body = stream([text("ok")]);
+    const { fetch } = fakeFetch(() => ({ status: 200, headers: [], body }));
+    expect((await sendLabHttp({ url, fetch })).ok).toBe(true);
+    expect(body.locked).toBe(false);
+  });
+
+  it("cancels the body of an answer that arrives after the timeout", async () => {
+    const time = createVirtualTime();
+    const { stream, state } = tracked();
+    let answer!: (response: LabFetchResponse) => void;
+    const { fetch } = fakeFetch(() => new Promise((resolve) => (answer = resolve)));
+    const pending = sendLabHttp({
+      url,
+      fetch,
+      timeoutMs: 50,
+      clock: time.clock,
+      scheduler: time.scheduler,
+    });
+    await time.advance(50);
+    expect(await pending).toEqual({ ok: false, error: { kind: "timeout" } });
+    answer({ status: 200, headers: [], body: stream });
+    await new Promise((done) => setTimeout(done, 0));
+    expect(state.cancelled).toBe(true);
+  });
+
+  it("reads many small chunks into one buffer", async () => {
+    const chunks = Array.from({ length: 5000 }, () => text("a"));
+    const { fetch } = fakeFetch(() => ({ status: 200, headers: [], body: stream(chunks) }));
+    const result = await sendLabHttp({ url, fetch });
+    expect(result.ok && result.value.response.text()).toBe("a".repeat(5000));
+  });
+});
+
+describe("the HTTP Lab's SOAP action and handlers", () => {
+  it("reads a quoted action holding a semicolon or an escape", () => {
+    expect(
+      readLabSoapAction([
+        ["Content-Type", 'application/soap+xml; action="urn:a;b"; charset=utf-8'],
+      ]),
+    ).toBe("urn:a;b");
+    expect(readLabSoapAction([["Content-Type", 'application/soap+xml; action="a\\"b"']])).toBe(
+      'a"b',
+    );
+    expect(
+      readLabSoapAction([
+        ["Content-Type", 'application/soap+xml; charset="x;action=wrong"; action=/Right'],
+      ]),
+    ).toBe("/Right");
+    // An unterminated quote stops the reading: no action is made up from it.
+    expect(readLabSoapAction([["Content-Type", 'application/soap+xml; action="/Boot']])).toBe(
+      undefined,
+    );
+    expect(readLabSoapAction([["SOAPAction", '"urn:\\"q\\""']])).toBe('urn:"q"');
+  });
+
+  it("keeps a rejection of onError to itself", async () => {
+    const lab = createLabHttpServer({
+      onRequest: () => {
+        throw new Error("thrown");
+      },
+      onError: () => Promise.reject(new Error("onError rejected")),
+    });
+    expect(
+      (await lab.handle({ method: "POST", url: "/", headers: [], body: new Uint8Array() })).status,
+    ).toBe(500);
+    // An unhandled rejection would fail this file.
+    await new Promise((done) => setTimeout(done, 10));
+  });
+
+  it("records and answers a request that started before stop", async () => {
+    const lab = createLabHttpServer();
+    let finish!: () => void;
+    const finished = new Promise<void>((done) => (finish = done));
+    const statuses: number[] = [];
+    lab.listener(
+      {
+        method: "POST",
+        url: "/",
+        rawHeaders: [],
+        async *[Symbol.asyncIterator]() {
+          await finished;
+          yield "<a/>";
+        },
+      },
+      { writeHead: (status) => void statuses.push(status), end: () => {} },
+    );
+    lab.stop();
+    finish();
+    await new Promise((done) => setTimeout(done, 0));
+    expect(statuses).toEqual([202]);
+    expect(lab.captured().map((entry) => entry.kind)).toEqual(["head", "request", "answer"]);
   });
 });

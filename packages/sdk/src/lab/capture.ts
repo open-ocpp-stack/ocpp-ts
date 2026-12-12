@@ -86,6 +86,9 @@ export function checkCaptureLimits(limits: LabCaptureLimits | undefined) {
   return { maxFrames, maxBytes };
 }
 
+/** The fields of an entry its capture does not set, member by member of a union. */
+type EntryFields<F> = F extends unknown ? Omit<F, "sequence" | "at"> : never;
+
 type Stop<E> = { readonly ended: E } | LabCaptureOverflow | "timeout";
 type Outcome<F, E> = F | Stop<E>;
 
@@ -104,7 +107,7 @@ interface Waiter<F> {
 
 export interface Capture<F extends LabEntry, E> {
   /** Records an entry, freezing it; a received one reaches the waits in flight. */
-  record(fields: Omit<F, "sequence" | "at">, bytes: number): F;
+  record(fields: EntryFields<F>, bytes: number): F;
   held(): readonly F[];
   lost(): LabLost;
   /** Ends the exchange: every wait in flight, and every later one, ends with `ended`. */
@@ -158,7 +161,7 @@ export function createCapture<F extends LabEntry, E>(
     }
   };
 
-  const record = (fields: Omit<F, "sequence" | "at">, bytes: number): F => {
+  const record = (fields: EntryFields<F>, bytes: number): F => {
     sequence += 1;
     const entry = Object.freeze({ sequence, at: ports.clock.now(), ...fields }) as F;
     if (bytes > maxBytes) {

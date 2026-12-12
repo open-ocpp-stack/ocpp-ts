@@ -18,7 +18,7 @@ const DEFAULT_MAX_BODY_BYTES = 1_048_576;
 const DEFAULT_TIMEOUT_MS = 30_000;
 
 const utf8 = new TextEncoder();
-// Lenient: a body that is no UTF-8 is still kept, byte for byte, in `bytes`.
+// Lenient: a body that is no UTF-8 is still kept, byte for byte, in `bytes()`.
 const lenient = new TextDecoder("utf-8", { fatal: false, ignoreBOM: true });
 
 const positive = (name: string, value: number) => {
@@ -41,11 +41,65 @@ const isHeaders = (headers: unknown): headers is readonly LabHttpHeader[] =>
 const freezeHeaders = (headers: Iterable<readonly [string, string]>) =>
   Object.freeze(Array.from(headers, ([name, value]) => Object.freeze([name, value] as const)));
 
-const toBytes = (body: string | Uint8Array) =>
-  typeof body === "string" ? utf8.encode(body) : new Uint8Array(body);
+/**
+ * A copy that shares no memory with `bytes`, over an `ArrayBuffer` of its own.
+ * `slice()` is not one: a Node `Buffer` overrides it to return a view.
+ */
+const copyOf = (bytes: Uint8Array): Uint8Array<ArrayBuffer> => new Uint8Array(bytes);
 
-const headersSize = (headers: readonly LabHttpHeader[]) =>
-  headers.reduce((sum, [name, value]) => sum + name.length + value.length, 0);
+const toBytes = (body: string | Uint8Array) =>
+  typeof body === "string" ? utf8.encode(body) : copyOf(body);
+
+/** The UTF-8 length of `text`, a lone surrogate counted as the U+FFFD it encodes to. */
+function utf8Length(text: string): number {
+  let length = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const unit = text.charCodeAt(index);
+    if (unit < 0x80) length += 1;
+    else if (unit < 0x800) length += 2;
+    else if (unit >= 0xd800 && unit <= 0xdbff && index + 1 < text.length) {
+      const next = text.charCodeAt(index + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        length += 4;
+        index += 1;
+      } else length += 3;
+    } else length += 3;
+  }
+  return length;
+}
+
+/**
+ * What a capture counts for an HTTP entry: the UTF-8 bytes of every string it
+ * keeps and the bytes of its body. Object overhead is not counted.
+ */
+const sizeOf = (strings: readonly string[], headers: readonly LabHttpHeader[], body: number) =>
+  strings.reduce((sum, value) => sum + utf8Length(value), body) +
+  headers.reduce((sum, [name, value]) => sum + utf8Length(name) + utf8Length(value), 0);
+
+/**
+ * Bytes appended into one buffer, grown by doubling: what is held is the bytes
+ * and one array, however many chunks they came in.
+ */
+class Accumulator {
+  #buffer = new Uint8Array(0);
+  #length = 0;
+  get length() {
+    return this.#length;
+  }
+  push(chunk: Uint8Array) {
+    const needed = this.#length + chunk.length;
+    if (needed > this.#buffer.length) {
+      const grown = new Uint8Array(Math.max(needed, this.#buffer.length * 2, 1024));
+      grown.set(this.#buffer.subarray(0, this.#length));
+      this.#buffer = grown;
+    }
+    this.#buffer.set(chunk, this.#length);
+    this.#length = needed;
+  }
+  take(): Uint8Array<ArrayBuffer> {
+    return this.#buffer.slice(0, this.#length);
+  }
+}
 
 /** The value of the first header named `name`, whatever its case. */
 export function labHeader(headers: readonly LabHttpHeader[], name: string): string | undefined {
@@ -54,24 +108,84 @@ export function labHeader(headers: readonly LabHttpHeader[], name: string): stri
 }
 
 /**
- * The SOAP action of a request, read leniently and from the headers only: the
- * `action` parameter of a `Content-Type` (SOAP 1.2, RFC 3902), else a
- * `SOAPAction` header (SOAP 1.1), unquoted. Absent when neither is there; the
- * body is never read.
+ * The parameters of a media type (RFC 9110 §5.6.6): names lowercased, a
+ * quoted-string unquoted with its escapes, so that a `;` inside quotes is part
+ * of the value. Reading stops at the first malformed parameter.
+ */
+function mediaTypeParameters(value: string): Map<string, string> {
+  const parameters = new Map<string, string>();
+  let index = value.indexOf(";");
+  while (index >= 0 && index < value.length) {
+    index += 1;
+    while (value[index] === " " || value[index] === "\t") index += 1;
+    const equals = value.indexOf("=", index);
+    if (equals < 0) break;
+    const name = value.slice(index, equals).trim().toLowerCase();
+    if (name === "" || /[\s";]/.test(name)) break;
+    index = equals + 1;
+    let parameter = "";
+    if (value[index] === '"') {
+      index += 1;
+      let closed = false;
+      while (index < value.length) {
+        const character = value[index]!;
+        if (character === "\\" && index + 1 < value.length) {
+          parameter += value[index + 1];
+          index += 2;
+        } else if (character === '"') {
+          closed = true;
+          index += 1;
+          break;
+        } else {
+          parameter += character;
+          index += 1;
+        }
+      }
+      if (!closed) break;
+      const next = value.indexOf(";", index);
+      if (value.slice(index, next < 0 ? value.length : next).trim() !== "") break;
+      index = next < 0 ? value.length : next;
+    } else {
+      const next = value.indexOf(";", index);
+      parameter = value.slice(index, next < 0 ? value.length : next).trim();
+      index = next < 0 ? value.length : next;
+    }
+    if (!parameters.has(name)) parameters.set(name, parameter);
+    if (index >= value.length) break;
+  }
+  return parameters;
+}
+
+/**
+ * The SOAP action of a request, read from the headers only: the `action`
+ * parameter of a `Content-Type` (SOAP 1.2, RFC 3902), quoted-string escapes
+ * honoured, else a `SOAPAction` header (SOAP 1.1), unquoted. Absent when
+ * neither is there, or when the parameters cannot be read up to it; the body is
+ * never read.
  */
 export function readLabSoapAction(headers: readonly LabHttpHeader[]): string | undefined {
   const type = labHeader(headers, "content-type");
-  for (const parameter of type?.split(";").slice(1) ?? []) {
-    const equals = parameter.indexOf("=");
-    if (equals < 0 || parameter.slice(0, equals).trim().toLowerCase() !== "action") continue;
-    return unquote(parameter.slice(equals + 1).trim());
+  const action = type === undefined ? undefined : mediaTypeParameters(type).get("action");
+  if (action !== undefined) return action;
+  const legacy = labHeader(headers, "soapaction")?.trim();
+  if (legacy === undefined) return undefined;
+  if (legacy.length >= 2 && legacy.startsWith('"') && legacy.endsWith('"')) {
+    return legacy.slice(1, -1).replace(/\\(.)/g, "$1");
   }
-  const legacy = labHeader(headers, "soapaction");
-  return legacy === undefined ? undefined : unquote(legacy.trim());
+  return legacy;
 }
 
-const unquote = (value: string) =>
-  value.length >= 2 && value.startsWith('"') && value.endsWith('"') ? value.slice(1, -1) : value;
+/** Calls a handler of last resort: its throw and its rejection go nowhere. */
+const quietly = (handler: (() => unknown) | undefined) => {
+  try {
+    const returned: unknown = handler?.();
+    if (typeof (returned as PromiseLike<unknown> | undefined)?.then === "function") {
+      Promise.resolve(returned).catch(() => {});
+    }
+  } catch {
+    // Nobody is left to tell.
+  }
+};
 
 // ---------------------------------------------------------------------------
 // The client: one request to an endpoint under test.
@@ -133,7 +247,7 @@ export interface LabHttpSent {
   readonly url: string;
   readonly headers: readonly LabHttpHeader[];
   /** The body, decoded leniently: a byte that is no UTF-8 reads as U+FFFD. */
-  readonly text: string;
+  text(): string;
   /** A copy of the body, byte for byte. */
   bytes(): Uint8Array;
   /** `clock.now()` when it was handed over. */
@@ -144,7 +258,7 @@ export interface LabHttpSent {
 export interface LabHttpReceived {
   readonly status: number;
   readonly headers: readonly LabHttpHeader[];
-  readonly text: string;
+  text(): string;
   bytes(): Uint8Array;
   /** `clock.now()` once its body was read. */
   readonly at: number;
@@ -173,15 +287,27 @@ export type LabHttpFailure =
       readonly headers: readonly LabHttpHeader[];
     };
 
-const body = (bytes: Uint8Array) => {
-  const text = lenient.decode(bytes);
-  return { text, bytes: () => bytes.slice() };
+/** A body as an entry holds it: the bytes once, a copy each time they are read. */
+const body = (bytes: Uint8Array) => ({
+  text: () => lenient.decode(bytes),
+  bytes: () => copyOf(bytes),
+});
+
+/** Cancels a body the Lab will not read, and keeps its rejection to itself. */
+const discard = (stream: ReadableStream<Uint8Array> | null | undefined) => {
+  try {
+    void stream?.cancel().catch(() => {});
+  } catch {
+    // A locked or foreign stream: nothing more can be done from here.
+  }
 };
 
 /**
  * Sends one HTTP request as it is given, and reads the answer whole. Expected
  * failures are a `Result`; a malformed option throws a `TypeError` before any
- * I/O. Any status is an answer, a redirect included: nothing is followed.
+ * I/O. Any status is an answer, a redirect included: nothing is followed. A
+ * body the exchange stops reading, for any reason, is cancelled, and an answer
+ * that arrives after the exchange ended has its body cancelled on arrival.
  */
 export async function sendLabHttp(
   options: SendLabHttpOptions,
@@ -236,12 +362,6 @@ export async function sendLabHttp(
       : signal?.aborted
         ? { kind: "aborted" }
         : { kind: "network", cause };
-  // A timer or an abort ends the exchange at once, whether or not the `fetch`
-  // honours the signal it was given.
-  const ended = new Promise<"ended">((resolve) => {
-    if (controller.signal.aborted) resolve("ended");
-    controller.signal.addEventListener("abort", () => resolve("ended"), { once: true });
-  });
 
   const request: LabHttpSent = Object.freeze({
     method,
@@ -252,28 +372,52 @@ export async function sendLabHttp(
   });
   try {
     let response: LabFetchResponse;
+    let fetching: Promise<LabFetchResponse>;
     try {
-      const init: LabFetchInit = {
+      fetching = fetch(url, {
         method,
         headers: sentHeaders.map(([name, value]) => [name, value]),
         signal: controller.signal,
         redirect: "manual",
-        ...(sentBytes === undefined ? {} : { body: sentBytes.slice() }),
-      };
-      const answered = await Promise.race([fetch(url, init), ended]);
-      if (answered === "ended") return { ok: false, error: stopped(undefined) };
+        ...(sentBytes === undefined ? {} : { body: copyOf(sentBytes) }),
+      });
+    } catch (cause) {
+      return { ok: false, error: stopped(cause) };
+    }
+    // One reaction on the abort, settled once: the timer or the signal ends the
+    // exchange at once, whether or not the `fetch` honours its signal.
+    let removeAbort = () => {};
+    const ended = new Promise<"ended">((resolve) => {
+      if (controller.signal.aborted) return resolve("ended");
+      const onEnd = () => resolve("ended");
+      controller.signal.addEventListener("abort", onEnd, { once: true });
+      removeAbort = () => controller.signal.removeEventListener("abort", onEnd);
+    });
+    try {
+      const answered = await Promise.race([fetching, ended]);
+      if (answered === "ended") {
+        // A late answer still holds a connection: release it when it comes.
+        fetching.then(
+          (late) => discard(late?.body),
+          () => {},
+        );
+        return { ok: false, error: stopped(undefined) };
+      }
       response = answered;
     } catch (cause) {
       return { ok: false, error: stopped(cause) };
+    } finally {
+      removeAbort();
     }
     const status = response.status;
     let receivedHeaders: readonly LabHttpHeader[];
     try {
       receivedHeaders = freezeHeaders(response.headers);
     } catch (cause) {
+      discard(response.body);
       return { ok: false, error: { kind: "network", cause } };
     }
-    const read = await readBody(response, maxBytes, ended);
+    const read = await readBody(response.body, maxBytes, controller.signal);
     if (read === "ended") return { ok: false, error: stopped(undefined) };
     if (read === "too-large") {
       return {
@@ -297,49 +441,66 @@ export async function sendLabHttp(
   }
 }
 
+/**
+ * Reads `stream` whole into one buffer. On every exit but the end of the
+ * stream, the stream is cancelled; on every exit, the reader's lock is
+ * released. An abort of `signal` cancels the reader, which settles the read in
+ * flight: no reaction is added per chunk.
+ */
 async function readBody(
-  response: LabFetchResponse,
+  stream: ReadableStream<Uint8Array> | null,
   maxBytes: number,
-  ended: Promise<"ended">,
+  signal: AbortSignal,
 ): Promise<Uint8Array | "too-large" | "ended" | { readonly cause: unknown }> {
-  if (response.body === null) return new Uint8Array();
-  const chunks: Uint8Array[] = [];
-  let length = 0;
+  if (stream === null) return new Uint8Array();
+  if (signal.aborted) {
+    discard(stream);
+    return "ended";
+  }
   let reader: ReadableStreamDefaultReader<Uint8Array>;
   try {
-    reader = response.body.getReader();
+    reader = stream.getReader();
   } catch (cause) {
     return { cause };
   }
-  const cancel = () => void reader.cancel().catch(() => {});
+  let done = false;
+  const cancel = () => {
+    if (done) return;
+    done = true;
+    void reader.cancel().catch(() => {});
+  };
+  signal.addEventListener("abort", cancel, { once: true });
+  const whole = new Accumulator();
   try {
     for (;;) {
-      const chunk = await Promise.race([reader.read(), ended]);
-      if (chunk === "ended") {
-        cancel();
-        return "ended";
+      const chunk = await reader.read();
+      if (signal.aborted) return "ended";
+      if (chunk.done) {
+        done = true;
+        return whole.take();
       }
-      if (chunk.done) break;
-      const value = chunk.value;
-      if (!(value instanceof Uint8Array))
+      const value: unknown = chunk.value;
+      if (!(value instanceof Uint8Array)) {
+        cancel();
         return { cause: new TypeError("a chunk is no Uint8Array") };
-      length += value.length;
-      if (length > maxBytes) {
+      }
+      if (whole.length + value.length > maxBytes) {
         cancel();
         return "too-large";
       }
-      chunks.push(value);
+      whole.push(value);
     }
   } catch (cause) {
-    return { cause };
+    cancel();
+    return signal.aborted ? "ended" : { cause };
+  } finally {
+    signal.removeEventListener("abort", cancel);
+    try {
+      reader.releaseLock();
+    } catch {
+      // Released already, or the runtime refuses while a read is pending.
+    }
   }
-  const whole = new Uint8Array(length);
-  let offset = 0;
-  for (const chunk of chunks) {
-    whole.set(chunk, offset);
-    offset += chunk.length;
-  }
-  return whole;
 }
 
 // ---------------------------------------------------------------------------
@@ -370,41 +531,67 @@ export interface LabHttpOutgoing {
   readonly body: Uint8Array;
 }
 
-/** A request the server received, or an answer it gave, in the order of the server. */
-export type LabHttpEntry = LabHttpRequestEntry | LabHttpAnswerEntry;
-
-export interface LabHttpRequestEntry extends LabEntry {
+/** What every entry of a request carries: what its head said. */
+interface LabHttpRequestLine extends LabEntry {
   readonly direction: "received";
   readonly method: string;
   readonly url: string;
   readonly headers: readonly LabHttpHeader[];
-  /** The body, decoded leniently; empty when `refused` is set. */
-  readonly text: string;
-  bytes(): Uint8Array;
   /** {@link readLabSoapAction} of the headers. */
   readonly action?: string;
-  /**
-   * Set when the request was not given to `onRequest`: its body went past
-   * `maxRequestBytes` (answered 413), or never arrived whole (no answer).
-   */
-  readonly refused?: "too-large" | "incomplete";
 }
 
+/**
+ * A request whose head arrived and whose body is still being read: recorded at
+ * once, so that a silence cannot pass over a request that started. The entry
+ * of the same request that follows, if any, names it in `head`.
+ */
+export interface LabHttpHeadEntry extends LabHttpRequestLine {
+  readonly kind: "head";
+}
+
+/** A request, once its body has been read, or once it never will be. */
+export interface LabHttpRequestEntry extends LabHttpRequestLine {
+  readonly kind: "request";
+  /**
+   * `complete`: the body was read whole and given to `onRequest`.
+   * `too-large`: past `maxRequestBytes`, answered 413 unread.
+   * `incomplete`: the body never arrived whole, and nothing was answered.
+   */
+  readonly state: "complete" | "too-large" | "incomplete";
+  /** The sequence of its head entry, when the server recorded one. */
+  readonly head?: number;
+  /** The body, decoded leniently; empty unless `complete`. */
+  text(): string;
+  bytes(): Uint8Array;
+}
+
+/**
+ * The answer handed to the runtime's server, recorded before it is written: a
+ * write the runtime then fails is not told apart from one it completed.
+ */
 export interface LabHttpAnswerEntry extends LabEntry {
   readonly direction: "sent";
+  readonly kind: "answer";
   /** The sequence of the request it answers. */
   readonly answers: number;
   readonly status: number;
   readonly headers: readonly LabHttpHeader[];
-  readonly text: string;
+  text(): string;
   bytes(): Uint8Array;
 }
+
+/** A request the server received, or an answer it gave, in the order of the server. */
+export type LabHttpEntry = LabHttpHeadEntry | LabHttpRequestEntry | LabHttpAnswerEntry;
+
+/** What the server received: a head, or a request read or refused. */
+export type LabHttpReceivedEntry = LabHttpHeadEntry | LabHttpRequestEntry;
 
 /** How a wait on the server ended without a request. */
 export type LabHttpWaitFailure = LabWaitEnd<{ readonly kind: "stopped" }>;
 
 export type LabHttpSilenceFailure =
-  | { readonly kind: "request"; readonly request: LabHttpRequestEntry }
+  | { readonly kind: "request"; readonly entry: LabHttpReceivedEntry }
   | LabHttpWaitFailure;
 
 /** The subset of a Node `IncomingMessage` the listener reads. */
@@ -423,14 +610,19 @@ export interface LabNodeResponse {
 
 export interface LabHttpServerOptions {
   /**
-   * Answers each request. Default: 202 with no body, as a SOAP 1.2 one-way
-   * exchange. A throw, a rejection, or a value that is no {@link LabHttpAnswer}
-   * answers 500 and is given to `onError`.
+   * Answers each complete request. Default: 202 with no body, as a SOAP 1.2
+   * one-way exchange. A throw, a rejection, or a value that is no
+   * {@link LabHttpAnswer} answers 500 and is given to `onError`.
    */
   readonly onRequest?: (request: LabHttpRequestEntry) => LabHttpAnswer | PromiseLike<LabHttpAnswer>;
-  readonly onError?: (error: unknown, request: LabHttpRequestEntry) => void;
+  /** An error of `onRequest`. Its own throw or rejection goes nowhere. */
+  readonly onError?: (error: unknown, request: LabHttpRequestEntry) => unknown;
   /** Bytes of a request body read before it is answered 413. Default 1,048,576. */
   readonly maxRequestBytes?: number;
+  /**
+   * `maxCapturedBytes` counts the UTF-8 bytes of the method, the target, the
+   * header names and values and the body bytes of every entry.
+   */
   readonly limits?: LabCaptureLimits;
   readonly clock?: Clock;
   readonly scheduler?: Scheduler;
@@ -439,25 +631,36 @@ export interface LabHttpServerOptions {
 export interface LabHttpServer {
   /**
    * Records `request`, answers it and records the answer. Runtime neutral:
-   * the `fetch`-style servers of Bun and Deno adapt to it in a few lines.
+   * the `fetch`-style servers of Bun and Deno adapt to it in a few lines. The
+   * body is copied before anything else reads it.
    */
   handle(request: LabHttpIncoming): Promise<LabHttpOutgoing>;
-  /** A Node `http.createServer` listener over {@link handle}. */
+  /**
+   * A Node `http.createServer` listener: records the head as it arrives, then
+   * the request once its body is read. Timeouts of a slow or stalled body are
+   * the host server's (`requestTimeout`, `headersTimeout`).
+   */
   readonly listener: (request: LabNodeRequest, response: LabNodeResponse) => void;
   /** What the server holds, oldest first. */
   captured(): readonly LabHttpEntry[];
   lost(): LabLost;
-  /** The first request that matches, or why the wait could not answer. */
+  /** The first request read or refused that matches, or why the wait could not answer. */
   next(
     options: LabWaitOptions<LabHttpRequestEntry>,
   ): Promise<Result<LabHttpRequestEntry, LabHttpWaitFailure>>;
-  /** Succeeds only if no request matched within the time and the server went on. */
+  /**
+   * Succeeds only if nothing was received that matches within the time and the
+   * server went on. A head counts: a request that started breaks the silence,
+   * whether or not its body ever arrives. `match` reads what a head and a
+   * request share, the request line, headers and action.
+   */
   expectSilence(
-    options: LabWaitOptions<LabHttpRequestEntry>,
+    options: LabWaitOptions<LabHttpReceivedEntry>,
   ): Promise<Result<void, LabHttpSilenceFailure>>;
   /**
-   * Ends the capture: every wait ends `stopped`, and later requests are
-   * answered 503 without being recorded.
+   * Ends the waits: every one ends `stopped`. A request that started before is
+   * still read, recorded and answered; one that starts after is answered 503
+   * without being recorded.
    */
   stop(): void;
 }
@@ -466,6 +669,10 @@ const isStatus = (status: unknown): status is number =>
   Number.isSafeInteger(status) && (status as number) >= 200 && (status as number) <= 599;
 
 const accepted: LabHttpAnswer = Object.freeze({ status: 202 });
+const noHeaders: readonly LabHttpHeader[] = Object.freeze([]);
+const empty = new Uint8Array();
+
+type Fields<T extends LabEntry> = Omit<T, "sequence" | "at">;
 
 /**
  * An HTTP endpoint for the Lab, bound to no socket: give its `listener` to a
@@ -486,55 +693,73 @@ export function createLabHttpServer(options: LabHttpServerOptions = {}): LabHttp
     options.limits,
   );
 
-  const empty = new Uint8Array();
-  const outgoing = (status: number, headers: readonly LabHttpHeader[], bytes: Uint8Array) =>
-    Object.freeze({ status, headers, body: bytes });
-  const answer = (request: LabHttpRequestEntry, out: LabHttpOutgoing) => {
+  interface Line {
+    readonly method: string;
+    readonly url: string;
+    readonly headers: readonly LabHttpHeader[];
+  }
+  const lineOf = (incoming: Line) => {
+    const headers = freezeHeaders(incoming.headers);
+    const action = readLabSoapAction(headers);
+    return {
+      direction: "received" as const,
+      method: incoming.method,
+      url: incoming.url,
+      headers,
+      ...(action === undefined ? {} : { action }),
+    };
+  };
+  type RequestLine = ReturnType<typeof lineOf>;
+  const lineSize = (line: RequestLine, body: number) =>
+    sizeOf([line.method, line.url], line.headers, body);
+
+  const recordHead = (line: RequestLine) =>
+    capture.record({ kind: "head", ...line } satisfies Fields<LabHttpHeadEntry>, lineSize(line, 0))
+      .sequence;
+
+  const recordRequest = (
+    line: RequestLine,
+    state: LabHttpRequestEntry["state"],
+    bytes: Uint8Array,
+    head: number | undefined,
+  ) =>
+    capture.record(
+      {
+        kind: "request",
+        ...line,
+        state,
+        ...(head === undefined ? {} : { head }),
+        ...body(bytes),
+      } satisfies Fields<LabHttpRequestEntry>,
+      lineSize(line, bytes.length),
+    ) as LabHttpRequestEntry;
+
+  const answer = (
+    request: LabHttpRequestEntry,
+    status: number,
+    headers: readonly LabHttpHeader[],
+    bytes: Uint8Array,
+  ): LabHttpOutgoing => {
     capture.record(
       {
         direction: "sent",
+        kind: "answer",
         answers: request.sequence,
-        status: out.status,
-        headers: out.headers,
-        ...body(out.body),
-      } as Omit<LabHttpAnswerEntry, "sequence" | "at">,
-      out.body.length + headersSize(out.headers),
-    );
-    return { ...out, body: out.body.slice() };
-  };
-  const failed = (error: unknown, request: LabHttpRequestEntry) => {
-    try {
-      onError?.(error, request);
-    } catch {
-      // The handler of last resort has nobody left to tell.
-    }
-    return answer(request, outgoing(500, freezeHeaders([]), empty));
-  };
-
-  const receive = (
-    incoming: Omit<LabHttpIncoming, "body">,
-    bytes: Uint8Array,
-    refused?: "too-large" | "incomplete",
-  ) => {
-    const headers = freezeHeaders(incoming.headers);
-    const action = readLabSoapAction(headers);
-    return capture.record(
-      {
-        direction: "received",
-        method: incoming.method,
-        url: incoming.url,
+        status,
         headers,
         ...body(bytes),
-        ...(action === undefined ? {} : { action }),
-        ...(refused === undefined ? {} : { refused }),
-      } as Omit<LabHttpRequestEntry, "sequence" | "at">,
-      bytes.length + headersSize(headers),
-    ) as LabHttpRequestEntry;
+      } satisfies Fields<LabHttpAnswerEntry>,
+      sizeOf([], headers, bytes.length),
+    );
+    return Object.freeze({ status, headers, body: copyOf(bytes) });
+  };
+  const failed = (error: unknown, request: LabHttpRequestEntry) => {
+    quietly(onError && (() => onError(error, request)));
+    return answer(request, 500, noHeaders, empty);
   };
 
-  const unavailable = () => outgoing(503, freezeHeaders([]), empty);
-  const tooLarge = (incoming: Omit<LabHttpIncoming, "body">) =>
-    answer(receive(incoming, empty, "too-large"), outgoing(413, freezeHeaders([]), empty));
+  const unavailable = (): LabHttpOutgoing =>
+    Object.freeze({ status: 503, headers: noHeaders, body: copyOf(empty) });
 
   const respond = async (request: LabHttpRequestEntry): Promise<LabHttpOutgoing> => {
     let given: LabHttpAnswer;
@@ -554,29 +779,37 @@ export function createLabHttpServer(options: LabHttpServerOptions = {}): LabHttp
     }
     return answer(
       request,
-      outgoing(
-        given.status,
-        freezeHeaders(headers),
-        content === undefined ? empty : toBytes(content),
-      ),
+      given.status,
+      freezeHeaders(headers),
+      content === undefined ? empty : toBytes(content),
     );
   };
 
+  /** A request whose body is in hand, its head recorded or not. */
+  const complete = (line: RequestLine, bytes: Uint8Array, head?: number) => {
+    if (bytes.length > maxBytes) {
+      return Promise.resolve(
+        answer(recordRequest(line, "too-large", empty, head), 413, noHeaders, empty),
+      );
+    }
+    return respond(recordRequest(line, "complete", bytes, head));
+  };
+
   const handle = async (incoming: LabHttpIncoming): Promise<LabHttpOutgoing> => {
-    if (capture.ended !== undefined) return unavailable();
-    if (!(incoming.body instanceof Uint8Array) || !isHeaders(incoming.headers)) {
+    if (
+      typeof incoming?.method !== "string" ||
+      typeof incoming.url !== "string" ||
+      !(incoming.body instanceof Uint8Array) ||
+      !isHeaders(incoming.headers)
+    ) {
       throw new TypeError("handle needs a LabHttpIncoming");
     }
-    if (incoming.body.length > maxBytes) return tooLarge(incoming);
-    return respond(receive(incoming, incoming.body.slice()));
+    if (capture.ended !== undefined) return unavailable();
+    // Copied first: the caller's buffer may change once this returns, or before.
+    return complete(lineOf(incoming), copyOf(incoming.body));
   };
 
   const listener = (request: LabNodeRequest, response: LabNodeResponse) => {
-    const headers: [string, string][] = [];
-    for (let index = 0; index + 1 < request.rawHeaders.length; index += 2) {
-      headers.push([request.rawHeaders[index]!, request.rawHeaders[index + 1]!]);
-    }
-    const incoming = { method: request.method ?? "", url: request.url ?? "", headers };
     const write = (out: LabHttpOutgoing) => {
       try {
         response.writeHead(out.status, out.headers.flat());
@@ -586,61 +819,66 @@ export function createLabHttpServer(options: LabHttpServerOptions = {}): LabHttp
         // the answer that was meant, the socket is the runtime's to close.
       }
     };
+    if (capture.ended !== undefined) return write(unavailable());
+    const raw = request.rawHeaders;
+    const headers: [string, string][] = [];
+    for (let index = 0; index + 1 < raw.length; index += 2) {
+      headers.push([raw[index]!, raw[index + 1]!]);
+    }
+    const line = lineOf({ method: request.method ?? "", url: request.url ?? "", headers });
+    const head = recordHead(line);
     void (async () => {
-      if (capture.ended !== undefined) return write(unavailable());
-      const chunks: Uint8Array[] = [];
-      let length = 0;
+      // One buffer, copied into: a chunk the runtime reuses changes nothing kept.
+      const whole = new Accumulator();
       try {
         for await (const chunk of request) {
           const bytes = typeof chunk === "string" ? utf8.encode(chunk) : chunk;
-          length += bytes.length;
-          if (length > maxBytes) return write(tooLarge(incoming));
-          chunks.push(bytes);
+          if (whole.length + bytes.length > maxBytes) {
+            const refused = recordRequest(line, "too-large", empty, head);
+            return write(answer(refused, 413, noHeaders, empty));
+          }
+          whole.push(bytes);
         }
       } catch {
-        // Recorded, so that a silence cannot pass over a request that came.
-        if (capture.ended === undefined) receive(incoming, empty, "incomplete");
+        recordRequest(line, "incomplete", empty, head);
         return;
       }
-      const whole = new Uint8Array(length);
-      let offset = 0;
-      for (const chunk of chunks) {
-        whole.set(chunk, offset);
-        offset += chunk.length;
-      }
-      write(await handle({ ...incoming, body: whole }));
+      write(await complete(line, whole.take(), head));
     })();
   };
 
-  const isRequest = (entry: LabHttpEntry): entry is LabHttpRequestEntry =>
+  const isRequest = (entry: LabHttpEntry): entry is LabHttpRequestEntry => entry.kind === "request";
+  const isReceived = (entry: LabHttpEntry): entry is LabHttpReceivedEntry =>
     entry.direction === "received";
-  const only = (options: LabWaitOptions<LabHttpRequestEntry>): LabWaitOptions<LabHttpEntry> => {
-    const { match } = options;
-    return {
-      ...options,
-      match: (entry) => isRequest(entry) && (match === undefined || match(entry)),
-    };
-  };
 
   return Object.freeze({
     handle,
     listener,
     captured: () => capture.held(),
     lost: () => capture.lost(),
-    async next(options: LabWaitOptions<LabHttpRequestEntry>) {
-      const outcome = await capture.next(only(options));
-      return outcome.ok
-        ? { ok: true as const, value: outcome.value as LabHttpRequestEntry }
-        : outcome;
+    async next(
+      options: LabWaitOptions<LabHttpRequestEntry>,
+    ): Promise<Result<LabHttpRequestEntry, LabHttpWaitFailure>> {
+      const { match } = options;
+      const outcome = await capture.next({
+        ...options,
+        match: (entry) => isRequest(entry) && (match === undefined || match(entry)),
+      });
+      return outcome.ok ? { ok: true, value: outcome.value as LabHttpRequestEntry } : outcome;
     },
     async expectSilence(
-      options: LabWaitOptions<LabHttpRequestEntry>,
+      options: LabWaitOptions<LabHttpReceivedEntry>,
     ): Promise<Result<void, LabHttpSilenceFailure>> {
-      const outcome = await capture.silence(only(options));
-      if (outcome.ok || outcome.error.kind !== "entry") return outcome as Result<void, never>;
+      const { match } = options;
+      const outcome = await capture.silence({
+        ...options,
+        match: (entry) => isReceived(entry) && (match === undefined || match(entry)),
+      });
+      if (outcome.ok) return outcome;
+      if (outcome.error.kind !== "entry") return { ok: false, error: outcome.error };
       return {
         ok: false,
-        error: { kind: "request", request: outcome.error.entry as LabHttpRequestEntry },
+        error: { kind: "request", entry: outcome.error.entry as LabHttpReceivedEntry },
       };
     },
     stop: () => capture.end({ kind: "stopped" }),
