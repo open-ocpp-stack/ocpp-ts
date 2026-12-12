@@ -15,7 +15,7 @@ side-effect free and portable across Node.js 22.13+, 24.x, 26.x and Bun 1.4.5. I
 | `/wire`                 | Version-aware OCPP-J frame codec and passive inspector       |
 | `/rpc`                  | Offers, endpoints, session operations, events and port types |
 | `/compatibility`        | Opt-in profiles of named rules for the deviations of a peer  |
-| `/lab`                  | Raw OCPP-J over WebSocket for negative tests, both roles     |
+| `/lab`                  | Raw OCPP-J over WebSocket and raw HTTP for negative tests    |
 | `/testing`              | Virtual time and seeded ids, for deterministic tests         |
 | `/transports/memory`    | In-process sessions, and a link with injected faults         |
 | `/transports/websocket` | Station and CSMS over WebSocket, adapters for `ws` and Bun   |
@@ -34,7 +34,7 @@ the schema set it is given, and imports none. Network
 transports own negotiation and I/O. Transport implementations depend on the
 RPC contract. SOAP transport and XML codecs need an opt-in installation
 boundary before delivery. Toolkit will provide application-facing helpers.
-[`/lab`](lab.md) exposes opt-in raw test operations: it reaches the WebSocket
+[`/lab`](lab.md) exposes opt-in raw test operations, over WebSocket and HTTP: it reaches the WebSocket
 adapter contract and the ports, never an endpoint, a session, a schema set or a
 nominal transport, and no other module reaches it. The viewer, simulator and TCK are
 downstream consumers. SDK runtime cannot depend on simulator code, toolkit

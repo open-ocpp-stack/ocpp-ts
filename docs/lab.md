@@ -2,10 +2,11 @@
 
 `/lab` is a raw protocol laboratory for negative tests ([#32][i32]): it sends
 what a conforming endpoint never would, and keeps what comes back as it came.
-It speaks OCPP-J over WebSocket in both roles. The raw SOAP path over HTTP is
-the next part of [#32][i32], independent of the SOAP codec: the Lab sends XML
-documents the codec could not write. Corrupting the WebSocket framing or TLS is
-out of its scope and belongs to [#285][i285].
+It speaks OCPP-J over WebSocket in both roles, and raw HTTP for OCPP-S
+([HTTP](#http)). The HTTP part is independent of the SOAP codec: it parses no
+XML and builds no envelope, so it sends documents the codec could not write,
+and keeps bodies the codec would refuse. Corrupting the WebSocket framing or TLS
+is out of its scope and belongs to [#285][i285].
 
 A Lab connection has no endpoint, no session, no validator and no pending CALL
 of its own: it holds a socket. So nothing it sends or receives can reach a
@@ -149,10 +150,66 @@ when it takes longer than the handshake timeout (`connectLab`) or
 connection ended: `{ code, clean }`. `closed` resolves the same, however it
 ended.
 
+## HTTP
+
+`sendLabHttp({ url, body, headers, contentType, fetch })` sends one request as
+it is given and reads the answer whole. The body is a string, sent as UTF-8, or
+bytes sent as they are, UTF-8 or not: a malformed XML document, an undeclared
+entity or a document in another encoding is the test's to write. `contentType`
+is the `Content-Type` header, sent first, `application/soap+xml;
+charset=utf-8` by default (`LAB_SOAP_CONTENT_TYPE`); `null` sends none.
+`headers` are `[name, value]` pairs, in order, repeats kept. The method is
+`POST` by default, and any token is passed on.
+
+The request goes through a `fetch`, the global one by default: what it lets
+through is its own. A browser's, and some runtimes', drop or refuse the header
+names their `fetch` forbids, and a WHATWG `Headers` joins the repeats of a
+received name with `", "`, except `Set-Cookie`. A redirect is an answer, never
+followed (`redirect: "manual"`).
+
+Any status is an answer: `{ ok: true, value: { request, response } }`, each
+with its headers, its body as `text` (decoded leniently, a byte that is no UTF-8
+reads as U+FFFD) and `bytes()` (a copy, byte for byte), and `at`, the clock
+reading. The failures are `timeout`, past `timeoutMs` (30,000 by default) for
+the whole exchange, body included, whether or not the `fetch` honours its
+signal; `aborted`; `network`, with the `cause` the `fetch` or the body stream
+gave; and `response-too-large`, a body past `maxResponseBytes` (1 MiB by
+default), with its status and headers but none of the body read, since part of
+a body read as the whole would answer wrong.
+
+`createLabHttpServer({ onRequest })` is an endpoint bound to no socket: give its
+`listener` to a Node `http.createServer`, or call `handle(request)` from
+another runtime's server, with the request's method, target, headers and body
+bytes. Each request is recorded, then answered with what `onRequest` returns,
+`{ status, headers, body }`, a status from 200 to 599; 202 with no body by
+default, as a SOAP 1.2 one-way exchange. An `onRequest` that throws, rejects or
+returns anything else answers 500, and its error goes to `onError`, never to the
+host's event loop. The answer is recorded too, with the sequence of the request
+it `answers`.
+
+A recorded request carries its method, target, headers, `text`, `bytes()` and
+`action`: the `action` parameter of its `Content-Type` (SOAP 1.2), else its
+`SOAPAction` header (SOAP 1.1), unquoted, read leniently by
+`readLabSoapAction`. The body is never read for it. A body past
+`maxRequestBytes` (1 MiB by default) is answered 413 without reaching
+`onRequest`, and recorded with `refused: "too-large"`; one that never arrived
+whole is recorded with `refused: "incomplete"` and answered nothing. Both stay
+in the capture, so that a silence cannot pass over a request that came.
+
+The server's capture is the one of a connection, with the same
+[bounds](#capture-bounds) and the same waits: `next` and `expectSilence` read
+requests only, `capture-overflow` when the one to read was evicted, and
+`captured()` and `lost()` give both directions. A silence broken by a request
+fails `request`, with it. `stop()` ends the capture: every wait ends `ended`,
+with `{ kind: "stopped" }`, and later requests are answered 503 without being
+recorded. The socket stays the server's: closing it is the host's.
+
 ## What is observable
 
 The Lab works above the WebSocket adapter. It sees text, binary and oversized
-frames and the close code. It does not see pings, pongs, fragmentation,
+frames and the close code. Over HTTP it works above the `fetch` and the
+runtime's server: it sees headers as they hand them over, and neither chunking,
+connection reuse nor the request line as written. It does not see pings, pongs, fragmentation,
 compression or TLS records, and it cannot produce invalid framing: those are
 the adapter's, and [#285][i285] owns faults at that level.
 
