@@ -208,9 +208,12 @@ headers and `action`. Its `request` follows, naming the head's sequence in
 | `too-large`  | the body went past `maxRequestBytes` (1 MiB by default)   | 413, unread              |
 | `incomplete` | the body never arrived whole: the peer went, or it failed | none                     |
 
-A head with no request after it is a request whose body is still arriving.
-`handle` is given a body in hand, so it records the request alone, with no
-`head`. A slow or stalled body is the host server's to time out
+Over the listener, an answered request therefore takes three entries in the
+capture, `head`, `request` and `answer`, and counts three against
+`maxCapturedFrames`; over `handle` it takes two. A head with no request after
+it is a request whose body is still arriving. `handle` is given a body in hand,
+so it records the request alone, with no `head`; a body past `maxRequestBytes`
+is refused before it is copied or read, whatever its size. A slow or stalled body is the host server's to time out
 (`requestTimeout`, `headersTimeout` in Node): the Lab sets no timer on it.
 
 A request carries `text()`, `bytes()` and `action`: the `action` parameter of
@@ -240,7 +243,9 @@ and a request share. Both fail `capture-overflow` when the entry to read was
 evicted, and `captured()` and `lost()` give both directions. `stop()` ends the
 waits: every one ends `ended`, with `{ kind: "stopped" }`. A request that
 started before it is still read, recorded and answered; one that starts after
-is answered 503 without being recorded. The socket stays the server's: closing
+is answered 503 without being recorded. What was captured before `stop()` stays
+readable through `captured()` and `lost()`, and `next` still returns a held
+request that matches; only a wait no held entry answers ends `ended`. The socket stays the server's: closing
 it is the host's.
 
 ## What is observable
