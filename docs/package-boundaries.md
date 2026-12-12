@@ -32,8 +32,11 @@ Payload validation against the message schemas belongs to
 [`/validation`](validation.md). `/rpc` creates the validator of each offer from
 the schema set it is given, and imports none. Network
 transports own negotiation and I/O. Transport implementations depend on the
-RPC contract. SOAP transport and XML codecs need an opt-in installation
-boundary before delivery. Toolkit will provide application-facing helpers.
+RPC contract. The SOAP codec is a second package,
+`@open-ocpp-stack/ocpp-ts-soap` ([SOAP codec](soap.md),
+[ADR 0017](decisions/0017-optional-soap-package-and-xml-policy.md)), installed on
+purpose: it depends on `fast-xml-parser`, takes the SDK as a peer for its types
+only, and nothing in the SDK imports it. Toolkit will provide application-facing helpers.
 [`/lab`](lab.md) exposes opt-in raw test operations, over WebSocket and HTTP: it reaches the WebSocket
 adapter contract and the ports, never an endpoint, a session, a schema set or a
 nominal transport, and no other module reaches it. The viewer, simulator and TCK are
@@ -141,6 +144,9 @@ rule as needed with dependency checks per module or installable package.
 Allow dependencies for validation and transports where required. Keep JSON
 consumers free of SOAP, XML and WSDL dependencies by preserving the opt-in
 installation boundary.
+`scripts/verify-soap-package.mjs`, run at the end of `package:verify`, packs the
+SOAP package, checks its file allowlist and that its modules never load the SDK,
+and runs an exchange from a clean Node.js consumer with both tarballs.
 
 ## Verification
 

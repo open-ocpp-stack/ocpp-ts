@@ -1,0 +1,285 @@
+// Generates the OCPP-S operation tables of packages/soap from the pinned WSDLs.
+//
+//   node scripts/generate-soap-dialects.mjs --wsdl-dir <dir> --write
+//   node scripts/generate-soap-dialects.mjs --wsdl-dir <dir> --check
+//   node scripts/generate-soap-dialects.mjs --check
+//
+// <dir> holds the WSDL files of packages/sdk/provenance/sources.json, under
+// their base names. Each one is checked against its pinned digest before it is
+// read. The WSDLs stay out of the repository: without --wsdl-dir, --check only
+// verifies that each generated module names the digests sources.json pins.
+//
+// What a module keeps of a WSDL is structural: the target namespace of each
+// service, the WS-Addressing actions and body elements of each operation, and
+// for each complex type the sequence of its elements with their XSD type and
+// occurrence. Simple types become their base type: facets (lengths,
+// enumerations, digits) are the validator's, from the JSON schemas, and no
+// documentation text is copied.
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { XMLParser } from "fast-xml-parser";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+const sources = "packages/sdk/provenance/sources.json";
+const targets = [{ version: "1.6", output: "packages/soap/src/generated/v16.ts" }];
+const header = [
+  "// This file is generated, do not edit.",
+  "// Regenerate with: node scripts/generate-soap-dialects.mjs --wsdl-dir <dir> --write",
+  "// formatVersion: 1",
+];
+const XSD = "http://www.w3.org/2001/XMLSchema";
+const WSDL = "http://schemas.xmlsoap.org/wsdl/";
+const WSAW = "http://www.w3.org/2006/05/addressing/wsdl";
+const primitives = new Map([
+  ["string", "string"],
+  ["anyURI", "string"],
+  ["int", "integer"],
+  ["decimal", "decimal"],
+  ["boolean", "boolean"],
+  ["dateTime", "dateTime"],
+]);
+
+const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
+const list = (value) => (value === undefined ? [] : Array.isArray(value) ? value : [value]);
+
+/** Parses a WSDL with every namespace prefix resolved, as `{uri}local` keys. */
+export function parseWsdl(text) {
+  const parser = new XMLParser({
+    ignoreAttributes: false,
+    attributeNamePrefix: "@",
+    processEntities: false,
+    ignoreDeclaration: true,
+    ignorePiTags: true,
+    commentPropName: false,
+    parseTagValue: false,
+    parseAttributeValue: false,
+    trimValues: true,
+  });
+  const document = parser.parse(text);
+  return resolveNames(document, new Map());
+}
+
+function scopeOf(node, scope) {
+  if (node === null || typeof node !== "object" || Array.isArray(node)) return scope;
+  const inner = new Map(scope);
+  for (const [key, value] of Object.entries(node)) {
+    if (key === "@xmlns") inner.set("", value);
+    else if (key.startsWith("@xmlns:")) inner.set(key.slice(7), value);
+  }
+  return inner;
+}
+
+// `node` is an element whose own declarations are already in `scope`.
+function resolveNames(node, scope) {
+  if (node === null || typeof node !== "object") return node;
+  const resolved = { "#scope": scope };
+  for (const [key, value] of Object.entries(node)) {
+    if (key.startsWith("@")) {
+      resolved[key] = value;
+      continue;
+    }
+    const items = Array.isArray(value) ? value : [value];
+    const scopes = items.map((item) => scopeOf(item, scope));
+    const names = new Set(scopes.map((inner) => qualify(key, inner)));
+    assert.equal(names.size, 1, `${key} names elements of several namespaces`);
+    const children = items.map((item, index) => resolveNames(item, scopes[index]));
+    resolved[[...names][0]] = Array.isArray(value) ? children : children[0];
+  }
+  return resolved;
+}
+
+function qualify(name, scope) {
+  const colon = name.indexOf(":");
+  const prefix = colon < 0 ? "" : name.slice(0, colon);
+  const local = colon < 0 ? name : name.slice(colon + 1);
+  const uri = scope.get(prefix);
+  return uri === undefined ? local : `{${uri}}${local}`;
+}
+
+function qname(value, scope) {
+  const name = qualify(value, scope);
+  const match = /^\{([^}]*)\}(.+)$/.exec(name);
+  assert.ok(match, `Unqualified type name ${value}`);
+  return { uri: match[1], local: match[2] };
+}
+
+/** The operation table of one service. */
+export function readService(text) {
+  const definitions = parseWsdl(text)[`{${WSDL}}definitions`];
+  assert.ok(definitions, "No wsdl:definitions");
+  const namespace = definitions["@targetNamespace"];
+  const schemas = list(definitions[`{${WSDL}}types`]?.[`{${XSD}}schema`]);
+  assert.equal(schemas.length, 1, "One schema per WSDL");
+  const [schema] = schemas;
+  assert.equal(schema["@targetNamespace"], namespace);
+  assert.equal(schema["@elementFormDefault"], "qualified");
+
+  const simple = new Map();
+  for (const type of list(schema[`{${XSD}}simpleType`])) {
+    const base = qname(type[`{${XSD}}restriction`]["@base"], type["#scope"]);
+    assert.equal(base.uri, XSD, `${type["@name"]} restricts a type of another schema`);
+    assert.ok(primitives.has(base.local), `${type["@name"]}: base ${base.local}`);
+    simple.set(type["@name"], primitives.get(base.local));
+  }
+  const typeOf = (element) => {
+    const { uri, local } = qname(element["@type"], element["#scope"]);
+    if (uri === XSD) {
+      assert.ok(primitives.has(local), `Primitive ${local}`);
+      return primitives.get(local);
+    }
+    assert.equal(uri, namespace, `${element["@name"]}: type of another namespace`);
+    return simple.get(local) ?? local;
+  };
+
+  const types = {};
+  for (const type of list(schema[`{${XSD}}complexType`])) {
+    const keys = Object.keys(type).filter((key) => !key.startsWith("@") && key !== "#scope");
+    for (const key of keys) {
+      assert.ok(
+        [`{${XSD}}sequence`, `{${XSD}}annotation`].includes(key),
+        `${type["@name"]}: ${key}`,
+      );
+    }
+    const elements = list(type[`{${XSD}}sequence`]?.[`{${XSD}}element`]);
+    types[type["@name"]] = elements.map((element) => {
+      const min = element["@minOccurs"] ?? "1";
+      const max = element["@maxOccurs"] ?? "1";
+      assert.ok(["0", "1"].includes(min), `${element["@name"]}: minOccurs ${min}`);
+      assert.ok(["1", "unbounded"].includes(max), `${element["@name"]}: maxOccurs ${max}`);
+      return {
+        name: element["@name"],
+        type: typeOf(element),
+        ...(min === "0" ? { optional: true } : {}),
+        ...(max === "unbounded" ? { list: true } : {}),
+      };
+    });
+  }
+  for (const fields of Object.values(types)) {
+    for (const { name, type } of fields) {
+      assert.ok(
+        [...primitives.values()].includes(type) || type in types,
+        `${name}: unknown type ${type}`,
+      );
+    }
+  }
+
+  const elements = new Map();
+  let header;
+  for (const element of list(schema[`{${XSD}}element`])) {
+    const type = typeOf(element);
+    if (element["@name"] === "chargeBoxIdentity") {
+      assert.equal(type, "string");
+      header = element["@name"];
+      continue;
+    }
+    assert.ok(type in types, `${element["@name"]}: ${type}`);
+    elements.set(element["@name"], type);
+  }
+  assert.equal(header, "chargeBoxIdentity", "No chargeBoxIdentity header element");
+
+  const messages = new Map();
+  for (const message of list(definitions[`{${WSDL}}message`])) {
+    const parts = list(message[`{${WSDL}}part`]);
+    assert.equal(parts.length, 1, `${message["@name"]}: one part`);
+    const element = qname(parts[0]["@element"], parts[0]["#scope"]);
+    assert.equal(element.uri, namespace);
+    messages.set(message["@name"], element.local);
+  }
+  const portTypes = list(definitions[`{${WSDL}}portType`]);
+  assert.equal(portTypes.length, 1, "One port type");
+  const operations = {};
+  for (const operation of list(portTypes[0][`{${WSDL}}operation`])) {
+    const io = (key) => {
+      const node = operation[`{${WSDL}}${key}`];
+      const message = qname(node["@message"], node["#scope"]);
+      const element = messages.get(message.local);
+      assert.ok(elements.has(element), `${operation["@name"]}: ${key} element ${element}`);
+      const action = node[`@${prefixOf(node["#scope"], WSAW)}:Action`];
+      assert.ok(typeof action === "string", `${operation["@name"]}: ${key} action`);
+      return { element, type: elements.get(element), action };
+    };
+    operations[operation["@name"]] = { request: io("input"), response: io("output") };
+  }
+  return { namespace, operations, types };
+}
+
+function prefixOf(scope, uri) {
+  for (const [prefix, value] of scope) if (value === uri && prefix !== "") return prefix;
+  throw new Error(`No prefix for ${uri}`);
+}
+
+const pinnedServices = (manifest, version) => {
+  const entry = manifest.releases.find((candidate) => candidate.version === version);
+  assert.ok(entry?.soapServices, `No SOAP services pinned for ${version}`);
+  return entry.soapServices;
+};
+
+/** The module of one version, from the text of its two pinned services. */
+export function emitModule(version, services, texts) {
+  const lines = [
+    ...header,
+    ...["csms", "station"].map(
+      (role) => `// ${role}: ${basename(services[role].path)} sha256 ${services[role].sha256}`,
+    ),
+    "",
+    `// OCPP ${version} SOAP services: the CSMS's (CentralSystemService) and the`,
+    "// station's (ChargePointService), as the pinned WSDLs define them.",
+    `export const services = ${JSON.stringify({
+      csms: readService(texts.csms),
+      station: readService(texts.station),
+    })} as const;`,
+    "",
+  ];
+  return lines.join("\n");
+}
+
+/** Formats a module as `vp fmt` formats the repository. */
+async function format(module) {
+  const scratch = await mkdtemp(join(tmpdir(), "soap-dialect-"));
+  try {
+    const file = join(scratch, "module.ts");
+    await writeFile(file, module);
+    execFileSync(join(root, "node_modules/.bin/vp"), ["fmt", file], { cwd: root, stdio: "pipe" });
+    return await readFile(file, "utf8");
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
+}
+
+async function main(argv) {
+  const mode = argv.includes("--write") ? "write" : argv.includes("--check") ? "check" : null;
+  assert.ok(mode, "Pass --write or --check");
+  const at = argv.indexOf("--wsdl-dir");
+  const directory = at < 0 ? undefined : argv[at + 1];
+  assert.ok(mode === "check" || directory, "--write needs --wsdl-dir");
+  const manifest = JSON.parse(await readFile(join(root, sources), "utf8"));
+  for (const { version, output } of targets) {
+    const services = pinnedServices(manifest, version);
+    const current = await readFile(join(root, output), "utf8").catch(() => "");
+    for (const role of ["csms", "station"]) {
+      const line = `// ${role}: ${basename(services[role].path)} sha256 ${services[role].sha256}`;
+      if (mode === "check" && !current.includes(line)) {
+        throw new Error(`${output} is not generated from the pinned ${role} WSDL`);
+      }
+    }
+    if (!directory) continue;
+    const texts = {};
+    for (const role of ["csms", "station"]) {
+      const bytes = await readFile(join(directory, basename(services[role].path)));
+      assert.equal(sha256(bytes), services[role].sha256, `Digest of ${services[role].path}`);
+      texts[role] = bytes.toString("utf8");
+    }
+    const module = await format(emitModule(version, services, texts));
+    if (mode === "write") await writeFile(join(root, output), module);
+    else if (module !== current) throw new Error(`${output} is out of date`);
+  }
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  await main(process.argv.slice(2));
+}

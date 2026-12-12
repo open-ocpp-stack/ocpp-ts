@@ -4,7 +4,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, realpathSync } from "node:fs";
 import { relative, resolve } from "node:path";
-import { isSource, scope } from "./coverage-scope.mjs";
+import { isSource, scopes } from "./coverage-scope.mjs";
 
 // GIT_DIFF_OPTS would override -U0, and GIT_DIR the current directory.
 const env = Object.fromEntries(
@@ -78,7 +78,7 @@ function repositoryPath(root, name) {
 
 /** The blob of each source file at HEAD. */
 function sourceFiles(root) {
-  const tree = git(root, "git ls-tree failed", ["ls-tree", "-r", "-z", "HEAD", "--", scope]);
+  const tree = git(root, "git ls-tree failed", ["ls-tree", "-r", "-z", "HEAD", "--", ...scopes]);
   const entries = tree.split("\0").slice(0, -1);
   const files = entries.map((entry) => {
     const tab = entry.indexOf("\t");
@@ -98,7 +98,7 @@ function changedFiles(root, base) {
     base,
     "HEAD",
     "--",
-    scope,
+    ...scopes,
   ]).split("\0");
   const changes = new Map();
   for (let index = 0; index < fields.length - 1; index++) {
@@ -170,9 +170,9 @@ function measure(args) {
   const mergeBase = ask("HEAD and the base have no merge base", ["merge-base", commit(base), head]);
   if (mergeBase === head) throw new Error("the base contains HEAD, nothing to compare");
   // The report describes the work tree, the diff describes HEAD.
-  const status = ["status", "--porcelain", "-z", "--untracked-files=all", "--", scope];
+  const status = ["status", "--porcelain", "-z", "--untracked-files=all", "--", ...scopes];
   if (git(root, "git status failed", status) !== "")
-    throw new Error("uncommitted changes in " + scope);
+    throw new Error("uncommitted changes in " + scopes.join(" or "));
 
   let text;
   try {
@@ -219,7 +219,7 @@ function measure(args) {
 try {
   const { total, uncovered } = measure(process.argv.slice(2));
   const covered = total - uncovered.length;
-  if (total === 0) console.log("No changed instrumentable line in " + scope);
+  if (total === 0) console.log("No changed instrumentable line in " + scopes.join(" or "));
   else {
     // Rounded down: 89.999 % is shown as 89.99 %, not as 90 %.
     const percentage = (Math.floor((covered * 10_000) / total) / 100).toFixed(2);

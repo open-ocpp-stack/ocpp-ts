@@ -1,6 +1,6 @@
 # Property tests
 
-Eight test files check properties on random values with
+Nine test files check properties on random values with
 [fast-check](https://fast-check.dev). They complement the deterministic tests
 and do not replace them. fast-check is a root development dependency only.
 

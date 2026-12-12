@@ -6,11 +6,11 @@ import { fileURLToPath } from "node:url";
 import { expect, test } from "vite-plus/test";
 import { version } from "vite-plus/test/node";
 import config from "../vite.config.ts";
-import { generated, isGenerated, isSource } from "./coverage-scope.mjs";
+import { generated, isGenerated, isSource, scopes } from "./coverage-scope.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const { provider, include, exclude, thresholds } = config.test.coverage;
-const tracked = execFileSync("git", ["ls-files", "-z", "--", "packages/sdk/src"], {
+const tracked = execFileSync("git", ["ls-files", "-z", "--", ...scopes], {
   cwd: root,
   encoding: "utf8",
 })
@@ -60,7 +60,7 @@ test("the coverage has no other option", () => {
 });
 
 // Both gates ignore these folders: a file added here escapes them, so list only
-// what scripts/generate-model.mjs writes.
+// what scripts/generate-model.mjs and scripts/generate-soap-dialects.mjs write.
 test("the folders left out of the coverage hold only generated files", () => {
   expect(tracked.filter(isGenerated)).toEqual([
     ...["actions", "bindings", "feature-profiles", "v12", "v15", "v16", "v201", "v21"].map(
@@ -69,6 +69,7 @@ test("the folders left out of the coverage hold only generated files", () => {
     ...["v12", "v15", "v16", "v201", "v21"].map(
       (name) => "packages/sdk/src/validation/generated/" + name + ".ts",
     ),
+    "packages/soap/src/generated/v16.ts",
   ]);
 });
 
@@ -85,6 +86,8 @@ test("the measured files are the ones patch-coverage.mjs expects", () => {
 // patch-coverage.mjs asks git for this folder only, so it cannot show this.
 test("a file outside the scope is not a source", () => {
   expect(isSource("packages/sdk/src/index.ts")).toBe(true);
+  expect(isSource("packages/soap/src/codec.ts")).toBe(true);
+  expect(isSource("packages/soap/test/codec.test.ts")).toBe(false);
   expect(isSource("packages/sdk/test/index.ts")).toBe(false);
   expect(isSource("other/packages/sdk/src/index.ts")).toBe(false);
 });
