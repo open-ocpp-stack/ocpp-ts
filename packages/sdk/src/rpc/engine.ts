@@ -144,6 +144,7 @@ export function createEngine({
     history,
     limits,
     deadlines,
+    abandoned: (messageId) => channel.abandon?.(messageId),
   });
 
   const written =
@@ -267,6 +268,9 @@ export function createEngine({
   channel.subscribe({
     message(message) {
       if (!ended) void track(inbound.receive(message));
+    },
+    lost(messageId, cause) {
+      if (!ended) outbound.lose(messageId, cause);
     },
     closed(cause) {
       if (ended) return;

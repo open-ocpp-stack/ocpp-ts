@@ -103,8 +103,8 @@ export interface NegotiationFailure {
 
 interface OfferOptions<
   V extends OfferVersion,
-  B extends OfferBinding<V>,
   X extends ActionDescriptor,
+  B extends OfferBinding<V> = "json",
 > {
   /** OCPP 1.2 and 1.5 are on the JSON binding this project derives (ADR 0008). */
   readonly version: V;
@@ -266,11 +266,13 @@ function snapshot(extensions: unknown): Registries {
  * would refuse or that does not list `version`, two profiles with the same id, or
  * more than 256 rules in all.
  */
+// The binding comes last: `defineOffer<V, X>` keeps the meaning it had before
+// SOAP offers (ADR 0019), its extensions second.
 export function defineOffer<
   const V extends OfferVersion,
-  const B extends OfferBinding<V> = "json",
   X extends ActionDescriptor = never,
->(options: OfferOptions<V, B, X>): Offer<V, B, X> {
+  const B extends OfferBinding<V> = "json",
+>(options: OfferOptions<V, X, B>): Offer<V, B, X> {
   const {
     version,
     binding,

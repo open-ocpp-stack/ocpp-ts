@@ -73,6 +73,14 @@ export interface EncodedMessage {
 export interface ChannelListener {
   message(message: InboundMessage): void;
   closed(cause?: unknown): void;
+  /**
+   * The exchange that carried the CALL `messageId` ended without its reply, after
+   * its write: for a binding whose reply travels on the exchange of its CALL. The
+   * CALL in flight settles as `transport` when `cause` is a `NotTransmittedError`,
+   * as `outcome-unknown` otherwise, and gives its place to the next one. Ignored
+   * for any other id.
+   */
+  lost(messageId: string, cause: unknown): void;
 }
 
 /** Carries the messages of one connection. */
@@ -83,4 +91,10 @@ export interface Channel {
   write(raw: string, head?: MessageHead): Promise<void>;
   /** Sets the listener of the connection. */
   subscribe(listener: ChannelListener): void;
+  /**
+   * Called once a CALL whose write started has ended without its reply (canceled,
+   * a deadline, the end): the channel may stop the exchange that carries it.
+   * Never for a CALL that had its reply. What it throws is ignored.
+   */
+  abandon?(messageId: string): void;
 }

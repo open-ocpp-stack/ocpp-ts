@@ -157,6 +157,11 @@ export interface OutboundOptions<Context> {
   readonly limits?: Partial<QueueLimits> | undefined;
   /** The defaults of the CALLs. */
   readonly deadlines?: Deadlines | undefined;
+  /**
+   * Called once a CALL whose write started has ended without its reply. What it
+   * throws is ignored.
+   */
+  readonly abandoned?: ((messageId: string) => void) | undefined;
 }
 
 /**
@@ -202,6 +207,13 @@ export interface Outbound<Context, Value, Failure> {
    * used. Throws an `Error` on a generator that repeats itself.
    */
   nextId(): string;
+  /**
+   * The exchange of the CALL in flight `messageId` ended without its reply: it
+   * fails as `transport` on a `NotTransmittedError`, as `outcome-unknown`
+   * otherwise, unless it has ended, and gives its place to the next CALL.
+   * Whether `messageId` was the CALL in flight.
+   */
+  lose(messageId: string, cause: unknown): boolean;
   /** The connection ended: settles every operation and clears every timer. */
   close(cause?: unknown): void;
   /** Takes no more CALL nor SEND: each fails as after the end. Replies still go. */
@@ -378,7 +390,7 @@ function ignoreErrors(tell: (() => void) | undefined): void {
 export function createOutbound<Context, Value, Failure>(
   options: OutboundOptions<Context>,
 ): Outbound<Context, Value, Failure> {
-  const { write, scheduler, ids, history } = options;
+  const { write, scheduler, ids, history, abandoned } = options;
   const exchanges = options.exchanges ?? createHistory<OutboundExchange<Context>>();
   const { maxMessages, maxBytes } = resolveLimits(options.limits);
   const defaults = resolveDeadlines(options.deadlines);
@@ -531,7 +543,7 @@ export function createOutbound<Context, Value, Failure>(
     message: Pick<OutboundText, "raw" | "head" | "messageId" | "signal" | "written">,
     backlog: Backlog,
     record: (messageId: string, answered: boolean) => void,
-    on: Pick<Job, "started" | "written">,
+    on: Pick<Job, "started" | "written"> & { readonly ended?: (() => void) | undefined },
   ) {
     const { raw, messageId, signal, written } = message;
     let resolve: (result: Result<T, E | OutboundFailure>) => void;
@@ -555,6 +567,7 @@ export function createOutbound<Context, Value, Failure>(
         if (used) record(messageId, answered);
       }
       resolve(result);
+      if (used && !answered && on.ended) ignoreErrors(on.ended);
     };
     const job: Job = {
       raw,
@@ -679,6 +692,7 @@ export function createOutbound<Context, Value, Failure>(
               elapse();
             }
           },
+          ended: abandoned && (() => abandoned(messageId)),
         },
       );
       const { job, end, operation } = created;
@@ -743,6 +757,20 @@ export function createOutbound<Context, Value, Failure>(
       release(holder);
       pump();
       return { kind: answered ? ("duplicate" as const) : ("late" as const), context };
+    },
+    lose(messageId: string, cause: unknown) {
+      const holder = slot?.messageId === messageId ? slot : undefined;
+      if (holder === undefined) return false;
+      if (live.has(holder.job)) {
+        holder.job.fail(
+          cause instanceof NotTransmittedError
+            ? { kind: "transport", cause }
+            : { kind: "outcome-unknown", reason: "transport", cause },
+        );
+      }
+      release(holder);
+      pump();
+      return true;
     },
     fits: (raw: string) => sizeOf(raw) <= maxBytes,
     isUsed,

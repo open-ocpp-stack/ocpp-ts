@@ -184,7 +184,9 @@ describe("a stream of events", () => {
     const { station, csms } = endpoints();
     const sessions = unwrap(connectMemory(station, csms));
     expect(() => events(sessions.station as never, { buffer: 8 })).toThrow(
-      new TypeError("An event stream needs an endpoint that createStation or createCsms created"),
+      new TypeError(
+        "An event stream needs an endpoint that createStation, createCsms or createSoapEndpoint created",
+      ),
     );
   });
 
