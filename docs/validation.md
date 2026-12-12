@@ -232,7 +232,9 @@ rules only.
 
 The versions 1.6, 2.0.1 and 2.1 have no divergence rules. Their validators refuse the
 option, in the types and with a `TypeError`, and their results and diagnostics
-have neither `warnings` nor `rule`. An unknown level is a `TypeError` too.
+have neither `warnings` nor `rule`. An unknown level is a `TypeError` too. A
+`version` typed as a union takes a level only when each of its versions has
+divergences: `"1.2" | "1.5"` does, `"1.5" | "1.6"` does not.
 
 ```ts
 import { createValidator } from "@open-ocpp-stack/ocpp-ts/validation";

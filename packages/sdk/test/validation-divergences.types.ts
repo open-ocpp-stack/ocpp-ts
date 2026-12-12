@@ -50,6 +50,11 @@ export type Option15 = Expect<Equal<OptionOf<"1.5">, SpecificationDivergenceLeve
 export type Option16 = Expect<Equal<OptionOf<"1.6">, never>>;
 export type Option201 = Expect<Equal<OptionOf<"2.0.1">, never>>;
 export type Option21 = Expect<Equal<OptionOf<"2.1">, never>>;
+// Not distributive: a union of versions takes a level only when each of them has divergences.
+export type Option12or15 = Expect<Equal<OptionOf<"1.2" | "1.5">, SpecificationDivergenceLevel>>;
+export type Option15or16 = Expect<Equal<OptionOf<"1.5" | "1.6">, never>>;
+export type Option12or21 = Expect<Equal<OptionOf<"1.2" | "2.1">, never>>;
+export type OptionAny = Expect<Equal<OptionOf<Version>, never>>;
 
 createValidator({ version: "1.2", schemas: v12, specificationDivergences: "ignore" });
 createValidator({ version: "1.2", schemas: v12, specificationDivergences: "warn" });
@@ -84,6 +89,24 @@ createValidator({ version: "2.1", schemas: v21, specificationDivergences: "ignor
 createValidator({ version: "2.1", schemas: v21, specificationDivergences: "warn" });
 // @ts-expect-error OCPP 2.1 has no specification divergences
 createValidator({ version: "2.1", schemas: v21, specificationDivergences: "block" });
+
+// A version read from a configuration may be one without divergences: no level then.
+declare const version15or16: "1.5" | "1.6";
+declare const schemas15or16: ValidatorOptions<"1.5" | "1.6">["schemas"];
+declare const version12or15: "1.2" | "1.5";
+declare const schemas12or15: ValidatorOptions<"1.2" | "1.5">["schemas"];
+createValidator({ version: version15or16, schemas: schemas15or16 });
+createValidator({
+  version: version15or16,
+  schemas: schemas15or16,
+  // @ts-expect-error OCPP 1.6 has no specification divergences
+  specificationDivergences: "warn",
+});
+createValidator({
+  version: version12or15,
+  schemas: schemas12or15,
+  specificationDivergences: "block",
+});
 
 const options12: ValidatorOptions<"1.2"> = { version: "1.2", schemas: v12 };
 // @ts-expect-error the options are read-only
