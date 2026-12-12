@@ -20,8 +20,12 @@ export default defineConfig({
       // @vitest/coverage-v8 needs the version of the Vitest inside vite-plus:
       // update both together.
       provider: "v8",
-      include: ["packages/sdk/src/**/*.ts"],
-      exclude: ["packages/sdk/src/model/generated/**", "packages/sdk/src/validation/generated/**"],
+      include: ["packages/sdk/src/**/*.ts", "packages/soap/src/**/*.ts"],
+      exclude: [
+        "packages/sdk/src/model/generated/**",
+        "packages/sdk/src/validation/generated/**",
+        "packages/soap/src/generated/**",
+      ],
       reporter: ["text-summary", "lcov", "json-summary"],
       reportsDirectory: "coverage",
       // docs/coverage.md says where these come from and when to change them.

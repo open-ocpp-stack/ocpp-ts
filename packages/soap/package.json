@@ -1,0 +1,33 @@
+{
+  "name": "@open-ocpp-stack/ocpp-ts-soap",
+  "version": "0.0.1-alpha.3",
+  "private": true,
+  "license": "Apache-2.0",
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./v16": {
+      "types": "./dist/v16.d.ts",
+      "import": "./dist/v16.js"
+    }
+  },
+  "dependencies": {
+    "fast-xml-parser": "5.12.1"
+  },
+  "devDependencies": {
+    "@open-ocpp-stack/ocpp-ts": "workspace:*"
+  },
+  "peerDependencies": {
+    "@open-ocpp-stack/ocpp-ts": "0.0.1-alpha.3"
+  },
+  "engines": {
+    "node": "^22.13.0 || ^24.0.0 || ^26.0.0"
+  }
+}

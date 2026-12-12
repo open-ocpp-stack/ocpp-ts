@@ -7,7 +7,12 @@
     "exactOptionalPropertyTypes": true,
     "verbatimModuleSyntax": true,
     "resolveJsonModule": true,
-    "types": ["node"]
+    "types": ["node"],
+    "paths": {
+      "@open-ocpp-stack/ocpp-ts/model": ["./packages/sdk/src/model/index.ts"],
+      "@open-ocpp-stack/ocpp-ts/validation": ["./packages/sdk/src/validation/index.ts"],
+      "@open-ocpp-stack/ocpp-ts/validation/v16": ["./packages/sdk/src/validation/v16.ts"]
+    }
   },
   "include": ["packages/**/*.ts"],
   "exclude": ["**/dist", "**/node_modules"]
