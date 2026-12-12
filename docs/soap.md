@@ -54,8 +54,11 @@ and a decimal without an exponent, exactly: the digits of the number's shortest
 round-trip form, so that it reads back as the same number however small or large.
 It refuses a member the type does not have, a missing required member, a hole of a
 sparse list, a value of another type, an `xsd:int` out of range, an
-`xsd:dateTime` outside its lexical space and a string XML cannot carry, with the
-JSON Pointer of the member.
+`xsd:dateTime` outside its lexical space or whose date does not exist and a
+string XML cannot carry, with the JSON Pointer of the member. An `xsd:dateTime`
+is XSD 1.0's: year 0000 is refused, a day past its month's too, and 29 February
+only in a leap year of the proleptic Gregorian calendar, where 1.0, having no
+year zero, counts -0001 as a leap year.
 
 Whatever the encoder writes, `decodeSoap` reads back in the receiving role, within
 the default limits, with the same payload and headers, except what XML cannot
@@ -65,7 +68,7 @@ services.
 
 The decoder checks the sequence, the occurrences and the lexical space of the
 numbers, the booleans (`true`, `false`, `1`, `0` and nothing else) and the
-`xsd:dateTime`s, and collapses the whitespace of every type but `string`. It does
+`xsd:dateTime`s, by the same rule as the encoder, and collapses the whitespace of every type but `string`. It does
 not check the facets of the simple types: hand the payload to the 1.6 validator.
 
 That validator is OCPP-J's, and it is not a complete normative validation of
@@ -113,7 +116,8 @@ uses, and refuses what it would otherwise have to get wrong:
 `encodeSoapFault({ code, subcodes, reason, lang, addressing })` writes a SOAP 1.2
 Fault (`Sender`, `Receiver`, `MustUnderstand`, `VersionMismatch`,
 `DataEncodingUnknown`), with nested subcodes and, when it answers a request,
-`RelatesTo` and the WS-Addressing fault action. Never put a value of the peer's
+`RelatesTo` and the WS-Addressing fault action. A sparse list of subcodes is
+refused as `invalid-text`, as a hole of a payload list is. Never put a value of the peer's
 message in `reason`. A decoded Fault gives its code, subcodes, reason texts and
 whether it had a `Detail`, which is not read.
 

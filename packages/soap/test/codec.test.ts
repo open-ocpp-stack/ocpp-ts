@@ -988,6 +988,28 @@ describe("decodeSoap", () => {
     expect(decoded(faultTo)).not.toHaveProperty("addressing.replyTo");
   });
 
+  it("refuses a received dateTime whose date does not exist", () => {
+    const encoded = encodeSoapRequest(dialect, {
+      sender: "station",
+      action: "MeterValues",
+      chargeBoxIdentity: "CP1",
+      payload: {
+        connectorId: 1,
+        meterValue: [{ timestamp: "2024-02-29T00:00:00Z", sampledValue: [{ value: "1" }] }],
+      },
+      addressing: { messageId: "m", from: STATION_URL, to: CSMS_URL },
+    } as never);
+    if (!encoded.ok) throw new Error("not encoded");
+    expect(decoded(encoded.value)).toBeDefined();
+    for (const bad of ["2026-02-29T00:00:00Z", "2026-02-31T00:00:00Z", "0000-01-01T00:00:00Z"]) {
+      expect(refusal(encoded.value.replace("2024-02-29T00:00:00Z", bad))).toEqual({
+        reason: "invalid-body",
+        faultCode: "Sender",
+        path: "/meterValue/0/timestamp",
+      });
+    }
+  });
+
   it("reads a response with its To, and refuses decimals and booleans outside their lexical space", () => {
     const encoded = encodeSoapResponse(dialect, {
       requester: "csms",

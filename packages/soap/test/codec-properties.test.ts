@@ -42,7 +42,7 @@ const two = (min: number, max: number) =>
   fc.integer({ min, max }).map((value) => String(value).padStart(2, "0"));
 const dateTime = fc
   .tuple(
-    fc.integer({ min: 0, max: 9999 }).map((year) => String(year).padStart(4, "0")),
+    fc.integer({ min: 1, max: 9999 }).map((year) => String(year).padStart(4, "0")),
     two(1, 12),
     two(1, 28),
     two(0, 23),

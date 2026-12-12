@@ -309,6 +309,12 @@ export function encodeSoapFault(options: SoapFaultOptions): Result<string, SoapE
   if (typeof lang !== "string" || !/^[A-Za-z]{1,8}(?:-[A-Za-z0-9]{1,8})*$/.test(lang)) {
     return fail({ reason: "invalid-text" });
   }
+  // An index, not `flatMap`, which skips them: a hole of a sparse array is a
+  // missing subcode.
+  if (!Array.isArray(subcodes)) return fail({ reason: "invalid-text" });
+  for (let index = 0; index < subcodes.length; index += 1) {
+    if (!(index in subcodes)) return fail({ reason: "invalid-text" });
+  }
   const parts = [
     options.reason,
     lang,
@@ -486,7 +492,7 @@ function writeField(service: SoapService, field: SoapField, value: unknown, path
 function writePrimitive(type: string, value: unknown): string | undefined {
   if (type === "string") return typeof value === "string" ? value : undefined;
   if (type === "dateTime") {
-    return typeof value === "string" && DATE_TIME.test(value) ? value : undefined;
+    return typeof value === "string" && isDateTime(value) ? value : undefined;
   }
   if (type === "integer") {
     return Number.isInteger(value) && isInt32(value as number) ? String(value) : undefined;
@@ -501,7 +507,26 @@ const isInt32 = (value: number) => value >= -2_147_483_648 && value <= 2_147_483
 
 // The lexical space of xsd:dateTime (XML Schema Part 2 §3.2.7.1), with 24:00:00.
 const DATE_TIME =
-  /^-?(?:[1-9][0-9]{4,}|[0-9]{4})-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\.[0-9]+)?|24:00:00(?:\.0+)?)(?:Z|[+-](?:(?:0[0-9]|1[0-3]):[0-5][0-9]|14:00))?$/;
+  /^(-?)((?:[1-9][0-9]{4,}|[0-9]{4}))-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T(?:(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\.[0-9]+)?|24:00:00(?:\.0+)?)(?:Z|[+-](?:(?:0[0-9]|1[0-3]):[0-5][0-9]|14:00))?$/;
+
+/**
+ * An `xsd:dateTime` of XSD 1.0, whose date exists: no year 0000, which 1.0
+ * forbids, and no day past its month's, 29 February only in a leap year. 1.0
+ * has no year zero, so year -0001 is the year before 0001, a leap year of the
+ * proleptic Gregorian calendar, as is every year -(4n + 1).
+ */
+function isDateTime(text: string): boolean {
+  const parts = DATE_TIME.exec(text);
+  if (parts === null) return false;
+  const [, sign, digits, month, day] = parts;
+  const year = BigInt(digits!);
+  if (year === 0n) return false;
+  const astronomical = sign === "-" ? 1n - year : year;
+  const leap =
+    astronomical % 4n === 0n && (astronomical % 100n !== 0n || astronomical % 400n === 0n);
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][Number(month) - 1]!;
+  return Number(day) <= days;
+}
 
 /**
  * A finite number in the lexical space of `xsd:decimal`, which has no exponent:
@@ -937,7 +962,7 @@ function readField(service: SoapService, field: SoapField, element: XmlElement, 
 function readPrimitive(type: string, text: string): string | number | boolean | undefined {
   if (type === "string") return text;
   const collapsed = collapse(text);
-  if (type === "dateTime") return DATE_TIME.test(collapsed) ? collapsed : undefined;
+  if (type === "dateTime") return isDateTime(collapsed) ? collapsed : undefined;
   if (type === "integer") {
     if (!/^[+-]?[0-9]+$/.test(collapsed)) return undefined;
     const value = Number(collapsed);

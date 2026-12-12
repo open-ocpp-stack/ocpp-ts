@@ -420,6 +420,36 @@ describe("the encoder", () => {
     }
   });
 
+  it("refuses a sparse list of subcodes", () => {
+    // eslint-disable-next-line no-sparse-arrays
+    const subcodes = [{ namespace: "urn:x", local: "a" }, , { namespace: "urn:x", local: "b" }];
+    expect(encodeSoapFault({ code: "Sender", reason: "r", subcodes: subcodes as never })).toEqual({
+      ok: false,
+      error: { reason: "invalid-text" },
+    });
+  });
+
+  it("accepts a dateTime whose date exists, leap days included", () => {
+    for (const timestamp of [
+      "2024-02-29T00:00:00Z",
+      "2000-02-29T00:00:00Z",
+      "2026-12-31T23:59:59Z",
+      "-0001-02-29T00:00:00Z",
+      "-0005-02-29T00:00:00Z",
+      "12026-02-28T00:00:00",
+    ]) {
+      expect(
+        encodeSoapRequest(dialect, {
+          sender: "station",
+          action: "MeterValues",
+          chargeBoxIdentity: "CP1",
+          payload: { connectorId: 1, meterValue: [{ timestamp, sampledValue: [{ value: "1" }] }] },
+          addressing: ok,
+        } as never).ok,
+      ).toBe(true);
+    }
+  });
+
   it("refuses a hole of a sparse list, and a dateTime outside its lexical space", () => {
     const sampled = [{ value: "1" }];
     // eslint-disable-next-line no-sparse-arrays
@@ -437,7 +467,19 @@ describe("the encoder", () => {
       ok: false,
       error: { reason: "invalid-payload", path: "/meterValue/1" },
     });
-    for (const timestamp of ["t", " 2026-01-01T00:00:00Z", "2026-13-01T00:00:00Z", "2026-01-01"]) {
+    for (const timestamp of [
+      "t",
+      " 2026-01-01T00:00:00Z",
+      "2026-13-01T00:00:00Z",
+      "2026-01-01",
+      "2026-02-31T00:00:00Z",
+      "2026-04-31T00:00:00Z",
+      "2026-02-29T00:00:00Z",
+      "1900-02-29T00:00:00Z",
+      "0000-01-01T00:00:00Z",
+      "-0000-01-01T00:00:00Z",
+      "-0002-02-29T00:00:00Z",
+    ]) {
       expect(meter([{ timestamp, sampledValue: sampled }])).toEqual({
         ok: false,
         error: { reason: "invalid-payload", path: "/meterValue/0/timestamp" },
