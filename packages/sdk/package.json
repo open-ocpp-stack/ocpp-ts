@@ -22,6 +22,10 @@
       "types": "./dist/compatibility/index.d.ts",
       "import": "./dist/compatibility/index.js"
     },
+    "./lab": {
+      "types": "./dist/lab/index.d.ts",
+      "import": "./dist/lab/index.js"
+    },
     "./model": {
       "types": "./dist/model/index.d.ts",
       "import": "./dist/model/index.js"

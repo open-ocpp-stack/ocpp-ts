@@ -38,6 +38,13 @@ const schemaDirectories = new Map([
 ]);
 const schemaSetModule = /^validation\/(?:generated\/)?(v\d+)\.ts$/;
 
+const labMayImport = (path) =>
+  path.startsWith("lab/") ||
+  path.startsWith("model/") ||
+  path.startsWith("transports/websocket/core/") ||
+  path === "rpc/ports.ts" ||
+  path === "rpc/handshake.ts";
+
 export function checkGraph(graph, entries) {
   // Without its rule, a new version could reach any other version's schemas.
   for (const path of graph.keys()) {
@@ -50,6 +57,19 @@ export function checkGraph(graph, entries) {
     ["JSON entry point", (path) => entries.includes(path), soap],
     ["Model/RPC", (path) => ["model", "rpc"].includes(layer(path)), soap],
     ["SDK runtime", (path) => layer(path) !== "lab", (path) => names(path).includes("simulator")],
+    // The Lab reaches a socket and the ports, never an endpoint, a session, a
+    // schema set or a nominal transport (#32); and nothing reaches the Lab.
+    [
+      "Lab",
+      (path) => layer(path) === "lab",
+      (path) =>
+        /^rpc\/(?:endpoint|session|engine|inbound|outbound|in-flight|history|handlers|middleware|operations|json-channel|orphans)\.ts$/.test(
+          path,
+        ) ||
+        (path.startsWith("transports/") && !path.startsWith("transports/websocket/core/")) ||
+        /^validation\/(?:generated\/|v\d)/.test(path),
+    ],
+    ["SDK outside the Lab", (path) => layer(path) !== "lab", (path) => layer(path) === "lab"],
     ["Toolkit", (path) => layer(path) === "toolkit", (path) => names(path).includes("viewer")],
     // The engine stays extractable: no other SDK layer, no node:* module, no package.
     [
@@ -80,6 +100,17 @@ export function checkGraph(graph, entries) {
       (path) => path.startsWith("../") && !path.startsWith(directory),
     ]),
   ];
+  // What the Lab imports directly is an allowlist, so that a module added
+  // later is outside it until someone puts it in (#32); the rule above
+  // still bounds what those modules reach in turn.
+  for (const [from, targets] of graph) {
+    if (layer(from) !== "lab") continue;
+    for (const target of targets) {
+      if (!labMayImport(target)) {
+        throw new Error("Lab dependency not allowed: " + from + " -> " + target);
+      }
+    }
+  }
   for (const [name, applies, forbidden] of rules) {
     for (const start of graph.keys()) {
       if (!applies(start)) continue;

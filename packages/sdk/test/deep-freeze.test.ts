@@ -29,6 +29,21 @@ describe("deepFreeze", () => {
     expect(isDeepFrozen(value)).toBe(true);
   });
 
+  it("freezes a value nested deeper than the call stack would allow", () => {
+    // JSON.parse reads this; a recursive walk overflows the stack on it.
+    const depth = 200_000;
+    const value = JSON.parse("[".repeat(depth) + "{}" + "]".repeat(depth)) as unknown[];
+
+    expect(deepFreeze(value)).toBe(value);
+
+    let node: unknown = value;
+    for (let level = 0; level < depth; level += 1) {
+      expect(Object.isFrozen(node)).toBe(true);
+      node = (node as unknown[])[0];
+    }
+    expect(Object.isFrozen(node)).toBe(true);
+  });
+
   it("returns the value it was given", () => {
     const value = { child: {} };
     expect(deepFreeze(value)).toBe(value);

@@ -645,6 +645,7 @@ const consumerScripts = new Map([
 const entryPoints = new Map([
   [".", "index"],
   ["./compatibility", "compatibility/index"],
+  ["./lab", "lab/index"],
   ["./model", "model/index"],
   ["./model/v12", "model/v12"],
   ["./model/v15", "model/v15"],
@@ -931,6 +932,9 @@ try {
     "compatibility/path",
     "compatibility/profile",
     "compatibility/protected",
+    "lab/connect",
+    "lab/connection",
+    "lab/listen",
     "rpc/actions",
     "rpc/call-error",
     "rpc/compatibility",

@@ -34,6 +34,11 @@ for (const [start, target, entries, expected] of [
   ["wire/index.ts", "@vendor/ocpp-simulator", [], /SDK runtime/],
   ["toolkit/index.ts", "viewer/index.ts", [], /Toolkit/],
   ["transports/memory.ts", "transports/websocket/core/identity.ts", [], /Memory transport/],
+  ["lab/index.ts", "rpc/endpoint.ts", [], /Lab/],
+  ["lab/index.ts", "rpc/session.ts", [], /Lab/],
+  ["lab/index.ts", "transports/websocket/listen.ts", [], /Lab/],
+  ["lab/index.ts", "validation/v16.ts", [], /Lab/],
+  ["rpc/index.ts", "lab/connection.ts", [], /SDK outside the Lab/],
 ]) {
   test("rejects a transitive edge from " + start + " to " + target, () => {
     const graph = new Map([
@@ -41,6 +46,31 @@ for (const [start, target, entries, expected] of [
       ["shared.ts", [target]],
     ]);
     assert.throws(() => checkGraph(graph, entries), expected);
+  });
+}
+
+test("allows the Lab to reach a socket, the ports and the model", () => {
+  checkGraph(
+    new Map([
+      ["lab/index.ts", ["lab/connection.ts", "rpc/ports.ts", "model/index.ts"]],
+      ["lab/connection.ts", ["transports/websocket/core/socket.ts"]],
+    ]),
+    [],
+  );
+});
+
+for (const target of [
+  "rpc/index.ts",
+  "rpc/validation-policy.ts",
+  "validation/index.ts",
+  "wire/index.ts",
+  "node:net",
+]) {
+  test("rejects a direct Lab import of " + target + " outside its allowlist", () => {
+    assert.throws(
+      () => checkGraph(new Map([["lab/connection.ts", [target]]]), []),
+      /Lab dependency not allowed/,
+    );
   });
 }
 
