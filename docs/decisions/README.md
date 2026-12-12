@@ -26,4 +26,4 @@ recommends. A decision that is replaced is not edited away: its status becomes
 | [0014](0014-opt-in-compatibility-profiles.md)                     | accepted                                    | Opt-in compatibility profiles                                       |
 | [0015](0015-handlers-and-middleware.md)                           | accepted                                    | Handlers and middleware of the sessions                             |
 | [0016](0016-websocket-transport-and-endpoint-events.md)           | accepted                                    | WebSocket transport and endpoint events                             |
-| [0017](0017-optional-soap-package-and-xml-policy.md)              | proposed                                    | Optional SOAP package and XML policy                                |
+| [0017](0017-optional-soap-package-and-xml-policy.md)              | accepted                                    | Optional SOAP package and XML policy                                |

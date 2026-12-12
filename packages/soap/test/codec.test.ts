@@ -301,7 +301,7 @@ describe("encodeSoapRequest and encodeSoapResponse", () => {
     });
     expect(
       refuse(
-        { connectorId: 1, meterValue: [{ timestamp: "t", sampledValue: [{}] }] },
+        { connectorId: 1, meterValue: [{ timestamp: "2026-01-01T00:00:00Z", sampledValue: [{}] }] },
         "MeterValues",
       ),
     ).toEqual({
@@ -309,7 +309,10 @@ describe("encodeSoapRequest and encodeSoapResponse", () => {
       error: { reason: "invalid-payload", path: "/meterValue/0/sampledValue/0/value" },
     });
     expect(
-      refuse({ connectorId: 1, meterValue: [{ timestamp: "t", sampledValue: [] }] }, "MeterValues"),
+      refuse(
+        { connectorId: 1, meterValue: [{ timestamp: "2026-01-01T00:00:00Z", sampledValue: [] }] },
+        "MeterValues",
+      ),
     ).toEqual({
       ok: false,
       error: { reason: "invalid-payload", path: "/meterValue/0/sampledValue" },
@@ -643,7 +646,7 @@ describe("decodeSoap", () => {
     });
     // Envelope, Body, the request, a meterValue, a sampledValue, its value: 6.
     const meter = request(
-      "<o:meterValuesRequest><o:connectorId>1</o:connectorId><o:meterValue><o:timestamp>t</o:timestamp>" +
+      "<o:meterValuesRequest><o:connectorId>1</o:connectorId><o:meterValue><o:timestamp>2026-01-01T00:00:00Z</o:timestamp>" +
         "<o:sampledValue><o:value>1</o:value></o:sampledValue></o:meterValue></o:meterValuesRequest>",
       {
         headers:
@@ -895,7 +898,7 @@ describe("decodeSoap", () => {
     // In the wrong order: idTag before connectorId.
     expect(
       start(
-        "<o:idTag>T</o:idTag><o:connectorId>1</o:connectorId><o:timestamp>t</o:timestamp><o:meterStart>0</o:meterStart>",
+        "<o:idTag>T</o:idTag><o:connectorId>1</o:connectorId><o:timestamp>2026-01-01T00:00:00Z</o:timestamp><o:meterStart>0</o:meterStart>",
       ),
     ).toMatchObject({ reason: "invalid-body", path: "/connectorId" });
     const meter = (inner: string) =>
@@ -909,7 +912,9 @@ describe("decodeSoap", () => {
         ),
       );
     expect(
-      meter("<o:meterValue><o:timestamp>t</o:timestamp><o:sampledValue/></o:meterValue>"),
+      meter(
+        "<o:meterValue><o:timestamp>2026-01-01T00:00:00Z</o:timestamp><o:sampledValue/></o:meterValue>",
+      ),
     ).toEqual({
       reason: "invalid-body",
       faultCode: "Sender",
@@ -917,8 +922,8 @@ describe("decodeSoap", () => {
     });
     expect(
       meter(
-        "<o:meterValue><o:timestamp>t</o:timestamp><o:sampledValue><o:value>1</o:value></o:sampledValue></o:meterValue>" +
-          "<o:meterValue><o:timestamp>t</o:timestamp><o:sampledValue><o:value>1</o:value><o:context>Trigger</o:context><o:unknown/></o:sampledValue></o:meterValue>",
+        "<o:meterValue><o:timestamp>2026-01-01T00:00:00Z</o:timestamp><o:sampledValue><o:value>1</o:value></o:sampledValue></o:meterValue>" +
+          "<o:meterValue><o:timestamp>2026-01-01T00:00:00Z</o:timestamp><o:sampledValue><o:value>1</o:value><o:context>Trigger</o:context><o:unknown/></o:sampledValue></o:meterValue>",
       ),
     ).toMatchObject({ path: "/meterValue/1/sampledValue/0" });
   });

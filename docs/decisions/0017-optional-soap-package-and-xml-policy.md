@@ -1,5 +1,5 @@
 ---
-status: "proposed"
+status: "accepted"
 date: 2026-12-12
 decision-makers: Julien Herr
 ---
@@ -55,8 +55,22 @@ dependency and the SDK as a peer, imports the SDK for types only, and
   WSDL gives the body element.
 - `chargeBoxIdentity`, the header each WSDL binds to every input, is required on a
   request, in the namespace of the service called.
-- A header block not understood and marked `mustUnderstand` is refused with the
-  `MustUnderstand` code (SOAP 1.2 Part 1 §5.2.3); one unmarked is ignored.
+- Header blocks follow the SOAP 1.2 processing model for the subset OCPP-S
+  needs (Part 1 §2.6): a block is namespace qualified; its `mustUnderstand` and
+  `relay` are `xsd:boolean`s; an endpoint plays the ultimate receiver and `next`,
+  and a block targeted at any other role is not processed. A block for this node
+  not understood and marked `mustUnderstand` is refused with the `MustUnderstand`
+  code (§5.2.3); one unmarked is ignored.
+- What the subset does not support is refused, never half-read: an
+  `encodingStyle` (document-literal only, `DataEncodingUnknown`), reference
+  parameters in an endpoint reference, which a reply would have to echo
+  (WS-Addressing SOAP Binding §2.3), a Fault whose action is neither SOAP's nor
+  WS-Addressing's, and a Fault outside the structure of Part 1 §5.4. `FaultTo` is
+  read and written. [SOAP codec](../soap.md#the-soap-12-and-ws-addressing-subset)
+  gives the table.
+- The encoder writes nothing the decoder refuses: every addressing value is
+  checked as the decoder reads it, a decimal is written exactly, a sparse list is
+  refused, and an `xsd:dateTime` must be in its lexical space on both sides.
 - The body is read against the XSD sequences the generator keeps: order,
   occurrence, lists, and the lexical space of `xsd:int`, `xsd:decimal`,
   `xsd:boolean`. Facets (lengths, enumerations) are the JSON validator's: a decoded
@@ -69,19 +83,32 @@ dependency and the SDK as a peer, imports the SDK for types only, and
 
 The policy is implementation policy, not an OCPP requirement, except where cited.
 
-| Input                                      | Outcome                            |
-| ------------------------------------------ | ---------------------------------- |
-| more than `maxBytes` UTF-8 bytes (256 KiB) | `too-large`, before any parsing    |
-| element depth above `maxDepth` (32)        | `too-deep`, by a linear scan first |
-| a document type declaration                | `doctype` (SOAP 1.2 Part 1 §5)     |
-| a processing instruction but the XML one   | `processing-instruction`           |
-| an entity reference not predefined         | `entity`; none is ever expanded    |
-| a character reference to a non-character   | `entity` (XML 1.0 §2.2)            |
-| not well formed, or an undeclared prefix   | `malformed-xml`                    |
+| Input                                                                                          | Outcome                                          |
+| ---------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| more than `maxBytes` UTF-8 bytes (256 KiB)                                                     | `too-large`, before any parsing                  |
+| element depth above `maxDepth` (32)                                                            | `too-deep`, by a linear scan first               |
+| more than `maxElements` elements (16,384)                                                      | `too-many-elements`, by the same scan            |
+| more than `maxAttributes` on one element (32), declarations included                           | `too-many-attributes`                            |
+| a raw character XML 1.0 §2.2 excludes                                                          | `malformed-xml`                                  |
+| a document type declaration                                                                    | `doctype` (SOAP 1.2 Part 1 §5)                   |
+| a processing instruction but the XML one                                                       | `processing-instruction`                         |
+| an entity reference not predefined                                                             | `entity`; none is ever expanded                  |
+| a character reference to a non-character                                                       | `entity` (XML 1.0 §2.2)                          |
+| not well formed, or an undeclared prefix                                                       | `malformed-xml`                                  |
+| a reserved prefix or name misbound, an attribute twice by expanded name, a QName of two colons | `malformed-xml` (Namespaces in XML 1.0 §3, §6.3) |
+| the validator or the parser throws                                                             | `malformed-xml`, never an exception              |
 
 The parser runs with entity processing off; the codec decodes the five predefined
-entities and character references itself. A `DOCTYPE` inside a comment or a CDATA
+entities and character references itself, normalizes line ends (XML 1.0 §2.11) and
+attribute values (§3.3.3), and resolves namespaces. An element that declares no
+namespace shares its parent's scope, so that a message costs one binding per
+declaration and never one copy per element. A `DOCTYPE` inside a comment or a CDATA
 section is refused too: the scan is conservative on purpose.
+
+What the codec adds to `fast-xml-parser` stops there: namespace resolution and the
+checks it implies, which the parser does not do, and the policy above. It is not
+meant to grow into a validating XML reader; a requirement beyond these is a reason
+to reconsider the parser, recorded here, rather than one more check around it.
 
 ### Consequences
 
@@ -98,9 +125,15 @@ section is refused too: the scan is conservative on purpose.
 
 `packages/soap/test/codec.test.ts` round-trips every operation of both 1.6 services
 in both directions and pins each refusal of the table above;
+`packages/soap/test/hardening.test.ts` pins the adversarial cases (namespaces,
+attributes, characters, resources, the SOAP subset, the encoder's refusals);
+`packages/soap/test/codec-properties.test.ts` checks that every message the encoder
+writes is read back in the receiving role, that only the four lexical forms of
+`xsd:boolean` are read, and that no text makes the decoder throw;
 `packages/soap/test/dialect.test.ts` holds the generated tables to the 1.6 JSON
 schemas (one difference: the WSDL lets `MeterValues.req` omit `meterValue`, which
-the JSON schema requires). Interoperability with an independent SOAP peer is #31's.
+the JSON schema requires; an OCPP-S validation of its own is #325).
+Interoperability with an independent SOAP peer is #31's, and closes #30.
 
 ## Pros and Cons of the Options
 
@@ -127,6 +160,8 @@ the JSON schema requires). Interoperability with an independent SOAP peer is #31
 
 [SOAP codec](../soap.md) documents the API. #31 adds the HTTP client and server,
 callback advertisement and their security; #55 adds the 1.2 and 1.5 dialects on the
-same `SoapDialect` shape. The OCPP 1.6 specification's own SOAP chapter is not
-cited here: its rules on the codec's points are to be checked against the pinned
-edition before this record is accepted.
+same `SoapDialect` shape. The owner accepted the package, its name and `fast-xml-parser`
+in the review of #323, with the XML and SOAP rules above. Chapter 8 of the OCPP 1.6
+specification, its SOAP binding, is not cited yet: the pinned edition could not be
+read where this was written, and its rules on these points are checked against it
+with the interoperability evidence of #31 before #30 closes.

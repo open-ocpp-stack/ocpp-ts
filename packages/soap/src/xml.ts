@@ -11,12 +11,35 @@ export interface XmlElement {
   /** The character data directly inside the element, entity references decoded. */
   readonly text: string;
   /** The prefixes in scope, to resolve a QName in text such as a Fault code. */
-  readonly namespaces: ReadonlyMap<string, string>;
+  readonly namespaces: XmlNamespaces;
+}
+
+/**
+ * The namespace bindings in scope of an element, `""` for the default one. An
+ * element shares the scope of its parent unless it declares a binding, so that
+ * a document costs one binding per declaration, not per element.
+ */
+interface XmlNamespaces {
+  get(prefix: string): string | undefined;
+}
+
+class Scope implements XmlNamespaces {
+  constructor(
+    private readonly own: ReadonlyMap<string, string>,
+    private readonly parent?: Scope,
+  ) {}
+
+  get(prefix: string): string | undefined {
+    // The chain is no longer than the depth the scan bounded.
+    return this.own.has(prefix) ? this.own.get(prefix) : this.parent?.get(prefix);
+  }
 }
 
 export type XmlRefusal =
   | "too-large"
   | "too-deep"
+  | "too-many-elements"
+  | "too-many-attributes"
   | "malformed-xml"
   | "doctype"
   | "processing-instruction"
@@ -25,6 +48,10 @@ export type XmlRefusal =
 export interface XmlLimits {
   readonly maxBytes: number;
   readonly maxDepth: number;
+  /** Elements in the document, counted by the scan before parsing. */
+  readonly maxElements: number;
+  /** Attributes of one element, namespace declarations included. */
+  readonly maxAttributes: number;
 }
 
 type ParsedNode = Record<string, unknown>;
@@ -89,13 +116,17 @@ const isXmlChar = (code: number) =>
   (code >= 0x10000 && code <= 0x10ffff);
 
 /**
- * The element depth of a document, read without building it, so that the parser
- * is never handed a nesting it would recurse into without bound. `undefined`
- * when the markup cannot be scanned: the validator then says why.
+ * The element depth and count of a document, read without building it, so that
+ * the parser is never handed a nesting it would recurse into without bound. An
+ * empty-element tag counts as an element one level down. `undefined` when the
+ * markup cannot be scanned: the validator then says why.
  */
-function depthOf(text: string, bound: number): number | "too-deep" | undefined {
+function scan(
+  text: string,
+  limits: XmlLimits,
+): "too-deep" | "too-many-elements" | "ok" | undefined {
   let depth = 0;
-  let deepest = 0;
+  let elements = 0;
   let at = text.indexOf("<");
   while (at >= 0) {
     if (text.startsWith("<!--", at)) {
@@ -120,16 +151,16 @@ function depthOf(text: string, bound: number): number | "too-deep" | undefined {
       else if (char === ">") break;
     }
     if (end >= text.length) return undefined;
-    const tag = text.slice(at, end + 1);
-    if (tag.startsWith("</")) depth -= 1;
-    else if (!tag.startsWith("<?") && !tag.startsWith("<!") && !tag.endsWith("/>")) {
-      depth += 1;
-      deepest = Math.max(deepest, depth);
-      if (deepest > bound) return "too-deep";
+    if (text[at + 1] === "/") depth -= 1;
+    else if (text[at + 1] !== "?" && text[at + 1] !== "!") {
+      elements += 1;
+      if (elements > limits.maxElements) return "too-many-elements";
+      if (depth + 1 > limits.maxDepth) return "too-deep";
+      if (text[end - 1] !== "/") depth += 1;
     }
     at = text.indexOf("<", end + 1);
   }
-  return deepest;
+  return "ok";
 }
 
 /**
@@ -143,63 +174,91 @@ export function readXml(
   limits: XmlLimits,
 ): { ok: true; value: XmlElement } | { ok: false; error: XmlRefusal } {
   if (encoder.encode(text).byteLength > limits.maxBytes) return { ok: false, error: "too-large" };
-  const body = text.startsWith("﻿") ? text.slice(1) : text;
+  const bom = text.startsWith("\uFEFF") ? text.slice(1) : text;
+  // Characters XML 1.0 §2.2 excludes, raw: no reference can make them legal.
+  if (!isXmlText(bom)) return { ok: false, error: "malformed-xml" };
+  // End-of-line handling (XML 1.0 §2.11), before any markup is read.
+  const body = bom.replace(/\r\n?/g, "\n");
   const declaration = /^<\?xml\s[^?]*\?>/.exec(body);
   const rest = declaration === null ? body : body.slice(declaration[0].length);
   if (/<!DOCTYPE/.test(rest) || /<!ENTITY/.test(rest)) return { ok: false, error: "doctype" };
   if (rest.includes("<?")) return { ok: false, error: "processing-instruction" };
-  const depth = depthOf(rest, limits.maxDepth);
-  if (depth === "too-deep") return { ok: false, error: "too-deep" };
-  if (depth === undefined || XMLValidator.validate(body) !== true) {
+  const shape = scan(rest, limits);
+  if (shape === "too-deep" || shape === "too-many-elements") return { ok: false, error: shape };
+  let nodes: ParsedNode[];
+  try {
+    if (shape === undefined || XMLValidator.validate(body) !== true) {
+      return { ok: false, error: "malformed-xml" };
+    }
+    nodes = parser.parse(body) as ParsedNode[];
+  } catch {
+    // The validator accepted it and the parser did not: still the sender's.
     return { ok: false, error: "malformed-xml" };
   }
-  const nodes = parser.parse(body) as ParsedNode[];
   const elements = nodes.filter((node) => elementName(node) !== undefined);
   if (elements.length !== 1) return { ok: false, error: "malformed-xml" };
-  const scope = new Map([["xml", XML_NAMESPACE]]);
-  const root = toElement(elements[0]!, scope);
-  return root === "entity"
-    ? { ok: false, error: "entity" }
-    : root === undefined
-      ? { ok: false, error: "malformed-xml" }
-      : { ok: true, value: root };
+  const root = toElement(elements[0]!, new Scope(new Map([["xml", XML_NAMESPACE]])), limits);
+  return typeof root === "string" ? { ok: false, error: root } : { ok: true, value: root };
 }
 
 function elementName(node: ParsedNode): string | undefined {
   return Object.keys(node).find((key) => key !== ":@" && key !== "#text" && key !== "#cdata");
 }
 
-function toElement(
-  node: ParsedNode,
-  outer: ReadonlyMap<string, string>,
-): XmlElement | "entity" | undefined {
+// Namespaces in XML 1.0 §3 (QName): one colon at most, never at an end.
+const qname = /^[^:]+(?::[^:]+)?$/;
+
+/**
+ * The binding a declaration makes, or `undefined` when Namespaces in XML 1.0 §3
+ * forbids it: `xmlns` is never declared, `xml` only to its own name, no other
+ * prefix nor the default to either reserved name, and no prefix to `""`.
+ */
+function binding(prefix: string, uri: string): boolean {
+  if (prefix === "xmlns" || uri === XMLNS) return false;
+  if (prefix === "xml") return uri === XML_NAMESPACE;
+  if (uri === XML_NAMESPACE) return false;
+  return prefix === "" || uri !== "";
+}
+
+type ElementOutcome = XmlElement | "entity" | "malformed-xml" | "too-many-attributes";
+
+function toElement(node: ParsedNode, outer: Scope, limits: XmlLimits): ElementOutcome {
   const name = elementName(node)!;
-  const raw = (node[":@"] ?? {}) as Record<string, string>;
-  const scope = new Map(outer);
-  const attributes = new Map<string, string>();
+  if (!qname.test(name)) return "malformed-xml";
+  const raw = Object.entries((node[":@"] ?? {}) as Record<string, string>);
+  if (raw.length > limits.maxAttributes) return "too-many-attributes";
+  const declared = new Map<string, string>();
   const plain: [string, string][] = [];
-  for (const [key, value] of Object.entries(raw)) {
-    const decoded = decodeReferences(value);
+  for (const [key, value] of raw) {
+    if (!qname.test(key)) return "malformed-xml";
+    // Attribute-value normalization (XML 1.0 §3.3.3): a literal white space
+    // character is a space, a character reference is kept.
+    const decoded = decodeReferences(value.replace(/[\t\n]/g, " "));
     if (decoded === undefined) return "entity";
-    if (key === "xmlns") scope.set("", decoded);
-    else if (key.startsWith("xmlns:")) {
-      if (decoded === "") return undefined;
-      scope.set(key.slice(6), decoded);
-    } else plain.push([key, decoded]);
+    const prefix = key === "xmlns" ? "" : key.startsWith("xmlns:") ? key.slice(6) : undefined;
+    if (prefix === undefined) plain.push([key, decoded]);
+    else if (!binding(prefix, decoded)) return "malformed-xml";
+    else declared.set(prefix, decoded);
   }
+  const scope = declared.size === 0 ? outer : new Scope(declared, outer);
+  const attributes = new Map<string, string>();
   for (const [key, value] of plain) {
     const colon = key.indexOf(":");
-    if (colon < 0) {
-      attributes.set(key, value);
-      continue;
+    let expanded = key;
+    if (colon >= 0) {
+      const uri = scope.get(key.slice(0, colon));
+      if (uri === undefined || uri === "") return "malformed-xml";
+      expanded = `{${uri}}${key.slice(colon + 1)}`;
     }
-    const uri = scope.get(key.slice(0, colon));
-    if (uri === undefined || uri === XMLNS) return undefined;
-    attributes.set(`{${uri}}${key.slice(colon + 1)}`, value);
+    // Unique by expanded name, not by spelling (Namespaces in XML 1.0 §6.3).
+    if (attributes.has(expanded)) return "malformed-xml";
+    attributes.set(expanded, value);
   }
   const colon = name.indexOf(":");
-  const uri = scope.get(colon < 0 ? "" : name.slice(0, colon));
-  if (colon >= 0 && uri === undefined) return undefined;
+  const prefix = colon < 0 ? "" : name.slice(0, colon);
+  if (prefix === "xmlns") return "malformed-xml";
+  const uri = scope.get(prefix);
+  if (colon >= 0 && (uri === undefined || uri === "")) return "malformed-xml";
   const children: XmlElement[] = [];
   let text = "";
   for (const child of (node[name] ?? []) as ParsedNode[]) {
@@ -210,8 +269,8 @@ function toElement(
     } else if ("#cdata" in child) {
       for (const part of child["#cdata"] as ParsedNode[]) text += String(part["#text"] ?? "");
     } else if (elementName(child) !== undefined) {
-      const element = toElement(child, scope);
-      if (element === undefined || element === "entity") return element;
+      const element = toElement(child, scope, limits);
+      if (typeof element === "string") return element;
       children.push(element);
     }
   }
@@ -225,14 +284,19 @@ function toElement(
   };
 }
 
-/** Escapes character data and attribute values (XML 1.0 §2.4, §3.3.3). */
+/**
+ * Escapes character data and attribute values (XML 1.0 §2.4, §3.3.3): `\r`
+ * would be read as `\n`, and a tab or a line feed in an attribute as a space.
+ */
 export function escapeXml(value: string): string {
   return value
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
-    .replace(/\r/g, "&#13;");
+    .replace(/\r/g, "&#13;")
+    .replace(/\t/g, "&#9;")
+    .replace(/\n/g, "&#10;");
 }
 
 /** Whether a string can be written as XML character data at all. */

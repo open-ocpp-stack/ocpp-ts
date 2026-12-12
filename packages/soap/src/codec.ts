@@ -20,6 +20,12 @@ export const WSA_ANONYMOUS = "http://www.w3.org/2005/08/addressing/anonymous";
 /** The action of a SOAP Fault (WS-Addressing SOAP Binding §6). */
 export const WSA_FAULT_ACTION = "http://www.w3.org/2005/08/addressing/soap/fault";
 const WSA_REPLY = "http://www.w3.org/2005/08/addressing/reply";
+/** The action of a fault WS-Addressing itself defines (WS-Addressing Core §6). */
+const WSA_GENERIC_FAULT_ACTION = "http://www.w3.org/2005/08/addressing/fault";
+// The roles of SOAP 1.2 Part 1 §2.2: an endpoint of OCPP-S is the ultimate
+// receiver and the next node, and plays no other.
+const ROLE_NEXT = `${SOAP12_NAMESPACE}/role/next`;
+const ROLE_ULTIMATE = `${SOAP12_NAMESPACE}/role/ultimateReceiver`;
 
 /** Bounds on a message the codec reads, checked before it is parsed. */
 export interface SoapLimits {
@@ -27,10 +33,18 @@ export interface SoapLimits {
   readonly maxBytes?: number;
   /** Element nesting, the envelope counting 1. Default 32. */
   readonly maxDepth?: number;
+  /** Elements in the whole message. Default 16,384. */
+  readonly maxElements?: number;
+  /** Attributes of one element, namespace declarations included. Default 32. */
+  readonly maxAttributes?: number;
 }
 
-const DEFAULT_MAX_BYTES = 262_144;
-const DEFAULT_MAX_DEPTH = 32;
+const DEFAULT_LIMITS = {
+  maxBytes: 262_144,
+  maxDepth: 32,
+  maxElements: 16_384,
+  maxAttributes: 32,
+} as const;
 
 /** The WS-Addressing headers of a request. */
 export interface SoapRequestAddressing {
@@ -41,6 +55,8 @@ export interface SoapRequestAddressing {
   readonly from?: string;
   /** Where the response goes. Default: the anonymous address. */
   readonly replyTo?: string;
+  /** Where a Fault goes, when not to `replyTo`. */
+  readonly faultTo?: string;
 }
 
 /** The WS-Addressing headers of a response or a Fault. */
@@ -123,10 +139,17 @@ export interface SoapFaultOptions {
   readonly addressing?: SoapReplyAddressing;
 }
 
-/** Why a message could not be written: a programmer's input the codec refuses. */
+/**
+ * Why a message could not be written: a programmer's input the codec refuses.
+ * Whatever the encoder writes, `decodeSoap` reads back in the receiving role,
+ * within the default limits.
+ */
 export interface SoapEncodeFailure {
-  readonly reason: "unknown-action" | "invalid-payload" | "invalid-text";
-  /** JSON Pointer to the payload member refused, `""` for the root. */
+  readonly reason: "unknown-action" | "invalid-payload" | "invalid-text" | "invalid-addressing";
+  /**
+   * JSON Pointer to the payload member refused, `""` for the root, or the name
+   * of the header refused.
+   */
   readonly path?: string;
 }
 
@@ -136,6 +159,8 @@ export type SoapDecodeRefusal =
   | "version-mismatch"
   | "header-not-understood"
   | "invalid-header"
+  | "unsupported-header"
+  | "unsupported-encoding"
   | "unknown-operation"
   | "action-mismatch"
   | "invalid-body"
@@ -159,6 +184,7 @@ export interface SoapRequestHeaders {
   readonly to?: string;
   readonly from?: string;
   readonly replyTo?: string;
+  readonly faultTo?: string;
 }
 
 export interface SoapReplyHeaders {
@@ -219,12 +245,24 @@ export function encodeSoapRequest<V extends SoapVersion, S extends Role, A exten
     : undefined;
   if (operation === undefined) return fail({ reason: "unknown-action" });
   const { addressing } = options;
+  const invalid = checkAddressing([
+    ["MessageID", addressing.messageId, true],
+    ["To", addressing.to, true],
+    ["From", addressing.from, false],
+    ["ReplyTo", addressing.replyTo, false],
+    ["FaultTo", addressing.faultTo, false],
+  ]);
+  if (invalid !== undefined) return invalid;
+  if (typeof options.chargeBoxIdentity !== "string") {
+    return fail({ reason: "invalid-addressing", path: "chargeBoxIdentity" });
+  }
   const headers = [
     element("o:chargeBoxIdentity", options.chargeBoxIdentity),
     wsa("Action", operation.request.action),
     wsa("MessageID", addressing.messageId),
     ...(addressing.from === undefined ? [] : [address("From", addressing.from)]),
     address("ReplyTo", addressing.replyTo ?? WSA_ANONYMOUS),
+    ...(addressing.faultTo === undefined ? [] : [address("FaultTo", addressing.faultTo)]),
     wsa("To", addressing.to),
   ];
   return envelope(
@@ -246,6 +284,8 @@ export function encodeSoapResponse<V extends SoapVersion, S extends Role, A exte
     ? service.operations[options.action]
     : undefined;
   if (operation === undefined) return fail({ reason: "unknown-action" });
+  const invalid = checkReplyAddressing(options.addressing);
+  if (invalid !== undefined) return invalid;
   const headers = [wsa("Action", operation.response.action), ...replyHeaders(options.addressing)];
   return envelope(
     service,
@@ -261,6 +301,14 @@ export function encodeSoapFault(options: SoapFaultOptions): Result<string, SoapE
   if (!FAULT_CODES.includes(options.code)) return fail({ reason: "invalid-text" });
   const lang = options.lang ?? "en";
   const subcodes = options.subcodes ?? [];
+  if (options.addressing !== undefined) {
+    const invalid = checkReplyAddressing(options.addressing);
+    if (invalid !== undefined) return invalid;
+  }
+  // xsd:language, as SOAP 1.2 Part 1 §5.4.2.1 types xml:lang.
+  if (typeof lang !== "string" || !/^[A-Za-z]{1,8}(?:-[A-Za-z0-9]{1,8})*$/.test(lang)) {
+    return fail({ reason: "invalid-text" });
+  }
   const parts = [
     options.reason,
     lang,
@@ -269,7 +317,16 @@ export function encodeSoapFault(options: SoapFaultOptions): Result<string, SoapE
   if (!parts.every((part) => typeof part === "string" && isXmlText(part))) {
     return fail({ reason: "invalid-text" });
   }
-  if (!subcodes.every(({ local }) => /^[A-Za-z_][A-Za-z0-9_.-]*$/.test(local))) {
+  // An NCName, in a namespace a prefix can be bound to (Namespaces in XML 1.0 §3).
+  if (
+    !subcodes.every(
+      ({ namespace, local }) =>
+        /^[A-Za-z_][A-Za-z0-9_.-]*$/.test(local) &&
+        namespace !== "" &&
+        namespace !== "http://www.w3.org/XML/1998/namespace" &&
+        namespace !== "http://www.w3.org/2000/xmlns/",
+    )
+  ) {
     return fail({ reason: "invalid-text" });
   }
   let code = `<s:Value>s:${options.code}</s:Value>`;
@@ -298,6 +355,37 @@ export function encodeSoapFault(options: SoapFaultOptions): Result<string, SoapE
 export function soapContentType(action: string): string {
   return `application/soap+xml; charset=utf-8; action="${action.replace(/["\\]/g, "\\$&")}"`;
 }
+
+// XML Schema Part 2 §4.3.6, `collapse`: what the decoder makes of an anyURI.
+const collapse = (text: string) => text.replace(/[ \t\r\n]+/g, " ").replace(/^ | $/g, "");
+
+/**
+ * The first header value the decoder would not read back as given: not a
+ * string, not XML text, empty, or not already collapsed as an `xsd:anyURI`.
+ */
+function checkAddressing(
+  entries: readonly (readonly [string, unknown, boolean])[],
+): { readonly ok: false; readonly error: SoapEncodeFailure } | undefined {
+  for (const [path, value, required] of entries) {
+    if (value === undefined && !required) continue;
+    if (
+      typeof value !== "string" ||
+      !isXmlText(value) ||
+      value === "" ||
+      collapse(value) !== value
+    ) {
+      return fail({ reason: "invalid-addressing", path });
+    }
+  }
+  return undefined;
+}
+
+const checkReplyAddressing = (addressing: SoapReplyAddressing) =>
+  checkAddressing([
+    ["MessageID", addressing.messageId, false],
+    ["RelatesTo", addressing.relatesTo, true],
+    ["To", addressing.to, false],
+  ]);
 
 function replyHeaders(addressing: SoapReplyAddressing): string[] {
   return [
@@ -375,9 +463,10 @@ function writeComplex(
       if (!Array.isArray(member) || (member.length === 0 && !field.optional)) {
         throw new EncodeError("invalid-payload", at);
       }
-      member.forEach((item, index) => {
-        content += writeField(service, field, item, pointer(at, index));
-      });
+      // An index, not `forEach`: a hole of a sparse array is a missing item.
+      for (let index = 0; index < member.length; index += 1) {
+        content += writeField(service, field, member[index], pointer(at, index));
+      }
     } else content += writeField(service, field, member, at);
   }
   return `<o:${name}>${content}</o:${name}>`;
@@ -395,8 +484,9 @@ function writeField(service: SoapService, field: SoapField, value: unknown, path
 
 // `type` is a primitive of the dialect: the generator admits no other.
 function writePrimitive(type: string, value: unknown): string | undefined {
-  if (type === "string" || type === "dateTime") {
-    return typeof value === "string" ? value : undefined;
+  if (type === "string") return typeof value === "string" ? value : undefined;
+  if (type === "dateTime") {
+    return typeof value === "string" && DATE_TIME.test(value) ? value : undefined;
   }
   if (type === "integer") {
     return Number.isInteger(value) && isInt32(value as number) ? String(value) : undefined;
@@ -409,11 +499,25 @@ function writePrimitive(type: string, value: unknown): string | undefined {
 
 const isInt32 = (value: number) => value >= -2_147_483_648 && value <= 2_147_483_647;
 
-/** A finite number in the lexical space of `xsd:decimal`, which has no exponent. */
+// The lexical space of xsd:dateTime (XML Schema Part 2 §3.2.7.1), with 24:00:00.
+const DATE_TIME =
+  /^-?(?:[1-9][0-9]{4,}|[0-9]{4})-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\.[0-9]+)?|24:00:00(?:\.0+)?)(?:Z|[+-](?:(?:0[0-9]|1[0-3]):[0-5][0-9]|14:00))?$/;
+
+/**
+ * A finite number in the lexical space of `xsd:decimal`, which has no exponent:
+ * the digits of its shortest round-trip form, the point moved by the exponent,
+ * so that `Number` reads the same value back however small or large it is.
+ */
 function plainDecimal(value: number): string {
   const text = String(Object.is(value, -0) ? 0 : value);
-  if (!/e/i.test(text)) return text;
-  return value.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 100 });
+  const parts = /^(-?)([0-9])(?:\.([0-9]+))?e([+-][0-9]+)$/.exec(text);
+  if (parts === null) return text;
+  const [, sign, lead, fraction = "", exponent] = parts;
+  const digits = lead! + fraction;
+  const point = 1 + Number(exponent);
+  if (point <= 0) return `${sign}0.${"0".repeat(-point)}${digits}`;
+  if (point >= digits.length) return sign + digits + "0".repeat(point - digits.length);
+  return `${sign}${digits.slice(0, point)}.${digits.slice(point)}`;
 }
 
 // ---------------------------------------------------------------- decoding
@@ -439,20 +543,19 @@ export function decodeSoap(
   text: string,
   options: SoapDecodeOptions,
 ): Result<SoapMessage, SoapDecodeFailure> {
-  const maxBytes = options.limits?.maxBytes ?? DEFAULT_MAX_BYTES;
-  const maxDepth = options.limits?.maxDepth ?? DEFAULT_MAX_DEPTH;
-  for (const [name, limit] of [
-    ["maxBytes", maxBytes],
-    ["maxDepth", maxDepth],
-  ] as const) {
+  const limits = { ...DEFAULT_LIMITS };
+  for (const name of Object.keys(DEFAULT_LIMITS) as (keyof typeof DEFAULT_LIMITS)[]) {
+    const limit = options.limits?.[name] ?? DEFAULT_LIMITS[name];
     if (!Number.isSafeInteger(limit) || limit < 1) {
       throw new TypeError(`${name} must be a positive integer`);
     }
+    (limits as Record<string, number>)[name] = limit;
   }
   if (options.role !== "csms" && options.role !== "station") {
     throw new TypeError('role must be "csms" or "station"');
   }
-  const read = readXml(text, { maxBytes, maxDepth });
+  if (typeof text !== "string") throw new TypeError("A message is a string");
+  const read = readXml(text, limits);
   if (!read.ok) return fail({ reason: read.error, faultCode: "Sender" });
   try {
     return { ok: true, value: decodeEnvelope(dialect, read.value, options.role) };
@@ -481,6 +584,7 @@ function decodeEnvelope(dialect: SoapDialect, root: XmlElement, role: Role): Soa
     );
   }
   if (!isWhitespace(root.text)) throw refuse("not-an-envelope");
+  checkEnvelopeAttributes(root);
   const parts = root.children;
   const [first, second] = parts;
   const header = first?.uri === SOAP12_NAMESPACE && first.local === "Header" ? first : undefined;
@@ -495,11 +599,25 @@ function decodeEnvelope(dialect: SoapDialect, root: XmlElement, role: Role): Soa
   ) {
     throw refuse("not-an-envelope");
   }
+  if (header !== undefined) checkEnvelopeAttributes(header);
+  checkEnvelopeAttributes(body);
   const [content, ...extra] = body.children;
   if (content === undefined || extra.length > 0) throw refuse("not-an-envelope");
+  // Document-literal only: the WSDLs name no encoding (SOAP 1.2 Part 1 §5.1.1).
+  if (content.attributes.has(SOAP_ATTRIBUTE("encodingStyle"))) {
+    throw refuse("unsupported-encoding", undefined, "DataEncodingUnknown");
+  }
 
   if (content.uri === SOAP12_NAMESPACE && content.local === "Fault") {
     const headers = readHeaders(header, new Set());
+    // A SOAP fault, or a fault of WS-Addressing's own: the WSDLs declare none.
+    if (
+      headers.action !== undefined &&
+      headers.action !== WSA_FAULT_ACTION &&
+      headers.action !== WSA_GENERIC_FAULT_ACTION
+    ) {
+      throw refuse("action-mismatch", "Action");
+    }
     return {
       kind: "fault",
       addressing: {
@@ -538,6 +656,7 @@ function decodeEnvelope(dialect: SoapDialect, root: XmlElement, role: Role): Soa
         ...(headers.to === undefined ? {} : { to: headers.to }),
         ...(headers.from === undefined ? {} : { from: headers.from }),
         ...(headers.replyTo === undefined ? {} : { replyTo: headers.replyTo }),
+        ...(headers.faultTo === undefined ? {} : { faultTo: headers.faultTo }),
       },
       payload,
     };
@@ -571,6 +690,7 @@ interface Headers {
   to?: string;
   from?: string;
   replyTo?: string;
+  faultTo?: string;
   chargeBoxIdentity?: string;
 }
 
@@ -578,25 +698,65 @@ const ADDRESS_HEADERS = new Set(["From", "ReplyTo", "FaultTo"]);
 const TEXT_HEADERS = new Set(["Action", "MessageID", "RelatesTo", "To"]);
 
 /**
- * Reads the header blocks. A block of WS-Addressing or `chargeBoxIdentity` (of
- * the namespaces in `identity`) is understood; any other one marked
- * `mustUnderstand` is refused with a MustUnderstand fault (SOAP 1.2 Part 1
- * §5.2.3), and an unmarked one is ignored.
+ * Envelope, Header and Body take namespace-qualified attributes only, and never
+ * `encodingStyle` (SOAP 1.2 Part 1 §5.1, §5.2, §5.3).
+ */
+function checkEnvelopeAttributes(element: XmlElement): void {
+  for (const key of element.attributes.keys()) {
+    if (!key.startsWith("{") || key === SOAP_ATTRIBUTE("encodingStyle")) {
+      throw refuse("not-an-envelope");
+    }
+  }
+}
+
+/** An `xsd:boolean` attribute of SOAP: absent is false, any other lexical form is refused. */
+function soapBoolean(block: XmlElement, local: string): boolean {
+  const value = block.attributes.get(SOAP_ATTRIBUTE(local));
+  if (value === undefined) return false;
+  const read = readBoolean(collapse(value));
+  if (read === undefined) throw refuse("invalid-header", block.local);
+  return read;
+}
+
+/**
+ * Whether a header block is for this node (SOAP 1.2 Part 1 §2.2, §5.2.2): no
+ * `role` is the ultimate receiver; `next` and `ultimateReceiver` are the roles
+ * an OCPP-S endpoint plays, and any other, `none` included, is not one of them.
+ */
+function targetsThisNode(block: XmlElement): boolean {
+  const role = block.attributes.get(SOAP_ATTRIBUTE("role"));
+  if (role === undefined) return true;
+  const value = collapse(role);
+  return value === ROLE_NEXT || value === ROLE_ULTIMATE;
+}
+
+/**
+ * Reads the header blocks, under SOAP 1.2 Part 1 §2.6 for the subset OCPP-S
+ * needs. A block must be namespace qualified, and its `mustUnderstand` and
+ * `relay` a boolean. A block targeted at another role is not processed, even
+ * one of the headers below. Of those targeted here, WS-Addressing's and
+ * `chargeBoxIdentity` (of the namespaces in `identity`) are understood; any
+ * other one marked `mustUnderstand` is refused with a MustUnderstand fault
+ * (§5.2.3), and an unmarked one is ignored.
  */
 function readHeaders(header: XmlElement | undefined, identity: ReadonlySet<string>): Headers {
   const headers: Headers = {};
   const seen = new Set<string>();
   for (const block of header?.children ?? []) {
+    if (block.uri === "") throw refuse("invalid-header", block.local);
+    const mustUnderstand = soapBoolean(block, "mustUnderstand");
+    soapBoolean(block, "relay");
+    if (!targetsThisNode(block)) continue;
     const understood =
       (block.uri === WSA_NAMESPACE &&
         (TEXT_HEADERS.has(block.local) || ADDRESS_HEADERS.has(block.local))) ||
       (identity.has(block.uri) && block.local === "chargeBoxIdentity");
     if (!understood) {
-      const mustUnderstand = block.attributes.get(SOAP_ATTRIBUTE("mustUnderstand"));
-      if (mustUnderstand === "true" || mustUnderstand === "1") {
-        throw refuse("header-not-understood", block.local, "MustUnderstand");
-      }
+      if (mustUnderstand) throw refuse("header-not-understood", block.local, "MustUnderstand");
       continue;
+    }
+    if (block.attributes.has(SOAP_ATTRIBUTE("encodingStyle"))) {
+      throw refuse("unsupported-encoding", block.local, "DataEncodingUnknown");
     }
     if (seen.has(block.local)) throw refuse("invalid-header", block.local);
     seen.add(block.local);
@@ -606,10 +766,12 @@ function readHeaders(header: XmlElement | undefined, identity: ReadonlySet<strin
     }
     if (block.local === "RelatesTo") {
       const type = block.attributes.get("RelationshipType");
-      if (type !== undefined && type !== WSA_REPLY) throw refuse("invalid-header", block.local);
+      if (type !== undefined && collapse(type) !== WSA_REPLY) {
+        throw refuse("invalid-header", block.local);
+      }
     }
     if (TEXT_HEADERS.has(block.local)) {
-      const value = leafText(block, block.local).trim();
+      const value = collapse(leafText(block, block.local));
       if (value === "") throw refuse("invalid-header", block.local);
       const key = (
         { Action: "action", MessageID: "messageId", RelatesTo: "relatesTo", To: "to" } as const
@@ -617,20 +779,43 @@ function readHeaders(header: XmlElement | undefined, identity: ReadonlySet<strin
       headers[key] = value;
       continue;
     }
-    const [inner, ...rest] = block.children;
-    if (inner?.uri !== WSA_NAMESPACE || inner.local !== "Address" || !isWhitespace(block.text)) {
-      throw refuse("invalid-header", block.local);
-    }
-    // Reference parameters and metadata may follow the address; none is read.
-    if (rest.some((item) => item.uri === WSA_NAMESPACE && item.local === "Address")) {
-      throw refuse("invalid-header", block.local);
-    }
-    const value = leafText(inner, block.local).trim();
-    if (value === "") throw refuse("invalid-header", block.local);
+    const value = readEndpointReference(block);
     if (block.local === "From") headers.from = value;
     else if (block.local === "ReplyTo") headers.replyTo = value;
+    else headers.faultTo = value;
   }
   return headers;
+}
+
+/**
+ * The address of an endpoint reference (WS-Addressing Core §2.2): `Address`,
+ * then at most one `ReferenceParameters` and one `Metadata`, then extensions.
+ * Reference parameters would have to be echoed as header blocks of the reply
+ * (WS-Addressing SOAP Binding §2.3), which this codec does not write: an
+ * endpoint reference that has any is refused rather than answered without.
+ */
+function readEndpointReference(block: XmlElement): string {
+  const [inner, ...rest] = block.children;
+  if (inner?.uri !== WSA_NAMESPACE || inner.local !== "Address" || !isWhitespace(block.text)) {
+    throw refuse("invalid-header", block.local);
+  }
+  const order = ["ReferenceParameters", "Metadata"];
+  let at = 0;
+  for (const item of rest) {
+    if (item.uri !== WSA_NAMESPACE) {
+      at = order.length;
+      continue;
+    }
+    const index = order.indexOf(item.local);
+    if (index < at) throw refuse("invalid-header", block.local);
+    at = index + 1;
+    if (item.local === "ReferenceParameters" && item.children.length > 0) {
+      throw refuse("unsupported-header", `${block.local}/ReferenceParameters`);
+    }
+  }
+  const value = collapse(leafText(inner, block.local));
+  if (value === "") throw refuse("invalid-header", block.local);
+  return value;
 }
 
 function leafText(element: XmlElement, path: string): string {
@@ -638,53 +823,71 @@ function leafText(element: XmlElement, path: string): string {
   return element.text;
 }
 
+/**
+ * Reads a Fault under SOAP 1.2 Part 1 §5.4: `Code`, `Reason`, then at most one
+ * each of `Node`, `Role` and `Detail`, in this order and nothing else; a `Code`
+ * or `Subcode` is a `Value` and at most one `Subcode`; a `Reason` is one or
+ * more `Text`, each with its `xml:lang`. `Detail` is not read.
+ */
 function readFault(fault: XmlElement): SoapFault {
   const invalid = () => refuse("invalid-fault");
-  const named = (local: string) =>
-    fault.children.filter((child) => child.uri === SOAP12_NAMESPACE && child.local === local);
-  const [codeElement, ...moreCodes] = named("Code");
-  const [reasonElement, ...moreReasons] = named("Reason");
-  if (codeElement === undefined || reasonElement === undefined) throw invalid();
-  if (moreCodes.length > 0 || moreReasons.length > 0) throw invalid();
-  const value = (parent: XmlElement): SoapQName => {
-    const [item] = parent.children.filter(
-      (child) => child.uri === SOAP12_NAMESPACE && child.local === "Value",
-    );
-    if (item === undefined || item.children.length > 0) throw invalid();
-    const qname = item.text.trim();
-    const colon = qname.indexOf(":");
-    const namespace = item.namespaces.get(colon < 0 ? "" : qname.slice(0, colon));
-    if (namespace === undefined) throw invalid();
-    return { namespace, local: colon < 0 ? qname : qname.slice(colon + 1) };
+  const soap = (element: XmlElement | undefined, local: string) =>
+    element !== undefined && element.uri === SOAP12_NAMESPACE && element.local === local;
+  const container = (element: XmlElement) => {
+    if (!isWhitespace(element.text)) throw invalid();
+    return element.children;
   };
-  const code = value(codeElement);
-  if (code.namespace !== SOAP12_NAMESPACE || !FAULT_CODES.includes(code.local as SoapFaultCode)) {
+  const leaf = (element: XmlElement) => {
+    if (element.children.length > 0) throw invalid();
+    return element.text;
+  };
+  const [codeElement, reasonElement, ...rest] = container(fault);
+  if (!soap(codeElement, "Code") || !soap(reasonElement, "Reason")) throw invalid();
+  let at = 0;
+  const optional = ["Node", "Role", "Detail"];
+  for (const item of rest) {
+    const index = optional.findIndex((local) => soap(item, local));
+    if (index < at) throw invalid();
+    if (optional[index] !== "Detail") leaf(item);
+    at = index + 1;
+  }
+  const value = (parent: XmlElement): { qname: SoapQName; sub?: XmlElement } => {
+    const [item, sub, ...more] = container(parent);
+    if (!soap(item, "Value") || more.length > 0) throw invalid();
+    if (sub !== undefined && !soap(sub, "Subcode")) throw invalid();
+    const text = collapse(leaf(item!));
+    const colon = text.indexOf(":");
+    const local = colon < 0 ? text : text.slice(colon + 1);
+    const namespace = item!.namespaces.get(colon < 0 ? "" : text.slice(0, colon));
+    if (namespace === undefined || namespace === "" || !/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(local)) {
+      throw invalid();
+    }
+    return { qname: { namespace, local }, ...(sub === undefined ? {} : { sub }) };
+  };
+  const code = value(codeElement!);
+  if (
+    code.qname.namespace !== SOAP12_NAMESPACE ||
+    !FAULT_CODES.includes(code.qname.local as SoapFaultCode)
+  ) {
     throw invalid();
   }
   const subcodes: SoapQName[] = [];
-  let parent = codeElement;
-  for (;;) {
-    const sub = parent.children.find(
-      (child) => child.uri === SOAP12_NAMESPACE && child.local === "Subcode",
-    );
-    if (sub === undefined) break;
-    subcodes.push(value(sub));
-    parent = sub;
+  for (let sub = code.sub; sub !== undefined;) {
+    const next = value(sub);
+    subcodes.push(next.qname);
+    sub = next.sub;
   }
-  const reasons = reasonElement.children.map((text) => {
+  const reasons = container(reasonElement!).map((text) => {
     const lang = text.attributes.get("{http://www.w3.org/XML/1998/namespace}lang");
-    if (text.uri !== SOAP12_NAMESPACE || text.local !== "Text" || lang === undefined) {
-      throw invalid();
-    }
-    if (text.children.length > 0) throw invalid();
-    return { lang, text: text.text };
+    if (!soap(text, "Text") || lang === undefined) throw invalid();
+    return { lang, text: leaf(text) };
   });
   if (reasons.length === 0) throw invalid();
   return {
-    code: code.local as SoapFaultCode,
+    code: code.qname.local as SoapFaultCode,
     subcodes,
     reasons,
-    detail: named("Detail").length > 0,
+    detail: rest.some((item) => soap(item, "Detail")),
   };
 }
 
@@ -733,8 +936,8 @@ function readField(service: SoapService, field: SoapField, element: XmlElement, 
 // XSD Part 2 §3.2: every primitive but string collapses its whitespace.
 function readPrimitive(type: string, text: string): string | number | boolean | undefined {
   if (type === "string") return text;
-  const collapsed = text.replace(/[ \t\r\n]+/g, " ").trim();
-  if (type === "dateTime") return collapsed;
+  const collapsed = collapse(text);
+  if (type === "dateTime") return DATE_TIME.test(collapsed) ? collapsed : undefined;
   if (type === "integer") {
     if (!/^[+-]?[0-9]+$/.test(collapsed)) return undefined;
     const value = Number(collapsed);
@@ -745,9 +948,21 @@ function readPrimitive(type: string, text: string): string | number | boolean | 
     const value = Number(collapsed);
     return Number.isFinite(value) ? value + 0 : undefined;
   }
-  return ({ true: true, "1": true, false: false, "0": false } as Record<string, boolean>)[
-    collapsed
-  ];
+  return readBoolean(collapsed);
+}
+
+/** The four lexical forms of `xsd:boolean` (XML Schema Part 2 §3.2.2.1), and nothing else. */
+function readBoolean(collapsed: string): boolean | undefined {
+  switch (collapsed) {
+    case "true":
+    case "1":
+      return true;
+    case "false":
+    case "0":
+      return false;
+    default:
+      return undefined;
+  }
 }
 
 /** Whether `reply` answers the request whose headers are `request`. */
