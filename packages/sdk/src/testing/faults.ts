@@ -82,6 +82,21 @@ export type FaultRecord =
       readonly text: string;
       readonly at: number;
     }
+  /**
+   * A text handed to a socket that reports when it wrote, `sendWithCompletion`:
+   * its `delivery` or `delivery-failed` follows once the runtime completes the
+   * write. Writes may complete in another order than they were handed over, so
+   * this record gives the order of the writes, and the outcomes the order of
+   * their completions.
+   */
+  | {
+      readonly type: "written";
+      readonly connection: number;
+      readonly direction: "sent";
+      readonly index: number;
+      readonly text: string;
+      readonly at: number;
+    }
   /** A text the next layer refused: the socket threw, or reported a failed write. */
   | {
       readonly type: "delivery-failed";
@@ -311,7 +326,12 @@ function faultySocket<S extends Socket>(
       if (waits && waiting() >= maxWaiting) {
         throw new RangeError("More frames held or delayed than maxWaiting");
       }
-    } catch (error) {
+    } catch (thrown) {
+      // `throw undefined` would read as a success to a completion callback.
+      const error =
+        thrown instanceof Error
+          ? thrown
+          : new Error("The plan threw a value that is no Error", { cause: thrown });
       add({ type: "plan-error", connection, direction, index, error });
       if (!ended) closeQuietly(1011);
       return { planError: error };
@@ -387,6 +407,44 @@ function faultySocket<S extends Socket>(
 
   const sendPlain = (text: string) => socket.send(text);
 
+  /**
+   * Hands a text to the socket, its own or another frame's. On a socket that
+   * reports when it wrote, every write goes through `sendWithCompletion`, so
+   * that a write the runtime fails later is traced as `delivery-failed`, never
+   * as a `delivery`; `done` is the caller's completion, for the frame's own
+   * text only. A refusal the socket throws is returned, for the caller to
+   * raise or not.
+   */
+  const handSent = (
+    unit: Unit,
+    done?: (error?: unknown) => void,
+  ): { readonly error: unknown } | undefined => {
+    const complete = socket.sendWithCompletion;
+    if (complete === undefined) return handOn("sent", unit, sendPlain);
+    if (ended || socket.readyState !== 1) {
+      add({ type: "undelivered", connection, direction: "sent", index: unit.index });
+      done?.(new Error("The socket closed before the write"));
+      return undefined;
+    }
+    add({ type: "written", connection, direction: "sent", ...unit });
+    try {
+      complete.call(socket, unit.text, (error?: unknown) => {
+        add(
+          // `ws` reports a success with `null`.
+          error === undefined || error === null
+            ? { type: "delivery", connection, direction: "sent", ...unit }
+            : { type: "delivery-failed", connection, direction: "sent", ...unit, error },
+        );
+        done?.(error);
+      });
+    } catch (error) {
+      add({ type: "delivery-failed", connection, direction: "sent", ...unit, error });
+      done?.(error);
+      return { error };
+    }
+    return undefined;
+  };
+
   /** A plain write: the frame's own refusal is raised, as the socket would. */
   const send = (text: string) => {
     if (socket.readyState !== 1) return socket.send(text);
@@ -394,8 +452,8 @@ function faultySocket<S extends Socket>(
     const outcome = route(
       "sent",
       text,
-      (unit) => (refused ??= handOn("sent", unit, sendPlain)),
-      (unit) => void handOn("sent", unit, sendPlain),
+      (unit) => (refused ??= handSent(unit)),
+      (unit) => void handSent(unit),
     );
     if (typeof outcome === "object") throw outcome.planError;
     if (refused !== undefined) throw refused.error;
@@ -403,35 +461,19 @@ function faultySocket<S extends Socket>(
 
   /**
    * A write with completion: the completion belongs to the frame's own text,
-   * never to a copy or a released frame, which go out plainly. A frame dropped,
-   * held or delayed completes at once, as a network that took it; a plan
-   * error completes with the error.
+   * never to a copy or a released frame, whose completions only feed the
+   * trace. A frame dropped, held or delayed completes at once, as a network
+   * that took it; a plan error completes with the error.
    */
   const sendWithCompletion = (text: string, done: (error?: unknown) => void) => {
-    const write = socket.sendWithCompletion!.bind(socket);
-    if (socket.readyState !== 1) return write(text, done);
+    if (socket.readyState !== 1) return socket.sendWithCompletion!(text, done);
     const outcome = route(
       "sent",
       text,
       // Run at most once, synchronously, inside `route`: a delayed frame goes
       // out through `other`, after its completion.
-      (unit) => {
-        try {
-          write(unit.text, (error?: unknown) => {
-            add(
-              // `ws` reports a success with `null`.
-              error === undefined || error === null
-                ? { type: "delivery", connection, direction: "sent", ...unit }
-                : { type: "delivery-failed", connection, direction: "sent", ...unit, error },
-            );
-            done(error);
-          });
-        } catch (error) {
-          add({ type: "delivery-failed", connection, direction: "sent", ...unit, error });
-          done(error);
-        }
-      },
-      (unit) => void handOn("sent", unit, sendPlain),
+      (unit) => void handSent(unit, done),
+      (unit) => void handSent(unit),
     );
     if (typeof outcome === "object") return done(outcome.planError);
     if (outcome === "later") done();

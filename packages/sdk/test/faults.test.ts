@@ -19,8 +19,11 @@ function fakeSocket(
     readonly completion?: boolean;
     readonly refuse?: (text: string) => boolean;
     readonly fail?: (text: string) => unknown;
+    /** Completions wait for `settle`, as a runtime's do. */
+    readonly deferred?: boolean;
   } = {},
 ) {
+  const waiting: { readonly text: string; readonly done: (error?: unknown) => void }[] = [];
   const written: string[] = [];
   const closes: number[] = [];
   const completed: string[] = [];
@@ -39,7 +42,8 @@ function fakeSocket(
         if (options.refuse?.(text) === true) throw new Error("refused " + text);
         written.push(text);
         completed.push(text);
-        done(options.fail?.(text));
+        if (options.deferred === true) waiting.push({ text, done });
+        else done(options.fail?.(text));
       },
     }),
     close(code) {
@@ -51,7 +55,15 @@ function fakeSocket(
     terminate: () => void closes.push(-1),
     listen: (next) => void (listener = next),
   };
-  return { socket, written, closes, completed, peer: () => listener };
+  /** Completes the waiting writes in the order given, each with `fail`'s answer. */
+  const settle = (order: readonly string[]) => {
+    for (const text of order) {
+      const at = waiting.findIndex((write) => write.text === text);
+      const [write] = waiting.splice(at, 1);
+      write!.done(options.fail?.(text));
+    }
+  };
+  return { socket, written, closes, completed, settle, peer: () => listener };
 }
 
 /** Opens one connection through a faulty client, and gives what the core saw. */
@@ -247,8 +259,11 @@ describe("a faulty client", () => {
     expect(done).toEqual(["done"]);
     expect(dropped.fake.written).toEqual([]);
     const repeated = station(by({ kind: "duplicate" }), { completion: true });
-    repeated.wrapped.sendWithCompletion!("b", () => {});
-    expect(repeated.fake.completed).toEqual(["b"]);
+    let completions = 0;
+    repeated.wrapped.sendWithCompletion!("b", () => void (completions += 1));
+    // The copy is written with a completion of its own, for the trace only.
+    expect(completions).toBe(1);
+    expect(repeated.fake.completed).toEqual(["b", "b"]);
     expect(repeated.fake.written).toEqual(["b", "b"]);
   });
 
@@ -391,11 +406,70 @@ describe("a faulty client", () => {
       expect(done).toEqual(["A"]);
       wrapped.sendWithCompletion!("B", () => void done.push("B"));
       expect(done).toEqual(["A", "B"]);
-      // Only B's own write carried a completion; A went out plainly.
-      expect(fake.completed).toEqual(["B"]);
+      // A's write completed into the trace only, never into B's callback.
+      expect(fake.completed).toEqual(fake.written);
       expect(fake.written).toEqual(held === "before" ? ["A", "B"] : ["B", "A"]);
       expect(trace.records().filter((record) => record.type === "delivery")).toHaveLength(2);
     }
+  });
+
+  it("traces a secondary write that fails late, in handover order and completion order", () => {
+    const { fake, wrapped, trace } = station(
+      ({ index }) => (index === 0 ? { kind: "hold" } : { kind: "release" }),
+      {
+        completion: true,
+        deferred: true,
+        fail: (text) => (text === "A" ? new Error("late") : null),
+      },
+    );
+    const done: unknown[] = [];
+    wrapped.sendWithCompletion!("A", (error) => void done.push(["A", error]));
+    wrapped.sendWithCompletion!("B", (error) => void done.push(["B", error]));
+    expect(done).toEqual([["A", undefined]]);
+    fake.settle(["B", "A"]);
+    expect(done).toEqual([
+      ["A", undefined],
+      ["B", null],
+    ]);
+    const writes = trace
+      .records()
+      .filter((record) => record.type !== "decision")
+      .map((record) => [record.type, "text" in record ? record.text : undefined]);
+    expect(writes).toEqual([
+      ["written", "A"],
+      ["written", "B"],
+      ["delivery", "B"],
+      ["delivery-failed", "A"],
+    ]);
+    // A plain send traces through the completion too, when the socket has one.
+    const plain = station(by({ kind: "duplicate" }), {
+      completion: true,
+      deferred: true,
+      fail: () => new Error("late"),
+    });
+    plain.wrapped.send("p");
+    plain.fake.settle(["p", "p"]);
+    // The frame and its copy, each traced through its own completion.
+    expect(
+      plain.trace.records().filter((record) => record.type === "delivery-failed"),
+    ).toHaveLength(2);
+  });
+
+  it("completes the frame's own write with an error when a release closed the socket first", () => {
+    let fake!: ReturnType<typeof fakeSocket>;
+    const built = station(({ index }) => (index === 0 ? { kind: "hold" } : { kind: "release" }), {
+      completion: true,
+      fail: (text) => {
+        if (text === "A") fake.socket.close(1000);
+        return null;
+      },
+    });
+    fake = built.fake;
+    built.wrapped.sendWithCompletion!("A", () => {});
+    const outcomes: unknown[] = [];
+    built.wrapped.sendWithCompletion!("B", (error) => void outcomes.push(error));
+    expect(outcomes[0]).toBeInstanceOf(Error);
+    expect(built.trace.records().at(-1)).toMatchObject({ type: "undelivered", index: 1 });
   });
 
   it("records a write whose completion failed, and a success that `ws` reports with null", () => {
@@ -423,6 +497,23 @@ describe("a faulty client", () => {
     completing.wrapped.sendWithCompletion!("a", (error) => void outcomes.push(error));
     expect(outcomes[0]).toBeInstanceOf(TypeError);
     expect(completing.fake.written).toEqual([]);
+    for (const thrown of [undefined, null, "text"]) {
+      const odd = station(
+        () => {
+          throw thrown;
+        },
+        { completion: true },
+      );
+      const seen: unknown[] = [];
+      odd.wrapped.sendWithCompletion!("a", (error) => void seen.push(error));
+      // An Error, whatever was thrown: `undefined` and `null` would read as a success.
+      expect(seen[0]).toBeInstanceOf(Error);
+      expect((seen[0] as Error).cause).toBe(thrown);
+      const plainOdd = station(() => {
+        throw thrown;
+      });
+      expect(() => plainOdd.wrapped.send("b")).toThrow("The plan threw a value that is no Error");
+    }
   });
 
   it("raises the core's own refusal of a received frame, and records a copy's", () => {

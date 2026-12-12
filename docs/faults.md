@@ -53,7 +53,9 @@ framing and TLS faults are [#285][i285]'s. A plan that throws, or answers
 anything but one of these actions, delivers nothing and closes the connection
 with 1011, recorded as `plan-error`: a broken plan never passes for one that
 applied. A frame sent through such a plan fails its write: `send` throws the
-plan's error, and `sendWithCompletion` completes with it. A WHATWG `WebSocket`
+plan's error, and `sendWithCompletion` completes with it. What a plan throws
+that is no `Error`, `undefined` and `null` included, is wrapped in one, the
+value as its `cause`, so that no completion reads it as a success. A WHATWG `WebSocket`
 (`globalClient`) may not send 1011, so there the connection closes without a
 code and the peer sees 1005; the `plan-error` record is the evidence.
 
@@ -65,9 +67,12 @@ Both, like `maxRecords`, are integers from 1, or `createFaultyClient` and
 `createFaultyServer` throw a `TypeError`.
 
 A write through `sendWithCompletion` completes with the write of the frame's own
-text, never with a copy's or a released frame's, which go out with a plain send;
-so a `release` that writes held frames before it still completes with its own
-frame. A frame dropped, held or delayed completes at once, as a network that
+text, never with a copy's or a released frame's; so a `release` that writes held
+frames before it still completes with its own frame. On a socket that has
+`sendWithCompletion`, every write goes through it, the frame's own, a copy, a
+delayed or a released frame, and through `send` too: the completion of a write
+the caller did not make only feeds the trace, so that a write the runtime fails
+after taking it is never traced as a `delivery`. A frame dropped, held or delayed completes at once, as a network that
 took it. A refusal of the frame's own text, by the socket or by the core
 receiving it, is raised to the caller, as without the wrapper; the refusal of a
 copy, a delayed or a released frame, which has no caller, is recorded and never
@@ -77,9 +82,11 @@ state, buffered amount and extensions, is the runtime's own.
 ## The trace
 
 `trace.records()` is the evidence, in order: a `decision` for each frame (its
-text and the action); a `delivery` for each text the next layer accepted, the
-socket or the core, recorded once it did, and for `sendWithCompletion` once the
-socket completed the write without an error; a `delivery-failed`, with the
+text and the action); on a socket with `sendWithCompletion`, a `written` for
+each text handed to it, in the order of the writes, then its `delivery` once
+the runtime completed the write without an error, in the order of the
+completions, which may differ; otherwise a `delivery` for each text the socket
+or the core accepted, once it did; a `delivery-failed`, with the
 `error`, for a text the next layer refused; an `undelivered` for a frame still
 delayed or held when its connection ended, or due on a socket no longer open,
 which is never handed on; and a `plan-error`. A `delivery` proves that the
