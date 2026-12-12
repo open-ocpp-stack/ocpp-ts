@@ -117,7 +117,8 @@ describe("a Lab station and a Lab CSMS", () => {
       [3, "received"],
       [4, "received"],
     ]);
-    expect(station.dropped).toBe(0);
+    expect(station.lost()).toEqual({ sent: 0, received: 0, through: 0, receivedThrough: 0 });
+    expect(Object.isFrozen(second.ok && second.value.message?.value[3])).toBe(true);
   });
 
   it("selects a subprotocol that is no OCPP token, or none", async () => {
@@ -129,6 +130,43 @@ describe("a Lab station and a Lab CSMS", () => {
     const bare = await labStation(none.url, []);
     expect(bare.protocol).toBe("");
     expect((await arrived(none)).protocol).toBe("");
+  });
+
+  it("tells a subprotocol the runtime refused from a network failure", async () => {
+    const csms = await labCsms(() => ({ accept: true, protocol: "never-offered" }));
+    expect(await connectLab({ url: csms.url, client, protocols: ["ocpp1.6"] })).toEqual({
+      ok: false,
+      error: { kind: "subprotocol", selected: "never-offered" },
+    });
+    const none = await labCsms(() => ({ accept: true }));
+    expect(await connectLab({ url: none.url, client, protocols: ["ocpp1.6"] })).toEqual({
+      ok: false,
+      error: { kind: "subprotocol" },
+    });
+  });
+
+  it("closes a connection whose handler throws or rejects, and tells onError", async () => {
+    for (const handler of [
+      () => {
+        throw new Error("handler");
+      },
+      () => Promise.reject(new Error("handler")),
+    ]) {
+      const { server, url } = await loopback();
+      const errors: unknown[] = [];
+      const stop = listenLab({
+        server,
+        onConnection: handler,
+        onError: (error) => {
+          errors.push(error);
+          throw new Error("onError too");
+        },
+      });
+      later(stop);
+      const station = await labStation(url);
+      expect(await station.closed).toMatchObject({ code: 1011 });
+      expect(errors).toEqual([new Error("handler")]);
+    }
   });
 
   it("refuses an upgrade with the status asked for", async () => {
@@ -148,8 +186,8 @@ describe("a Lab station and a Lab CSMS", () => {
     const call = await peer.next({ timeoutMs: 1000 });
     expect(call.ok && call.value.message?.messageId).toBe(id);
     peer.sendText('[3,"other",{}]');
-    peer.sendText(`[5,"${id}","Anything","",{}]`);
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    peer.sendCallResultError(id, "Anything");
+    await until(() => station.frames().length === 3);
     const reply = await station.awaitReply(id, { timeoutMs: 1000 });
     expect(reply.ok && reply.value.message?.messageType).toBe(5);
     // The earlier frame stays readable: it is after no wait of the connection.
@@ -166,19 +204,50 @@ describe("a Lab station and a Lab CSMS", () => {
       error: { kind: "timeout" },
     });
     expect(await station.expectSilence({ timeoutMs: 20 })).toEqual({ ok: true, value: undefined });
-    peer.sendText("[]");
+    peer.sendSend("NotifyPeriodicEventStream", {}, { messageId: "s" });
     const noisy = await station.expectSilence({ timeoutMs: 1000 });
-    expect(!noisy.ok && noisy.error.frame.text).toBe("[]");
+    expect(noisy).toMatchObject({
+      ok: false,
+      error: { kind: "frame", frame: { text: '[6,"s","NotifyPeriodicEventStream",{}]' } },
+    });
   });
 
-  it("captures within its bounds and counts the frames it drops", async () => {
+  it("does not take an end of the connection for a silence", async () => {
+    const csms = await labCsms();
+    const station = await labStation(csms.url);
+    const peer = await arrived(csms);
+    const silence = station.expectSilence({ timeoutMs: 5000 });
+    void peer.close(4002);
+    expect(await silence).toEqual({
+      ok: false,
+      error: { kind: "closed", code: 4002, clean: true },
+    });
+    expect(await station.expectSilence({ timeoutMs: 10 })).toMatchObject({
+      ok: false,
+      error: { kind: "closed" },
+    });
+  });
+
+  it("keeps the most recent frames, and refuses to answer for the ones it lost", async () => {
     const csms = await labCsms(undefined, { maxCapturedFrames: 2 });
     const station = await labStation(csms.url);
     const peer = await arrived(csms);
     for (const text of ["a", "b", "c"]) station.sendText(text);
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(peer.frames().map(({ text }) => text)).toEqual(["a", "b"]);
-    expect(peer.dropped).toBe(1);
+    await until(() => peer.lost().received === 1);
+    expect(peer.frames().map(({ text }) => text)).toEqual(["b", "c"]);
+    expect(peer.lost()).toEqual({ sent: 0, received: 1, through: 1, receivedThrough: 1 });
+    // "a" came after no wait yet: whether it matched, the capture cannot tell.
+    expect(await peer.next({ timeoutMs: 1000, match: ({ text }) => text === "c" })).toEqual({
+      ok: false,
+      error: { kind: "capture-overflow", receivedThrough: 1 },
+    });
+    expect(await peer.expectSilence({ timeoutMs: 10 })).toEqual({
+      ok: false,
+      error: { kind: "capture-overflow", receivedThrough: 1 },
+    });
+    // From a sequence it still holds, it answers.
+    const found = await peer.next({ timeoutMs: 1000, after: 1 });
+    expect(found.ok && found.value.text).toBe("b");
   });
 
   it("reports how the connection ended, and refuses to send after", async () => {
@@ -266,7 +335,13 @@ describe("a Lab station beside a nominal station", () => {
 
     let settled = false;
     void calls.get("CP1")!.then(() => (settled = true));
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    // The CSMS reads a connection in order: once it answers the next CALL, it
+    // has read the replies before it.
+    const probe = lab.sendCall("Heartbeat", {});
+    const probed = await lab.awaitReply(probe.ok ? probe.value.message.messageId! : "", {
+      timeoutMs: 2000,
+    });
+    expect(probed.ok).toBe(true);
     expect(settled).toBe(false);
     answer();
     expect(await calls.get("CP1")).toStrictEqual({ ok: true, value: { status: "Accepted" } });

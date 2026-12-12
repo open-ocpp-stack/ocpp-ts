@@ -36,10 +36,17 @@ export interface ConnectLabOptions {
 }
 
 /** A handshake the Lab could not complete. */
-export type LabConnectFailure = Extract<
-  HandshakeFailure,
-  { readonly kind: "http-status" | "tls" | "timeout" | "aborted" | "network" }
->;
+export type LabConnectFailure =
+  | Extract<
+      HandshakeFailure,
+      { readonly kind: "http-status" | "tls" | "timeout" | "aborted" | "network" }
+    >
+  /**
+   * The server answered the upgrade, selecting `selected` (absent: none), and
+   * the runtime refused that selection itself, as `ws` does a token not offered
+   * or a missing one: the server did answer, which a test may be asserting.
+   */
+  | { readonly kind: "subprotocol"; readonly selected?: string };
 
 const positive = (name: string, value: number) => {
   if (!Number.isSafeInteger(value) || value < 1) {
@@ -109,7 +116,14 @@ export function connectLab(
           return finish({ ok: false, error: { kind: "http-status", status: outcome.status } });
         case "tls":
           return finish({ ok: false, error: { kind: "tls", reason: outcome.reason } });
-        // A runtime that refuses the server's subprotocol itself leaves no socket.
+        case "upgraded":
+          return finish({
+            ok: false,
+            error: {
+              kind: "subprotocol",
+              ...(outcome.selected === undefined ? {} : { selected: outcome.selected }),
+            },
+          });
         default:
           return finish({ ok: false, error: { kind: "network" } });
       }

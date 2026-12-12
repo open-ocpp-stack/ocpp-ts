@@ -6,11 +6,14 @@ export type { ConnectLabOptions, LabConnectFailure } from "./connect.js";
 export { readMessage } from "./connection.js";
 export type {
   LabCaptureLimits,
+  LabCaptureOverflow,
   LabClosed,
   LabConnection,
   LabFrame,
+  LabLost,
   LabMessage,
   LabSendFailure,
+  LabSilenceFailure,
   LabWaitFailure,
   LabWaitOptions,
 } from "./connection.js";

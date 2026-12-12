@@ -59,6 +59,21 @@ test("allows the Lab to reach a socket, the ports and the model", () => {
   );
 });
 
+for (const target of [
+  "rpc/index.ts",
+  "rpc/validation-policy.ts",
+  "validation/index.ts",
+  "wire/index.ts",
+  "node:net",
+]) {
+  test("rejects a direct Lab import of " + target + " outside its allowlist", () => {
+    assert.throws(
+      () => checkGraph(new Map([["lab/connection.ts", [target]]]), []),
+      /Lab dependency not allowed/,
+    );
+  });
+}
+
 test("allows the JSON Schema engine to depend on its own folder", () => {
   checkGraph(
     new Map([

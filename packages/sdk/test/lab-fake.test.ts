@@ -98,7 +98,8 @@ describe("connectLab", () => {
 
   it.each([
     [{ kind: "tls", reason: "certificate" } as const, { kind: "tls", reason: "certificate" }],
-    [{ kind: "upgraded", selected: "x" } as const, { kind: "network" }],
+    [{ kind: "upgraded", selected: "x" } as const, { kind: "subprotocol", selected: "x" }],
+    [{ kind: "upgraded", selected: undefined } as const, { kind: "subprotocol" }],
     [{ kind: "network" } as const, { kind: "network" }],
   ])("resolves %o as %o", async (outcome, error) => {
     const { client, opened } = fakeClient();
@@ -206,9 +207,77 @@ describe("a Lab connection", () => {
     };
     const connection = labConnection(socket, "", ports, { maxCapturedBytes: 1 });
     peer().binary();
+    peer().text("a");
+    expect(connection.frames().map(({ kind }) => kind)).toEqual(["binary", "text"]);
+    // Larger than the bound alone: lost, with every frame before it.
     peer().text("ab");
-    expect(connection.frames().map(({ kind }) => kind)).toEqual(["binary"]);
-    expect(connection.dropped).toBe(1);
+    expect(connection.frames()).toEqual([]);
+    expect(connection.lost()).toEqual({ sent: 0, received: 3, through: 3, receivedThrough: 3 });
+  });
+
+  it("evicts the oldest frames by bytes, both directions, and counts each", () => {
+    const { socket, peer } = rawSocket();
+    const time = createVirtualTime();
+    const ports = {
+      clock: time.clock,
+      scheduler: time.scheduler,
+      ids: { next: () => "x" },
+      closeBoundMs: 1,
+    };
+    const connection = labConnection(socket, "", ports, { maxCapturedBytes: 4 });
+    connection.sendText("ab");
+    peer().text("cd");
+    peer().text("e");
+    expect(connection.frames().map(({ text }) => text)).toEqual(["cd", "e"]);
+    for (let index = 0; index < 200; index += 1) connection.sendText("f");
+    expect(connection.frames().map(({ text }) => text)).toEqual(["f", "f", "f", "f"]);
+    expect(connection.lost()).toEqual({ sent: 197, received: 2, through: 199, receivedThrough: 3 });
+    expect(connection.frames().map(({ sequence }) => sequence)).toEqual([200, 201, 202, 203]);
+  });
+
+  it("gives a frame to a wait in flight even when the capture then loses it", async () => {
+    const { socket, peer } = rawSocket();
+    const time = createVirtualTime();
+    const ports = {
+      clock: time.clock,
+      scheduler: time.scheduler,
+      ids: { next: () => "x" },
+      closeBoundMs: 1,
+    };
+    const connection = labConnection(socket, "", ports, { maxCapturedFrames: 1 });
+    const pending = connection.next({ timeoutMs: 10, match: ({ text }) => text === "a" });
+    peer().text("a");
+    peer().text("b");
+    const found = await pending;
+    expect(found.ok && found.value.text).toBe("a");
+    expect(connection.lost().received).toBe(1);
+  });
+
+  it("rejects only the wait whose predicate throws, and clears its timer", async () => {
+    const { socket, peer } = rawSocket();
+    const { time, connection } = lab(socket);
+    const failing = connection.next({
+      timeoutMs: 10,
+      match: () => {
+        throw new Error("predicate");
+      },
+    });
+    const other = connection.next({ timeoutMs: 10 });
+    peer().text("a");
+    await expect(failing).rejects.toThrow("predicate");
+    expect((await other).ok).toBe(true);
+    expect(time.pending).toBe(0);
+    // One that throws on a frame already kept rejects at the call.
+    await expect(
+      connection.next({
+        timeoutMs: 10,
+        after: 0,
+        match: () => {
+          throw new Error("kept");
+        },
+      }),
+    ).rejects.toThrow("kept");
+    await expect(connection.next({ timeoutMs: 10, match: 7 as never })).rejects.toThrow(TypeError);
   });
 
   it("refuses a text that is no string, and reports a send the runtime refused", () => {

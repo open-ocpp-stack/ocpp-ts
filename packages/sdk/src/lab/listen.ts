@@ -29,8 +29,14 @@ export interface ListenLabOptions {
    * not the Lab, decides whether the handshake still completes.
    */
   readonly upgrade?: (request: LabUpgrade) => LabUpgradeAnswer;
-  /** Each accepted connection, once its socket is open. */
-  readonly onConnection: (connection: LabConnection, info: ConnectionInfo) => void;
+  /**
+   * Each accepted connection, once its socket is open. A throw, or a rejection
+   * of what it returns, closes that connection with 1011 and is given to
+   * `onError`: it never reaches the host's event loop nor another connection.
+   */
+  readonly onConnection: (connection: LabConnection, info: ConnectionInfo) => unknown;
+  /** An error of `onConnection`, with the connection it closed. Default: none kept. */
+  readonly onError?: (error: unknown, connection: LabConnection) => void;
   readonly limits?: LabCaptureLimits & { readonly maxFrameBytes?: number };
   /** Milliseconds a closing handshake may take: default 10,000. */
   readonly closeTimeoutMs?: number;
@@ -72,6 +78,10 @@ export function listenLab(options: ListenLabOptions): () => void {
   } = options;
   if (typeof onConnection !== "function") throw new TypeError("onConnection must be a function");
   if (typeof upgrade !== "function") throw new TypeError("upgrade must be a function");
+  const { onError } = options;
+  if (onError !== undefined && typeof onError !== "function") {
+    throw new TypeError("onError must be a function");
+  }
   const maxFrameBytes = positive(
     "maxFrameBytes",
     options.limits?.maxFrameBytes ?? DEFAULT_MAX_FRAME_BYTES,
@@ -96,10 +106,23 @@ export function listenLab(options: ListenLabOptions): () => void {
       }
       request.accept(protocol, (socket) => {
         if (socket === undefined) return;
-        onConnection(
-          labConnection(socket, protocol ?? "", ports, options.limits),
-          socket.connection,
-        );
+        const connection = labConnection(socket, protocol ?? "", ports, options.limits);
+        const failed = (error: unknown) => {
+          void connection.close(1011);
+          try {
+            onError?.(error, connection);
+          } catch {
+            // The handler of last resort has nobody left to tell.
+          }
+        };
+        try {
+          const returned: unknown = onConnection(connection, socket.connection);
+          if (typeof (returned as PromiseLike<unknown> | undefined)?.then === "function") {
+            Promise.resolve(returned).catch(failed);
+          }
+        } catch (error) {
+          failed(error);
+        }
       });
     },
     { maxFrameBytes },

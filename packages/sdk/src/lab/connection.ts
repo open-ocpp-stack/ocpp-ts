@@ -1,6 +1,7 @@
 // A Lab connection over one socket: raw text in both directions, captured,
 // with explicit matching. No session, validator, history or pending CALL of an
 // endpoint is reachable from here (#32).
+import { deepFreeze } from "../model/deep-freeze.js";
 import type { Result } from "../model/index.js";
 import type { Clock, IdGenerator, Scheduler } from "../rpc/ports.js";
 import type { Socket } from "../transports/websocket/core/socket.js";
@@ -26,14 +27,30 @@ export interface LabFrame {
   /** From 1, one per frame of the connection, both directions. */
   readonly sequence: number;
   readonly direction: "sent" | "received";
-  /** The clock of the connection, `now()`, when the frame was sent or read. */
+  /**
+   * The monotonic clock of the connection, `now()`, when the frame was sent or
+   * read: for durations, not a timestamp.
+   */
   readonly at: number;
   /** `oversized`: the runtime refused a frame beyond `maxFrameBytes`, unread. */
   readonly kind: "text" | "binary" | "oversized";
   /** The text exactly as sent or received; absent for `binary` and `oversized`. */
   readonly text?: string;
-  /** The OCPP-J reading of `text`, when it is a JSON array. */
+  /** The OCPP-J reading of `text`, when it is a JSON array, frozen to its leaves. */
   readonly message?: LabMessage;
+}
+
+/**
+ * The frames a connection no longer holds: always the oldest, so every frame
+ * up to `through` is lost and every later one is kept.
+ */
+export interface LabLost {
+  readonly sent: number;
+  readonly received: number;
+  /** The highest sequence lost, `0` when none was. */
+  readonly through: number;
+  /** The highest sequence of a received frame lost, `0` when none was. */
+  readonly receivedThrough: number;
 }
 
 /** How the connection ended, once it has. */
@@ -49,24 +66,53 @@ export type LabSendFailure =
   /** The runtime refused to queue the frame. */
   | { readonly kind: "not-sent" };
 
+/**
+ * A received frame the wait would have had to read is no longer kept: the
+ * capture cannot tell what came first, so the wait answers nothing.
+ */
+export interface LabCaptureOverflow {
+  readonly kind: "capture-overflow";
+  /** The highest sequence of a received frame lost. */
+  readonly receivedThrough: number;
+}
+
 export type LabWaitFailure =
   | { readonly kind: "timeout" }
   /** The connection ended before a matching frame came. */
-  | ({ readonly kind: "closed" } & LabClosed);
+  | ({ readonly kind: "closed" } & LabClosed)
+  | LabCaptureOverflow;
+
+/** Why a silence was not observed: each is a distinct outcome, never a success. */
+export type LabSilenceFailure =
+  /** A matching frame came. */
+  | { readonly kind: "frame"; readonly frame: LabFrame }
+  /** The connection ended before the silence was over. */
+  | ({ readonly kind: "closed" } & LabClosed)
+  | LabCaptureOverflow;
 
 export interface LabWaitOptions {
   /** Milliseconds to wait, on the scheduler of the connection: finite and above 0. */
   readonly timeoutMs: number;
-  /** Which received frame counts. Default: any. */
+  /**
+   * Which received frame counts. Default: any. A predicate that throws rejects
+   * this wait with its error and no other.
+   */
   readonly match?: (frame: LabFrame) => boolean;
   /**
    * Only frames after this sequence count. Default: after the last frame a wait
-   * of this connection returned, so that successive waits read in order.
+   * of this connection returned, so that successive waits read in order. The
+   * cursor is shared: two waits in flight at once start from the same frame,
+   * and the later to settle moves it, so give `after` to waits run concurrently.
    */
   readonly after?: number;
 }
 
-/** Bounds of what a Lab connection keeps. */
+/**
+ * Bounds of what a Lab connection keeps. Past either, the oldest frames are
+ * evicted; a frame larger than `maxCapturedBytes` alone is lost with every frame
+ * before it. A capture holds what was on the wire, credentials and personal data
+ * included: treat it as such.
+ */
 export interface LabCaptureLimits {
   /** Frames kept, both directions. Default 1,024. */
   readonly maxCapturedFrames?: number;
@@ -97,13 +143,27 @@ export interface LabConnection {
     description?: unknown,
     details?: unknown,
   ): Result<LabFrame, LabSendFailure>;
-  /** The frames kept so far, in order: a copy. */
+  /** Sends `[5, messageId, code, description, details]`, OCPP 2.1's CALLRESULTERROR, unchecked. */
+  sendCallResultError(
+    messageId: unknown,
+    code: unknown,
+    description?: unknown,
+    details?: unknown,
+  ): Result<LabFrame, LabSendFailure>;
+  /** Sends `[6, messageId, action, payload]`, OCPP 2.1's SEND, unchecked. */
+  sendSend(
+    action: unknown,
+    payload: unknown,
+    options?: { readonly messageId?: unknown },
+  ): Result<LabFrame & { readonly message: LabMessage }, LabSendFailure>;
+  /** The frames kept, in order: the most recent within the bounds. */
   frames(): readonly LabFrame[];
-  /** Frames not kept, once a bound of the capture was reached. */
-  readonly dropped: number;
+  /** What the capture no longer holds, per direction. */
+  lost(): LabLost;
   /**
    * The first received frame that matches, among those kept and those to come:
-   * a frame that arrived before the call is found. Never sends anything.
+   * a frame that arrived before the call is found. Fails `capture-overflow` when
+   * a received frame after `after` was lost before the call. Never sends anything.
    */
   next(options: LabWaitOptions): Promise<Result<LabFrame, LabWaitFailure>>;
   /**
@@ -115,12 +175,11 @@ export interface LabConnection {
     options: Omit<LabWaitOptions, "match">,
   ): Promise<Result<LabFrame, LabWaitFailure>>;
   /**
-   * Waits `timeoutMs` and succeeds when no received frame matched meanwhile;
-   * fails with the first one that did.
+   * Waits `timeoutMs` and succeeds only when no received frame matched and the
+   * connection stayed open: a matching frame, an end of the connection and a
+   * lost frame the silence would cover are three distinct failures.
    */
-  expectSilence(
-    options: LabWaitOptions,
-  ): Promise<Result<void, { readonly kind: "frame"; readonly frame: LabFrame }>>;
+  expectSilence(options: LabWaitOptions): Promise<Result<void, LabSilenceFailure>>;
   /** Starts the closing handshake; resolves how the connection ended. */
   close(code?: number, reason?: string): Promise<LabClosed>;
   /** Resolves once the connection ended, however. */
@@ -168,14 +227,17 @@ export function readMessage(text: string): LabMessage | undefined {
     messageType,
     ...(typeof messageId === "string" ? { messageId } : {}),
     ...((messageType === 2 || messageType === 6) && typeof action === "string" ? { action } : {}),
-    value: Object.freeze(value),
+    value: deepFreeze(value),
   });
 }
+
+type Outcome = LabFrame | LabClosed | LabCaptureOverflow | "timeout";
 
 interface Waiter {
   readonly after: number;
   readonly match: (frame: LabFrame) => boolean;
-  readonly settle: (frame: LabFrame | LabClosed | "timeout") => void;
+  readonly settle: (outcome: Outcome) => void;
+  readonly fail: (error: unknown) => void;
 }
 
 /** Makes the Lab connection of an open socket and starts reading it. */
@@ -186,9 +248,14 @@ export function labConnection(
   limits: LabCaptureLimits | undefined,
 ): LabConnection {
   const { maxFrames, maxBytes } = checkCaptureLimits(limits);
+  // A ring: `kept[head]` is the oldest frame held.
   const kept: LabFrame[] = [];
+  const sizes: number[] = [];
+  let head = 0;
   let keptBytes = 0;
-  let dropped = 0;
+  const lostCount = { sent: 0, received: 0 };
+  let lostThrough = 0;
+  let lostReceivedThrough = 0;
   let sequence = 0;
   let cursor = 0;
   let ended: LabClosed | undefined;
@@ -198,22 +265,55 @@ export function labConnection(
     resolveClosed = resolve;
   });
 
+  const lose = (frame: LabFrame) => {
+    lostCount[frame.direction] += 1;
+    lostThrough = frame.sequence;
+    if (frame.direction === "received") lostReceivedThrough = frame.sequence;
+  };
+  const evict = () => {
+    lose(kept[head]!);
+    keptBytes -= sizes[head]!;
+    head += 1;
+    // Compact once half the array is gone: amortized O(1) per frame.
+    if (head > 64 && head * 2 > kept.length) {
+      kept.splice(0, head);
+      sizes.splice(0, head);
+      head = 0;
+    }
+  };
+
   const record = (frame: Omit<LabFrame, "sequence" | "at">): LabFrame => {
     sequence += 1;
-    const entry = Object.freeze({ sequence, at: ports.clock.now(), ...frame });
+    const entry: LabFrame = Object.freeze({ sequence, at: ports.clock.now(), ...frame });
     const bytes = entry.text === undefined ? 0 : encoder.encode(entry.text).byteLength;
-    if (kept.length < maxFrames && keptBytes + bytes <= maxBytes) {
-      kept.push(entry);
-      keptBytes += bytes;
-    } else dropped += 1;
+    if (bytes > maxBytes) {
+      // Kept, it would leave a gap in the sequences: everything before goes too.
+      while (head < kept.length) evict();
+      lose(entry);
+      return entry;
+    }
+    while (kept.length - head >= maxFrames || keptBytes + bytes > maxBytes) evict();
+    kept.push(entry);
+    sizes.push(bytes);
+    keptBytes += bytes;
     return entry;
   };
+  const held = (): LabFrame[] => kept.slice(head);
 
   const receive = (frame: Omit<LabFrame, "sequence" | "at" | "direction">): void => {
     if (ended !== undefined) return;
     const entry = record({ direction: "received", ...frame });
     for (const waiter of waiters) {
-      if (entry.sequence > waiter.after && waiter.match(entry)) waiter.settle(entry);
+      if (entry.sequence <= waiter.after) continue;
+      let matched: boolean;
+      try {
+        matched = waiter.match(entry);
+      } catch (error) {
+        // The caller's predicate: its error is that wait's, never the socket's.
+        waiter.fail(error);
+        continue;
+      }
+      if (matched) waiter.settle(entry);
     }
   };
 
@@ -254,7 +354,7 @@ export function labConnection(
   // A member JSON cannot carry (a BigInt, a cycle) throws: the caller's error.
   const stringify = (value: readonly unknown[]): string => JSON.stringify(value);
 
-  const wait = (options: LabWaitOptions): Promise<LabFrame | LabClosed | "timeout"> => {
+  const wait = (options: LabWaitOptions): Promise<Outcome> => {
     const { timeoutMs } = options;
     if (typeof timeoutMs !== "number" || !Number.isFinite(timeoutMs) || timeoutMs <= 0) {
       throw new TypeError("timeoutMs must be a finite number above 0");
@@ -262,20 +362,34 @@ export function labConnection(
     if (options.after !== undefined && !Number.isSafeInteger(options.after)) {
       throw new TypeError("after must be a sequence");
     }
+    if (options.match !== undefined && typeof options.match !== "function") {
+      throw new TypeError("match must be a function");
+    }
     const after = options.after ?? cursor;
     const match = options.match ?? (() => true);
     const isReceived = (frame: LabFrame) => frame.direction === "received" && match(frame);
-    const found = kept.find((frame) => frame.sequence > after && isReceived(frame));
-    if (found !== undefined) return Promise.resolve(found);
+    if (lostReceivedThrough > after) {
+      return Promise.resolve({ kind: "capture-overflow", receivedThrough: lostReceivedThrough });
+    }
+    for (let index = head; index < kept.length; index += 1) {
+      const frame = kept[index]!;
+      if (frame.sequence > after && isReceived(frame)) return Promise.resolve(frame);
+    }
     if (ended !== undefined) return Promise.resolve(ended);
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
+      const done = () => {
+        if (!waiters.delete(waiter)) return false;
+        unschedule();
+        return true;
+      };
       const waiter: Waiter = {
         after,
         match: isReceived,
         settle: (outcome) => {
-          if (!waiters.delete(waiter)) return;
-          unschedule();
-          resolve(outcome);
+          if (done()) resolve(outcome);
+        },
+        fail: (error) => {
+          if (done()) reject(error);
         },
       };
       waiters.add(waiter);
@@ -283,31 +397,47 @@ export function labConnection(
     });
   };
 
-  const settled = (outcome: LabFrame | LabClosed | "timeout"): Result<LabFrame, LabWaitFailure> => {
+  const settled = (outcome: Outcome): Result<LabFrame, LabWaitFailure> => {
     if (outcome === "timeout") return { ok: false, error: { kind: "timeout" } };
+    if ("kind" in outcome && outcome.kind === "capture-overflow")
+      return { ok: false, error: outcome };
     if (!("sequence" in outcome)) return { ok: false, error: { kind: "closed", ...outcome } };
     cursor = Math.max(cursor, outcome.sequence);
     return { ok: true, value: outcome };
   };
 
+  const sendCallLike = (
+    type: 2 | 6,
+    action: unknown,
+    payload: unknown,
+    options: { readonly messageId?: unknown } | undefined,
+  ) => {
+    const messageId =
+      options !== undefined && "messageId" in options ? options.messageId : ports.ids.next();
+    return send(stringify([type, messageId, action, payload])) as Result<
+      LabFrame & { readonly message: LabMessage },
+      LabSendFailure
+    >;
+  };
+
   const connection: LabConnection = {
     protocol,
     sendText: send,
-    sendCall(action, payload, options) {
-      const messageId =
-        options !== undefined && "messageId" in options ? options.messageId : ports.ids.next();
-      return send(stringify([2, messageId, action, payload])) as Result<
-        LabFrame & { readonly message: LabMessage },
-        LabSendFailure
-      >;
-    },
+    sendCall: (action, payload, options) => sendCallLike(2, action, payload, options),
+    sendSend: (action, payload, options) => sendCallLike(6, action, payload, options),
     sendCallResult: (messageId, payload) => send(stringify([3, messageId, payload])),
     sendCallError: (messageId, code, description = "", details = {}) =>
       send(stringify([4, messageId, code, description, details])),
-    frames: () => [...kept],
-    get dropped() {
-      return dropped;
-    },
+    sendCallResultError: (messageId, code, description = "", details = {}) =>
+      send(stringify([5, messageId, code, description, details])),
+    frames: held,
+    lost: () =>
+      Object.freeze({
+        sent: lostCount.sent,
+        received: lostCount.received,
+        through: lostThrough,
+        receivedThrough: lostReceivedThrough,
+      }),
     next: async (options) => settled(await wait(options)),
     awaitReply: async (messageId, options) =>
       settled(
@@ -321,7 +451,11 @@ export function labConnection(
       ),
     async expectSilence(options) {
       const outcome = await wait(options);
-      if (outcome === "timeout" || !("sequence" in outcome)) return { ok: true, value: undefined };
+      if (outcome === "timeout") return { ok: true, value: undefined };
+      if ("kind" in outcome && outcome.kind === "capture-overflow") {
+        return { ok: false, error: outcome };
+      }
+      if (!("sequence" in outcome)) return { ok: false, error: { kind: "closed", ...outcome } };
       cursor = Math.max(cursor, outcome.sequence);
       return { ok: false, error: { kind: "frame", frame: outcome } };
     },

@@ -38,6 +38,13 @@ const schemaDirectories = new Map([
 ]);
 const schemaSetModule = /^validation\/(?:generated\/)?(v\d+)\.ts$/;
 
+const labMayImport = (path) =>
+  path.startsWith("lab/") ||
+  path.startsWith("model/") ||
+  path.startsWith("transports/websocket/core/") ||
+  path === "rpc/ports.ts" ||
+  path === "rpc/handshake.ts";
+
 export function checkGraph(graph, entries) {
   // Without its rule, a new version could reach any other version's schemas.
   for (const path of graph.keys()) {
@@ -93,6 +100,17 @@ export function checkGraph(graph, entries) {
       (path) => path.startsWith("../") && !path.startsWith(directory),
     ]),
   ];
+  // What the Lab imports directly is an allowlist, so that a module added
+  // later is outside it until someone puts it in (#32); the rule above
+  // still bounds what those modules reach in turn.
+  for (const [from, targets] of graph) {
+    if (layer(from) !== "lab") continue;
+    for (const target of targets) {
+      if (!labMayImport(target)) {
+        throw new Error("Lab dependency not allowed: " + from + " -> " + target);
+      }
+    }
+  }
   for (const [name, applies, forbidden] of rules) {
     for (const start of graph.keys()) {
       if (!applies(start)) continue;
