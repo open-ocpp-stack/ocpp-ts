@@ -129,11 +129,15 @@ export interface ValidatorOptions<
    * the schema set does, the same for all of them. The rules apply to payloads
    * the schema accepts, before the extension registries, and never to an
    * extension action. Any other validation is unaffected. Default `"warn"`.
+   * A `version` typed as a union takes a level only when each of its versions
+   * is 1.2 or 1.5.
    */
   readonly specificationDivergences?: DivergenceOption<NoInfer<V>>;
 }
 
-type DivergenceOption<V extends Version> = V extends DivergentVersion
+// Not distributive: a union of versions takes a level only when each of them has
+// divergences, since `createValidator` throws for the others.
+type DivergenceOption<V extends Version> = [V] extends [DivergentVersion]
   ? SpecificationDivergenceLevel
   : never;
 
