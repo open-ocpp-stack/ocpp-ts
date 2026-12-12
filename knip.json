@@ -9,6 +9,7 @@
       "entry": [
         "src/index.ts",
         "src/compatibility/index.ts",
+        "src/lab/index.ts",
         "src/model/index.ts",
         "src/rpc/index.ts",
         "src/testing/index.ts",

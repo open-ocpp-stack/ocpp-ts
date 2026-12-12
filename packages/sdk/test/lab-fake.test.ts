@@ -1,0 +1,251 @@
+// The Lab (#32) over fake adapters on virtual time: the handshake outcomes, the
+// socket events and the close paths that real sockets on the loopback do not
+// produce on demand.
+import { describe, expect, it } from "vite-plus/test";
+
+import { connectLab, listenLab } from "../src/lab/index.js";
+import type { LabConnection } from "../src/lab/index.js";
+import { labConnection } from "../src/lab/connection.js";
+import { createVirtualTime } from "../src/testing/index.js";
+import type { ServerAdapter, UpgradeRequest } from "../src/transports/websocket/core/server.js";
+import type {
+  AcceptedSocket,
+  ClientSocket,
+  SocketListener,
+} from "../src/transports/websocket/core/socket.js";
+import { clientSocket, fakeClient } from "./websocket-fake-client.js";
+
+const url = "ws://127.0.0.1/LAB1";
+
+/** A socket whose events the test raises, and whose close the peer never answers. */
+function rawSocket(options: { readonly send?: () => void; readonly close?: () => void } = {}) {
+  let listener!: SocketListener;
+  const calls: string[] = [];
+  const socket: AcceptedSocket & ClientSocket = {
+    readyState: 1,
+    protocol: "ocpp1.6",
+    connection: { path: "/LAB1", header: () => undefined },
+    send: options.send ?? ((text) => void calls.push(`send ${text}`)),
+    close: options.close ?? ((code) => void calls.push(`close ${code}`)),
+    terminate: () => void calls.push("terminate"),
+    listen: (next) => void (listener = next),
+  };
+  return { socket, calls, peer: () => listener };
+}
+
+function lab(socket: AcceptedSocket, closeBoundMs = 100) {
+  const time = createVirtualTime();
+  const ports = {
+    clock: time.clock,
+    scheduler: time.scheduler,
+    ids: { next: () => "x" },
+    closeBoundMs,
+  };
+  return { time, connection: labConnection(socket, "ocpp1.6", ports, undefined) };
+}
+
+describe("connectLab", () => {
+  it("throws on a malformed option", () => {
+    const { client } = fakeClient();
+    expect(() => connectLab({ url: 7 as never, client, protocols: [] })).toThrow(TypeError);
+    expect(() => connectLab({ url, client, protocols: [], handshakeTimeoutMs: 0 })).toThrow(
+      TypeError,
+    );
+    expect(() => connectLab({ url, client, protocols: "ocpp1.6" as never })).toThrow(TypeError);
+    expect(() => connectLab({ url, client, protocols: [], open: { tls: {} as never } })).toThrow(
+      TypeError,
+    );
+  });
+
+  it("makes no I/O on a signal already aborted", async () => {
+    const { client, opened } = fakeClient();
+    const signal = AbortSignal.abort();
+    expect(await connectLab({ url, client, protocols: [], signal })).toEqual({
+      ok: false,
+      error: { kind: "aborted" },
+    });
+    expect(opened).toEqual([]);
+  });
+
+  it("aborts the handshake on the signal, and closes a socket that opens after", async () => {
+    const { client, opened } = fakeClient();
+    const controller = new AbortController();
+    const pending = connectLab({ url, client, protocols: ["x"], signal: controller.signal });
+    controller.abort();
+    expect(await pending).toEqual({ ok: false, error: { kind: "aborted" } });
+    expect(opened[0]?.aborted).toBe(true);
+    const late = clientSocket("x");
+    opened[0]?.done({ kind: "open", socket: late.socket });
+    opened[0]?.done({ kind: "network" });
+    expect(late.closes).toEqual([1000]);
+  });
+
+  it("times out on its scheduler", async () => {
+    const { client, opened } = fakeClient();
+    const time = createVirtualTime();
+    const pending = connectLab({
+      url,
+      client,
+      protocols: [],
+      handshakeTimeoutMs: 50,
+      clock: time.clock,
+      scheduler: time.scheduler,
+    });
+    await time.advance(50);
+    expect(await pending).toEqual({ ok: false, error: { kind: "timeout" } });
+    expect(opened[0]?.aborted).toBe(true);
+  });
+
+  it.each([
+    [{ kind: "tls", reason: "certificate" } as const, { kind: "tls", reason: "certificate" }],
+    [{ kind: "upgraded", selected: "x" } as const, { kind: "network" }],
+    [{ kind: "network" } as const, { kind: "network" }],
+  ])("resolves %o as %o", async (outcome, error) => {
+    const { client, opened } = fakeClient();
+    const pending = connectLab({ url, client, protocols: [] });
+    opened[0]?.done(outcome);
+    expect(await pending).toEqual({ ok: false, error });
+  });
+
+  it("resolves a network failure when the adapter throws", async () => {
+    const client = {
+      open: () => {
+        throw new Error("adapter");
+      },
+    };
+    expect(await connectLab({ url, client, protocols: [] })).toEqual({
+      ok: false,
+      error: { kind: "network" },
+    });
+  });
+});
+
+describe("listenLab", () => {
+  function server() {
+    let upgrade!: (request: UpgradeRequest) => void;
+    const adapter: ServerAdapter = {
+      listen: (next) => {
+        upgrade = next;
+        return () => {};
+      },
+    };
+    return { adapter, request: (request: UpgradeRequest) => upgrade(request) };
+  }
+
+  it("throws on a malformed option", () => {
+    const { adapter } = server();
+    const onConnection = () => {};
+    expect(() => listenLab({ server: adapter, onConnection, closeTimeoutMs: 0 })).toThrow(
+      TypeError,
+    );
+    expect(() => listenLab({ server: adapter, onConnection, upgrade: 7 as never })).toThrow(
+      TypeError,
+    );
+  });
+
+  it("selects no subprotocol by default when none is offered, and skips a lost socket", () => {
+    const { adapter, request } = server();
+    const given: LabConnection[] = [];
+    listenLab({ server: adapter, onConnection: (connection) => void given.push(connection) });
+    const selected: (string | undefined)[] = [];
+    const { socket } = rawSocket();
+    for (const lost of [true, false]) {
+      request({
+        connection: socket.connection,
+        protocols: [],
+        accept: (protocol, done) => {
+          selected.push(protocol);
+          done(lost ? undefined : socket);
+        },
+        refuse: () => {},
+        abort: () => {},
+      });
+    }
+    expect(selected).toEqual([undefined, undefined]);
+    expect(given.map(({ protocol }) => protocol)).toEqual([""]);
+  });
+});
+
+describe("a Lab connection", () => {
+  it("captures binary and oversized frames, and ignores what comes after its end", async () => {
+    const { socket, peer } = rawSocket();
+    const { connection } = lab(socket);
+    peer().binary();
+    peer().oversized();
+    peer().error();
+    peer().pong();
+    peer().close(1006, false);
+    peer().close(1000, true);
+    peer().text("late");
+    expect(connection.frames().map(({ kind }) => kind)).toEqual(["binary", "oversized"]);
+    expect(await connection.closed).toEqual({ code: 1006, clean: false });
+    expect(await connection.next({ timeoutMs: 10, after: 2 })).toEqual({
+      ok: false,
+      error: { kind: "closed", code: 1006, clean: false },
+    });
+  });
+
+  it("gives a pending wait only a frame that matches", async () => {
+    const { socket, peer } = rawSocket();
+    const { connection } = lab(socket);
+    const pending = connection.next({ timeoutMs: 10, match: ({ text }) => text === "b" });
+    peer().text("a");
+    peer().text("b");
+    const found = await pending;
+    expect(found.ok && found.value).toMatchObject({ sequence: 2, text: "b" });
+  });
+
+  it("does not count a binary frame against the captured bytes", () => {
+    const { socket, peer } = rawSocket();
+    const time = createVirtualTime();
+    const ports = {
+      clock: time.clock,
+      scheduler: time.scheduler,
+      ids: { next: () => "x" },
+      closeBoundMs: 1,
+    };
+    const connection = labConnection(socket, "", ports, { maxCapturedBytes: 1 });
+    peer().binary();
+    peer().text("ab");
+    expect(connection.frames().map(({ kind }) => kind)).toEqual(["binary"]);
+    expect(connection.dropped).toBe(1);
+  });
+
+  it("refuses a text that is no string, and reports a send the runtime refused", () => {
+    const { socket } = rawSocket({
+      send: () => {
+        throw new Error("full");
+      },
+    });
+    const { connection } = lab(socket);
+    expect(() => connection.sendText(7 as never)).toThrow(TypeError);
+    expect(connection.sendText("a")).toEqual({ ok: false, error: { kind: "not-sent" } });
+    expect(connection.frames()).toEqual([]);
+  });
+
+  it("terminates a socket whose close throws, or whose close is not answered", async () => {
+    const throwing = rawSocket({
+      close: () => {
+        throw new Error("close");
+      },
+    });
+    void lab(throwing.socket).connection.close();
+    expect(throwing.calls).toEqual(["terminate"]);
+
+    const silent = rawSocket();
+    const { time, connection } = lab(silent.socket, 100);
+    void connection.close(4001);
+    await time.advance(99);
+    expect(silent.calls).toEqual(["close 4001"]);
+    await time.advance(1);
+    expect(silent.calls).toEqual(["close 4001", "terminate"]);
+  });
+
+  it("sends no close once the connection ended", async () => {
+    const { socket, calls, peer } = rawSocket();
+    const { connection } = lab(socket);
+    peer().close(1001, true);
+    expect(await connection.close()).toEqual({ code: 1001, clean: true });
+    expect(calls).toEqual([]);
+  });
+});

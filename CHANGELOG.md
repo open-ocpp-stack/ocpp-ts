@@ -7,6 +7,10 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+### Added
+
+- A raw protocol laboratory, `/lab`, for negative tests over OCPP-J ([#32](https://github.com/open-ocpp-stack/ocpp-ts/issues/32)). `connectLab` opens a station connection and `listenLab` accepts stations, with any subprotocol or none. `sendText`, `sendCall`, `sendCallResult` and `sendCallError` send frames as given, invalid JSON, wrong ids and missing members included. Every frame is captured within `maxCapturedFrames` and `maxCapturedBytes`, those dropped counted in `dropped`, and `next`, `awaitReply` and `expectSilence` match explicitly, by id only for a reply. A Lab connection has no endpoint, session or validator, so its traffic cannot settle a CALL of a nominal session; the boundary check keeps `lab/` away from them. See [Lab](docs/lab.md).
+
 ### Changed
 
 - **Breaking for types:** the `specificationDivergences` option of `createValidator` takes a level only when every version its `version` may be has specification divergences, as the option of `defineOffer` already did. A version typed as `"1.5" | "1.6"`, such as one read from a configuration, no longer compiles with a level, where it threw a `TypeError` at creation once the version was 1.6. `"1.2" | "1.5"` still takes one.

@@ -50,6 +50,19 @@ export function checkGraph(graph, entries) {
     ["JSON entry point", (path) => entries.includes(path), soap],
     ["Model/RPC", (path) => ["model", "rpc"].includes(layer(path)), soap],
     ["SDK runtime", (path) => layer(path) !== "lab", (path) => names(path).includes("simulator")],
+    // The Lab reaches a socket and the ports, never an endpoint, a session, a
+    // schema set or a nominal transport (#32); and nothing reaches the Lab.
+    [
+      "Lab",
+      (path) => layer(path) === "lab",
+      (path) =>
+        /^rpc\/(?:endpoint|session|engine|inbound|outbound|in-flight|history|handlers|middleware|operations|json-channel|orphans)\.ts$/.test(
+          path,
+        ) ||
+        (path.startsWith("transports/") && !path.startsWith("transports/websocket/core/")) ||
+        /^validation\/(?:generated\/|v\d)/.test(path),
+    ],
+    ["SDK outside the Lab", (path) => layer(path) !== "lab", (path) => layer(path) === "lab"],
     ["Toolkit", (path) => layer(path) === "toolkit", (path) => names(path).includes("viewer")],
     // The engine stays extractable: no other SDK layer, no node:* module, no package.
     [
