@@ -147,8 +147,10 @@ Allow dependencies for validation and transports where required. Keep JSON
 consumers free of SOAP, XML and WSDL dependencies by preserving the opt-in
 installation boundary.
 `scripts/verify-soap-package.mjs`, run at the end of `package:verify`, packs the
-SOAP package, checks its file allowlist and that its modules never load the SDK,
-and runs an exchange from a clean Node.js consumer with both tarballs.
+SOAP package, checks its file allowlist and the SDK entry points each module loads at
+run time (an allowlist: only the channel, and only `/rpc`, for `NotTransmittedError`,
+whose `instanceof` the engine relies on; every other import of the SDK is a type), and
+runs an exchange and the channel from a clean Node.js consumer with both tarballs.
 
 ## Verification
 

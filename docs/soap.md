@@ -3,8 +3,9 @@
 `@open-ocpp-stack/ocpp-ts-soap` reads and writes OCPP-S messages: SOAP 1.2 envelopes
 with WS-Addressing headers, for the OCPP 1.6 SOAP services. It is a separate,
 opt-in package ([ADR 0017](decisions/0017-optional-soap-package-and-xml-policy.md)):
-the JSON packages never import it, and it depends on `fast-xml-parser`. It has no
-HTTP transport yet (#31) and no 1.2 or 1.5 dialect yet (#55).
+the JSON packages never import it, and it depends on `fast-xml-parser`. Its HTTP
+transport is under way (#31): the [channel of a session](#the-channel-of-a-session) is
+written, internal until the endpoints that use it. It has no 1.2 or 1.5 dialect yet (#55).
 
 | Import suffix | Gives                                                                                                                                    |
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
@@ -120,6 +121,36 @@ Fault (`Sender`, `Receiver`, `MustUnderstand`, `VersionMismatch`,
 refused as `invalid-text`, as a hole of a payload list is. Never put a value of the peer's
 message in `reason`. A decoded Fault gives its code, subcodes, reason texts and
 whether it had a `Detail`, which is not read.
+
+## The channel of a session
+
+`createSoapChannel` (internal, `src/channel.ts`) is the `Channel` of one logical
+session ([transport SPI](transport-spi.md), [ADR 0019](decisions/0019-soap-transport-and-callbacks.md)):
+the engine's messages as envelopes, each CALL on an HTTP exchange of its own, each reply
+on the exchange of its request. It takes the dialect, its role, the station identity,
+an injected `fetch` and a `destination()` (the address and the headers for that address
+alone), and the transport hands it the requests it decoded and authorized.
+
+| Step               | Rule                                                                                                                                                                                                                                                                                                                      |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Encoding a CALL    | no HTTP resource: the envelope, `MessageID` an absolute IRI (`urn:uuid:` for a UUID), `To` the destination, `From` the side's own service; the payload the engine checks is the one decoded back from the envelope                                                                                                        |
+| No destination     | `transport`, with a `NotTransmittedError`: nothing is sent                                                                                                                                                                                                                                                                |
+| Writing it         | the destination is read again: changed since the encoding, `transport`; otherwise `fetch` gets a POST, `redirect: "manual"`, and the write resolves at once, without waiting for the response                                                                                                                             |
+| Its response       | read within `limits.maxBytes`, streamed; a redirect, a body that is not UTF-8 `application/soap+xml`, a `Content-Type` action other than the `Action`, a `RelatesTo` other than the `MessageID`, a response of another action, a response off HTTP 200 or a Fault off 400 and 500 are refused replies: `invalid-response` |
+| A correlated Fault | `remote`, its `code` the Fault code, `description` its first reason, `details.subcodes`                                                                                                                                                                                                                                   |
+| A failed exchange  | `lost`: `transport` for a connection refused before any byte (an allowlist of codes, or a `NotTransmittedError` of the client), `outcome-unknown` otherwise; never retried, and the session stays                                                                                                                         |
+| Giving up          | a CALL canceled, past its deadline or ended with the session has its exchange aborted, never the peer's operation                                                                                                                                                                                                         |
+| A request          | an opaque exchange id of the channel's own is what the engine knows it by, never its `MessageID`; one exchange per `MessageID` in progress, a second refused `Sender`, `wsa:InvalidAddressingHeader`/`wsa:DuplicateMessageID`                                                                                             |
+| Its addresses      | a non-anonymous `ReplyTo` or `FaultTo` is refused `Sender`, `wsa:InvalidAddressingHeader`/`wsa:OnlyAnonymousAddressSupported`: no asynchronous reply                                                                                                                                                                      |
+| Its reply          | a response on HTTP 200; a CALLERROR as a Fault naming only its code: `Sender` on 400 for `FormationViolation`, `ProtocolError` and the three payload constraint codes, `Receiver` on 500 for any other                                                                                                                    |
+| An aborted request | forgotten: answered `Receiver`, its reply never written                                                                                                                                                                                                                                                                   |
+| The end            | every CALL's exchange aborted, every waiting request answered `Receiver`, then the engine told                                                                                                                                                                                                                            |
+
+Implementation policy, not OCPP-S: which codes blame the sender, the opaque exchange
+ids, the admission of one exchange per `MessageID`, and the statuses a response and a
+Fault must come with (SOAP 1.2 Part 2 §7.5.2.2 for the server side). The payloads are
+checked by the OCPP-J validator of the offer, so the known divergence of the 1.6 WSDLs
+from the JSON schemas stays explicit (#325).
 
 ## Refusals
 
