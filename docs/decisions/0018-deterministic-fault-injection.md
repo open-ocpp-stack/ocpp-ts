@@ -70,8 +70,10 @@ The plan is decided per frame, in each direction:
 | `close`     | the connection closed with a chosen code after the frame, delivered or not                   |
 
 The trace records, for each frame, its direction, index, original text, action and
-the texts actually delivered, with `at` from the clock; it is bounded as the Lab's
-capture is. The negative matrix pairs a nominal session with a Lab peer: a Lab CSMS
+the texts the next layer accepted or refused, with `at` from the clock; it is
+bounded as the Lab's capture is. A delivery means the socket or the core took the
+text, not that the peer read it: the faults are those of application messages,
+not a simulation of TCP. The negative matrix pairs a nominal session with a Lab peer: a Lab CSMS
 against the SDK station, a Lab station against the SDK CSMS endpoint, each case
 naming the T case it gives evidence for.
 

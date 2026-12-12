@@ -61,14 +61,18 @@ export type FaultAction =
 /** Decides each frame. Pure in a deterministic test: of the frame alone. */
 export type FaultPlan = (frame: FaultFrame) => FaultAction;
 
-/** One line of evidence: what was decided, and what the wire then carried. */
+/** One line of evidence: what was decided, and what was then handed on. */
 export type FaultRecord =
   | (Omit<FaultFrame, "info"> & {
       readonly type: "decision";
       readonly action: FaultAction;
       readonly at: number;
     })
-  /** A text handed to the socket (`sent`) or to the core (`received`). */
+  /**
+   * A text the next layer accepted: the socket took it (`sent`; with
+   * `sendWithCompletion`, once the runtime reported the write), or the core's
+   * listener returned (`received`). It proves nothing about the remote peer.
+   */
   | {
       readonly type: "delivery";
       readonly connection: number;
@@ -78,7 +82,20 @@ export type FaultRecord =
       readonly text: string;
       readonly at: number;
     }
-  /** A frame delayed or held that the end of its connection left undelivered. */
+  /** A text the next layer refused: the socket threw, or reported a failed write. */
+  | {
+      readonly type: "delivery-failed";
+      readonly connection: number;
+      readonly direction: "sent" | "received";
+      readonly index: number;
+      readonly text: string;
+      readonly error: unknown;
+      readonly at: number;
+    }
+  /**
+   * A frame delayed or held that was never handed on: its connection ended, or
+   * its socket was no longer open when it was due.
+   */
   | {
       readonly type: "undelivered";
       readonly connection: number;
@@ -87,9 +104,10 @@ export type FaultRecord =
       readonly at: number;
     }
   /**
-   * The plan threw or answered no `FaultAction`: the frame is not delivered and
-   * the connection closes with 1011, so that a broken plan never passes for one
-   * that applied.
+   * The plan threw, answered no `FaultAction`, or answered one past a bound of
+   * the wrapper: the frame is not handed on, a write reports the error rather
+   * than a success, and the connection closes with 1011, so that a broken plan
+   * never passes for one that applied.
    */
   | {
       readonly type: "plan-error";
@@ -106,6 +124,13 @@ export interface FaultOptions {
   readonly scheduler?: Scheduler;
   /** Records kept, the oldest evicted past it. Default 4,096. */
   readonly maxRecords?: number;
+  /**
+   * Frames a connection may hold back or keep delayed at once, both directions
+   * together. Past it, the action is a `plan-error`. Default 1,024.
+   */
+  readonly maxWaiting?: number;
+  /** The most `copies` of one `duplicate`. Default 64. */
+  readonly maxCopies?: number;
 }
 
 /** The evidence of a wrapper, for every connection it carried. */
@@ -116,7 +141,7 @@ export interface FaultTrace {
   lost(): number;
 }
 
-const valid = (action: unknown): action is FaultAction => {
+const valid = (action: unknown, maxCopies: number): action is FaultAction => {
   if (typeof action !== "object" || action === null) return false;
   const value = action as Record<string, unknown>;
   const ms = (ms: unknown) => typeof ms === "number" && Number.isFinite(ms) && ms >= 0;
@@ -130,7 +155,9 @@ const valid = (action: unknown): action is FaultAction => {
     case "duplicate":
       return (
         (value.copies === undefined ||
-          (Number.isSafeInteger(value.copies) && (value.copies as number) >= 1)) &&
+          (Number.isSafeInteger(value.copies) &&
+            (value.copies as number) >= 1 &&
+            (value.copies as number) <= maxCopies)) &&
         (value.ms === undefined || ms(value.ms))
       );
     case "release":
@@ -182,13 +209,21 @@ interface Ports {
   readonly plan: FaultPlan;
   readonly scheduler: Scheduler;
   readonly add: (record: Record<string, unknown>) => void;
+  readonly maxWaiting: number;
+  readonly maxCopies: number;
 }
 
-/** A frame waiting, delayed or held, until delivered or left by the close. */
+/** A frame waiting, delayed, until delivered or left by the close. */
 interface Pending {
   readonly direction: "sent" | "received";
   readonly index: number;
   readonly cancel: () => void;
+}
+
+/** One text to hand on, with the frame it comes from. */
+interface Unit {
+  readonly index: number;
+  readonly text: string;
 }
 
 /**
@@ -202,17 +237,60 @@ function faultySocket<S extends Socket>(
   info: ConnectionInfo | undefined,
   ports: Ports,
 ): S {
-  const { plan, scheduler, add } = ports;
+  const { plan, scheduler, add, maxWaiting, maxCopies } = ports;
   const indexes = { sent: 0, received: 0 };
-  const held: Record<"sent" | "received", { index: number; text: string }[]> = {
-    sent: [],
-    received: [],
-  };
+  const held: Record<"sent" | "received", Unit[]> = { sent: [], received: [] };
   const pending = new Set<Pending>();
   let ended = false;
+  const waiting = () => pending.size + held.sent.length + held.received.length;
 
-  /** Runs the plan on one frame: `put` hands a text on, in its direction. */
-  const route = (direction: "sent" | "received", text: string, put: (text: string) => void) => {
+  const closeQuietly = (code: number) => {
+    try {
+      socket.close(code);
+    } catch {
+      // A runtime that refuses this code: the adapter's to map, the socket's to end.
+    }
+  };
+
+  /**
+   * Hands `unit` on with `put`, and records what became of it. Never throws:
+   * a refusal is a `delivery-failed`, and is returned for the caller to raise
+   * when the frame is the write in progress.
+   */
+  const handOn = (
+    direction: "sent" | "received",
+    unit: Unit,
+    put: (text: string) => void,
+  ): { readonly error: unknown } | undefined => {
+    // A frame due after the end, or a write to a socket no longer open, is
+    // never handed on: the socket would throw, the core would hear of a frame
+    // after the close.
+    if (ended || (direction === "sent" && socket.readyState !== 1)) {
+      add({ type: "undelivered", connection, direction, index: unit.index });
+      return undefined;
+    }
+    try {
+      put(unit.text);
+    } catch (error) {
+      add({ type: "delivery-failed", connection, direction, ...unit, error });
+      return { error };
+    }
+    add({ type: "delivery", connection, direction, ...unit });
+    return undefined;
+  };
+
+  /**
+   * Runs the plan on one frame. `own` hands the frame's own text on, and may
+   * throw; `other` hands on any other text (a copy, a held frame) and never
+   * throws. Returns whether the frame's own text was handed on now, or a plan
+   * error.
+   */
+  const route = (
+    direction: "sent" | "received",
+    text: string,
+    own: (unit: Unit) => void,
+    other: (unit: Unit) => void,
+  ): "now" | "later" | { readonly planError: unknown } => {
     const index = indexes[direction];
     indexes[direction] += 1;
     const frame: FaultFrame = {
@@ -225,24 +303,21 @@ function faultySocket<S extends Socket>(
     let action: FaultAction;
     try {
       action = plan(Object.freeze(frame));
-      if (!valid(action)) throw new TypeError("The plan answered no FaultAction");
+      if (!valid(action, maxCopies)) throw new TypeError("The plan answered no FaultAction");
+      const waits =
+        action.kind === "hold" ||
+        action.kind === "delay" ||
+        (action.kind === "duplicate" && action.ms !== undefined);
+      if (waits && waiting() >= maxWaiting) {
+        throw new RangeError("More frames held or delayed than maxWaiting");
+      }
     } catch (error) {
       add({ type: "plan-error", connection, direction, index, error });
-      if (!ended) socket.close(1011);
-      return;
+      if (!ended) closeQuietly(1011);
+      return { planError: error };
     }
     add({ type: "decision", connection, direction, index, text, action: Object.freeze(action) });
-    const deliver = (from: number, value: string) => {
-      // A frame due after the end, or a write to a socket that is closing, is
-      // never handed on: the socket would throw, the core would hear of a
-      // frame after the close.
-      if (ended || (direction === "sent" && socket.readyState !== 1)) {
-        add({ type: "undelivered", connection, direction, index: from });
-        return;
-      }
-      add({ type: "delivery", connection, direction, index: from, text: value });
-      put(value);
-    };
+    const unit: Unit = { index, text };
     const later = (ms: number, task: () => void) => {
       const entry: Pending = {
         direction,
@@ -256,36 +331,41 @@ function faultySocket<S extends Socket>(
     };
     switch (action.kind) {
       case "deliver":
-        return deliver(index, text);
+        own(unit);
+        return "now";
       case "drop":
-        return;
+        return "later";
       case "delay":
-        return later(action.ms, () => deliver(index, text));
+        later(action.ms, () => other(unit));
+        return "later";
       case "duplicate": {
-        deliver(index, text);
         const copies = action.copies ?? 1;
         const repeat = () => {
-          for (let copy = 0; copy < copies; copy += 1) deliver(index, text);
+          for (let copy = 0; copy < copies; copy += 1) other(unit);
         };
-        return action.ms === undefined ? repeat() : later(action.ms, repeat);
+        own(unit);
+        if (action.ms === undefined) repeat();
+        else later(action.ms, repeat);
+        return "now";
       }
       case "hold":
-        held[direction].push({ index, text });
-        return;
+        held[direction].push(unit);
+        return "later";
       case "release": {
-        const waiting = held[direction].splice(0);
-        if (action.reverse === true) waiting.reverse();
-        if (action.held === "after") deliver(index, text);
-        for (const frame of waiting) deliver(frame.index, frame.text);
-        if (action.held !== "after") deliver(index, text);
-        return;
+        const released = held[direction].splice(0);
+        if (action.reverse === true) released.reverse();
+        if (action.held === "after") own(unit);
+        for (const frame of released) other(frame);
+        if (action.held !== "after") own(unit);
+        return "now";
       }
       case "rewrite":
-        return deliver(index, action.text);
+        own({ index, text: action.text });
+        return "now";
       case "close":
-        if (action.deliver !== false) deliver(index, text);
-        if (!ended) socket.close(action.code ?? 1000);
-        return;
+        if (action.deliver !== false) own(unit);
+        if (!ended) closeQuietly(action.code ?? 1000);
+        return action.deliver !== false ? "now" : "later";
     }
   };
 
@@ -305,40 +385,82 @@ function faultySocket<S extends Socket>(
     }
   };
 
+  const sendPlain = (text: string) => socket.send(text);
+
+  /** A plain write: the frame's own refusal is raised, as the socket would. */
+  const send = (text: string) => {
+    if (socket.readyState !== 1) return socket.send(text);
+    let refused: { readonly error: unknown } | undefined;
+    const outcome = route(
+      "sent",
+      text,
+      (unit) => (refused ??= handOn("sent", unit, sendPlain)),
+      (unit) => void handOn("sent", unit, sendPlain),
+    );
+    if (typeof outcome === "object") throw outcome.planError;
+    if (refused !== undefined) throw refused.error;
+  };
+
+  /**
+   * A write with completion: the completion belongs to the frame's own text,
+   * never to a copy or a released frame, which go out plainly. A frame dropped,
+   * held or delayed completes at once, as a network that took it; a plan
+   * error completes with the error.
+   */
+  const sendWithCompletion = (text: string, done: (error?: unknown) => void) => {
+    const write = socket.sendWithCompletion!.bind(socket);
+    if (socket.readyState !== 1) return write(text, done);
+    const outcome = route(
+      "sent",
+      text,
+      // Run at most once, synchronously, inside `route`: a delayed frame goes
+      // out through `other`, after its completion.
+      (unit) => {
+        try {
+          write(unit.text, (error?: unknown) => {
+            add(
+              // `ws` reports a success with `null`.
+              error === undefined || error === null
+                ? { type: "delivery", connection, direction: "sent", ...unit }
+                : { type: "delivery-failed", connection, direction: "sent", ...unit, error },
+            );
+            done(error);
+          });
+        } catch (error) {
+          add({ type: "delivery-failed", connection, direction: "sent", ...unit, error });
+          done(error);
+        }
+      },
+      (unit) => void handOn("sent", unit, sendPlain),
+    );
+    if (typeof outcome === "object") return done(outcome.planError);
+    if (outcome === "later") done();
+  };
+
   const wrapped: Socket = {
     get readyState() {
       return socket.readyState;
     },
     ...(socket.extensions === undefined ? {} : { extensions: socket.extensions }),
-    send(text) {
-      if (socket.readyState !== 1) return socket.send(text);
-      route("sent", text, (value) => socket.send(value));
-    },
-    ...(socket.sendWithCompletion === undefined
-      ? {}
-      : {
-          sendWithCompletion(text: string, done: (error?: unknown) => void) {
-            if (socket.readyState !== 1) return socket.sendWithCompletion!(text, done);
-            // The first text handed on now carries the completion; a frame
-            // dropped, held or delayed was taken, as a network that has it.
-            let completed = false;
-            route("sent", text, (value) => {
-              if (completed || socket.readyState !== 1) return socket.send(value);
-              completed = true;
-              socket.sendWithCompletion!(value, done);
-            });
-            if (!completed) {
-              completed = true;
-              done();
-            }
-          },
-        }),
+    send,
+    ...(socket.sendWithCompletion === undefined ? {} : { sendWithCompletion }),
     close: (code, reason) => socket.close(code, reason),
     ...(socket.ping === undefined ? {} : { ping: () => socket.ping!() }),
     ...(socket.terminate === undefined ? {} : { terminate: () => socket.terminate!() }),
     listen(listener: SocketListener) {
+      const toCore = (text: string) => listener.text(text);
       socket.listen({
-        text: (data) => route("received", data, (value) => listener.text(value)),
+        text: (data) => {
+          let refused: { readonly error: unknown } | undefined;
+          route(
+            "received",
+            data,
+            (unit) => (refused ??= handOn("received", unit, toCore)),
+            (unit) => void handOn("received", unit, toCore),
+          );
+          // The core's own throw, raised to the runtime as it would be unwrapped.
+          if (refused !== undefined) throw refused.error;
+        },
         binary: () => listener.binary(),
         oversized: () => listener.oversized(),
         close: (code, clean) => {
@@ -363,13 +485,26 @@ function faultySocket<S extends Socket>(
 }
 
 function ports(options: FaultOptions) {
-  const { plan, clock = systemClock, scheduler = systemScheduler, maxRecords = 4096 } = options;
+  const {
+    plan,
+    clock = systemClock,
+    scheduler = systemScheduler,
+    maxRecords = 4096,
+    maxWaiting = 1024,
+    maxCopies = 64,
+  } = options;
   if (typeof plan !== "function") throw new TypeError("plan must be a function");
-  if (!Number.isSafeInteger(maxRecords) || maxRecords < 1) {
-    throw new TypeError("maxRecords must be a positive integer");
+  for (const [name, value] of [
+    ["maxRecords", maxRecords],
+    ["maxWaiting", maxWaiting],
+    ["maxCopies", maxCopies],
+  ] as const) {
+    if (!Number.isSafeInteger(value) || value < 1) {
+      throw new TypeError(`${name} must be a positive integer`);
+    }
   }
   const { add, trace } = createTrace(clock, maxRecords);
-  return { ports: { plan, scheduler, add }, trace };
+  return { ports: { plan, scheduler, add, maxWaiting, maxCopies }, trace };
 }
 
 /**

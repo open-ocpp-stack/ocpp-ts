@@ -14,7 +14,13 @@ import type {
 } from "../src/transports/websocket/core/socket.js";
 
 /** A socket that records what is written to it, and whose peer the test plays. */
-function fakeSocket(options: { readonly completion?: boolean } = {}) {
+function fakeSocket(
+  options: {
+    readonly completion?: boolean;
+    readonly refuse?: (text: string) => boolean;
+    readonly fail?: (text: string) => unknown;
+  } = {},
+) {
   const written: string[] = [];
   const closes: number[] = [];
   const completed: string[] = [];
@@ -24,12 +30,16 @@ function fakeSocket(options: { readonly completion?: boolean } = {}) {
     protocol: "ocpp1.6",
     connection: { path: "/CP1", header: () => undefined },
     bufferedAmount: 7,
-    send: (text) => void written.push(text),
+    send: (text) => {
+      if (options.refuse?.(text) === true) throw new Error("refused " + text);
+      written.push(text);
+    },
     ...(options.completion === true && {
       sendWithCompletion: (text: string, done: (error?: unknown) => void) => {
+        if (options.refuse?.(text) === true) throw new Error("refused " + text);
         written.push(text);
         completed.push(text);
-        done();
+        done(options.fail?.(text));
       },
     }),
     close(code) {
@@ -45,7 +55,13 @@ function fakeSocket(options: { readonly completion?: boolean } = {}) {
 }
 
 /** Opens one connection through a faulty client, and gives what the core saw. */
-function station(plan: FaultPlan, options: { readonly completion?: boolean } = {}) {
+function station(
+  plan: FaultPlan,
+  options: Parameters<typeof fakeSocket>[0] & {
+    readonly maxWaiting?: number;
+    readonly maxCopies?: number;
+  } = {},
+) {
   const time = createVirtualTime();
   const fake = fakeSocket(options);
   const { client, trace } = createFaultyClient(
@@ -55,7 +71,13 @@ function station(plan: FaultPlan, options: { readonly completion?: boolean } = {
         () => {}
       ),
     },
-    { plan, clock: time.clock, scheduler: time.scheduler },
+    {
+      plan,
+      clock: time.clock,
+      scheduler: time.scheduler,
+      ...(options.maxWaiting !== undefined && { maxWaiting: options.maxWaiting }),
+      ...(options.maxCopies !== undefined && { maxCopies: options.maxCopies }),
+    },
   );
   let outcome!: ClientOutcome;
   client.open(
@@ -308,6 +330,161 @@ describe("a faulty client", () => {
     expect(done).toEqual(["done"]);
   });
 
+  it("records a refused write as delivery-failed, never as a delivery, and raises the frame's own", () => {
+    const { fake, wrapped, trace } = station(
+      ({ index }) => (index === 0 ? { kind: "hold" } : { kind: "release" }),
+      { refuse: (text) => text === "own" || text === "held" },
+    );
+    wrapped.send("held");
+    expect(() => wrapped.send("own")).toThrow("refused own");
+    expect(fake.written).toEqual([]);
+    const types = trace.records().map((record) => [record.type, record.index]);
+    expect(types).toContainEqual(["delivery-failed", 0]);
+    expect(types).toContainEqual(["delivery-failed", 1]);
+    expect(types.some(([type]) => type === "delivery")).toBe(false);
+  });
+
+  it("keeps a refusal of a deferred write or a deferred delivery off the event loop", async () => {
+    for (const action of [
+      { kind: "delay", ms: 10 },
+      { kind: "duplicate", ms: 10 },
+    ] satisfies FaultAction[]) {
+      const { time, wrapped, trace } = station(() => action, { refuse: () => true });
+      try {
+        wrapped.send("a");
+      } catch {
+        // A duplicate's own text is the write in progress: its refusal is raised.
+      }
+      await time.advance(10);
+      expect(trace.records().at(-1)).toMatchObject({ type: "delivery-failed", direction: "sent" });
+    }
+    const time = createVirtualTime();
+    const fake = fakeSocket();
+    const { client, trace } = createFaultyClient(
+      { open: (_u, _p, _l, done) => (done({ kind: "open", socket: fake.socket }), () => {}) },
+      { plan: () => ({ kind: "delay", ms: 10 }), clock: time.clock, scheduler: time.scheduler },
+    );
+    client.open("ws://x", [], { maxFrameBytes: 10 }, (outcome) => {
+      if (outcome.kind !== "open") return;
+      outcome.socket.listen({
+        text: () => {
+          throw new Error("core");
+        },
+      } as unknown as SocketListener);
+    });
+    fake.peer().text("late");
+    await time.advance(10);
+    expect(trace.records().at(-1)).toMatchObject({
+      type: "delivery-failed",
+      direction: "received",
+    });
+  });
+
+  it("gives each write its own completion, never a released frame's", () => {
+    for (const held of ["before", "after"] as const) {
+      const { fake, wrapped, trace } = station(
+        ({ index }) => (index === 0 ? { kind: "hold" } : { kind: "release", held }),
+        { completion: true },
+      );
+      const done: string[] = [];
+      wrapped.sendWithCompletion!("A", () => void done.push("A"));
+      expect(done).toEqual(["A"]);
+      wrapped.sendWithCompletion!("B", () => void done.push("B"));
+      expect(done).toEqual(["A", "B"]);
+      // Only B's own write carried a completion; A went out plainly.
+      expect(fake.completed).toEqual(["B"]);
+      expect(fake.written).toEqual(held === "before" ? ["A", "B"] : ["B", "A"]);
+      expect(trace.records().filter((record) => record.type === "delivery")).toHaveLength(2);
+    }
+  });
+
+  it("records a write whose completion failed, and a success that `ws` reports with null", () => {
+    const failed = station(by({ kind: "deliver" }), {
+      completion: true,
+      fail: () => new Error("lost"),
+    });
+    const outcomes: unknown[] = [];
+    failed.wrapped.sendWithCompletion!("a", (error) => void outcomes.push(error));
+    expect((outcomes[0] as Error).message).toBe("lost");
+    expect(failed.trace.records().at(-1)).toMatchObject({ type: "delivery-failed" });
+    const ok = station(by({ kind: "deliver" }), { completion: true, fail: () => null });
+    ok.wrapped.sendWithCompletion!("a", () => {});
+    expect(ok.trace.records().at(-1)).toMatchObject({ type: "delivery", text: "a" });
+    const thrown = station(by({ kind: "deliver" }), { completion: true, refuse: () => true });
+    thrown.wrapped.sendWithCompletion!("a", (error) => void outcomes.push(error));
+    expect((outcomes[1] as Error).message).toBe("refused a");
+  });
+
+  it("reports a plan error to the write, never a success", () => {
+    const plain = station(() => ({ kind: "bogus" }) as never);
+    expect(() => plain.wrapped.send("a")).toThrow(TypeError);
+    const completing = station(() => ({ kind: "bogus" }) as never, { completion: true });
+    const outcomes: unknown[] = [];
+    completing.wrapped.sendWithCompletion!("a", (error) => void outcomes.push(error));
+    expect(outcomes[0]).toBeInstanceOf(TypeError);
+    expect(completing.fake.written).toEqual([]);
+  });
+
+  it("raises the core's own refusal of a received frame, and records a copy's", () => {
+    const { fake, wrapped, trace } = station(by({ kind: "duplicate", copies: 1 }));
+    wrapped.listen({
+      text: (data) => {
+        throw new Error("core refused " + data);
+      },
+      binary: () => {},
+      oversized: () => {},
+      close: () => {},
+      error: () => {},
+      pong: () => {},
+    });
+    expect(() => fake.peer().text("x")).toThrow("core refused x");
+    expect(trace.records().map((record) => record.type)).toEqual([
+      "decision",
+      "delivery-failed",
+      "delivery-failed",
+    ]);
+  });
+
+  it("bounds the frames waiting and the copies, as plan errors", () => {
+    const held = station(by({ kind: "hold" }), { maxWaiting: 2 });
+    held.fake.peer().text("0");
+    held.fake.peer().text("1");
+    held.fake.peer().text("2");
+    const failed = held.trace.records().find((record) => record.type === "plan-error");
+    expect(failed).toMatchObject({ type: "plan-error", index: 2 });
+    expect((failed as { error: unknown }).error).toBeInstanceOf(RangeError);
+    expect(held.fake.closes).toEqual([1011]);
+    const copies = station(by({ kind: "duplicate", copies: 3 }), { maxCopies: 2 });
+    copies.fake.peer().text("a");
+    expect(copies.core).toEqual([]);
+    expect(copies.trace.records()[0]).toMatchObject({ type: "plan-error" });
+  });
+
+  it("replays the same trace from the same plan on virtual time", async () => {
+    const plan: FaultPlan = ({ index, direction }) =>
+      direction === "sent"
+        ? index % 3 === 0
+          ? { kind: "hold" }
+          : { kind: "release", reverse: true }
+        : index % 2 === 0
+          ? { kind: "delay", ms: 5 * (index + 1) }
+          : { kind: "duplicate", copies: 2, ms: 3 };
+    const run = async () => {
+      const { time, fake, wrapped, trace } = station(plan);
+      for (let index = 0; index < 12; index += 1) {
+        wrapped.send(`s${index}`);
+        fake.peer().text(`r${index}`);
+        await time.advance(1);
+      }
+      await time.advance(100);
+      return { records: trace.records(), written: fake.written };
+    };
+    const first = await run();
+    const second = await run();
+    expect(second).toEqual(first);
+    expect(first.records.length).toBeGreaterThan(40);
+  });
+
   it("bounds its records and counts what it evicted", () => {
     const time = createVirtualTime();
     const fake = fakeSocket();
@@ -359,6 +536,12 @@ describe("a faulty client", () => {
     expect(() => createFaultyClient(client, { plan: 7 as never })).toThrow(TypeError);
     expect(() =>
       createFaultyClient(client, { plan: by({ kind: "deliver" }), maxRecords: 0 }),
+    ).toThrow(TypeError);
+    expect(() =>
+      createFaultyClient(client, { plan: by({ kind: "deliver" }), maxWaiting: 1.5 }),
+    ).toThrow(TypeError);
+    expect(() =>
+      createFaultyClient(client, { plan: by({ kind: "deliver" }), maxCopies: -1 }),
     ).toThrow(TypeError);
   });
 });

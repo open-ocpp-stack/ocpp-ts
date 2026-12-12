@@ -4,7 +4,10 @@
 ([#33][i33], [ADR 0018](decisions/0018-deterministic-fault-injection.md)): it
 wraps the WebSocket adapter a session runs over, so a station or a CSMS of this
 SDK meets lost, late, repeated, reordered or rewritten frames without any line of
-`rpc` changing. It is for tests only: no nominal module reaches `testing/`, and
+`rpc` changing. The faults are at the level of application messages, one text
+frame at a time: this is no simulation of TCP, of a network's timing or of its
+congestion, and a frame the plan delivers is one the next layer accepted, not
+one the remote peer received. It is for tests only: no nominal module reaches `testing/`, and
 what `testing/` imports is an allowlist (the ports and the adapter contract),
 both held by the [boundary check](package-boundaries.md#verification).
 
@@ -49,19 +52,38 @@ sent as binary, and a close carries a code a peer may receive. Invalid RFC 6455
 framing and TLS faults are [#285][i285]'s. A plan that throws, or answers
 anything but one of these actions, delivers nothing and closes the connection
 with 1011, recorded as `plan-error`: a broken plan never passes for one that
-applied.
+applied. A frame sent through such a plan fails its write: `send` throws the
+plan's error, and `sendWithCompletion` completes with it. A WHATWG `WebSocket`
+(`globalClient`) may not send 1011, so there the connection closes without a
+code and the peer sees 1005; the `plan-error` record is the evidence.
 
-A write through `sendWithCompletion` completes with the first text handed to the
-socket; a frame dropped, held or delayed completes at once, as the network took
-it. Everything else about a socket, its close, ping, state, buffered amount and
-extensions, is the runtime's own.
+Two bounds keep a plan from growing a connection without limit, and a frame
+that would pass one is a `plan-error` too: `maxWaiting` (1,024 by default), the
+frames held or delayed at once per connection, a duplicate with `ms` counting
+as one, and `maxCopies` (64 by default), the most `copies` of a `duplicate`.
+Both, like `maxRecords`, are integers from 1, or `createFaultyClient` and
+`createFaultyServer` throw a `TypeError`.
+
+A write through `sendWithCompletion` completes with the write of the frame's own
+text, never with a copy's or a released frame's, which go out with a plain send;
+so a `release` that writes held frames before it still completes with its own
+frame. A frame dropped, held or delayed completes at once, as a network that
+took it. A refusal of the frame's own text, by the socket or by the core
+receiving it, is raised to the caller, as without the wrapper; the refusal of a
+copy, a delayed or a released frame, which has no caller, is recorded and never
+thrown from the scheduler. Everything else about a socket, its close, ping,
+state, buffered amount and extensions, is the runtime's own.
 
 ## The trace
 
 `trace.records()` is the evidence, in order: a `decision` for each frame (its
-text and the action), a `delivery` for each text handed to the socket or to the
-core, an `undelivered` for a frame still delayed or held when its connection
-ended, which is never delivered after the close, and a `plan-error`. Each record
+text and the action); a `delivery` for each text the next layer accepted, the
+socket or the core, recorded once it did, and for `sendWithCompletion` once the
+socket completed the write without an error; a `delivery-failed`, with the
+`error`, for a text the next layer refused; an `undelivered` for a frame still
+delayed or held when its connection ended, or due on a socket no longer open,
+which is never handed on; and a `plan-error`. A `delivery` proves that the
+socket took the text, not that the peer read it. Each record
 has `at`, the clock reading. A verdict reads what was delivered, not what the
 plan was meant to do. `maxRecords` (4,096 by default) bounds the trace, the
 oldest evicted first, and `trace.lost()` counts them: a verdict over a trace
