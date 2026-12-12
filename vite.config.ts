@@ -10,7 +10,20 @@ const pinnedSchemas = ["packages/sdk/schemas/*/**", "packages/sdk/derived-schema
 // byte against a fresh run by interop.yml: formatting them would fail CI.
 const sdkEvidence = ["docs/interop/evidence/sdk/**"];
 
+// The SOAP package's tests run on the SDK's sources, as its type check does
+// (tsconfig.json `paths`): one copy of each class, whose `instanceof` holds.
+const sdkSources = ["model", "rpc", "rpc/transport", "validation", "validation/v16"].map(
+  (entry) => ({
+    find: new RegExp(`^@open-ocpp-stack/ocpp-ts/${entry.replace("/", "\\/")}$`),
+    replacement: new URL(
+      `packages/sdk/src/${entry.includes("/") ? `${entry}.ts` : `${entry}/index.ts`}`,
+      import.meta.url,
+    ).pathname,
+  }),
+);
+
 export default defineConfig({
+  resolve: { alias: sdkSources },
   fmt: { ignorePatterns: [...pinnedSchemas, ...sdkEvidence] },
   lint: { ignorePatterns: pinnedSchemas },
   // Scratch copies of a test, whose relative imports do not resolve there.
