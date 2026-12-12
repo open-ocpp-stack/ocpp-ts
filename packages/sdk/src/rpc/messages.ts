@@ -53,15 +53,24 @@ export interface RefusedMessage {
 
 export type InboundMessage = OutboundMessage | RefusedMessage;
 
+/**
+ * What a write carries besides its text: the kind and the id of the message,
+ * for a channel whose binding answers a CALL on the exchange that carried it.
+ */
+export interface MessageHead {
+  readonly kind: OutboundMessage["kind"];
+  readonly messageId: string;
+}
+
 /** A message ready to be written. */
-interface EncodedMessage {
+export interface EncodedMessage {
   /** What `Channel.write` takes. */
   readonly raw: string;
   /** The payload, or the details of an error, as the receiver reads it. */
   readonly payload: unknown;
 }
 
-interface ChannelListener {
+export interface ChannelListener {
   message(message: InboundMessage): void;
   closed(cause?: unknown): void;
 }
@@ -70,8 +79,8 @@ interface ChannelListener {
 export interface Channel {
   /** Reads each value of the message once. Never throws: gives the cause. */
   encode(message: OutboundMessage): Result<EncodedMessage, unknown>;
-  /** As `Transport.write`. */
-  write(raw: string): Promise<void>;
+  /** As `Transport.write`; `head` names the message `raw` encodes. */
+  write(raw: string, head?: MessageHead): Promise<void>;
   /** Sets the listener of the connection. */
   subscribe(listener: ChannelListener): void;
 }

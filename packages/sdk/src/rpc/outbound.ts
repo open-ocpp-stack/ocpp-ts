@@ -4,6 +4,7 @@ import { isObject, unreadableMessageId } from "../wire/frames.js";
 import { createHistory } from "./history.js";
 import type { History } from "./history.js";
 import type { OperationState, OutboundFailure } from "./operations.js";
+import type { MessageHead } from "./messages.js";
 import { NotTransmittedError } from "./ports.js";
 import type { IdGenerator, Scheduler } from "./ports.js";
 
@@ -70,6 +71,8 @@ interface OutboundOperation<Value, Failure = never> {
 interface OutboundCall<Context> extends CallOptions {
   readonly messageId: string;
   readonly raw: string;
+  /** Handed to the write. */
+  readonly head?: MessageHead | undefined;
   /** As those of {@link OutboundText}. */
   readonly queued?: (() => void) | undefined;
   readonly refused?: OutboundText["refused"];
@@ -81,6 +84,8 @@ interface OutboundCall<Context> extends CallOptions {
 /** A text that waits for no reply: a SEND, or a reply to the peer. */
 export interface OutboundText {
   readonly raw: string;
+  /** Handed to the write. */
+  readonly head?: MessageHead | undefined;
   /**
    * The id of a SEND. A reply has the id of the peer's CALL, and none here, which
    * tells the bounds that apply to it.
@@ -134,7 +139,7 @@ type ReplyMatch<Context> =
 
 export interface OutboundOptions<Context> {
   /** Hands a text over, as `Transport.write` does, and fails as it does. */
-  readonly write: (raw: string) => Promise<void>;
+  readonly write: (raw: string, head: MessageHead | undefined) => Promise<void>;
   readonly scheduler: Scheduler;
   readonly ids: IdGenerator;
   /**
@@ -217,6 +222,7 @@ interface Backlog {
 /** A text to write, and the operation that follows it. */
 interface Job {
   readonly raw: string;
+  readonly head: MessageHead | undefined;
   readonly bytes: number;
   /** Where it waits. */
   readonly backlog: Backlog;
@@ -461,7 +467,7 @@ export function createOutbound<Context, Value, Failure>(
     }
     job.state = "writing";
     try {
-      return Promise.resolve(write(job.raw));
+      return Promise.resolve(write(job.raw, job.head));
     } catch (cause) {
       return Promise.reject(cause);
     }
@@ -522,7 +528,7 @@ export function createOutbound<Context, Value, Failure>(
   }
 
   function createOperation<T, E>(
-    message: Pick<OutboundText, "raw" | "messageId" | "signal" | "written">,
+    message: Pick<OutboundText, "raw" | "head" | "messageId" | "signal" | "written">,
     backlog: Backlog,
     record: (messageId: string, answered: boolean) => void,
     on: Pick<Job, "started" | "written">,
@@ -552,6 +558,7 @@ export function createOutbound<Context, Value, Failure>(
     };
     const job: Job = {
       raw,
+      head: message.head,
       bytes: sizeOf(raw),
       backlog,
       timers: new Map(),

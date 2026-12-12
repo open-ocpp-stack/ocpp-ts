@@ -113,6 +113,7 @@ describe("the compatibility of an offer", () => {
     ] as const) {
       expect(Reflect.ownKeys(internalsOf("1.6", compatibility as Compatibility))).toEqual([
         "version",
+        "binding",
         "validator",
         "propertyOf",
         "extensions",

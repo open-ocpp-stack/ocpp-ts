@@ -29,6 +29,8 @@ export const EVERY_EVENT_TYPE = [
   "handshake-rejected",
   "connection-opened",
   "connection-closed",
+  "logical-connection-opened",
+  "logical-connection-closed",
   "reconnect-scheduled",
   "limit",
 ] as const satisfies readonly EndpointEvent["type"][];

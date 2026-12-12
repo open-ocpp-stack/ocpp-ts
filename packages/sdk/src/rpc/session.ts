@@ -26,12 +26,13 @@ import type {
 import { createEngine } from "./engine.js";
 import type { CallHistory, Engine, HandlerEntry } from "./engine.js";
 import { endpointEventsOf } from "./endpoint.js";
-import type { Endpoint, Offers } from "./endpoint.js";
+import type { Endpoint, Offers, SoapOffers } from "./endpoint.js";
 import type { EndpointEvents } from "./endpoint-events.js";
 import type { EndpointEvent, Initiator, SessionEvent } from "./events.js";
 import type { HandlerContext, Middleware } from "./handlers.js";
 import type { Handler, Handling } from "./inbound.js";
 import { createJsonChannel } from "./json-channel.js";
+import type { Channel } from "./messages.js";
 import type {
   CallFailure,
   Operation,
@@ -133,47 +134,57 @@ function engineOf(session: NegotiatedSession): Engine {
 }
 
 /** Opens a session on a connection, once its offer has been selected. */
-export function openSession<
-  V extends SessionVersion,
-  B extends BindingFor<V>,
-  R extends Role,
->(options: {
-  readonly offer: OfferInternals<V>;
-  readonly binding: B;
-  readonly role: R;
-  readonly clock: Clock;
-  readonly scheduler: Scheduler;
-  readonly middleware: readonly Middleware[];
-  readonly handlers: Handling["limits"];
-  /** Default: the handlers that outlive the session are not counted. */
-  readonly orphans?: Orphans;
-  readonly ids: IdGenerator;
-  readonly limits: QueueLimits;
-  readonly deadlines: ResolvedDeadlines;
-  readonly history: CallHistory;
-  /** Called once, when the session ends. */
-  readonly ended?: () => void;
-  /**
-   * Called with the session before `session-opened` is told, so that a
-   * listener of that event can already reach it (a reconnecting connector).
-   */
-  readonly created?: (session: Session<V, B, R>) => void;
-  readonly identity: string;
-  readonly transport: Transport;
-  /**
-   * The endpoint that the session reports to, with the id of its connection,
-   * which the transport drew from {@link EndpointEvents.connectionId}, and which
-   * side ended the connection, read once when the session ends. Every session
-   * has one.
-   */
-  readonly endpoint: {
-    readonly events: EndpointEvents;
-    readonly connectionId: string;
-    readonly initiator: () => Initiator;
-  };
-}): Session<V, B, R> {
+export function openSession<V extends SessionVersion, B extends BindingFor<V>, R extends Role>(
+  options: {
+    readonly offer: OfferInternals<V>;
+    readonly binding: B;
+    readonly role: R;
+    readonly clock: Clock;
+    readonly scheduler: Scheduler;
+    readonly middleware: readonly Middleware[];
+    readonly handlers: Handling["limits"];
+    /** Default: the handlers that outlive the session are not counted. */
+    readonly orphans?: Orphans;
+    readonly ids: IdGenerator;
+    readonly limits: QueueLimits;
+    readonly deadlines: ResolvedDeadlines;
+    readonly history: CallHistory;
+    /** Called once, when the session ends. */
+    readonly ended?: () => void;
+    /** Called once, after the endpoint was told the end of the session. */
+    readonly told?: () => void;
+    /**
+     * Called with the session before `session-opened` is told, so that a
+     * listener of that event can already reach it (a reconnecting connector).
+     */
+    readonly created?: (session: Session<V, B, R>) => void;
+    readonly identity: string;
+    /**
+     * The endpoint that the session reports to, with the id of its connection,
+     * which the transport drew from {@link EndpointEvents.connectionId}, and which
+     * side ended the connection, read once when the session ends. Every session
+     * has one.
+     */
+    readonly endpoint: {
+      readonly events: EndpointEvents;
+      readonly connectionId: string;
+      readonly initiator: () => Initiator;
+    };
+  } & (
+    | {
+        /** A connection of OCPP-J texts, which the session reads as frames. */
+        readonly transport: Transport;
+        readonly channel?: never;
+      }
+    | {
+        /** The messages of another binding, which its transport encodes. */
+        readonly channel: Channel;
+        readonly transport?: never;
+      }
+  ),
+): Session<V, B, R> {
   const { offer, binding, role, clock, scheduler, ids, limits, deadlines, endpoint } = options;
-  const { history, identity, transport, middleware, handlers, orphans } = options;
+  const { history, identity, middleware, handlers, orphans } = options;
   const { version } = offer;
   const session = Object.freeze({ version, binding, role }) as unknown as Session<V, B, R>;
   const { events, connectionId, initiator } = endpoint;
@@ -192,14 +203,21 @@ export function openSession<
     } finally {
       // Nothing of the session reaches the endpoint after this, even when the
       // release threw.
-      connection.end(by());
+      try {
+        connection.end(by());
+      } finally {
+        options.told?.();
+      }
     }
   };
   try {
     const ended = () => end(initiator);
     const engine = createEngine({
       scope: { version, binding, role, offer: offer as unknown as OfferInternals },
-      channel: createJsonChannel(transport, version),
+      channel:
+        options.channel === undefined
+          ? createJsonChannel(options.transport, version)
+          : options.channel,
       ids,
       clock,
       scheduler,
@@ -413,12 +431,12 @@ export function onEvent<E extends SessionEvent["type"]>(
  * @returns Removes this listener, and no other.
  */
 export function onEvent<E extends EndpointEvent["type"]>(
-  endpoint: Endpoint<Role, Offers>,
+  endpoint: Endpoint<Role, Offers | SoapOffers>,
   type: E,
   handler: (event: Extract<EndpointEvent, { type: E }>) => void,
 ): () => void;
 export function onEvent(
-  session: NegotiatedSession | Endpoint<Role, Offers>,
+  session: NegotiatedSession | Endpoint<Role, Offers | SoapOffers>,
   type: string,
   handler: (event: never) => void,
 ): () => void {

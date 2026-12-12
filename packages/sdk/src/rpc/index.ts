@@ -5,9 +5,11 @@ export type {
   EndpointBrand,
   NegotiationFailure,
   Offer,
+  OfferBinding,
   OfferBrand,
   Offers,
   SessionOf,
+  SoapOffers,
 } from "./endpoint.js";
 export type {
   ConnectionContext,

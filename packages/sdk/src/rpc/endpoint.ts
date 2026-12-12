@@ -1,6 +1,6 @@
 // Endpoints and their offers: what each side brings to a negotiation.
 import { deepFreeze } from "../model/deep-freeze.js";
-import type { JsonProfile, Result, Role, Version } from "../model/index.js";
+import type { Binding, JsonProfile, Result, Role, Version } from "../model/index.js";
 import { expect, withPropertyLookup } from "../validation/extensions.js";
 import type { DivergentVersion } from "../validation/divergences.js";
 import { createValidator } from "../validation/index.js";
@@ -36,7 +36,7 @@ type OfferVersion = JsonProfile["version"];
  * offer. A type only: it has no value, and no object but those of
  * {@link defineOffer} has its type.
  */
-export declare class OfferBrand<V extends OfferVersion, B extends "json", Vendor> {
+export declare class OfferBrand<V extends OfferVersion, B extends Binding, Vendor> {
   readonly version: V;
   readonly binding: B;
   private readonly brand: (vendor: Vendor) => void;
@@ -47,14 +47,23 @@ export declare class OfferBrand<V extends OfferVersion, B extends "json", Vendor
  * {@link defineOffer} creates one. `X` are the vendor actions of the registries,
  * forgotten and never gained, as in a session.
  */
+/** The bindings an offer of `V` may have: SOAP on 1.6 only (ADR 0019). */
+export type OfferBinding<V extends OfferVersion> = V extends "1.6" ? Binding : "json";
+
 export type Offer<
   V extends OfferVersion,
-  B extends "json" = "json",
+  B extends OfferBinding<V> = "json",
   X extends ActionDescriptor = never,
 > = V extends OfferVersion ? OfferBrand<V, B, VendorActions<V, X>> : never;
 
-/** At least one offer, whatever its vendor actions. */
+/** At least one JSON offer, whatever its vendor actions. */
 export type Offers = readonly [Offer<OfferVersion>, ...Offer<OfferVersion>[]];
+
+/**
+ * The offers of an endpoint for OCPP 1.6 SOAP: an endpoint offers one binding,
+ * and SOAP has only 1.6. Its transport is the SOAP package's.
+ */
+export type SoapOffers = readonly [Offer<"1.6", "soap">];
 
 /**
  * What an {@link Endpoint} is, named so that declarations can spell an inferred
@@ -70,7 +79,7 @@ export declare class EndpointBrand<R extends Role, O> {
  * A station or a CSMS with its offers, before any negotiation. Only
  * {@link createStation} and {@link createCsms} create one.
  */
-export type Endpoint<R extends Role, O extends Offers> = R extends Role
+export type Endpoint<R extends Role, O extends Offers | SoapOffers> = R extends Role
   ? EndpointBrand<R, O>
   : never;
 
@@ -78,8 +87,10 @@ type OfferSession<R extends Role, O> =
   O extends OfferBrand<infer V, infer B, infer Vendor> ? SessionWith<V, B, R, Vendor> : never;
 
 /** The sessions that endpoint `E` can have: one per offer. */
-export type SessionOf<E extends Endpoint<Role, Offers>> =
-  E extends EndpointBrand<infer R, infer O extends Offers> ? OfferSession<R, O[number]> : never;
+export type SessionOf<E extends Endpoint<Role, Offers | SoapOffers>> =
+  E extends EndpointBrand<infer R, infer O extends Offers | SoapOffers>
+    ? OfferSession<R, O[number]>
+    : never;
 
 /** Why a negotiation gave no session. */
 export interface NegotiationFailure {
@@ -90,10 +101,15 @@ export interface NegotiationFailure {
   readonly csms: readonly Version[];
 }
 
-interface OfferOptions<V extends OfferVersion, X extends ActionDescriptor> {
+interface OfferOptions<
+  V extends OfferVersion,
+  B extends OfferBinding<V>,
+  X extends ActionDescriptor,
+> {
   /** OCPP 1.2 and 1.5 are on the JSON binding this project derives (ADR 0008). */
   readonly version: V;
-  readonly binding: "json";
+  /** `soap` on 1.6 only (ADR 0019), for the transport of the SOAP package. */
+  readonly binding: B & OfferBinding<V>;
   /** Schema set of the same version. */
   readonly schemas: VersionSchemas<NoInfer<V>>;
   /**
@@ -123,7 +139,7 @@ interface OfferOptions<V extends OfferVersion, X extends ActionDescriptor> {
   readonly capture?: (content: CapturedContent) => void;
 }
 
-interface EndpointOptions<O extends Offers> {
+interface EndpointOptions<O extends Offers | SoapOffers> {
   /** In order of preference, each version once. */
   readonly offers: O;
   /** Default: the clock of the runtime. */
@@ -150,6 +166,8 @@ interface EndpointOptions<O extends Offers> {
 
 /** What an endpoint holds. */
 export interface EndpointInternals {
+  /** The binding of all its offers. */
+  readonly binding: Binding;
   readonly offers: readonly OfferInternals[];
   readonly clock: Clock;
   readonly scheduler: Scheduler;
@@ -248,9 +266,11 @@ function snapshot(extensions: unknown): Registries {
  * would refuse or that does not list `version`, two profiles with the same id, or
  * more than 256 rules in all.
  */
-export function defineOffer<const V extends OfferVersion, X extends ActionDescriptor = never>(
-  options: OfferOptions<V, X>,
-): Offer<V, "json", X> {
+export function defineOffer<
+  const V extends OfferVersion,
+  const B extends OfferBinding<V> = "json",
+  X extends ActionDescriptor = never,
+>(options: OfferOptions<V, B, X>): Offer<V, B, X> {
   const {
     version,
     binding,
@@ -264,7 +284,10 @@ export function defineOffer<const V extends OfferVersion, X extends ActionDescri
     "The capture of an offer must be a function",
   );
   expect(offerVersions.includes(version), "An offer is for OCPP 1.2, 1.5, 1.6, 2.0.1 or 2.1");
-  expect(binding === "json", "An offer is for the JSON binding");
+  expect(
+    binding === "json" || (binding === "soap" && version === "1.6"),
+    "An offer is for the JSON binding, or for SOAP on OCPP 1.6",
+  );
   expect(
     isObject(schemas) && [schemas.request, schemas.response, schemas.send].every(isObject),
     `Expected the OCPP ${version} schemas`,
@@ -283,13 +306,14 @@ export function defineOffer<const V extends OfferVersion, X extends ActionDescri
   const offer = Object.freeze({ version, binding });
   offers.set(offer, {
     version,
+    binding,
     validator,
     propertyOf,
     extensions,
     ...(compatibility && { compatibility }),
     ...(capture && { capture }),
   });
-  return offer as unknown as Offer<V, "json", X>;
+  return offer as unknown as Offer<V, B, X>;
 }
 
 /** What `offer` holds. Throws a `TypeError` unless `defineOffer` created it. */
@@ -353,9 +377,10 @@ export function offerOfConnection(
 
 const ports = { ids: ["next"], clock: ["now", "date"], scheduler: ["schedule"] } as const;
 
-function createEndpoint<R extends Role, O extends Offers>(
+function createEndpoint<R extends Role, O extends Offers | SoapOffers>(
   role: R,
   options: EndpointOptions<O>,
+  binding: Binding = "json",
 ): Endpoint<R, O> {
   const {
     offers: offered,
@@ -374,6 +399,10 @@ function createEndpoint<R extends Role, O extends Offers>(
     new Set(internals.map(({ version }) => version)).size === internals.length,
     "An endpoint offers each version once",
   );
+  expect(
+    internals.every((offer) => offer.binding === binding),
+    binding === "json" ? "An endpoint offers JSON" : "A SOAP endpoint offers SOAP",
+  );
   const given = { ids, clock, scheduler };
   for (const name of ["ids", "clock", "scheduler"] as const) {
     const port: unknown = given[name];
@@ -388,6 +417,7 @@ function createEndpoint<R extends Role, O extends Offers>(
   const orphansOf = createOrphans(handling.handlers);
   const endpoint = Object.freeze({ role });
   endpoints[role].set(endpoint, {
+    binding,
     offers: Object.freeze(internals),
     ...given,
     ...handling,
@@ -398,6 +428,19 @@ function createEndpoint<R extends Role, O extends Offers>(
     events: createEndpointEvents(clock, ids),
   });
   return endpoint as unknown as Endpoint<R, O>;
+}
+
+/**
+ * Creates an endpoint of SOAP offers, for the SOAP package (ADR 0019): with the
+ * options and the errors of {@link createStation} and {@link createCsms}. Part of
+ * the transport SPI, not of the application API.
+ */
+export function createSoapEndpoint<const R extends Role, const O extends SoapOffers>(
+  role: R,
+  options: EndpointOptions<O>,
+): Endpoint<R, O> {
+  expect(role === "station" || role === "csms", "An endpoint is a station or a CSMS");
+  return createEndpoint(role, options, "soap");
 }
 
 /**
@@ -430,12 +473,23 @@ export function createCsms<const O extends Offers>(
   return createEndpoint("csms", options);
 }
 
-/** What `endpoint` holds. Throws a `TypeError` unless it was created with `role`. */
-export function endpointInternals(endpoint: object, role: Role): EndpointInternals {
+/**
+ * What `endpoint` holds. Throws a `TypeError` unless it was created with `role`,
+ * and offers `binding`: a transport carries one binding.
+ */
+export function endpointInternals(
+  endpoint: object,
+  role: Role,
+  binding: Binding = "json",
+): EndpointInternals {
   const internals = endpoints[role].get(endpoint);
   expect(
     internals !== undefined,
     `Expected an endpoint that ${role === "station" ? "createStation" : "createCsms"} created`,
+  );
+  expect(
+    internals.binding === binding,
+    `Expected an endpoint of ${binding === "json" ? "JSON" : "SOAP"} offers`,
   );
   return internals;
 }

@@ -12,6 +12,7 @@
         "src/lab/index.ts",
         "src/model/index.ts",
         "src/rpc/index.ts",
+        "src/rpc/transport.ts",
         "src/testing/index.ts",
         "src/wire/index.ts",
         "src/transports/memory.ts",
