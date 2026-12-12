@@ -25,10 +25,10 @@
     "ajv-draft-04": "1.0.0",
     "ajv-formats": "3.0.1",
     "fast-check": "4.11.0",
-    "knip": "6.50.0",
+    "knip": "6.55.0",
     "publint": "0.3.25",
     "typescript": "7.0.2",
-    "vite-plus": "1.8.0"
+    "vite-plus": "1.10.0"
   },
   "packageManager": "bun@1.4.5"
 }
