@@ -463,22 +463,14 @@ async function readBody(
   } catch (cause) {
     return { cause };
   }
-  let done = false;
-  const cancel = () => {
-    if (done) return;
-    done = true;
-    void reader.cancel().catch(() => {});
-  };
+  const cancel = () => void reader.cancel().catch(() => {});
   signal.addEventListener("abort", cancel, { once: true });
   const whole = new Accumulator();
   try {
     for (;;) {
       const chunk = await reader.read();
       if (signal.aborted) return "ended";
-      if (chunk.done) {
-        done = true;
-        return whole.take();
-      }
+      if (chunk.done) return whole.take();
       const value: unknown = chunk.value;
       if (!(value instanceof Uint8Array)) {
         cancel();
@@ -491,8 +483,9 @@ async function readBody(
       whole.push(value);
     }
   } catch (cause) {
+    // A timeout or an abort is told by the caller, from its own flags.
     cancel();
-    return signal.aborted ? "ended" : { cause };
+    return { cause };
   } finally {
     signal.removeEventListener("abort", cancel);
     try {

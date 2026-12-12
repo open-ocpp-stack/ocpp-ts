@@ -673,3 +673,142 @@ describe("the HTTP Lab's SOAP action and handlers", () => {
     expect(lab.captured().map((entry) => entry.kind)).toEqual(["head", "request", "answer"]);
   });
 });
+
+describe("the HTTP Lab's edges", () => {
+  it("counts every UTF-8 width in the capture budget", async () => {
+    // 2 + 3 + 4 bytes, a lone high surrogate inside (3) and at the end (3).
+    const value = "é€😀\ud800a\ud800";
+    const size = 4 + 1 + 1 + (2 + 3 + 4 + 3 + 1 + 3);
+    const request = {
+      method: "POST",
+      url: "/",
+      headers: [["X", value]] as [string, string][],
+      body: new Uint8Array(),
+    };
+    const fits = createLabHttpServer({ limits: { maxCapturedBytes: size } });
+    await fits.handle(request);
+    expect(fits.lost().received).toBe(0);
+    const over = createLabHttpServer({ limits: { maxCapturedBytes: size - 1 } });
+    await over.handle(request);
+    expect(over.lost().received).toBe(1);
+  });
+
+  it("reads no action from malformed parameters, and the first of two", () => {
+    const action = (type: string) => readLabSoapAction([["Content-Type", type]]);
+    expect(action("application/soap+xml; charset")).toBe(undefined);
+    expect(action("application/soap+xml; =x; action=/A")).toBe(undefined);
+    expect(action('application/soap+xml; action="/A"x')).toBe(undefined);
+    expect(action("application/soap+xml; action=/A; action=/B")).toBe("/A");
+    expect(action("application/soap+xml;\taction=/A;")).toBe("/A");
+  });
+
+  it("fails network on a chunk that is no bytes, a failing stream or failing headers", async () => {
+    const strings = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue("text" as never);
+      },
+    });
+    const chunk = await sendLabHttp({
+      url,
+      fetch: async () => ({ status: 200, headers: [], body: strings }),
+    });
+    expect(!chunk.ok && chunk.error.kind).toBe("network");
+    const cause = new Error("reset");
+    const failing = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.error(cause);
+      },
+    });
+    const stream = await sendLabHttp({
+      url,
+      fetch: async () => ({ status: 200, headers: [], body: failing }),
+    });
+    expect(stream).toEqual({ ok: false, error: { kind: "network", cause } });
+    const headers = await sendLabHttp({
+      url,
+      fetch: async () => ({
+        status: 200,
+        headers: {
+          [Symbol.iterator]: () => {
+            throw cause;
+          },
+        },
+        body: null,
+      }),
+    });
+    expect(headers).toEqual({ ok: false, error: { kind: "network", cause } });
+  });
+
+  it("fails network on a fetch that throws, and refuses one that is no function", async () => {
+    const cause = new Error("sync");
+    const thrown = await sendLabHttp({
+      url,
+      fetch: () => {
+        throw cause;
+      },
+    });
+    expect(thrown).toEqual({ ok: false, error: { kind: "network", cause } });
+    await expect(sendLabHttp({ url, fetch: 7 as never })).rejects.toThrow(TypeError);
+  });
+
+  it("ends at once on an abort raised while the fetch is called or the headers read", async () => {
+    const during = new AbortController();
+    const inFetch = await sendLabHttp({
+      url,
+      signal: during.signal,
+      fetch: () => {
+        during.abort();
+        return new Promise(() => {});
+      },
+    });
+    expect(inFetch).toEqual({ ok: false, error: { kind: "aborted" } });
+    const later = new AbortController();
+    const body = new ReadableStream<Uint8Array>();
+    const inHeaders = await sendLabHttp({
+      url,
+      signal: later.signal,
+      fetch: async () => ({
+        status: 200,
+        get headers() {
+          later.abort();
+          return [];
+        },
+        body,
+      }),
+    });
+    expect(inHeaders).toEqual({ ok: false, error: { kind: "aborted" } });
+  });
+
+  it("refuses what handle is not given, answers 503 once stopped, and reads a bare request", async () => {
+    const lab = createLabHttpServer();
+    await expect(lab.handle({} as never)).rejects.toThrow(TypeError);
+    lab.listener(
+      { rawHeaders: ["Lone"], async *[Symbol.asyncIterator]() {} },
+      { writeHead: () => {}, end: () => {} },
+    );
+    const bare = await lab.next({ timeoutMs: 1000 });
+    expect(bare.ok && bare.value).toMatchObject({ method: "", url: "", headers: [] });
+    lab.stop();
+    const statuses: number[] = [];
+    lab.listener(
+      { rawHeaders: [], async *[Symbol.asyncIterator]() {} },
+      { writeHead: (status) => void statuses.push(status), end: () => {} },
+    );
+    expect(statuses).toEqual([503]);
+  });
+
+  it("keeps the answer when the runtime fails to write it", async () => {
+    const lab = createLabHttpServer();
+    lab.listener(
+      { rawHeaders: [], async *[Symbol.asyncIterator]() {} },
+      {
+        writeHead: () => {
+          throw new Error("gone");
+        },
+        end: () => {},
+      },
+    );
+    await new Promise((done) => setTimeout(done, 0));
+    expect(lab.captured().map((entry) => entry.kind)).toEqual(["head", "request", "answer"]);
+  });
+});
