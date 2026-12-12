@@ -75,6 +75,41 @@ for (const target of [
   });
 }
 
+for (const target of [
+  "rpc/index.ts",
+  "rpc/session.ts",
+  "transports/websocket/connect.ts",
+  "lab/index.ts",
+]) {
+  test("rejects a direct testing import of " + target + " outside its allowlist", () => {
+    assert.throws(
+      () => checkGraph(new Map([["testing/faults.ts", [target]]]), []),
+      /Testing dependency not allowed/,
+    );
+  });
+}
+
+test("allows testing to import the ports and the adapter contract", () => {
+  checkGraph(
+    new Map([["testing/faults.ts", ["rpc/ports.ts", "transports/websocket/core/socket.ts"]]]),
+    [],
+  );
+});
+
+test("rejects a nominal module that reaches testing", () => {
+  assert.throws(
+    () =>
+      checkGraph(
+        new Map([
+          ["rpc/session.ts", ["rpc/ports.ts"]],
+          ["rpc/ports.ts", ["testing/faults.ts"]],
+        ]),
+        [],
+      ),
+    /SDK outside the testing entry point dependency forbidden/,
+  );
+});
+
 test("allows the JSON Schema engine to depend on its own folder", () => {
   checkGraph(
     new Map([

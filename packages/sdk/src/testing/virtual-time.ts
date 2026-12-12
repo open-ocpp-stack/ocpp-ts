@@ -1,4 +1,4 @@
-import type { Clock, Scheduler } from "../rpc/index.js";
+import type { Clock, Scheduler } from "../rpc/ports.js";
 import { normalizeDelay } from "../rpc/ports.js";
 
 /** A time that only moves when it is told to. */

@@ -257,5 +257,9 @@ connection reuse nor the request line as written. It does not see pings, pongs, 
 compression or TLS records, and it cannot produce invalid framing: those are
 the adapter's, and [#285][i285] owns faults at that level.
 
+The Lab is a peer that sends what it is told. To put a nominal session of this
+SDK under lost, late, repeated or reordered frames instead, see
+[fault injection](faults.md).
+
 [i32]: https://github.com/open-ocpp-stack/ocpp-ts/issues/32
 [i285]: https://github.com/open-ocpp-stack/ocpp-ts/issues/285
