@@ -960,6 +960,7 @@ try {
     "rpc/outbound",
     "rpc/ports",
     "rpc/session",
+    "testing/faults",
     "testing/seeded-ids",
     "testing/virtual-time",
     "transports/http-body",

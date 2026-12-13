@@ -46,6 +46,19 @@ const labMayImport = (path) =>
   path === "rpc/ports.ts" ||
   path === "rpc/handshake.ts";
 
+// What `/testing` imports directly is an allowlist too (#33, ADR 0018): the
+// ports it controls and the adapter contract its faults wrap, never a
+// session, an endpoint or a transport.
+const testingMayImport = (path) =>
+  path.startsWith("testing/") ||
+  path === "rpc/ports.ts" ||
+  path.startsWith("transports/websocket/core/");
+
+const allowlists = [
+  ["Lab", "lab", labMayImport],
+  ["Testing", "testing", testingMayImport],
+];
+
 export function checkGraph(graph, entries) {
   // Without its rule, a new version could reach any other version's schemas.
   for (const path of graph.keys()) {
@@ -75,6 +88,12 @@ export function checkGraph(graph, entries) {
     // Shared by the Lab and the SOAP channel, so it reaches neither, nor anything.
     ["HTTP body", (path) => path === "transports/http-body.ts", () => true],
     ["SDK outside the Lab", (path) => layer(path) !== "lab", (path) => layer(path) === "lab"],
+    // Fault injection is for tests only: nothing nominal reaches it.
+    [
+      "SDK outside the testing entry point",
+      (path) => layer(path) !== "testing",
+      (path) => layer(path) === "testing",
+    ],
     ["Toolkit", (path) => layer(path) === "toolkit", (path) => names(path).includes("viewer")],
     // The engine stays extractable: no other SDK layer, no node:* module, no package.
     [
@@ -105,14 +124,16 @@ export function checkGraph(graph, entries) {
       (path) => path.startsWith("../") && !path.startsWith(directory),
     ]),
   ];
-  // What the Lab imports directly is an allowlist, so that a module added
-  // later is outside it until someone puts it in (#32); the rule above
-  // still bounds what those modules reach in turn.
-  for (const [from, targets] of graph) {
-    if (layer(from) !== "lab") continue;
-    for (const target of targets) {
-      if (!labMayImport(target)) {
-        throw new Error("Lab dependency not allowed: " + from + " -> " + target);
+  // What the Lab and `/testing` import directly is an allowlist, so that a
+  // module added later is outside it until someone puts it in (#32, #33); the
+  // rules above still bound what those modules reach in turn.
+  for (const [name, folder, mayImport] of allowlists) {
+    for (const [from, targets] of graph) {
+      if (layer(from) !== folder) continue;
+      for (const target of targets) {
+        if (!mayImport(target)) {
+          throw new Error(name + " dependency not allowed: " + from + " -> " + target);
+        }
       }
     }
   }

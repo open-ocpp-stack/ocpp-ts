@@ -17,7 +17,7 @@ side-effect free and portable across Node.js 22.13+, 24.x, 26.x and Bun 1.4.5. I
 | `/rpc/transport`        | Transport SPI for the SOAP package: logical sessions         |
 | `/compatibility`        | Opt-in profiles of named rules for the deviations of a peer  |
 | `/lab`                  | Raw OCPP-J over WebSocket and raw HTTP for negative tests    |
-| `/testing`              | Virtual time and seeded ids, for deterministic tests         |
+| `/testing`              | Virtual time, seeded ids and fault injection, for tests      |
 | `/transports/memory`    | In-process sessions, and a link with injected faults         |
 | `/transports/websocket` | Station and CSMS over WebSocket, adapters for `ws` and Bun   |
 | `/validation`           | Payload validator, action authorization, per-version codes   |
@@ -73,7 +73,9 @@ codes per version.
 transport proves that a write it refuses did not leave. Their defaults on the runtime
 (`performance.now()`, `new Date()`, `setTimeout` and `crypto.randomUUID()`) are
 internal. `/testing` controls the same ports, for tests only: `createVirtualTime` and
-`createSeededIds`. It patches no global, and the comments on their types state
+`createSeededIds`, and wraps the WebSocket adapters with a [fault plan](faults.md)
+(`createFaultyClient`, `createFaultyServer`). What `testing/` imports is an
+allowlist, the ports and the adapter contract, and no other module reaches it. It patches no global, and the comments on their types state
 what `advance` waits for and what it does not. A session takes its message ids
 from the generator of its endpoint, after the id of its connection, which comes from the
 same generator, and writes to and listens on a `Transport`.

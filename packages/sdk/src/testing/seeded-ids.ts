@@ -1,4 +1,4 @@
-import type { IdGenerator } from "../rpc/index.js";
+import type { IdGenerator } from "../rpc/ports.js";
 
 const mask64 = (value: bigint): bigint => BigInt.asUintN(64, value);
 

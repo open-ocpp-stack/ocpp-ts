@@ -27,4 +27,5 @@ recommends. A decision that is replaced is not edited away: its status becomes
 | [0015](0015-handlers-and-middleware.md)                           | accepted                                    | Handlers and middleware of the sessions                             |
 | [0016](0016-websocket-transport-and-endpoint-events.md)           | accepted                                    | WebSocket transport and endpoint events                             |
 | [0017](0017-optional-soap-package-and-xml-policy.md)              | accepted                                    | Optional SOAP package and XML policy                                |
+| [0018](0018-deterministic-fault-injection.md)                     | accepted                                    | Deterministic fault injection below the session                     |
 | [0019](0019-soap-transport-and-callbacks.md)                      | accepted                                    | OCPP 1.6 SOAP transport and callbacks                               |
