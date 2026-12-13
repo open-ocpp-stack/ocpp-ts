@@ -185,7 +185,7 @@
           "archive": {
             "file": "ocpp-21-errata.zip",
             "url": "https://openchargealliance.org/download/a164930cec4d71ccc0801617091a291fd833fdebfb682ec65c659b23e085d749",
-            "sha256": "c9279e5e9cbb6373951b666d22263b2ee79865387a987a7374a44c38e9915872"
+            "sha256": "1adca1511101da3908b33651679991189818e1b805bd243336c4bb7a1523a0fe"
           },
           "archivePath": "OCPP-2.1_edition2_errata_2026-11/OCPP-2.1_edition2_errata_2026-11.pdf"
         }

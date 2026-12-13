@@ -2,7 +2,7 @@
 // Regenerate with: node scripts/generate-model.mjs --write
 // formatVersion: 1
 // ocppVersion: 1.6
-// inventorySha256: 86ea513bd81f49dadcda44a9c016c1e3fe618c6aee11999ab6188767931042ae
+// inventorySha256: 02d3d9b3ad6101d11e0ab6a106599708fc18da20273db56fcf1fa043644d82b4
 // featureProfilesSha256: 9da6c8d811608b86fe16ed36a50c03d4c57b431442d60ea6d307530f804113ad
 
 // The actions per feature profile, in the order of section 9.1.29.
