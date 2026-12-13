@@ -15,18 +15,20 @@ two independent OCPP 1.6S implementations, in two different roles:
 
 A compatibility profile that would accept Java-OCA-OCPP's deviations is
 [#337](https://github.com/open-ocpp-stack/ocpp-ts/issues/337), not
-implemented. The nominal station path passes against SteVe in CI (`S-steve-16`); the
+implemented. The nominal station path passes against SteVe in CI (`S-steve-16`),
+and so do SteVe's callbacks to the station (`S-steve-16-callback`); the
 CSMS role has no positive peer yet, so
 [#30](https://github.com/open-ocpp-stack/ocpp-ts/issues/30) stays open.
 
 ## Cells
 
-| Cell                 | SDK role | Peer                                             | Exchanges                                                                           | Expected                                                                                         | Evidence                                                           |
-| -------------------- | -------- | ------------------------------------------------ | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
-| `S-steve-16`         | Station  | SteVe 3.15.0 CSMS, by digest in the compose file | BootNotification (Accepted), Heartbeat, StatusNotification                          | the three CALLs answered, once each, in order                                                    | [`S-steve-16.json`](evidence/soap/S-steve-16.json)                 |
-| `S-steve-16-unknown` | Station  | SteVe 3.15.0 CSMS, by digest in the compose file | BootNotification, Heartbeat, StatusNotification, from a station SteVe does not know | boot Rejected; Heartbeat and StatusNotification each refused as SteVe refuses an unknown station | [`S-steve-16-unknown.json`](evidence/soap/S-steve-16-unknown.json) |
-| `S-oca-16`           | Station  | Java-OCA-OCPP `ocpp16s` 2.0 CSMS                 | BootNotification, Heartbeat, StatusNotification                                     | a session opened; each of the three CALLs lost (`outcome-unknown`)                               | [`S-oca-16.json`](evidence/soap/S-oca-16.json)                     |
-| `C-oca-16`           | CSMS     | Java-OCA-OCPP `ocpp16s` 2.0 station              | BootNotification, Heartbeat                                                         | both requests answered 400 `Sender`/`ActionNotSupported`; neither CALL of the station confirmed  | [`C-oca-16.json`](evidence/soap/C-oca-16.json)                     |
+| Cell                  | SDK role | Peer                                             | Exchanges                                                                                        | Expected                                                                                                                                                                                                                                                     | Evidence                                                             |
+| --------------------- | -------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| `S-steve-16`          | Station  | SteVe 3.15.0 CSMS, by digest in the compose file | BootNotification (Accepted), Heartbeat, StatusNotification                                       | the three CALLs answered, once each, in order                                                                                                                                                                                                                | [`S-steve-16.json`](evidence/soap/S-steve-16.json)                   |
+| `S-steve-16-callback` | Station  | SteVe 3.15.0 CSMS, by digest in the compose file | the three CALLs of `S-steve-16`, then SteVe calls the station back: GetConfiguration, ClearCache | the CALLs answered; GetConfiguration handled once and read back by SteVe; ClearCache refused by the handler, answered with a Fault, never read as a success; every answer relates to its request's MessageID, every request addressed to the advertised From | [`S-steve-16-callback.json`](evidence/soap/S-steve-16-callback.json) |
+| `S-steve-16-unknown`  | Station  | SteVe 3.15.0 CSMS, by digest in the compose file | BootNotification, Heartbeat, StatusNotification, from a station SteVe does not know              | boot Rejected; Heartbeat and StatusNotification each refused as SteVe refuses an unknown station                                                                                                                                                             | [`S-steve-16-unknown.json`](evidence/soap/S-steve-16-unknown.json)   |
+| `S-oca-16`            | Station  | Java-OCA-OCPP `ocpp16s` 2.0 CSMS                 | BootNotification, Heartbeat, StatusNotification                                                  | a session opened; each of the three CALLs lost (`outcome-unknown`)                                                                                                                                                                                           | [`S-oca-16.json`](evidence/soap/S-oca-16.json)                       |
+| `C-oca-16`            | CSMS     | Java-OCA-OCPP `ocpp16s` 2.0 station              | BootNotification, Heartbeat                                                                      | both requests answered 400 `Sender`/`ActionNotSupported`; neither CALL of the station confirmed                                                                                                                                                              | [`C-oca-16.json`](evidence/soap/C-oca-16.json)                       |
 
 SteVe registers an unknown station at its WebSocket handshake only. Over
 SOAP, the BootNotification of a station missing from its database is
@@ -59,6 +61,19 @@ sorted, so that two runs compare byte for byte.
 `S-steve-16` is the first external interoperability of the SOAP transport:
 SteVe accepts the boot and answers the Heartbeat and the StatusNotification,
 each with HTTP 200 and its WSDL action.
+
+`S-steve-16-callback` is the CSMS-initiated direction. The station
+advertises its own service in the `wsa:From` of its BootNotification; SteVe
+stores it as the station's endpoint on a task of its own, so the harness waits
+until steve-db holds it, then sends each operation through SteVe's REST API
+(`/steve/api/v1/operations`, Basic auth, with a fixture API password the
+harness sets in steve-db). The cell also records the addressing of each
+callback (`exchanges`: action, MessageID and To of the request, action and
+RelatesTo of the answer), what the station's handlers received (`handled`),
+the endpoint SteVe stored (`endpoint`) and SteVe's report of each operation
+(`steve`). The ClearCache handler answers a CALLERROR, `InternalError`, which
+the SOAP binding carries as a Fault: whether SteVe reports it as an error
+response or as an exception, it may not report a success.
 
 `S-steve-16-unknown` shows how SteVe, on Apache CXF, writes a Fault, and that
 the SDK does not read it as one today: both calls fail `invalid-response`
@@ -129,15 +144,16 @@ done
 SteVe needs Docker and access to GHCR. Its
 [compose file](../../scripts/interop/soap/steve/compose.yaml) pins the same
 images, by digest, as the Open OCPP TCK's SteVe driver, publishes the
-endpoint on loopback only; the harness registers the station of `S-steve-16`
-with `docker compose exec` on the database. The
+endpoint on loopback only; the harness registers the stations of `S-steve-16`
+and `S-steve-16-callback`, and the API password of the callback cell, with
+`docker compose exec` on the database. The
 station's own service listens on every interface so that SteVe can reach it
 as `host.docker.internal`:
 
 ```sh
 docker compose -f scripts/interop/soap/steve/compose.yaml up --detach --wait
 mise exec -- node scripts/interop/soap/run-soap.mjs <other-new-output-directory> --peer steve
-for cell in S-steve-16 S-steve-16-unknown; do
+for cell in S-steve-16 S-steve-16-callback S-steve-16-unknown; do
   diff -u docs/interop/evidence/soap/$cell.json <other-new-output-directory>/evidence/$cell.json
 done
 docker compose -f scripts/interop/soap/steve/compose.yaml down --volumes

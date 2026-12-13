@@ -4,9 +4,11 @@
 import { describe, expect, it } from "vite-plus/test";
 import { readFileSync } from "node:fs";
 import {
+  CALLBACK_CONFIGURATION,
   STATION_ACTIONS,
   cells,
   createScope,
+  exchangeOf,
   faultOf,
   faultOf12,
   isPeerEvent,
@@ -16,6 +18,7 @@ import {
   ocaStation,
   parseArguments,
   steveAccepted,
+  steveCallback,
   steveUnknown,
 } from "./run-soap.mjs";
 
@@ -46,11 +49,14 @@ describe("normalise", () => {
     expect(
       JSON.stringify(
         normalise({
+          h: "http://host.docker.internal:39001/",
           z: "http://127.0.0.1:41234/",
           a: ["urn:uuid:3F1C1E7E-0000-4000-8000-000000000001", "2026-12-13T01:02:03.456Z", 3],
         }),
       ),
-    ).toBe('{"a":["urn:uuid:<uuid>","<time>",3],"z":"http://127.0.0.1:<port>/"}');
+    ).toBe(
+      '{"a":["urn:uuid:<uuid>","<time>",3],"h":"http://host.docker.internal:<port>/","z":"http://127.0.0.1:<port>/"}',
+    );
   });
 });
 
@@ -74,6 +80,7 @@ describe("cells", () => {
       "S-oca-16": ocaStation,
       "C-oca-16": ocaCsms,
       "S-steve-16": steveAccepted,
+      "S-steve-16-callback": steveCallback,
       "S-steve-16-unknown": steveUnknown,
     };
     expect(Object.fromEntries(cells.map((cell) => [cell.id, cell.expect]))).toEqual(expected);
@@ -158,6 +165,120 @@ describe("steveAccepted", () => {
     ["a Rejected boot", [ok("BootNotification", { status: "Rejected" }), ...passing.slice(1)]],
   ])("refuses %s", (_, sdk) => {
     expect(steveAccepted({ sdk })).not.toEqual([]);
+  });
+});
+
+describe("exchangeOf", () => {
+  it("reads the addressing of a request and of its answer, whatever the prefixes", () => {
+    const request =
+      '<soap:Header><Action xmlns="http://www.w3.org/2005/08/addressing">/GetConfiguration</Action><MessageID xmlns="http://www.w3.org/2005/08/addressing">urn:uuid:1</MessageID><To xmlns="http://www.w3.org/2005/08/addressing">http://h:1/</To></soap:Header>';
+    const answer =
+      "<s:Header><a:Action>/GetConfigurationResponse</a:Action><a:RelatesTo>urn:uuid:1</a:RelatesTo></s:Header>";
+    expect(exchangeOf(request, answer)).toEqual({
+      action: "/GetConfiguration",
+      messageId: "urn:uuid:1",
+      to: "http://h:1/",
+      answerAction: "/GetConfigurationResponse",
+      relatesTo: "urn:uuid:1",
+    });
+    expect(exchangeOf("<x/>", "<y/>")).toEqual({
+      action: undefined,
+      messageId: undefined,
+      to: undefined,
+      answerAction: undefined,
+      relatesTo: undefined,
+    });
+  });
+});
+
+describe("steveCallback", () => {
+  const from = "http://host.docker.internal:39001/";
+  const exchange = (action, id) => ({
+    action: `/${action}`,
+    messageId: id,
+    to: from,
+    answerAction: `/${action}Response`,
+    relatesTo: id,
+  });
+  const report = (action, entries) => ({
+    action,
+    taskFinished: true,
+    successResponses: [],
+    errorResponses: [],
+    exceptions: [],
+    ...entries,
+  });
+  const passing = () => ({
+    sdk: [
+      ok("BootNotification", { status: "Accepted" }),
+      ok("Heartbeat"),
+      ok("StatusNotification"),
+    ],
+    endpoint: { from, protocol: "ocpp1.6S" },
+    handled: [
+      { action: "GetConfiguration", payload: { key: [CALLBACK_CONFIGURATION.key] } },
+      { action: "ClearCache", payload: {} },
+    ],
+    exchanges: [exchange("GetConfiguration", "urn:uuid:1"), exchange("ClearCache", "urn:uuid:2")],
+    answers: [{ status: 200 }, { status: 500, fault: { code: "Receiver" } }],
+    steve: [
+      report("GetConfiguration", {
+        successResponses: [{ chargeBoxId: "CP-CALLBACK", response: {} }],
+      }),
+      report("ClearCache", { exceptions: [{ chargeBoxId: "CP-CALLBACK", exceptionMessage: "x" }] }),
+    ],
+  });
+  it("accepts a callback answered, a refusal carried as a Fault, every exchange correlated", () => {
+    expect(steveCallback(passing())).toEqual([]);
+  });
+  it("accepts a refusal SteVe reads as an error response", () => {
+    const result = passing();
+    result.steve[1] = report("ClearCache", {
+      errorResponses: [{ chargeBoxId: "CP-CALLBACK", errorCode: "InternalError" }],
+    });
+    expect(steveCallback(result)).toEqual([]);
+  });
+  it.each([
+    ["a failed station CALL", (r) => (r.sdk[1] = lost("Heartbeat"))],
+    ["a JSON protocol", (r) => (r.endpoint.protocol = "ocpp1.6J")],
+    ["no callback handled", (r) => (r.handled = [])],
+    ["a callback handled twice", (r) => r.handled.push(r.handled[0])],
+    ["other keys asked", (r) => (r.handled[0].payload = { key: [] })],
+    ["callbacks in another order", (r) => r.exchanges.reverse()],
+    ["an uncorrelated answer", (r) => (r.exchanges[0].relatesTo = "urn:uuid:9")],
+    [
+      "no MessageID",
+      (r) => (r.exchanges[1] = { ...r.exchanges[1], messageId: undefined, relatesTo: undefined }),
+    ],
+    ["another To", (r) => (r.exchanges[0].to = "http://elsewhere/")],
+    ["a missing answer", (r) => r.answers.pop()],
+    [
+      "a configuration answered with a Fault",
+      (r) => (r.answers[0] = { status: 500, fault: { code: "Receiver" } }),
+    ],
+    ["a refusal answered without a Fault", (r) => (r.answers[1] = { status: 200 })],
+    ["an unfinished task", (r) => (r.steve[0].taskFinished = false)],
+    ["no configuration read", (r) => (r.steve[0].successResponses = [])],
+    ["another station read", (r) => (r.steve[0].successResponses[0].chargeBoxId = "CP1")],
+    [
+      "a configuration exception",
+      (r) => r.steve[0].exceptions.push({ chargeBoxId: "CP-CALLBACK" }),
+    ],
+    [
+      "a refusal read as a success",
+      (r) => r.steve[1].successResponses.push({ chargeBoxId: "CP-CALLBACK" }),
+    ],
+    ["no refusal reported", (r) => (r.steve[1].exceptions = [])],
+    [
+      "a refusal reported twice",
+      (r) => r.steve[1].errorResponses.push({ chargeBoxId: "CP-CALLBACK" }),
+    ],
+    ["a refusal of another station", (r) => (r.steve[1].exceptions[0].chargeBoxId = "CP1")],
+    ["no SteVe report", (r) => (r.steve = [])],
+  ])("refuses %s", (_, mutate) => {
+    const result = passing();
+    mutate(result);
+    expect(steveCallback(result)).not.toEqual([]);
   });
 });
 

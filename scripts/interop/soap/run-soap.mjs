@@ -31,6 +31,13 @@ const usage =
   "Usage: node scripts/interop/soap/run-soap.mjs NEW_OUTPUT_DIRECTORY [--write-evidence] [--peer java|steve]";
 /** SteVe's OCPP-S endpoint, as compose.yaml publishes it. */
 const STEVE_URL = "http://127.0.0.1:8180/steve/services/CentralSystemService";
+// SteVe's REST API for CSMS-initiated operations (since 3.x), Basic auth.
+const STEVE_OPERATIONS = "http://127.0.0.1:8180/steve/api/v1/operations";
+// A fixture, not a secret: the API password of SteVe's admin, which the harness
+// sets in steve-db, and its BCrypt hash (SteVe's encoder, cost 10).
+const STEVE_API_USER = "admin";
+const STEVE_API_PASSWORD = "interop-api";
+const STEVE_API_HASH = "$2a$10$weXQvzhkTCn1ELRWs0UBi.vMDcBRpk/P8CeYZmxlbxOxyzabqZ4eC";
 const steveCompose = join(root, "scripts", "interop", "soap", "steve", "compose.yaml");
 
 // The built packages, by path: the SOAP package's import of the SDK resolves to
@@ -77,6 +84,7 @@ export function normalise(value) {
   if (typeof value !== "string") return value;
   return value
     .replace(/127\.0\.0\.1:\d+/g, "127.0.0.1:<port>")
+    .replace(/host\.docker\.internal:\d+/g, "host.docker.internal:<port>")
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, "<uuid>")
     .replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)/g, "<time>");
 }
@@ -112,8 +120,27 @@ const closeServer = (server) =>
     server.closeAllConnections();
   });
 
-/** Serves `handle` (a SOAP transport's) on a Node HTTP server, and records each answer. */
-function serveSoap(handle, answers, host = "127.0.0.1") {
+/**
+ * The addressing of one exchange the SDK served: the request's action,
+ * MessageID and To, the answer's action and RelatesTo.
+ */
+export function exchangeOf(request, answer) {
+  const header = (body, name) =>
+    new RegExp(`<(?:[\\w-]+:)?${name}\\b[^>]*>\\s*([^<]*?)\\s*</`).exec(body)?.[1];
+  return {
+    action: header(request, "Action"),
+    messageId: header(request, "MessageID"),
+    to: header(request, "To"),
+    answerAction: header(answer, "Action"),
+    relatesTo: header(answer, "RelatesTo"),
+  };
+}
+
+/**
+ * Serves `handle` (a SOAP transport's) on a Node HTTP server, and records each
+ * answer, and, given `exchanges`, the addressing of each exchange.
+ */
+function serveSoap(handle, answers, host = "127.0.0.1", exchanges = undefined) {
   return listen(host, async (request, response) => {
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
@@ -130,6 +157,7 @@ function serveSoap(handle, answers, host = "127.0.0.1") {
     });
     const fault = faultOf(answer.body);
     answers.push({ status: answer.status, ...(fault && { fault }) });
+    exchanges?.push(exchangeOf(Buffer.from(bytes).toString("utf8"), answer.body));
     response.writeHead(answer.status, answer.headers).end(answer.body);
   });
 }
@@ -328,14 +356,20 @@ const within = (promise, ms, what) =>
  * The SDK's station calling `csmsUrl`, its own service on `host`, advertised
  * as `advertised`: a BootNotification, a Heartbeat and a StatusNotification.
  */
-async function station(scope, { csmsUrl, host, advertised, identity = "CP1" }) {
+async function station(
+  scope,
+  { csmsUrl, host, advertised, identity = "CP1", prepare = undefined, after = undefined },
+) {
   const { call, defineOffer } = await sdk("rpc/index.js");
   const { schemas } = await sdk("validation/v16.js");
   const { createSoapStation } = await soap("transport.js");
   const answers = [];
   let created;
   scope.open();
-  const own = await serveSoap((request) => created.handle(request), answers, host);
+  // Recorded only for a cell that prepares the station for callbacks.
+  const exchanges = prepare === undefined ? undefined : [];
+  const own = await serveSoap((request) => created.handle(request), answers, host, exchanges);
+  const from = `http://${advertised}:${portOf(own)}/`;
   scope.defer(() => closeServer(own));
   scope.open();
   const sent = [];
@@ -345,7 +379,7 @@ async function station(scope, { csmsUrl, host, advertised, identity = "CP1" }) {
     offers: [defineOffer({ version: "1.6", binding: "soap", schemas })],
     identity,
     csmsUrl,
-    from: `http://${advertised}:${portOf(own)}/`,
+    from,
     allowInsecureHttp: true,
     authenticate: () => ({}),
     deadlines: { responseMs: CALL_MS },
@@ -365,6 +399,7 @@ async function station(scope, { csmsUrl, host, advertised, identity = "CP1" }) {
     },
   });
   scope.defer(() => created.close());
+  if (prepare !== undefined) prepare(created.session);
   const outcome = (action, result) =>
     result.ok
       ? {
@@ -392,7 +427,9 @@ async function station(scope, { csmsUrl, host, advertised, identity = "CP1" }) {
     scope.open();
     sdkEvents.push(outcome(action, await call(created.session, action, payload)));
   }
-  return { sdk: sdkEvents, sent, received, answers, raw };
+  const done = { sdk: sdkEvents, sent, received, answers, raw };
+  if (exchanges !== undefined) done.exchanges = exchanges;
+  return after === undefined ? done : { ...done, ...(await after({ from })) };
 }
 
 const freePort = () =>
@@ -448,13 +485,144 @@ function registerAtSteve(identity) {
   if (run.status !== 0) throw new HarnessError(`${identity} could not be registered at SteVe`);
 }
 
-const atSteve = (scope, identity) =>
+const atSteve = (scope, identity, extra = {}) =>
   station(scope, {
     csmsUrl: STEVE_URL,
     host: "0.0.0.0",
     advertised: "host.docker.internal",
     identity,
+    ...extra,
   });
+
+/** Runs one SQL statement in steve-db; its tab-separated rows, or a HarnessError. */
+function steveSql(statement, what) {
+  const run = spawnSync(
+    "docker",
+    [
+      "compose",
+      "-f",
+      steveCompose,
+      "exec",
+      "-T",
+      "steve-db",
+      "mariadb",
+      "-usteve",
+      "-pchangeme",
+      "stevedb",
+      "-N",
+      "-B",
+      "-e",
+      statement,
+    ],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] },
+  );
+  if (run.status !== 0) throw new HarnessError(`${what} failed in steve-db`);
+  return run.stdout.split("\n").filter((line) => line.length > 0);
+}
+
+/** Gives SteVe's admin the fixture API password, so that its REST API answers. */
+function enableSteveApi() {
+  steveSql(
+    `UPDATE web_user SET api_password = '${STEVE_API_HASH}' WHERE username = '${STEVE_API_USER}'`,
+    "Setting the API password",
+  );
+  const [count] = steveSql(
+    `SELECT COUNT(*) FROM web_user WHERE username = '${STEVE_API_USER}' AND api_password = '${STEVE_API_HASH}'`,
+    "Reading the API password",
+  );
+  if (count !== "1") throw new HarnessError(`SteVe has no web user ${STEVE_API_USER}`);
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Waits until SteVe stored `from` as the endpoint of `identity`: it does so
+ * after the BootNotification, on a task of its own
+ * (MessageHeaderInterceptor), so a callback sent at once could target nothing.
+ */
+async function steveEndpoint(scope, identity, from) {
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    scope.open();
+    const [row] = steveSql(
+      `SELECT endpoint_address, ocpp_protocol FROM charge_box WHERE charge_box_id = '${identity}'`,
+      "Reading the endpoint",
+    );
+    const [endpoint, protocol] = row?.split("\t") ?? [];
+    if (endpoint === from) return protocol;
+    await sleep(500);
+  }
+  throw new HarnessError(`SteVe never stored ${from} as the endpoint of ${identity}`);
+}
+
+/** One CSMS-initiated operation through SteVe's REST API, as SteVe reports it. */
+async function steveOperation(scope, action, body) {
+  scope.open();
+  let response;
+  try {
+    response = await fetch(`${STEVE_OPERATIONS}/${action}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Basic ${Buffer.from(`${STEVE_API_USER}:${STEVE_API_PASSWORD}`).toString("base64")}`,
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(CELL_MS / 2),
+    });
+  } catch (error) {
+    throw new HarnessError(`SteVe's ${action} operation could not be called: ${error.message}`);
+  }
+  const text = await response.text();
+  // A refused API call says nothing about the station's wire.
+  if (response.status !== 200) {
+    throw new HarnessError(
+      `SteVe answered its ${action} operation with HTTP ${response.status}: ${text}`,
+    );
+  }
+  const { taskFinished, successResponses, errorResponses, exceptions } = JSON.parse(text);
+  return { action, taskFinished, successResponses, errorResponses, exceptions };
+}
+
+/** The configuration the SDK's station reports in S-steve-16-callback. */
+export const CALLBACK_CONFIGURATION = { key: "HeartbeatInterval", readonly: false, value: "300" };
+/** The CALLERROR the SDK's station answers ClearCache with in S-steve-16-callback. */
+export const CALLBACK_REFUSAL = ["InternalError", "Refused by the interop harness"];
+
+/**
+ * S-steve-16-callback: SteVe calls the SDK's station back, through its REST
+ * API, at the endpoint the station advertised in its From: a GetConfiguration
+ * the station answers, then a ClearCache it refuses with a CALLERROR, which the
+ * SOAP binding carries as a Fault.
+ */
+async function steveCallbackCell(scope) {
+  const { callError, onCall } = await sdk("rpc/index.js");
+  const identity = "CP-CALLBACK";
+  registerAtSteve(identity);
+  enableSteveApi();
+  const handled = [];
+  return atSteve(scope, identity, {
+    prepare: (session) => {
+      onCall(session, "GetConfiguration", (payload) => {
+        handled.push({ action: "GetConfiguration", payload });
+        return { configurationKey: [CALLBACK_CONFIGURATION], unknownKey: [] };
+      });
+      onCall(session, "ClearCache", (payload) => {
+        handled.push({ action: "ClearCache", payload });
+        return callError(...CALLBACK_REFUSAL);
+      });
+    },
+    after: async ({ from }) => {
+      const protocol = await steveEndpoint(scope, identity, from);
+      const steve = [
+        await steveOperation(scope, "GetConfiguration", {
+          chargeBoxIdList: [identity],
+          confKeyList: [CALLBACK_CONFIGURATION.key],
+        }),
+        await steveOperation(scope, "ClearCache", { chargeBoxIdList: [identity] }),
+      ];
+      return { endpoint: { from, protocol }, handled, steve };
+    },
+  });
+}
 
 /** S-steve-16: the SDK's station, registered beforehand, calls SteVe. */
 function steveCell(scope) {
@@ -541,6 +709,88 @@ export function steveAccepted(result) {
   }
   const boot = result.sdk[0];
   if (boot?.ok && boot.status !== "Accepted") problems.push(`the boot was ${boot.status}`);
+  return problems;
+}
+
+/** The SteVe report of `action` for `identity`: its entries, by kind. */
+const reportOf = (result, action) => result.steve?.find((report) => report.action === action);
+
+/**
+ * S-steve-16-callback: the station's CALLs as in S-steve-16; then SteVe's
+ * GetConfiguration reached the station's endpoint, was handled once, and SteVe
+ * read the configuration back; its ClearCache was refused by the handler, and
+ * SteVe did not read that refusal as a success. Every exchange correlated: the
+ * answer relates to the request's MessageID, and the request is addressed to
+ * the advertised From.
+ */
+export function steveCallback(result) {
+  const problems = steveAccepted(result);
+  const identity = "CP-CALLBACK";
+  if (result.endpoint?.protocol !== "ocpp1.6S") {
+    problems.push(`SteVe stored the protocol ${result.endpoint?.protocol}`);
+  }
+  problems.push(
+    ...sameActions(
+      "the callbacks handled",
+      (result.handled ?? []).map(({ action }) => action),
+      ["GetConfiguration", "ClearCache"],
+    ),
+  );
+  const keys = result.handled?.[0]?.payload?.key;
+  if (JSON.stringify(keys) !== JSON.stringify([CALLBACK_CONFIGURATION.key])) {
+    problems.push(`GetConfiguration asked for ${JSON.stringify(keys)}`);
+  }
+  const exchanges = result.exchanges ?? [];
+  problems.push(
+    ...sameActions(
+      "the callback requests",
+      exchanges.map(({ action }) => action?.split("/").pop()),
+      ["GetConfiguration", "ClearCache"],
+    ),
+  );
+  for (const exchange of exchanges) {
+    if (!text(exchange.messageId) || exchange.relatesTo !== exchange.messageId) {
+      problems.push(
+        `the answer to ${exchange.action} relates to ${exchange.relatesTo}, not ${exchange.messageId}`,
+      );
+    }
+    if (exchange.to !== result.endpoint?.from) {
+      problems.push(
+        `${exchange.action} was addressed to ${exchange.to}, not ${result.endpoint?.from}`,
+      );
+    }
+  }
+  const [ok, refused] = result.answers ?? [];
+  if (result.answers?.length !== 2) {
+    problems.push(`the station answered ${result.answers?.length} callbacks, not 2`);
+  } else {
+    if (ok.status !== 200 || ok.fault !== undefined) {
+      problems.push(`GetConfiguration was answered ${JSON.stringify(ok)}`);
+    }
+    if (refused.fault === undefined)
+      problems.push(`ClearCache was answered ${JSON.stringify(refused)}`);
+  }
+  const configuration = reportOf(result, "GetConfiguration");
+  const read = configuration?.successResponses ?? [];
+  if (
+    !configuration?.taskFinished ||
+    read.length !== 1 ||
+    read[0].chargeBoxId !== identity ||
+    configuration.errorResponses?.length !== 0 ||
+    configuration.exceptions?.length !== 0
+  ) {
+    problems.push(`SteVe reported GetConfiguration as ${JSON.stringify(configuration)}`);
+  }
+  const clear = reportOf(result, "ClearCache");
+  const failures = [...(clear?.errorResponses ?? []), ...(clear?.exceptions ?? [])];
+  if (
+    !clear?.taskFinished ||
+    clear.successResponses?.length !== 0 ||
+    failures.length !== 1 ||
+    failures[0].chargeBoxId !== identity
+  ) {
+    problems.push(`SteVe reported ClearCache as ${JSON.stringify(clear)}`);
+  }
   return problems;
 }
 
@@ -671,6 +921,14 @@ export const cells = [
     sdkRole: "station",
     run: steveCell,
     expect: steveAccepted,
+  },
+  {
+    id: "S-steve-16-callback",
+    of: "steve",
+    peer: "steve-3.15.0",
+    sdkRole: "station",
+    run: steveCallbackCell,
+    expect: steveCallback,
   },
   {
     id: "S-steve-16-unknown",
