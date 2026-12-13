@@ -1,0 +1,45 @@
+{
+  "answers": [],
+  "cell": {
+    "id": "S-oca-16",
+    "peer": "java-oca-ocpp16s-2.0",
+    "sdkRole": "station"
+  },
+  "peer": [
+    {
+      "event": "ready"
+    },
+    {
+      "event": "session-opened",
+      "identity": "CP1"
+    }
+  ],
+  "sdk": [
+    {
+      "action": "BootNotification",
+      "kind": "outcome-unknown",
+      "ok": false
+    },
+    {
+      "action": "Heartbeat",
+      "kind": "outcome-unknown",
+      "ok": false
+    },
+    {
+      "action": "StatusNotification",
+      "kind": "outcome-unknown",
+      "ok": false
+    }
+  ],
+  "sent": [
+    {
+      "action": "/BootNotification"
+    },
+    {
+      "action": "/Heartbeat"
+    },
+    {
+      "action": "/StatusNotification"
+    }
+  ]
+}

@@ -5,8 +5,8 @@ with WS-Addressing headers, for the OCPP 1.6 SOAP services. It is a separate,
 opt-in package ([ADR 0017](decisions/0017-optional-soap-package-and-xml-policy.md)):
 the JSON packages never import it, and it depends on `fast-xml-parser`. Its HTTP
 transport (#31) is `/transport`: a [station and a CSMS](#endpoints) on the SDK's
-engine, over the [channel of a session](#the-channel-of-a-session). Interoperability
-with SteVe and Java-OCA-OCPP is still to come. It has no 1.2 or 1.5 dialect yet (#55).
+engine, over the [channel of a session](#the-channel-of-a-session). Its runs against
+SteVe and Java-OCA-OCPP are in [SOAP interoperability](interop/soap.md). It has no 1.2 or 1.5 dialect yet (#55).
 
 | Import suffix | Gives                                                                                                                                    |
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |

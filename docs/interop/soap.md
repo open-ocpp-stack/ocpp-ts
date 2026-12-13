@@ -1,0 +1,110 @@
+# SOAP interoperability
+
+The OCPP-S transport of the SOAP package ([SOAP codec](../soap.md#endpoints),
+[#31](https://github.com/open-ocpp-stack/ocpp-ts/issues/31)) is run against
+two independent OCPP 1.6S implementations, in two different roles:
+
+- [SteVe](https://github.com/steve-community/steve) 3.15.0 is the reference
+  CSMS. Its cell passes only when every exchange succeeds.
+- [Java-OCA-OCPP](https://github.com/ChargeTimeEU/Java-OCA-OCPP) `ocpp16s`
+  2.0 is negative evidence (owner's decision, 2026-12-13). Its wire is not
+  OCPP-S 1.6 (see [why](#why-java-oca-ocpp-is-negative-evidence)), so its
+  cells pass only when no exchange succeeds, on either side. A peer that
+  starts to interoperate changes the evidence and fails the run: it never
+  passes silently.
+
+A compatibility profile that would accept Java-OCA-OCPP's deviations is
+[#337](https://github.com/open-ocpp-stack/ocpp-ts/issues/337), not
+implemented. Until a positive peer passes in CI, no external interoperability
+of the SOAP transport is claimed, and
+[#30](https://github.com/open-ocpp-stack/ocpp-ts/issues/30) stays open.
+
+## Cells
+
+| Cell         | SDK role | Peer                                             | Exchanges                                                  | Expected            | Evidence                                       |
+| ------------ | -------- | ------------------------------------------------ | ---------------------------------------------------------- | ------------------- | ---------------------------------------------- |
+| `S-steve-16` | Station  | SteVe 3.15.0 CSMS, by digest in the compose file | BootNotification (Accepted), Heartbeat, StatusNotification | every CALL answered | recorded by the first CI run                   |
+| `S-oca-16`   | Station  | Java-OCA-OCPP `ocpp16s` 2.0 CSMS                 | BootNotification, Heartbeat, StatusNotification            | none answered       | [`S-oca-16.json`](evidence/soap/S-oca-16.json) |
+| `C-oca-16`   | CSMS     | Java-OCA-OCPP `ocpp16s` 2.0 station              | BootNotification, Heartbeat                                | none accepted       | [`C-oca-16.json`](evidence/soap/C-oca-16.json) |
+
+Each cell records what the SDK's side reported (`sdk`), the actions it sent
+(`sent`), the status and Fault of each answer it gave (`answers`) and the
+peer's events (`peer`), normalised: ports, UUIDs and times are replaced, keys
+sorted, so that two runs compare byte for byte.
+
+What the negative cells show today:
+
+- `S-oca-16`: the Java CSMS accepts the SDK's requests at the HTTP level and
+  never answers them: it compares `wsa:To` with `http://host:port` as a
+  string, where the SDK sends the WHATWG-normalised URL with its trailing `/`,
+  and drops the message on a mismatch. Every CALL of the SDK ends
+  `outcome-unknown` after its 5 s deadline.
+- `C-oca-16`: the SDK's CSMS refuses each request of the Java station with
+  400 and a `Sender` Fault, subcode `ActionNotSupported`: the station puts the
+  body of a Central System operation in the Charge Point namespace. The
+  station's CALLs time out; no logical session is opened.
+
+## Why Java-OCA-OCPP is negative evidence
+
+Measured on `eu.chargetime.ocpp:ocpp16s:2.0`, its wire deviates from the OCPP
+1.6S WSDLs and from SOAP 1.2 with WS-Addressing 1.0:
+
+- it uses the WS-Addressing 2004/08 submission namespace;
+- `wsa:From` is bare text, without an `Address` element;
+- `wsa:MessageID` is a bare UUID, not a URI;
+- the station writes the body and header of Central System operations in the
+  Charge Point namespace;
+- its CSMS requires `wsa:To` to equal `http://host:port` exactly, and hangs
+  rather than fault on a mismatch.
+
+The SDK's codec refuses each of these, as the codec's
+[refusals](../soap.md#refusals) say.
+[IZIVIA/ocpp-toolkit](https://github.com/IZIVIA/ocpp-toolkit) 3.0.0 was
+evaluated as another peer: it speaks WS-Addressing 1.0 and accepts every
+envelope of the SDK, but writes the elements of a payload in its own order
+rather than the WSDL's `xs:sequence`, which the codec refuses as
+`invalid-body`; reported upstream as
+[IZIVIA/ocpp-toolkit#218](https://github.com/IZIVIA/ocpp-toolkit/issues/218).
+It has no cell.
+
+## Reproduce
+
+The harness is [`run-soap.mjs`](../../scripts/interop/soap/run-soap.mjs). It
+imports the built packages, so build first. The Java peers
+([`java-oca/`](../../scripts/interop/soap/java-oca/)) need a JDK 17 or later
+and Maven, which fetches them from Maven Central:
+
+```sh
+mise exec -- bun run build
+mise exec -- node scripts/interop/soap/run-soap.mjs <new-output-directory>
+diff -ru docs/interop/evidence/soap <new-output-directory>/evidence
+```
+
+SteVe needs Docker and access to GHCR. Its
+[compose file](../../scripts/interop/soap/steve/compose.yaml) pins the same
+images, by digest, as the Open OCPP TCK's SteVe driver, publishes the
+endpoint on loopback only, and registers the unknown station at its boot. The
+station's own service listens on every interface so that SteVe can reach it
+as `host.docker.internal`:
+
+```sh
+docker compose -f scripts/interop/soap/steve/compose.yaml up --detach --wait
+mise exec -- node scripts/interop/soap/run-soap.mjs <new-output-directory> --peer steve
+docker compose -f scripts/interop/soap/steve/compose.yaml down --volumes
+```
+
+`--write-evidence` copies the cells of a run that passed to
+[`evidence/soap/`](evidence/soap/). The harness exits 1 when a cell failed or
+the Java peers did not build, 2 on a usage error.
+
+## Continuous verification
+
+The job `soap-interop` of [`interop.yml`](../../.github/workflows/interop.yml)
+runs both peers on a pull request or a push to `main` that changes
+`packages/soap/**` or one of the paths of
+[`sdk-interop`](README.md#triggers), and by hand. It fails when a cell fails,
+when the evidence of both runs together differs from
+[`evidence/soap/`](evidence/soap/) (each recorded cell is then printed as an
+annotation of the run), or when the evidence holds a credential or a host
+path. It uploads the artifact `soap-interop`, kept 14 days, with SteVe's log.
+Like `sdk-interop`, it is [not a required check](README.md#not-a-required-check).

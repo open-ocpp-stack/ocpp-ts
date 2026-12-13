@@ -1,5 +1,5 @@
 {
-  "ignoreBinaries": ["openssl"],
+  "ignoreBinaries": ["openssl", "java", "mvn"],
   "workspaces": {
     ".": {
       "entry": ["scripts/**/*.mjs"],
