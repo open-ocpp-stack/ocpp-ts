@@ -32,6 +32,8 @@ export type {
   SoapRequestOptions,
   SoapResponseOptions,
 } from "./codec.js";
+export { validateSoapPayload } from "./validation.js";
+export type { SoapConstraint, SoapPayloadTarget, SoapValidationFailure } from "./validation.js";
 export type {
   SoapDialect,
   SoapField,

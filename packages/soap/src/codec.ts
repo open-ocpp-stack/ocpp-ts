@@ -7,6 +7,7 @@ import type {
   Role,
 } from "@open-ocpp-stack/ocpp-ts/model";
 import type { SoapDialect, SoapField, SoapService, SoapVersion } from "./dialect.js";
+import { isDateTime, isInt32, plainDecimal } from "./lexical.js";
 import { escapeXml, isXmlText, readXml, type XmlElement, type XmlRefusal } from "./xml.js";
 
 /** SOAP 1.2 envelope namespace (SOAP 1.2 Part 1 §5). */
@@ -215,9 +216,9 @@ export interface SoapReplyHeaders {
 }
 
 /**
- * A message read. The payload is the JSON value of the body, typed by the
- * WSDL's XSD types but not validated against the JSON schemas of its version:
- * hand it to a validator of `/validation/v16` before using it.
+ * A message read. The payload is the JSON value of the body, in the sequence,
+ * occurrences and primitive types of the WSDL, but not checked against the
+ * facets of its simple types: hand it to `validateSoapPayload` before using it.
  */
 export type SoapMessage =
   | {
@@ -538,48 +539,6 @@ function writePrimitive(type: string, value: unknown): string | undefined {
     return typeof value === "number" && Number.isFinite(value) ? plainDecimal(value) : undefined;
   }
   return typeof value === "boolean" ? String(value) : undefined;
-}
-
-const isInt32 = (value: number) => value >= -2_147_483_648 && value <= 2_147_483_647;
-
-// The lexical space of xsd:dateTime (XML Schema Part 2 §3.2.7.1), with 24:00:00.
-const DATE_TIME =
-  /^(-?)((?:[1-9][0-9]{4,}|[0-9]{4}))-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T(?:(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\.[0-9]+)?|24:00:00(?:\.0+)?)(?:Z|[+-](?:(?:0[0-9]|1[0-3]):[0-5][0-9]|14:00))?$/;
-
-/**
- * An `xsd:dateTime` of XSD 1.0, whose date exists: no year 0000, which 1.0
- * forbids, and no day past its month's, 29 February only in a leap year. 1.0
- * has no year zero, so year -0001 is the year before 0001, a leap year of the
- * proleptic Gregorian calendar, as is every year -(4n + 1).
- */
-function isDateTime(text: string): boolean {
-  const parts = DATE_TIME.exec(text);
-  if (parts === null) return false;
-  const [, sign, digits, month, day] = parts;
-  const year = BigInt(digits!);
-  if (year === 0n) return false;
-  const astronomical = sign === "-" ? 1n - year : year;
-  const leap =
-    astronomical % 4n === 0n && (astronomical % 100n !== 0n || astronomical % 400n === 0n);
-  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][Number(month) - 1]!;
-  return Number(day) <= days;
-}
-
-/**
- * A finite number in the lexical space of `xsd:decimal`, which has no exponent:
- * the digits of its shortest round-trip form, the point moved by the exponent,
- * so that `Number` reads the same value back however small or large it is.
- */
-function plainDecimal(value: number): string {
-  const text = String(Object.is(value, -0) ? 0 : value);
-  const parts = /^(-?)([0-9])(?:\.([0-9]+))?e([+-][0-9]+)$/.exec(text);
-  if (parts === null) return text;
-  const [, sign, lead, fraction = "", exponent] = parts;
-  const digits = lead! + fraction;
-  const point = 1 + Number(exponent);
-  if (point <= 0) return `${sign}0.${"0".repeat(-point)}${digits}`;
-  if (point >= digits.length) return sign + digits + "0".repeat(point - digits.length);
-  return `${sign}${digits.slice(0, point)}.${digits.slice(point)}`;
 }
 
 // ---------------------------------------------------------------- decoding

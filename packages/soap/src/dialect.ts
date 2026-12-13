@@ -6,7 +6,11 @@ export type SoapVersion = "1.6";
 /** The XSD types a payload element may have, its simple types reduced to their base. */
 export type SoapPrimitive = "string" | "integer" | "decimal" | "boolean" | "dateTime";
 
-/** One element of a complex type's sequence, in the order of the WSDL. */
+/**
+ * One element of a complex type's sequence, in the order of the WSDL. An element
+ * of a simple type has its base as `type`, and the facets the simple type
+ * restricts it with: the only ones the 1.6 WSDLs use.
+ */
 export interface SoapField {
   readonly name: string;
   /** A primitive, or the name of a complex type of the same service. */
@@ -15,6 +19,12 @@ export interface SoapField {
   readonly optional?: true;
   /** `maxOccurs="unbounded"`: a JSON array. */
   readonly list?: true;
+  /** `xs:maxLength` of a string, in characters (XML Schema Part 2 §4.3.3). */
+  readonly maxLength?: number;
+  /** `xs:enumeration` of a string: the values it may take, in the order of the WSDL. */
+  readonly enumeration?: readonly string[];
+  /** `xs:fractionDigits` of a decimal (XML Schema Part 2 §4.3.12). */
+  readonly fractionDigits?: number;
 }
 
 /** The body element of a request or a response, and its WS-Addressing action. */

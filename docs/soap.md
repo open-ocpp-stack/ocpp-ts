@@ -31,18 +31,20 @@ station calls (CentralSystemService, `urn://Ocpp/Cs/2015/10/`), and
   `role`, a response of its peer's, or a Fault.
 
 ```ts
-import { decodeSoap, encodeSoapResponse, isReplyTo } from "@open-ocpp-stack/ocpp-ts-soap";
+import { decodeSoap, validateSoapPayload } from "@open-ocpp-stack/ocpp-ts-soap";
 import { dialect } from "@open-ocpp-stack/ocpp-ts-soap/v16";
-import { createValidator } from "@open-ocpp-stack/ocpp-ts/validation";
-import { schemas } from "@open-ocpp-stack/ocpp-ts/validation/v16";
-
-const validator = createValidator({ version: "1.6", schemas });
 
 function onPost(body: string) {
   const read = decodeSoap(dialect, body, { role: "csms" });
   if (!read.ok) return read.error.faultCode; // answer with encodeSoapFault
   if (read.value.kind !== "request") return "Sender";
-  const valid = validator.validate(read.value.action, "request", read.value.payload);
+  const { action, sender, payload } = read.value;
+  const valid = validateSoapPayload(
+    dialect,
+    { requester: sender, action, kind: "request" },
+    payload,
+  );
+  if (!valid.ok) return "Sender";
   // ...
 }
 ```
@@ -72,15 +74,67 @@ services.
 The decoder checks the sequence, the occurrences and the lexical space of the
 numbers, the booleans (`true`, `false`, `1`, `0` and nothing else) and the
 `xsd:dateTime`s, by the same rule as the encoder, and collapses the whitespace of every type but `string`. It does
-not check the facets of the simple types: hand the payload to the 1.6 validator.
+not check the facets of the simple types: hand the payload to
+[`validateSoapPayload`](#ocpp-s-validation).
 
-That validator is OCPP-J's, and it is not a complete normative validation of
-OCPP-S. The one difference known between the WSDL and the JSON schema is
-`MeterValues.req` `meterValue`, optional in the WSDL and required in JSON: a
-`MeterValues` request without it is a valid OCPP-S message that the JSON
-validator refuses. An OCPP-S validation of its own is
-[#325](https://github.com/open-ocpp-stack/ocpp-ts/issues/325); the OCPP-J
-validator is not relaxed for it.
+## OCPP-S validation
+
+`validateSoapPayload(dialect, { requester, action, kind }, payload)` checks a
+payload as the WSDL defines its message
+([#325](https://github.com/open-ocpp-stack/ocpp-ts/issues/325)): the operation is
+`action` of the service of `requester`'s peer, its `request` or its `response`.
+It is the validation of OCPP-S, not of OCPP-J: `/validation/v16` stays the OCPP-J
+validator, unchanged, and where the two bindings differ, the WSDL decides here.
+
+| Checks                                                   | Refused as `constraint`                                             |
+| -------------------------------------------------------- | ------------------------------------------------------------------- |
+| The sequence of a complex type (XML Schema Part 1 §3.8)  | `element`: a member the type does not have                          |
+| `minOccurs` of an element (Part 1 §3.9)                  | `minOccurs`: a required member absent, a required list `[]`         |
+| `maxOccurs="1"`                                          | `maxOccurs`: an array where one value is owed                       |
+| The lexical and value space of its primitive (Part 2 §3) | `type`, a list given as a scalar and an object as a scalar included |
+| `xs:maxLength` (Part 2 §4.3.3), in characters            | `maxLength`                                                         |
+| `xs:enumeration` (Part 2 §4.3.5)                         | `enumeration`                                                       |
+| `xs:fractionDigits` (Part 2 §4.3.12)                     | `fractionDigits`                                                    |
+
+The primitives are those of the codec: an `xsd:int` is 32 bits, an
+`xsd:dateTime` is XSD 1.0's, an `xsd:decimal` a finite number, an `xsd:boolean` a
+boolean. A failure is `{ reason: "invalid-payload", constraint, path }`, with the
+JSON Pointer of the first member refused in the order of the WSDL, or
+`{ reason: "unknown-action" }`; it never names a value. A refused request is the
+sender's: answer it with a `Sender` Fault. The facets are in the dialect, generated
+from the pinned WSDLs beside each element's type (`maxLength`, `enumeration`,
+`fractionDigits`, the only ones the 1.6 WSDLs use).
+
+Limits, implementation policy rather than OCPP-S: `xsd:anyURI` is read as a
+string, without a lexical check (XSD 1.0 Part 2 §3.2.17 leaves it to the URI
+schemes); whether a string is text XML can carry is the encoder's to refuse
+(`invalid-text`); `fractionDigits` is checked on the number `decodeSoap` read, so
+a decimal written with more significant digits than a double holds is checked as
+that double reads.
+
+### The 1.6 WSDLs and JSON schemas
+
+Every difference between the pinned 1.6 WSDLs and the 1.6 JSON schemas, facets
+included; `packages/soap/test/dialect.test.ts` pins the list, and
+`packages/soap/test/validation.test.ts` checks each row against both validators.
+Element order, enumeration order and the case-insensitive `CiString` types are
+the same, or say nothing of validity.
+
+| Where                                                                                                                    | OCPP-S (WSDL)                                                            | OCPP-J (JSON schema)                                                                                              |
+| ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| `MeterValues.req` `meterValue`                                                                                           | optional (`minOccurs="0"`)                                               | required                                                                                                          |
+| `SampledValue` lists (`MeterValues.req`, `StopTransaction.req` `transactionData`), `chargingSchedulePeriod` (3 messages) | one item at least (`minOccurs="1"`)                                      | `[]` allowed (no `minItems`)                                                                                      |
+| `SampledValue.unit` (`MeterValues.req`, `StopTransaction.req`)                                                           | `Celsius`                                                                | `Celsius` and `Celcius`                                                                                           |
+| every integer (46 elements)                                                                                              | `xsd:int`, 32 bits                                                       | `integer`, unbounded                                                                                              |
+| every timestamp                                                                                                          | `xsd:dateTime`: time zone optional, `T` and `Z` upper case, no second 60 | RFC 3339 `date-time`: offset required, `t`/`z` allowed, leap second                                               |
+| `GetDiagnostics.req`, `UpdateFirmware.req` `location`                                                                    | `xsd:anyURI`, read as a string                                           | `format: "uri"`                                                                                                   |
+| `ChargingSchedulePeriod.limit`, `ChargingSchedule.minChargingRate`                                                       | `fractionDigits="1"`                                                     | `multipleOf: 0.1`, with the engine's tolerance ([ADR 0004](decisions/0004-in-house-json-schema-subset-engine.md)) |
+
+The JSON type of a payload follows the JSON schemas: a SOAP `MeterValues.req`
+without `meterValue` is not a `RequestOf<"1.6", "MeterValues">`. OCPP 1.2 and 1.5
+have no SOAP dialect here yet; their JSON schemas are derived from their WSDLs
+([OCPP 1.2 and 1.5 over JSON](legacy-ocpp-json.md)), and the same inventory is to be
+made when their dialects are generated (#55).
 
 ## Addressing and correlation
 
@@ -227,8 +281,10 @@ Implementation policy, not OCPP-S ([ADR 0019 amendment](decisions/0019-soap-tran
 which codes blame the sender, the opaque exchange ids, the admission of one exchange per
 `MessageID`, `requestMs`, an HTTP answer that is not SOAP as `outcome-unknown`, and the
 statuses a response and a Fault must come with (SOAP 1.2 Part 2 §7.5.2.2 for the server side). The payloads are
-checked by the OCPP-J validator of the offer, so the known divergence of the 1.6 WSDLs
-from the JSON schemas stays explicit (#325).
+checked by the OCPP-J validator of the offer, not by `validateSoapPayload`: a session
+hands its handlers values of the JSON types, so it refuses what OCPP-J refuses, a
+`MeterValues` request without `meterValue` included, and accepts what only OCPP-J
+accepts, such as `Celcius` (see [OCPP-S validation](#the-16-wsdls-and-json-schemas)).
 
 ## Refusals
 
