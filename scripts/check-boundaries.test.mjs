@@ -39,6 +39,7 @@ for (const [start, target, entries, expected] of [
   ["lab/index.ts", "transports/websocket/listen.ts", [], /Lab/],
   ["lab/index.ts", "validation/v16.ts", [], /Lab/],
   ["rpc/index.ts", "lab/connection.ts", [], /SDK outside the Lab/],
+  ["transports/http-body.ts", "rpc/ports.ts", [], /HTTP body/],
 ]) {
   test("rejects a transitive edge from " + start + " to " + target, () => {
     const graph = new Map([
@@ -53,7 +54,7 @@ test("allows the Lab to reach a socket, the ports and the model", () => {
   checkGraph(
     new Map([
       ["lab/index.ts", ["lab/connection.ts", "rpc/ports.ts", "model/index.ts"]],
-      ["lab/connection.ts", ["transports/websocket/core/socket.ts"]],
+      ["lab/connection.ts", ["transports/websocket/core/socket.ts", "transports/http-body.ts"]],
     ]),
     [],
   );

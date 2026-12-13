@@ -36,11 +36,12 @@ transports own negotiation and I/O. Transport implementations depend on the
 RPC contract. The SOAP codec is a second package,
 `@open-ocpp-stack/ocpp-ts-soap` ([SOAP codec](soap.md),
 [ADR 0017](decisions/0017-optional-soap-package-and-xml-policy.md)), installed on
-purpose: it depends on `fast-xml-parser`, takes the SDK as a peer for its types
-only, and nothing in the SDK imports it. Its transport opens sessions through the
+purpose: it depends on `fast-xml-parser`, takes the SDK as a peer, and nothing in
+the SDK imports it. Its codec imports the SDK for types only; its transport loads
+`/rpc/transport` at run time and nothing else of the SDK (ADR 0017, amendment). Its transport opens sessions through the
 [transport SPI](transport-spi.md), `/rpc/transport`, which names no SOAP type. Toolkit will provide application-facing helpers.
 [`/lab`](lab.md) exposes opt-in raw test operations, over WebSocket and HTTP: it reaches the WebSocket
-adapter contract and the ports, never an endpoint, a session, a schema set or a
+adapter contract, the ports and the bounded HTTP body reader, never an endpoint, a session, a schema set or a
 nominal transport, and no other module reaches it. The viewer, simulator and TCK are
 downstream consumers. SDK runtime cannot depend on simulator code, toolkit
 cannot depend on the viewer, and model and RPC cannot depend on SOAP. The
@@ -148,8 +149,10 @@ consumers free of SOAP, XML and WSDL dependencies by preserving the opt-in
 installation boundary.
 `scripts/verify-soap-package.mjs`, run at the end of `package:verify`, packs the
 SOAP package, checks its file allowlist and the SDK entry points each module loads at
-run time (an allowlist: only the channel, and only `/rpc`, for `NotTransmittedError`,
-whose `instanceof` the engine relies on; every other import of the SDK is a type), and
+run time (an allowlist: only the channel, and only `/rpc/transport`, for
+`NotTransmittedError`, whose `instanceof` the engine relies on, and the bounded body
+reader it shares with the Lab, `transports/http-body.ts`; every other import of the SDK
+is a type), and
 runs an exchange and the channel from a clean Node.js consumer with both tarballs.
 
 ## Verification

@@ -35,10 +35,11 @@ const run = (binary, arguments_, cwd = root) => {
 
 // The modules the package ships, each with its declarations.
 const modules = ["index", "v16", "codec", "channel", "dialect", "xml", "generated/v16"];
-// The SDK entry points a module may load at run time: the channel needs
-// NotTransmittedError, whose `instanceof` the SDK's engine relies on. Any other
-// import of the SDK is a type.
-const runtimeImports = { channel: ["@open-ocpp-stack/ocpp-ts/rpc"] };
+// The SDK entry points a module may load at run time (ADR 0017): the channel
+// needs NotTransmittedError, whose `instanceof` the SDK's engine relies on, and
+// the bounded body reader, both from the transport SPI and from nowhere else.
+// The codec loads none. Any other import of the SDK is a type.
+const runtimeImports = { channel: ["@open-ocpp-stack/ocpp-ts/rpc/transport"] };
 const expected = [
   "LICENSE",
   "README.md",
@@ -130,17 +131,19 @@ try {
     join(consumer, "channel.mjs"),
     [
       'import { NotTransmittedError } from "@open-ocpp-stack/ocpp-ts/rpc";',
+      'import { NotTransmittedError as Spi } from "@open-ocpp-stack/ocpp-ts/rpc/transport";',
       'import { createSoapChannel } from "./node_modules/@open-ocpp-stack/ocpp-ts-soap/dist/channel.js";',
       'import { dialect } from "@open-ocpp-stack/ocpp-ts-soap/v16";',
       "const { channel } = createSoapChannel({",
       '  dialect, role: "station", identity: "CP1", fetch: fetch, destination: () => undefined,',
       "});",
       'const encoded = channel.encode({ kind: "call", messageId: "1", action: "Heartbeat", payload: {} });',
-      "console.log(JSON.stringify({ notTransmitted: encoded.error instanceof NotTransmittedError }));",
+      "console.log(JSON.stringify({ notTransmitted: encoded.error instanceof NotTransmittedError, same: Spi === NotTransmittedError }));",
     ].join("\n"),
   );
   assert.deepEqual(JSON.parse(run(process.execPath, ["channel.mjs"], consumer)), {
     notTransmitted: true,
+    same: true,
   });
   assert.deepEqual(result, {
     request: "Heartbeat",

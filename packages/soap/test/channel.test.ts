@@ -13,8 +13,10 @@ import { createSoapEndpoint, openLogicalSession } from "@open-ocpp-stack/ocpp-ts
 import { schemas } from "@open-ocpp-stack/ocpp-ts/validation/v16";
 import { createVirtualTime } from "../../sdk/src/testing/index.js";
 import {
+  SoapHttpError,
   checkSoapContentType,
   createSoapChannel,
+  isConnectFailure,
   parseMediaType,
   soapMessageId,
 } from "../src/channel.js";
@@ -26,6 +28,7 @@ import type {
   SoapFetchResponse,
 } from "../src/channel.js";
 import {
+  WSA_ADDRESSING_FAULT_ACTION,
   WSA_ANONYMOUS,
   WSA_FAULT_ACTION,
   WSA_NAMESPACE,
@@ -102,7 +105,6 @@ function response(
           },
         })
       : null,
-    text: () => Promise.resolve(body),
   };
 }
 
@@ -125,6 +127,8 @@ function station(
     destination?: () => SoapDestination | undefined;
     deadlines?: { responseMs?: number };
     maxBytes?: number;
+    notTransmitted?: (cause: unknown) => boolean;
+    limits?: { maxBytes: number };
   } = {},
 ) {
   const time = createVirtualTime();
@@ -138,12 +142,15 @@ function station(
       options.destination ?? (() => ({ url: CSMS_URL, headers: { authorization: "Basic x" } })),
     from: STATION_URL,
     ...(options.maxBytes !== undefined && { limits: { maxBytes: options.maxBytes } }),
+    ...(options.notTransmitted && { notTransmitted: options.notTransmitted }),
+    scheduler: time.scheduler,
   });
   const endpoint = createSoapEndpoint("station", {
     offers: [soap16],
     clock: time.clock,
     scheduler: time.scheduler,
     ...(options.deadlines && { deadlines: options.deadlines }),
+    ...(options.limits && { limits: options.limits }),
   });
   const { session } = openLogicalSession(endpoint, "station", {
     identity: "CP1",
@@ -183,12 +190,10 @@ describe("a CALL of the channel", () => {
     expect(request.addressing.messageId).toMatch(/^urn:/);
   });
 
-  it("reads a response whose body is not a stream", async () => {
+  it("refuses a SOAP response without a body", async () => {
     const { session, answers } = station();
-    answers.push((entry) =>
-      response(200, ok(bootReply(entry)), soapContentType(BOOT_RESPONSE), {}, false),
-    );
-    expect(await call(session, "BootNotification", boot)).toEqual({ ok: true, value: accepted });
+    answers.push(() => response(200, "", soapContentType(BOOT_RESPONSE), {}, false));
+    expect(invalid(await call(session, "BootNotification", boot))).toBe("invalid-response");
   });
 
   it("settles a correlated Fault as remote, with its code and subcodes", async () => {
@@ -222,19 +227,32 @@ describe("a CALL of the channel", () => {
     ok(encodeSoapFault({ code: "Sender", reason: "no", addressing: { relatesTo } }));
 
   const refusals: readonly [string, (entry: Sent) => SoapFetchResponse][] = [
-    ["a redirect", () => response(302, "", null, { location: "https://elsewhere.example/" })],
     ["another RelatesTo", (entry) => response(200, ok(bootReply(entry, "urn:other")))],
-    ["a body that is not SOAP", (entry) => response(200, ok(bootReply(entry)), "text/html")],
-    ["no Content-Type", (entry) => response(200, ok(bootReply(entry)), null)],
     [
       "another Content-Type action",
       (entry) => response(200, ok(bootReply(entry)), soapContentType("urn:other")),
     ],
-    [
-      "a charset other than UTF-8",
-      (entry) => response(200, ok(bootReply(entry)), "application/soap+xml; charset=iso-8859-1"),
-    ],
     ["a response with HTTP 500", (entry) => response(500, ok(bootReply(entry)))],
+    [
+      "a Sender Fault with HTTP 500",
+      ({ request }) =>
+        response(500, faultOf(request.addressing.messageId), soapContentType(WSA_FAULT_ACTION)),
+    ],
+    [
+      "a Receiver Fault with HTTP 400",
+      ({ request }) =>
+        response(
+          400,
+          ok(
+            encodeSoapFault({
+              code: "Receiver",
+              reason: "no",
+              addressing: { relatesTo: request.addressing.messageId },
+            }),
+          ),
+          soapContentType(WSA_FAULT_ACTION),
+        ),
+    ],
     [
       "a Fault with HTTP 200",
       ({ request }) =>
@@ -286,6 +304,17 @@ describe("a CALL of the channel", () => {
           soapContentType(dialect.services.csms.operations.Heartbeat!.response.action),
         ),
     ],
+  ];
+
+  // Transport, not SOAP: the peer may have acted on the request.
+  const unreadable: readonly [string, (entry: Sent) => SoapFetchResponse][] = [
+    ["a redirect", () => response(302, "", null, { location: "https://elsewhere.example/" })],
+    ["a body that is not SOAP", (entry) => response(200, ok(bootReply(entry)), "text/html")],
+    ["no Content-Type", (entry) => response(200, ok(bootReply(entry)), null)],
+    [
+      "a charset other than UTF-8",
+      (entry) => response(200, ok(bootReply(entry)), "application/soap+xml; charset=iso-8859-1"),
+    ],
     [
       "bytes that are not UTF-8",
       () => ({
@@ -303,6 +332,18 @@ describe("a CALL of the channel", () => {
       () => response(200, "", null, { "content-length": "999999" }),
     ],
   ];
+
+  it.each(unreadable)("loses the CALL, outcome unknown, on %s", async (_, answer) => {
+    const { session, answers, soap } = station();
+    answers.push(answer);
+    const outcome = await call(session, "BootNotification", boot);
+    expect(outcome).toMatchObject({ ok: false, error: { kind: "outcome-unknown" } });
+    const { cause } = (outcome as { error: { cause: SoapHttpError } }).error;
+    expect(cause).toBeInstanceOf(SoapHttpError);
+    expect(typeof cause.status).toBe("number");
+    await flush();
+    expect(soap.busy).toBe(0);
+  });
 
   it.each(refusals)("is an invalid response on %s", async (name, answer) => {
     const { session, answers } = station();
@@ -323,37 +364,83 @@ describe("a CALL of the channel", () => {
     expect(await call(session, "BootNotification", boot)).toEqual({ ok: true, value: accepted });
   });
 
-  it("stops reading a stream past its limit, even one whose cancel fails", async () => {
-    const { session, answers } = station({ maxBytes: 4 });
-    answers.push(() => ({
-      ...response(200, ""),
-      body: new ReadableStream({
+  it("stops reading a stream past its limit: cancelled, released, outcome unknown", async () => {
+    for (const failing of [false, true]) {
+      const { session, answers } = station({ maxBytes: 4 });
+      let cancelled = 0;
+      const body = new ReadableStream<Uint8Array>({
         pull(controller) {
           controller.enqueue(new Uint8Array(8));
         },
         cancel() {
-          throw new Error("cannot cancel");
+          cancelled += 1;
+          if (failing) throw new Error("cannot cancel");
+        },
+      });
+      answers.push(() => ({ ...response(200, ""), body }));
+      expect(await call(session, "BootNotification", boot)).toMatchObject({
+        ok: false,
+        error: {
+          kind: "outcome-unknown",
+          cause: { message: "The response exceeds the byte limit" },
+        },
+      });
+      expect(cancelled).toBe(1);
+      expect(body.locked).toBe(false);
+    }
+  });
+
+  it("reads a body of thousands of small chunks into one buffer", async () => {
+    const { session, answers } = station();
+    answers.push((entry) => {
+      const bytes = new TextEncoder().encode(ok(bootReply(entry)));
+      let index = 0;
+      return {
+        ...response(200, ""),
+        body: new ReadableStream<Uint8Array>({
+          pull(controller) {
+            if (index === bytes.length) return controller.close();
+            controller.enqueue(bytes.slice(index, index + 1));
+            index += 1;
+          },
+        }),
+      };
+    });
+    expect(await call(session, "BootNotification", boot)).toEqual({ ok: true, value: accepted });
+  });
+
+  it("refuses a declared length past the limit without reading the body", async () => {
+    const { session, answers } = station({ maxBytes: 64 });
+    let cancelled = false;
+    answers.push(() => ({
+      ...response(200, "", soapContentType(BOOT_RESPONSE), { "content-length": "65" }),
+      body: new ReadableStream({
+        cancel() {
+          cancelled = true;
         },
       }),
     }));
-    expect(await call(session, "BootNotification", boot)).toMatchObject({
-      ok: false,
-      error: { kind: "invalid-response", message: "The response exceeds the byte limit" },
-    });
+    const outcome = await call(session, "BootNotification", boot);
+    expect(outcome).toMatchObject({ ok: false, error: { kind: "outcome-unknown" } });
+    expect(cancelled).toBe(true);
   });
 
-  it("refuses a body past its byte limit, streamed or not", async () => {
-    for (const stream of [true, false]) {
-      const { session, answers } = station({ maxBytes: 64 });
-      answers.push((entry) =>
-        response(200, ok(bootReply(entry)), soapContentType(BOOT_RESPONSE), {}, stream),
-      );
-      const outcome = await call(session, "BootNotification", boot);
-      expect(outcome).toMatchObject({
-        ok: false,
-        error: { kind: "invalid-response", message: "The response exceeds the byte limit" },
-      });
-    }
+  it("loses the CALL when the body fails as it is read", async () => {
+    const { session, answers } = station();
+    const failure = new Error("reset mid-body");
+    answers.push(() => ({
+      ...response(200, ""),
+      body: new ReadableStream({
+        pull() {
+          throw failure;
+        },
+      }),
+    }));
+    const outcome = await call(session, "BootNotification", boot);
+    expect(outcome).toMatchObject({
+      ok: false,
+      error: { kind: "outcome-unknown", cause: { message: "The response could not be read" } },
+    });
   });
 
   it("fails as not transmitted without a destination, and never calls fetch", async () => {
@@ -366,26 +453,43 @@ describe("a CALL of the channel", () => {
     expect(sent).toEqual([]);
   });
 
-  const failures: readonly [string, unknown, string][] = [
+  const refused = new TypeError("fetch failed", { cause: { code: "ECONNREFUSED" } });
+  const failures: readonly [string, unknown, string, boolean][] = [
+    ["a NotTransmittedError", new NotTransmittedError("no route"), "transport", false],
+    ["a refused connection, by default", refused, "outcome-unknown", false],
+    ["a refused connection, by a direct client's contract", refused, "transport", true],
     [
-      "a refused connection",
-      new TypeError("fetch failed", { cause: { code: "ECONNREFUSED" } }),
-      "transport",
-    ],
-    ["a NotTransmittedError", new NotTransmittedError("no route"), "transport"],
-    [
-      "a reset connection",
+      "a reset connection, by a direct client's contract",
       new TypeError("fetch failed", { cause: { code: "ECONNRESET" } }),
       "outcome-unknown",
+      true,
     ],
-    ["a value that is no error", "boom", "outcome-unknown"],
+    ["a value that is no error", "boom", "outcome-unknown", true],
   ];
 
-  it.each(failures)("ends as lost on %s", async (_, cause, kind) => {
-    const { session, answers } = station();
+  it.each(failures)("ends as lost on %s", async (_, cause, kind, direct) => {
+    const { session, answers } = station(direct ? { notTransmitted: isConnectFailure } : {});
     answers.push(() => Promise.reject(cause));
     const outcome = await call(session, "BootNotification", boot);
     expect(outcome).toMatchObject({ ok: false, error: { kind } });
+    if (kind === "transport") {
+      expect((outcome as { error: { cause: unknown } }).error.cause).toBeInstanceOf(
+        NotTransmittedError,
+      );
+    }
+  });
+
+  it("follows a cause chain to a connection code, and never loops on a cycle", () => {
+    const cyclic: { code?: string; cause?: unknown } = {};
+    cyclic.cause = { cause: cyclic };
+    expect(isConnectFailure(cyclic)).toBe(false);
+    expect(isConnectFailure({ cause: { cause: { code: "ENOTFOUND" } } })).toBe(true);
+    let deep: unknown = { code: "ECONNREFUSED" };
+    for (let depth = 0; depth < 8; depth += 1) deep = { cause: deep };
+    expect(isConnectFailure(deep)).toBe(false);
+    for (const value of [undefined, null, "ECONNREFUSED", { code: 1 }]) {
+      expect(isConnectFailure(value)).toBe(false);
+    }
   });
 
   it("fails as not transmitted when fetch throws before it starts", async () => {
@@ -434,6 +538,101 @@ describe("a CALL of the channel", () => {
     expect(soap.busy).toBe(0);
   });
 
+  it("is released at once when given up, even by a client that ignores the abort", async () => {
+    const time = createVirtualTime();
+    const sent: SoapFetchInit[] = [];
+    let late!: (response: SoapFetchResponse) => void;
+    let cancelled = false;
+    // Never settles on an abort: only `late` settles the first request.
+    const fetch: SoapFetch = (_, init) => {
+      sent.push(init);
+      if (sent.length === 1) return new Promise((resolve) => (late = resolve));
+      const read = decodeSoap(dialect, init.body, { role: "csms" });
+      const request = (read as { value: Request }).value;
+      return Promise.resolve(response(200, ok(bootReply({ url: "", init, request }))));
+    };
+    const soap = createSoapChannel({
+      dialect,
+      role: "station",
+      identity: "CP1",
+      fetch,
+      destination: () => ({ url: CSMS_URL }),
+    });
+    const endpoint = createSoapEndpoint("station", {
+      offers: [soap16],
+      clock: time.clock,
+      scheduler: time.scheduler,
+      deadlines: { responseMs: null },
+    });
+    const { session } = openLogicalSession(endpoint, "station", {
+      identity: "CP1",
+      channel: soap.channel,
+      initiator: () => "local",
+      reason: () => "closed",
+    });
+    const controller = new AbortController();
+    const first = call(session, "BootNotification", boot, { signal: controller.signal });
+    const second = call(session, "BootNotification", boot);
+    await flush();
+    controller.abort("enough");
+    expect(await first).toMatchObject({ ok: false, error: { kind: "outcome-unknown" } });
+    // No response deadline: only the release lets the second CALL go.
+    expect(await second).toEqual({ ok: true, value: accepted });
+    await flush();
+    expect(soap.busy).toBe(0);
+    // The late answer is cancelled, and changes nothing.
+    const replyOfFirst = ok(
+      encodeSoapResponse(dialect, {
+        requester: "station",
+        action: "BootNotification",
+        payload: { ...accepted, interval: 1 },
+        addressing: { relatesTo: "urn:none" },
+      }),
+    );
+    late({
+      ...response(200, replyOfFirst),
+      body: new ReadableStream({
+        cancel() {
+          cancelled = true;
+        },
+      }),
+    });
+    await flush();
+    expect(cancelled).toBe(true);
+    expect(soap.busy).toBe(0);
+  });
+
+  it("tells nothing of an exchange given up just before the channel closes", async () => {
+    const { soap, session } = station();
+    const controller = new AbortController();
+    const outcome = call(session, "BootNotification", boot, { signal: controller.signal });
+    await flush();
+    controller.abort("enough");
+    soap.close("bye");
+    expect((await outcome).ok).toBe(false);
+    expect(soap.busy).toBe(0);
+  });
+
+  it("never lets refused CALLs invalidate one already waiting", async () => {
+    const { session, answers, sent } = station();
+    let answer!: (value: SoapFetchResponse) => void;
+    answers.push(() => new Promise((resolve) => (answer = resolve)));
+    const first = call(session, "BootNotification", boot);
+    // Encoded now, written once the first has its reply.
+    const waiting = call(session, "BootNotification", boot);
+    for (let index = 0; index < 300; index += 1) {
+      const refusedCall = await call(session, "BootNotification", {
+        chargePointVendor: 1,
+      } as never);
+      // Each one encoded, and refused: by the codec here, by the schema otherwise.
+      expect(refusedCall.ok).toBe(false);
+    }
+    answers.push((entry) => response(200, ok(bootReply(entry))));
+    answer(response(200, ok(bootReply(sent[0]!))));
+    expect(await first).toEqual({ ok: true, value: accepted });
+    expect(await waiting).toEqual({ ok: true, value: accepted });
+  });
+
   it("is aborted at its response deadline", async () => {
     const { session, sent, time } = station({ deadlines: { responseMs: 1_000 } });
     const outcome = call(session, "BootNotification", boot);
@@ -473,6 +672,36 @@ describe("a CALL of the channel", () => {
   });
 });
 
+describe("a station with a CALL of its own pending", () => {
+  it("answers a request of its CSMS without waiting for that CALL", async () => {
+    const { soap, session, sent } = station();
+    onCall(session, "Reset", () => ({ status: "Accepted" }));
+    const pending = call(session, "BootNotification", boot);
+    await flush();
+    expect(sent).toHaveLength(1);
+    const reset: Request = {
+      kind: "request",
+      action: "Reset",
+      sender: "csms",
+      chargeBoxIdentity: "CP1",
+      addressing: {
+        action: dialect.services.station.operations.Reset!.request.action,
+        messageId: "urn:reset",
+      },
+      payload: { type: "Soft" },
+    };
+    const answer = await soap.request(reset);
+    expect(answer.status).toBe(200);
+    const decoded = decodeSoap(dialect, answer.body, { role: "csms" });
+    expect(decoded).toMatchObject({
+      ok: true,
+      value: { kind: "response", payload: { status: "Accepted" } },
+    });
+    soap.close("bye");
+    expect((await pending).ok).toBe(false);
+  });
+});
+
 describe("the destination of a CALL", () => {
   it("is read again at the write: a CALL encoded for an older one is not sent", async () => {
     let url = CSMS_URL;
@@ -494,7 +723,7 @@ describe("the destination of a CALL", () => {
 
 describe("a request the channel is handed", () => {
   /** A CSMS session on a channel whose station the test plays. */
-  function csms() {
+  function csms(options: { requestMs?: number; timers?: boolean } = {}) {
     const time = createVirtualTime();
     const soap = createSoapChannel({
       dialect,
@@ -502,6 +731,8 @@ describe("a request the channel is handed", () => {
       identity: "CP1",
       fetch: () => Promise.reject(new Error("unused")),
       destination: () => ({ url: STATION_URL }),
+      ...(!options.timers && { scheduler: time.scheduler }),
+      ...(options.requestMs !== undefined && { requestMs: options.requestMs }),
     });
     const endpoint = createSoapEndpoint("csms", {
       offers: [soap16],
@@ -705,6 +936,107 @@ describe("a request the channel is handed", () => {
     expect((await soap.request(requestOf(), aborted.signal)).status).toBe(500);
   });
 
+  it("ends an exchange its engine never answers at requestMs, and ignores the late reply", async () => {
+    const { soap, session, time } = csms({ requestMs: 1000 });
+    let release!: () => void;
+    onCall(
+      session,
+      "BootNotification",
+      () => new Promise((resolve) => (release = () => resolve(accepted))),
+    );
+    const answer = soap.request(requestOf());
+    await flush();
+    expect(soap.busy).toBe(1);
+    await time.advance(999);
+    await flush();
+    expect(soap.busy).toBe(1);
+    await time.advance(1);
+    const ended = await answer;
+    expect(ended.status).toBe(500);
+    expect(read(ended.body)).toMatchObject({
+      fault: { code: "Receiver", reasons: [{ text: "No reply in time" }] },
+    });
+    expect(soap.busy).toBe(0);
+    release();
+    await flush();
+    expect(soap.busy).toBe(0);
+    // The MessageID is free again: the exchange is over.
+    onCall(session, "Heartbeat", () => ({ currentTime: "2026-01-01T00:00:00Z" }));
+    const heartbeat = { ...requestOf({}), action: "Heartbeat" } as Request;
+    expect((await soap.request(heartbeat)).status).toBe(200);
+  });
+
+  it("counts requestMs with timers when given no scheduler", async () => {
+    const { soap, session } = csms({ requestMs: 5, timers: true });
+    onCall(session, "BootNotification", () => new Promise(() => {}));
+    expect((await soap.request(requestOf())).status).toBe(500);
+    expect(soap.busy).toBe(0);
+  });
+
+  it("ends every exchange of a saturated engine, whose replies never come", async () => {
+    const { soap, session, time } = csms({ requestMs: 1000 });
+    onCall(session, "BootNotification", () => new Promise(() => {}));
+    const answers = Array.from({ length: 40 }, (_, index) =>
+      soap.request(requestOf(boot, { messageId: `urn:m${index}` })),
+    );
+    await flush();
+    await time.advance(1000);
+    const statuses = (await Promise.all(answers)).map(({ status }) => status);
+    expect(new Set(statuses)).toEqual(new Set([500]));
+    expect(soap.busy).toBe(0);
+  });
+
+  it("removes its abort listener once answered", async () => {
+    const { soap, session } = csms();
+    onCall(session, "BootNotification", () => accepted);
+    const controller = new AbortController();
+    const counts = { add: 0, remove: 0 };
+    const signal = controller.signal;
+    const add = signal.addEventListener.bind(signal);
+    const remove = signal.removeEventListener.bind(signal);
+    Object.defineProperty(signal, "addEventListener", {
+      value: (...args: Parameters<typeof add>) => {
+        counts.add += 1;
+        add(...args);
+      },
+    });
+    Object.defineProperty(signal, "removeEventListener", {
+      value: (...args: Parameters<typeof remove>) => {
+        counts.remove += 1;
+        remove(...args);
+      },
+    });
+    expect((await soap.request(requestOf(), signal)).status).toBe(200);
+    expect(counts).toEqual({ add: 1, remove: 1 });
+  });
+
+  it("names the WS-Addressing fault action on an addressing refusal, the SOAP one else", async () => {
+    const { soap, session } = csms();
+    let release!: () => void;
+    onCall(
+      session,
+      "BootNotification",
+      () => new Promise((resolve) => (release = () => resolve(accepted))),
+    );
+    const anonymous = await soap.request(requestOf(boot, { replyTo: STATION_URL }));
+    expect(anonymous.contentType).toBe(soapContentType(WSA_ADDRESSING_FAULT_ACTION));
+    expect(read(anonymous.body)).toMatchObject({
+      addressing: { action: WSA_ADDRESSING_FAULT_ACTION },
+    });
+    const first = soap.request(requestOf());
+    await flush();
+    const duplicate = await soap.request(requestOf());
+    expect(duplicate.contentType).toBe(soapContentType(WSA_ADDRESSING_FAULT_ACTION));
+    expect(read(duplicate.body)).toMatchObject({
+      addressing: { action: WSA_ADDRESSING_FAULT_ACTION },
+    });
+    release();
+    await first;
+    const other = await soap.request(requestOf(boot, {}, "CP2"));
+    expect(other.contentType).toBe(soapContentType(WSA_FAULT_ACTION));
+    expect(read(other.body)).toMatchObject({ addressing: { action: WSA_FAULT_ACTION } });
+  });
+
   it("answers what waits with a Receiver Fault once closed, and what comes later too", async () => {
     const { soap, session } = csms();
     onCall(session, "BootNotification", () => new Promise(() => {}));
@@ -781,7 +1113,7 @@ describe("the channel alone", () => {
     channel.abandon?.("unknown");
   });
 
-  it("forgets the oldest CALL encoded and never written past its bound", async () => {
+  it("writes a CALL only with the meta of its own encoding", async () => {
     soap = createSoapChannel({
       dialect,
       role: "station",
@@ -790,17 +1122,29 @@ describe("the channel alone", () => {
       destination: () => ({ url: CSMS_URL }),
     });
     const { channel } = soap;
-    for (let id = 0; id <= 256; id += 1) {
-      const message = { kind: "call", messageId: String(id), action: "Heartbeat", payload: {} };
-      expect(channel.encode(message as never).ok).toBe(true);
+    const encoded = channel.encode({
+      kind: "call",
+      messageId: "1",
+      action: "Heartbeat",
+      payload: {},
+    });
+    expect(encoded.ok).toBe(true);
+    const meta = (encoded as { value: { meta: unknown } }).value.meta;
+    // Forged or copied meta is not this channel's.
+    for (const forged of [undefined, { ...(meta as object) }, "meta"]) {
+      await expect(
+        channel.write("x", { kind: "call", messageId: "1", meta: forged }),
+      ).rejects.toThrow("The CALL was not encoded by this channel");
     }
-    await expect(channel.write("x", { kind: "call", messageId: "0" })).rejects.toThrow(
-      "The CALL was not encoded by this channel",
+    await expect(channel.write("x", { kind: "result", messageId: "1", meta })).rejects.toThrow(
+      "No request waits for this reply",
     );
   });
 
   it("gives every CALL an absolute IRI as its MessageID", () => {
-    expect(soapMessageId(UUID.toUpperCase())).toBe(`urn:uuid:${UUID}`);
+    expect(soapMessageId(UUID)).toBe(`urn:uuid:${UUID}`);
+    // Another spelling is another id, which never maps onto the first.
+    expect(soapMessageId(UUID.toUpperCase())).toBe(`urn:ocpp-ts:id:${UUID.toUpperCase()}`);
     expect(soapMessageId("1 2")).toBe("urn:ocpp-ts:id:1%202");
   });
 

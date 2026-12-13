@@ -5,6 +5,11 @@
 import type { Result } from "../model/index.js";
 import { systemClock, systemScheduler } from "../rpc/ports.js";
 import type { Clock, Scheduler } from "../rpc/ports.js";
+import {
+  Accumulator,
+  discardBody as discard,
+  readBoundedBody as readBody,
+} from "../transports/http-body.js";
 import { createCapture } from "./capture.js";
 import type { LabCaptureLimits, LabEntry, LabLost, LabWaitEnd, LabWaitOptions } from "./capture.js";
 
@@ -75,31 +80,6 @@ function utf8Length(text: string): number {
 const sizeOf = (strings: readonly string[], headers: readonly LabHttpHeader[], body: number) =>
   strings.reduce((sum, value) => sum + utf8Length(value), body) +
   headers.reduce((sum, [name, value]) => sum + utf8Length(name) + utf8Length(value), 0);
-
-/**
- * Bytes appended into one buffer, grown by doubling: what is held is the bytes
- * and one array, however many chunks they came in.
- */
-class Accumulator {
-  #buffer = new Uint8Array(0);
-  #length = 0;
-  get length() {
-    return this.#length;
-  }
-  push(chunk: Uint8Array) {
-    const needed = this.#length + chunk.length;
-    if (needed > this.#buffer.length) {
-      const grown = new Uint8Array(Math.max(needed, this.#buffer.length * 2, 1024));
-      grown.set(this.#buffer.subarray(0, this.#length));
-      this.#buffer = grown;
-    }
-    this.#buffer.set(chunk, this.#length);
-    this.#length = needed;
-  }
-  take(): Uint8Array<ArrayBuffer> {
-    return this.#buffer.slice(0, this.#length);
-  }
-}
 
 /** The value of the first header named `name`, whatever its case. */
 export function labHeader(headers: readonly LabHttpHeader[], name: string): string | undefined {
@@ -294,13 +274,6 @@ const body = (bytes: Uint8Array) => ({
 });
 
 /** Cancels a body the Lab will not read, and keeps its rejection to itself. */
-const discard = (stream: ReadableStream<Uint8Array> | null | undefined) => {
-  try {
-    void stream?.cancel().catch(() => {});
-  } catch {
-    // A locked or foreign stream: nothing more can be done from here.
-  }
-};
 
 /**
  * Sends one HTTP request as it is given, and reads the answer whole. Expected
@@ -438,61 +411,6 @@ export async function sendLabHttp(
   } finally {
     cancelTimer();
     signal?.removeEventListener("abort", onAbort);
-  }
-}
-
-/**
- * Reads `stream` whole into one buffer. On every exit but the end of the
- * stream, the stream is cancelled; on every exit, the reader's lock is
- * released. An abort of `signal` cancels the reader, which settles the read in
- * flight: no reaction is added per chunk.
- */
-async function readBody(
-  stream: ReadableStream<Uint8Array> | null,
-  maxBytes: number,
-  signal: AbortSignal,
-): Promise<Uint8Array | "too-large" | "ended" | { readonly cause: unknown }> {
-  if (stream === null) return new Uint8Array();
-  if (signal.aborted) {
-    discard(stream);
-    return "ended";
-  }
-  let reader: ReadableStreamDefaultReader<Uint8Array>;
-  try {
-    reader = stream.getReader();
-  } catch (cause) {
-    return { cause };
-  }
-  const cancel = () => void reader.cancel().catch(() => {});
-  signal.addEventListener("abort", cancel, { once: true });
-  const whole = new Accumulator();
-  try {
-    for (;;) {
-      const chunk = await reader.read();
-      if (signal.aborted) return "ended";
-      if (chunk.done) return whole.take();
-      const value: unknown = chunk.value;
-      if (!(value instanceof Uint8Array)) {
-        cancel();
-        return { cause: new TypeError("a chunk is no Uint8Array") };
-      }
-      if (whole.length + value.length > maxBytes) {
-        cancel();
-        return "too-large";
-      }
-      whole.push(value);
-    }
-  } catch (cause) {
-    // A timeout or an abort is told by the caller, from its own flags.
-    cancel();
-    return { cause };
-  } finally {
-    signal.removeEventListener("abort", cancel);
-    try {
-      reader.releaseLock();
-    } catch {
-      // Released already, or the runtime refuses while a read is pending.
-    }
   }
 }
 
