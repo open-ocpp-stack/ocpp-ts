@@ -49,20 +49,34 @@ export function normalizeCallback(
   return { ok: true, value: url.href };
 }
 
-/** An origin a callback may have, and the path it must stay under. */
+/** An origin a callback may have, and the path it must have or stay under. */
 export interface CallbackOrigin {
   /** An origin, such as `https://station.example:8443`. */
   readonly origin: string;
+  /** The one path the callback may have, such as `/ocpp/cp1`. Not with `pathPrefix`. */
+  readonly path?: string;
   /** A path the callback must equal or stay below, segment by segment, such as `/ocpp/`. */
   readonly pathPrefix?: string;
 }
 
 /**
+ * Plain path segments only: no percent-encoding (an encoded `/`, `\` or `.`
+ * that a reverse proxy or the station may decode where WHATWG URL does not), no
+ * `;` parameters, no empty segment. Conservative on purpose: what a server
+ * behind the callback makes of anything else is not ours to predict.
+ */
+const PLAIN_PATH = /^(?:\/[A-Za-z0-9\-._~!$&'()*+,=:@]+)*\/?$/;
+
+/**
  * A policy that accepts a callback whose origin is exactly one of `allowed`,
- * under its path prefix if it has one, whatever the identity. An allowlist of
- * origins alone does not prevent SSRF: the transport's other rules still hold.
+ * with its `path` or under its `pathPrefix` if it has one. With either, a path
+ * that is not {@link PLAIN_PATH plain} is refused. It accepts the same
+ * addresses for every identity: it does not bind an address to a station,
+ * which a policy of the application's, keyed on the identity, does. An
+ * allowlist alone does not prevent SSRF: the transport's other rules hold too,
+ * and the network destination is the injected fetch's and the infrastructure's.
  *
- * @throws TypeError when an entry is not an origin, or a prefix not a path.
+ * @throws TypeError when an entry is not an origin, or a path not a plain path.
  */
 export function callbackAllowlist(allowed: readonly (string | CallbackOrigin)[]): CallbackPolicy {
   if (!Array.isArray(allowed)) throw new TypeError("callbackAllowlist takes an array");
@@ -83,11 +97,19 @@ export function callbackAllowlist(allowed: readonly (string | CallbackOrigin)[])
     ) {
       throw new TypeError("A callback origin has no path, query, userinfo or fragment");
     }
-    const prefix = given.pathPrefix;
-    if (prefix !== undefined && (typeof prefix !== "string" || !prefix.startsWith("/"))) {
-      throw new TypeError("A callback path prefix starts with /");
+    const { path, pathPrefix } = given;
+    if (path !== undefined && pathPrefix !== undefined) {
+      throw new TypeError("A callback origin has a path or a path prefix, not both");
     }
-    return { origin: url.origin, prefix };
+    for (const value of [path, pathPrefix]) {
+      if (
+        value !== undefined &&
+        (typeof value !== "string" || !PLAIN_PATH.test(value) || value === "")
+      ) {
+        throw new TypeError("A callback path is a plain absolute path");
+      }
+    }
+    return { origin: url.origin, path, pathPrefix };
   });
   return (_identity, text) => {
     let url: URL;
@@ -96,9 +118,13 @@ export function callbackAllowlist(allowed: readonly (string | CallbackOrigin)[])
     } catch {
       return false;
     }
-    return entries.some(({ origin, prefix }) => {
+    return entries.some(({ origin, path, pathPrefix }) => {
       if (url.origin !== origin) return false;
-      if (prefix === undefined) return true;
+      if (path === undefined && pathPrefix === undefined) return true;
+      // Ambiguous paths are refused once a path is part of the rule.
+      if (!PLAIN_PATH.test(url.pathname)) return false;
+      if (path !== undefined) return url.pathname === path;
+      const prefix = pathPrefix!;
       const segment = prefix.endsWith("/") ? prefix : `${prefix}/`;
       return url.pathname === prefix || url.pathname.startsWith(segment);
     });

@@ -46,6 +46,7 @@ describe("callbackAllowlist", () => {
     "https://a.example",
     { origin: "https://b.example:8443/", pathPrefix: "/ocpp" },
   ]);
+  const exact = callbackAllowlist([{ origin: "https://b.example:8443", path: "/ocpp/cp1" }]);
 
   it.each([
     ["https://a.example/anything", true],
@@ -79,6 +80,53 @@ describe("callbackAllowlist", () => {
     expect(slashed("CP1", "https://c.example/ocpp/cp1")).toBe(true);
     expect(slashed("CP1", "https://c.example/ocpp/")).toBe(true);
     expect(slashed("CP1", "https://c.example/ocpp")).toBe(false);
+  });
+
+  it.each([
+    // An encoded separator, dot or backslash a proxy or the station may decode.
+    "https://b.example:8443/ocpp/..%2Fadmin",
+    "https://b.example:8443/ocpp%2F..%2Fadmin",
+    "https://b.example:8443/ocpp/%2e%2e%2fadmin",
+    "https://b.example:8443/ocpp/%5C..%5Cadmin",
+    "https://b.example:8443/ocpp/%252e%252e/admin",
+    // Path parameters, and an empty segment some servers merge.
+    "https://b.example:8443/ocpp;jsessionid=1/cp1",
+    "https://b.example:8443/ocpp/cp1;x",
+    "https://b.example:8443/ocpp//cp1",
+  ])("refuses the ambiguous path of %s under a path rule", (url) => {
+    expect(policy("CP1", url)).toBe(false);
+    expect(exact("CP1", url)).toBe(false);
+  });
+
+  it.each([
+    ["https://b.example:8443/ocpp/cp1", true],
+    ["https://b.example:8443/ocpp/x/../cp1", true],
+    ["https://b.example:8443/ocpp/cp1/", false],
+    ["https://b.example:8443/ocpp/cp1/x", false],
+    ["https://b.example:8443/ocpp/cp2", false],
+    ["https://b.example:8443/ocpp", false],
+  ])("decides %s against an exact path: %s", (url, accepted) => {
+    expect(exact("CP1", url)).toBe(accepted);
+  });
+
+  it("leaves the path of an origin without a path rule to the transport's rules", () => {
+    expect(policy("CP1", "https://a.example/x;y/%2F")).toBe(true);
+  });
+
+  it("accepts the same addresses for every identity: it binds none to a station", () => {
+    expect(exact("CP2", "https://b.example:8443/ocpp/cp1")).toBe(true);
+  });
+
+  it.each([
+    [[{ origin: "https://a.example", path: "/a", pathPrefix: "/a" }]],
+    [[{ origin: "https://a.example", path: "a" }]],
+    [[{ origin: "https://a.example", path: "" }]],
+    [[{ origin: "https://a.example", path: "/a%2Fb" }]],
+    [[{ origin: "https://a.example", pathPrefix: "/a;b" }]],
+    [[{ origin: "https://a.example", pathPrefix: "//a" }]],
+    [[{ origin: "https://a.example", path: 1 }]],
+  ])("refuses the path rules %j", (entries) => {
+    expect(() => callbackAllowlist(entries as never)).toThrow(TypeError);
   });
 
   it("refuses anything but an array", () => {

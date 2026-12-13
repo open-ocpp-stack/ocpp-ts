@@ -3,7 +3,7 @@
 import type { Scheduler } from "@open-ocpp-stack/ocpp-ts/rpc";
 import { createSoapEndpoint, openLogicalSession } from "@open-ocpp-stack/ocpp-ts/rpc/transport";
 import { normalizeCallback } from "./callbacks.js";
-import { createSoapChannel } from "./channel.js";
+import { checkRequestMs, createSoapChannel } from "./channel.js";
 import type { SoapFetch } from "./channel.js";
 import { admit, plain } from "./http.js";
 import type { SoapHttpRequest, SoapHttpResponse } from "./http.js";
@@ -36,6 +36,8 @@ export interface SoapStationOptions<O extends SoapOffers> extends EndpointOption
    * who reaches the ChargePointService.
    */
   readonly authenticate: (request: SoapHttpRequest) => unknown;
+  /** The headers of a 401, such as the host's `WWW-Authenticate` challenge (RFC 9110 §15.5.2). */
+  readonly unauthorizedHeaders?: Readonly<Record<string, string>>;
   /** The HTTP client of the CALLs: `globalThis.fetch` by default. */
   readonly fetch?: SoapFetch;
   readonly notTransmitted?: (cause: unknown) => boolean;
@@ -87,6 +89,7 @@ export function createSoapStation<const O extends SoapOffers>(
     throw new TypeError("maxBytes must be a positive integer");
   }
   const scheduler: Scheduler | undefined = options.scheduler;
+  checkRequestMs(soap.requestMs);
   const endpoint = createSoapEndpoint("station", options);
   const headers = options.headers;
   const channel = createSoapChannel({
@@ -114,7 +117,12 @@ export function createSoapStation<const O extends SoapOffers>(
     async handle(request: SoapHttpRequest): Promise<SoapHttpResponse> {
       try {
         if (closed) return plain(503);
-        const admitted = await admit(request, { authenticate, maxBytes, role: "station" });
+        const admitted = await admit(request, {
+          authenticate,
+          maxBytes,
+          role: "station",
+          unauthorized: options.unauthorizedHeaders,
+        });
         if (!("message" in admitted)) return admitted;
         const answer = await channel.request(admitted.message, request.signal);
         return {

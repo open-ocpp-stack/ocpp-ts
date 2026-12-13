@@ -41,7 +41,7 @@ describe("admit", () => {
       },
       { authenticate: () => ({}), maxBytes: 9, role: "csms" },
     );
-    expect(answer).toMatchObject({ status: 400 });
+    expect(answer).toMatchObject({ status: 413 });
     expect(cancelled).toBe(1);
   });
 });

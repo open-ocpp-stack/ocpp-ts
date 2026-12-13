@@ -28,6 +28,7 @@ const accepted = {
 } as const;
 const STATION = "https://cp1.example/ocpp";
 const BOOT = dialect.services.csms.operations.BootNotification!.request.action;
+const HEARTBEAT = dialect.services.csms.operations.Heartbeat!.request.action;
 
 const flush = async (): Promise<void> => {
   for (let turn = 0; turn < 5; turn += 1) await new Promise((resolve) => setTimeout(resolve, 0));
@@ -41,6 +42,8 @@ function envelope(
     identity?: string;
     from?: string | undefined;
     messageId?: string;
+    replyTo?: string;
+    faultTo?: string;
   } = {},
 ) {
   const action = options.action ?? "BootNotification";
@@ -59,6 +62,8 @@ function envelope(
           ? {}
           : { from: options.from }
         : { from: STATION }),
+      ...(options.replyTo !== undefined && { replyTo: options.replyTo }),
+      ...(options.faultTo !== undefined && { faultTo: options.faultTo }),
     },
   });
   if (!written.ok) throw new Error("not encoded");
@@ -238,6 +243,17 @@ describe("a request to the SOAP CSMS", () => {
     expect(server.sessions()).toEqual([]);
   });
 
+  it("answers 401 with the host's challenge, and imposes none", async () => {
+    const challenged = csms({ unauthorizedHeaders: { "www-authenticate": 'Bearer realm="ocpp"' } });
+    const answer = await challenged.server.handle(post(envelope()));
+    expect(answer).toMatchObject({
+      status: 401,
+      headers: { "www-authenticate": 'Bearer realm="ocpp"' },
+    });
+    const { server } = csms();
+    expect((await server.handle(post(envelope()))).headers).toEqual({});
+  });
+
   it("answers 500 when authenticate throws, and 415 to a body that is no SOAP", async () => {
     const failing = csms({
       authenticate: () => {
@@ -250,14 +266,14 @@ describe("a request to the SOAP CSMS", () => {
     expect((await server.handle(html)).status).toBe(415);
   });
 
-  it("refuses a body past its bound, declared or read, with a Sender Fault", async () => {
+  it("refuses a body past its bound, declared or read, with 413 and no envelope", async () => {
     const { server, auth } = csms({ soap: { maxBytes: 300 } });
     const declared = post(envelope(), { ...auth, "content-length": "301" });
-    expect((await server.handle(declared)).status).toBe(400);
+    expect((await server.handle(declared)).status).toBe(413);
     expect(declared.read()).toBe(false);
     const streamed = await server.handle(post(envelope(), auth));
-    expect(streamed.status).toBe(400);
-    expect(read(streamed.body)).toMatchObject({ kind: "fault", fault: { code: "Sender" } });
+    expect(streamed).toMatchObject({ status: 413, body: "" });
+    expect(server.sessions()).toEqual([]);
   });
 
   it("refuses a body that is not UTF-8, and one that cannot be read", async () => {
@@ -302,6 +318,45 @@ describe("a request to the SOAP CSMS", () => {
     });
   });
 
+  it.each([
+    ["a known action with its body", BOOT, "bootNotificationRequest", 200, undefined],
+    [
+      "an unknown action with an unknown body",
+      "urn:example:Unknown",
+      "unknownRequest",
+      400,
+      "ActionNotSupported",
+    ],
+    [
+      "an unknown action with a known body",
+      "urn:example:Unknown",
+      "bootNotificationRequest",
+      400,
+      "ActionNotSupported",
+    ],
+    [
+      "a known action with another operation's body",
+      HEARTBEAT,
+      "bootNotificationRequest",
+      400,
+      undefined,
+    ],
+  ])("answers %s as the matrix says", async (_, action, element, status, subcode) => {
+    const { server, auth } = csms();
+    const text = envelope()
+      .text.replace(BOOT, action)
+      .replace(/bootNotificationRequest/g, element);
+    const answer = await server.handle(
+      httpRequest(text, { headers: { ...auth, "content-type": soapContentType(action) } }),
+    );
+    expect(answer.status).toBe(status);
+    if (status === 200) return;
+    const fault = read(answer.body) as Extract<SoapMessage, { kind: "fault" }>;
+    expect(fault.fault.code).toBe("Sender");
+    // An action-mismatch is a Sender Fault of its own, never ActionNotSupported.
+    expect(fault.fault.subcodes?.[0]?.local).toBe(subcode);
+  });
+
   it("refuses a response, a mismatched Content-Type action and a malformed envelope", async () => {
     const { server, auth } = csms();
     const response = encodeSoapResponse(dialect, {
@@ -322,11 +377,10 @@ describe("a request to the SOAP CSMS", () => {
     expect(server.sessions()).toEqual([]);
   });
 
-  it("refuses an identity the principal may not act for: no session, no callback policy", async () => {
+  it("refuses an identity the principal may not act for with 403: no session, no callback policy", async () => {
     const { server, auth, policy, events } = csms();
     const answer = await server.handle(post(envelope({ identity: "CP2" }), auth));
-    expect(answer.status).toBe(400);
-    expect(read(answer.body)).toMatchObject({ kind: "fault", fault: { code: "Sender" } });
+    expect(answer).toMatchObject({ status: 403, body: "" });
     expect(policy).toEqual([]);
     expect(events).toEqual([]);
     const throwing = csms({
@@ -334,17 +388,17 @@ describe("a request to the SOAP CSMS", () => {
         throw new Error("down");
       },
     });
-    expect((await throwing.server.handle(post(envelope(), throwing.auth))).status).toBe(400);
+    expect((await throwing.server.handle(post(envelope(), throwing.auth))).status).toBe(403);
   });
 
-  it("refuses a new identity past maxSessions, with a Receiver Fault", async () => {
+  it("refuses a new identity past maxSessions with 503", async () => {
     const { server, auth } = csms({
       soap: { maxSessions: 1 },
       authorizeIdentity: () => true,
     });
     expect((await server.handle(post(envelope({ identity: "CP1" }), auth))).status).toBe(200);
     const refused = await server.handle(post(envelope({ identity: "CP2", from: undefined }), auth));
-    expect(refused.status).toBe(500);
+    expect(refused).toMatchObject({ status: 503, body: "" });
     expect((await server.handle(post(envelope({ identity: "CP1" }), auth))).status).toBe(200);
     expect(server.sessions()).toEqual(["CP1"]);
   });
@@ -379,23 +433,141 @@ describe("the callback address", () => {
     expect(policy).toEqual([["CP1", "https://cp1.example/ocpp"]]);
   });
 
-  it("is replaced by an accepted change, and kept on a refused one", async () => {
+  it("is replaced by an accepted change, disabled by a refused one, and enabled again", async () => {
     const { server, auth, sessions, sent, answers, refused } = csms();
     await server.handle(post(envelope(), auth));
     await server.handle(post(envelope({ from: "https://cp1.example/v2" }), auth));
     answers.push(resetReply);
     await call(sessions[0]!, "Reset", { type: "Soft" });
     expect(sent.at(-1)!.url).toBe("https://cp1.example/v2");
+    // Fail closed: a refused address leaves no callback, not the old one.
     await server.handle(post(envelope({ from: "https://evil.example/" }), auth));
     expect(refused).toEqual([{ identity: "CP1", reason: "policy" }]);
+    const disabled = await call(sessions[0]!, "Reset", { type: "Soft" });
+    expect(disabled).toMatchObject({ ok: false, error: { kind: "transport" } });
+    expect(sent).toHaveLength(1);
+    // A request without From changes nothing: still disabled.
+    await server.handle(post(envelope({ from: undefined }), auth));
+    expect((await call(sessions[0]!, "Reset", { type: "Soft" })).ok).toBe(false);
+    expect(sent).toHaveLength(1);
+    // An accepted address enables it again.
+    await server.handle(post(envelope({ from: "https://cp1.example/v3" }), auth));
     answers.push(resetReply);
-    await call(sessions[0]!, "Reset", { type: "Soft" });
-    expect(sent.at(-1)!.url).toBe("https://cp1.example/v2");
-    // A request without From changes nothing.
+    expect((await call(sessions[0]!, "Reset", { type: "Soft" })).ok).toBe(true);
+    expect(sent.at(-1)!.url).toBe("https://cp1.example/v3");
+    // And without From, an accepted one is kept.
     await server.handle(post(envelope({ from: undefined }), auth));
     answers.push(resetReply);
+    expect((await call(sessions[0]!, "Reset", { type: "Soft" })).ok).toBe(true);
+    expect(sent.at(-1)!.url).toBe("https://cp1.example/v3");
+  });
+
+  it("is never set by a validation older than its session", async () => {
+    const releases: ((accepted: boolean) => void)[] = [];
+    const { server, auth, sessions, sent } = csms({
+      acceptCallback: () => new Promise<boolean>((resolve) => releases.push(resolve)),
+    });
+    // A validation starts, its session is closed, and a new one replaces it.
+    const stale = server.handle(post(envelope({ from: "https://cp1.example/old" }), auth));
+    await flush();
+    const first = server.handle(post(envelope({ from: "https://cp1.example/first" }), auth));
+    await flush();
+    releases[1]!(true);
+    expect((await first).status).toBe(200);
+    server.close("CP1");
+    const second = server.handle(post(envelope({ from: undefined }), auth));
+    expect((await second).status).toBe(200);
+    expect(sessions).toHaveLength(2);
+    // The old verdict lands on the replacement: it may not give it a callback.
+    releases[0]!(true);
+    await stale;
+    const reset = await call(sessions[1]!, "Reset", { type: "Soft" });
+    expect(reset).toMatchObject({ ok: false, error: { kind: "transport" } });
+    expect(sent).toEqual([]);
+  });
+
+  it("is not touched by a request aborted while its address was being validated", async () => {
+    let release!: (accepted: boolean) => void;
+    const gate = { wait: false };
+    const { server, auth, sessions, sent, answers, events } = csms({
+      acceptCallback: (_identity, url) =>
+        gate.wait ? new Promise<boolean>((resolve) => (release = resolve)) : url.includes("cp1"),
+    });
+    // With no session yet: an abort creates none.
+    gate.wait = true;
+    const aborting = new AbortController();
+    const first = server.handle(
+      httpRequest(envelope().text, { headers: auth, signal: aborting.signal }),
+    );
+    await flush();
+    aborting.abort();
+    release(true);
+    expect((await first).status).toBe(500);
+    expect(server.sessions()).toEqual([]);
+    expect(events).toEqual([]);
+    // With a session: an aborted change leaves the accepted address.
+    gate.wait = false;
+    await server.handle(post(envelope(), auth));
+    gate.wait = true;
+    const again = new AbortController();
+    const change = server.handle(
+      httpRequest(envelope({ from: "https://cp1.example/v2" }).text, {
+        headers: auth,
+        signal: again.signal,
+      }),
+    );
+    await flush();
+    again.abort();
+    release(true);
+    expect((await change).status).toBe(500);
+    answers.push(resetReply);
     await call(sessions[0]!, "Reset", { type: "Soft" });
-    expect(sent.at(-1)!.url).toBe("https://cp1.example/v2");
+    expect(sent.at(-1)!.url).toBe(STATION);
+  });
+
+  it("is not validated for a request aborted while its identity was being authorized", async () => {
+    let release!: (authorized: boolean) => void;
+    const { server, auth, policy, events } = csms({
+      authorizeIdentity: () => new Promise<boolean>((resolve) => (release = resolve)),
+    });
+    const aborting = new AbortController();
+    const answer = server.handle(
+      httpRequest(envelope().text, { headers: auth, signal: aborting.signal }),
+    );
+    await flush();
+    aborting.abort();
+    release(true);
+    expect((await answer).status).toBe(500);
+    expect(policy).toEqual([]);
+    expect(events).toEqual([]);
+  });
+
+  it("is untouched by a request refused for a non-anonymous ReplyTo or FaultTo", async () => {
+    const { server, auth, sessions, sent, answers, policy } = csms();
+    await server.handle(post(envelope(), auth));
+    for (const header of [
+      { replyTo: "https://evil.example/reply" },
+      { faultTo: "https://evil.example/fault" },
+    ]) {
+      const answer = await server.handle(
+        post(envelope({ from: "https://cp1.example/v2", ...header }), auth),
+      );
+      expect(answer.status).toBe(400);
+      expect(read(answer.body)).toMatchObject({
+        kind: "fault",
+        fault: {
+          code: "Sender",
+          subcodes: [
+            { namespace: WSA_NAMESPACE, local: "InvalidAddressingHeader" },
+            { namespace: WSA_NAMESPACE, local: "OnlyAnonymousAddressSupported" },
+          ],
+        },
+      });
+    }
+    expect(policy).toEqual([["CP1", STATION]]);
+    answers.push(resetReply);
+    await call(sessions[0]!, "Reset", { type: "Soft" });
+    expect(sent.at(-1)!.url).toBe(STATION);
   });
 
   it("applies verdicts in the order their validations started, whatever order they end in", async () => {
@@ -546,7 +718,7 @@ describe("the edges of the SOAP CSMS", () => {
   it("answers a request whose session was closed while it waited", async () => {
     let release!: () => void;
     const { server, auth } = csms({
-      onSession: (session) =>
+      onSession: (session) => {
         onCall(
           session,
           "Heartbeat",
@@ -554,7 +726,8 @@ describe("the edges of the SOAP CSMS", () => {
             new Promise((resolve) => {
               release = () => resolve({ currentTime: "2026-01-01T00:00:00Z" });
             }),
-        ),
+        );
+      },
     });
     const answer = server.handle(post(envelope({ action: "Heartbeat" }), auth));
     await flush();
@@ -565,8 +738,9 @@ describe("the edges of the SOAP CSMS", () => {
 
   it("keeps idleMs when a BootNotification answer gives no interval worth more", async () => {
     const { server, auth, time } = csms({
-      onSession: (session) =>
-        onCall(session, "BootNotification", () => ({ ...accepted, interval: 0 })),
+      onSession: (session) => {
+        onCall(session, "BootNotification", () => ({ ...accepted, interval: 0 }));
+      },
     });
     await server.handle(post(envelope(), auth));
     await time.advance(15 * 60_000);
@@ -606,14 +780,67 @@ describe("the edges of the SOAP CSMS", () => {
     }
   });
 
-  it("goes on when onSession throws", async () => {
-    const { server, auth } = csms({
-      onSession: () => {
+  it.each([
+    [
+      "throws",
+      () => {
         throw new Error("application");
       },
+    ],
+    ["rejects", () => Promise.reject(new Error("application"))],
+  ])("ends and removes a session whose onSession %s", async (_, onSession) => {
+    const { server, auth, events } = csms({ onSession });
+    const answer = await server.handle(post(envelope(), auth));
+    expect(answer.status).toBe(500);
+    expect(read(answer.body)).toMatchObject({ kind: "fault", fault: { code: "Receiver" } });
+    expect(server.sessions()).toEqual([]);
+    expect(events.map(({ type }) => type)).toEqual([
+      "logical-connection-opened",
+      "logical-connection-closed",
+    ]);
+  });
+
+  it("initializes a session once, asynchronously, before any of its requests is served", async () => {
+    let release!: () => void;
+    let initialized = 0;
+    const served: string[] = [];
+    const { server, auth } = csms({
+      onSession: async (session) => {
+        initialized += 1;
+        await new Promise<void>((resolve) => (release = resolve));
+        onCall(session, "BootNotification", () => (served.push("boot"), accepted));
+        onCall(session, "Heartbeat", () => {
+          served.push("heartbeat");
+          return { currentTime: "2026-01-01T00:00:00Z" };
+        });
+      },
     });
-    expect((await server.handle(post(envelope(), auth))).status).toBe(500);
+    const boot = server.handle(post(envelope(), auth));
+    const heartbeat = server.handle(post(envelope({ action: "Heartbeat" }), auth));
+    await flush();
+    expect(served).toEqual([]);
+    release();
+    expect((await boot).status).toBe(200);
+    expect((await heartbeat).status).toBe(200);
+    expect(initialized).toBe(1);
+    expect(served.sort()).toEqual(["boot", "heartbeat"]);
+  });
+
+  it("does not expire early under a very long heartbeat interval", async () => {
+    const days = 30 * 24 * 3600;
+    const { server, auth, time } = csms({
+      onSession: (session) => {
+        onCall(session, "BootNotification", () => ({ ...accepted, interval: days }));
+      },
+    });
+    await server.handle(post(envelope(), auth));
+    // 2^31 ms is about 24.8 days: a raw setTimeout would fire at once.
+    await time.advance(2 ** 31);
+    await flush();
     expect(server.sessions()).toEqual(["CP1"]);
+    await time.advance(3 * days * 1000 - 2 ** 31);
+    await flush();
+    expect(server.sessions()).toEqual([]);
   });
 });
 
@@ -633,18 +860,22 @@ describe("createSoapCsms", () => {
     },
   );
 
-  it.each([[{ maxBytes: 0 }], [{ maxSessions: 1.5 }], [{ idleMs: -1 }]])(
-    "refuses the bounds %j",
-    (soap) => {
-      expect(() =>
-        createSoapCsms({
-          offers: [soap16],
-          authenticate: () => ({}),
-          authorizeIdentity: () => true,
-          acceptCallback: () => true,
-          soap,
-        }),
-      ).toThrow(TypeError);
-    },
-  );
+  it.each([
+    [{ maxBytes: 0 }],
+    [{ maxSessions: 1.5 }],
+    [{ idleMs: -1 }],
+    [{ requestMs: 0 }],
+    [{ requestMs: Number.NaN }],
+    [{ requestMs: Number.POSITIVE_INFINITY }],
+  ])("refuses the bounds %j", (soap) => {
+    expect(() =>
+      createSoapCsms({
+        offers: [soap16],
+        authenticate: () => ({}),
+        authorizeIdentity: () => true,
+        acceptCallback: () => true,
+        soap,
+      }),
+    ).toThrow(TypeError);
+  });
 });

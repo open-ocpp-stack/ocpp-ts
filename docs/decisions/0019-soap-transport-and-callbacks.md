@@ -128,7 +128,7 @@ allowlist of origins alone does not prevent SSRF, so the transport also holds:
 | Allowlist helper  | `callbackAllowlist([...])`: exact origins, each optionally restricted to a path prefix                                 |
 | Authorization     | the policy runs for the identity D4 authorized, never for one the envelope merely names                                |
 | Redirects         | never followed: a callback answered 3xx fails                                                                          |
-| A changed `From`  | validated again; the new address replaces the old one atomically, or is refused and the old one kept                   |
+| A changed `From`  | validated again; the new address replaces the old one atomically, or is refused and the callback disabled (amended)    |
 | A refused address | never called; told as an event, and the CSMS's CALLs fail as `no-callback` until an accepted address arrives           |
 | Secrets           | no credential is sent to an address the policy did not accept; incoming `Authorization` is never reused for a callback |
 | DNS rebinding     | the injected `fetch` or the network infrastructure checks the destination it connects to                               |
@@ -257,6 +257,37 @@ the channel adds to the rules above, each implementation policy unless cited:
   `notTransmitted(cause)` predicate, such as the exported `isConnectFailure` (an
   allowlist of connection codes, along a bounded and cycle-safe cause chain), makes
   it `NotTransmittedError` only where the client guarantees it.
+
+### Amendment: the endpoints (2026-12-13)
+
+Accepted by the owner on 2026-12-13, in the review of the SOAP endpoints (#336). It
+settles an ambiguity of D3, where "the old one kept" contradicted "fail until an
+accepted address arrives":
+
+- **A refused callback fails closed.** A first accepted address activates the
+  callback; a newer accepted one replaces it atomically; a refused one disables it,
+  the CSMS's CALLs then failing as `transport` with nothing sent, until an address is
+  accepted again. A request without `From` changes nothing.
+- **Verdicts belong to a session.** A validation is ordered by when it started: an
+  older one ending late never overwrites a newer decision, and one that started
+  before the current session was created never applies to it. A client gone after an
+  asynchronous step (authorization, callback policy) changes nothing: no session, no
+  callback. A request refused for a non-anonymous `ReplyTo` or `FaultTo` is refused
+  before step 3, so its `From` is never validated.
+- **HTTP answers.** 401 (with headers the host gives, such as `WWW-Authenticate`; no
+  scheme imposed), 403 for an identity not authorized, 405, 413 for a body past the
+  bound, 415, and 503 past `maxSessions` or once stopped, all without an envelope; a
+  SOAP Fault only for a message read: `Sender` on 400, `Receiver` on 500.
+- **Path rules.** `callbackAllowlist` takes an exact `path` or a `pathPrefix`; with
+  either, an address whose path is not plain (percent-encoding, `;` parameters, an
+  empty segment) is refused, since a proxy or the station may decode it otherwise. It
+  does not bind an address to an identity: a policy keyed on the identity does.
+- **Initialization.** `onSession` may be asynchronous, runs once per session, and the
+  session serves requests only once it succeeded; on failure the session is ended and
+  removed, and its waiting requests answered `Receiver`.
+- **Timers and bounds.** The SOAP channel and CSMS use the SDK's scheduler (delays
+  past 2^31 − 1 ms included), re-exported by `/rpc/transport`; `requestMs` that is not
+  a positive finite number is refused at construction.
 
 ### Consequences
 

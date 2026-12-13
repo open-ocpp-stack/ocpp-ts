@@ -145,27 +145,42 @@ for `onEvent`, and a runtime-neutral `handle(request)`: a WHATWG `Request` is a
 certificates and timeouts; the injected `fetch` owns those of the CALLs, and the
 destination it connects to (DNS rebinding).
 
-A request to the CSMS goes through five steps, answered at the first that refuses it:
+A request to the CSMS goes through five steps, answered at the first that refuses it.
+An answer with no envelope is a bare HTTP status; a SOAP Fault answers only a message
+that was read: `Sender` on 400, `Receiver` on 500.
 
-| Step              | Rule                                                                                                                                                                                              |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Before            | stopped: 503; not `POST`: 405 with `Allow: POST`                                                                                                                                                  |
-| 1. Authentication | `authenticate(request)`, before any byte of the body is read: `undefined` is 401, a throw 500. Then a media type other than `application/soap+xml` is 415                                         |
-| 2. Decoding       | a declared or read body past `soap.maxBytes` (262,144), or not UTF-8: `Sender`; a refusal of the codec: its Fault code, related to the request when its `MessageID` read                          |
-| An unknown action | `Sender`, `wsa:ActionNotSupported`, with the `wsa:ProblemAction` detail and the WS-Addressing fault action                                                                                        |
-| 3. Identity       | `authorizeIdentity(principal, identity)`: only `true` authorizes; otherwise `Sender`, no session, and the callback policy never runs                                                              |
-| 4. Callback       | the `From` of the request: normalized (WHATWG), `https:` only (`http:` with `allowInsecureHttp`), no userinfo or fragment, then `acceptCallback(identity, url)`                                   |
-| 5. Session        | the identity's, created on its first request (`onSession(session, identity)` registers its handlers before that request reaches it); past `soap.maxSessions` (1,024) a new identity is `Receiver` |
+| Step              | Rule                                                                                                                                                                                                                                                                                           |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Before            | stopped: 503; not `POST`: 405 with `Allow: POST`                                                                                                                                                                                                                                               |
+| 1. Authentication | `authenticate(request)`, before any byte of the body is read: `undefined` is 401, with the `unauthorizedHeaders` the host gives (a `WWW-Authenticate` challenge: no scheme imposed), a throw 500. Then a media type other than `application/soap+xml` is 415                                   |
+| 2. Decoding       | a declared or read body past `soap.maxBytes` (262,144): 413; not UTF-8: `Sender`; a refusal of the codec: its Fault code, related to the request when its `MessageID` read; a non-anonymous `ReplyTo` or `FaultTo`: `Sender`, `wsa:OnlyAnonymousAddressSupported`                              |
+| An unknown action | an `Action` no operation of the service has, whatever the body: `Sender`, `wsa:ActionNotSupported`, with the `wsa:ProblemAction` detail and the WS-Addressing fault action. A known `Action` on another operation's body is an `action-mismatch` `Sender`                                      |
+| 3. Identity       | `authorizeIdentity(principal, identity)`: only `true` authorizes; otherwise 403, no session, and the callback policy never runs                                                                                                                                                                |
+| 4. Callback       | the `From` of the request: normalized (WHATWG), `https:` only (`http:` with `allowInsecureHttp`), no userinfo or fragment, then `acceptCallback(identity, url)`                                                                                                                                |
+| 5. Session        | the identity's, created on its first request; past `soap.maxSessions` (1,024) a new identity is 503. `onSession(session, identity)`, sync or async, runs once: the session serves requests only once it succeeded, and a failure ends and removes it, its waiting requests answered `Receiver` |
 
-| Callback rule     | Behaviour                                                                                                                                            |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Required policy   | `acceptCallback` has no default; `callbackAllowlist([...])` accepts exact origins, each optionally under a path prefix, segment by segment           |
-| A changed address | applied in the order its validation started: the newer verdict wins, whatever order the policies end in; refused, the old address is kept            |
-| A refused address | never called; `onCallbackRefused({ identity, reason })`, `reason` one of `malformed`, `scheme`, `policy`, `failed` (the policy threw), never the URL |
-| No address        | the CSMS's CALLs fail as `transport` (`NotTransmittedError`), nothing sent                                                                           |
-| Credentials       | `callbackHeaders(identity, url)`, for that address alone; nothing received is reused                                                                 |
-| Redirects         | never followed: a 3xx answer leaves the CALL `outcome-unknown`                                                                                       |
-| Private addresses | allowed when the policy accepts them; `() => true` is for test benches only                                                                          |
+A client gone (the request's `signal` aborted) after step 3 or 4 changes nothing: no
+session is created, and no callback set.
+
+| Callback rule     | Behaviour                                                                                                                                                                                                                        |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Required policy   | `acceptCallback` has no default; `callbackAllowlist([...])` accepts exact origins, each optionally with an exact `path` or under a `pathPrefix`, segment by segment                                                              |
+| Ambiguous paths   | with a `path` or a `pathPrefix`, a path that is not plain (percent-encoding such as `%2F` or `%5C`, `;` parameters, an empty segment) is refused: a reverse proxy or the station may decode it otherwise                         |
+| Identity          | `callbackAllowlist` gives every identity the same addresses: it does not bind an address to a station. A policy keyed on `identity` does                                                                                         |
+| A changed address | applied in the order its validation started: the newer verdict wins, whatever order the policies end in, and a validation older than the session never applies to it                                                             |
+| A refused address | fails closed: the callback is disabled, never called, until an address is accepted again; `onCallbackRefused({ identity, reason })`, `reason` one of `malformed`, `scheme`, `policy`, `failed` (the policy threw), never the URL |
+| No `From`         | the current state is kept                                                                                                                                                                                                        |
+| No address        | the CSMS's CALLs fail as `transport` (`NotTransmittedError`), nothing sent                                                                                                                                                       |
+| Credentials       | `callbackHeaders(identity, url)`, for that address alone; nothing received is reused                                                                                                                                             |
+| Redirects         | never followed: a 3xx answer leaves the CALL `outcome-unknown`                                                                                                                                                                   |
+| Private addresses | allowed when the policy accepts them; `() => true` is for test benches only                                                                                                                                                      |
+
+What stays the host's: a deadline on receiving the body (`soap.requestMs` only bounds
+a request once admitted, from its session on), a limit on concurrent requests and
+connections, deadlines on `authenticate`, `authorizeIdentity` and `acceptCallback`,
+and aborting the request's `signal` when the client goes. A body the transport did
+not read (a refusal before step 2) is cancelled when its length is declared too
+large; otherwise its release is the host server's.
 
 A session lasts `soap.idleMs` without activity (15 minutes, also the least), or 3 ×
 the `interval` of its last BootNotification answer if longer. Every request and
@@ -176,7 +191,9 @@ progress. It ends as `logical-connection-closed` with `reason: "expired"`, or
 A station has one session, open from `createSoapStation`: its CALLs go to `csmsUrl`
 with `headers` and its `from` (the address of its ChargePointService) as `From`, and
 `handle` serves the requests of the CSMS after its own `authenticate`, with steps 1
-and 2 as above. Both addresses are checked as callbacks are, at creation.
+and 2 as above. In both factories `soap.requestMs` must be a positive finite number,
+and timers run on the `scheduler`, the SDK's by default (delays past 2^31 − 1 ms
+included). Both addresses are checked as callbacks are, at creation.
 
 ## The channel of a session
 

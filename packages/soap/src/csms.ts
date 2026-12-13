@@ -1,11 +1,14 @@
 // The CSMS side of OCPP 1.6S (ADR 0019): the five steps of a request, a logical
 // session per station identity, the callback address, and the expiry.
-import type { Scheduler } from "@open-ocpp-stack/ocpp-ts/rpc";
-import { createSoapEndpoint, openLogicalSession } from "@open-ocpp-stack/ocpp-ts/rpc/transport";
+import {
+  createSoapEndpoint,
+  openLogicalSession,
+  systemScheduler,
+} from "@open-ocpp-stack/ocpp-ts/rpc/transport";
 import type { LogicalEnd } from "@open-ocpp-stack/ocpp-ts/rpc/transport";
 import { normalizeCallback } from "./callbacks.js";
 import type { CallbackPolicy, CallbackRefusal } from "./callbacks.js";
-import { createSoapChannel } from "./channel.js";
+import { checkRequestMs, createSoapChannel } from "./channel.js";
 import type { SoapChannel, SoapFetch } from "./channel.js";
 import { decodeSoap } from "./codec.js";
 
@@ -54,6 +57,11 @@ export interface SoapCsmsOptions<O extends SoapOffers> extends EndpointOptions<O
    * station make the CSMS send requests to any address.
    */
   readonly acceptCallback: CallbackPolicy;
+  /**
+   * The headers of a 401, such as the `WWW-Authenticate` challenge RFC 9110
+   * §15.5.2 requires: the host's scheme, which the transport does not choose.
+   */
+  readonly unauthorizedHeaders?: Readonly<Record<string, string>>;
   /** Takes `http:` callback addresses too. Off by default. */
   readonly allowInsecureHttp?: boolean;
   /**
@@ -65,11 +73,16 @@ export interface SoapCsmsOptions<O extends SoapOffers> extends EndpointOptions<O
     url: string,
   ) => Readonly<Record<string, string>> | undefined;
   /**
-   * Called once for each session, when its identity's first request is
-   * authorized and before that request reaches it: where its handlers are
-   * registered. What it throws is ignored.
+   * Initializes each session, once, when its identity's first request is
+   * authorized: where its handlers are registered. It may be asynchronous; the
+   * requests of that identity wait for it, and the session is operational only
+   * once it settles. If it throws or rejects, the session is ended and removed,
+   * and the waiting requests are answered with a Receiver Fault.
    */
-  readonly onSession?: (session: SessionOf<SoapCsmsEndpoint<O>>, identity: string) => void;
+  readonly onSession?: (
+    session: SessionOf<SoapCsmsEndpoint<O>>,
+    identity: string,
+  ) => void | PromiseLike<void>;
   /** Tells a callback address that was not taken. Its throw goes nowhere. */
   readonly onCallbackRefused?: (event: CallbackRefusedEvent) => void;
   /** The HTTP client of the CALLs: `globalThis.fetch` by default. */
@@ -101,7 +114,11 @@ export interface SoapCsms<E> {
 
 interface Station {
   readonly soap: SoapChannel;
-  /** The accepted callback address, and the validation that set it. */
+  /** The ticket of the request that created it: older verdicts are not its. */
+  readonly createdOrder: number;
+  /** Settles true once `onSession` succeeded; false, and the session is ended, if it failed. */
+  ready: Promise<boolean>;
+  /** The accepted callback address, and the ticket of the verdict that set it. */
   callback: string | undefined;
   callbackOrder: number;
   idleMs: number;
@@ -109,12 +126,8 @@ interface Station {
   end: LogicalEnd;
 }
 
-const timers: Scheduler = {
-  schedule(delayMs, task) {
-    const timer = setTimeout(task, delayMs);
-    return () => clearTimeout(timer);
-  },
-};
+/** What step 4 made of an advertised address. */
+type Verdict = { readonly url: string } | { readonly refused: CallbackRefusal };
 
 const checkCount = (value: number | undefined, name: string, fallback: number) => {
   const count = value ?? fallback;
@@ -146,7 +159,8 @@ export function createSoapCsms<const O extends SoapOffers>(
   const maxBytes = checkCount(soap.maxBytes, "maxBytes", DEFAULT_MAX_BYTES);
   const maxSessions = checkCount(soap.maxSessions, "maxSessions", 1024);
   const minIdleMs = Math.max(checkCount(soap.idleMs, "idleMs", MIN_IDLE_MS), MIN_IDLE_MS);
-  const scheduler = options.scheduler ?? timers;
+  checkRequestMs(soap.requestMs);
+  const scheduler = options.scheduler ?? systemScheduler;
   const fetchFn: SoapFetch =
     options.fetch ?? ((url, init) => globalThis.fetch(url, init) as ReturnType<SoapFetch>);
   const endpoint = createSoapEndpoint("csms", options);
@@ -179,7 +193,7 @@ export function createSoapCsms<const O extends SoapOffers>(
     station.soap.close();
   }
 
-  function open(identity: string): Station | undefined {
+  function open(identity: string, ticket: number): Station | undefined {
     const found = stations.get(identity);
     if (found !== undefined) return found;
     if (stations.size >= maxSessions) return undefined;
@@ -211,52 +225,87 @@ export function createSoapCsms<const O extends SoapOffers>(
     });
     station = {
       soap: channel,
+      createdOrder: ticket,
+      ready: Promise.resolve(false),
       callback: undefined,
       callbackOrder: 0,
       idleMs: minIdleMs,
       cancelIdle: () => {},
       end: "closed",
     };
-    // Registered before the session opens: its handlers may answer at once.
+    // Registered before the session opens, so that a concurrent request of the
+    // identity finds it, and waits for the same initialization.
     stations.set(identity, station);
-    const { session } = openLogicalSession(endpoint, "csms", {
-      identity,
-      channel: channel.channel,
-      initiator: () => "local",
-      reason: () => station.end,
-    });
+    let session: SessionOf<SoapCsmsEndpoint<O>>;
     try {
-      options.onSession?.(session, identity);
-    } catch {
-      // The application's: the session goes on.
+      ({ session } = openLogicalSession(endpoint, "csms", {
+        identity,
+        channel: channel.channel,
+        initiator: () => "local",
+        reason: () => station.end,
+      }));
+    } catch (error) {
+      stations.delete(identity);
+      channel.close();
+      throw error;
     }
+    const onSession = options.onSession;
+    station.ready = (async () => {
+      await onSession?.(session, identity);
+      return true;
+    })().then(
+      (ready) => ready,
+      () => {
+        // Half initialized: never operational.
+        end(identity, station);
+        return false;
+      },
+    );
     arm(identity, station);
     return station;
   }
 
-  /** Step 4: the verdict on the advertised address, applied in validation order. */
-  async function validateCallback(identity: string, from: string | undefined) {
+  /** Applies the verdict of the request holding `ticket`, unless a newer one, or the session, came after it. */
+  function apply(identity: string, station: Station, ticket: number, verdict: Verdict | undefined) {
+    if (verdict === undefined) return;
+    const current = ticket > station.callbackOrder && ticket >= station.createdOrder;
+    if (current) {
+      station.callbackOrder = ticket;
+      // Fail closed: a refused address disables the callback, until one is accepted.
+      station.callback = "url" in verdict ? verdict.url : undefined;
+    }
+    if ("refused" in verdict) tellRefused(identity, verdict.refused);
+  }
+
+  /** Step 4: the verdict on the advertised address; none without `From`. */
+  async function validateCallback(
+    identity: string,
+    from: string | undefined,
+  ): Promise<Verdict | undefined> {
     if (from === undefined) return undefined;
-    const taken = (order += 1);
     const normalized = normalizeCallback(from, {
       allowInsecureHttp: options.allowInsecureHttp === true,
     });
-    if (!normalized.ok) return { taken, refused: normalized.error } as const;
-    let accepted: boolean;
+    if (!normalized.ok) return { refused: normalized.error };
     try {
-      accepted = (await acceptCallback(identity, normalized.value)) === true;
+      return (await acceptCallback(identity, normalized.value)) === true
+        ? { url: normalized.value }
+        : { refused: "policy" };
     } catch {
-      return { taken, refused: "failed" } as const;
+      return { refused: "failed" };
     }
-    return accepted
-      ? ({ taken, url: normalized.value } as const)
-      : ({ taken, refused: "policy" } as const);
   }
 
   async function serve(request: SoapHttpRequest): Promise<SoapHttpResponse> {
     if (stopped) return plain(503);
+    const gone = () => request.signal?.aborted === true;
     // 1 and 2: HTTP authentication before any XML is read, then the decoding.
-    const admitted = await admit(request, { authenticate, maxBytes, role: "csms" });
+    const admitted = await admit(request, {
+      authenticate,
+      maxBytes,
+      role: "csms",
+      unauthorized: options.unauthorizedHeaders,
+    });
     if (!("message" in admitted)) return admitted;
     const { principal, message } = admitted;
     const relatesTo = message.addressing.messageId;
@@ -268,24 +317,23 @@ export function createSoapCsms<const O extends SoapOffers>(
     } catch {
       authorized = false;
     }
-    if (!authorized) {
-      return faultAnswer("Sender", "Not authorized for this identity", { relatesTo });
-    }
-    // 4. The callback address, for the authorized identity only.
+    if (!authorized) return plain(403);
+    // A client gone changes nothing: no session, no callback.
+    if (gone()) return faultAnswer("Receiver", "Aborted", { relatesTo });
+    // 4. The callback address, for the authorized identity only. The ticket
+    // orders verdicts, and ties them to the sessions that came after them.
+    const ticket = (order += 1);
     const verdict = await validateCallback(identity, message.addressing.from);
     if (stopped) return plain(503);
+    if (gone()) return faultAnswer("Receiver", "Aborted", { relatesTo });
     // 5. The session, created or found: atomically, since nothing awaits here.
-    const station = open(identity);
-    if (station === undefined) return faultAnswer("Receiver", "Too many sessions", { relatesTo });
-    if (verdict !== undefined && verdict.taken > station.callbackOrder) {
-      station.callbackOrder = verdict.taken;
-      // Replaced at once, or refused and the old address kept.
-      if ("url" in verdict) station.callback = verdict.url;
-      else tellRefused(identity, verdict.refused);
-    } else if (verdict !== undefined && "refused" in verdict) {
-      tellRefused(identity, verdict.refused);
-    }
+    const station = open(identity, ticket);
+    if (station === undefined) return plain(503);
+    apply(identity, station, ticket, verdict);
     arm(identity, station);
+    if (!(await station.ready)) {
+      return faultAnswer("Receiver", "The session could not be initialized", { relatesTo });
+    }
     const answer = await station.soap.request(message, request.signal);
     if (stations.get(identity) === station) {
       if (message.action === "BootNotification" && answer.status === 200) {

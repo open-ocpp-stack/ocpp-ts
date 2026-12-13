@@ -148,6 +148,9 @@ describe("a SOAP station", () => {
     [{ from: "ftp://cp1.example/" }],
     [{ authenticate: undefined }],
     [{ soap: { maxBytes: 0 } }],
+    [{ soap: { requestMs: 0 } }],
+    [{ soap: { requestMs: Number.NaN } }],
+    [{ soap: { requestMs: Number.POSITIVE_INFINITY } }],
   ])("refuses the options %j", (overrides) => {
     expect(() => station(overrides)).toThrow(TypeError);
   });

@@ -5,6 +5,7 @@ import { readBoundedBody } from "@open-ocpp-stack/ocpp-ts/rpc/transport";
 import { checkSoapContentType, checkSoapMediaType } from "./channel.js";
 import {
   WSA_ADDRESSING_FAULT_ACTION,
+  WSA_ANONYMOUS,
   WSA_FAULT_ACTION,
   WSA_NAMESPACE,
   decodeSoap,
@@ -81,6 +82,10 @@ export function faultAnswer(
 
 const strictUtf8 = new TextDecoder("utf-8", { fatal: true });
 
+/** The request actions of the service `role` serves. */
+const actionsOf = (role: Role): ReadonlySet<string> =>
+  new Set(Object.values(dialect.services[role].operations).map(({ request }) => request.action));
+
 type SoapRequest = Extract<SoapMessage, { kind: "request" }>;
 
 /**
@@ -94,6 +99,8 @@ export async function admit(
     readonly authenticate: (request: SoapHttpRequest) => unknown;
     readonly maxBytes: number;
     readonly role: Role;
+    /** The headers of a 401: the host's challenge. */
+    readonly unauthorized?: Readonly<Record<string, string>> | undefined;
   },
 ): Promise<SoapHttpResponse | { readonly principal: unknown; readonly message: SoapRequest }> {
   if (request.method !== "POST") return plain(405, { allow: "POST" });
@@ -103,18 +110,18 @@ export async function admit(
   } catch {
     return plain(500);
   }
-  if (principal === undefined) return plain(401);
+  if (principal === undefined) return plain(401, { ...options.unauthorized });
   const type = request.headers.get("content-type");
   if (checkSoapMediaType(type) !== undefined) return plain(415);
   const { maxBytes } = options;
   const length = request.headers.get("content-length");
   if (length !== null && /^\d+$/.test(length.trim()) && Number(length) > maxBytes) {
     void request.body?.cancel().catch(() => {});
-    return faultAnswer("Sender", "The message is too large");
+    return plain(413);
   }
   const signal = request.signal ?? new AbortController().signal;
   const bytes = await readBoundedBody(request.body, maxBytes, signal);
-  if (bytes === "too-large") return faultAnswer("Sender", "The message is too large");
+  if (bytes === "too-large") return plain(413);
   if (!(bytes instanceof Uint8Array)) return faultAnswer("Receiver", "The body could not be read");
   let text: string;
   try {
@@ -129,8 +136,12 @@ export async function admit(
   });
   if (!decoded.ok) {
     const { reason, faultCode, reply } = decoded.error;
-    // An unknown action, or one this binding does not carry (ADR 0019).
-    if (reason === "unknown-operation") {
+    // An Action no operation of this service has, whatever the body: an unknown
+    // action, one this binding does not carry (ADR 0019), or a body of a known
+    // operation under an unknown action. A known action with another body is
+    // an action-mismatch, below.
+    const unknownAction = reply?.action !== undefined && !actionsOf(options.role).has(reply.action);
+    if (reason === "unknown-operation" || (reason === "action-mismatch" && unknownAction)) {
       return faultAnswer("Sender", "The action is not supported", {
         relatesTo: reply?.messageId,
         subcodes: [wsaCode("ActionNotSupported")],
@@ -145,9 +156,16 @@ export async function admit(
       relatesTo: message.addressing.messageId,
     });
   }
+  const relatesTo = message.addressing.messageId;
   if (checkSoapContentType(type, message.addressing.action) !== undefined) {
-    return faultAnswer("Sender", "The Content-Type action is not the Action", {
-      relatesTo: message.addressing.messageId,
+    return faultAnswer("Sender", "The Content-Type action is not the Action", { relatesTo });
+  }
+  // Refused before any later step can act on its addresses (its From included).
+  const { replyTo, faultTo } = message.addressing;
+  if ([replyTo, faultTo].some((address) => address !== undefined && address !== WSA_ANONYMOUS)) {
+    return faultAnswer("Sender", "Only the anonymous address is supported", {
+      relatesTo,
+      subcodes: [wsaCode("InvalidAddressingHeader"), wsaCode("OnlyAnonymousAddressSupported")],
     });
   }
   return { principal, message };
