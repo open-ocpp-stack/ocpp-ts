@@ -87,7 +87,14 @@ public final class Station {
     try {
       Confirmation answer =
           client.send(request).toCompletableFuture().get(timeoutMs, TimeUnit.MILLISECONDS);
-      Events.emit("call-result", "action", action, "confirmation", answer.getClass().getSimpleName());
+      Events.emit(
+          "call-result",
+          "action",
+          action,
+          "outcome",
+          "confirmation",
+          "confirmation",
+          answer.getClass().getSimpleName());
     } catch (TimeoutException e) {
       Events.emit("call-result", "action", action, "outcome", "timeout");
     } catch (ExecutionException e) {

@@ -1,16 +1,22 @@
 // The pure parts of the SOAP interop harness: its command line, the
 // normalisation that makes two runs compare byte for byte, and the reading of
-// a Fault.
+// a Fault, the contract of the Java peers' events and what each cell requires.
 import { describe, expect, it } from "vite-plus/test";
+import { readFileSync } from "node:fs";
 import {
-  allSucceeded,
+  STATION_ACTIONS,
   cells,
+  createScope,
   faultOf,
   faultOf12,
-  noneSucceeded,
+  isPeerEvent,
+  isUnknownStationRefusal,
   normalise,
+  ocaCsms,
+  ocaStation,
   parseArguments,
-  refusedAsUnknown,
+  steveAccepted,
+  steveUnknown,
 } from "./run-soap.mjs";
 
 describe("parseArguments", () => {
@@ -63,75 +69,223 @@ describe("cells", () => {
     expect(new Set(cells.map((cell) => cell.id)).size).toBe(cells.length);
     expect(cells.every((cell) => cell.of === "java" || cell.of === "steve")).toBe(true);
   });
-  it("are positive against a SteVe that knows the station only", () => {
-    for (const cell of cells) {
-      const expected = { "S-steve-16": allSucceeded, "S-steve-16-unknown": refusedAsUnknown };
-      expect(cell.expect).toBe(expected[cell.id] ?? noneSucceeded);
+  it("each have the expectation of their own", () => {
+    const expected = {
+      "S-oca-16": ocaStation,
+      "C-oca-16": ocaCsms,
+      "S-steve-16": steveAccepted,
+      "S-steve-16-unknown": steveUnknown,
+    };
+    expect(Object.fromEntries(cells.map((cell) => [cell.id, cell.expect]))).toEqual(expected);
+  });
+});
+
+/**
+ * The events the Java sources emit, read from Events.emit(...) calls: a string
+ * literal stays itself, any other argument becomes "x".
+ */
+function emittedBy(file) {
+  const source = readFileSync(
+    new URL(`java-oca/src/main/java/interop/${file}`, import.meta.url),
+    "utf8",
+  );
+  return [...source.matchAll(/Events\.emit\(([^;]*?)\);/gs)].map(([, list]) => {
+    const parts = list.split(",").map((part) => part.trim());
+    const literal = (part) => (/^"[^"]*"$/.test(part) ? part.slice(1, -1) : "x");
+    const event = { event: literal(parts[0]) };
+    for (let index = 1; index + 1 < parts.length; index += 2) {
+      event[literal(parts[index])] = literal(parts[index + 1]);
     }
+    return event;
+  });
+}
+
+describe("isPeerEvent", () => {
+  it.each(["Station.java", "Csms.java"])("accepts every event %s emits", (file) => {
+    const events = emittedBy(file);
+    expect(events.length).toBeGreaterThan(0);
+    for (const event of events) expect([event, isPeerEvent(event)]).toEqual([event, true]);
+  });
+  it("reads a confirmation as Station.java writes it", () => {
+    const confirmation = emittedBy("Station.java").find(
+      (event) => event.outcome === "confirmation",
+    );
+    expect(confirmation).toEqual({
+      event: "call-result",
+      action: "x",
+      outcome: "confirmation",
+      confirmation: "x",
+    });
+  });
+  it.each([
+    [{ event: "call-result", action: "Heartbeat", confirmation: "HeartbeatConfirmation" }],
+    [{ event: "call-result", action: "Heartbeat", outcome: "accepted" }],
+    [{ event: "call-result", action: "Heartbeat", outcome: "error" }],
+    [{ event: "session-opened" }],
+    [{ event: "ready", extra: "1" }],
+    [{ event: "started" }],
+    [[]],
+    [null],
+  ])("refuses %j", (event) => {
+    expect(isPeerEvent(event)).toBe(false);
   });
 });
 
-describe("allSucceeded", () => {
-  const boot = { action: "BootNotification", ok: true, status: "Accepted" };
-  it("accepts an accepted boot and answered CALLs", () => {
-    expect(allSucceeded({ sdk: [boot, { action: "Heartbeat", ok: true }] })).toEqual([]);
+const ok = (action, extra = {}) => ({ action, ok: true, ...extra });
+const lost = (action) => ({ action, ok: false, kind: "outcome-unknown" });
+const mismatch = (action) => ({
+  action,
+  ok: false,
+  kind: "invalid-response",
+  message: "The response was refused: action-mismatch",
+});
+
+describe("steveAccepted", () => {
+  const passing = [
+    ok("BootNotification", { status: "Accepted" }),
+    ok("Heartbeat"),
+    ok("StatusNotification"),
+  ];
+  it("accepts the three CALLs answered, the boot Accepted", () => {
+    expect(steveAccepted({ sdk: passing })).toEqual([]);
   });
-  it("names a failed CALL, a refused boot and a missing boot", () => {
-    expect(
-      allSucceeded({ sdk: [boot, { action: "Heartbeat", ok: false, kind: "timeout" }] }),
-    ).toEqual(["Heartbeat failed: timeout"]);
-    expect(allSucceeded({ sdk: [{ ...boot, status: "Pending" }] })).toEqual(["boot Pending"]);
-    expect(allSucceeded({ sdk: [] })).toEqual(["no BootNotification was sent"]);
+  it.each([
+    ["a boot alone", [passing[0]]],
+    ["a missing CALL", passing.slice(0, 2)],
+    ["a duplicated CALL", [...passing, ok("Heartbeat")]],
+    ["another order", [passing[0], passing[2], passing[1]]],
+    ["a failed CALL", [passing[0], lost("Heartbeat"), passing[2]]],
+    ["a Rejected boot", [ok("BootNotification", { status: "Rejected" }), ...passing.slice(1)]],
+  ])("refuses %s", (_, sdk) => {
+    expect(steveAccepted({ sdk })).not.toEqual([]);
   });
 });
 
-describe("noneSucceeded", () => {
-  const failed = { sdk: [{ action: "Heartbeat", ok: false }], peer: [], answers: [] };
-  it("accepts exchanges that all failed", () => {
-    expect(noneSucceeded(failed)).toEqual([]);
+describe("steveUnknown", () => {
+  const rejected = ok("BootNotification", { status: "Rejected" });
+  it("accepts a Rejected boot, then the two CALLs refused as SteVe refuses them", () => {
     expect(
-      noneSucceeded({
-        sdk: [],
-        peer: [{ event: "call-result", action: "Heartbeat", outcome: "timeout" }],
-        answers: [{ status: 400 }],
-      }),
+      steveUnknown({ sdk: [rejected, mismatch("Heartbeat"), mismatch("StatusNotification")] }),
     ).toEqual([]);
   });
-  it("names any success, on either side, and an empty run", () => {
-    expect(noneSucceeded({ ...failed, sdk: [{ action: "Heartbeat", ok: true }] })).toEqual([
-      "the SDK's Heartbeat succeeded",
-    ]);
-    expect(
-      noneSucceeded({
-        ...failed,
-        peer: [{ event: "call-result", action: "Heartbeat", outcome: "confirmation" }],
-      }),
-    ).toEqual(["the peer's Heartbeat succeeded"]);
-    expect(noneSucceeded({ ...failed, answers: [{ status: 200 }] })).toEqual([
-      "the SDK answered 200",
-    ]);
-    expect(noneSucceeded({ sdk: [], peer: [], answers: [] })).toEqual(["nothing was exchanged"]);
+  it.each([
+    ["a boot alone", [rejected]],
+    ["one CALL after the boot", [rejected, mismatch("Heartbeat")]],
+    [
+      "an Accepted boot",
+      [
+        ok("BootNotification", { status: "Accepted" }),
+        mismatch("Heartbeat"),
+        mismatch("StatusNotification"),
+      ],
+    ],
+    ["an answered CALL", [rejected, ok("Heartbeat"), mismatch("StatusNotification")]],
+    ["a network failure", [rejected, lost("Heartbeat"), mismatch("StatusNotification")]],
+  ])("refuses %s", (_, sdk) => {
+    expect(steveUnknown({ sdk })).not.toEqual([]);
   });
 });
 
-describe("refusedAsUnknown", () => {
-  const rejected = { action: "BootNotification", ok: true, status: "Rejected" };
-  const refused = { action: "Heartbeat", ok: false, kind: "remote" };
-  it("accepts a Rejected boot followed by refused CALLs", () => {
-    expect(refusedAsUnknown({ sdk: [rejected, refused] })).toEqual([]);
+describe("isUnknownStationRefusal", () => {
+  it("is SteVe's Fault, read or refused for its action, and nothing else", () => {
+    expect(isUnknownStationRefusal(mismatch("Heartbeat"))).toBe(true);
+    const remote = { ok: false, kind: "remote", code: "Sender", subcodes: ["SecurityError"] };
+    expect(isUnknownStationRefusal(remote)).toBe(true);
+    expect(isUnknownStationRefusal({ ...remote, subcodes: ["ProtocolError"] })).toBe(false);
+    expect(isUnknownStationRefusal({ ...remote, code: "Receiver" })).toBe(false);
+    expect(
+      isUnknownStationRefusal({
+        ...mismatch("Heartbeat"),
+        message: "The RelatesTo of the response is not the request's MessageID",
+      }),
+    ).toBe(false);
+    expect(isUnknownStationRefusal(lost("Heartbeat"))).toBe(false);
+    expect(isUnknownStationRefusal(ok("Heartbeat"))).toBe(false);
   });
-  it("names an accepted boot, an answered CALL and a boot alone", () => {
-    expect(refusedAsUnknown({ sdk: [{ ...rejected, status: "Accepted" }, refused] })).toEqual([
-      "the boot was not Rejected",
-    ]);
-    expect(refusedAsUnknown({ sdk: [rejected, { action: "Heartbeat", ok: true }] })).toEqual([
-      "the SDK's Heartbeat succeeded",
-    ]);
-    expect(refusedAsUnknown({ sdk: [rejected] })).toEqual(["no CALL followed the boot"]);
-    expect(refusedAsUnknown({ sdk: [] })).toEqual([
-      "the boot was not Rejected",
-      "no CALL followed the boot",
-    ]);
+});
+
+describe("ocaStation", () => {
+  const passing = {
+    sdk: STATION_ACTIONS.map(lost),
+    peer: [{ event: "ready" }, { event: "session-opened", identity: "CP1" }],
+    answers: [],
+  };
+  it("accepts every CALL lost after the session opened", () => {
+    expect(ocaStation(passing)).toEqual([]);
+  });
+  it.each([
+    ["a missing CALL", { ...passing, sdk: passing.sdk.slice(1) }],
+    [
+      "an answered CALL",
+      {
+        ...passing,
+        sdk: [ok("BootNotification", { status: "Accepted" }), ...passing.sdk.slice(1)],
+      },
+    ],
+    [
+      "another failure",
+      { ...passing, sdk: [mismatch("BootNotification"), ...passing.sdk.slice(1)] },
+    ],
+    ["no session", { ...passing, peer: [{ event: "ready" }] }],
+    [
+      "a request the CSMS read",
+      { ...passing, peer: [...passing.peer, { event: "call-received", action: "Heartbeat" }] },
+    ],
+  ])("refuses %s", (_, result) => {
+    expect(ocaStation(result)).not.toEqual([]);
+  });
+});
+
+describe("ocaCsms", () => {
+  const refused = { status: 400, fault: { code: "Sender", subcode: "ActionNotSupported" } };
+  const passing = {
+    sdk: [],
+    answers: [refused, refused],
+    peer: [
+      { event: "call-result", action: "BootNotification", outcome: "timeout" },
+      { event: "call-result", action: "Heartbeat", outcome: "timeout" },
+      { event: "done" },
+    ],
+  };
+  it("accepts both requests refused and both CALLs of the station unconfirmed", () => {
+    expect(ocaCsms(passing)).toEqual([]);
+  });
+  const confirmed = {
+    event: "call-result",
+    action: "Heartbeat",
+    outcome: "confirmation",
+    confirmation: "HeartbeatConfirmation",
+  };
+  it.each([
+    [
+      "a confirmation as Station.java writes it",
+      { ...passing, peer: [passing.peer[0], confirmed, passing.peer[2]] },
+    ],
+    ["a missing CALL", { ...passing, peer: [passing.peer[0], passing.peer[2]] }],
+    ["no done", { ...passing, peer: passing.peer.slice(0, 2) }],
+    ["one answer", { ...passing, answers: [refused] }],
+    [
+      "another answer",
+      { ...passing, answers: [refused, { status: 500, fault: { code: "Receiver" } }] },
+    ],
+    ["a session", { ...passing, sdk: [{ event: "session-opened" }] }],
+  ])("refuses %s", (_, result) => {
+    expect(ocaCsms(result)).not.toEqual([]);
+  });
+});
+
+describe("createScope", () => {
+  it("runs every step, last first, and throws the first failure after all ran", async () => {
+    const scope = createScope();
+    const ran = [];
+    scope.defer(() => ran.push("first"));
+    scope.defer(() => {
+      ran.push("second");
+      throw new Error("second");
+    });
+    scope.defer(async () => ran.push("third"));
+    await expect(scope.close()).rejects.toThrow("second");
+    expect(ran).toEqual(["third", "second", "first"]);
   });
 });
 

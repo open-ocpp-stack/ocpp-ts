@@ -21,12 +21,12 @@ CSMS role has no positive peer yet, so
 
 ## Cells
 
-| Cell                 | SDK role | Peer                                             | Exchanges                                                                           | Expected                                | Evidence                                                           |
-| -------------------- | -------- | ------------------------------------------------ | ----------------------------------------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------ |
-| `S-steve-16`         | Station  | SteVe 3.15.0 CSMS, by digest in the compose file | BootNotification (Accepted), Heartbeat, StatusNotification                          | every CALL answered                     | [`S-steve-16.json`](evidence/soap/S-steve-16.json)                 |
-| `S-steve-16-unknown` | Station  | SteVe 3.15.0 CSMS, by digest in the compose file | BootNotification, Heartbeat, StatusNotification, from a station SteVe does not know | boot Rejected, every later CALL refused | [`S-steve-16-unknown.json`](evidence/soap/S-steve-16-unknown.json) |
-| `S-oca-16`           | Station  | Java-OCA-OCPP `ocpp16s` 2.0 CSMS                 | BootNotification, Heartbeat, StatusNotification                                     | none answered                           | [`S-oca-16.json`](evidence/soap/S-oca-16.json)                     |
-| `C-oca-16`           | CSMS     | Java-OCA-OCPP `ocpp16s` 2.0 station              | BootNotification, Heartbeat                                                         | none accepted                           | [`C-oca-16.json`](evidence/soap/C-oca-16.json)                     |
+| Cell                 | SDK role | Peer                                             | Exchanges                                                                           | Expected                                                                                         | Evidence                                                           |
+| -------------------- | -------- | ------------------------------------------------ | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| `S-steve-16`         | Station  | SteVe 3.15.0 CSMS, by digest in the compose file | BootNotification (Accepted), Heartbeat, StatusNotification                          | the three CALLs answered, once each, in order                                                    | [`S-steve-16.json`](evidence/soap/S-steve-16.json)                 |
+| `S-steve-16-unknown` | Station  | SteVe 3.15.0 CSMS, by digest in the compose file | BootNotification, Heartbeat, StatusNotification, from a station SteVe does not know | boot Rejected; Heartbeat and StatusNotification each refused as SteVe refuses an unknown station | [`S-steve-16-unknown.json`](evidence/soap/S-steve-16-unknown.json) |
+| `S-oca-16`           | Station  | Java-OCA-OCPP `ocpp16s` 2.0 CSMS                 | BootNotification, Heartbeat, StatusNotification                                     | a session opened; each of the three CALLs lost (`outcome-unknown`)                               | [`S-oca-16.json`](evidence/soap/S-oca-16.json)                     |
+| `C-oca-16`           | CSMS     | Java-OCA-OCPP `ocpp16s` 2.0 station              | BootNotification, Heartbeat                                                         | both requests answered 400 `Sender`/`ActionNotSupported`; neither CALL of the station confirmed  | [`C-oca-16.json`](evidence/soap/C-oca-16.json)                     |
 
 SteVe registers an unknown station at its WebSocket handshake only. Over
 SOAP, the BootNotification of a station missing from its database is
@@ -35,6 +35,20 @@ Rejected, and every later CALL refused with a `SecurityError` Fault (SteVe
 `MessageHeaderInterceptor`). So `S-steve-16` inserts its station into
 SteVe's database first, and `S-steve-16-unknown` keeps that refusal as a
 cell of its own.
+
+What a cell requires is exact: the CALLs of each side in order and once
+each, and for every failure the kind of failure the peer is known to cause.
+An operation missing or repeated, or a failure of another kind (a network
+error where a Fault is expected), fails the cell, whatever the committed
+evidence says. In `S-steve-16-unknown`, a CALL may end either as SteVe's
+`Sender`/`SecurityError` Fault, should the SDK read it one day, or as today's
+`invalid-response` with `action-mismatch`, and as nothing else.
+
+A peer process that does not start, exits before its cell ends, exits
+non-zero or writes a line outside its event contract
+(`isPeerEvent`, which the tests hold to the `Events.emit` calls of the Java
+sources) is a harness failure, reported as such: never evidence that the
+peer does not interoperate.
 
 Each cell records what the SDK's side reported (`sdk`: for a failure, its kind, the SDK's message, a Fault's code
 and subcodes), the actions it sent
@@ -106,7 +120,9 @@ and Maven, which fetches them from Maven Central:
 ```sh
 mise exec -- bun run build
 mise exec -- node scripts/interop/soap/run-soap.mjs <new-output-directory>
-diff -ru docs/interop/evidence/soap <new-output-directory>/evidence
+for cell in S-oca-16 C-oca-16; do
+  diff -u docs/interop/evidence/soap/$cell.json <new-output-directory>/evidence/$cell.json
+done
 ```
 
 SteVe needs Docker and access to GHCR. Its
@@ -119,13 +135,20 @@ as `host.docker.internal`:
 
 ```sh
 docker compose -f scripts/interop/soap/steve/compose.yaml up --detach --wait
-mise exec -- node scripts/interop/soap/run-soap.mjs <new-output-directory> --peer steve
+mise exec -- node scripts/interop/soap/run-soap.mjs <other-new-output-directory> --peer steve
+for cell in S-steve-16 S-steve-16-unknown; do
+  diff -u docs/interop/evidence/soap/$cell.json <other-new-output-directory>/evidence/$cell.json
+done
 docker compose -f scripts/interop/soap/steve/compose.yaml down --volumes
 ```
 
-`--write-evidence` copies the cells of a run that passed to
-[`evidence/soap/`](evidence/soap/). The harness exits 1 when a cell failed or
-the Java peers did not build, 2 on a usage error.
+Each run writes the cells of one peer, so compare each with its own files;
+CI compares both runs together with the whole directory. `--write-evidence`
+copies the cells of a run that passed to [`evidence/soap/`](evidence/soap/),
+and copies nothing when any cell failed. The harness exits 1 when a cell
+failed, a peer failed or the Java peers did not build, 2 on a usage error.
+Whatever ends a cell, the scope of the cell stops its peer processes, waits
+for their exit, and closes its servers and endpoints.
 
 ## Continuous verification
 
