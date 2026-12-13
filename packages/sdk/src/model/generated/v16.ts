@@ -6,7 +6,7 @@
 // archiveSha256: 2a1d80284ca60449e85951fc55bc0538b5d45bd6f97c6d9228745acacb52c11b
 // supplement: security-whitepaper Edition 4
 // supplementArchiveSha256: 158b883e8ee712fd80fad3610b69fad355f7831d7a0ccdd996ce6b5452ce6859
-// schemaManifestSha256: 22e6baaa48fa3e5974a899bca61e40cb5370ce04eb4ac76abdb7d178ec236093
+// schemaManifestSha256: 83fe306f586694fff441f1a42890e9d479945a681b2252ed17d94964109dec57
 
 export type AuthorizeRequest = {
   readonly idTag: string;

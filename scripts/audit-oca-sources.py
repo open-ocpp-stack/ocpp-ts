@@ -112,7 +112,8 @@ def pinned_members(release):
     """The (path, sha256) of every member of a release's archive that the manifest pins."""
     documents = [release[key] for key in ("specification", "jsonSpecification", "soapSpecification")
                  if key in release]
-    documents += release.get("errata", [])
+    # An errata read only from its own archive is pinned there, not in this one.
+    documents += [entry for entry in release.get("errata", []) if "path" in entry]
     # 1.6 names its schema directory without pinning a nested ZIP.
     if "path" in release.get("jsonSchema", {}):
         documents.append(release["jsonSchema"])
@@ -303,7 +304,13 @@ def inventory_for_release(release, archive_directory, verified_archives, schemas
             if key in release:
                 archive_member(archive, release[key])
         for errata in release["errata"]:
-            archive_member(archive, errata)
+            # A release archive may stop carrying the pinned errata, or carry a
+            # newer one, as the 2.0.1 bundle republished on 2026-12-09 does:
+            # such an errata has no path and is read from its own archive only.
+            if "path" in errata:
+                archive_member(archive, errata)
+            elif "archive" not in errata:
+                raise ValueError(f"OCPP {version} errata {errata['revision']} has no path and no archive")
             if "archive" in errata:
                 errata_source = errata["archive"]
                 errata_data = release_archive_bytes(

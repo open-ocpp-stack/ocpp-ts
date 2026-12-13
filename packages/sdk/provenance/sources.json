@@ -131,7 +131,7 @@
       "archive": {
         "file": "ocpp-201.zip",
         "url": "https://openchargealliance.org/download/caaab79c63336ff203104d9940c8eba29adb7d324c384e0578f7f3b7265e03ac",
-        "sha256": "9e025b7d0ef45deb221a7b0bb24b6eb0d199dce8927e1512a8aa75419f511a64"
+        "sha256": "b9d4f2aa7a8064662b5bf68108b73dd91dc6279bcdb6033fed1bd31563c98109"
       },
       "specification": {
         "path": "OCPP-2.0.1_all_files/OCPP-2.0.1_edition4_part2_specification.pdf",
@@ -143,7 +143,6 @@
       },
       "errata": [
         {
-          "path": "OCPP-2.0.1_all_files/OCPP-2.0.1_edition4_errata_2026-09.pdf",
           "sha256": "65827b28394462db57fe6d1b7520ed7f12e7127a2a5d071a5962c9547e9398dd",
           "revision": "2026-09",
           "archive": {

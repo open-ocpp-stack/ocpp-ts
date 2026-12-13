@@ -4,7 +4,7 @@
 // ocppVersion: 2.1
 // edition: 2
 // archiveSha256: 2774ada26a709e3bf8680ee6721b3b215b8bc345dc6d8979b4c6b3d77f3a1f69
-// schemaManifestSha256: 22e6baaa48fa3e5974a899bca61e40cb5370ce04eb4ac76abdb7d178ec236093
+// schemaManifestSha256: 83fe306f586694fff441f1a42890e9d479945a681b2252ed17d94964109dec57
 
 import type { VersionSchemas } from "../schemas.js";
 import AFRRSignalRequest from "../../../schemas/v21/AFRRSignalRequest.json" with { type: "json" };

@@ -193,6 +193,42 @@ class DescribeChangedArchives(unittest.TestCase):
         self.assertIn("  cs.wsdl: unchanged", stderr.getvalue())
 
 
+class ErrataInTheirOwnArchive(unittest.TestCase):
+    """An errata the release archive no longer carries is read from its own archive."""
+
+    SEPARATE = zip_bytes({"errata.pdf": b"errata"})
+
+    def release(self, **errata):
+        return legacy_release(errata=[{"sha256": sha256(b"errata"), "revision": "1", **errata}])
+
+    def read(self, release):
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / "test.zip").write_bytes(ARCHIVE)
+            (Path(directory) / "errata.zip").write_bytes(self.SEPARATE)
+            verified = {}
+            audit.inventory_for_release(release, Path(directory), verified, [])
+        return verified
+
+    def test_reads_an_errata_without_path_from_its_archive(self):
+        source = {"file": "errata.zip", "url": "https://test.invalid", "sha256": sha256(self.SEPARATE)}
+        verified = self.read(self.release(archive=source, archivePath="errata.pdf"))
+        self.assertEqual(verified, {"test.zip": sha256(ARCHIVE), "errata.zip": sha256(self.SEPARATE)})
+        self.assertNotIn(("errata.pdf", sha256(b"errata")), audit.pinned_members(
+            self.release(archive=source, archivePath="errata.pdf")
+        ))
+
+    def test_still_checks_the_errata_in_its_archive(self):
+        source = {"file": "errata.zip", "url": "https://test.invalid", "sha256": sha256(self.SEPARATE)}
+        release = self.release(archive=source, archivePath="errata.pdf")
+        release["errata"][0]["sha256"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "SHA-256 mismatch for errata.pdf"):
+            self.read(release)
+
+    def test_refuses_an_errata_with_no_path_and_no_archive(self):
+        with self.assertRaisesRegex(ValueError, "errata 1 has no path and no archive"):
+            self.read(self.release())
+
+
 ARCHIVE_KEYS = "have exactly ['file', 'sha256', 'url']"
 ERRATA_KEYS = "have exactly ['path', 'revision', 'sha256']"
 DOCUMENT_KEYS = "have exactly ['path', 'sha256']"

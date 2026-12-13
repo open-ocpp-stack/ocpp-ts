@@ -243,7 +243,12 @@ export function validateRelease(release) {
   assert(Array.isArray(errata) && (legacy || errata.length > 0), `Missing errata for ${version}`);
   for (const [index, entry] of errata.entries()) {
     if (legacy) requireStrings(entry, `${label}.errata[${index}]`, legacyErrataKeys);
-    requireDigest(entry.sha256, entry.path);
+    // Read from the release archive (path), its own archive (archive and archivePath), or both.
+    assert(
+      entry.path !== undefined || (entry.archive !== undefined && entry.archivePath !== undefined),
+      `Errata ${entry.revision} of ${version} has no path and no archive`,
+    );
+    requireDigest(entry.sha256, entry.path ?? entry.archivePath);
     assert(entry.revision, `Missing errata revision for ${version}`);
   }
 }
