@@ -757,16 +757,16 @@ test("rejects the legacy shape without a version", async () => {
   assert.throws(() => validateRelease(release), /Missing key version in OCPP undefined release/);
 });
 
-test("reads the 2.0.1 errata from its own archive only, and refuses an errata nowhere", async () => {
+test("accepts an errata read from its own archive only, and refuses an errata nowhere", async () => {
   const manifest = await readSources();
   const [errata] = manifest.releases.find(({ version }) => version === "2.0.1").errata;
-  assert.equal(errata.path, undefined);
-  assert.equal(errata.revision, "2026-09");
+  assert.equal(errata.revision, "2026-11");
+  delete errata.path;
   validateSources(manifest);
   delete errata.archive;
   assert.throws(
     () => validateSources(manifest),
-    /Errata 2026-09 of 2\.0\.1 has no path and no archive/,
+    /Errata 2026-11 of 2\.0\.1 has no path and no archive/,
   );
 });
 

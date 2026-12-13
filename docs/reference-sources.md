@@ -100,7 +100,7 @@ that was read on its last check.
   | 1.6 general, J errata   | 2025-04           | 2025-04           |
   | 1.6 S errata            | 2019-12-04        | 2019-12-04        |
   | 2.0.1                   | Edition 3         | Edition 4         |
-  | 2.0.1 errata            | Edition 3 2025-09 | Edition 4 2026-09 |
+  | 2.0.1 errata            | Edition 3 2025-09 | Edition 4 2026-11 |
   | 2.1                     | Edition 1         | Edition 2         |
   | 2.1 errata              | Edition 1 2025-09 | Edition 2 2026-09 |
 

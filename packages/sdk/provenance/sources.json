@@ -143,14 +143,15 @@
       },
       "errata": [
         {
-          "sha256": "65827b28394462db57fe6d1b7520ed7f12e7127a2a5d071a5962c9547e9398dd",
-          "revision": "2026-09",
+          "path": "OCPP-2.0.1_all_files/OCPP-2.0.1_edition4_errata_2026-11.pdf",
+          "sha256": "670c1ce9615f478c300169fae0576424b807c5feaa11307c33809ec7cec8d45a",
+          "revision": "2026-11",
           "archive": {
             "file": "ocpp-201-errata.zip",
             "url": "https://openchargealliance.org/download/46b1a248048c0221159baf9f5947af523110728e8666795a4c757bb868dd38ac",
-            "sha256": "3f80639b8570575d551211b503dcba88c1583a73702be43f6a0866eb5a685007"
+            "sha256": "f48904cecffde9cf30cecebcd0cc2fba072d16a194053f92bf5df1c7c840ede7"
           },
-          "archivePath": "OCPP-2.0.1_edition4_errata_2026-09/OCPP-2.0.1_edition4_errata_2026-09.pdf"
+          "archivePath": "OCPP-2.0.1_edition4_errata_2026-11/OCPP-2.0.1_edition4_errata_2026-11.pdf"
         }
       ],
       "jsonSchema": {

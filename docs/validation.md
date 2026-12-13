@@ -77,8 +77,8 @@ below applies to them.
   `OccurenceConstraintViolation` on the wire (1.6 errata sheet §5.1, §5.2).
 - 2.x tables also list `FormatViolation`, `RpcFrameworkError`,
   `InternalError` and `SecurityError`, which belong to the codec or the
-  application, and `MessageTypeNotSupported`, deprecated by the 2026-09 errata
-  (2.0.1 errata §4.2, 2.1 errata §4.3). The validator never returns them.
+  application, and `MessageTypeNotSupported`, deprecated by the 2.0.1 errata
+  §4.2 and the 2.1 errata §4.3. The validator never returns them.
   2.1 examples answer an invalid response with `FormatViolation`; see the
   note under Malformed messages.
 - An engine keyword missing from the table falls back to `limit`.
