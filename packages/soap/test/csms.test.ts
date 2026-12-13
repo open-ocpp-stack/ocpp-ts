@@ -800,6 +800,94 @@ describe("the edges of the SOAP CSMS", () => {
     ]);
   });
 
+  it("answers the requests waiting on an initialization that never ends, once the session ends", async () => {
+    const { server, auth, time } = csms({ onSession: () => new Promise<void>(() => {}) });
+    const closed = server.handle(post(envelope(), auth));
+    await flush();
+    server.close("CP1");
+    const answer = await closed;
+    expect(answer.status).toBe(500);
+    expect(read(answer.body)).toMatchObject({ kind: "fault", fault: { code: "Receiver" } });
+    expect(server.sessions()).toEqual([]);
+    // Expiry ends it too: nothing waits past the session.
+    const expiring = server.handle(post(envelope(), auth));
+    await flush();
+    await time.advance(15 * 60_000);
+    await flush();
+    expect((await expiring).status).toBe(500);
+    expect(server.sessions()).toEqual([]);
+  });
+
+  it("lets a client gone stop waiting on the initialization, which goes on for the others", async () => {
+    let release!: () => void;
+    const { server, auth } = csms({
+      onSession: async (session) => {
+        await new Promise<void>((resolve) => (release = resolve));
+        onCall(session, "Heartbeat", () => ({ currentTime: "2026-01-01T00:00:00Z" }));
+      },
+    });
+    const aborting = new AbortController();
+    const gone = server.handle(
+      httpRequest(envelope({ action: "Heartbeat" }).text, {
+        headers: { ...auth, "content-type": soapContentType(HEARTBEAT) },
+        signal: aborting.signal,
+      }),
+    );
+    const staying = server.handle(post(envelope({ action: "Heartbeat" }), auth));
+    await flush();
+    aborting.abort();
+    const answer = await gone;
+    expect(answer.status).toBe(500);
+    expect(answer.body).toContain("Aborted");
+    release();
+    expect((await staying).status).toBe(200);
+    expect(server.sessions()).toEqual(["CP1"]);
+  });
+
+  it("does not recreate a session closed while a request of its identity was validated", async () => {
+    let release!: (accepted: boolean) => void;
+    const gate = { wait: false };
+    const { server, auth, events } = csms({
+      acceptCallback: () =>
+        gate.wait ? new Promise<boolean>((resolve) => (release = resolve)) : true,
+    });
+    await server.handle(post(envelope(), auth));
+    gate.wait = true;
+    const late = server.handle(post(envelope({ from: "https://cp1.example/v2" }), auth));
+    await flush();
+    server.close("CP1");
+    release(true);
+    expect((await late).status).toBe(503);
+    expect(server.sessions()).toEqual([]);
+    expect(events.map(({ type }) => type)).toEqual([
+      "logical-connection-opened",
+      "logical-connection-closed",
+    ]);
+    // A request that starts after the close opens a new session.
+    gate.wait = false;
+    expect((await server.handle(post(envelope(), auth))).status).toBe(200);
+    expect(server.sessions()).toEqual(["CP1"]);
+  });
+
+  it("cleans up when the session cannot be opened, and opens it on a later request", async () => {
+    const failing = { on: true };
+    let id = 0;
+    const { server, auth, events } = csms({
+      ids: {
+        next() {
+          if (failing.on) throw new Error("ID generator failure");
+          return `id-${(id += 1)}`;
+        },
+      },
+    });
+    expect((await server.handle(post(envelope(), auth))).status).toBe(500);
+    expect(server.sessions()).toEqual([]);
+    failing.on = false;
+    expect((await server.handle(post(envelope(), auth))).status).toBe(200);
+    expect(server.sessions()).toEqual(["CP1"]);
+    expect(events.at(-1)).toMatchObject({ type: "logical-connection-opened" });
+  });
+
   it("initializes a session once, asynchronously, before any of its requests is served", async () => {
     let release!: () => void;
     let initialized = 0;

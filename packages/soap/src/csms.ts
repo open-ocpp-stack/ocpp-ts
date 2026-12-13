@@ -116,8 +116,13 @@ interface Station {
   readonly soap: SoapChannel;
   /** The ticket of the request that created it: older verdicts are not its. */
   readonly createdOrder: number;
-  /** Settles true once `onSession` succeeded; false, and the session is ended, if it failed. */
+  /**
+   * Settles true once `onSession` succeeded; false if it failed or the session
+   * ended first, whichever comes first: never left pending by an end.
+   */
   ready: Promise<boolean>;
+  /** Settles `ready` false: called by the end of the session. */
+  terminate: () => void;
   /** The accepted callback address, and the ticket of the verdict that set it. */
   callback: string | undefined;
   callbackOrder: number;
@@ -165,6 +170,12 @@ export function createSoapCsms<const O extends SoapOffers>(
     options.fetch ?? ((url, init) => globalThis.fetch(url, init) as ReturnType<SoapFetch>);
   const endpoint = createSoapEndpoint("csms", options);
   const stations = new Map<string, Station>();
+  /**
+   * The identities with a request in progress, and the ticket at which their
+   * session last ended: a request whose ticket is not newer may not recreate it.
+   * An entry lives only while a request of its identity does.
+   */
+  const inFlight = new Map<string, { count: number; endedAt: number }>();
   let order = 0;
   let stopped = false;
 
@@ -189,7 +200,10 @@ export function createSoapCsms<const O extends SoapOffers>(
   function end(identity: string, station: Station): void {
     if (stations.get(identity) !== station) return;
     stations.delete(identity);
+    const pending = inFlight.get(identity);
+    if (pending !== undefined) pending.endedAt = order;
     station.cancelIdle();
+    station.terminate();
     station.soap.close();
   }
 
@@ -227,6 +241,7 @@ export function createSoapCsms<const O extends SoapOffers>(
       soap: channel,
       createdOrder: ticket,
       ready: Promise.resolve(false),
+      terminate: () => {},
       callback: undefined,
       callbackOrder: 0,
       idleMs: minIdleMs,
@@ -250,7 +265,10 @@ export function createSoapCsms<const O extends SoapOffers>(
       throw error;
     }
     const onSession = options.onSession;
-    station.ready = (async () => {
+    const ended = new Promise<boolean>((resolve) => {
+      station.terminate = () => resolve(false);
+    });
+    const initialized = (async () => {
       await onSession?.(session, identity);
       return true;
     })().then(
@@ -261,6 +279,9 @@ export function createSoapCsms<const O extends SoapOffers>(
         return false;
       },
     );
+    // Shared by every request of the session; an end settles it at once, so
+    // an initialization that never ends holds nothing past the session.
+    station.ready = Promise.race([initialized, ended]);
     arm(identity, station);
     return station;
   }
@@ -296,6 +317,20 @@ export function createSoapCsms<const O extends SoapOffers>(
     }
   }
 
+  /** `ready`, or false as soon as the client of the request is gone. */
+  function readyFor(station: Station, signal: AbortSignal | undefined): Promise<boolean> {
+    if (signal === undefined) return station.ready;
+    if (signal.aborted) return Promise.resolve(false);
+    let onAbort!: () => void;
+    const aborted = new Promise<boolean>((resolve) => {
+      onAbort = () => resolve(false);
+      signal.addEventListener("abort", onAbort, { once: true });
+    });
+    return Promise.race([station.ready, aborted]).finally(() =>
+      signal.removeEventListener("abort", onAbort),
+    );
+  }
+
   async function serve(request: SoapHttpRequest): Promise<SoapHttpResponse> {
     if (stopped) return plain(503);
     const gone = () => request.signal?.aborted === true;
@@ -323,15 +358,27 @@ export function createSoapCsms<const O extends SoapOffers>(
     // 4. The callback address, for the authorized identity only. The ticket
     // orders verdicts, and ties them to the sessions that came after them.
     const ticket = (order += 1);
-    const verdict = await validateCallback(identity, message.addressing.from);
-    if (stopped) return plain(503);
-    if (gone()) return faultAnswer("Receiver", "Aborted", { relatesTo });
-    // 5. The session, created or found: atomically, since nothing awaits here.
-    const station = open(identity, ticket);
-    if (station === undefined) return plain(503);
-    apply(identity, station, ticket, verdict);
-    arm(identity, station);
-    if (!(await station.ready)) {
+    const pending = inFlight.get(identity) ?? { count: 0, endedAt: 0 };
+    pending.count += 1;
+    inFlight.set(identity, pending);
+    let station: Station | undefined;
+    try {
+      const verdict = await validateCallback(identity, message.addressing.from);
+      if (stopped) return plain(503);
+      if (gone()) return faultAnswer("Receiver", "Aborted", { relatesTo });
+      // A session ended while this request was validated is not recreated by it.
+      if (pending.endedAt >= ticket && !stations.has(identity)) return plain(503);
+      // 5. The session, created or found: atomically, since nothing awaits here.
+      station = open(identity, ticket);
+      if (station === undefined) return plain(503);
+      apply(identity, station, ticket, verdict);
+      arm(identity, station);
+    } finally {
+      pending.count -= 1;
+      if (pending.count === 0) inFlight.delete(identity);
+    }
+    if (!(await readyFor(station, request.signal))) {
+      if (gone()) return faultAnswer("Receiver", "Aborted", { relatesTo });
       return faultAnswer("Receiver", "The session could not be initialized", { relatesTo });
     }
     const answer = await station.soap.request(message, request.signal);

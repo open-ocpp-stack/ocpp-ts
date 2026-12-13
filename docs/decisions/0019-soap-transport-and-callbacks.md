@@ -284,7 +284,10 @@ accepted address arrives":
   does not bind an address to an identity: a policy keyed on the identity does.
 - **Initialization.** `onSession` may be asynchronous, runs once per session, and the
   session serves requests only once it succeeded; on failure the session is ended and
-  removed, and its waiting requests answered `Receiver`.
+  removed, and its waiting requests answered `Receiver`. The wait is shared, ends with
+  the session (closing, expiry) and with each request's client, so an initialization
+  that never settles holds nothing; a session ended during a request's callback
+  validation is not recreated by that request.
 - **Timers and bounds.** The SOAP channel and CSMS use the SDK's scheduler (delays
   past 2^31 − 1 ms included), re-exported by `/rpc/transport`; `requestMs` that is not
   a positive finite number is refused at construction.
