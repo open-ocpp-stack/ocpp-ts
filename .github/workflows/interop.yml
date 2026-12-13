@@ -169,3 +169,61 @@ jobs:
       - name: Stop SteVe
         if: always()
         run: docker compose -f scripts/interop/soap/steve/compose.yaml down --volumes
+  # The SDK's station on OCPP 1.2J and 1.5J against SteVe (#90), the SteVe of
+  # soap-interop at the same digest. Each cell's expectation is the exact
+  # outcome of every exchange, the divergences of docs/interop/legacy-json.md
+  # included.
+  legacy-json-interop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+      - run: mise exec -- bun install --frozen-lockfile --linker isolated
+      - run: mise exec -- bun run build
+      - name: Start SteVe
+        run: docker compose -f scripts/interop/soap/steve/compose.yaml up --detach --wait --wait-timeout 300
+      - id: harness
+        name: Run the SDK on 1.2J and 1.5J against SteVe
+        run: mise exec -- node scripts/interop/legacy-json/run-legacy-json.mjs "$RUNNER_TEMP/legacy-json"
+      # On a difference, each recorded cell is printed as an annotation, which
+      # is readable without downloading the artifact.
+      - name: Compare the evidence with the committed evidence
+        if: ${{ !cancelled() && steps.harness.conclusion != 'skipped' }}
+        run: |
+          evidence="$RUNNER_TEMP/legacy-json/evidence"
+          if [ ! -d "$evidence" ]; then
+            echo "::error::The harness wrote no evidence to $evidence."
+            exit 1
+          fi
+          if ! diff -ru docs/interop/evidence/legacy-json "$evidence"; then
+            for file in "$evidence"/*.json; do
+              [ -e "$file" ] || continue
+              body=$(jq -c . "$file")
+              echo "::notice title=$(basename "$file")::$body"
+            done
+            echo "::error::The run differs from docs/interop/evidence/legacy-json. Regenerate it with node scripts/interop/legacy-json/run-legacy-json.mjs <new directory> --write-evidence, and commit it."
+            exit 1
+          fi
+      - name: Check the evidence for credentials and host paths
+        if: ${{ !cancelled() && steps.harness.conclusion != 'skipped' }}
+        run: mise exec -- node scripts/interop/check-evidence-secrets.mjs "$RUNNER_TEMP/legacy-json/evidence"
+      - name: Keep the logs of SteVe
+        if: ${{ !cancelled() }}
+        run: docker compose -f scripts/interop/soap/steve/compose.yaml logs --no-color > "$RUNNER_TEMP/steve.log" 2>&1 || true
+      - name: Keep the outputs of the run
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: legacy-json-interop
+          path: |
+            ${{ runner.temp }}/legacy-json
+            ${{ runner.temp }}/steve.log
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 14
+      - name: Stop SteVe
+        if: always()
+        run: docker compose -f scripts/interop/soap/steve/compose.yaml down --volumes

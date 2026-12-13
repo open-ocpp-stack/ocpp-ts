@@ -446,10 +446,14 @@ spellings (`FormationViolation`, `OccurenceConstraintViolation`) and the
 responses to refused frames. No pinned source specifies them for 1.2 or 1.5:
 this is the project's derivation. It differs from a 1.6 session in these points:
 
-- **No WebSocket subprotocol.** The sessions run over the memory link only.
-  `connectWebSocket` and `listenWebSocket` throw a `TypeError` before any I/O
-  when the endpoint offers 1.2 or 1.5: the `ocpp1.2` and `ocpp1.5` tokens of
-  J16 §3.1.2 wait for #90.
+- **The `ocpp1.2` and `ocpp1.5` subprotocols, security profile 0 only.** J16
+  §3.1.2 (Table 1) names these tokens, and the WebSocket transport negotiates
+  them as the others (#90). The security profiles are those of the 1.6
+  Security Whitepaper, which has no 1.2 or 1.5 counterpart: `connectWebSocket`
+  refuses a profile above 0 with `unsupported-profile`, and `listenWebSocket`
+  throws a `TypeError`, when an offer is 1.2 or 1.5 (implementation policy).
+  The replay against SteVe and what it found are in
+  [OCPP 1.2J and 1.5J interoperability](interop/legacy-json.md).
 - **No SOAP session.** Neither version has a SOAP profile.
 - **No compatibility profile.** `defineCompatibilityProfile` refuses one for
   1.2 or 1.5, and an offer given a profile that does not list its version
@@ -570,9 +574,11 @@ is a choice of this project.
 - The project claims no OCA conformance and no interoperability for 1.2 and 1.5
   over JSON. A peer may follow the GIR page, the limits of the specification,
   another mapping or other frame rules.
-- The 1.2 and 1.5 sessions run between two endpoints of this package, over the
-  memory link. No WebSocket token is offered for them, and the replay against
-  SteVe is tracked in #90.
+- The 1.2 and 1.5 sessions run over the memory link and over WebSocket. The
+  only external peer is SteVe 3.15.0, as a CSMS, and what its replay shows,
+  differences included, is in
+  [OCPP 1.2J and 1.5J interoperability](interop/legacy-json.md): one peer, no
+  external station for the CSMS role.
 - The matrix compares schemas. It does not show that the derivation is right for
   1.2 or 1.5.
 - The redistribution of the derived schemas and of the divergence rules is not

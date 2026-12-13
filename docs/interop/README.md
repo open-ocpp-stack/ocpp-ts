@@ -8,7 +8,8 @@ results, cell by cell, are in [SDK runs](#sdk-runs), and
 The [supported runtime and interoperability matrix](#supported-runtime-and-interoperability-matrix)
 sums them up with the runtimes and adapters the SDK is tested on.
 The OCPP-S transport of the SOAP package has a page of its own:
-[SOAP interoperability](soap.md).
+[SOAP interoperability](soap.md). So do OCPP 1.2J and 1.5J against SteVe:
+[OCPP 1.2J and 1.5J interoperability](legacy-json.md).
 
 The sections from [reproduce](#reproduce) to
 [coverage and decisions](#coverage-and-decisions) describe

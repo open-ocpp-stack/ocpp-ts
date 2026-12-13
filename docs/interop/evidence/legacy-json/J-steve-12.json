@@ -1,0 +1,597 @@
+{
+  "cell": {
+    "id": "J-steve-12",
+    "peer": "steve-3.15.0",
+    "sdkRole": "station",
+    "version": "1.2"
+  },
+  "exchanges": [
+    {
+      "action": "BootNotification",
+      "initiator": "station",
+      "ok": true,
+      "response": {
+        "currentTime": "<time>",
+        "heartbeatInterval": 14400,
+        "status": "Accepted"
+      }
+    },
+    {
+      "action": "Heartbeat",
+      "initiator": "station",
+      "ok": true,
+      "response": {
+        "currentTime": "<time>"
+      }
+    },
+    {
+      "action": "Authorize",
+      "initiator": "station",
+      "ok": true,
+      "response": {
+        "idTagInfo": {
+          "expiryDate": "<time>",
+          "status": "Accepted"
+        }
+      }
+    },
+    {
+      "action": "StatusNotification",
+      "initiator": "station",
+      "ok": true,
+      "response": {}
+    },
+    {
+      "action": "StartTransaction",
+      "initiator": "station",
+      "ok": true,
+      "response": {
+        "idTagInfo": {
+          "expiryDate": "<time>",
+          "status": "Accepted"
+        },
+        "transactionId": "<id>"
+      }
+    },
+    {
+      "action": "MeterValues",
+      "initiator": "station",
+      "ok": true,
+      "response": {}
+    },
+    {
+      "action": "RemoteStopTransaction",
+      "initiator": "steve",
+      "outcome": "success",
+      "response": "Accepted",
+      "rest": 200
+    },
+    {
+      "action": "StopTransaction",
+      "initiator": "station",
+      "ok": true,
+      "response": {
+        "idTagInfo": {
+          "expiryDate": "<time>",
+          "status": "Accepted"
+        }
+      }
+    },
+    {
+      "action": "DiagnosticsStatusNotification",
+      "initiator": "station",
+      "ok": true,
+      "response": {}
+    },
+    {
+      "action": "FirmwareStatusNotification",
+      "initiator": "station",
+      "ok": true,
+      "response": {}
+    },
+    {
+      "action": "ChangeAvailability",
+      "initiator": "steve",
+      "outcome": "success",
+      "response": "Accepted",
+      "rest": 200
+    },
+    {
+      "action": "ChangeConfiguration",
+      "initiator": "steve",
+      "outcome": "success",
+      "response": "Accepted",
+      "rest": 200
+    },
+    {
+      "action": "ClearCache",
+      "initiator": "steve",
+      "outcome": "success",
+      "response": "Accepted",
+      "rest": 200
+    },
+    {
+      "action": "GetDiagnostics",
+      "initiator": "steve",
+      "outcome": "success",
+      "response": {
+        "fileName": "diagnostics.log"
+      },
+      "rest": 200
+    },
+    {
+      "action": "RemoteStartTransaction",
+      "initiator": "steve",
+      "outcome": "success",
+      "response": "Accepted",
+      "rest": 200,
+      "variant": "without connectorId"
+    },
+    {
+      "action": "RemoteStartTransaction",
+      "errorCode": "FormationViolation",
+      "initiator": "steve",
+      "outcome": "call-error",
+      "rest": 200,
+      "variant": "with connectorId"
+    },
+    {
+      "action": "UnlockConnector",
+      "initiator": "steve",
+      "message": "Accepted",
+      "outcome": "exception",
+      "rest": 200
+    },
+    {
+      "action": "UpdateFirmware",
+      "initiator": "steve",
+      "outcome": "success",
+      "response": "OK",
+      "rest": 200
+    },
+    {
+      "action": "Reset",
+      "initiator": "steve",
+      "outcome": "success",
+      "response": "Accepted",
+      "rest": 200
+    }
+  ],
+  "received": [
+    "RemoteStopTransaction",
+    "ChangeAvailability",
+    "ChangeConfiguration",
+    "ClearCache",
+    "GetDiagnostics",
+    "RemoteStartTransaction",
+    "UnlockConnector",
+    "UpdateFirmware",
+    "Reset"
+  ],
+  "refusals": [
+    {
+      "action": "RemoteStartTransaction",
+      "messageType": 2,
+      "type": "invalid-payload"
+    }
+  ],
+  "subprotocol": "ocpp1.2",
+  "wire": [
+    {
+      "direction": "sent",
+      "frame": [
+        2,
+        "<id>",
+        "BootNotification",
+        {
+          "chargePointModel": "interop",
+          "chargePointVendor": "ocpp-ts"
+        }
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        3,
+        "<id>",
+        {
+          "currentTime": "<time>",
+          "heartbeatInterval": 14400,
+          "status": "Accepted"
+        }
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        2,
+        "<id>",
+        "Heartbeat",
+        {}
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        3,
+        "<id>",
+        {
+          "currentTime": "<time>"
+        }
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        2,
+        "<id>",
+        "Authorize",
+        {
+          "idTag": "OCPP-TS-TAG-1"
+        }
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        3,
+        "<id>",
+        {
+          "idTagInfo": {
+            "expiryDate": "<time>",
+            "status": "Accepted"
+          }
+        }
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        2,
+        "<id>",
+        "StatusNotification",
+        {
+          "connectorId": 1,
+          "errorCode": "NoError",
+          "status": "Available"
+        }
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        3,
+        "<id>",
+        {}
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        2,
+        "<id>",
+        "StartTransaction",
+        {
+          "connectorId": 1,
+          "idTag": "OCPP-TS-TAG-1",
+          "meterStart": 0,
+          "timestamp": "<time>"
+        }
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        3,
+        "<id>",
+        {
+          "idTagInfo": {
+            "expiryDate": "<time>",
+            "status": "Accepted"
+          },
+          "transactionId": "<id>"
+        }
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        2,
+        "<id>",
+        "MeterValues",
+        {
+          "connectorId": 1,
+          "values": [
+            {
+              "timestamp": "<time>",
+              "value": 10
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        3,
+        "<id>",
+        {}
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        2,
+        "<id>",
+        "RemoteStopTransaction",
+        {
+          "transactionId": "<id>"
+        }
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        3,
+        "<id>",
+        {
+          "status": "Accepted"
+        }
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        2,
+        "<id>",
+        "StopTransaction",
+        {
+          "idTag": "OCPP-TS-TAG-1",
+          "meterStop": 20,
+          "timestamp": "<time>",
+          "transactionId": "<id>"
+        }
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        3,
+        "<id>",
+        {
+          "idTagInfo": {
+            "expiryDate": "<time>",
+            "status": "Accepted"
+          }
+        }
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        2,
+        "<id>",
+        "DiagnosticsStatusNotification",
+        {
+          "status": "Uploaded"
+        }
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        3,
+        "<id>",
+        {}
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        2,
+        "<id>",
+        "FirmwareStatusNotification",
+        {
+          "status": "Installed"
+        }
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        3,
+        "<id>",
+        {}
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        2,
+        "<id>",
+        "ChangeAvailability",
+        {
+          "connectorId": 1,
+          "type": "Inoperative"
+        }
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        3,
+        "<id>",
+        {
+          "status": "Accepted"
+        }
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        2,
+        "<id>",
+        "ChangeConfiguration",
+        {
+          "key": "HeartbeatInterval",
+          "value": "300"
+        }
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        3,
+        "<id>",
+        {
+          "status": "Accepted"
+        }
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        2,
+        "<id>",
+        "ClearCache",
+        {}
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        3,
+        "<id>",
+        {
+          "status": "Accepted"
+        }
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        2,
+        "<id>",
+        "GetDiagnostics",
+        {
+          "location": "ftp://diagnostics.example/upload"
+        }
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        3,
+        "<id>",
+        {
+          "fileName": "diagnostics.log"
+        }
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        2,
+        "<id>",
+        "RemoteStartTransaction",
+        {
+          "idTag": "OCPP-TS-TAG-2"
+        }
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        3,
+        "<id>",
+        {
+          "status": "Accepted"
+        }
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        2,
+        "<id>",
+        "RemoteStartTransaction",
+        {
+          "connectorId": 2,
+          "idTag": "OCPP-TS-TAG-2"
+        }
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        4,
+        "<id>",
+        "FormationViolation",
+        "",
+        {}
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        2,
+        "<id>",
+        "UnlockConnector",
+        {
+          "connectorId": 1
+        }
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        3,
+        "<id>",
+        {
+          "status": "Accepted"
+        }
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        2,
+        "<id>",
+        "UpdateFirmware",
+        {
+          "location": "ftp://firmware.example/fw.bin",
+          "retrieveDate": "<time>"
+        }
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        3,
+        "<id>",
+        {}
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        2,
+        "<id>",
+        "Reset",
+        {
+          "type": "Soft"
+        }
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        3,
+        "<id>",
+        {
+          "status": "Accepted"
+        }
+      ]
+    }
+  ]
+}
