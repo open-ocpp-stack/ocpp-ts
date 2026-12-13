@@ -586,6 +586,13 @@ async function steveOperation(scope, action, body) {
 export const CALLBACK_CONFIGURATION = { key: "HeartbeatInterval", readonly: false, value: "300" };
 /** The CALLERROR the SDK's station answers ClearCache with in S-steve-16-callback. */
 export const CALLBACK_REFUSAL = ["InternalError", "Refused by the interop harness"];
+/** The WS-Addressing action of a SOAP 1.2 Fault, which the SDK gives its Faults. */
+const SOAP_FAULT_ACTION = "http://www.w3.org/2005/08/addressing/soap/fault";
+/**
+ * How SteVe 3.15.0 reports the station's Fault: as an exception of its CXF
+ * client, named by the Fault's subcode, never as an OCPP error response.
+ */
+export const STEVE_FAULT_EXCEPTION = "org.apache.cxf.binding.soap.SoapFault: InternalError";
 
 /**
  * S-steve-16-callback: SteVe calls the SDK's station back, through its REST
@@ -721,7 +728,8 @@ const reportOf = (result, action) => result.steve?.find((report) => report.actio
  * read the configuration back; its ClearCache was refused by the handler, and
  * SteVe did not read that refusal as a success. Every exchange correlated: the
  * answer relates to the request's MessageID, and the request is addressed to
- * the advertised From.
+ * the advertised From. The refusal is a Receiver Fault on HTTP 500 with the
+ * WS-A Fault action, which SteVe reports as the exception it measured.
  */
 export function steveCallback(result) {
   const problems = steveAccepted(result);
@@ -754,6 +762,11 @@ export function steveCallback(result) {
         `the answer to ${exchange.action} relates to ${exchange.relatesTo}, not ${exchange.messageId}`,
       );
     }
+    const answerAction =
+      exchange.action === "/ClearCache" ? SOAP_FAULT_ACTION : `${exchange.action}Response`;
+    if (exchange.answerAction !== answerAction) {
+      problems.push(`${exchange.action} was answered with the action ${exchange.answerAction}`);
+    }
     if (exchange.to !== result.endpoint?.from) {
       problems.push(
         `${exchange.action} was addressed to ${exchange.to}, not ${result.endpoint?.from}`,
@@ -767,8 +780,9 @@ export function steveCallback(result) {
     if (ok.status !== 200 || ok.fault !== undefined) {
       problems.push(`GetConfiguration was answered ${JSON.stringify(ok)}`);
     }
-    if (refused.fault === undefined)
+    if (refused.status !== 500 || refused.fault?.code !== "Receiver") {
       problems.push(`ClearCache was answered ${JSON.stringify(refused)}`);
+    }
   }
   const configuration = reportOf(result, "GetConfiguration");
   const read = configuration?.successResponses ?? [];
@@ -776,18 +790,21 @@ export function steveCallback(result) {
     !configuration?.taskFinished ||
     read.length !== 1 ||
     read[0].chargeBoxId !== identity ||
+    JSON.stringify(read[0].response?.configurationKeys) !==
+      JSON.stringify([CALLBACK_CONFIGURATION]) ||
     configuration.errorResponses?.length !== 0 ||
     configuration.exceptions?.length !== 0
   ) {
     problems.push(`SteVe reported GetConfiguration as ${JSON.stringify(configuration)}`);
   }
   const clear = reportOf(result, "ClearCache");
-  const failures = [...(clear?.errorResponses ?? []), ...(clear?.exceptions ?? [])];
   if (
     !clear?.taskFinished ||
     clear.successResponses?.length !== 0 ||
-    failures.length !== 1 ||
-    failures[0].chargeBoxId !== identity
+    clear.errorResponses?.length !== 0 ||
+    clear.exceptions?.length !== 1 ||
+    clear.exceptions[0].chargeBoxId !== identity ||
+    clear.exceptions[0].exceptionMessage !== STEVE_FAULT_EXCEPTION
   ) {
     problems.push(`SteVe reported ClearCache as ${JSON.stringify(clear)}`);
   }

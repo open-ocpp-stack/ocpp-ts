@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import {
   CALLBACK_CONFIGURATION,
   STATION_ACTIONS,
+  STEVE_FAULT_EXCEPTION,
   cells,
   createScope,
   exchangeOf,
@@ -197,7 +198,10 @@ describe("steveCallback", () => {
     action: `/${action}`,
     messageId: id,
     to: from,
-    answerAction: `/${action}Response`,
+    answerAction:
+      action === "ClearCache"
+        ? "http://www.w3.org/2005/08/addressing/soap/fault"
+        : `/${action}Response`,
     relatesTo: id,
   });
   const report = (action, entries) => ({
@@ -223,20 +227,20 @@ describe("steveCallback", () => {
     answers: [{ status: 200 }, { status: 500, fault: { code: "Receiver" } }],
     steve: [
       report("GetConfiguration", {
-        successResponses: [{ chargeBoxId: "CP-CALLBACK", response: {} }],
+        successResponses: [
+          {
+            chargeBoxId: "CP-CALLBACK",
+            response: { configurationKeys: [CALLBACK_CONFIGURATION], unknownKeys: [] },
+          },
+        ],
       }),
-      report("ClearCache", { exceptions: [{ chargeBoxId: "CP-CALLBACK", exceptionMessage: "x" }] }),
+      report("ClearCache", {
+        exceptions: [{ chargeBoxId: "CP-CALLBACK", exceptionMessage: STEVE_FAULT_EXCEPTION }],
+      }),
     ],
   });
   it("accepts a callback answered, a refusal carried as a Fault, every exchange correlated", () => {
     expect(steveCallback(passing())).toEqual([]);
-  });
-  it("accepts a refusal SteVe reads as an error response", () => {
-    const result = passing();
-    result.steve[1] = report("ClearCache", {
-      errorResponses: [{ chargeBoxId: "CP-CALLBACK", errorCode: "InternalError" }],
-    });
-    expect(steveCallback(result)).toEqual([]);
   });
   it.each([
     ["a failed station CALL", (r) => (r.sdk[1] = lost("Heartbeat"))],
@@ -275,6 +279,21 @@ describe("steveCallback", () => {
     ],
     ["a refusal of another station", (r) => (r.steve[1].exceptions[0].chargeBoxId = "CP1")],
     ["no SteVe report", (r) => (r.steve = [])],
+    [
+      "a refusal SteVe reads as an error response",
+      (r) => {
+        r.steve[1].exceptions = [];
+        r.steve[1].errorResponses = [{ chargeBoxId: "CP-CALLBACK", errorCode: "InternalError" }];
+      },
+    ],
+    ["another exception", (r) => (r.steve[1].exceptions[0].exceptionMessage = "timeout")],
+    ["another configuration read", (r) => (r.steve[0].successResponses[0].response = {})],
+    ["a Sender refusal", (r) => (r.answers[1] = { status: 400, fault: { code: "Sender" } })],
+    [
+      "a refusal without the Fault action",
+      (r) => (r.exchanges[1].answerAction = "/ClearCacheResponse"),
+    ],
+    ["an answer with another action", (r) => (r.exchanges[0].answerAction = "/Other")],
   ])("refuses %s", (_, mutate) => {
     const result = passing();
     mutate(result);
