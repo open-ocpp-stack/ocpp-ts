@@ -60,6 +60,8 @@ export type InboundMessage = OutboundMessage | RefusedMessage;
 export interface MessageHead {
   readonly kind: OutboundMessage["kind"];
   readonly messageId: string;
+  /** The `meta` that `encode` gave the text, as given: the engine never reads it. */
+  readonly meta?: unknown;
 }
 
 /** A message ready to be written. */
@@ -68,6 +70,12 @@ export interface EncodedMessage {
   readonly raw: string;
   /** The payload, or the details of an error, as the receiver reads it. */
   readonly payload: unknown;
+  /**
+   * What the channel needs to write the text, opaque to the engine, which hands
+   * it back in the `head` of the write of this text: no channel keeps a table of
+   * what it encoded. Omitted, the head has none.
+   */
+  readonly meta?: unknown;
 }
 
 export interface ChannelListener {

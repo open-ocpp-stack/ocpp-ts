@@ -42,6 +42,7 @@ const labMayImport = (path) =>
   path.startsWith("lab/") ||
   path.startsWith("model/") ||
   path.startsWith("transports/websocket/core/") ||
+  path === "transports/http-body.ts" ||
   path === "rpc/ports.ts" ||
   path === "rpc/handshake.ts";
 
@@ -66,9 +67,13 @@ export function checkGraph(graph, entries) {
         /^rpc\/(?:endpoint|session|engine|inbound|outbound|in-flight|history|handlers|middleware|operations|json-channel|orphans)\.ts$/.test(
           path,
         ) ||
-        (path.startsWith("transports/") && !path.startsWith("transports/websocket/core/")) ||
+        (path.startsWith("transports/") &&
+          !path.startsWith("transports/websocket/core/") &&
+          path !== "transports/http-body.ts") ||
         /^validation\/(?:generated\/|v\d)/.test(path),
     ],
+    // Shared by the Lab and the SOAP channel, so it reaches neither, nor anything.
+    ["HTTP body", (path) => path === "transports/http-body.ts", () => true],
     ["SDK outside the Lab", (path) => layer(path) !== "lab", (path) => layer(path) === "lab"],
     ["Toolkit", (path) => layer(path) === "toolkit", (path) => names(path).includes("viewer")],
     // The engine stays extractable: no other SDK layer, no node:* module, no package.

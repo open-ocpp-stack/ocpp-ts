@@ -200,9 +200,11 @@ cited; what no clause settles is marked as implementation policy.
 - A known action without a handler gets `Receiver`: implementation policy, the SOAP
   counterpart of OCPP-J's `NotImplemented`.
 - An OCPP-J CALLERROR the engine emits on a SOAP session is mapped to a Fault:
-  `FormationViolation`, `ProtocolError` and `TypeConstraintViolation` to `Sender`,
-  every other code to `Receiver`, with no peer content in the reason (implementation
-  policy).
+  `FormationViolation`, `ProtocolError`, `TypeConstraintViolation`,
+  `PropertyConstraintViolation` and `OccurenceConstraintViolation` (the 1.6
+  spelling, kept as the engine emits it) to `Sender`, every other code to
+  `Receiver`, with no peer content in the reason (implementation policy, amended
+  below).
 - A non-anonymous `ReplyTo` or `FaultTo` is refused: WS-Addressing asynchronous
   replies are not supported.
 - An `action` parameter of the `Content-Type` must agree with the WS-Addressing
@@ -211,6 +213,50 @@ cited; what no clause settles is marked as implementation policy.
   before sending) is told apart from one after it: a timeout or a lost response after
   the request left settles the CALL as `outcome-unknown`, since the station may have
   executed it. The transport never retries.
+
+### Amendment: the channel (2026-12-13)
+
+Accepted by the owner on 2026-12-13, in the review of the SOAP channel (#334). What
+the channel adds to the rules above, each implementation policy unless cited:
+
+- **Sender codes.** The five codes above map to `Sender`: the engine names a
+  missing member `OccurenceConstraintViolation` and a value outside its
+  constraints `PropertyConstraintViolation` (1.6 errata J16E §5.2 keeps the first
+  spelling), and both are faults of the message sent, as the three codes first
+  listed are.
+- **Exact Fault status.** A Fault in a response must come with the status its code
+  has: `Sender` with HTTP 400, every other code with 500. Any other pair settles the
+  CALL as `invalid-response`.
+- **WS-Addressing fault action.** A Fault reporting a WS-Addressing fault (an
+  `InvalidAddressingHeader`, as a duplicate `MessageID` or a non-anonymous
+  `ReplyTo`) carries `http://www.w3.org/2005/08/addressing/fault`; any other Fault
+  `http://www.w3.org/2005/08/addressing/soap/fault` (WS-Addressing SOAP Binding §6).
+- **An HTTP answer that is not SOAP.** A 3xx, a media type other than
+  `application/soap+xml`, a declared or read length past the bound, a body that
+  fails or is not UTF-8: the request left, so the CALL is lost as
+  `outcome-unknown`, never `invalid-response`, which is kept for a SOAP envelope
+  the codec or the correlation refuses.
+- **Bounded bodies.** A body is read as a stream, up to the byte bound, under the
+  exchange's signal; past it the stream is cancelled and its reader released, and
+  a declared `Content-Length` past it cancels the body unread. There is no
+  `text()` fallback. The reader is the Lab's, shared through `/rpc/transport`.
+- **Exchanges, not message ids.** The engine correlates a CALL with its exchange:
+  the encoded message carries opaque transport metadata (`EncodedMessage.meta`,
+  handed back in `MessageHead.meta`), and the channel writes only a message it
+  encoded itself. No cache of encodings, no WS-Addressing `MessageID` given to the
+  engine as an exchange id.
+- **Abandon.** `Channel.abandon(messageId)` releases the exchange at once, whatever
+  the `fetch` does: the engine is told the CALL is lost, the request is aborted,
+  and a response that arrives later has its body cancelled and no RPC effect.
+- **Incoming exchanges.** Each is bounded by `requestMs` (60 s by default) even if
+  the engine never replies: past it the exchange is answered with a `Receiver`
+  Fault. A client's abort answers it too; the abort listener is removed once it is
+  answered.
+- **Not transmitted.** A `fetch` that rejects is `outcome-unknown` by default: a
+  client with proxies or retries cannot promise the request never left. A
+  `notTransmitted(cause)` predicate, such as the exported `isConnectFailure` (an
+  allowlist of connection codes, along a bounded and cycle-safe cause chain), makes
+  it `NotTransmittedError` only where the client guarantees it.
 
 ### Consequences
 

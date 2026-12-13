@@ -34,7 +34,12 @@ const run = (binary, arguments_, cwd = root) => {
 };
 
 // The modules the package ships, each with its declarations.
-const modules = ["index", "v16", "codec", "dialect", "xml", "generated/v16"];
+const modules = ["index", "v16", "codec", "channel", "dialect", "xml", "generated/v16"];
+// The SDK entry points a module may load at run time (ADR 0017): the channel
+// needs NotTransmittedError, whose `instanceof` the SDK's engine relies on, and
+// the bounded body reader, both from the transport SPI and from nowhere else.
+// The codec loads none. Any other import of the SDK is a type.
+const runtimeImports = { channel: ["@open-ocpp-stack/ocpp-ts/rpc/transport"] };
 const expected = [
   "LICENSE",
   "README.md",
@@ -63,11 +68,14 @@ try {
   assert.deepEqual(readFileSync(join(soap, "LICENSE")), readFileSync(join(root, "LICENSE")));
   for (const path of modules) {
     const source = readFileSync(join(soap, "dist", `${path}.js`), "utf8");
-    // Types only: the SDK is never loaded by this package at run time.
-    assert.doesNotMatch(
-      source,
-      /from "@open-ocpp-stack\/ocpp-ts/,
-      `dist/${path}.js imports the SDK`,
+    // An allowlist: the SDK is loaded at run time only where it must be.
+    const loaded = [...source.matchAll(/from "(@open-ocpp-stack\/ocpp-ts[^"]*)"/g)].map(
+      ([, specifier]) => specifier,
+    );
+    assert.deepEqual(
+      loaded.sort(),
+      runtimeImports[path] ?? [],
+      `dist/${path}.js loads the SDK beyond its allowlist`,
     );
   }
   const archive = join(scratch, artifact.filename);
@@ -117,6 +125,26 @@ try {
     ].join("\n"),
   );
   const result = JSON.parse(run(process.execPath, ["exchange.mjs"], consumer));
+  // The channel's run-time imports resolve to the packed SDK installed beside it,
+  // and its rejection is the class that SDK's engine recognizes.
+  writeFileSync(
+    join(consumer, "channel.mjs"),
+    [
+      'import { NotTransmittedError } from "@open-ocpp-stack/ocpp-ts/rpc";',
+      'import { NotTransmittedError as Spi } from "@open-ocpp-stack/ocpp-ts/rpc/transport";',
+      'import { createSoapChannel } from "./node_modules/@open-ocpp-stack/ocpp-ts-soap/dist/channel.js";',
+      'import { dialect } from "@open-ocpp-stack/ocpp-ts-soap/v16";',
+      "const { channel } = createSoapChannel({",
+      '  dialect, role: "station", identity: "CP1", fetch: fetch, destination: () => undefined,',
+      "});",
+      'const encoded = channel.encode({ kind: "call", messageId: "1", action: "Heartbeat", payload: {} });',
+      "console.log(JSON.stringify({ notTransmitted: encoded.error instanceof NotTransmittedError, same: Spi === NotTransmittedError }));",
+    ].join("\n"),
+  );
+  assert.deepEqual(JSON.parse(run(process.execPath, ["channel.mjs"], consumer)), {
+    notTransmitted: true,
+    same: true,
+  });
   assert.deepEqual(result, {
     request: "Heartbeat",
     response: { currentTime: "2026-01-01T00:00:00Z" },

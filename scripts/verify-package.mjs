@@ -962,6 +962,7 @@ try {
     "rpc/session",
     "testing/seeded-ids",
     "testing/virtual-time",
+    "transports/http-body",
     "transports/memory-link",
     "transports/websocket/attempt",
     "transports/websocket/authorize",

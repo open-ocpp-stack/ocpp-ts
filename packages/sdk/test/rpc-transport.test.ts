@@ -32,7 +32,10 @@ import { accepted, boot, countingIds, offer16 } from "./session-peer.js";
 const soap16 = defineOffer({ version: "1.6", binding: "soap", schemas: schemas16 });
 
 /** A channel that writes each message as its JSON, and whose peer the test plays. */
-function fakeChannel(abandon?: (messageId: string) => void) {
+function fakeChannel(
+  abandon?: (messageId: string) => void,
+  meta?: (message: OutboundMessage) => unknown,
+) {
   const writes: { readonly raw: string; readonly head: MessageHead | undefined }[] = [];
   const abandoned: string[] = [];
   let listener: ChannelListener | undefined;
@@ -43,7 +46,8 @@ function fakeChannel(abandon?: (messageId: string) => void) {
     },
     encode(message: OutboundMessage) {
       const payload: unknown = "payload" in message ? message.payload : message.details;
-      return { ok: true, value: { raw: JSON.stringify(message), payload } };
+      const value = { raw: JSON.stringify(message), payload };
+      return { ok: true, value: meta ? { ...value, meta: meta(message) } : value };
     },
     write(raw, head) {
       writes.push({ raw, head });
@@ -63,6 +67,7 @@ function open<const R extends "station" | "csms">(
     by?: Initiator;
     abandon?: (messageId: string) => void;
     deadlines?: { responseMs: number };
+    meta?: (message: OutboundMessage) => unknown;
   } = {},
 ) {
   const time = createVirtualTime();
@@ -82,7 +87,7 @@ function open<const R extends "station" | "csms">(
   ] as const) {
     onEvent(endpoint, type, (event) => void events.push(event));
   }
-  const fake = fakeChannel(options.abandon);
+  const fake = fakeChannel(options.abandon, options.meta);
   const opened = openLogicalSession(endpoint, role, {
     identity: "CP1",
     channel: fake.channel,
@@ -146,6 +151,27 @@ describe("a logical session", () => {
     expect(JSON.parse(writes[0]!.raw)).toMatchObject({ kind: "call", messageId: head.messageId });
     peer().message({ kind: "result", messageId: head.messageId, payload: accepted });
     expect(await outcome).toEqual({ ok: true, value: accepted });
+  });
+
+  it("hands each write the meta of its own encoding: CALL, result and error", async () => {
+    const tag = (message: OutboundMessage) => ({ of: `${message.kind}:${message.messageId}` });
+    const { session, peer, writes, time } = open("csms", { meta: tag });
+    onCall(session, "BootNotification", () => accepted);
+    peer().message({ kind: "call", messageId: "m1", action: "BootNotification", payload: boot });
+    peer().message({ kind: "call", messageId: "m2", action: "Unknown", payload: {} });
+    const outcome = call(session, "Reset", { type: "Soft" });
+    await time.advance(0);
+    const heads = writes.map(({ head }) => head!);
+    expect(heads).toEqual(
+      expect.arrayContaining([
+        { kind: "result", messageId: "m1", meta: { of: "result:m1" } },
+        { kind: "error", messageId: "m2", meta: { of: "error:m2" } },
+      ]),
+    );
+    const sent = heads.find(({ kind }) => kind === "call")!;
+    expect(sent.meta).toEqual({ of: `call:${sent.messageId}` });
+    peer().message({ kind: "result", messageId: sent.messageId, payload: { status: "Accepted" } });
+    expect(await outcome).toEqual({ ok: true, value: { status: "Accepted" } });
   });
 
   it("drains what it has in flight before its transport closes it", async () => {

@@ -4,6 +4,7 @@ import { createValidator } from "../../sdk/src/validation/index.js";
 import { schemas } from "../../sdk/src/validation/v16.js";
 import {
   SOAP12_NAMESPACE,
+  WSA_ADDRESSING_FAULT_ACTION,
   WSA_FAULT_ACTION,
   decodeSoap,
   encodeSoapFault,
@@ -498,6 +499,28 @@ describe("decodeSoap", () => {
         error: { reason: "invalid-body", faultCode: "Sender", path: "/meterStart" },
       });
     }
+  });
+
+  it("writes the WS-Addressing fault action when asked, and no other", () => {
+    const fault = encodeSoapFault({
+      code: "Sender",
+      reason: "Duplicate",
+      action: WSA_ADDRESSING_FAULT_ACTION,
+      addressing: { relatesTo: "urn:uuid:1" },
+    });
+    if (!fault.ok) throw new Error("not encoded");
+    expect(decoded(fault.value, "station")).toMatchObject({
+      kind: "fault",
+      addressing: { action: WSA_ADDRESSING_FAULT_ACTION, relatesTo: "urn:uuid:1" },
+    });
+    expect(
+      encodeSoapFault({
+        code: "Sender",
+        reason: "r",
+        action: "urn:other" as typeof WSA_FAULT_ACTION,
+        addressing: { relatesTo: "urn:uuid:1" },
+      }),
+    ).toEqual({ ok: false, error: { reason: "invalid-addressing", path: "Action" } });
   });
 
   it("reads a Fault, its subcodes and its addressing", () => {

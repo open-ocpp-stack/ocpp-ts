@@ -9,6 +9,11 @@ import { drainSession, openSession } from "./session.js";
 import type { NegotiatedSession } from "./session.js";
 
 export { createSoapEndpoint };
+// One entry point for a transport: the error the engine recognizes, and the
+// bounded reading of an HTTP body the Lab uses too.
+export { NotTransmittedError } from "./ports.js";
+export { discardBody, readBoundedBody } from "../transports/http-body.js";
+export type { BodyRead } from "../transports/http-body.js";
 export type {
   Channel,
   ChannelListener,
