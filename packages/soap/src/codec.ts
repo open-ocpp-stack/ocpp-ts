@@ -145,6 +145,11 @@ export interface SoapFaultOptions {
    * default, {@link WSA_ADDRESSING_FAULT_ACTION} for a fault WS-Addressing defines.
    */
   readonly action?: typeof WSA_FAULT_ACTION | typeof WSA_ADDRESSING_FAULT_ACTION;
+  /**
+   * The action a `wsa:ActionNotSupported` fault reports, written as the
+   * `wsa:ProblemAction` detail (WS-Addressing 1.0 SOAP Binding §6.4.1).
+   */
+  readonly problemAction?: string;
 }
 
 /**
@@ -184,6 +189,13 @@ export interface SoapDecodeFailure {
   readonly faultCode: SoapFaultCode;
   /** The header block or JSON Pointer of the payload refused, when there is one. */
   readonly path?: string;
+  /**
+   * With the `reply` option only: the `MessageID` and `Action` of a refused
+   * message, when its headers could be read: what the Fault owed relates to, and the `wsa:ProblemAction` of an
+   * `unknown-operation`. Peer values, for addressing that Fault only: never put
+   * them in an event, an error or a log.
+   */
+  readonly reply?: { readonly messageId?: string; readonly action?: string };
 }
 
 export interface SoapRequestHeaders {
@@ -235,6 +247,11 @@ export interface SoapDecodeOptions {
    */
   readonly role: Role;
   readonly limits?: SoapLimits;
+  /**
+   * Gives a failure the `reply` its Fault is addressed with: off by default, so
+   * that a failure names no value of the message unless the caller asks.
+   */
+  readonly reply?: boolean;
 }
 
 const peerOf = (role: Role): Role => (role === "station" ? "csms" : "station");
@@ -317,6 +334,10 @@ export function encodeSoapFault(options: SoapFaultOptions): Result<string, SoapE
     const invalid = checkReplyAddressing(options.addressing);
     if (invalid !== undefined) return invalid;
   }
+  if (options.problemAction !== undefined) {
+    const invalid = checkAddressing([["ProblemAction", options.problemAction, true]]);
+    if (invalid !== undefined) return invalid;
+  }
   // xsd:language, as SOAP 1.2 Part 1 §5.4.2.1 types xml:lang.
   if (typeof lang !== "string" || !/^[A-Za-z]{1,8}(?:-[A-Za-z0-9]{1,8})*$/.test(lang)) {
     return fail({ reason: "invalid-text" });
@@ -365,7 +386,11 @@ export function encodeSoapFault(options: SoapFaultOptions): Result<string, SoapE
       (headers.length === 0 ? "" : `<s:Header>${headers.join("")}</s:Header>`) +
       `<s:Body><s:Fault><s:Code>${code}</s:Code><s:Reason>` +
       `<s:Text xml:lang="${escapeXml(lang)}">${escapeXml(options.reason)}</s:Text>` +
-      `</s:Reason></s:Fault></s:Body></s:Envelope>`,
+      `</s:Reason>` +
+      (options.problemAction === undefined
+        ? ""
+        : `<s:Detail><a:ProblemAction><a:Action>${escapeXml(options.problemAction)}</a:Action></a:ProblemAction></s:Detail>`) +
+      `</s:Fault></s:Body></s:Envelope>`,
   };
 }
 
@@ -560,6 +585,7 @@ function plainDecimal(value: number): string {
 // ---------------------------------------------------------------- decoding
 
 class DecodeError {
+  reply?: { messageId?: string; action?: string } | undefined;
   constructor(
     readonly reason: SoapDecodeRefusal,
     readonly faultCode: SoapFaultCode,
@@ -602,6 +628,7 @@ export function decodeSoap(
       reason: error.reason,
       faultCode: error.faultCode,
       ...(error.path === undefined ? {} : { path: error.path }),
+      ...(options.reply === true && error.reply !== undefined && { reply: error.reply }),
     });
   }
 }
@@ -637,6 +664,37 @@ function decodeEnvelope(dialect: SoapDialect, root: XmlElement, role: Role): Soa
     throw refuse("not-an-envelope");
   }
   if (header !== undefined) checkEnvelopeAttributes(header);
+  try {
+    return decodeBody(dialect, header, body, role);
+  } catch (error) {
+    if (error instanceof DecodeError) error.reply = replyOf(header, dialect.services[role]);
+    throw error;
+  }
+}
+
+/** The `MessageID` and `Action` of a refused message, if its headers read; else none. */
+function replyOf(
+  header: XmlElement | undefined,
+  own: SoapService,
+): { messageId?: string; action?: string } | undefined {
+  try {
+    const { messageId, action } = readHeaders(header, new Set([own.namespace]));
+    if (messageId === undefined && action === undefined) return undefined;
+    return {
+      ...(messageId === undefined ? {} : { messageId }),
+      ...(action === undefined ? {} : { action }),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+function decodeBody(
+  dialect: SoapDialect,
+  header: XmlElement | undefined,
+  body: XmlElement,
+  role: Role,
+): SoapMessage {
   checkEnvelopeAttributes(body);
   const [content, ...extra] = body.children;
   if (content === undefined || extra.length > 0) throw refuse("not-an-envelope");
