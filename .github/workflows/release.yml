@@ -1,11 +1,22 @@
 name: Release
-# Publishes a 0.0.1-alpha.N prerelease of the SDK to npm under the `next`
+# Stages a 0.0.1-alpha.N prerelease of the SDK on npm under the `next`
 # dist-tag (#338), never `latest`: the stable release is #41. The SOAP package
 # stays private and is not published.
+#
+# Nothing goes live from here. GitHub enforces neither rulesets nor environment
+# reviewers on this private repository (docs/merge-policy.md), so the approval
+# of a release is npm's: a maintainer approves the staged version with 2FA.
+#
+# - A tag push builds and verifies the tagged commit, which must be on main,
+#   then stages that tarball, or, for a version npm already has (the bootstrap
+#   one), checks that npm serves these exact bytes.
+# - A manual run on main builds and verifies only, and sends nothing to npm:
+#   it gives the bootstrap tarball (CONTRIBUTING.md).
 on:
   push:
     tags:
       - "v0.0.1-alpha.*"
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -14,8 +25,7 @@ concurrency:
 jobs:
   npm:
     runs-on: ubuntu-latest
-    # The trusted publisher configured on npm names this environment: its
-    # protection rules decide who may publish.
+    # The trusted publisher configured on npm names this environment.
     environment: npm
     permissions:
       contents: read
@@ -25,7 +35,19 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Every branch, for the ancestry check against main.
+          fetch-depth: 0
           persist-credentials: false
+      - name: Check that the commit is on main
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$EVENT" = workflow_dispatch ] && [ "$REF" != refs/heads/main ]; then
+            echo "A manual run builds the bootstrap tarball of main only, not $REF" >&2
+            exit 1
+          fi
+          git merge-base --is-ancestor HEAD origin/main
       # No cache in a publishing job: a cache written by another ref could
       # change what is built here.
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
@@ -35,27 +57,50 @@ jobs:
           test "$(mise exec -- node --version)" = "v26.13.1"
           test "$(mise exec -- bun --version)" = "1.4.5"
       - name: Check that the tag is the manifest's prerelease
+        id: version
         env:
+          EVENT: ${{ github.event_name }}
           TAG: ${{ github.ref_name }}
-        run: mise exec -- node scripts/check-release-tag.mjs "$TAG"
+        run: |
+          if [ "$EVENT" = push ]; then
+            version=$(mise exec -- node scripts/check-release-tag.mjs "$TAG")
+          else
+            version=$(mise exec -- node -p 'require("./packages/sdk/package.json").version')
+            mise exec -- node scripts/check-release-tag.mjs "v$version" > /dev/null
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - run: mise exec -- bun install --frozen-lockfile --linker isolated
       - run: mise exec -- bun run check
       - run: mise exec -- bun run test
       - run: mise exec -- bun run build
       # package:verify packs the SDK, installs that tarball in Node and Bun
-      # consumers, and copies it to OCPP_PACK_DIR: the bytes published below
-      # are the bytes it verified.
+      # consumers, and copies it to OCPP_PACK_DIR: the bytes staged below are
+      # the bytes it verified.
       - name: Verify the tarball in external Node and Bun projects
         env:
           OCPP_PACK_DIR: ${{ runner.temp }}/release
         run: |
           mise install node@22.13.0 node@24.0.0 node@24.22.3 node@26.0.0
           mise exec -- bun run package:verify 22.13.0 24.0.0 24.22.3 26.0.0
-      - name: Publish under next
+      # The bundled npm of Node.js 26.13.1 is 11.20.0; `npm stage` needs 11.15.0.
+      - name: Stage under next, or check the version npm has
         env:
           OCPP_PACK_DIR: ${{ runner.temp }}/release
-          TAG: ${{ github.ref_name }}
+          EVENT: ${{ github.event_name }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          tarball="$OCPP_PACK_DIR/open-ocpp-stack-ocpp-ts-${TAG#v}.tgz"
-          test -f "$tarball"
-          mise exec -- npm publish "$tarball" --tag next --access public
+          mode=()
+          if [ "$EVENT" = workflow_dispatch ]; then mode=(--build-only); fi
+          mise exec -- node scripts/release-npm.mjs \
+            "$OCPP_PACK_DIR/open-ocpp-stack-ocpp-ts-$VERSION.tgz" "$VERSION" \
+            "$OCPP_PACK_DIR/evidence.json" "${mode[@]}"
+      # The internal record of the release while npm has no provenance for it:
+      # the commit, the digests and the files of the tarball, and the tarball.
+      - name: Keep the tarball and its evidence
+        if: ${{ !cancelled() && steps.version.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ steps.version.outputs.version }}
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
+          retention-days: 90

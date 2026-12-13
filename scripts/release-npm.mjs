@@ -1,0 +1,142 @@
+// Stages the verified SDK tarball on npm under `next`, or checks that a version
+// already on npm is that tarball (#338). Writes the release evidence either way.
+//
+// Staged publishing puts nothing live: a maintainer approves the staged version
+// with 2FA on npm (`npm stage approve`), which is the protection of a release
+// while GitHub enforces neither rulesets nor environment reviewers on this
+// private repository (docs/merge-policy.md).
+//
+// A version already on npm is the bootstrap one, published by hand before a
+// trusted publisher can be configured (CONTRIBUTING.md), from the tarball a
+// `--build-only` run of the workflow built and verified on main: its tag then
+// stages nothing, and passes only when the tarball built from the tagged commit
+// is byte for byte the one npm serves.
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { basename } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const NAME = "@open-ocpp-stack/ocpp-ts";
+
+/** The digests of a tarball, `integrity` as npm writes `dist.integrity`. */
+export function digests(bytes) {
+  return {
+    integrity: "sha512-" + createHash("sha512").update(bytes).digest("base64"),
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+    bytes: bytes.length,
+  };
+}
+
+/**
+ * Reads what `npm view <name>@<version> dist.integrity --json` answered:
+ * the integrity of a published version, `null` when npm has no such version or
+ * package, or a thrown error for any other answer, so that a registry outage is
+ * never taken for an absent version.
+ */
+export function publishedIntegrity({ status, stdout, stderr }) {
+  if (status === 0) {
+    const text = stdout.trim();
+    if (text === "") return null;
+    const value = JSON.parse(text);
+    if (typeof value !== "string" || !value.startsWith("sha512-")) {
+      throw new Error(`Unexpected integrity from npm: ${text}`);
+    }
+    return value;
+  }
+  if (/\bE404\b/.test(stdout + stderr)) return null;
+  throw new Error(`npm view failed (${status}): ${stderr.trim() || stdout.trim()}`);
+}
+
+/**
+ * Stages the tarball, or checks the version npm already has.
+ * @param {object} release
+ * @param {string} release.tarball the path of the tarball package:verify checked
+ * @param {string} release.version the version of the tag
+ * @param {(args: string[]) => { status: number | null, stdout: string, stderr: string }} release.npm
+ * @param {boolean} [release.buildOnly] describe the tarball, and call no npm command
+ * @returns {{ outcome: "built" | "staged" | "already-published", digests: object, output?: string }}
+ */
+export function release({ tarball, version, npm, buildOnly = false }) {
+  const expected = `open-ocpp-stack-ocpp-ts-${version}.tgz`;
+  if (basename(tarball) !== expected) {
+    throw new Error(`Expected the tarball ${expected}, got ${basename(tarball)}`);
+  }
+  const built = digests(readFileSync(tarball));
+  if (buildOnly) return { outcome: "built", digests: built };
+  const published = publishedIntegrity(
+    npm(["view", `${NAME}@${version}`, "dist.integrity", "--json"]),
+  );
+  if (published !== null) {
+    if (published !== built.integrity) {
+      throw new Error(
+        `${NAME}@${version} is on npm with ${published}, and the tagged commit builds ${built.integrity}`,
+      );
+    }
+    return { outcome: "already-published", digests: built };
+  }
+  const staged = npm(["stage", "publish", tarball, "--tag", "next", "--access", "public"]);
+  if (staged.status !== 0) {
+    throw new Error(`npm stage publish failed (${staged.status}): ${staged.stderr.trim()}`);
+  }
+  return { outcome: "staged", digests: built, output: (staged.stdout + staged.stderr).trim() };
+}
+
+/** The files of a tarball, as `tar` lists them. */
+function listFiles(tarball) {
+  const listed = spawnSync("tar", ["-tzf", tarball], { encoding: "utf8" });
+  if (listed.status !== 0) throw new Error(`tar failed: ${listed.stderr}`);
+  return listed.stdout.split("\n").filter(Boolean).sort();
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const [tarball, version, evidencePath, flag] = process.argv.slice(2);
+  if (!tarball || !version || !evidencePath || (flag !== undefined && flag !== "--build-only")) {
+    console.error("Usage: release-npm.mjs <tarball> <version> <evidence.json> [--build-only]");
+    process.exit(2);
+  }
+  const npm = (args) => {
+    const { status, stdout, stderr } = spawnSync("npm", args, { encoding: "utf8" });
+    return { status, stdout, stderr };
+  };
+  try {
+    const result = release({ tarball, version, npm, buildOnly: flag === "--build-only" });
+    const { GITHUB_SHA, GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID } = process.env;
+    const evidence = {
+      package: NAME,
+      version,
+      distTag: "next",
+      outcome: result.outcome,
+      commit: GITHUB_SHA ?? null,
+      run: GITHUB_RUN_ID
+        ? `${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}`
+        : null,
+      tarball: basename(tarball),
+      ...result.digests,
+      files: listFiles(tarball),
+      npmOutput: result.output ?? null,
+    };
+    writeFileSync(evidencePath, JSON.stringify(evidence, null, 2) + "\n");
+    const summary = [
+      `## ${NAME}@${version}: ${result.outcome}`,
+      "",
+      `- commit: \`${evidence.commit}\``,
+      `- integrity: \`${evidence.integrity}\``,
+      `- sha256: \`${evidence.sha256}\``,
+      `- files: ${evidence.files.length}, ${evidence.bytes} bytes`,
+      "",
+      {
+        built: "Nothing was sent to npm: this is the bootstrap tarball (CONTRIBUTING.md).",
+        staged:
+          "Nothing is live yet: check `npm stage download` against these digests, then `npm stage approve <stage-id>` with 2FA.",
+        "already-published": "The version npm serves is the tarball of this commit.",
+      }[result.outcome],
+    ].join("\n");
+    console.log(summary);
+    if (process.env.GITHUB_STEP_SUMMARY)
+      appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary + "\n");
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : error);
+    process.exit(1);
+  }
+}
