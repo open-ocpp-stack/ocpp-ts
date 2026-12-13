@@ -15,18 +15,18 @@ two independent OCPP 1.6S implementations, in two different roles:
 
 A compatibility profile that would accept Java-OCA-OCPP's deviations is
 [#337](https://github.com/open-ocpp-stack/ocpp-ts/issues/337), not
-implemented. Until a positive peer passes in CI, no external interoperability
-of the SOAP transport is claimed, and
+implemented. The nominal station path passes against SteVe in CI (`S-steve-16`); the
+CSMS role has no positive peer yet, so
 [#30](https://github.com/open-ocpp-stack/ocpp-ts/issues/30) stays open.
 
 ## Cells
 
-| Cell                 | SDK role | Peer                                             | Exchanges                                                                           | Expected                                | Evidence                                       |
-| -------------------- | -------- | ------------------------------------------------ | ----------------------------------------------------------------------------------- | --------------------------------------- | ---------------------------------------------- |
-| `S-steve-16`         | Station  | SteVe 3.15.0 CSMS, by digest in the compose file | BootNotification (Accepted), Heartbeat, StatusNotification                          | every CALL answered                     | recorded by the first CI run                   |
-| `S-steve-16-unknown` | Station  | SteVe 3.15.0 CSMS, by digest in the compose file | BootNotification, Heartbeat, StatusNotification, from a station SteVe does not know | boot Rejected, every later CALL refused | recorded by the first CI run                   |
-| `S-oca-16`           | Station  | Java-OCA-OCPP `ocpp16s` 2.0 CSMS                 | BootNotification, Heartbeat, StatusNotification                                     | none answered                           | [`S-oca-16.json`](evidence/soap/S-oca-16.json) |
-| `C-oca-16`           | CSMS     | Java-OCA-OCPP `ocpp16s` 2.0 station              | BootNotification, Heartbeat                                                         | none accepted                           | [`C-oca-16.json`](evidence/soap/C-oca-16.json) |
+| Cell                 | SDK role | Peer                                             | Exchanges                                                                           | Expected                                | Evidence                                                           |
+| -------------------- | -------- | ------------------------------------------------ | ----------------------------------------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------ |
+| `S-steve-16`         | Station  | SteVe 3.15.0 CSMS, by digest in the compose file | BootNotification (Accepted), Heartbeat, StatusNotification                          | every CALL answered                     | [`S-steve-16.json`](evidence/soap/S-steve-16.json)                 |
+| `S-steve-16-unknown` | Station  | SteVe 3.15.0 CSMS, by digest in the compose file | BootNotification, Heartbeat, StatusNotification, from a station SteVe does not know | boot Rejected, every later CALL refused | [`S-steve-16-unknown.json`](evidence/soap/S-steve-16-unknown.json) |
+| `S-oca-16`           | Station  | Java-OCA-OCPP `ocpp16s` 2.0 CSMS                 | BootNotification, Heartbeat, StatusNotification                                     | none answered                           | [`S-oca-16.json`](evidence/soap/S-oca-16.json)                     |
+| `C-oca-16`           | CSMS     | Java-OCA-OCPP `ocpp16s` 2.0 station              | BootNotification, Heartbeat                                                         | none accepted                           | [`C-oca-16.json`](evidence/soap/C-oca-16.json)                     |
 
 SteVe registers an unknown station at its WebSocket handshake only. Over
 SOAP, the BootNotification of a station missing from its database is
@@ -41,6 +41,25 @@ and subcodes), the actions it sent
 (`sent`), the status and Fault of each answer it gave (`answers`) and the
 peer's events (`peer`), normalised: ports, UUIDs and times are replaced, keys
 sorted, so that two runs compare byte for byte.
+
+`S-steve-16` is the first external interoperability of the SOAP transport:
+SteVe accepts the boot and answers the Heartbeat and the StatusNotification,
+each with HTTP 200 and its WSDL action.
+
+`S-steve-16-unknown` shows how SteVe, on Apache CXF, writes a Fault, and that
+the SDK does not read it as one today: both calls fail `invalid-response`
+(`action-mismatch`), not as the `Sender`/`SecurityError` Fault SteVe sent.
+The Fault deviates from what the codec accepts in two ways:
+
+- its `wsa:Action` is CXF's default for an undeclared fault,
+  `urn://Ocpp/Cs/2015/10/:CentralSystemService:Heartbeat:Fault:SoapFault`,
+  where the codec accepts only the two WS-Addressing fault actions, since the
+  WSDLs declare no fault;
+- it is carried with HTTP 500, where SOAP 1.2 Part 2 §7.5.2.2 gives 400 to a
+  `Sender` Fault, and the channel requires that status.
+
+Whether the SDK should read such a Fault is an open decision; the cell
+records the current behaviour, and a change to it changes the evidence.
 
 What the negative cells show today:
 
