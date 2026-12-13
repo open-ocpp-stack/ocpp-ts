@@ -13,7 +13,13 @@ import type { SessionEvents } from "./events.js";
 import { createHistory } from "./history.js";
 import { createInFlight } from "./in-flight.js";
 import type { Orphans } from "./orphans.js";
-import type { Channel, InboundMessage, OutboundMessage, RefusedMessage } from "./messages.js";
+import type {
+  Channel,
+  EncodedMessage,
+  InboundMessage,
+  OutboundMessage,
+  RefusedMessage,
+} from "./messages.js";
 import { compose } from "./middleware.js";
 import type { ReplyFailure } from "./operations.js";
 import type { Outbound } from "./outbound.js";
@@ -94,6 +100,8 @@ type AnswerMessage = Extract<ReplyMessage, { kind: "result" | "error" }>;
 interface Answer {
   readonly message: AnswerMessage;
   readonly raw: string;
+  /** As `EncodedMessage.meta`. */
+  readonly meta: unknown;
   /** The payload, or the details of an error, as the receiver reads it. */
   readonly payload: unknown;
 }
@@ -219,7 +227,7 @@ export function createInbound({
   /** Hands a reply over, in its turn. `started` is that of `OutboundText`. */
   readonly post: (
     message: ReplyMessage,
-    raw: string,
+    encoded: Pick<EncodedMessage, "raw" | "meta">,
     started?: () => void,
   ) => Promise<Result<void, unknown>>;
   /** As `Outbound.receive`. */
@@ -266,9 +274,13 @@ export function createInbound({
   }
 
   /** Not after the end. A reply handed over before it still tells its failure. */
-  async function write(message: ReplyMessage, raw: string, started?: () => void): Promise<void> {
+  async function write(
+    message: ReplyMessage,
+    encoded: Pick<EncodedMessage, "raw" | "meta">,
+    started?: () => void,
+  ): Promise<void> {
     if (ended()) return;
-    const written = await post(message, raw, started);
+    const written = await post(message, encoded, started);
     if (written.ok) return;
     const { kind, messageId } = message;
     emit({ type: "write-failure", messageType: messageTypes[kind], messageId });
@@ -279,7 +291,7 @@ export function createInbound({
     if (ended()) return;
     const encoded = encode(message);
     if (!encoded.ok) throw encoded.error;
-    await write(message, encoded.value.raw);
+    await write(message, encoded.value);
   }
 
   /** The code that refuses an incoming action before its payload. Not async: it delays no handler. */
@@ -472,12 +484,12 @@ export function createInbound({
       if (!message) return undefined;
       const encoded = encode(message);
       if (!encoded.ok) return undefined;
-      const { raw, payload } = encoded.value;
+      const { raw, payload, meta } = encoded.value;
       if (!fits(raw)) return undefined;
       if (message.kind === "result" && check(offer, action, "response", payload, context)) {
         return undefined;
       }
-      return { message, raw, payload };
+      return { message, raw, payload, meta };
     } catch {
       // What cannot be checked is not sent.
       return undefined;
@@ -538,9 +550,13 @@ export function createInbound({
   }
 
   /** The peer may refuse a CALLRESULT from the start of its write. */
-  function give({ message, raw }: Answer, { messageId, action }: IncomingAction): Promise<void> {
-    const recorded = callResultError && message.kind === "result";
-    return write(message, raw, recorded ? () => results.record(messageId, action) : undefined);
+  function give(answer: Answer, { messageId, action }: IncomingAction): Promise<void> {
+    const recorded = callResultError && answer.message.kind === "result";
+    return write(
+      answer.message,
+      answer,
+      recorded ? () => results.record(messageId, action) : undefined,
+    );
   }
 
   async function handle(incoming: IncomingAction, payload: Payload): Promise<void> {

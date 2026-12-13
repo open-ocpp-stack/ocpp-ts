@@ -39,8 +39,9 @@ trust, authentication and TLS are #31's.
 Chosen option: a separate package on `fast-xml-parser`, chosen by the owner on
 2026-12-12. It is the only option whose JSON-only consumer is the SDK tarball alone,
 which `verify-package.mjs` already proves; the SOAP package declares its own
-dependency and the SDK as a peer, imports the SDK for types only, and
-`verify-soap-package.mjs` checks both from a clean consumer.
+dependency and the SDK as a peer, and `verify-soap-package.mjs` checks both from a
+clean consumer. Which SDK modules the package may load at run time is the
+amendment below.
 
 ### The codec
 
@@ -51,7 +52,9 @@ dependency and the SDK as a peer, imports the SDK for types only, and
   require with `wsaw:UsingAddressing`): `Action` on every message, `MessageID` on a
   request, `RelatesTo` on a response (WS-Addressing Core §3.2, §3.4), `To`, `From`
   and `ReplyTo` read when present. A Fault answering a request carries
-  `WSA_FAULT_ACTION` (WS-Addressing SOAP Binding §6). `Action` must be the one the
+  `WSA_FAULT_ACTION` (WS-Addressing SOAP Binding §6), or
+  `WSA_ADDRESSING_FAULT_ACTION` when it reports a WS-Addressing fault (an
+  `InvalidAddressingHeader` and its subcodes, WS-Addressing SOAP Binding §6.4). `Action` must be the one the
   WSDL gives the body element.
 - `chargeBoxIdentity`, the header each WSDL binds to every input, is required on a
   request, in the namespace of the service called.
@@ -109,6 +112,28 @@ What the codec adds to `fast-xml-parser` stops there: namespace resolution and t
 checks it implies, which the parser does not do, and the policy above. It is not
 meant to grow into a validating XML reader; a requirement beyond these is a reason
 to reconsider the parser, recorded here, rather than one more check around it.
+
+### Amendment: run-time imports of the SDK (2026-12-13)
+
+Accepted by the owner on 2026-12-13, in the review of the SOAP channel (#334).
+The record first said the package imports the SDK for types only. That holds for
+the codec and no longer for the transport:
+
+- The codec (`codec`, `dialect`, `xml`, `v16`, `generated/v16`, `index`) imports
+  the SDK for types only. Decoding and encoding load nothing of the SDK.
+- The transport (`channel`, then the server and endpoints of #31) loads the SDK at
+  run time through one entry point, `@open-ocpp-stack/ocpp-ts/rpc/transport`, the
+  transport SPI of [ADR 0019](0019-soap-transport-and-callbacks.md). It needs the
+  SDK's own `NotTransmittedError`, whose `instanceof` the engine relies on, and the
+  bounded body reader the Lab uses (`readBoundedBody`, `discardBody`); the SPI
+  re-exports both, so the package never reaches `/rpc` or `/lab` for them.
+- `verify-soap-package.mjs` keeps an allowlist per module: a module not in it
+  loads nothing of the SDK, and the channel loads `/rpc/transport` only. The
+  consumer check proves the re-exported class is the SDK's.
+
+Applications still import neither: `createSoapStation` and `createSoapCsms` (#31,
+lot 4) are what the package exposes, and `/rpc/transport` stays an integration
+entry point.
 
 ### Consequences
 

@@ -14,6 +14,9 @@ type, and has no plugin mechanism: a transport imports it explicitly.
 | `openLogicalSession`    | the session of a logical connection on a SOAP endpoint, over the `Channel` the transport gives           |
 | `drainLogicalSession`   | waits for what a session has in flight, as a closing transport does                                      |
 | `Channel` and its types | `encode`, `write(raw, head)`, `subscribe`, `abandon`; the listener's `lost`; the messages; `MessageHead` |
+| `NotTransmittedError`   | the SDK's class, re-exported so that a transport loads `/rpc/transport` only                             |
+| `readBoundedBody`       | reads an HTTP body stream up to a byte bound, under a signal; cancels and releases it past the bound     |
+| `discardBody`           | cancels a body that will not be read                                                                     |
 
 ## Offers and endpoints of a binding
 
@@ -39,6 +42,12 @@ streams) count the UTF-8 bytes of the text `encode` gives, whatever the binding.
 `encode` runs before the payload is checked and before the message waits its turn:
 a channel creates no network resource there.
 
+`encode` may attach `meta` to what it returns: opaque to the engine, which hands it
+back as `head.meta` in the `write` of that same encoding, CALL, result or error. A
+channel uses it to carry what its write needs (the destination it encoded for, the
+status of a reply) and to refuse a text it did not encode, without a cache keyed by
+the text.
+
 ### Message ids and exchanges
 
 The `messageId` of a channel's messages is the engine's correlation key, which a
@@ -51,16 +60,17 @@ and admits one exchange per WS-Addressing `MessageID` in progress (ADR 0019).
 
 ### A CALL on an exchange of its own
 
-| Moment       | Contract                                                                                                                                                     |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `write`      | resolves once the request is handed to the client, without waiting for its response: the outbound queue, replies included, is never held by an HTTP exchange |
-| The response | delivered through `ChannelListener.message`, as a reply of the CALL's id, or a refused reply (`invalid-response`)                                            |
-| A failure    | `ChannelListener.lost(messageId, cause)`: that CALL alone settles, `transport` on a `NotTransmittedError`, `outcome-unknown` otherwise; the session stays    |
-| Giving up    | a CALL that ends without its reply (canceled, a deadline, the end) calls `Channel.abandon(messageId)`: the channel stops the local exchange, never the peer  |
-| The end      | the channel releases every exchange in progress before it tells `closed`                                                                                     |
+| Moment       | Contract                                                                                                                                                                                                                       |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `write`      | resolves once the request is handed to the client, without waiting for its response: the outbound queue, replies included, is never held by an HTTP exchange                                                                   |
+| The response | delivered through `ChannelListener.message`, as a reply of the CALL's id, or a refused reply (`invalid-response`)                                                                                                              |
+| A failure    | `ChannelListener.lost(messageId, cause)`: that CALL alone settles, `transport` on a `NotTransmittedError`, `outcome-unknown` otherwise; the session stays                                                                      |
+| Giving up    | a CALL that ends without its reply (canceled, a deadline, the end) calls `Channel.abandon(messageId)`: the channel stops the local exchange, never the peer, and tells `lost` at once, whatever its client does with the abort |
+| The end      | the channel releases every exchange in progress before it tells `closed`                                                                                                                                                       |
 
 A lost CALL gives its place to the next one at once; a canceled CALL keeps it until its
-exchange is lost or its response deadline elapses, as on OCPP-J. Both methods are for
+exchange is lost or its response deadline elapses, as on OCPP-J. The SOAP channel loses
+an abandoned exchange at once, so its place is free in the next microtask. Both methods are for
 bindings of that shape: the OCPP-J channel never calls `lost` and has no `abandon`.
 
 ## Logical connections

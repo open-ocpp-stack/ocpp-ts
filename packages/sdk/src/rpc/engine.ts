@@ -9,7 +9,7 @@ import type { SessionEvents } from "./events.js";
 import type { History } from "./history.js";
 import { check, createInbound, responseContext } from "./inbound.js";
 import type { Handler, Handling, PendingCall } from "./inbound.js";
-import type { Channel, OutboundMessage } from "./messages.js";
+import type { Channel, EncodedMessage, MessageHead, OutboundMessage } from "./messages.js";
 import type {
   Operation,
   CallResultErrorFailure,
@@ -176,9 +176,7 @@ export function createEngine({
    * Encodes a CALL or a SEND, then checks the text: what the caller's object
    * returns to another read, or later, does not change the message.
    */
-  function prepare(
-    message: ActionMessage,
-  ): Result<{ readonly raw: string; readonly payload: unknown }, SendFailure> {
+  function prepare(message: ActionMessage): Result<EncodedMessage, SendFailure> {
     const encoded = channel.encode(message);
     if (!encoded.ok) return { ok: false, error: { kind: "transport", cause: encoded.error } };
     const kind = message.kind === "call" ? "request" : "send";
@@ -186,16 +184,20 @@ export function createEngine({
     return failure ? { ok: false, error: { kind: "invalid-payload", failure } } : encoded;
   }
 
+  /** What the write of `message` is told, with the `meta` its encoding gave. */
+  const headOf = ({ kind, messageId }: OutboundMessage, meta: unknown): MessageHead =>
+    meta === undefined ? { kind, messageId } : { kind, messageId, meta };
+
   /** Writes a message that waits for no reply, in its turn. */
   function post(
     message: OutboundMessage,
-    raw: string,
+    { raw, meta }: Pick<EncodedMessage, "raw" | "meta">,
     options?: Pick<OutboundText, "signal" | "writeMs" | "started">,
   ) {
     const { outcome } = outbound.post({
       ...options,
       raw,
-      head: { kind: message.kind, messageId: message.messageId },
+      head: headOf(message, meta),
       ...(message.kind === "send" && { messageId: message.messageId }),
       queued: queued(message),
       refused: refused(message),
@@ -215,12 +217,12 @@ export function createEngine({
     }
     const prepared = prepare(message);
     if (!prepared.ok) return refusedOperation(messageId, prepared.error);
-    const { raw, payload } = prepared.value;
+    const { raw, payload, meta } = prepared.value;
     return outbound.submit({
       ...options,
       messageId,
       raw,
-      head: { kind: "call", messageId },
+      head: headOf(message, meta),
       context: { action, context: responseContext(action, payload) },
       queued: queued(message),
       refused: refused(message),
@@ -249,9 +251,9 @@ export function createEngine({
     scope,
     handlers,
     encode: (message) => channel.encode(message),
-    post(message, raw, started) {
+    post(message, encoded, started) {
       try {
-        return post(message, raw, { started });
+        return post(message, encoded, { started });
       } catch (cause) {
         // A scheduler that throws. No caller can be told, unlike that of a SEND.
         return Promise.resolve({ ok: false, error: { kind: "transport", cause } });
@@ -304,7 +306,7 @@ export function createEngine({
       const message = { kind: "send", messageId, action, payload } as const;
       const prepared = prepare(message);
       if (!prepared.ok) return prepared;
-      const posted = await post(message, prepared.value.raw, options);
+      const posted = await post(message, prepared.value, options);
       return posted.ok ? { ok: true, value: { messageId, written: true } } : posted;
     },
     async callResultError(messageId, code, description, details) {
@@ -321,7 +323,7 @@ export function createEngine({
       const sent = fits ? encoded : channel.encode(fallback);
       if (!sent.ok) return { ok: false, error: { kind: "transport", cause: sent.error } };
       // Only its kind and its id are read: those of both.
-      const posted = await post(fallback, sent.value.raw);
+      const posted = await post(fallback, sent.value);
       return posted.ok
         ? { ok: true, value: { messageId: id, written: true, replaced: !fits } }
         : posted;

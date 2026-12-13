@@ -20,8 +20,11 @@ export const WSA_ANONYMOUS = "http://www.w3.org/2005/08/addressing/anonymous";
 /** The action of a SOAP Fault (WS-Addressing SOAP Binding §6). */
 export const WSA_FAULT_ACTION = "http://www.w3.org/2005/08/addressing/soap/fault";
 const WSA_REPLY = "http://www.w3.org/2005/08/addressing/reply";
-/** The action of a fault WS-Addressing itself defines (WS-Addressing Core §6). */
-const WSA_GENERIC_FAULT_ACTION = "http://www.w3.org/2005/08/addressing/fault";
+/**
+ * The action of a fault WS-Addressing itself defines, such as an invalid
+ * addressing header (WS-Addressing SOAP Binding §6).
+ */
+export const WSA_ADDRESSING_FAULT_ACTION = "http://www.w3.org/2005/08/addressing/fault";
 // The roles of SOAP 1.2 Part 1 §2.2: an endpoint of OCPP-S is the ultimate
 // receiver and the next node, and plays no other.
 const ROLE_NEXT = `${SOAP12_NAMESPACE}/role/next`;
@@ -137,6 +140,11 @@ export interface SoapFaultOptions {
   readonly lang?: string;
   /** Present when the fault answers a request whose `MessageID` was read. */
   readonly addressing?: SoapReplyAddressing;
+  /**
+   * The `Action` of a fault that answers a request: {@link WSA_FAULT_ACTION} by
+   * default, {@link WSA_ADDRESSING_FAULT_ACTION} for a fault WS-Addressing defines.
+   */
+  readonly action?: typeof WSA_FAULT_ACTION | typeof WSA_ADDRESSING_FAULT_ACTION;
 }
 
 /**
@@ -299,6 +307,10 @@ export function encodeSoapResponse<V extends SoapVersion, S extends Role, A exte
 /** Writes a SOAP 1.2 Fault, with its WS-Addressing headers when it answers a request. */
 export function encodeSoapFault(options: SoapFaultOptions): Result<string, SoapEncodeFailure> {
   if (!FAULT_CODES.includes(options.code)) return fail({ reason: "invalid-text" });
+  const action = options.action ?? WSA_FAULT_ACTION;
+  if (action !== WSA_FAULT_ACTION && action !== WSA_ADDRESSING_FAULT_ACTION) {
+    return fail({ reason: "invalid-addressing", path: "Action" });
+  }
   const lang = options.lang ?? "en";
   const subcodes = options.subcodes ?? [];
   if (options.addressing !== undefined) {
@@ -345,7 +357,7 @@ export function encodeSoapFault(options: SoapFaultOptions): Result<string, SoapE
   const headers =
     options.addressing === undefined
       ? []
-      : [wsa("Action", WSA_FAULT_ACTION), ...replyHeaders(options.addressing)];
+      : [wsa("Action", action), ...replyHeaders(options.addressing)];
   return {
     ok: true,
     value:
@@ -639,7 +651,7 @@ function decodeEnvelope(dialect: SoapDialect, root: XmlElement, role: Role): Soa
     if (
       headers.action !== undefined &&
       headers.action !== WSA_FAULT_ACTION &&
-      headers.action !== WSA_GENERIC_FAULT_ACTION
+      headers.action !== WSA_ADDRESSING_FAULT_ACTION
     ) {
       throw refuse("action-mismatch", "Action");
     }
