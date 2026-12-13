@@ -872,18 +872,6 @@
           "listVersion": 1,
           "localAuthorisationList": [
             {
-              "idTag": "TAG-1",
-              "idTagInfo": {
-                "status": "Accepted"
-              }
-            },
-            {
-              "idTag": "TAG-2",
-              "idTagInfo": {
-                "status": "Blocked"
-              }
-            },
-            {
               "idTag": "OCPP-TS-TAG-1",
               "idTagInfo": {
                 "status": "Accepted"

@@ -102,6 +102,10 @@ not the compose file's, `LEGACY_JSON_DB_CONTAINER=<container>` names the
 container to `docker exec` into. A failure of that setup, or of SteVe's REST
 API, is a harness failure, never evidence.
 
+Start from an empty database, as `down --volumes` leaves it: a SendLocalList
+with `updateType` `Full` sends every tag SteVe holds, so a tag left by another
+run changes the evidence.
+
 ## Continuous verification
 
 The job `legacy-json-interop` of [`interop.yml`](../../.github/workflows/interop.yml)
