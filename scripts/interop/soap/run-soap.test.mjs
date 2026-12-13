@@ -287,6 +287,19 @@ describe("createScope", () => {
     await expect(scope.close()).rejects.toThrow("second");
     expect(ran).toEqual(["third", "second", "first"]);
   });
+  it("acquires nothing once closing, and releases at once what is deferred late", async () => {
+    const scope = createScope();
+    expect(() => scope.open()).not.toThrow();
+    await scope.close();
+    expect(() => scope.open()).toThrow("The cell went on after its scope closed");
+    const released = [];
+    scope.defer(async () => released.push("late"));
+    scope.defer(() => {
+      throw new Error("ignored");
+    });
+    await scope.drained();
+    expect(released).toEqual(["late"]);
+  });
 });
 
 describe("faultOf12", () => {

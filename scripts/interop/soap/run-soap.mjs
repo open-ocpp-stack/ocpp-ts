@@ -179,6 +179,7 @@ const tail = (stderr) => stderr.trim().split("\n").slice(-20).join("\n");
  * and fails as a harness failure when the process exits first or the time is up.
  */
 function runPeer(scope, classpath, main, args) {
+  scope.open();
   const child = spawn("java", ["-cp", classpath, main, ...args], {
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -192,7 +193,8 @@ function runPeer(scope, classpath, main, args) {
       exit ??= { code: null, error: error.message };
       resolve(exit);
     });
-    child.on("exit", (code, signal) => {
+    // "close", not "exit": every line of stdout has been read by then.
+    child.on("close", (code, signal) => {
       exit ??= { code, signal };
       resolve(exit);
     });
@@ -261,12 +263,31 @@ function runPeer(scope, classpath, main, args) {
   return { events, waitFor, checkAlive, finished };
 }
 
-/** What a cell holds: each deferred step runs, last first, once the cell ends. */
+/**
+ * What a cell holds: each deferred step runs, last first, once the cell ends.
+ * Once closing, the scope acquires nothing more: `open()` throws, and a step
+ * deferred late (by a cell that went on after its timeout) runs at once, and
+ * `drained()` waits for it.
+ */
 export function createScope() {
   const steps = [];
+  const late = [];
+  let closing = false;
   return {
-    defer: (step) => void steps.push(step),
+    open() {
+      if (closing) throw new HarnessError("The cell went on after its scope closed");
+    },
+    defer(step) {
+      if (closing)
+        late.push(
+          Promise.resolve()
+            .then(step)
+            .catch(() => {}),
+        );
+      else steps.push(step);
+    },
     async close() {
+      closing = true;
       const errors = [];
       for (const step of steps.reverse()) {
         try {
@@ -278,6 +299,7 @@ export function createScope() {
       steps.length = 0;
       if (errors.length > 0) throw errors[0];
     },
+    drained: () => Promise.all(late),
   };
 }
 
@@ -312,8 +334,10 @@ async function station(scope, { csmsUrl, host, advertised, identity = "CP1" }) {
   const { createSoapStation } = await soap("transport.js");
   const answers = [];
   let created;
+  scope.open();
   const own = await serveSoap((request) => created.handle(request), answers, host);
   scope.defer(() => closeServer(own));
+  scope.open();
   const sent = [];
   const received = [];
   const raw = [];
@@ -365,6 +389,7 @@ async function station(scope, { csmsUrl, host, advertised, identity = "CP1" }) {
     ["Heartbeat", {}],
     ["StatusNotification", { connectorId: 0, errorCode: "NoError", status: "Available" }],
   ]) {
+    scope.open();
     sdkEvents.push(outcome(action, await call(created.session, action, payload)));
   }
   return { sdk: sdkEvents, sent, received, answers, raw };
@@ -470,6 +495,7 @@ async function csmsCell(scope, classpath) {
     () => void events.push({ event: "session-opened" }),
   );
   scope.defer(() => csms.close());
+  scope.open();
   const server = await serveSoap(csms.handle, answers);
   scope.defer(() => closeServer(server));
   const own = await freePort();
@@ -675,8 +701,9 @@ async function main(argv) {
   const classpath = options.peer === "java" ? build() : undefined;
   for (const cell of chosen) {
     const scope = createScope();
+    const running = cell.run(scope, classpath);
     try {
-      const { raw, ...result } = await within(cell.run(scope, classpath), CELL_MS, cell.id);
+      const { raw, ...result } = await within(running, CELL_MS, cell.id);
       // The peer's bodies as received, for a diagnosis: never evidence.
       if (raw !== undefined) {
         writeFileSync(join(options.out, `${cell.id}.raw.txt`), raw.join("\n\n"));
@@ -698,6 +725,14 @@ async function main(argv) {
       // Peers stopped and servers closed, a cell that timed out included.
       try {
         await scope.close();
+        // A cell that timed out may still hold an operation: let it reach the
+        // closed scope, which refuses it or releases what it acquired.
+        await within(
+          running.catch(() => {}),
+          CELL_MS,
+          `${cell.id} after its end`,
+        );
+        await scope.drained();
       } catch (error) {
         failed = true;
         console.error(`${cell.id}: harness failure while cleaning up: ${error.message}`);
