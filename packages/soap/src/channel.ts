@@ -253,7 +253,7 @@ export function parseMediaType(
  * Why a `Content-Type` does not carry a SOAP 1.2 message (RFC 3902), or
  * undefined when it does: `application/soap+xml`, UTF-8 if a charset is given.
  */
-function checkSoapMediaType(header: string | null): string | undefined {
+export function checkSoapMediaType(header: string | null): string | undefined {
   const parsed = header === null ? undefined : parseMediaType(header);
   if (parsed?.type !== "application/soap+xml") return "The body is not application/soap+xml";
   const charset = parsed.parameters.get("charset");

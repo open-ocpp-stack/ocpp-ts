@@ -4,13 +4,15 @@
 with WS-Addressing headers, for the OCPP 1.6 SOAP services. It is a separate,
 opt-in package ([ADR 0017](decisions/0017-optional-soap-package-and-xml-policy.md)):
 the JSON packages never import it, and it depends on `fast-xml-parser`. Its HTTP
-transport is under way (#31): the [channel of a session](#the-channel-of-a-session) is
-written, internal until the endpoints that use it. It has no 1.2 or 1.5 dialect yet (#55).
+transport (#31) is `/transport`: a [station and a CSMS](#endpoints) on the SDK's
+engine, over the [channel of a session](#the-channel-of-a-session). Interoperability
+with SteVe and Java-OCA-OCPP is still to come. It has no 1.2 or 1.5 dialect yet (#55).
 
 | Import suffix | Gives                                                                                                                                    |
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | none          | `encodeSoapRequest`, `encodeSoapResponse`, `encodeSoapFault`, `decodeSoap`, `isReplyTo`, `soapContentType`, the namespaces and the types |
 | `/v16`        | `dialect`: the 1.6 services, generated from the pinned WSDLs, frozen                                                                     |
+| `/transport`  | `createSoapCsms`, `createSoapStation`, `callbackAllowlist`, `normalizeCallback`, `isConnectFailure`, `SoapHttpError` and their types     |
 
 ## Services and roles
 
@@ -114,13 +116,67 @@ uses, and refuses what it would otherwise have to get wrong:
 
 ## Faults
 
-`encodeSoapFault({ code, subcodes, reason, lang, addressing })` writes a SOAP 1.2
+`encodeSoapFault({ code, subcodes, reason, lang, addressing, action, problemAction })` writes a SOAP 1.2
 Fault (`Sender`, `Receiver`, `MustUnderstand`, `VersionMismatch`,
 `DataEncodingUnknown`), with nested subcodes and, when it answers a request,
 `RelatesTo` and the WS-Addressing fault action. A sparse list of subcodes is
 refused as `invalid-text`, as a hole of a payload list is. Never put a value of the peer's
 message in `reason`. A decoded Fault gives its code, subcodes, reason texts and
-whether it had a `Detail`, which is not read.
+whether it had a `Detail`, which is not read. `action` is `WSA_FAULT_ACTION` by
+default, `WSA_ADDRESSING_FAULT_ACTION` for a WS-Addressing fault; `problemAction`
+writes the `wsa:ProblemAction` detail of a `wsa:ActionNotSupported` fault
+(WS-Addressing 1.0 SOAP Binding §6.4.1).
+
+`decodeSoap(dialect, text, { role, reply: true })` gives a failure the `reply` its
+Fault is addressed with: the refused message's `MessageID` and `Action`, when its
+headers read. These are peer values, for addressing that Fault only, never for an
+event, an error or a log; without the option, a failure names no value of the message.
+
+## Endpoints
+
+`createSoapCsms` and `createSoapStation`, from `/transport`, are the application API
+of OCPP-S ([ADR 0019](decisions/0019-soap-transport-and-callbacks.md)): applications
+never import `/rpc/transport`. Each takes the options of `createCsms` /
+`createStation` (`offers` of `defineOffer({ version: "1.6", binding: "soap" })`,
+clock, scheduler, ids, limits, deadlines, middleware, handlers) and gives `endpoint`,
+for `onEvent`, and a runtime-neutral `handle(request)`: a WHATWG `Request` is a
+`SoapHttpRequest`, and the `{ status, headers, body }` it resolves with makes a
+`Response`. `handle` never rejects. The host's HTTP or HTTPS server owns TLS, client
+certificates and timeouts; the injected `fetch` owns those of the CALLs, and the
+destination it connects to (DNS rebinding).
+
+A request to the CSMS goes through five steps, answered at the first that refuses it:
+
+| Step              | Rule                                                                                                                                                                                              |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Before            | stopped: 503; not `POST`: 405 with `Allow: POST`                                                                                                                                                  |
+| 1. Authentication | `authenticate(request)`, before any byte of the body is read: `undefined` is 401, a throw 500. Then a media type other than `application/soap+xml` is 415                                         |
+| 2. Decoding       | a declared or read body past `soap.maxBytes` (262,144), or not UTF-8: `Sender`; a refusal of the codec: its Fault code, related to the request when its `MessageID` read                          |
+| An unknown action | `Sender`, `wsa:ActionNotSupported`, with the `wsa:ProblemAction` detail and the WS-Addressing fault action                                                                                        |
+| 3. Identity       | `authorizeIdentity(principal, identity)`: only `true` authorizes; otherwise `Sender`, no session, and the callback policy never runs                                                              |
+| 4. Callback       | the `From` of the request: normalized (WHATWG), `https:` only (`http:` with `allowInsecureHttp`), no userinfo or fragment, then `acceptCallback(identity, url)`                                   |
+| 5. Session        | the identity's, created on its first request (`onSession(session, identity)` registers its handlers before that request reaches it); past `soap.maxSessions` (1,024) a new identity is `Receiver` |
+
+| Callback rule     | Behaviour                                                                                                                                            |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Required policy   | `acceptCallback` has no default; `callbackAllowlist([...])` accepts exact origins, each optionally under a path prefix, segment by segment           |
+| A changed address | applied in the order its validation started: the newer verdict wins, whatever order the policies end in; refused, the old address is kept            |
+| A refused address | never called; `onCallbackRefused({ identity, reason })`, `reason` one of `malformed`, `scheme`, `policy`, `failed` (the policy threw), never the URL |
+| No address        | the CSMS's CALLs fail as `transport` (`NotTransmittedError`), nothing sent                                                                           |
+| Credentials       | `callbackHeaders(identity, url)`, for that address alone; nothing received is reused                                                                 |
+| Redirects         | never followed: a 3xx answer leaves the CALL `outcome-unknown`                                                                                       |
+| Private addresses | allowed when the policy accepts them; `() => true` is for test benches only                                                                          |
+
+A session lasts `soap.idleMs` without activity (15 minutes, also the least), or 3 ×
+the `interval` of its last BootNotification answer if longer. Every request and
+every CALL is activity, and a session never expires while an exchange is in
+progress. It ends as `logical-connection-closed` with `reason: "expired"`, or
+`"closed"` by `close(identity)`; `close()` ends them all, and later requests get 503.
+
+A station has one session, open from `createSoapStation`: its CALLs go to `csmsUrl`
+with `headers` and its `from` (the address of its ChargePointService) as `From`, and
+`handle` serves the requests of the CSMS after its own `authenticate`, with steps 1
+and 2 as above. Both addresses are checked as callbacks are, at creation.
 
 ## The channel of a session
 

@@ -16,6 +16,10 @@
     "./v16": {
       "types": "./dist/v16.d.ts",
       "import": "./dist/v16.js"
+    },
+    "./transport": {
+      "types": "./dist/transport.d.ts",
+      "import": "./dist/transport.js"
     }
   },
   "dependencies": {

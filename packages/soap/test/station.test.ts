@@ -1,0 +1,190 @@
+// The station of OCPP 1.6S (ADR 0019): its CALLs to the CSMS, and the
+// requests of the CSMS its ChargePointService answers.
+import { describe, expect, it } from "vite-plus/test";
+import { call, defineOffer, onCall } from "@open-ocpp-stack/ocpp-ts/rpc";
+import { schemas } from "@open-ocpp-stack/ocpp-ts/validation/v16";
+import { createVirtualTime } from "../../sdk/src/testing/index.js";
+import type { SoapFetch, SoapFetchInit } from "../src/channel.js";
+import {
+  decodeSoap,
+  encodeSoapRequest,
+  encodeSoapResponse,
+  soapContentType,
+} from "../src/index.js";
+import type { SoapMessage } from "../src/index.js";
+import { createSoapStation } from "../src/transport.js";
+import type { SoapHttpRequest } from "../src/transport.js";
+import { dialect } from "../src/v16.js";
+
+const soap16 = defineOffer({ version: "1.6", binding: "soap", schemas });
+const CSMS = "https://csms.example/ocpp";
+const OWN = "https://cp1.example/ocpp";
+const accepted = { status: "Accepted", currentTime: "2026-01-01T00:00:00Z", interval: 60 } as const;
+const RESET = dialect.services.station.operations.Reset!.request.action;
+
+type Request = Extract<SoapMessage, { kind: "request" }>;
+
+function station(overrides: Record<string, unknown> = {}) {
+  const time = createVirtualTime();
+  const sent: { url: string; init: SoapFetchInit; request: Request }[] = [];
+  const fetch: SoapFetch = (url, init) => {
+    const read = decodeSoap(dialect, init.body, { role: "csms" });
+    const request = (read as { value: Request }).value;
+    sent.push({ url, init, request });
+    const body = encodeSoapResponse(dialect, {
+      requester: "station",
+      action: "BootNotification",
+      payload: accepted,
+      addressing: { relatesTo: request.addressing.messageId },
+    });
+    const bytes = new TextEncoder().encode((body as { value: string }).value);
+    const type = soapContentType(
+      dialect.services.csms.operations.BootNotification!.response.action,
+    );
+    return Promise.resolve({
+      status: 200,
+      headers: { get: (name: string) => (name === "content-type" ? type : null) },
+      body: new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(bytes);
+          controller.close();
+        },
+      }),
+    });
+  };
+  const created = createSoapStation({
+    offers: [soap16],
+    identity: "CP1",
+    csmsUrl: CSMS,
+    from: OWN,
+    headers: { authorization: "Basic cp1" },
+    authenticate: (request) =>
+      request.headers.get("authorization") === "Basic csms" ? {} : undefined,
+    fetch,
+    clock: time.clock,
+    scheduler: time.scheduler,
+    ...overrides,
+  });
+  return { ...created, sent, time };
+}
+
+function resetRequest(identity = "CP1", authorization = "Basic csms"): SoapHttpRequest {
+  const written = encodeSoapRequest(dialect, {
+    sender: "csms",
+    action: "Reset",
+    chargeBoxIdentity: identity,
+    payload: { type: "Soft" },
+    addressing: { messageId: "urn:uuid:1", to: OWN },
+  });
+  const bytes = new TextEncoder().encode((written as { value: string }).value);
+  const headers = new Map([
+    ["content-type", soapContentType(RESET)],
+    ["authorization", authorization],
+  ]);
+  return {
+    method: "POST",
+    headers: { get: (name) => headers.get(name.toLowerCase()) ?? null },
+    body: new ReadableStream({
+      start(controller) {
+        controller.enqueue(bytes);
+        controller.close();
+      },
+    }),
+  };
+}
+
+describe("a SOAP station", () => {
+  it("POSTs its CALLs to the CSMS, with its headers and its From", async () => {
+    const { session, sent } = station();
+    const outcome = await call(session, "BootNotification", {
+      chargePointVendor: "Example",
+      chargePointModel: "A",
+    });
+    expect(outcome).toEqual({ ok: true, value: accepted });
+    expect(sent[0]!.url).toBe(CSMS);
+    expect(sent[0]!.init.headers.authorization).toBe("Basic cp1");
+    expect(sent[0]!.request.addressing).toMatchObject({ from: OWN, to: CSMS });
+  });
+
+  it("answers a request of its CSMS, authenticated first", async () => {
+    const { session, handle } = station();
+    onCall(session, "Reset", () => ({ status: "Accepted" }));
+    const answer = await handle(resetRequest());
+    expect(answer.status).toBe(200);
+    expect(decodeSoap(dialect, answer.body, { role: "csms" })).toMatchObject({
+      ok: true,
+      value: { kind: "response", payload: { status: "Accepted" } },
+    });
+    expect((await handle(resetRequest("CP1", "Basic other"))).status).toBe(401);
+    // Another station's request is refused by the channel.
+    expect((await handle(resetRequest("CP2"))).status).toBe(400);
+  });
+
+  it("answers 503 once closed, and its CALLs fail", async () => {
+    const { session, handle, close } = station();
+    close();
+    close();
+    expect((await handle(resetRequest())).status).toBe(503);
+    const outcome = await call(session, "BootNotification", {
+      chargePointVendor: "Example",
+      chargePointModel: "A",
+    });
+    expect(outcome.ok).toBe(false);
+  });
+
+  it("answers 500 when authenticate throws", async () => {
+    const { handle } = station({
+      authenticate: () => {
+        throw new Error("down");
+      },
+    });
+    expect((await handle(resetRequest())).status).toBe(500);
+  });
+
+  it.each([
+    [{ identity: "" }],
+    [{ csmsUrl: "http://csms.example/" }],
+    [{ csmsUrl: "https://u:p@csms.example/" }],
+    [{ from: "ftp://cp1.example/" }],
+    [{ authenticate: undefined }],
+    [{ soap: { maxBytes: 0 } }],
+  ])("refuses the options %j", (overrides) => {
+    expect(() => station(overrides)).toThrow(TypeError);
+  });
+
+  it("calls through the global fetch by default, with no headers when none are given", async () => {
+    const calls: [string, SoapFetchInit][] = [];
+    const original = globalThis.fetch;
+    globalThis.fetch = ((url: string, init: SoapFetchInit) => {
+      calls.push([url, init]);
+      return Promise.reject(new TypeError("offline"));
+    }) as never;
+    try {
+      const { session } = createSoapStation({
+        offers: [soap16],
+        identity: "CP1",
+        csmsUrl: CSMS,
+        authenticate: () => undefined,
+        notTransmitted: () => true,
+        soap: { requestMs: 1000 },
+      });
+      const outcome = await call(session, "Heartbeat", {});
+      expect(outcome).toMatchObject({ ok: false, error: { kind: "transport" } });
+      expect(calls[0]![0]).toBe(CSMS);
+      expect(calls[0]![1].headers.authorization).toBeUndefined();
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it("takes http addresses with allowInsecureHttp, and goes without a From", async () => {
+    const { session, sent } = station({
+      csmsUrl: "http://csms.example/",
+      from: undefined,
+      allowInsecureHttp: true,
+    });
+    await call(session, "BootNotification", { chargePointVendor: "E", chargePointModel: "A" });
+    expect(sent[0]!.url).toBe("http://csms.example/");
+    expect(sent[0]!.request.addressing.from).toBeUndefined();
+  });
+});

@@ -28,7 +28,9 @@ export interface CallbackUrlOptions {
 export function normalizeCallback(
   text: string,
   options: CallbackUrlOptions = {},
-): { readonly ok: true; readonly value: string } | { readonly ok: false; readonly error: CallbackRefusal } {
+):
+  | { readonly ok: true; readonly value: string }
+  | { readonly ok: false; readonly error: CallbackRefusal } {
   if (typeof text !== "string") return { ok: false, error: "malformed" };
   let url: URL;
   try {

@@ -8,6 +8,7 @@ describe("normalizeCallback", () => {
     ["https://station.example", "https://station.example/"],
     ["https://station.example/ocpp?x=1", "https://station.example/ocpp?x=1"],
     ["https://10.0.0.7:8443/ocpp", "https://10.0.0.7:8443/ocpp"],
+    ["https:station.example/ocpp", "https://station.example/ocpp"],
   ])("serializes %s as %s", (text, href) => {
     expect(normalizeCallback(text)).toEqual({ ok: true, value: href });
   });
@@ -71,6 +72,13 @@ describe("callbackAllowlist", () => {
     [[null]],
   ])("refuses the entries %j", (entries) => {
     expect(() => callbackAllowlist(entries as never)).toThrow(TypeError);
+  });
+
+  it("keeps a prefix with its trailing slash to its segments", () => {
+    const slashed = callbackAllowlist([{ origin: "https://c.example", pathPrefix: "/ocpp/" }]);
+    expect(slashed("CP1", "https://c.example/ocpp/cp1")).toBe(true);
+    expect(slashed("CP1", "https://c.example/ocpp/")).toBe(true);
+    expect(slashed("CP1", "https://c.example/ocpp")).toBe(false);
   });
 
   it("refuses anything but an array", () => {

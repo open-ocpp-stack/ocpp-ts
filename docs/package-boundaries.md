@@ -37,8 +37,9 @@ RPC contract. The SOAP codec is a second package,
 `@open-ocpp-stack/ocpp-ts-soap` ([SOAP codec](soap.md),
 [ADR 0017](decisions/0017-optional-soap-package-and-xml-policy.md)), installed on
 purpose: it depends on `fast-xml-parser`, takes the SDK as a peer, and nothing in
-the SDK imports it. Its codec imports the SDK for types only; its transport loads
-`/rpc/transport` at run time and nothing else of the SDK (ADR 0017, amendment). Its transport opens sessions through the
+the SDK imports it. Its codec (the root and `/v16`) imports the SDK for types only; its
+transport, `/transport` (`createSoapCsms`, `createSoapStation`), loads `/rpc/transport`
+at run time and nothing else of the SDK (ADR 0017, amendment). Its transport opens sessions through the
 [transport SPI](transport-spi.md), `/rpc/transport`, which names no SOAP type. Toolkit will provide application-facing helpers.
 [`/lab`](lab.md) exposes opt-in raw test operations, over WebSocket and HTTP: it reaches the WebSocket
 adapter contract, the ports and the bounded HTTP body reader, never an endpoint, a session, a schema set or a
@@ -149,11 +150,11 @@ consumers free of SOAP, XML and WSDL dependencies by preserving the opt-in
 installation boundary.
 `scripts/verify-soap-package.mjs`, run at the end of `package:verify`, packs the
 SOAP package, checks its file allowlist and the SDK entry points each module loads at
-run time (an allowlist: only the channel, and only `/rpc/transport`, for
+run time (an allowlist: only the channel, the endpoints and their HTTP module, and only `/rpc/transport`, for
 `NotTransmittedError`, whose `instanceof` the engine relies on, and the bounded body
 reader it shares with the Lab, `transports/http-body.ts`; every other import of the SDK
 is a type), and
-runs an exchange and the channel from a clean Node.js consumer with both tarballs.
+runs an exchange, the channel, and a station calling a CSMS through `/transport`, from a clean Node.js consumer with both tarballs.
 
 ## Verification
 

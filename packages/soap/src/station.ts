@@ -1,0 +1,134 @@
+// The station side of OCPP 1.6S (ADR 0019): one logical session, whose CALLs
+// are POSTed to the CSMS, and whose ChargePointService the host serves.
+import type { Scheduler } from "@open-ocpp-stack/ocpp-ts/rpc";
+import { createSoapEndpoint, openLogicalSession } from "@open-ocpp-stack/ocpp-ts/rpc/transport";
+import { normalizeCallback } from "./callbacks.js";
+import { createSoapChannel } from "./channel.js";
+import type { SoapFetch } from "./channel.js";
+import { admit, plain } from "./http.js";
+import type { SoapHttpRequest, SoapHttpResponse } from "./http.js";
+import { dialect } from "./v16.js";
+
+type SoapOffers = Parameters<typeof createSoapEndpoint>[1]["offers"];
+type EndpointOptions<O> = Parameters<typeof createSoapEndpoint<"station", O & SoapOffers>>[1];
+type SoapStationEndpoint<O> = ReturnType<typeof createSoapEndpoint<"station", O & SoapOffers>>;
+type SessionOf<E> = ReturnType<
+  typeof openLogicalSession<E & SoapStationEndpoint<SoapOffers>>
+>["session"];
+
+export interface SoapStationOptions<O extends SoapOffers> extends EndpointOptions<O> {
+  /** The station's `chargeBoxIdentity`. */
+  readonly identity: string;
+  /** The CSMS's CentralSystemService: `https:`, or `http:` with `allowInsecureHttp`. */
+  readonly csmsUrl: string;
+  /**
+   * The address of this station's ChargePointService, sent as `From` with every
+   * request, where the CSMS sends its own. Without it, the CSMS cannot call.
+   */
+  readonly from?: string;
+  /** Takes `http:` addresses. Off by default. */
+  readonly allowInsecureHttp?: boolean;
+  /** Sent with every CALL to `csmsUrl`, and to no other address. */
+  readonly headers?: Readonly<Record<string, string>>;
+  /**
+   * Authenticates a request of the CSMS before any of its body is read;
+   * `undefined` refuses it with HTTP 401. Required: `() => true` trusts anyone
+   * who reaches the ChargePointService.
+   */
+  readonly authenticate: (request: SoapHttpRequest) => unknown;
+  /** The HTTP client of the CALLs: `globalThis.fetch` by default. */
+  readonly fetch?: SoapFetch;
+  readonly notTransmitted?: (cause: unknown) => boolean;
+  readonly soap?: {
+    /** Bytes of a request or a response body. Default 262,144. */
+    readonly maxBytes?: number;
+    /** The longest a request of the CSMS waits for its reply. Default 60 s. */
+    readonly requestMs?: number;
+  };
+}
+
+export interface SoapStation<E> {
+  readonly endpoint: E;
+  /** The one session of the station, open from the start. */
+  readonly session: SessionOf<E>;
+  /** Answers a request the CSMS sent to the ChargePointService. Never rejects. */
+  handle(request: SoapHttpRequest): Promise<SoapHttpResponse>;
+  /** Ends the session; every later request gets 503. Idempotent. */
+  close(): void;
+}
+
+/**
+ * Creates a station of OCPP 1.6S, its session open at once: no connection
+ * backs it, so nothing is sent until a CALL is.
+ *
+ * @throws TypeError when an address is not one the transport may use, a bound
+ * is malformed or `authenticate` is missing; and what `createStation` throws
+ * for the endpoint options.
+ */
+export function createSoapStation<const O extends SoapOffers>(
+  options: SoapStationOptions<O>,
+): SoapStation<SoapStationEndpoint<O>> {
+  const { identity, authenticate, soap = {} } = options;
+  if (typeof identity !== "string" || identity === "") {
+    throw new TypeError("A SOAP station needs its identity");
+  }
+  if (typeof authenticate !== "function") throw new TypeError("A SOAP station needs authenticate");
+  const insecure = { allowInsecureHttp: options.allowInsecureHttp === true };
+  const csms = normalizeCallback(options.csmsUrl, insecure);
+  if (!csms.ok) throw new TypeError(`The csmsUrl is refused: ${csms.error}`);
+  let from: string | undefined;
+  if (options.from !== undefined) {
+    const own = normalizeCallback(options.from, insecure);
+    if (!own.ok) throw new TypeError(`The from address is refused: ${own.error}`);
+    from = own.value;
+  }
+  const maxBytes = soap.maxBytes ?? 262_144;
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) {
+    throw new TypeError("maxBytes must be a positive integer");
+  }
+  const scheduler: Scheduler | undefined = options.scheduler;
+  const endpoint = createSoapEndpoint("station", options);
+  const headers = options.headers;
+  const channel = createSoapChannel({
+    dialect,
+    role: "station",
+    identity,
+    fetch: options.fetch ?? ((url, init) => globalThis.fetch(url, init) as ReturnType<SoapFetch>),
+    destination: () => (headers === undefined ? { url: csms.value } : { url: csms.value, headers }),
+    ...(from !== undefined && { from }),
+    limits: { maxBytes },
+    ...(scheduler !== undefined && { scheduler }),
+    ...(soap.requestMs !== undefined && { requestMs: soap.requestMs }),
+    ...(options.notTransmitted && { notTransmitted: options.notTransmitted }),
+  });
+  const { session } = openLogicalSession(endpoint, "station", {
+    identity,
+    channel: channel.channel,
+    initiator: () => "local",
+    reason: () => "closed",
+  });
+  let closed = false;
+  return Object.freeze({
+    endpoint,
+    session: session as SessionOf<SoapStationEndpoint<O>>,
+    async handle(request: SoapHttpRequest): Promise<SoapHttpResponse> {
+      try {
+        if (closed) return plain(503);
+        const admitted = await admit(request, { authenticate, maxBytes, role: "station" });
+        if (!("message" in admitted)) return admitted;
+        const answer = await channel.request(admitted.message, request.signal);
+        return {
+          status: answer.status,
+          headers: { "content-type": answer.contentType },
+          body: answer.body,
+        };
+      } catch {
+        return plain(500);
+      }
+    },
+    close() {
+      closed = true;
+      channel.close();
+    },
+  });
+}
