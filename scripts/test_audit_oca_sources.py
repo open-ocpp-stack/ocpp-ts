@@ -160,6 +160,39 @@ class ReadReleases(unittest.TestCase):
                 self.read(edited(edit))
 
 
+class DescribeChangedArchives(unittest.TestCase):
+    PINNED = [
+        ("spec.pdf", sha256(b"spec")),
+        ("soap.pdf", sha256(b"old soap")),
+        ("gone.pdf", sha256(b"gone")),
+    ]
+
+    def test_names_each_pinned_member_and_lists_every_member(self):
+        text = audit.describe_archive(ARCHIVE, self.PINNED)
+        self.assertIn(f"SHA-256 {sha256(ARCHIVE)}", text)
+        self.assertIn("  spec.pdf: unchanged", text)
+        self.assertIn(f"  soap.pdf: CHANGED, now {sha256(b'soap')}", text)
+        self.assertIn("  gone.pdf: MISSING", text)
+        for name, data in MEMBERS.items():
+            self.assertRegex(text, rf"  {name}  {len(data)} bytes  .*  {sha256(data)}")
+
+    def test_says_when_it_is_no_zip(self):
+        self.assertIn("It is not a ZIP archive.", audit.describe_archive(b"html", []))
+
+    def test_a_changed_archive_is_described_then_refused(self):
+        release = edited(put("0" * 64, "archive", "sha256"))
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / "test.zip").write_bytes(ARCHIVE)
+            stderr = io.StringIO()
+            with mock.patch.object(audit.sys, "stderr", stderr), self.assertRaisesRegex(
+                audit.ArchiveDigestMismatch, "SHA-256 mismatch for test.zip"
+            ):
+                audit.inventory_for_release(release, Path(directory), {}, [])
+        self.assertIn("test.zip changed.", stderr.getvalue())
+        self.assertIn("  spec.pdf: unchanged", stderr.getvalue())
+        self.assertIn("  cs.wsdl: unchanged", stderr.getvalue())
+
+
 ARCHIVE_KEYS = "have exactly ['file', 'sha256', 'url']"
 ERRATA_KEYS = "have exactly ['path', 'revision', 'sha256']"
 DOCUMENT_KEYS = "have exactly ['path', 'sha256']"

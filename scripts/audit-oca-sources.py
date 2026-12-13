@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import os
+import sys
 import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
@@ -87,13 +88,75 @@ def verify_digest(data, digest, label):
     return data
 
 
+class ArchiveDigestMismatch(ValueError):
+    """An archive whose bytes are not the pinned ones, kept for a description."""
+
+    def __init__(self, message, data):
+        super().__init__(message)
+        self.data = data
+
+
 def archive_bytes(source, archive_directory):
     if archive_directory is None:
         with urllib.request.urlopen(source["url"], timeout=45) as response:
             data = response.read()
     else:
         data = (archive_directory / source["file"]).read_bytes()
-    return verify_digest(data, source["sha256"], source["file"])
+    try:
+        return verify_digest(data, source["sha256"], source["file"])
+    except ValueError as error:
+        raise ArchiveDigestMismatch(str(error), data) from None
+
+
+def pinned_members(release):
+    """The (path, sha256) of every member of a release's archive that the manifest pins."""
+    documents = [release[key] for key in ("specification", "jsonSpecification", "soapSpecification")
+                 if key in release]
+    documents += release.get("errata", [])
+    # 1.6 names its schema directory without pinning a nested ZIP.
+    if "path" in release.get("jsonSchema", {}):
+        documents.append(release["jsonSchema"])
+    documents += release.get("soapServices", {}).values()
+    return [(document["path"], document["sha256"]) for document in documents]
+
+
+def describe_archive(data, pinned):
+    """
+    What a changed archive holds, for the review a re-pin needs: each pinned
+    member unchanged, changed or missing, then every member with its size, date
+    and SHA-256. Describes; never accepts.
+    """
+    lines = [f"The archive is {len(data)} bytes, SHA-256 {hashlib.sha256(data).hexdigest()}"]
+    try:
+        archive = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile:
+        return "\n".join([*lines, "It is not a ZIP archive."])
+    with archive:
+        names = set(archive.namelist())
+        lines.append("Pinned members:")
+        for path, digest in pinned:
+            if path not in names:
+                state = "MISSING"
+            elif hashlib.sha256(archive.read(path)).hexdigest() == digest:
+                state = "unchanged"
+            else:
+                state = f"CHANGED, now {hashlib.sha256(archive.read(path)).hexdigest()}"
+            lines.append(f"  {path}: {state}")
+        lines.append("Every member:")
+        for info in archive.infolist():
+            date = "%04d-%02d-%02d %02d:%02d:%02d" % info.date_time
+            digest = hashlib.sha256(archive.read(info.filename)).hexdigest()
+            lines.append(f"  {info.filename}  {info.file_size} bytes  {date}  {digest}")
+    return "\n".join(lines)
+
+
+def release_archive_bytes(source, archive_directory, pinned):
+    """The pinned archive's bytes; a changed archive is described on stderr, then refused."""
+    try:
+        return archive_bytes(source, archive_directory)
+    except ArchiveDigestMismatch as error:
+        print(f"{source['file']} changed. {describe_archive(error.data, pinned)}", file=sys.stderr)
+        raise
 
 
 def archive_member(archive, artifact):
@@ -221,7 +284,9 @@ def soap_actions(archive, services):
 def supplement_inventory(supplement, version, archive_directory, verified_archives):
     """Verify a supplementary archive of a release and return its JSON actions and schemas."""
     source = supplement["archive"]
-    data = archive_bytes(source, archive_directory)
+    pinned = [(supplement["specification"]["path"], supplement["specification"]["sha256"]),
+              (supplement["jsonSchema"]["path"], supplement["jsonSchema"]["sha256"])]
+    data = release_archive_bytes(source, archive_directory, pinned)
     verified_archives[source["file"]] = source["sha256"]
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         archive_member(archive, supplement["specification"])
@@ -231,7 +296,7 @@ def supplement_inventory(supplement, version, archive_directory, verified_archiv
 def inventory_for_release(release, archive_directory, verified_archives, schemas):
     source = release["archive"]
     version = release["version"]
-    archive_data = archive_bytes(source, archive_directory)
+    archive_data = release_archive_bytes(source, archive_directory, pinned_members(release))
     verified_archives[source["file"]] = source["sha256"]
     with zipfile.ZipFile(io.BytesIO(archive_data)) as archive:
         for key in ("specification", "jsonSpecification", "soapSpecification"):
@@ -241,7 +306,9 @@ def inventory_for_release(release, archive_directory, verified_archives, schemas
             archive_member(archive, errata)
             if "archive" in errata:
                 errata_source = errata["archive"]
-                errata_data = archive_bytes(errata_source, archive_directory)
+                errata_data = release_archive_bytes(
+                    errata_source, archive_directory, [(errata["archivePath"], errata["sha256"])]
+                )
                 verified_archives[errata_source["file"]] = errata_source["sha256"]
                 with zipfile.ZipFile(io.BytesIO(errata_data)) as separate:
                     verify_digest(
