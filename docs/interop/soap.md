@@ -72,7 +72,8 @@ The Fault deviates from what the codec accepts in two ways:
 - it is carried with HTTP 500, where SOAP 1.2 Part 2 §7.5.2.2 gives 400 to a
   `Sender` Fault, and the channel requires that status.
 
-Whether the SDK should read such a Fault is an open decision; the cell
+Whether the SDK should read such a Fault is studied in
+[#341](https://github.com/open-ocpp-stack/ocpp-ts/issues/341); the cell
 records the current behaviour, and a change to it changes the evidence.
 
 What the negative cells show today:
