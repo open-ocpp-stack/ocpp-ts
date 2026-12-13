@@ -19,6 +19,7 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 
 ### Changed
 
+- The SDK is no longer private: from the next prerelease, `@open-ocpp-stack/ocpp-ts` is published to npm under the `next` dist-tag, never `latest`, by the `release.yml` workflow on a `v0.0.1-alpha.N` tag, from the tarball that `package:verify` checked ([#338](https://github.com/open-ocpp-stack/ocpp-ts/issues/338)). The tag must match the manifest's prerelease. `@open-ocpp-stack/ocpp-ts-soap` stays private. The stable release remains [#41](https://github.com/open-ocpp-stack/ocpp-ts/issues/41).
 - **Breaking for types:** the `specificationDivergences` option of `createValidator` takes a level only when every version its `version` may be has specification divergences, as the option of `defineOffer` already did. A version typed as `"1.5" | "1.6"`, such as one read from a configuration, no longer compiles with a level, where it threw a `TypeError` at creation once the version was 1.6. `"1.2" | "1.5"` still takes one.
 
 ## [0.0.1-alpha.3] - 2026-12-09

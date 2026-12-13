@@ -7,8 +7,9 @@ The SDK supports Node.js 22.13+ within 22.x, Node.js 24.x and 26.x, and Bun
 
 M3 (WebSocket and observability) is complete in the GitHub prerelease
 [`v0.0.1-alpha.3`](https://github.com/open-ocpp-stack/ocpp-ts/releases/tag/v0.0.1-alpha.3).
-The package remains private; this release has no npm publication or attached
-artifact. See the [runtime and interoperability matrix](docs/interop/README.md#supported-runtime-and-interoperability-matrix)
+That release has no npm publication or attached artifact. Later prereleases are
+published to npm under the `next` dist-tag (`npm install @open-ocpp-stack/ocpp-ts@next`);
+see [publishing a prerelease](CONTRIBUTING.md#publishing-a-prerelease). See the [runtime and interoperability matrix](docs/interop/README.md#supported-runtime-and-interoperability-matrix)
 for tested exchanges and limitations, and the [M4 handoff](ROADMAP.md#m4-execution-handoff)
 for the next SOAP and Lab work. No OCA certification is claimed.
 

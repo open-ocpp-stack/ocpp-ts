@@ -58,4 +58,30 @@ series: a `minor` bump of `0.0.1-alpha.1` gives `0.1.0`. While the SDK stays in
 that series, write the next `0.0.1-alpha.N` by hand in `packages/sdk/package.json`
 afterwards, then refresh `bun.lock` with `bun install`. The root changelog
 is maintained by hand in Keep a Changelog format. Update it in the release
-change alongside the version bump. npm publication is tracked by #41.
+change alongside the version bump.
+
+### Publishing a prerelease
+
+A `0.0.1-alpha.N` prerelease of the SDK goes to npm under the `next` dist-tag,
+never `latest` (#338); the stable release is #41. After the release pull
+request is merged, push the tag `v0.0.1-alpha.N` of its commit. The `Release`
+workflow (`.github/workflows/release.yml`) refuses a tag that is not the
+manifest's prerelease (`scripts/check-release-tag.mjs`), runs `check`, `test`,
+`build` and `package:verify`, then publishes the tarball that `package:verify`
+checked. It authenticates with npm trusted publishing, in the `npm`
+environment, without a token. The repository is private, so npm records no
+provenance statement. The SOAP package stays private and is never published.
+
+npm configures a trusted publisher only for a package that exists. The first
+prerelease is therefore published by hand, by an owner of the
+`open-ocpp-stack` npm organization, from the verified tarball:
+
+```sh
+export OCPP_PACK_DIR="$(mktemp -d)"
+mise exec -- bun run package:verify
+npm publish "$OCPP_PACK_DIR/open-ocpp-stack-ocpp-ts-0.0.1-alpha.N.tgz" --tag next --access public
+```
+
+Then, in the package settings on npm, add the trusted publisher: GitHub
+Actions, repository `open-ocpp-stack/ocpp-ts`, workflow `release.yml`,
+environment `npm`.

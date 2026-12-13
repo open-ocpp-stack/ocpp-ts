@@ -1,0 +1,61 @@
+name: Release
+# Publishes a 0.0.1-alpha.N prerelease of the SDK to npm under the `next`
+# dist-tag (#338), never `latest`: the stable release is #41. The SOAP package
+# stays private and is not published.
+on:
+  push:
+    tags:
+      - "v0.0.1-alpha.*"
+permissions:
+  contents: read
+concurrency:
+  group: release
+  cancel-in-progress: false
+jobs:
+  npm:
+    runs-on: ubuntu-latest
+    # The trusted publisher configured on npm names this environment: its
+    # protection rules decide who may publish.
+    environment: npm
+    permissions:
+      contents: read
+      # npm trusted publishing (OIDC): no long-lived token. The repository is
+      # private, so npm generates no provenance statement for it.
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No cache in a publishing job: a cache written by another ref could
+      # change what is built here.
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          cache: false
+      - run: |
+          test "$(mise exec -- node --version)" = "v26.13.1"
+          test "$(mise exec -- bun --version)" = "1.4.5"
+      - name: Check that the tag is the manifest's prerelease
+        env:
+          TAG: ${{ github.ref_name }}
+        run: mise exec -- node scripts/check-release-tag.mjs "$TAG"
+      - run: mise exec -- bun install --frozen-lockfile --linker isolated
+      - run: mise exec -- bun run check
+      - run: mise exec -- bun run test
+      - run: mise exec -- bun run build
+      # package:verify packs the SDK, installs that tarball in Node and Bun
+      # consumers, and copies it to OCPP_PACK_DIR: the bytes published below
+      # are the bytes it verified.
+      - name: Verify the tarball in external Node and Bun projects
+        env:
+          OCPP_PACK_DIR: ${{ runner.temp }}/release
+        run: |
+          mise install node@22.13.0 node@24.0.0 node@24.22.3 node@26.0.0
+          mise exec -- bun run package:verify 22.13.0 24.0.0 24.22.3 26.0.0
+      - name: Publish under next
+        env:
+          OCPP_PACK_DIR: ${{ runner.temp }}/release
+          TAG: ${{ github.ref_name }}
+        run: |
+          tarball="$OCPP_PACK_DIR/open-ocpp-stack-ocpp-ts-${TAG#v}.tgz"
+          test -f "$tarball"
+          mise exec -- npm publish "$tarball" --tag next --access public
