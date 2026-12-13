@@ -242,6 +242,13 @@ describe("steveCallback", () => {
   it("accepts a callback answered, a refusal carried as a Fault, every exchange correlated", () => {
     expect(steveCallback(passing())).toEqual([]);
   });
+  it("reads the configuration back whatever SteVe's key order", () => {
+    const result = passing();
+    result.steve[0].successResponses[0].response.configurationKeys = [
+      { key: "HeartbeatInterval", value: "300", readonly: false },
+    ];
+    expect(steveCallback(result)).toEqual([]);
+  });
   it.each([
     ["a failed station CALL", (r) => (r.sdk[1] = lost("Heartbeat"))],
     ["a JSON protocol", (r) => (r.endpoint.protocol = "ocpp1.6J")],
@@ -288,6 +295,20 @@ describe("steveCallback", () => {
     ],
     ["another exception", (r) => (r.steve[1].exceptions[0].exceptionMessage = "timeout")],
     ["another configuration read", (r) => (r.steve[0].successResponses[0].response = {})],
+    [
+      "another configuration value",
+      (r) =>
+        (r.steve[0].successResponses[0].response.configurationKeys = [
+          { ...CALLBACK_CONFIGURATION, value: "60" },
+        ]),
+    ],
+    [
+      "an extra configuration field",
+      (r) =>
+        (r.steve[0].successResponses[0].response.configurationKeys = [
+          { ...CALLBACK_CONFIGURATION, extra: 1 },
+        ]),
+    ],
     ["a Sender refusal", (r) => (r.answers[1] = { status: 400, fault: { code: "Sender" } })],
     [
       "a refusal without the Fault action",

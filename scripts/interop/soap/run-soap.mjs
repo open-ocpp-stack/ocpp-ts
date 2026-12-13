@@ -719,6 +719,13 @@ export function steveAccepted(result) {
   return problems;
 }
 
+/** Whether SteVe read back exactly CALLBACK_CONFIGURATION, whatever its key order. */
+const sameConfiguration = (keys) =>
+  Array.isArray(keys) &&
+  keys.length === 1 &&
+  Object.keys(keys[0]).length === Object.keys(CALLBACK_CONFIGURATION).length &&
+  Object.entries(CALLBACK_CONFIGURATION).every(([name, value]) => keys[0][name] === value);
+
 /** The SteVe report of `action` for `identity`: its entries, by kind. */
 const reportOf = (result, action) => result.steve?.find((report) => report.action === action);
 
@@ -790,8 +797,7 @@ export function steveCallback(result) {
     !configuration?.taskFinished ||
     read.length !== 1 ||
     read[0].chargeBoxId !== identity ||
-    JSON.stringify(read[0].response?.configurationKeys) !==
-      JSON.stringify([CALLBACK_CONFIGURATION]) ||
+    !sameConfiguration(read[0].response?.configurationKeys) ||
     configuration.errorResponses?.length !== 0 ||
     configuration.exceptions?.length !== 0
   ) {

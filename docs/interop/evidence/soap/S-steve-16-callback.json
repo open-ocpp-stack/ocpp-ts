@@ -39,7 +39,9 @@
     {
       "action": "GetConfiguration",
       "payload": {
-        "key": ["HeartbeatInterval"]
+        "key": [
+          "HeartbeatInterval"
+        ]
       }
     },
     {
