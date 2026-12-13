@@ -174,16 +174,10 @@ describe("connectWebSocket", () => {
     },
   );
 
-  it.each([
-    ["1.2", offer12],
-    ["1.5", offer15],
-  ] as const)("throws a TypeError on an offer of OCPP %s, before any I/O", (version, offer) => {
+  it.each([offer12, offer15])("offers the ocpp$version token of J16 §3.1.2 (#90)", (offer) => {
     const { client, opened } = fakeClient();
-    const options = { url: "ws://h", identity: "CP1", client };
-    expect(() => connectWebSocket(station([offer16, offer]), options)).toThrow(
-      new TypeError(`OCPP ${version} has no WebSocket subprotocol`),
-    );
-    expect(opened).toHaveLength(0);
+    void connectWebSocket(station([offer, offer16]), { url: "ws://h", identity: "CP1", client });
+    expect(opened[0]).toMatchObject({ protocols: [`ocpp${offer.version}`, "ocpp1.6"] });
   });
 
   it.each<readonly [ClientOutcome, unknown]>([

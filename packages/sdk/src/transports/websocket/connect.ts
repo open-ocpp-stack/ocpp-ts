@@ -151,8 +151,7 @@ function urlOf(url: string, segment: string): string {
  * and `close(connection)` rejects with what it threw, or a `TypeError`. So
  * does an ids port that throws while a reconnection opens.
  *
- * @throws TypeError when `station` was not created by `createStation`, or
- * offers OCPP 1.2 or 1.5, which have no subprotocol, `url` is
+ * @throws TypeError when `station` was not created by `createStation`, `url` is
  * not a `ws:` or `wss:` URL, or `compatibility` is malformed, as that of
  * `defineOffer`, or has a profile that does not list the version of an offer,
  * or a limit is invalid: `maxFrameBytes` or `maxBufferedBytes` not an

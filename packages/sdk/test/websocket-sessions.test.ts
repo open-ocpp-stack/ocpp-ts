@@ -18,11 +18,11 @@ import type { ClientAdapter } from "../src/transports/websocket/core/client.js";
 import { connectWebSocket } from "../src/transports/websocket/connect.js";
 import { listenWebSocket } from "../src/transports/websocket/listen.js";
 import { closeAll, later, loopback, until } from "./websocket-loopback.js";
-import { offer16, offer201, offer21, untyped, unwrap } from "./session-peer.js";
+import { offer12, offer15, offer16, offer201, offer21, untyped, unwrap } from "./session-peer.js";
 
 afterEach(closeAll);
 
-type Offer = typeof offer16 | typeof offer201 | typeof offer21;
+type Offer = typeof offer12 | typeof offer15 | typeof offer16 | typeof offer201 | typeof offer21;
 const noPing = { pingIntervalMs: 0 };
 const heartbeat = { currentTime: "2026-01-01T00:00:00.000Z" };
 const stream = { id: 0, pending: 0, basetime: "2026-01-01T00:00:00Z", data: [{ t: 0, v: "10" }] };
@@ -74,7 +74,7 @@ const connecting = (offers: readonly [Offer, ...Offer[]], url: string, client: C
   });
 
 describe.each(clients)("a station through %s", (_name, client, absent) => {
-  it.each([offer16, offer201, offer21])(
+  it.each([offer12, offer15, offer16, offer201, offer21])(
     "carries the calls of both sides in $version",
     async (offer) => {
       const csms = await listening(offer);

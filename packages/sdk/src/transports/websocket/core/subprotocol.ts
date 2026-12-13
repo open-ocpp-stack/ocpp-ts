@@ -2,42 +2,32 @@
 // "The OCPP version MUST be specified in the Sec-Websocket-Protocol field" and
 // the client lists them "in order of preference": J16 §3.1.2–3.1.3 (1.6),
 // J201 §3.1.2 (2.0.1), J21 §3.1.2 (2.1). Strict: never a default version.
+// OCPP 1.2 and 1.5 have the `ocpp1.2` and `ocpp1.5` of J16 §3.1.2 (Table 1),
+// which names them and no binding: their JSON binding is this project's
+// derivation (ADR 0008), not an OCA one (#90).
 import type { Result, Version } from "../../../model/index.js";
 import { firstCommonOffer } from "../../../rpc/endpoint.js";
 import type { HandshakeFailure } from "../../../rpc/handshake.js";
 
-type JsonVersion = "1.6" | "2.0.1" | "2.1";
-
-const tokens: Readonly<Record<JsonVersion, string>> = Object.freeze({
+const tokens: Readonly<Record<Version, string>> = Object.freeze({
+  "1.2": "ocpp1.2",
+  "1.5": "ocpp1.5",
   "1.6": "ocpp1.6",
   "2.0.1": "ocpp2.0.1",
   "2.1": "ocpp2.1",
 });
 
-// OCPP 1.2 and 1.5 have sessions but no token here, which is #90.
-const tokenOf: Readonly<Partial<Record<Version, string>>> = tokens;
-
 /** The version of a token this SDK speaks over JSON; matched as is, case included. */
-function versionOf(token: string): JsonVersion | undefined {
+function versionOf(token: string): Version | undefined {
   for (const [version, known] of Object.entries(tokens)) {
-    if (known === token) return version as JsonVersion;
+    if (known === token) return version as Version;
   }
   return undefined;
 }
 
-/**
- * The subprotocol tokens of `versions`, in order. A programmer error throws
- * before any I/O: OCPP 1.2 and 1.5 have sessions, on the memory link, but no
- * token, which waits for #90.
- *
- * @throws TypeError when a version has no token.
- */
+/** The subprotocol tokens of `versions`, in order. */
 export function subprotocolsOf(versions: readonly Version[]): readonly string[] {
-  return versions.map((version) => {
-    const token = tokenOf[version];
-    if (token === undefined) throw new TypeError(`OCPP ${version} has no WebSocket subprotocol`);
-    return token;
-  });
+  return versions.map((version) => tokens[version]);
 }
 
 /** The tokens of a Sec-WebSocket-Protocol header, in order; none without one. */
@@ -102,9 +92,9 @@ export function checkSelected<O extends { readonly version: Version }>(
   if (selected === undefined || selected === "") {
     return { ok: false, error: { kind: "subprotocol-absent" } };
   }
-  const offer = offers.find(({ version }) => tokenOf[version] === selected);
+  const offer = offers.find(({ version }) => tokens[version] === selected);
   if (offer !== undefined) return { ok: true, value: offer };
-  const offered = offers.flatMap(({ version }) => tokenOf[version] ?? []);
+  const offered = offers.map(({ version }) => tokens[version]);
   return {
     ok: false,
     error: { kind: "subprotocol-mismatch", offered: Object.freeze(offered), selected },

@@ -178,16 +178,19 @@ connection. A station also takes `reconnect`, `signal` and `security` (its
 
 ### Subprotocol
 
-The station offers the subprotocol of each of its offers (`ocpp1.6`,
-`ocpp2.0.1`, `ocpp2.1`), in their order. The CSMS selects the first one offered
+The station offers the subprotocol of each of its offers (`ocpp1.2`,
+`ocpp1.5`, `ocpp1.6`, `ocpp2.0.1`, `ocpp2.1`), in their order. The CSMS selects the first one offered
 that it offers too, in the station's order, and skips the tokens it does not
 know.
 
-OCPP 1.2 and 1.5 have [sessions](legacy-ocpp-json.md#sessions) but no token
-here: the `ocpp1.2` and `ocpp1.5` of J16 §3.1.2 wait for #90.
-`connectWebSocket` and `listenWebSocket` throw a `TypeError` before any I/O
-when the endpoint offers either, a programmer error as for an invalid
-[limit](#limits).
+OCPP 1.2 and 1.5 have the `ocpp1.2` and `ocpp1.5` of J16 §3.1.2 (Table 1),
+which names the tokens and no binding: their payloads are the binding this
+project derives ([OCPP 1.2 and 1.5 over JSON](legacy-ocpp-json.md#sessions),
+#90). An endpoint that offers either has security profile 0 only: the
+profiles are those of the 1.6 Security Whitepaper (implementation policy).
+`connectWebSocket` refuses another with `unsupported-profile`, and
+`listenWebSocket` throws a `TypeError`. What a replay against SteVe found is
+in [OCPP 1.2J and 1.5J interoperability](interop/legacy-json.md).
 
 > "The exact OCPP version MUST be specified in the Sec-Websocket-Protocol
 > field." — J16 §3.1.2. "The client lists the OCPP version(s) it supports in
