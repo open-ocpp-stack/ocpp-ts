@@ -1,0 +1,237 @@
+---
+status: "accepted"
+date: 2026-12-12
+decision-makers: Julien Herr
+---
+
+# OCPP 1.6 SOAP transport and callbacks
+
+## Context and Problem Statement
+
+[#31](https://github.com/open-ocpp-stack/ocpp-ts/issues/31) carries OCPP 1.6S in both
+roles over HTTP, with the codec of
+[#30](https://github.com/open-ocpp-stack/ocpp-ts/issues/30)
+([ADR 0017](0017-optional-soap-package-and-xml-policy.md)). OCPP-S has no connection: a
+station POSTs each of its requests to the CSMS's CentralSystemService, and the CSMS
+POSTs each of its own to the address the station advertises in the WS-Addressing
+`From` header, its ChargePointService. Every request is answered in the HTTP response
+of its POST. The roadmap leaves five choices to the owner before implementation: where
+the transport lives and how it reaches the RPC engine, what a session is without a
+connection, which callback address a CSMS may call, how authentication and TLS are
+configured, and which independent peer qualifies the result.
+
+## Decision Drivers
+
+- [ADR 0011](0011-rpc-engine-on-decoded-messages.md): the engine does not depend on a
+  binding, and SOAP must not copy it. Handlers, middleware, deadlines, events and the
+  outbound queue are those of OCPP-J, and so are the application contracts.
+- [ADR 0016](0016-websocket-transport-and-endpoint-events.md): a session is only opened
+  by a transport of the project; `openSession` is not a public API for applications.
+- [ADR 0017](0017-optional-soap-package-and-xml-policy.md): the SDK has no XML
+  dependency and imports nothing of `@open-ocpp-stack/ocpp-ts-soap`, not even a type; a
+  JSON-only install has no SOAP, XML or WSDL transitive or type import.
+- A callback address is the peer's content: calling it unchecked lets any client that
+  reaches the CSMS make it send requests to any URL (server-side request forgery).
+- Allowlists over denylists; no event or error carries a secret or peer content.
+- A conformance tool never gives a silent false positive: a refused callback, a Fault
+  and an HTTP failure are each observable and correlated with their CALL.
+
+## Considered Options
+
+D1, where the transport lives:
+
+1. **In the SOAP package, over a transport SPI the SDK exports.**
+2. In the SDK, as `/transports/soap`, with the codec injected by the SOAP package.
+3. In the SOAP package, with its own dispatch of handlers.
+
+D2, a session:
+
+1. **One logical session per station identity.**
+2. One session per HTTP request.
+
+D3, the callback address a CSMS calls:
+
+1. **A required policy, with SSRF guarantees.**
+2. Trust the `From` of every request, as SteVe does.
+3. Pin the address of the BootNotification, and refuse any change.
+
+D4, authentication and TLS:
+
+1. **Delegated to the host, with an explicit authorization contract.**
+2. Built-in HTTP Basic and TLS configuration in the transport.
+
+D5, the independent peer:
+
+1. **SteVe for the SDK station, Java-OCA-OCPP's `ocpp16s` module for the SDK CSMS**,
+   both pinned by digest in CI, and the Lab's HTTP peer for the failures they cannot be
+   asked for.
+2. SteVe only, the CSMS role qualified against the simulator of
+   shiv3/ocpp-cp-simulator.
+3. The simulator only, in both roles.
+
+## Decision Outcome
+
+Option 1 of each.
+
+### D1: a transport SPI
+
+The SDK exports a **Service Provider Interface**, `/rpc/transport`: a contract for the
+project's transports, not for applications, but a public contract all the same, because
+another package consumes it. It is minimal, versioned with the SDK, and has its own
+positive and negative type tests.
+
+- `openSession` takes the `Channel` the transport gives, rather than always building the
+  OCPP-J one. The WebSocket and memory transports pass the OCPP-J channel, unchanged.
+- The SPI carries only what a transport provides: a `Channel`, the endpoint events, the
+  clock, scheduler and ids, the limits and deadlines. It names no SOAP type.
+- `defineOffer` accepts `binding: "soap"` on 1.6, where the action types already exclude
+  the actions that only have a JSON binding.
+- No plugin mechanism and no dynamic discovery: the SOAP package imports the SPI
+  explicitly.
+- The byte bounds of the RPC layer (the outbound queue, event streams) count the bytes
+  of what the channel encodes, whatever its binding; any bound still tied to JSON text
+  is made binding-neutral in the SPI change, or named as JSON-only.
+
+Option 2 would put SOAP code in a JSON-only install; option 3 copies the engine, which
+ADR 0011 refuses.
+
+### D2: a logical session per station identity
+
+A SOAP session is logical: no network connection backs it.
+
+| Aspect            | Policy                                                                                                               |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Creation          | the first request that is valid and authorized (D4) for an identity                                                  |
+| Identity          | case-sensitive on 1.6, as `identityCase: "sensitive"` of the WebSocket listener                                      |
+| Concurrency       | creation is atomic: two concurrent requests of an identity reach one session                                         |
+| Activity          | every valid exchange, in either direction                                                                            |
+| Expiry            | after `idleMs` without activity: 3 × the heartbeat interval of the last BootNotification answer, at least 15 minutes |
+| A request running | the session never expires for inactivity while an exchange is in progress                                            |
+| Closing           | `close()` or expiry cancels the session's operations and releases its resources                                      |
+| A station reboot  | a BootNotification does not recreate the session                                                                     |
+| Count             | at most `maxSessions` per endpoint, configurable; past it a new identity is refused                                  |
+
+An HTTP response stays attached to the HTTP exchange that carried its request, however
+many requests of the same station are in progress at once. The expiry of a session is
+implementation policy (OCPP-S says nothing of sessions), and is not the end of a
+charging transaction.
+
+### D3: a callback policy with SSRF guarantees
+
+A CSMS takes a required `acceptCallback(identity, url)`; there is no default. An
+allowlist of origins alone does not prevent SSRF, so the transport also holds:
+
+| Protection        | Rule                                                                                                                   |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Schemes           | `https:` only, `http:` with `allowInsecureHttp: true`                                                                  |
+| URL               | parsed and normalized with WHATWG `URL` before the policy sees it; no userinfo, no fragment                            |
+| Allowlist helper  | `callbackAllowlist([...])`: exact origins, each optionally restricted to a path prefix                                 |
+| Authorization     | the policy runs for the identity D4 authorized, never for one the envelope merely names                                |
+| Redirects         | never followed: a callback answered 3xx fails                                                                          |
+| A changed `From`  | validated again; the new address replaces the old one atomically, or is refused and the old one kept                   |
+| A refused address | never called; told as an event, and the CSMS's CALLs fail as `no-callback` until an accepted address arrives           |
+| Secrets           | no credential is sent to an address the policy did not accept; incoming `Authorization` is never reused for a callback |
+| DNS rebinding     | the injected `fetch` or the network infrastructure checks the destination it connects to                               |
+
+Private addresses are allowed when the policy accepts them: charging networks often run
+over private APNs and VPNs, and blocking private ranges would refuse them. The SDK does
+not resolve names itself; the deployment documentation states what the injected HTTP
+client and the network must guarantee. A permissive policy, `() => true`, is allowed for
+test benches, and documented as dangerous in production.
+
+### D4: delegated TLS, explicit authorization
+
+The transport implements no HTTP server, certificate store or authentication scheme. The
+server side runs on the host's HTTP or HTTPS server (as the Lab's `listener` and
+`handle`); the client side takes a `fetch`, whose TLS, client certificates and proxies
+are its own. A request goes through five steps, in this order, and fails at the first
+that refuses it:
+
+1. **HTTP authentication**, `authenticate(request)`: HTTP Basic, mTLS or an identity a
+   trusted proxy asserts. Answers before any XML is read, with the authenticated
+   principal.
+2. **SOAP decoding**: bounded in bytes, the XML policy of ADR 0017, `chargeBoxIdentity`
+   read.
+3. **Identity authorization**, `authorizeIdentity(principal, identity)`: the principal
+   may act for that station. Without it, an authenticated station could speak for
+   another and move its callback address.
+4. **Callback validation**: the `From` it advertises, by D3.
+5. **Session**: created or found (D2), then the handler.
+
+Outgoing credentials are configured per identity or destination,
+`callbackHeaders(identity, url)`, distinct from anything received.
+
+### D5: independent peers
+
+Neither SteVe nor Java-OCA-OCPP shares code with this project. The simulator becomes a
+consumer of this SDK (shiv3/ocpp-cp-simulator#1058), so it is integration evidence, not
+independent evidence.
+
+| Peer          | SDK role tested | Purpose                                         |
+| ------------- | --------------- | ----------------------------------------------- |
+| SteVe         | station         | interoperability with an existing CSMS          |
+| Java-OCA-OCPP | CSMS            | interoperability with an independent station    |
+| Lab HTTP      | both            | failures, timeouts, invalid XML, correlation    |
+| simulator     | station         | integration in a real consumer, not conformance |
+
+The minimal scenario set: BootNotification and Heartbeat; Authorize, StartTransaction,
+MeterValues and StopTransaction; GetConfiguration and RemoteStartTransaction from the
+CSMS; a correlated SOAP Fault and a wrongly correlated one; an unavailable callback, a
+timeout and a changed callback address. The codec's property tests cover every mapping,
+so not every operation runs against both peers.
+
+### Correlation and failures
+
+The normative references are SOAP 1.2 Part 2 and the WS-Addressing 1.0 SOAP Binding, as
+cited; what no clause settles is marked as implementation policy.
+
+- A response is correlated by the HTTP exchange that carried it, then checked: its
+  `RelatesTo` must name the request's `MessageID` and its `Action` the request's
+  response action, or the CALL settles as `invalid-response`.
+- A SOAP Fault in a response settles the CALL as `remote`, with the Fault's code and
+  subcodes, only once its `RelatesTo` and its fault action are checked; otherwise
+  `invalid-response`.
+- A server answers a `Sender` Fault with HTTP 400 and every other Fault with 500
+  (SOAP 1.2 Part 2 §7.5.2.2, table 20).
+- An unknown action, and an incoming request refused as `binding-not-supported` (the
+  Security Whitepaper's actions, or a `defineAction` one), are answered with a `Sender`
+  Fault whose subcode is `wsa:ActionNotSupported` with the `wsa:ProblemAction` detail
+  (WS-Addressing 1.0 SOAP Binding), never with an OCPP-J error code.
+- A known action without a handler gets `Receiver`: implementation policy, the SOAP
+  counterpart of OCPP-J's `NotImplemented`.
+- An OCPP-J CALLERROR the engine emits on a SOAP session is mapped to a Fault:
+  `FormationViolation`, `ProtocolError` and `TypeConstraintViolation` to `Sender`,
+  every other code to `Receiver`, with no peer content in the reason (implementation
+  policy).
+- A non-anonymous `ReplyTo` or `FaultTo` is refused: WS-Addressing asynchronous
+  replies are not supported.
+- An `action` parameter of the `Content-Type` must agree with the WS-Addressing
+  `Action` when both are present.
+- A failure certain before transmission (a refused callback, a `fetch` that rejects
+  before sending) is told apart from one after it: a timeout or a lost response after
+  the request left settles the CALL as `outcome-unknown`, since the station may have
+  executed it. The transport never retries.
+
+### Consequences
+
+- Good: the SOAP package is the only new code a SOAP consumer installs; handlers and
+  middleware are written once for both bindings.
+- Good: a CSMS never calls an address the application did not accept, for a station the
+  application did not authorize.
+- Bad: the transport SPI becomes a public contract of the SDK, which a change of the
+  engine must keep or version.
+- Bad: two CI peers, a Java one among them, to pin and keep running.
+
+### Implementation
+
+Six pull requests, each reviewable alone: this record; the SDK SPI (`openSession` on a
+`Channel`, SOAP offers); the SOAP channel (mapping, HTTP correlation, Faults, deadlines,
+cancellation); sessions and endpoints (`connectSoap`, the server, callbacks, security,
+expiry); interoperability against SteVe and Java-OCA-OCPP pinned in CI; negative tests
+(Lab HTTP, SSRF, network failures, completing #33).
+
+## More Information
+
+[#55](https://github.com/open-ocpp-stack/ocpp-ts/issues/55) adds the 1.2 and 1.5
+dialects on the same transport. [#33](https://github.com/open-ocpp-stack/ocpp-ts/issues/33)
+takes the SOAP failure scenarios this transport makes observable.
