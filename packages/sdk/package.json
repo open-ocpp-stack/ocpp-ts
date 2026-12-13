@@ -54,6 +54,10 @@
       "types": "./dist/rpc/index.d.ts",
       "import": "./dist/rpc/index.js"
     },
+    "./rpc/transport": {
+      "types": "./dist/rpc/transport.d.ts",
+      "import": "./dist/rpc/transport.js"
+    },
     "./testing": {
       "types": "./dist/testing/index.d.ts",
       "import": "./dist/testing/index.js"

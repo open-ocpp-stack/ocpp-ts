@@ -133,9 +133,13 @@ export function createEndpointEvents(clock: Clock, ids: IdGenerator): EndpointEv
     },
     report(occurrence) {
       const connectionId = "connectionId" in occurrence ? occurrence.connectionId : undefined;
-      if (occurrence.type === "connection-opened") connections.add(occurrence.connectionId);
-      else if (connectionId !== undefined && !connections.has(connectionId)) return;
-      if (occurrence.type === "connection-closed") connections.delete(occurrence.connectionId);
+      const { type } = occurrence;
+      if (type === "connection-opened" || type === "logical-connection-opened") {
+        connections.add(occurrence.connectionId);
+      } else if (connectionId !== undefined && !connections.has(connectionId)) return;
+      if (type === "connection-closed" || type === "logical-connection-closed") {
+        connections.delete(occurrence.connectionId);
+      }
       // Read first: a clock may have a session emit.
       const at = timestamp(clock);
       tell(Object.freeze({ ...occurrence, sequence: ++last, endpointSequence: ++told, at }));

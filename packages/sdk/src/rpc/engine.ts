@@ -138,12 +138,13 @@ export function createEngine({
   const events = createEvents(clock, offer.capture);
   if (sink !== undefined) events.sink(sink);
   const outbound = createOutbound<PendingCall, Payload, ReplyFailure>({
-    write: (raw) => channel.write(raw),
+    write: (raw, head) => channel.write(raw, head),
     scheduler,
     ids,
     history,
     limits,
     deadlines,
+    abandoned: (messageId) => channel.abandon?.(messageId),
   });
 
   const written =
@@ -194,6 +195,7 @@ export function createEngine({
     const { outcome } = outbound.post({
       ...options,
       raw,
+      head: { kind: message.kind, messageId: message.messageId },
       ...(message.kind === "send" && { messageId: message.messageId }),
       queued: queued(message),
       refused: refused(message),
@@ -218,6 +220,7 @@ export function createEngine({
       ...options,
       messageId,
       raw,
+      head: { kind: "call", messageId },
       context: { action, context: responseContext(action, payload) },
       queued: queued(message),
       refused: refused(message),
@@ -265,6 +268,9 @@ export function createEngine({
   channel.subscribe({
     message(message) {
       if (!ended) void track(inbound.receive(message));
+    },
+    lost(messageId, cause) {
+      if (!ended) outbound.lose(messageId, cause);
     },
     closed(cause) {
       if (ended) return;

@@ -57,7 +57,8 @@ vi.mock("../src/rpc/engine.js", async (importOriginal) => {
     ...original,
     createEngine(options: Parameters<typeof original.createEngine>[0]) {
       if (failing.error === undefined) return original.createEngine(options);
-      if (failing.subscribed) options.channel.subscribe({ message: () => {}, closed: () => {} });
+      if (failing.subscribed)
+        options.channel.subscribe({ message: () => {}, closed: () => {}, lost: () => {} });
       throw failing.error;
     },
   };

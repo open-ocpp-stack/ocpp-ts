@@ -286,6 +286,21 @@ export type ConnectionLife =
       readonly initiator: Initiator;
     } & ConnectionOf)
   /**
+   * A logical connection began: no socket backs it, as for an OCPP-S session
+   * (ADR 0019), whose transport is the SOAP package's. It numbers the events of
+   * its session as `connection-opened` does.
+   */
+  | ({ readonly type: "logical-connection-opened" } & ConnectionOf)
+  /**
+   * A logical connection ended: `closed` when a side closed it, `expired` when it
+   * went idle past its transport's bound. No close code or frame exists to tell.
+   */
+  | ({
+      readonly type: "logical-connection-closed";
+      readonly initiator: Initiator;
+      readonly reason: "closed" | "expired";
+    } & ConnectionOf)
+  /**
    * A station connector of `identity` makes its next attempt to reconnect in
    * `delay` milliseconds: `attempt` is 1 after its connection was lost, and one
    * more after each failed attempt.

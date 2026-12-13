@@ -53,25 +53,48 @@ export interface RefusedMessage {
 
 export type InboundMessage = OutboundMessage | RefusedMessage;
 
+/**
+ * What a write carries besides its text: the kind and the id of the message,
+ * for a channel whose binding answers a CALL on the exchange that carried it.
+ */
+export interface MessageHead {
+  readonly kind: OutboundMessage["kind"];
+  readonly messageId: string;
+}
+
 /** A message ready to be written. */
-interface EncodedMessage {
+export interface EncodedMessage {
   /** What `Channel.write` takes. */
   readonly raw: string;
   /** The payload, or the details of an error, as the receiver reads it. */
   readonly payload: unknown;
 }
 
-interface ChannelListener {
+export interface ChannelListener {
   message(message: InboundMessage): void;
   closed(cause?: unknown): void;
+  /**
+   * The exchange that carried the CALL `messageId` ended without its reply, after
+   * its write: for a binding whose reply travels on the exchange of its CALL. The
+   * CALL in flight settles as `transport` when `cause` is a `NotTransmittedError`,
+   * as `outcome-unknown` otherwise, and gives its place to the next one. Ignored
+   * for any other id.
+   */
+  lost(messageId: string, cause: unknown): void;
 }
 
 /** Carries the messages of one connection. */
 export interface Channel {
   /** Reads each value of the message once. Never throws: gives the cause. */
   encode(message: OutboundMessage): Result<EncodedMessage, unknown>;
-  /** As `Transport.write`. */
-  write(raw: string): Promise<void>;
+  /** As `Transport.write`; `head` names the message `raw` encodes. */
+  write(raw: string, head?: MessageHead): Promise<void>;
   /** Sets the listener of the connection. */
   subscribe(listener: ChannelListener): void;
+  /**
+   * Called once a CALL whose write started has ended without its reply (canceled,
+   * a deadline, the end): the channel may stop the exchange that carries it.
+   * Never for a CALL that had its reply. What it throws is ignored.
+   */
+  abandon?(messageId: string): void;
 }

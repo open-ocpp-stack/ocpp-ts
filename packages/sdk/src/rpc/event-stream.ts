@@ -4,7 +4,7 @@ import { expect } from "../validation/extensions.js";
 import { isObject } from "../wire/frames.js";
 import type { Role } from "../model/index.js";
 import { endpointEventsOf } from "./endpoint.js";
-import type { Endpoint, Offers } from "./endpoint.js";
+import type { Endpoint, Offers, SoapOffers } from "./endpoint.js";
 import type { EndpointEvent } from "./events.js";
 import { sizeOf } from "./outbound.js";
 
@@ -50,11 +50,11 @@ export interface EventStream<E> extends AsyncIterable<E> {
  * an endpoint.
  */
 export function events<T extends EndpointEvent["type"] = EndpointEvent["type"]>(
-  endpoint: Endpoint<Role, Offers>,
+  endpoint: Endpoint<Role, Offers | SoapOffers>,
   options: EventStreamOptions<T>,
 ): EventStream<Extract<EndpointEvent, { type: T }>>;
 export function events(
-  endpoint: Endpoint<Role, Offers>,
+  endpoint: Endpoint<Role, Offers | SoapOffers>,
   options: EventStreamOptions<string>,
 ): EventStream<EndpointEvent> {
   expect(isObject(options), "The options of an event stream must be an object");
@@ -76,7 +76,7 @@ export function events(
   const bus = endpointEventsOf(endpoint);
   expect(
     bus !== undefined,
-    "An event stream needs an endpoint that createStation or createCsms created",
+    "An event stream needs an endpoint that createStation, createCsms or createSoapEndpoint created",
   );
   const wanted = types === undefined ? undefined : new Set<string>(types);
   const done: IteratorReturnResult<undefined> = Object.freeze({ done: true, value: undefined });

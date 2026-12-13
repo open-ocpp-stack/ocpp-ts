@@ -177,6 +177,7 @@ export type SendPayload<V extends Version, A> = Single<
 /** What an offer holds: validation and authorization share its registries. */
 export interface OfferInternals<V extends SessionVersion = SessionVersion> {
   readonly version: V;
+  readonly binding: Binding;
   readonly validator: Validator<V>;
   /** The property each structural diagnostic of `validator` names; never public. */
   readonly propertyOf: PropertyLookup;

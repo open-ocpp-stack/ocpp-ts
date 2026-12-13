@@ -21,12 +21,33 @@ type ConnectionType =
   | "handshake-rejected"
   | "connection-opened"
   | "connection-closed"
+  | "logical-connection-opened"
+  | "logical-connection-closed"
   | "reconnect-scheduled"
   | "limit";
 export type Types = Expect<
   Equal<
     EndpointEvent["type"],
     SessionEvent["type"] | "session-opened" | "session-ended" | ConnectionType
+  >
+>;
+export type LogicalOpenedKeys = Expect<
+  Equal<
+    keyof EventOf<"logical-connection-opened">,
+    "type" | "sequence" | "endpointSequence" | "at" | "connectionId" | "identity"
+  >
+>;
+export type LogicalClosedKeys = Expect<
+  Equal<
+    keyof EventOf<"logical-connection-closed">,
+    | "type"
+    | "sequence"
+    | "endpointSequence"
+    | "at"
+    | "connectionId"
+    | "identity"
+    | "initiator"
+    | "reason"
   >
 >;
 export type RejectedKeys = Expect<

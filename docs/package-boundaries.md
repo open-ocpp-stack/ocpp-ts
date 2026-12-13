@@ -14,6 +14,7 @@ side-effect free and portable across Node.js 22.13+, 24.x, 26.x and Bun 1.4.5. I
 | `/model/v21`            | OCPP 2.1 payload types and CALL maps, types only             |
 | `/wire`                 | Version-aware OCPP-J frame codec and passive inspector       |
 | `/rpc`                  | Offers, endpoints, session operations, events and port types |
+| `/rpc/transport`        | Transport SPI for the SOAP package: logical sessions         |
 | `/compatibility`        | Opt-in profiles of named rules for the deviations of a peer  |
 | `/lab`                  | Raw OCPP-J over WebSocket and raw HTTP for negative tests    |
 | `/testing`              | Virtual time and seeded ids, for deterministic tests         |
@@ -36,7 +37,8 @@ RPC contract. The SOAP codec is a second package,
 `@open-ocpp-stack/ocpp-ts-soap` ([SOAP codec](soap.md),
 [ADR 0017](decisions/0017-optional-soap-package-and-xml-policy.md)), installed on
 purpose: it depends on `fast-xml-parser`, takes the SDK as a peer for its types
-only, and nothing in the SDK imports it. Toolkit will provide application-facing helpers.
+only, and nothing in the SDK imports it. Its transport opens sessions through the
+[transport SPI](transport-spi.md), `/rpc/transport`, which names no SOAP type. Toolkit will provide application-facing helpers.
 [`/lab`](lab.md) exposes opt-in raw test operations, over WebSocket and HTTP: it reaches the WebSocket
 adapter contract and the ports, never an endpoint, a session, a schema set or a
 nominal transport, and no other module reaches it. The viewer, simulator and TCK are

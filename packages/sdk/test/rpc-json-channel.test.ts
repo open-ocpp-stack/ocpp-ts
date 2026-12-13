@@ -27,6 +27,7 @@ function open(version: Version) {
   channel.subscribe({
     message: (message) => received.push(message),
     closed: (cause) => closed.push(cause),
+    lost: () => {},
   });
   return { channel, listener, written, received, closed };
 }
