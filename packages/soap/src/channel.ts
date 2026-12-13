@@ -488,6 +488,15 @@ export function createSoapChannel(options: SoapChannelOptions): SoapChannel {
     });
   }
 
+  /** The option's verdict; one that throws proves nothing: outcome unknown. */
+  const neverSent = (cause: unknown): boolean => {
+    try {
+      return notTransmitted(cause) === true;
+    } catch {
+      return false;
+    }
+  };
+
   function writeCall(raw: string, messageId: string, meta: unknown): Promise<void> {
     if (!(meta instanceof CallMeta)) {
       return Promise.reject(new NotTransmittedError("The CALL was not encoded by this channel"));
@@ -512,14 +521,19 @@ export function createSoapChannel(options: SoapChannelOptions): SoapChannel {
       signal: controller.signal,
       redirect: "manual",
     };
+    // Registered before the client runs: a client may cancel the CALL or close
+    // the session synchronously, and abandon() must find the exchange then.
+    exchanges.set(messageId, exchange);
+    const current = (): boolean => exchanges.get(messageId) === exchange;
     let response: Promise<SoapFetchResponse>;
     try {
       response = Promise.resolve(fetchFn(target.url, init));
     } catch (cause) {
+      // Released meanwhile: the engine was told already.
+      if (!current()) return Promise.resolve();
+      exchanges.delete(messageId);
       return Promise.reject(new NotTransmittedError("The request could not start", { cause }));
     }
-    exchanges.set(messageId, exchange);
-    const current = (): boolean => exchanges.get(messageId) === exchange;
     response
       .then((answer) => {
         // Released meanwhile: a late answer still holds a connection.
@@ -536,7 +550,7 @@ export function createSoapChannel(options: SoapChannelOptions): SoapChannel {
           const proven = cause instanceof NotTransmittedError;
           lose(
             messageId,
-            !proven && notTransmitted(cause)
+            !proven && neverSent(cause)
               ? new NotTransmittedError("The request did not leave", { cause })
               : cause,
           );

@@ -479,6 +479,19 @@ describe("a CALL of the channel", () => {
     }
   });
 
+  it("ends as outcome unknown when its notTransmitted hook throws", async () => {
+    const { session, answers } = station({
+      notTransmitted: () => {
+        throw new Error("hook failed");
+      },
+    });
+    answers.push(() => Promise.reject(refused));
+    expect(await call(session, "BootNotification", boot)).toMatchObject({
+      ok: false,
+      error: { kind: "outcome-unknown" },
+    });
+  });
+
   it("follows a cause chain to a connection code, and never loops on a cycle", () => {
     const cyclic: { code?: string; cause?: unknown } = {};
     cyclic.cause = { cause: cyclic };
@@ -599,6 +612,72 @@ describe("a CALL of the channel", () => {
     });
     await flush();
     expect(cancelled).toBe(true);
+    expect(soap.busy).toBe(0);
+  });
+
+  /** A station on `fetch`, without a response deadline: only a release frees a CALL. */
+  function reentrant(fetch: SoapFetch) {
+    const time = createVirtualTime();
+    const soap = createSoapChannel({
+      dialect,
+      role: "station",
+      identity: "CP1",
+      fetch,
+      destination: () => ({ url: CSMS_URL }),
+    });
+    const endpoint = createSoapEndpoint("station", {
+      offers: [soap16],
+      clock: time.clock,
+      scheduler: time.scheduler,
+      deadlines: { responseMs: null },
+    });
+    const { session } = openLogicalSession(endpoint, "station", {
+      identity: "CP1",
+      channel: soap.channel,
+      initiator: () => "local",
+      reason: () => "closed",
+    });
+    return { soap, session };
+  }
+
+  it.each([
+    ["returns a pending promise", false],
+    ["throws", true],
+  ])("is released when its client cancels it synchronously, then %s", async (_, throws) => {
+    const controller = new AbortController();
+    const signals: AbortSignal[] = [];
+    const { soap, session } = reentrant((_url, init) => {
+      signals.push(init.signal);
+      if (signals.length === 1) {
+        controller.abort("from the client");
+        if (throws) throw new TypeError("gone");
+        return new Promise(() => {});
+      }
+      const read = decodeSoap(dialect, init.body, { role: "csms" });
+      const request = (read as { value: Request }).value;
+      return Promise.resolve(response(200, ok(bootReply({ url: "", init, request }))));
+    });
+    const first = call(session, "BootNotification", boot, { signal: controller.signal });
+    const second = call(session, "BootNotification", boot);
+    expect(await first).toMatchObject({ ok: false });
+    expect(signals[0]!.aborted).toBe(true);
+    // No response deadline: only the release lets the second CALL go.
+    expect(await second).toEqual({ ok: true, value: accepted });
+    await flush();
+    expect(soap.busy).toBe(0);
+  });
+
+  it("is released when its client closes the session synchronously", async () => {
+    let soap!: SoapChannel;
+    const signals: AbortSignal[] = [];
+    const setup = reentrant((_url, init) => {
+      signals.push(init.signal);
+      soap.close("from the client");
+      return new Promise(() => {});
+    });
+    soap = setup.soap;
+    expect((await call(setup.session, "BootNotification", boot)).ok).toBe(false);
+    expect(signals[0]!.aborted).toBe(true);
     expect(soap.busy).toBe(0);
   });
 
