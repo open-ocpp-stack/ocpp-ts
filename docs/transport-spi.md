@@ -15,6 +15,7 @@ type, and has no plugin mechanism: a transport imports it explicitly.
 | `drainLogicalSession`   | waits for what a session has in flight, as a closing transport does                                      |
 | `Channel` and its types | `encode`, `write(raw, head)`, `subscribe`, `abandon`; the listener's `lost`; the messages; `MessageHead` |
 | `NotTransmittedError`   | the SDK's class, re-exported so that a transport loads `/rpc/transport` only                             |
+| `systemScheduler`       | the SDK's runtime timers, delays past 2^31 − 1 ms included, for a transport's own deadlines              |
 | `readBoundedBody`       | reads an HTTP body stream up to a byte bound, under a signal; cancels and releases it past the bound     |
 | `discardBody`           | cancels a body that will not be read                                                                     |
 

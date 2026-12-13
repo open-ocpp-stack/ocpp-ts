@@ -501,6 +501,62 @@ describe("decodeSoap", () => {
     }
   });
 
+  it("gives a refused request its reply addressing only when asked", () => {
+    const unknown =
+      `<s:Envelope ${S} xmlns:a="http://www.w3.org/2005/08/addressing"><s:Header>` +
+      `<a:Action s:mustUnderstand="true">urn:example:Unknown</a:Action>` +
+      `<a:MessageID>urn:uuid:1</a:MessageID></s:Header>` +
+      `<s:Body><x:unknownRequest xmlns:x="urn:x"/></s:Body></s:Envelope>`;
+    expect(decodeSoap(dialect, unknown, { role: "csms" })).toEqual({
+      ok: false,
+      error: { reason: "unknown-operation", faultCode: "Sender" },
+    });
+    expect(decodeSoap(dialect, unknown, { role: "csms", reply: true })).toEqual({
+      ok: false,
+      error: {
+        reason: "unknown-operation",
+        faultCode: "Sender",
+        reply: { messageId: "urn:uuid:1", action: "urn:example:Unknown" },
+      },
+    });
+    // Headers that do not read give no reply, and the refusal stays the same.
+    const unread = unknown.replace("<a:MessageID>urn:uuid:1</a:MessageID>", "<a:MessageID/>");
+    expect(decodeSoap(dialect, unread, { role: "csms", reply: true })).toEqual({
+      ok: false,
+      error: { reason: "unknown-operation", faultCode: "Sender" },
+    });
+    const bare = `<s:Envelope ${S}><s:Body><x:unknownRequest xmlns:x="urn:x"/></s:Body></s:Envelope>`;
+    expect(decodeSoap(dialect, bare, { role: "csms", reply: true })).toEqual({
+      ok: false,
+      error: { reason: "unknown-operation", faultCode: "Sender" },
+    });
+  });
+
+  it("writes the ProblemAction detail of an ActionNotSupported fault", () => {
+    const fault = encodeSoapFault({
+      code: "Sender",
+      subcodes: [
+        { namespace: "http://www.w3.org/2005/08/addressing", local: "ActionNotSupported" },
+      ],
+      reason: "Action not supported",
+      action: WSA_ADDRESSING_FAULT_ACTION,
+      addressing: { relatesTo: "urn:uuid:1" },
+      problemAction: "urn:example:<Unknown>",
+    });
+    if (!fault.ok) throw new Error("not encoded");
+    expect(fault.value).toContain(
+      "<s:Detail><a:ProblemAction><a:Action>urn:example:&lt;Unknown&gt;</a:Action></a:ProblemAction></s:Detail>",
+    );
+    expect(decoded(fault.value, "station")).toMatchObject({
+      kind: "fault",
+      fault: { detail: true },
+    });
+    expect(encodeSoapFault({ code: "Sender", reason: "r", problemAction: "" })).toMatchObject({
+      ok: false,
+      error: { reason: "invalid-addressing", path: "ProblemAction" },
+    });
+  });
+
   it("writes the WS-Addressing fault action when asked, and no other", () => {
     const fault = encodeSoapFault({
       code: "Sender",

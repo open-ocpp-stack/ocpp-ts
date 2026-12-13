@@ -7,6 +7,7 @@ import {
   NotTransmittedError,
   discardBody,
   readBoundedBody,
+  systemScheduler,
 } from "@open-ocpp-stack/ocpp-ts/rpc/transport";
 import type {
   Channel,
@@ -253,7 +254,7 @@ export function parseMediaType(
  * Why a `Content-Type` does not carry a SOAP 1.2 message (RFC 3902), or
  * undefined when it does: `application/soap+xml`, UTF-8 if a charset is given.
  */
-function checkSoapMediaType(header: string | null): string | undefined {
+export function checkSoapMediaType(header: string | null): string | undefined {
   const parsed = header === null ? undefined : parseMediaType(header);
   if (parsed?.type !== "application/soap+xml") return "The body is not application/soap+xml";
   const charset = parsed.parameters.get("charset");
@@ -273,6 +274,19 @@ export function checkSoapContentType(header: string | null, action: string): str
   return given === undefined || given === action
     ? undefined
     : "The action of the Content-Type is not the WS-Addressing Action";
+}
+
+/**
+ * `requestMs`, or its default: a positive number of milliseconds, finite.
+ *
+ * @throws TypeError otherwise.
+ */
+export function checkRequestMs(value: number | undefined): number {
+  const ms = value ?? DEFAULT_REQUEST_MS;
+  if (typeof ms !== "number" || !Number.isFinite(ms) || ms <= 0) {
+    throw new TypeError("requestMs must be a positive, finite number of milliseconds");
+  }
+  return ms;
 }
 
 const statusOf = (code: SoapFaultCode): 400 | 500 => (code === "Sender" ? 400 : 500);
@@ -309,13 +323,6 @@ interface Pending {
   readonly finish: (answer: SoapAnswer) => void;
 }
 
-const timers: Scheduler = {
-  schedule(delayMs, task) {
-    const timer = setTimeout(task, delayMs);
-    return () => clearTimeout(timer);
-  },
-};
-
 /**
  * The channel of one logical session. Every CALL is POSTed to the destination
  * read when it is written, and its write resolves once `fetch` has it; its
@@ -330,8 +337,8 @@ export function createSoapChannel(options: SoapChannelOptions): SoapChannel {
   const { dialect, role, identity, destination, from } = options;
   const fetchFn = options.fetch;
   const maxBytes = options.limits?.maxBytes ?? DEFAULT_MAX_BYTES;
-  const requestMs = options.requestMs ?? DEFAULT_REQUEST_MS;
-  const scheduler = options.scheduler ?? timers;
+  const requestMs = checkRequestMs(options.requestMs);
+  const scheduler = options.scheduler ?? systemScheduler;
   const notTransmitted = options.notTransmitted ?? (() => false);
   const own = dialect.services[role];
   const peer: Role = role === "station" ? "csms" : "station";

@@ -35,7 +35,7 @@
       "project": ["src/**/*.ts", "test/**/*.{ts,mjs}"]
     },
     "packages/soap": {
-      "entry": ["src/index.ts", "src/v16.ts", "test/**/*.test.ts"],
+      "entry": ["src/index.ts", "src/v16.ts", "src/transport.ts", "test/**/*.test.ts"],
       "project": ["src/**/*.ts", "test/**/*.ts"]
     }
   }

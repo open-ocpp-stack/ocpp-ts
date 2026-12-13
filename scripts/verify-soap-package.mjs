@@ -34,12 +34,27 @@ const run = (binary, arguments_, cwd = root) => {
 };
 
 // The modules the package ships, each with its declarations.
-const modules = ["index", "v16", "codec", "channel", "dialect", "xml", "generated/v16"];
+const modules = [
+  "index",
+  "v16",
+  "codec",
+  "channel",
+  "dialect",
+  "xml",
+  "generated/v16",
+  "transport",
+  "csms",
+  "station",
+  "http",
+  "callbacks",
+];
 // The SDK entry points a module may load at run time (ADR 0017): the channel
 // needs NotTransmittedError, whose `instanceof` the SDK's engine relies on, and
 // the bounded body reader, both from the transport SPI and from nowhere else.
-// The codec loads none. Any other import of the SDK is a type.
-const runtimeImports = { channel: ["@open-ocpp-stack/ocpp-ts/rpc/transport"] };
+// The endpoints open sessions through it. The codec loads none. Any other
+// import of the SDK is a type.
+const spi = ["@open-ocpp-stack/ocpp-ts/rpc/transport"];
+const runtimeImports = { channel: spi, csms: spi, station: spi, http: spi };
 const expected = [
   "LICENSE",
   "README.md",
@@ -144,6 +159,36 @@ try {
   assert.deepEqual(JSON.parse(run(process.execPath, ["channel.mjs"], consumer)), {
     notTransmitted: true,
     same: true,
+  });
+  // The public transport entry point, from a clean consumer: a station and a
+  // CSMS of the packed packages, the station's fetch handing its requests over.
+  writeFileSync(
+    join(consumer, "loop.mjs"),
+    [
+      'import { defineOffer, call, onCall } from "@open-ocpp-stack/ocpp-ts/rpc";',
+      'import { schemas } from "@open-ocpp-stack/ocpp-ts/validation/v16";',
+      'import { createSoapCsms, createSoapStation } from "@open-ocpp-stack/ocpp-ts-soap/transport";',
+      'const offers = [defineOffer({ version: "1.6", binding: "soap", schemas })];',
+      "const csms = createSoapCsms({",
+      "  offers, authenticate: () => ({}), authorizeIdentity: () => true, acceptCallback: () => false,",
+      '  onSession: (session) => onCall(session, "Heartbeat", () => ({ currentTime: "2026-01-01T00:00:00Z" })),',
+      "});",
+      "const station = createSoapStation({",
+      '  offers, identity: "CP1", csmsUrl: "https://csms.example/ocpp", authenticate: () => undefined,',
+      "  fetch: async (url, init) => {",
+      "    const body = new Response(init.body).body;",
+      "    const answer = await csms.handle({ method: init.method, headers: new Headers(init.headers), body });",
+      "    return new Response(answer.body, { status: answer.status, headers: answer.headers });",
+      "  },",
+      "});",
+      'const outcome = await call(station.session, "Heartbeat", {});',
+      "station.close(); csms.close();",
+      "console.log(JSON.stringify(outcome));",
+    ].join("\n"),
+  );
+  assert.deepEqual(JSON.parse(run(process.execPath, ["loop.mjs"], consumer)), {
+    ok: true,
+    value: { currentTime: "2026-01-01T00:00:00Z" },
   });
   assert.deepEqual(result, {
     request: "Heartbeat",
