@@ -445,7 +445,7 @@ function registerAtSteve(identity) {
     ],
     { stdio: ["ignore", "inherit", "inherit"] },
   );
-  if (run.status !== 0) throw new Error(`${identity} could not be registered at SteVe`);
+  if (run.status !== 0) throw new HarnessError(`${identity} could not be registered at SteVe`);
 }
 
 const atSteve = (scope, identity) =>
@@ -701,7 +701,8 @@ async function main(argv) {
   const classpath = options.peer === "java" ? build() : undefined;
   for (const cell of chosen) {
     const scope = createScope();
-    const running = cell.run(scope, classpath);
+    // A cell that throws at once (registerAtSteve) rejects like any other.
+    const running = Promise.resolve().then(() => cell.run(scope, classpath));
     try {
       const { raw, ...result } = await within(running, CELL_MS, cell.id);
       // The peer's bodies as received, for a diagnosis: never evidence.
