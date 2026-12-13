@@ -40,6 +40,8 @@ const modules = [
   "codec",
   "channel",
   "dialect",
+  "lexical",
+  "validation",
   "xml",
   "generated/v16",
   "transport",

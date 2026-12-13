@@ -12,8 +12,8 @@
 // What a module keeps of a WSDL is structural: the target namespace of each
 // service, the WS-Addressing actions and body elements of each operation, and
 // for each complex type the sequence of its elements with their XSD type and
-// occurrence. Simple types become their base type: facets (lengths,
-// enumerations, digits) are the validator's, from the JSON schemas, and no
+// occurrence, and the facets of its simple type (maxLength, enumeration,
+// fractionDigits, the only ones the 1.6 WSDLs use) beside its base type. No
 // documentation text is copied.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -30,7 +30,7 @@ const targets = [{ version: "1.6", output: "packages/soap/src/generated/v16.ts" 
 const header = [
   "// This file is generated, do not edit.",
   "// Regenerate with: node scripts/generate-soap-dialects.mjs --wsdl-dir <dir> --write",
-  "// formatVersion: 1",
+  "// formatVersion: 2",
 ];
 const XSD = "http://www.w3.org/2001/XMLSchema";
 const WSDL = "http://schemas.xmlsoap.org/wsdl/";
@@ -42,6 +42,13 @@ const primitives = new Map([
   ["decimal", "decimal"],
   ["boolean", "boolean"],
   ["dateTime", "dateTime"],
+]);
+
+// The facets a simple type may restrict its base with, and the bases each one applies to.
+const facets = new Map([
+  ["maxLength", "string"],
+  ["enumeration", "string"],
+  ["fractionDigits", "decimal"],
 ]);
 
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -121,19 +128,22 @@ export function readService(text) {
 
   const simple = new Map();
   for (const type of list(schema[`{${XSD}}simpleType`])) {
-    const base = qname(type[`{${XSD}}restriction`]["@base"], type["#scope"]);
-    assert.equal(base.uri, XSD, `${type["@name"]} restricts a type of another schema`);
-    assert.ok(primitives.has(base.local), `${type["@name"]}: base ${base.local}`);
-    simple.set(type["@name"], primitives.get(base.local));
+    const name = type["@name"];
+    const restriction = type[`{${XSD}}restriction`];
+    const base = qname(restriction["@base"], type["#scope"]);
+    assert.equal(base.uri, XSD, `${name} restricts a type of another schema`);
+    assert.ok(primitives.has(base.local), `${name}: base ${base.local}`);
+    const primitive = primitives.get(base.local);
+    simple.set(name, { type: primitive, ...restrictionOf(name, primitive, restriction) });
   }
   const typeOf = (element) => {
     const { uri, local } = qname(element["@type"], element["#scope"]);
     if (uri === XSD) {
       assert.ok(primitives.has(local), `Primitive ${local}`);
-      return primitives.get(local);
+      return { type: primitives.get(local) };
     }
     assert.equal(uri, namespace, `${element["@name"]}: type of another namespace`);
-    return simple.get(local) ?? local;
+    return simple.get(local) ?? { type: local };
   };
 
   const types = {};
@@ -151,11 +161,13 @@ export function readService(text) {
       const max = element["@maxOccurs"] ?? "1";
       assert.ok(["0", "1"].includes(min), `${element["@name"]}: minOccurs ${min}`);
       assert.ok(["1", "unbounded"].includes(max), `${element["@name"]}: maxOccurs ${max}`);
+      const { type: of, ...restriction } = typeOf(element);
       return {
         name: element["@name"],
-        type: typeOf(element),
+        type: of,
         ...(min === "0" ? { optional: true } : {}),
         ...(max === "unbounded" ? { list: true } : {}),
+        ...restriction,
       };
     });
   }
@@ -171,7 +183,7 @@ export function readService(text) {
   const elements = new Map();
   let header;
   for (const element of list(schema[`{${XSD}}element`])) {
-    const type = typeOf(element);
+    const { type } = typeOf(element);
     if (element["@name"] === "chargeBoxIdentity") {
       assert.equal(type, "string");
       header = element["@name"];
@@ -206,6 +218,32 @@ export function readService(text) {
     operations[operation["@name"]] = { request: io("input"), response: io("output") };
   }
   return { namespace, operations, types };
+}
+
+/** The facets of a simple type: each one of `facets`, on a base it applies to. */
+function restrictionOf(name, primitive, restriction) {
+  const keys = Object.keys(restriction).filter((key) => !key.startsWith("@") && key !== "#scope");
+  const found = {};
+  for (const key of keys) {
+    const facet = /^\{([^}]*)\}(.+)$/.exec(key);
+    assert.ok(facet?.[1] === XSD && facets.has(facet[2]), `${name}: ${key}`);
+    const local = facet[2];
+    assert.equal(facets.get(local), primitive, `${name}: ${local} on ${primitive}`);
+    const values = list(restriction[key]).map((item) => {
+      const keysOf = Object.keys(item).filter((other) => other !== "#scope");
+      assert.deepEqual(keysOf, ["@value"], `${name}: ${local} ${keysOf}`);
+      return item["@value"];
+    });
+    if (local === "enumeration") {
+      assert.equal(new Set(values).size, values.length, `${name}: repeated enumeration`);
+      found.enumeration = values;
+      continue;
+    }
+    assert.equal(values.length, 1, `${name}: ${local} repeated`);
+    assert.match(values[0], /^(?:0|[1-9][0-9]*)$/, `${name}: ${local} ${values[0]}`);
+    found[local] = Number(values[0]);
+  }
+  return found;
 }
 
 function prefixOf(scope, uri) {
