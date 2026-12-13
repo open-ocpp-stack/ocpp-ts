@@ -133,22 +133,36 @@ def describe_archive(data, pinned):
     except zipfile.BadZipFile:
         return "\n".join([*lines, "It is not a ZIP archive."])
     with archive:
-        names = set(archive.namelist())
+        infos = archive.infolist()
         lines.append("Pinned members:")
         for path, digest in pinned:
-            if path not in names:
-                state = "MISSING"
-            elif hashlib.sha256(archive.read(path)).hexdigest() == digest:
-                state = "unchanged"
-            else:
-                state = f"CHANGED, now {hashlib.sha256(archive.read(path)).hexdigest()}"
-            lines.append(f"  {path}: {state}")
+            # Every entry of that name: a duplicated name is reported, not read once.
+            found = [info for info in infos if info.filename == path]
+            states = [member_state(archive, info, digest) for info in found] or ["MISSING"]
+            lines.append(f"  {path}: {', '.join(states)}")
         lines.append("Every member:")
-        for info in archive.infolist():
+        for info in infos:
             date = "%04d-%02d-%02d %02d:%02d:%02d" % info.date_time
-            digest = hashlib.sha256(archive.read(info.filename)).hexdigest()
+            digest = member_digest(archive, info)
             lines.append(f"  {info.filename}  {info.file_size} bytes  {date}  {digest}")
     return "\n".join(lines)
+
+
+def member_digest(archive, info):
+    """The SHA-256 of one entry, read by its ZipInfo; an unreadable entry is described, not raised."""
+    try:
+        return hashlib.sha256(archive.read(info)).hexdigest()
+    except Exception as error:  # noqa: BLE001 - a description must not mask the refusal
+        return f"unreadable ({type(error).__name__}: {error})"
+
+
+def member_state(archive, info, digest):
+    actual = member_digest(archive, info)
+    if actual == digest:
+        return "unchanged"
+    if actual.startswith("unreadable"):
+        return actual
+    return f"CHANGED, now {actual}"
 
 
 def release_archive_bytes(source, archive_directory, pinned):
@@ -156,7 +170,11 @@ def release_archive_bytes(source, archive_directory, pinned):
     try:
         return archive_bytes(source, archive_directory)
     except ArchiveDigestMismatch as error:
-        print(f"{source['file']} changed. {describe_archive(error.data, pinned)}", file=sys.stderr)
+        try:
+            description = describe_archive(error.data, pinned)
+        except Exception as failure:  # noqa: BLE001 - the digest refusal stays the error
+            description = f"It could not be described ({type(failure).__name__}: {failure})."
+        print(f"{source['file']} changed. {description}", file=sys.stderr)
         raise
 
 

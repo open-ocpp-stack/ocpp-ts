@@ -8,6 +8,7 @@ import json
 import sys
 import tempfile
 import unittest
+import warnings
 import zipfile
 from pathlib import Path
 from unittest import mock
@@ -191,6 +192,41 @@ class DescribeChangedArchives(unittest.TestCase):
         self.assertIn("test.zip changed.", stderr.getvalue())
         self.assertIn("  spec.pdf: unchanged", stderr.getvalue())
         self.assertIn("  cs.wsdl: unchanged", stderr.getvalue())
+
+    def test_reports_an_unreadable_member_instead_of_failing(self):
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as archive:
+            archive.writestr("spec.pdf", b"0123456789")
+            archive.writestr("other.pdf", b"other")
+        data = buffer.getvalue().replace(b"0123456789", b"9123456789", 1)
+        text = audit.describe_archive(data, [("spec.pdf", sha256(b"0123456789"))])
+        self.assertRegex(text, r"  spec\.pdf: unreadable \(BadZipFile: .*CRC")
+        self.assertRegex(text, r"  spec\.pdf  10 bytes  .*  unreadable \(BadZipFile")
+        self.assertIn(f"  other.pdf  5 bytes", text)
+        self.assertIn(sha256(b"other"), text)
+
+    def test_reads_each_entry_of_a_duplicated_name(self):
+        buffer = io.BytesIO()
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            with zipfile.ZipFile(buffer, "w") as archive:
+                archive.writestr("spec.pdf", b"spec")
+                archive.writestr("spec.pdf", b"forged")
+        text = audit.describe_archive(buffer.getvalue(), [("spec.pdf", sha256(b"spec"))])
+        self.assertIn(f"  spec.pdf: unchanged, CHANGED, now {sha256(b'forged')}", text)
+        self.assertRegex(text, rf"  spec\.pdf  4 bytes  .*  {sha256(b'spec')}")
+        self.assertRegex(text, rf"  spec\.pdf  6 bytes  .*  {sha256(b'forged')}")
+
+    def test_a_failing_description_keeps_the_digest_refusal(self):
+        release = edited(put("0" * 64, "archive", "sha256"))
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / "test.zip").write_bytes(ARCHIVE)
+            stderr = io.StringIO()
+            with mock.patch.object(audit.sys, "stderr", stderr), mock.patch.object(
+                audit, "describe_archive", side_effect=RuntimeError("boom")
+            ), self.assertRaisesRegex(audit.ArchiveDigestMismatch, "SHA-256 mismatch for test.zip"):
+                audit.inventory_for_release(release, Path(directory), {}, [])
+        self.assertIn("test.zip changed. It could not be described (RuntimeError: boom).", stderr.getvalue())
 
 
 class ErrataInTheirOwnArchive(unittest.TestCase):
