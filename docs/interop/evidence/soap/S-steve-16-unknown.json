@@ -1,0 +1,63 @@
+{
+  "answers": [],
+  "cell": {
+    "id": "S-steve-16-unknown",
+    "peer": "steve-3.15.0",
+    "sdkRole": "station"
+  },
+  "received": [
+    {
+      "contentType": "application/soap+xml; charset=UTF-8",
+      "status": 200,
+      "wsaAction": "/BootNotificationResponse"
+    },
+    {
+      "contentType": "application/soap+xml; charset=UTF-8",
+      "fault": {
+        "code": "Sender",
+        "subcode": "SecurityError"
+      },
+      "status": 500,
+      "wsaAction": "urn://Ocpp/Cs/2015/10/:CentralSystemService:Heartbeat:Fault:SoapFault"
+    },
+    {
+      "contentType": "application/soap+xml; charset=UTF-8",
+      "fault": {
+        "code": "Sender",
+        "subcode": "SecurityError"
+      },
+      "status": 500,
+      "wsaAction": "urn://Ocpp/Cs/2015/10/:CentralSystemService:StatusNotification:Fault:SoapFault"
+    }
+  ],
+  "sdk": [
+    {
+      "action": "BootNotification",
+      "ok": true,
+      "status": "Rejected"
+    },
+    {
+      "action": "Heartbeat",
+      "kind": "invalid-response",
+      "message": "The response was refused: action-mismatch",
+      "ok": false
+    },
+    {
+      "action": "StatusNotification",
+      "kind": "invalid-response",
+      "message": "The response was refused: action-mismatch",
+      "ok": false
+    }
+  ],
+  "sent": [
+    {
+      "action": "/BootNotification"
+    },
+    {
+      "action": "/Heartbeat"
+    },
+    {
+      "action": "/StatusNotification"
+    }
+  ]
+}

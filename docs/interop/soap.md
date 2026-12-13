@@ -1,0 +1,164 @@
+# SOAP interoperability
+
+The OCPP-S transport of the SOAP package ([SOAP codec](../soap.md#endpoints),
+[#31](https://github.com/open-ocpp-stack/ocpp-ts/issues/31)) is run against
+two independent OCPP 1.6S implementations, in two different roles:
+
+- [SteVe](https://github.com/steve-community/steve) 3.15.0 is the reference
+  CSMS. Its cell passes only when every exchange succeeds.
+- [Java-OCA-OCPP](https://github.com/ChargeTimeEU/Java-OCA-OCPP) `ocpp16s`
+  2.0 is negative evidence (owner's decision, 2026-12-13). Its wire is not
+  OCPP-S 1.6 (see [why](#why-java-oca-ocpp-is-negative-evidence)), so its
+  cells pass only when no exchange succeeds, on either side. A peer that
+  starts to interoperate changes the evidence and fails the run: it never
+  passes silently.
+
+A compatibility profile that would accept Java-OCA-OCPP's deviations is
+[#337](https://github.com/open-ocpp-stack/ocpp-ts/issues/337), not
+implemented. The nominal station path passes against SteVe in CI (`S-steve-16`); the
+CSMS role has no positive peer yet, so
+[#30](https://github.com/open-ocpp-stack/ocpp-ts/issues/30) stays open.
+
+## Cells
+
+| Cell                 | SDK role | Peer                                             | Exchanges                                                                           | Expected                                                                                         | Evidence                                                           |
+| -------------------- | -------- | ------------------------------------------------ | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| `S-steve-16`         | Station  | SteVe 3.15.0 CSMS, by digest in the compose file | BootNotification (Accepted), Heartbeat, StatusNotification                          | the three CALLs answered, once each, in order                                                    | [`S-steve-16.json`](evidence/soap/S-steve-16.json)                 |
+| `S-steve-16-unknown` | Station  | SteVe 3.15.0 CSMS, by digest in the compose file | BootNotification, Heartbeat, StatusNotification, from a station SteVe does not know | boot Rejected; Heartbeat and StatusNotification each refused as SteVe refuses an unknown station | [`S-steve-16-unknown.json`](evidence/soap/S-steve-16-unknown.json) |
+| `S-oca-16`           | Station  | Java-OCA-OCPP `ocpp16s` 2.0 CSMS                 | BootNotification, Heartbeat, StatusNotification                                     | a session opened; each of the three CALLs lost (`outcome-unknown`)                               | [`S-oca-16.json`](evidence/soap/S-oca-16.json)                     |
+| `C-oca-16`           | CSMS     | Java-OCA-OCPP `ocpp16s` 2.0 station              | BootNotification, Heartbeat                                                         | both requests answered 400 `Sender`/`ActionNotSupported`; neither CALL of the station confirmed  | [`C-oca-16.json`](evidence/soap/C-oca-16.json)                     |
+
+SteVe registers an unknown station at its WebSocket handshake only. Over
+SOAP, the BootNotification of a station missing from its database is
+Rejected, and every later CALL refused with a `SecurityError` Fault (SteVe
+3.15.0, `CentralSystemService16_Service.bootNotification` and
+`MessageHeaderInterceptor`). So `S-steve-16` inserts its station into
+SteVe's database first, and `S-steve-16-unknown` keeps that refusal as a
+cell of its own.
+
+What a cell requires is exact: the CALLs of each side in order and once
+each, and for every failure the kind of failure the peer is known to cause.
+An operation missing or repeated, or a failure of another kind (a network
+error where a Fault is expected), fails the cell, whatever the committed
+evidence says. In `S-steve-16-unknown`, a CALL may end either as SteVe's
+`Sender`/`SecurityError` Fault, should the SDK read it one day, or as today's
+`invalid-response` with `action-mismatch`, and as nothing else.
+
+A peer process that does not start, exits before its cell ends, exits
+non-zero or writes a line outside its event contract
+(`isPeerEvent`, which the tests hold to the `Events.emit` calls of the Java
+sources) is a harness failure, reported as such: never evidence that the
+peer does not interoperate.
+
+Each cell records what the SDK's side reported (`sdk`: for a failure, its kind, the SDK's message, a Fault's code
+and subcodes), the actions it sent
+(`sent`), the status and Fault of each answer it gave (`answers`) and the
+peer's events (`peer`), normalised: ports, UUIDs and times are replaced, keys
+sorted, so that two runs compare byte for byte.
+
+`S-steve-16` is the first external interoperability of the SOAP transport:
+SteVe accepts the boot and answers the Heartbeat and the StatusNotification,
+each with HTTP 200 and its WSDL action.
+
+`S-steve-16-unknown` shows how SteVe, on Apache CXF, writes a Fault, and that
+the SDK does not read it as one today: both calls fail `invalid-response`
+(`action-mismatch`), not as the `Sender`/`SecurityError` Fault SteVe sent.
+The Fault deviates from what the codec accepts in two ways:
+
+- its `wsa:Action` is CXF's default for an undeclared fault,
+  `urn://Ocpp/Cs/2015/10/:CentralSystemService:Heartbeat:Fault:SoapFault`,
+  where the codec accepts only the two WS-Addressing fault actions, since the
+  WSDLs declare no fault;
+- it is carried with HTTP 500, where SOAP 1.2 Part 2 §7.5.2.2 gives 400 to a
+  `Sender` Fault, and the channel requires that status.
+
+Whether the SDK should read such a Fault is studied in
+[#341](https://github.com/open-ocpp-stack/ocpp-ts/issues/341); the cell
+records the current behaviour, and a change to it changes the evidence.
+
+What the negative cells show today:
+
+- `S-oca-16`: the Java CSMS accepts the SDK's requests at the HTTP level and
+  never answers them: it compares `wsa:To` with `http://host:port` as a
+  string, where the SDK sends the WHATWG-normalised URL with its trailing `/`,
+  and drops the message on a mismatch. Every CALL of the SDK ends
+  `outcome-unknown` after its 5 s deadline.
+- `C-oca-16`: the SDK's CSMS refuses each request of the Java station with
+  400 and a `Sender` Fault, subcode `ActionNotSupported`: the station puts the
+  body of a Central System operation in the Charge Point namespace. The
+  station's CALLs time out; no logical session is opened.
+
+## Why Java-OCA-OCPP is negative evidence
+
+Measured on `eu.chargetime.ocpp:ocpp16s:2.0`, its wire deviates from the OCPP
+1.6S WSDLs and from SOAP 1.2 with WS-Addressing 1.0:
+
+- it uses the WS-Addressing 2004/08 submission namespace;
+- `wsa:From` is bare text, without an `Address` element;
+- `wsa:MessageID` is a bare UUID, not a URI;
+- the station writes the body and header of Central System operations in the
+  Charge Point namespace;
+- its CSMS requires `wsa:To` to equal `http://host:port` exactly, and hangs
+  rather than fault on a mismatch.
+
+The SDK's codec refuses each of these, as the codec's
+[refusals](../soap.md#refusals) say.
+[IZIVIA/ocpp-toolkit](https://github.com/IZIVIA/ocpp-toolkit) 3.0.0 was
+evaluated as another peer: it speaks WS-Addressing 1.0 and accepts every
+envelope of the SDK, but writes the elements of a payload in its own order
+rather than the WSDL's `xs:sequence`, which the codec refuses as
+`invalid-body`; reported upstream as
+[IZIVIA/ocpp-toolkit#218](https://github.com/IZIVIA/ocpp-toolkit/issues/218).
+It has no cell.
+
+## Reproduce
+
+The harness is [`run-soap.mjs`](../../scripts/interop/soap/run-soap.mjs). It
+imports the built packages, so build first. The Java peers
+([`java-oca/`](../../scripts/interop/soap/java-oca/)) need a JDK 17 or later
+and Maven, which fetches them from Maven Central:
+
+```sh
+mise exec -- bun run build
+mise exec -- node scripts/interop/soap/run-soap.mjs <new-output-directory>
+for cell in S-oca-16 C-oca-16; do
+  diff -u docs/interop/evidence/soap/$cell.json <new-output-directory>/evidence/$cell.json
+done
+```
+
+SteVe needs Docker and access to GHCR. Its
+[compose file](../../scripts/interop/soap/steve/compose.yaml) pins the same
+images, by digest, as the Open OCPP TCK's SteVe driver, publishes the
+endpoint on loopback only; the harness registers the station of `S-steve-16`
+with `docker compose exec` on the database. The
+station's own service listens on every interface so that SteVe can reach it
+as `host.docker.internal`:
+
+```sh
+docker compose -f scripts/interop/soap/steve/compose.yaml up --detach --wait
+mise exec -- node scripts/interop/soap/run-soap.mjs <other-new-output-directory> --peer steve
+for cell in S-steve-16 S-steve-16-unknown; do
+  diff -u docs/interop/evidence/soap/$cell.json <other-new-output-directory>/evidence/$cell.json
+done
+docker compose -f scripts/interop/soap/steve/compose.yaml down --volumes
+```
+
+Each run writes the cells of one peer, so compare each with its own files;
+CI compares both runs together with the whole directory. `--write-evidence`
+copies the cells of a run that passed to [`evidence/soap/`](evidence/soap/),
+and copies nothing when any cell failed. The harness exits 1 when a cell
+failed, a peer failed or the Java peers did not build, 2 on a usage error.
+Whatever ends a cell, the scope of the cell stops its peer processes, waits
+for their exit, and closes its servers and endpoints.
+
+## Continuous verification
+
+The job `soap-interop` of [`interop.yml`](../../.github/workflows/interop.yml)
+runs both peers on a pull request or a push to `main` that changes
+`packages/soap/**` or one of the paths of
+[`sdk-interop`](README.md#triggers), and by hand. It fails when a cell fails,
+when the evidence of both runs together differs from
+[`evidence/soap/`](evidence/soap/) (each recorded cell is then printed as an
+annotation of the run), or when the evidence holds a credential or a host
+path. It uploads the artifact `soap-interop`, kept 14 days, with SteVe's log.
+Like `sdk-interop`, it is [not a required check](README.md#not-a-required-check).

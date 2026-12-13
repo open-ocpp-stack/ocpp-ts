@@ -1,0 +1,39 @@
+{
+  "answers": [
+    {
+      "fault": {
+        "code": "Sender",
+        "subcode": "ActionNotSupported"
+      },
+      "status": 400
+    },
+    {
+      "fault": {
+        "code": "Sender",
+        "subcode": "ActionNotSupported"
+      },
+      "status": 400
+    }
+  ],
+  "cell": {
+    "id": "C-oca-16",
+    "peer": "java-oca-ocpp16s-2.0",
+    "sdkRole": "csms"
+  },
+  "peer": [
+    {
+      "action": "BootNotification",
+      "event": "call-result",
+      "outcome": "timeout"
+    },
+    {
+      "action": "Heartbeat",
+      "event": "call-result",
+      "outcome": "timeout"
+    },
+    {
+      "event": "done"
+    }
+  ],
+  "sdk": []
+}

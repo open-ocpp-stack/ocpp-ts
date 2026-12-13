@@ -7,6 +7,8 @@ results, cell by cell, are in [SDK runs](#sdk-runs), and
 [continuous verification](#continuous-verification) says when CI runs them.
 The [supported runtime and interoperability matrix](#supported-runtime-and-interoperability-matrix)
 sums them up with the runtimes and adapters the SDK is tested on.
+The OCPP-S transport of the SOAP package has a page of its own:
+[SOAP interoperability](soap.md).
 
 The sections from [reproduce](#reproduce) to
 [coverage and decisions](#coverage-and-decisions) describe

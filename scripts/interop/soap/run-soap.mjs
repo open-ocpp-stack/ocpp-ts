@@ -1,0 +1,759 @@
+// Runs the SOAP transport of the built packages against the Java-OCA-OCPP
+// 1.6S peers of scripts/interop/soap/java-oca (#31, lot 5) and writes the
+// normalised evidence of each cell.
+//
+//   bun run build
+//   node scripts/interop/soap/run-soap.mjs NEW_OUTPUT_DIRECTORY [--write-evidence] [--peer java|steve]
+//
+// SteVe (scripts/interop/soap/steve/compose.yaml, up beforehand) is the
+// reference CSMS: its cell asserts that every exchange succeeds. The cells of
+// the peer named by `--peer` run, Java-OCA-OCPP's by default.
+//
+// Java-OCA-OCPP is negative evidence (owner's decision, 2026-12-13; #337): its
+// wire is not OCPP-S 1.6 (WS-Addressing 2004/08, a bare `From`, a bare-UUID
+// `MessageID`, bodies of the other service's namespace, a `To` compared as a
+// string), so a cell asserts that no exchange succeeds and how each side fails,
+// never a success. The committed evidence is in docs/interop/evidence/soap/;
+// a run that differs from it fails in CI. Needs `java` (17+) and `mvn`. Exits
+// 1 when a cell or the build failed, 2 on a usage error.
+
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
+
+const root = fileURLToPath(new URL("../../../", import.meta.url));
+const peers = join(root, "scripts", "interop", "soap", "java-oca");
+const committedEvidence = join(root, "docs", "interop", "evidence", "soap");
+const usage =
+  "Usage: node scripts/interop/soap/run-soap.mjs NEW_OUTPUT_DIRECTORY [--write-evidence] [--peer java|steve]";
+/** SteVe's OCPP-S endpoint, as compose.yaml publishes it. */
+const STEVE_URL = "http://127.0.0.1:8180/steve/services/CentralSystemService";
+const steveCompose = join(root, "scripts", "interop", "soap", "steve", "compose.yaml");
+
+// The built packages, by path: the SOAP package's import of the SDK resolves to
+// the same files, so the classes are the same.
+const sdk = (path) => import(join(root, "packages", "sdk", "dist", path));
+const soap = (path) => import(join(root, "packages", "soap", "dist", path));
+
+/** How long a CALL of either side waits for its answer. */
+const CALL_MS = 5_000;
+/** How long a cell may last before it is a failure. */
+const CELL_MS = 60_000;
+
+/** `{ out, writeEvidence, peer }`, or a TypeError on misuse. */
+export function parseArguments(argv) {
+  const positional = [];
+  let writeEvidence = false;
+  let peer;
+  for (let index = 0; index < argv.length; index += 1) {
+    const argument = argv[index];
+    if (argument === "--write-evidence") writeEvidence = true;
+    else if (argument === "--peer" && peer === undefined) {
+      peer = argv[(index += 1)];
+      if (peer !== "java" && peer !== "steve") throw new TypeError(usage);
+    } else if (argument.startsWith("--")) throw new TypeError(usage);
+    else positional.push(argument);
+  }
+  if (positional.length !== 1) throw new TypeError(usage);
+  return { out: positional[0], writeEvidence, peer: peer ?? "java" };
+}
+
+/**
+ * The evidence of a cell without what changes from run to run: ports, ids and
+ * times. Keys are sorted, so that two runs compare byte for byte.
+ */
+export function normalise(value) {
+  if (Array.isArray(value)) return value.map(normalise);
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(
+      Object.keys(value)
+        .sort()
+        .map((key) => [key, normalise(value[key])]),
+    );
+  }
+  if (typeof value !== "string") return value;
+  return value
+    .replace(/127\.0\.0\.1:\d+/g, "127.0.0.1:<port>")
+    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, "<uuid>")
+    .replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)/g, "<time>");
+}
+
+/** The SOAP Fault of an answer body, as its code and first subcode, or undefined. */
+export function faultOf(body) {
+  const code = /<s:Code><s:Value>s:(\w+)<\/s:Value>/.exec(body)?.[1];
+  if (code === undefined) return undefined;
+  const subcode = /<s:Subcode><s:Value[^>]*>\w+:(\w+)<\/s:Value>/.exec(body)?.[1];
+  return subcode === undefined ? { code } : { code, subcode };
+}
+
+/** A peer's SOAP 1.2 Fault, whatever its prefixes: its code and first subcode. */
+export function faultOf12(body) {
+  const code = /<(?:\w+:)?Code>\s*<(?:\w+:)?Value>(?:\w+:)?(\w+)<\/(?:\w+:)?Value>/.exec(body)?.[1];
+  if (code === undefined) return undefined;
+  const subcode = /<(?:\w+:)?Subcode>\s*<(?:\w+:)?Value[^>]*>(?:[\w-]+:)?(\w+)</.exec(body)?.[1];
+  return subcode === undefined ? { code } : { code, subcode };
+}
+
+const listen = (host, handler) =>
+  new Promise((resolve) => {
+    const server = createServer(handler);
+    server.listen(0, host, () => resolve(server));
+  });
+
+const portOf = (server) => server.address().port;
+
+/** Closes a server and every connection it still holds, keep-alive ones included. */
+const closeServer = (server) =>
+  new Promise((resolve) => {
+    server.close(() => resolve());
+    server.closeAllConnections();
+  });
+
+/** Serves `handle` (a SOAP transport's) on a Node HTTP server, and records each answer. */
+function serveSoap(handle, answers, host = "127.0.0.1") {
+  return listen(host, async (request, response) => {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const bytes = new Uint8Array(Buffer.concat(chunks));
+    const answer = await handle({
+      method: request.method,
+      headers: { get: (name) => request.headers[name.toLowerCase()] ?? null },
+      body: new ReadableStream({
+        start(controller) {
+          controller.enqueue(bytes);
+          controller.close();
+        },
+      }),
+    });
+    const fault = faultOf(answer.body);
+    answers.push({ status: answer.status, ...(fault && { fault }) });
+    response.writeHead(answer.status, answer.headers).end(answer.body);
+  });
+}
+
+/** A failure of the harness or of a peer process, not of the OCPP exchange. */
+export class HarnessError extends Error {}
+
+const text = (value) => typeof value === "string" && value.length > 0;
+
+/**
+ * The events a peer of java-oca/ may write, one JSON object per line: the
+ * contract between Events.java and this harness. Anything else is a harness
+ * failure, so that a renamed member cannot pass unseen.
+ */
+export function isPeerEvent(event) {
+  if (event === null || typeof event !== "object" || Array.isArray(event)) return false;
+  const keys = Object.keys(event).sort().join(",");
+  switch (event.event) {
+    case "ready":
+    case "done":
+    case "session-lost":
+      return keys === "event";
+    case "session-opened":
+      return keys === "event,identity" && text(event.identity);
+    case "call-received":
+      return keys === "action,event" && text(event.action);
+    case "call-result":
+      if (!text(event.action)) return false;
+      if (event.outcome === "confirmation") {
+        return keys === "action,confirmation,event,outcome" && text(event.confirmation);
+      }
+      if (event.outcome === "timeout") return keys === "action,event,outcome";
+      if (event.outcome === "error")
+        return keys === "action,error,event,outcome" && text(event.error);
+      return false;
+    default:
+      return false;
+  }
+}
+
+/** The last lines of a peer's stderr, for a harness failure. */
+const tail = (stderr) => stderr.trim().split("\n").slice(-20).join("\n");
+
+/**
+ * Starts a peer class with `args`. The scope stops it, and waits for its exit,
+ * whatever the cell does. `waitFor` resolves on the first event that matches,
+ * and fails as a harness failure when the process exits first or the time is up.
+ */
+function runPeer(scope, classpath, main, args) {
+  scope.open();
+  const child = spawn("java", ["-cp", classpath, main, ...args], {
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const events = [];
+  const watchers = new Set();
+  let stderr = "";
+  let exit;
+  child.stderr.on("data", (chunk) => (stderr += chunk));
+  const exited = new Promise((resolve) => {
+    child.on("error", (error) => {
+      exit ??= { code: null, error: error.message };
+      resolve(exit);
+    });
+    // "close", not "exit": every line of stdout has been read by then.
+    child.on("close", (code, signal) => {
+      exit ??= { code, signal };
+      resolve(exit);
+    });
+  });
+  const failure = (what) =>
+    new HarnessError(`${main} ${what}${stderr.trim() ? `; stderr:\n${tail(stderr)}` : ""}`);
+  createInterface({ input: child.stdout }).on("line", (line) => {
+    let event;
+    try {
+      event = JSON.parse(line);
+    } catch {
+      event = undefined;
+    }
+    if (!isPeerEvent(event)) {
+      for (const watcher of watchers)
+        watcher.reject(failure(`wrote no event of the contract: ${line}`));
+      watchers.clear();
+      events.push({ invalid: line });
+      return;
+    }
+    events.push(event);
+    for (const watcher of watchers) {
+      if (watcher.until(event)) {
+        watchers.delete(watcher);
+        watcher.resolve(event);
+      }
+    }
+  });
+  scope.defer(async () => {
+    if (exit === undefined) child.kill();
+    await exited;
+  });
+  const waitFor = (until, ms, what) =>
+    new Promise((resolve, reject) => {
+      const found = events.find((event) => !("invalid" in event) && until(event));
+      if (found) return resolve(found);
+      const watcher = { until, resolve, reject };
+      watchers.add(watcher);
+      const timer = setTimeout(() => {
+        watchers.delete(watcher);
+        reject(failure(`did not reach ${what} within ${ms} ms`));
+      }, ms);
+      timer.unref();
+      exited.then((done) => {
+        if (!watchers.delete(watcher)) return;
+        clearTimeout(timer);
+        reject(failure(`exited (${JSON.stringify(done)}) before ${what}`));
+      });
+    });
+  /** Throws unless the process is still running and kept to the contract. */
+  const checkAlive = () => {
+    if (exit !== undefined) throw failure(`exited during the cell (${JSON.stringify(exit)})`);
+    const invalid = events.find((event) => "invalid" in event);
+    if (invalid) throw failure(`wrote no event of the contract: ${invalid.invalid}`);
+  };
+  /** Waits for the exit, then throws unless it was 0 and kept to the contract. */
+  const finished = async (ms) => {
+    const timer = new Promise((_, reject) =>
+      setTimeout(() => reject(failure(`did not exit within ${ms} ms`)), ms).unref(),
+    );
+    const done = await Promise.race([exited, timer]);
+    if (done.code !== 0) throw failure(`exited ${JSON.stringify(done)}`);
+    const invalid = events.find((event) => "invalid" in event);
+    if (invalid) throw failure(`wrote no event of the contract: ${invalid.invalid}`);
+  };
+  return { events, waitFor, checkAlive, finished };
+}
+
+/**
+ * What a cell holds: each deferred step runs, last first, once the cell ends.
+ * Once closing, the scope acquires nothing more: `open()` throws, and a step
+ * deferred late (by a cell that went on after its timeout) runs at once, and
+ * `drained()` waits for it.
+ */
+export function createScope() {
+  const steps = [];
+  const late = [];
+  let closing = false;
+  return {
+    open() {
+      if (closing) throw new HarnessError("The cell went on after its scope closed");
+    },
+    defer(step) {
+      if (closing)
+        late.push(
+          Promise.resolve()
+            .then(step)
+            .catch(() => {}),
+        );
+      else steps.push(step);
+    },
+    async close() {
+      closing = true;
+      const errors = [];
+      for (const step of steps.reverse()) {
+        try {
+          await step();
+        } catch (error) {
+          errors.push(error);
+        }
+      }
+      steps.length = 0;
+      if (errors.length > 0) throw errors[0];
+    },
+    drained: () => Promise.all(late),
+  };
+}
+
+function build() {
+  const run = spawnSync(
+    "mvn",
+    ["-q", "-B", "package", "dependency:build-classpath", "-Dmdep.outputFile=target/classpath.txt"],
+    { cwd: peers, stdio: ["ignore", "inherit", "inherit"] },
+  );
+  if (run.status !== 0) throw new Error("The Java-OCA-OCPP peers did not build");
+  return [
+    join(peers, "target", "java-oca-ocpp16s-peers-0.jar"),
+    readFileSync(join(peers, "target", "classpath.txt"), "utf8").trim(),
+  ].join(":");
+}
+
+const within = (promise, ms, what) =>
+  Promise.race([
+    promise,
+    new Promise((_, reject) =>
+      setTimeout(() => reject(new Error(`${what} took more than ${ms} ms`)), ms).unref(),
+    ),
+  ]);
+
+/**
+ * The SDK's station calling `csmsUrl`, its own service on `host`, advertised
+ * as `advertised`: a BootNotification, a Heartbeat and a StatusNotification.
+ */
+async function station(scope, { csmsUrl, host, advertised, identity = "CP1" }) {
+  const { call, defineOffer } = await sdk("rpc/index.js");
+  const { schemas } = await sdk("validation/v16.js");
+  const { createSoapStation } = await soap("transport.js");
+  const answers = [];
+  let created;
+  scope.open();
+  const own = await serveSoap((request) => created.handle(request), answers, host);
+  scope.defer(() => closeServer(own));
+  scope.open();
+  const sent = [];
+  const received = [];
+  const raw = [];
+  created = createSoapStation({
+    offers: [defineOffer({ version: "1.6", binding: "soap", schemas })],
+    identity,
+    csmsUrl,
+    from: `http://${advertised}:${portOf(own)}/`,
+    allowInsecureHttp: true,
+    authenticate: () => ({}),
+    deadlines: { responseMs: CALL_MS },
+    fetch: async (url, init) => {
+      sent.push({ action: /action="([^"]+)"/.exec(init.headers["content-type"])?.[1] });
+      const response = await fetch(url, init);
+      // What the peer answered, read on a copy: the transport reads the original.
+      const body = await response.clone().text();
+      received.push({
+        status: response.status,
+        contentType: response.headers.get("content-type"),
+        wsaAction: /<(?:\w+:)?Action\b[^>]*>([^<]*)</.exec(body)?.[1],
+        ...(faultOf12(body) && { fault: faultOf12(body) }),
+      });
+      raw.push(body);
+      return response;
+    },
+  });
+  scope.defer(() => created.close());
+  const outcome = (action, result) =>
+    result.ok
+      ? {
+          action,
+          ok: true,
+          ...(result.value.status !== undefined && { status: result.value.status }),
+        }
+      : {
+          action,
+          ok: false,
+          kind: result.error.kind,
+          // The SDK's own words, or the code and subcodes of a Fault.
+          ...(typeof result.error.message === "string" && { message: result.error.message }),
+          ...(result.error.code !== undefined && { code: result.error.code }),
+          ...(result.error.details?.subcodes && {
+            subcodes: result.error.details.subcodes.map(({ local }) => local),
+          }),
+        };
+  const sdkEvents = [];
+  for (const [action, payload] of [
+    ["BootNotification", { chargePointVendor: "ocpp-ts", chargePointModel: "interop" }],
+    ["Heartbeat", {}],
+    ["StatusNotification", { connectorId: 0, errorCode: "NoError", status: "Available" }],
+  ]) {
+    scope.open();
+    sdkEvents.push(outcome(action, await call(created.session, action, payload)));
+  }
+  return { sdk: sdkEvents, sent, received, answers, raw };
+}
+
+const freePort = () =>
+  new Promise((resolve) => {
+    const probe = createServer().listen(0, "127.0.0.1", () => {
+      const { port } = probe.address();
+      probe.close(() => resolve(port));
+    });
+  });
+
+/** S-oca-16: the SDK's station calls the Java-OCA-OCPP CSMS. */
+async function stationCell(scope, classpath) {
+  const port = await freePort();
+  const peer = runPeer(scope, classpath, "interop.Csms", [String(port)]);
+  await peer.waitFor((event) => event.event === "ready", 30_000, "ready");
+  const result = await station(scope, {
+    csmsUrl: `http://127.0.0.1:${port}/`,
+    host: "127.0.0.1",
+    advertised: "127.0.0.1",
+  });
+  // A CSMS that died, or never listened, would fail every CALL too: that is
+  // no evidence about its wire.
+  peer.checkAlive();
+  return { ...result, peer: peer.events };
+}
+
+/**
+ * Registers `identity` in SteVe's database. SteVe auto-registers an unknown
+ * station at its WebSocket handshake only: over SOAP, the BootNotification of
+ * a station that is not in the database is Rejected (SteVe 3.15.0,
+ * CentralSystemService16_Service.bootNotification reads the registration
+ * without registering).
+ */
+function registerAtSteve(identity) {
+  const run = spawnSync(
+    "docker",
+    [
+      "compose",
+      "-f",
+      steveCompose,
+      "exec",
+      "-T",
+      "steve-db",
+      "mariadb",
+      "-usteve",
+      "-pchangeme",
+      "stevedb",
+      "-e",
+      `INSERT IGNORE INTO charge_box (charge_box_id) VALUES ('${identity}')`,
+    ],
+    { stdio: ["ignore", "inherit", "inherit"] },
+  );
+  if (run.status !== 0) throw new HarnessError(`${identity} could not be registered at SteVe`);
+}
+
+const atSteve = (scope, identity) =>
+  station(scope, {
+    csmsUrl: STEVE_URL,
+    host: "0.0.0.0",
+    advertised: "host.docker.internal",
+    identity,
+  });
+
+/** S-steve-16: the SDK's station, registered beforehand, calls SteVe. */
+function steveCell(scope) {
+  registerAtSteve("CP1");
+  return atSteve(scope, "CP1");
+}
+
+/** S-steve-16-unknown: a station SteVe does not know calls it. */
+function steveUnknownCell(scope) {
+  return atSteve(scope, "CP-UNKNOWN");
+}
+
+/** C-oca-16: the Java-OCA-OCPP station calls the SDK's CSMS. */
+async function csmsCell(scope, classpath) {
+  const { defineOffer, onCall, onEvent } = await sdk("rpc/index.js");
+  const { schemas } = await sdk("validation/v16.js");
+  const { createSoapCsms } = await soap("transport.js");
+  const answers = [];
+  const events = [];
+  const csms = createSoapCsms({
+    offers: [defineOffer({ version: "1.6", binding: "soap", schemas })],
+    authenticate: () => ({}),
+    authorizeIdentity: () => true,
+    acceptCallback: () => true,
+    allowInsecureHttp: true,
+    onSession: (session) => {
+      onCall(session, "BootNotification", () => ({
+        status: "Accepted",
+        currentTime: new Date().toISOString(),
+        interval: 300,
+      }));
+      onCall(session, "Heartbeat", () => ({ currentTime: new Date().toISOString() }));
+    },
+  });
+  onEvent(
+    csms.endpoint,
+    "logical-connection-opened",
+    () => void events.push({ event: "session-opened" }),
+  );
+  scope.defer(() => csms.close());
+  scope.open();
+  const server = await serveSoap(csms.handle, answers);
+  scope.defer(() => closeServer(server));
+  const own = await freePort();
+  const peer = runPeer(scope, classpath, "interop.Station", [
+    `http://127.0.0.1:${portOf(server)}/`,
+    `http://127.0.0.1:${own}`,
+    String(CALL_MS),
+  ]);
+  // The station must run to its end: a crash or a hang is no evidence.
+  await peer.finished(CELL_MS);
+  if (peer.events.at(-1)?.event !== "done") {
+    throw new HarnessError("interop.Station exited without its done event");
+  }
+  return { sdk: events, answers, peer: peer.events };
+}
+
+/** The CALLs of the SDK's station in every station cell, in order, once each. */
+export const STATION_ACTIONS = ["BootNotification", "Heartbeat", "StatusNotification"];
+/** The CALLs of the Java station, in order, once each. */
+export const PEER_STATION_ACTIONS = ["BootNotification", "Heartbeat"];
+
+/** A problem unless `actions` are `expected`, in order, each once. */
+function sameActions(what, actions, expected) {
+  return actions.join(",") === expected.join(",")
+    ? []
+    : [`${what} were [${actions.join(", ")}], not [${expected.join(", ")}]`];
+}
+
+const describe = (outcome) =>
+  [outcome.kind, outcome.code, outcome.subcodes?.join("/"), outcome.message]
+    .filter((part) => part !== undefined)
+    .join(" ");
+
+/** S-steve-16: every CALL answered, the boot Accepted. */
+export function steveAccepted(result) {
+  const problems = sameActions(
+    "the SDK's CALLs",
+    result.sdk.map(({ action }) => action),
+    STATION_ACTIONS,
+  );
+  for (const outcome of result.sdk) {
+    if (!outcome.ok) problems.push(`${outcome.action} failed: ${describe(outcome)}`);
+  }
+  const boot = result.sdk[0];
+  if (boot?.ok && boot.status !== "Accepted") problems.push(`the boot was ${boot.status}`);
+  return problems;
+}
+
+/**
+ * How the SDK may end a CALL of a station SteVe does not know: as the
+ * Sender/SecurityError Fault SteVe sends, or, as today, refused because CXF
+ * gives that Fault its own default action (#337). Any other failure, a network
+ * one included, is not this refusal.
+ */
+export function isUnknownStationRefusal(outcome) {
+  if (outcome.ok) return false;
+  if (outcome.kind === "remote") {
+    return outcome.code === "Sender" && outcome.subcodes?.includes("SecurityError") === true;
+  }
+  return (
+    outcome.kind === "invalid-response" &&
+    outcome.message === "The response was refused: action-mismatch"
+  );
+}
+
+/** S-steve-16-unknown: the boot Rejected, every later CALL refused by SteVe. */
+export function steveUnknown(result) {
+  const problems = sameActions(
+    "the SDK's CALLs",
+    result.sdk.map(({ action }) => action),
+    STATION_ACTIONS,
+  );
+  const [boot, ...rest] = result.sdk;
+  if (boot !== undefined && !(boot.ok && boot.status === "Rejected")) {
+    problems.push(`the boot was not Rejected: ${boot.ok ? boot.status : describe(boot)}`);
+  }
+  for (const outcome of rest) {
+    if (outcome.ok) problems.push(`${outcome.action} succeeded`);
+    else if (!isUnknownStationRefusal(outcome)) {
+      problems.push(`${outcome.action} failed otherwise: ${describe(outcome)}`);
+    }
+  }
+  return problems;
+}
+
+/**
+ * S-oca-16: the Java CSMS opened the station's session, then answered none of
+ * its CALLs, each lost to its deadline (it drops a To it does not expect).
+ */
+export function ocaStation(result) {
+  const problems = sameActions(
+    "the SDK's CALLs",
+    result.sdk.map(({ action }) => action),
+    STATION_ACTIONS,
+  );
+  for (const outcome of result.sdk) {
+    if (outcome.ok) problems.push(`${outcome.action} succeeded`);
+    else if (outcome.kind !== "outcome-unknown") {
+      problems.push(`${outcome.action} failed otherwise: ${describe(outcome)}`);
+    }
+  }
+  if (!result.peer.some((event) => event.event === "session-opened" && event.identity === "CP1")) {
+    problems.push("the CSMS opened no session for CP1");
+  }
+  for (const event of result.peer) {
+    if (event.event === "call-received" || event.event === "call-result") {
+      problems.push(`the CSMS reported ${event.event} ${event.action}`);
+    }
+  }
+  if (result.answers.length > 0) problems.push("the CSMS called the station");
+  return problems;
+}
+
+/**
+ * C-oca-16: the SDK's CSMS refused each request of the Java station as
+ * Sender/ActionNotSupported, opened no session, and the station got no
+ * confirmation.
+ */
+export function ocaCsms(result) {
+  const results = result.peer.filter((event) => event.event === "call-result");
+  const problems = sameActions(
+    "the station's CALLs",
+    results.map(({ action }) => action),
+    PEER_STATION_ACTIONS,
+  );
+  for (const event of results) {
+    if (event.outcome === "confirmation")
+      problems.push(`the station's ${event.action} was confirmed`);
+  }
+  if (result.peer.at(-1)?.event !== "done") problems.push("the station did not report done");
+  if (result.peer.some((event) => event.event === "call-received")) {
+    problems.push("the SDK's CSMS called the station");
+  }
+  if (result.answers.length !== PEER_STATION_ACTIONS.length) {
+    problems.push(
+      `the SDK answered ${result.answers.length} requests, not ${PEER_STATION_ACTIONS.length}`,
+    );
+  }
+  for (const answer of result.answers) {
+    if (
+      answer.status !== 400 ||
+      answer.fault?.code !== "Sender" ||
+      answer.fault?.subcode !== "ActionNotSupported"
+    ) {
+      problems.push(`the SDK answered ${JSON.stringify(answer)}`);
+    }
+  }
+  if (result.sdk.length > 0) problems.push("the SDK's CSMS opened a session");
+  return problems;
+}
+
+export const cells = [
+  {
+    id: "S-oca-16",
+    of: "java",
+    peer: "java-oca-ocpp16s-2.0",
+    sdkRole: "station",
+    run: stationCell,
+    expect: ocaStation,
+  },
+  {
+    id: "C-oca-16",
+    of: "java",
+    peer: "java-oca-ocpp16s-2.0",
+    sdkRole: "csms",
+    run: csmsCell,
+    expect: ocaCsms,
+  },
+  {
+    id: "S-steve-16",
+    of: "steve",
+    peer: "steve-3.15.0",
+    sdkRole: "station",
+    run: steveCell,
+    expect: steveAccepted,
+  },
+  {
+    id: "S-steve-16-unknown",
+    of: "steve",
+    peer: "steve-3.15.0",
+    sdkRole: "station",
+    run: steveUnknownCell,
+    expect: steveUnknown,
+  },
+];
+
+async function main(argv) {
+  let options;
+  try {
+    options = parseArguments(argv);
+  } catch (error) {
+    console.error(error.message);
+    return 2;
+  }
+  if (existsSync(options.out)) {
+    console.error(`${options.out} already exists`);
+    return 2;
+  }
+  const evidence = join(options.out, "evidence");
+  mkdirSync(evidence, { recursive: true });
+  let failed = false;
+  const chosen = cells.filter((cell) => cell.of === options.peer);
+  const classpath = options.peer === "java" ? build() : undefined;
+  for (const cell of chosen) {
+    const scope = createScope();
+    // A cell that throws at once (registerAtSteve) rejects like any other.
+    const running = Promise.resolve().then(() => cell.run(scope, classpath));
+    try {
+      const { raw, ...result } = await within(running, CELL_MS, cell.id);
+      // The peer's bodies as received, for a diagnosis: never evidence.
+      if (raw !== undefined) {
+        writeFileSync(join(options.out, `${cell.id}.raw.txt`), raw.join("\n\n"));
+        if (raw.length > 0) console.error(`${cell.id} received:\n${raw.join("\n\n")}`);
+      }
+      const record = normalise({
+        cell: { id: cell.id, peer: cell.peer, sdkRole: cell.sdkRole },
+        ...result,
+      });
+      writeFileSync(join(evidence, `${cell.id}.json`), `${JSON.stringify(record, null, 2)}\n`);
+      const problems = cell.expect(result);
+      if (problems.length > 0) throw new Error(problems.join("; "));
+      console.log(`${cell.id}: recorded`);
+    } catch (error) {
+      failed = true;
+      const kind = error instanceof HarnessError ? "harness failure" : "failed";
+      console.error(`${cell.id}: ${kind}: ${error.message}`);
+    } finally {
+      // Peers stopped and servers closed, a cell that timed out included.
+      try {
+        await scope.close();
+        // A cell that timed out may still hold an operation: let it reach the
+        // closed scope, which refuses it or releases what it acquired.
+        await within(
+          running.catch(() => {}),
+          CELL_MS,
+          `${cell.id} after its end`,
+        );
+        await scope.drained();
+      } catch (error) {
+        failed = true;
+        console.error(`${cell.id}: harness failure while cleaning up: ${error.message}`);
+      }
+    }
+  }
+  if (options.writeEvidence && !failed) {
+    mkdirSync(committedEvidence, { recursive: true });
+    for (const cell of chosen) {
+      writeFileSync(
+        join(committedEvidence, `${cell.id}.json`),
+        readFileSync(join(evidence, `${cell.id}.json`)),
+      );
+    }
+  }
+  return failed ? 1 : 0;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  process.exitCode = await main(process.argv.slice(2));
+  // The peers and servers are gone; nothing else may hold the process.
+  process.exit();
+}

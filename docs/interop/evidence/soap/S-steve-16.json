@@ -1,0 +1,51 @@
+{
+  "answers": [],
+  "cell": {
+    "id": "S-steve-16",
+    "peer": "steve-3.15.0",
+    "sdkRole": "station"
+  },
+  "received": [
+    {
+      "contentType": "application/soap+xml; charset=UTF-8",
+      "status": 200,
+      "wsaAction": "/BootNotificationResponse"
+    },
+    {
+      "contentType": "application/soap+xml; charset=UTF-8",
+      "status": 200,
+      "wsaAction": "/HeartbeatResponse"
+    },
+    {
+      "contentType": "application/soap+xml; charset=UTF-8",
+      "status": 200,
+      "wsaAction": "/StatusNotificationResponse"
+    }
+  ],
+  "sdk": [
+    {
+      "action": "BootNotification",
+      "ok": true,
+      "status": "Accepted"
+    },
+    {
+      "action": "Heartbeat",
+      "ok": true
+    },
+    {
+      "action": "StatusNotification",
+      "ok": true
+    }
+  ],
+  "sent": [
+    {
+      "action": "/BootNotification"
+    },
+    {
+      "action": "/Heartbeat"
+    },
+    {
+      "action": "/StatusNotification"
+    }
+  ]
+}

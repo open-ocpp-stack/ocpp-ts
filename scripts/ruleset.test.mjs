@@ -296,6 +296,7 @@ test.each([
   ],
   ["derived-schemas", pathFilterInvariant, ["pull_request paths"]],
   ["sdk-interop", pathFilterInvariant, ["pull_request paths"]],
+  ["soap-interop", pathFilterInvariant, ["pull_request paths"]],
 ])("%s as a required check is refused", (context, invariant, problems) => {
   const rules = edited((copy) => checks(copy).push({ context, integration_id: githubActions }));
   expect(newlyBroken(rules)).toEqual(["requires these checks", invariant]);
