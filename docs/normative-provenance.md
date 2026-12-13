@@ -3,17 +3,19 @@
 [sources.json](../packages/sdk/provenance/sources.json) pins the official OCA
 archives, selected inner files and their SHA-256 values. The OCA download index
 lists the releases. These digests are the project's fingerprints of the OCA
-downloads retrieved on 2026-11-23, except the 2.0.1 bundle and the 2.0.1
-errata archive, re-pinned on 2026-12-13.
+downloads retrieved on 2026-11-23, except the 2.0.1 and 2.1 bundles and their
+errata archives, re-pinned on 2026-12-13.
 
-The OCA republished the 2.0.1 bundle and the separate 2.0.1 errata archive on
-2026-12-09 ([#342](https://github.com/open-ocpp-stack/ocpp-ts/issues/342)). The
-bundle's specification, OCPP-J specification and Part 3 JSON schemas are
-byte-identical to the earlier ones. Both archives carry the 2026-11 errata in
+The OCA republished the 2.0.1 and 2.1 bundles and their separate errata
+archives on 2026-12-09
+([#342](https://github.com/open-ocpp-stack/ocpp-ts/issues/342)). In both
+bundles the specification, OCPP-J specification and Part 3 JSON schemas are
+byte-identical to the earlier ones. Every archive carries the 2026-11 errata in
 place of 2026-09, which the OCA no longer distributes, so the manifest pins
-2026-11. The codec cites the 2.0.1 errata §4.1 and §4.2 (unknown message types,
-the 2.0.1 message types, `MessageTypeNotSupported`); checking those sections and
-the rest of 2026-11 against what the SDK implements is
+2026-11. The codec cites the 2.0.1 errata §4.1 and §4.2 and the 2.1 errata
+§4.1 and §4.3 (unknown message types, the message types of each version,
+`MessageTypeNotSupported`); checking those sections and the rest of 2026-11
+against what the SDK implements is
 [#344](https://github.com/open-ocpp-stack/ocpp-ts/issues/344), still open.
 
 | OCPP edition    | JSON schema snapshot      | Errata in the manifest                    | SOAP inventory                              |
@@ -22,7 +24,7 @@ the rest of 2026-11 against what the SDK implements is
 | 1.5             | —                         | —                                         | CentralSystem and ChargePoint service WSDLs |
 | 1.6 Edition 2   | 2025-04 archive snapshot  | General and JSON 2025-04, SOAP 2019-12-04 | CentralSystem and ChargePoint service WSDLs |
 | 2.0.1 Edition 4 | 2020-03-31 Part 3 archive | 2026-11 bundle with separate ZIP pin      | —                                           |
-| 2.1 Edition 2   | 2025-01-23 Part 3 archive | 2026-09 bundle with separate ZIP pin      | —                                           |
+| 2.1 Edition 2   | 2025-01-23 Part 3 archive | 2026-11 bundle with separate ZIP pin      | —                                           |
 
 The 1.2 and 1.5 releases pin a specification and two WSDLs. The pinned archives
 of these versions hold no JSON schema, OCPP-J specification or errata. Their
@@ -52,7 +54,7 @@ whitepaper covers OCPP 1.6-J only and publishes no WSDL, so the 1.6 SOAP
 inventory keeps its 28 actions. The Edition 4 schemas are byte-identical to the Edition 3 ones.
 
 The two 2.x edition readmes retain the earlier Part 3 schema snapshots. The
-2026-09 2.x errata, which 2.0.1 had before 2026-11, describe corrections to requirements and test cases without
+2026-09 2.x errata, which the manifest pinned before 2026-11, describe corrections to requirements and test cases without
 changes to the message schemas. The 1.6 JSON 2025-04 errata accompanied updated
 JSON schema files in the 1.6 archive.
 

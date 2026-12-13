@@ -4,7 +4,7 @@
 // ocppVersion: 2.0.1
 // edition: 4
 // archiveSha256: b9d4f2aa7a8064662b5bf68108b73dd91dc6279bcdb6033fed1bd31563c98109
-// schemaManifestSha256: 83fe306f586694fff441f1a42890e9d479945a681b2252ed17d94964109dec57
+// schemaManifestSha256: 64b6644dd1c964785dfacbbba4fc62389becec6b353c310af18229b8621cac26
 
 import type { VersionSchemas } from "../schemas.js";
 import AuthorizeRequest from "../../../schemas/v201/AuthorizeRequest.json" with { type: "json" };

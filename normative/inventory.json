@@ -7,7 +7,7 @@
     "ocpp-16-security.zip": "158b883e8ee712fd80fad3610b69fad355f7831d7a0ccdd996ce6b5452ce6859",
     "ocpp-201.zip": "b9d4f2aa7a8064662b5bf68108b73dd91dc6279bcdb6033fed1bd31563c98109",
     "ocpp-201-errata.zip": "f48904cecffde9cf30cecebcd0cc2fba072d16a194053f92bf5df1c7c840ede7",
-    "ocpp-21.zip": "2774ada26a709e3bf8680ee6721b3b215b8bc345dc6d8979b4c6b3d77f3a1f69",
+    "ocpp-21.zip": "f4aa06d6a12a5ec6fc6974774c87abc5a77cbb887ee603eb713bceacb7b1ab8f",
     "ocpp-21-errata.zip": "c9279e5e9cbb6373951b666d22263b2ee79865387a987a7374a44c38e9915872"
   },
   "bindings": [

@@ -102,7 +102,7 @@ that was read on its last check.
   | 2.0.1                   | Edition 3         | Edition 4         |
   | 2.0.1 errata            | Edition 3 2025-09 | Edition 4 2026-11 |
   | 2.1                     | Edition 1         | Edition 2         |
-  | 2.1 errata              | Edition 1 2025-09 | Edition 2 2026-09 |
+  | 2.1 errata              | Edition 1 2025-09 | Edition 2 2026-11 |
 
 - **License**: the repository's `REUSE.toml` declares Apache-2.0 for every
   path, but the OCA documents carry their own CC BY-ND 4.0 notice. Do not copy
