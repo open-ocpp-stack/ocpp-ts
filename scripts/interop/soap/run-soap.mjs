@@ -31,6 +31,7 @@ const usage =
   "Usage: node scripts/interop/soap/run-soap.mjs NEW_OUTPUT_DIRECTORY [--write-evidence] [--peer java|steve]";
 /** SteVe's OCPP-S endpoint, as compose.yaml publishes it. */
 const STEVE_URL = "http://127.0.0.1:8180/steve/services/CentralSystemService";
+const steveCompose = join(root, "scripts", "interop", "soap", "steve", "compose.yaml");
 
 // The built packages, by path: the SOAP package's import of the SDK resolves to
 // the same files, so the classes are the same.
@@ -165,7 +166,7 @@ const within = (promise, ms, what) =>
  * The SDK's station calling `csmsUrl`, its own service on `host`, advertised
  * as `advertised`: a BootNotification, a Heartbeat and a StatusNotification.
  */
-async function station({ csmsUrl, host, advertised }) {
+async function station({ csmsUrl, host, advertised, identity = "CP1" }) {
   const { call, defineOffer } = await sdk("rpc/index.js");
   const { schemas } = await sdk("validation/v16.js");
   const { createSoapStation } = await soap("transport.js");
@@ -175,7 +176,7 @@ async function station({ csmsUrl, host, advertised }) {
   const sent = [];
   created = createSoapStation({
     offers: [defineOffer({ version: "1.6", binding: "soap", schemas })],
-    identity: "CP1",
+    identity,
     csmsUrl,
     from: `http://${advertised}:${portOf(own)}/`,
     allowInsecureHttp: true,
@@ -193,7 +194,17 @@ async function station({ csmsUrl, host, advertised }) {
           ok: true,
           ...(result.value.status !== undefined && { status: result.value.status }),
         }
-      : { action, ok: false, kind: result.error.kind };
+      : {
+          action,
+          ok: false,
+          kind: result.error.kind,
+          // The SDK's own words, or the code and subcodes of a Fault.
+          ...(typeof result.error.message === "string" && { message: result.error.message }),
+          ...(result.error.code !== undefined && { code: result.error.code }),
+          ...(result.error.details?.subcodes && {
+            subcodes: result.error.details.subcodes.map(({ local }) => local),
+          }),
+        };
   const sdkEvents = [];
   for (const [action, payload] of [
     ["BootNotification", { chargePointVendor: "ocpp-ts", chargePointModel: "interop" }],
@@ -237,9 +248,47 @@ async function stationCell(classpath) {
   }
 }
 
-/** S-steve-16: the SDK's station calls SteVe, which runs in a container. */
+/**
+ * Registers `identity` in SteVe's database. SteVe auto-registers an unknown
+ * station at its WebSocket handshake only: over SOAP, the BootNotification of
+ * a station that is not in the database is Rejected (SteVe 3.15.0,
+ * CentralSystemService16_Service.bootNotification reads the registration
+ * without registering).
+ */
+function registerAtSteve(identity) {
+  const run = spawnSync(
+    "docker",
+    [
+      "compose",
+      "-f",
+      steveCompose,
+      "exec",
+      "-T",
+      "steve-db",
+      "mariadb",
+      "-usteve",
+      "-pchangeme",
+      "stevedb",
+      "-e",
+      `INSERT IGNORE INTO charge_box (charge_box_id) VALUES ('${identity}')`,
+    ],
+    { stdio: ["ignore", "inherit", "inherit"] },
+  );
+  if (run.status !== 0) throw new Error(`${identity} could not be registered at SteVe`);
+}
+
+const atSteve = (identity) =>
+  station({ csmsUrl: STEVE_URL, host: "0.0.0.0", advertised: "host.docker.internal", identity });
+
+/** S-steve-16: the SDK's station, registered beforehand, calls SteVe. */
 function steveCell() {
-  return station({ csmsUrl: STEVE_URL, host: "0.0.0.0", advertised: "host.docker.internal" });
+  registerAtSteve("CP1");
+  return atSteve("CP1");
+}
+
+/** S-steve-16-unknown: a station SteVe does not know calls it. */
+function steveUnknownCell() {
+  return atSteve("CP-UNKNOWN");
 }
 
 /** C-oca-16: the Java-OCA-OCPP station calls the SDK's CSMS. */
@@ -294,6 +343,23 @@ export function allSucceeded(result) {
 }
 
 /**
+ * What the cell of a station SteVe does not know requires: its boot Rejected,
+ * and every later CALL refused, never answered.
+ */
+export function refusedAsUnknown(result) {
+  const [boot, ...rest] = result.sdk;
+  const problems = [];
+  if (boot?.action !== "BootNotification" || !boot.ok || boot.status !== "Rejected") {
+    problems.push("the boot was not Rejected");
+  }
+  for (const outcome of rest) {
+    if (outcome.ok) problems.push(`the SDK's ${outcome.action} succeeded`);
+  }
+  if (rest.length === 0) problems.push("no CALL followed the boot");
+  return problems;
+}
+
+/**
  * What a negative cell requires: no exchange succeeded on either side, so that
  * a peer starting to interoperate shows as a change, never as a silent pass.
  */
@@ -340,6 +406,14 @@ export const cells = [
     sdkRole: "station",
     run: steveCell,
     expect: allSucceeded,
+  },
+  {
+    id: "S-steve-16-unknown",
+    of: "steve",
+    peer: "steve-3.15.0",
+    sdkRole: "station",
+    run: steveUnknownCell,
+    expect: refusedAsUnknown,
   },
 ];
 

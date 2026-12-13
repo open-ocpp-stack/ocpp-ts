@@ -9,6 +9,7 @@ import {
   noneSucceeded,
   normalise,
   parseArguments,
+  refusedAsUnknown,
 } from "./run-soap.mjs";
 
 describe("parseArguments", () => {
@@ -61,9 +62,10 @@ describe("cells", () => {
     expect(new Set(cells.map((cell) => cell.id)).size).toBe(cells.length);
     expect(cells.every((cell) => cell.of === "java" || cell.of === "steve")).toBe(true);
   });
-  it("are positive against SteVe only", () => {
+  it("are positive against a SteVe that knows the station only", () => {
     for (const cell of cells) {
-      expect(cell.expect).toBe(cell.of === "steve" ? allSucceeded : noneSucceeded);
+      const expected = { "S-steve-16": allSucceeded, "S-steve-16-unknown": refusedAsUnknown };
+      expect(cell.expect).toBe(expected[cell.id] ?? noneSucceeded);
     }
   });
 });
@@ -108,5 +110,26 @@ describe("noneSucceeded", () => {
       "the SDK answered 200",
     ]);
     expect(noneSucceeded({ sdk: [], peer: [], answers: [] })).toEqual(["nothing was exchanged"]);
+  });
+});
+
+describe("refusedAsUnknown", () => {
+  const rejected = { action: "BootNotification", ok: true, status: "Rejected" };
+  const refused = { action: "Heartbeat", ok: false, kind: "remote" };
+  it("accepts a Rejected boot followed by refused CALLs", () => {
+    expect(refusedAsUnknown({ sdk: [rejected, refused] })).toEqual([]);
+  });
+  it("names an accepted boot, an answered CALL and a boot alone", () => {
+    expect(refusedAsUnknown({ sdk: [{ ...rejected, status: "Accepted" }, refused] })).toEqual([
+      "the boot was not Rejected",
+    ]);
+    expect(refusedAsUnknown({ sdk: [rejected, { action: "Heartbeat", ok: true }] })).toEqual([
+      "the SDK's Heartbeat succeeded",
+    ]);
+    expect(refusedAsUnknown({ sdk: [rejected] })).toEqual(["no CALL followed the boot"]);
+    expect(refusedAsUnknown({ sdk: [] })).toEqual([
+      "the boot was not Rejected",
+      "no CALL followed the boot",
+    ]);
   });
 });

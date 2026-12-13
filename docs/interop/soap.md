@@ -21,13 +21,23 @@ of the SOAP transport is claimed, and
 
 ## Cells
 
-| Cell         | SDK role | Peer                                             | Exchanges                                                  | Expected            | Evidence                                       |
-| ------------ | -------- | ------------------------------------------------ | ---------------------------------------------------------- | ------------------- | ---------------------------------------------- |
-| `S-steve-16` | Station  | SteVe 3.15.0 CSMS, by digest in the compose file | BootNotification (Accepted), Heartbeat, StatusNotification | every CALL answered | recorded by the first CI run                   |
-| `S-oca-16`   | Station  | Java-OCA-OCPP `ocpp16s` 2.0 CSMS                 | BootNotification, Heartbeat, StatusNotification            | none answered       | [`S-oca-16.json`](evidence/soap/S-oca-16.json) |
-| `C-oca-16`   | CSMS     | Java-OCA-OCPP `ocpp16s` 2.0 station              | BootNotification, Heartbeat                                | none accepted       | [`C-oca-16.json`](evidence/soap/C-oca-16.json) |
+| Cell                 | SDK role | Peer                                             | Exchanges                                                                           | Expected                                | Evidence                                       |
+| -------------------- | -------- | ------------------------------------------------ | ----------------------------------------------------------------------------------- | --------------------------------------- | ---------------------------------------------- |
+| `S-steve-16`         | Station  | SteVe 3.15.0 CSMS, by digest in the compose file | BootNotification (Accepted), Heartbeat, StatusNotification                          | every CALL answered                     | recorded by the first CI run                   |
+| `S-steve-16-unknown` | Station  | SteVe 3.15.0 CSMS, by digest in the compose file | BootNotification, Heartbeat, StatusNotification, from a station SteVe does not know | boot Rejected, every later CALL refused | recorded by the first CI run                   |
+| `S-oca-16`           | Station  | Java-OCA-OCPP `ocpp16s` 2.0 CSMS                 | BootNotification, Heartbeat, StatusNotification                                     | none answered                           | [`S-oca-16.json`](evidence/soap/S-oca-16.json) |
+| `C-oca-16`           | CSMS     | Java-OCA-OCPP `ocpp16s` 2.0 station              | BootNotification, Heartbeat                                                         | none accepted                           | [`C-oca-16.json`](evidence/soap/C-oca-16.json) |
 
-Each cell records what the SDK's side reported (`sdk`), the actions it sent
+SteVe registers an unknown station at its WebSocket handshake only. Over
+SOAP, the BootNotification of a station missing from its database is
+Rejected, and every later CALL refused with a `SecurityError` Fault (SteVe
+3.15.0, `CentralSystemService16_Service.bootNotification` and
+`MessageHeaderInterceptor`). So `S-steve-16` inserts its station into
+SteVe's database first, and `S-steve-16-unknown` keeps that refusal as a
+cell of its own.
+
+Each cell records what the SDK's side reported (`sdk`: for a failure, its kind, the SDK's message, a Fault's code
+and subcodes), the actions it sent
 (`sent`), the status and Fault of each answer it gave (`answers`) and the
 peer's events (`peer`), normalised: ports, UUIDs and times are replaced, keys
 sorted, so that two runs compare byte for byte.
@@ -83,7 +93,8 @@ diff -ru docs/interop/evidence/soap <new-output-directory>/evidence
 SteVe needs Docker and access to GHCR. Its
 [compose file](../../scripts/interop/soap/steve/compose.yaml) pins the same
 images, by digest, as the Open OCPP TCK's SteVe driver, publishes the
-endpoint on loopback only, and registers the unknown station at its boot. The
+endpoint on loopback only; the harness registers the station of `S-steve-16`
+with `docker compose exec` on the database. The
 station's own service listens on every interface so that SteVe can reach it
 as `host.docker.internal`:
 

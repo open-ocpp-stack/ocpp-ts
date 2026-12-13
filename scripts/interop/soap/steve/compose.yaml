@@ -22,8 +22,9 @@ services:
       - DB_PASSWORD=changeme
       - AUTH_USER=admin
       - AUTH_PASSWORD=1234
-      # The cell's station is not provisioned: SteVe registers it at its boot.
-      - AUTO_REGISTER_UNKNOWN_STATIONS=true
+      # No AUTO_REGISTER_UNKNOWN_STATIONS: SteVe applies it at the WebSocket
+      # handshake only, never to a SOAP boot. run-soap.mjs inserts the station
+      # of S-steve-16 into steve-db instead.
     ports:
       - "127.0.0.1:8180:8180"
     # The station's own service, which SteVe calls back, runs on the host.
