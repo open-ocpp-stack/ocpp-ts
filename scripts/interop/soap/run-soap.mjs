@@ -89,6 +89,14 @@ export function faultOf(body) {
   return subcode === undefined ? { code } : { code, subcode };
 }
 
+/** A peer's SOAP 1.2 Fault, whatever its prefixes: its code and first subcode. */
+export function faultOf12(body) {
+  const code = /<(?:\w+:)?Code>\s*<(?:\w+:)?Value>(?:\w+:)?(\w+)<\/(?:\w+:)?Value>/.exec(body)?.[1];
+  if (code === undefined) return undefined;
+  const subcode = /<(?:\w+:)?Subcode>\s*<(?:\w+:)?Value[^>]*>(?:[\w-]+:)?(\w+)</.exec(body)?.[1];
+  return subcode === undefined ? { code } : { code, subcode };
+}
+
 const listen = (host, handler) =>
   new Promise((resolve) => {
     const server = createServer(handler);
@@ -174,6 +182,8 @@ async function station({ csmsUrl, host, advertised, identity = "CP1" }) {
   let created;
   const own = await serveSoap((request) => created.handle(request), answers, host);
   const sent = [];
+  const received = [];
+  const raw = [];
   created = createSoapStation({
     offers: [defineOffer({ version: "1.6", binding: "soap", schemas })],
     identity,
@@ -182,9 +192,19 @@ async function station({ csmsUrl, host, advertised, identity = "CP1" }) {
     allowInsecureHttp: true,
     authenticate: () => ({}),
     deadlines: { responseMs: CALL_MS },
-    fetch: (url, init) => {
+    fetch: async (url, init) => {
       sent.push({ action: /action="([^"]+)"/.exec(init.headers["content-type"])?.[1] });
-      return fetch(url, init);
+      const response = await fetch(url, init);
+      // What the peer answered, read on a copy: the transport reads the original.
+      const body = await response.clone().text();
+      received.push({
+        status: response.status,
+        contentType: response.headers.get("content-type"),
+        wsaAction: /<(?:\w+:)?Action\b[^>]*>([^<]*)</.exec(body)?.[1],
+        ...(faultOf12(body) && { fault: faultOf12(body) }),
+      });
+      raw.push(body);
+      return response;
     },
   });
   const outcome = (action, result) =>
@@ -215,7 +235,7 @@ async function station({ csmsUrl, host, advertised, identity = "CP1" }) {
   }
   created.close();
   own.close();
-  return { sdk: sdkEvents, sent, answers };
+  return { sdk: sdkEvents, sent, received, answers, raw };
 }
 
 const freePort = () =>
@@ -436,7 +456,12 @@ async function main(argv) {
   const classpath = options.peer === "java" ? build() : undefined;
   for (const cell of chosen) {
     try {
-      const result = await within(cell.run(classpath), CELL_MS, cell.id);
+      const { raw, ...result } = await within(cell.run(classpath), CELL_MS, cell.id);
+      // The peer's bodies as received, for a diagnosis: never evidence.
+      if (raw !== undefined) {
+        writeFileSync(join(options.out, `${cell.id}.raw.txt`), raw.join("\n\n"));
+        if (raw.length > 0) console.error(`${cell.id} received:\n${raw.join("\n\n")}`);
+      }
       const record = normalise({
         cell: { id: cell.id, peer: cell.peer, sdkRole: cell.sdkRole },
         ...result,

@@ -6,6 +6,7 @@ import {
   allSucceeded,
   cells,
   faultOf,
+  faultOf12,
   noneSucceeded,
   normalise,
   parseArguments,
@@ -131,5 +132,17 @@ describe("refusedAsUnknown", () => {
       "the boot was not Rejected",
       "no CALL followed the boot",
     ]);
+  });
+});
+
+describe("faultOf12", () => {
+  it("reads the code and subcode whatever the prefixes", () => {
+    const body =
+      "<soap:Fault><soap:Code><soap:Value>soap:Sender</soap:Value><soap:Subcode>" +
+      '<soap:Value xmlns:ns1="urn://Ocpp/Cs/2015/10/">ns1:SecurityError</soap:Value>' +
+      "</soap:Subcode></soap:Code></soap:Fault>";
+    expect(faultOf12(body)).toEqual({ code: "Sender", subcode: "SecurityError" });
+    expect(faultOf12("<Code><Value>Receiver</Value></Code>")).toEqual({ code: "Receiver" });
+    expect(faultOf12("<Envelope/>")).toBeUndefined();
   });
 });
