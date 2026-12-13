@@ -170,6 +170,21 @@ describe("a faulty client", () => {
     expect(later.core).toEqual(["b", "b"]);
   });
 
+  it("schedules no later copy once the frame's own delivery has ended the connection", () => {
+    const { fake, wrapped, trace, time } = station(by({ kind: "duplicate", ms: 50 }));
+    wrapped.listen({
+      text: () => wrapped.close(1000),
+      binary: () => {},
+      oversized: () => {},
+      close: () => {},
+      error: () => {},
+      pong: () => {},
+    });
+    fake.peer().text("x");
+    expect(time.pending).toBe(0);
+    expect(trace.records().map((record) => record.type)).toContain("undelivered");
+  });
+
   it("reorders by holding frames and releasing them before, after or reversed", () => {
     const cases: [FaultAction, string[]][] = [
       [{ kind: "release" }, ["0", "1", "2"]],

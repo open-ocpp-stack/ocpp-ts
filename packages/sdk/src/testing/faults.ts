@@ -339,6 +339,12 @@ function faultySocket<S extends Socket>(
     add({ type: "decision", connection, direction, index, text, action: Object.freeze(action) });
     const unit: Unit = { index, text };
     const later = (ms: number, task: () => void) => {
+      // Ended meanwhile, by the frame's own write: nothing is scheduled, so the
+      // end releases every resource at once.
+      if (ended) {
+        add({ type: "undelivered", connection, direction, index });
+        return;
+      }
       const entry: Pending = {
         direction,
         index,
