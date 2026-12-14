@@ -5,9 +5,9 @@ The `ocpp1.2` and `ocpp1.5` WebSocket subprotocols
 binding this project derives for OCPP 1.2 and 1.5
 ([ADR 0008](../decisions/0008-derived-json-binding-for-ocpp-12-and-15.md)), not an
 OCA one. This page is what the SDK was run against, what the run shows and,
-above all, every difference it found. Nothing here is corrected yet: each
-difference waits for a decision, and the cells pin the current behaviour so
-that a change on either side fails the run.
+above all, every difference it found, with the owner's decision on each
+(2026-12-14). None of them changes the SDK: the cells pin the current
+behaviour, so that a change on either side fails the run.
 
 ## The peer
 
@@ -47,6 +47,23 @@ CALLs it accepted once and no other, and the SDK refused nothing else. The
 evidence keeps every frame of the connection, as sent and received, with ids,
 times and the numbers SteVe draws from its database replaced.
 
+## Security profiles
+
+An endpoint that offers OCPP 1.2 or 1.5 has security profile 0 only
+(owner's decision for M4, 2026-12-14):
+
+- It is implementation policy, not a normative prohibition: the profiles are
+  those of the 1.6 Security Whitepaper, which 1.2 and 1.5 do not have, and the
+  SDK does not ascribe them to those versions after the fact. Nothing forbids
+  securing such a connection by other means.
+- An offer mixing 1.2 or 1.5 with a later version is refused as well above
+  profile 0: `connectWebSocket` answers `unsupported-profile`,
+  `listenWebSocket` throws a `TypeError`.
+- The SDK never falls back to profile 0: a profile above 0 is refused before
+  any I/O, never lowered.
+- Securing legacy stations specifically, as a gateway or the simulator may
+  need, is a separate study.
+
 ## Negotiation
 
 SteVe selects the first token the station offers that it supports: `ocpp1.5`
@@ -56,11 +73,11 @@ version each.
 
 ## Differences
 
-| #   | Version  | Exchange                                  | What happens                                                                                                                                                                                                                                                                                | Whose                                                                                | Decision                                                                                                                                                                                                           |
-| --- | -------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| D1  | 1.5      | MeterValues, station → CSMS               | SteVe answers `PropertyConstraintViolation` ("Invalid payload value (cannot understand one field)") to every 1.5 MeterValues that has `values`, an empty array included. Its log shows a `ClassCastException` in `MeterValue15Deserializer` (Jackson 3). Without `values`, it is accepted.  | SteVe 3.15.0, a defect: the payload is not read at all                               | None on our side: no SDK change can make SteVe read it. To report upstream. The cell pins the CALLERROR, so a fixed SteVe fails the run and moves the evidence.                                                    |
-| D2  | 1.2      | RemoteStartTransaction with `connectorId` | SteVe sends the `connectorId` it is given, as the 1.2 WSDL has it. 1.2 §6.22 has no `connectorId`, and the divergence rule `1.2-remote-start-transaction-connector-id` refuses it at `"block"`: the station answers `FormationViolation`. Without `connectorId`, the same CALL is Accepted. | A divergence between the 1.2 specification and the 1.2 WSDL, which SteVe follows     | Open. At `"warn"`, the default, the SDK accepts it. Whether the strict level should, or a compatibility rule ([#174](https://github.com/open-ocpp-stack/ocpp-ts/issues/174)) should carry it, is the owner's call. |
-| D3  | 1.2, 1.5 | UnlockConnector, CSMS → station           | The station answers `{"status":"Accepted"}`, a 1.2 and 1.5 status, and SteVe's JSON layer takes it; its REST API then reports an exception, `Accepted`, because `UnlockConnectorTask` converts the answer to the 1.6 statuses (`Unlocked`, `UnlockFailed`, `NotSupported`).                 | SteVe 3.15.0, above the wire: its operation layer reads a legacy answer as a 1.6 one | None on our side. The wire exchange succeeds; only SteVe's report of it is wrong.                                                                                                                                  |
+| #   | Version  | Exchange                                  | What happens                                                                                                                                                                                                                                                                                | Whose                                                                                | Decision                                                                                                                                                                                                                                                                                    |
+| --- | -------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1  | 1.5      | MeterValues, station → CSMS               | SteVe answers `PropertyConstraintViolation` ("Invalid payload value (cannot understand one field)") to every 1.5 MeterValues that has `values`, an empty array included. Its log shows a `ClassCastException` in `MeterValue15Deserializer` (Jackson 3). Without `values`, it is accepted.  | SteVe 3.15.0, a defect: the payload is not read at all                               | No workaround in the SDK. Reported upstream with a minimal reproduction; the cell keeps the negative evidence, so a fixed SteVe fails the run and is replayed on its next pin.                                                                                                              |
+| D2  | 1.2      | RemoteStartTransaction with `connectorId` | SteVe sends the `connectorId` it is given, as the 1.2 WSDL has it. 1.2 §6.22 has no `connectorId`, and the divergence rule `1.2-remote-start-transaction-connector-id` refuses it at `"block"`: the station answers `FormationViolation`. Without `connectorId`, the same CALL is Accepted. | A divergence between the 1.2 specification and the 1.2 WSDL, which SteVe follows     | The refusal at `"block"` stays: it is the reading of the specification this project keeps. At `"warn"`, the default, the SDK accepts the CALL with a warning and hands the handler the `connectorId` as sent, never dropped. No compatibility rule: the divergence levels already cover it. |
+| D3  | 1.2, 1.5 | UnlockConnector, CSMS → station           | The station answers `{"status":"Accepted"}`, a 1.2 and 1.5 status, and SteVe's JSON layer takes it; its REST API then reports an exception, `Accepted`, because `UnlockConnectorTask` converts the answer to the 1.6 statuses (`Unlocked`, `UnlockFailed`, `NotSupported`).                 | SteVe 3.15.0, above the wire: its operation layer reads a legacy answer as a 1.6 one | No change in the SDK: the wire exchange is correct. Reported upstream, apart from D1.                                                                                                                                                                                                       |
 
 ### Observations that are not differences
 
