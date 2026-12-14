@@ -23,6 +23,7 @@ type Schema = {
 };
 const json = {
   string: "string",
+  anyURI: "string",
   integer: "integer",
   decimal: "number",
   boolean: "boolean",
@@ -116,7 +117,7 @@ describe("the OCPP 1.6 SOAP dialect", () => {
       "MeterValues.request/meterValue/sampledValue/unit: enumeration Celcius JSON only",
       "StopTransaction.request/transactionData/sampledValue: minItems",
       "StopTransaction.request/transactionData/sampledValue/unit: enumeration Celcius JSON only",
-      // An xsd:anyURI, which this package reads as a string; JSON checks an RFC 3986 URI.
+      // An xsd:anyURI, an RFC 2396 URI reference, relative ones included; JSON wants an RFC 3986 URI.
       "GetDiagnostics.request/location: format uri",
       "RemoteStartTransaction.request/chargingProfile/chargingSchedule/chargingSchedulePeriod: minItems",
       "GetCompositeSchedule.response/chargingSchedule/chargingSchedulePeriod: minItems",

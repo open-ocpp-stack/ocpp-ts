@@ -55,8 +55,24 @@ const dateTime = fc
     fc.constantFrom("", "Z", "+01:00", "-14:00", "+14:00"),
   )
   .map(([y, mo, d, h, mi, s, f, z]) => `${y}-${mo}-${d}T${h}:${mi}:${s}${f}${z}`);
+// A URI the XLink escaping leaves as it is, or one it escapes: an xsd:anyURI either way.
+const anyUri = fc.oneof(
+  fc.webUrl({ withQueryParameters: true, withFragments: true }),
+  fc.constantFrom(
+    "",
+    "relative/path",
+    "../up?q=1",
+    "#fragment",
+    "urn:x:y",
+    "http://[::1]:80/",
+    "é ü",
+  ),
+);
+// A decimal of one fraction digit at most, what fractionDigits="1" lets the encoder write.
+const tenths = fc.integer({ min: -(10 ** 15), max: 10 ** 15 }).map((n) => n / 10);
 const primitives: Record<string, fc.Arbitrary<unknown>> = {
   string: xmlString,
+  anyURI: anyUri,
   integer: fc.integer({ min: -(2 ** 31), max: 2 ** 31 - 1 }),
   decimal: fc.double({ noNaN: true, noDefaultInfinity: true }),
   boolean: fc.boolean(),
@@ -73,7 +89,9 @@ function payloadOf(
   const member = (field: SoapField): fc.Arbitrary<unknown> => {
     const one = Object.hasOwn(service.types, field.type)
       ? fc.constant(null).chain(() => payloadOf(service, field.type, depth + 1))
-      : primitives[field.type]!;
+      : field.fractionDigits === undefined
+        ? primitives[field.type]!
+        : tenths;
     return field.list
       ? fc.array(one, { minLength: field.optional ? 0 : 1, maxLength: depth > 2 ? 1 : 3 })
       : one;
@@ -406,8 +424,32 @@ describe("the SOAP codec", () => {
   );
 });
 
+// The 1.6 dialect without its facets: every decimal of it has fractionDigits.
+const unrestricted = {
+  ...dialect,
+  services: Object.fromEntries(
+    Object.entries(dialect.services).map(([role, service]) => [
+      role,
+      {
+        ...service,
+        types: Object.fromEntries(
+          Object.entries(service.types).map(([type, fields]) => [
+            type,
+            fields.map((field) => {
+              const copy: Record<string, unknown> = { ...field };
+              delete copy.fractionDigits;
+              return copy;
+            }),
+          ]),
+        ),
+      },
+    ]),
+  ),
+} as unknown as typeof dialect;
+
 describe("decimals", () => {
   it("of any magnitude read back as the same number", () => {
+    const dialect = unrestricted;
     for (const limit of [
       5e-324, 1e-200, -1.5e-7, 1.2345e-10, 1e21, 1.7976931348623157e308, -2e30, -0,
     ]) {

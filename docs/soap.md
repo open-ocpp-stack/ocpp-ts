@@ -60,7 +60,9 @@ round-trip form, so that it reads back as the same number however small or large
 It refuses a member the type does not have, a missing required member, a hole of a
 sparse list, a value of another type, an `xsd:int` out of range, an
 `xsd:dateTime` outside its lexical space or whose date does not exist and a
-string XML cannot carry, with the JSON Pointer of the member. An `xsd:dateTime`
+string XML cannot carry, an `xsd:anyURI` not collapsed or outside its lexical
+space, and a decimal with more fraction digits than its `fractionDigits`, which
+the decoder decides on the text, with the JSON Pointer of the member. An `xsd:dateTime`
 is XSD 1.0's: year 0000 is refused, a day past its month's too, and 29 February
 only in a leap year of the proleptic Gregorian calendar, where 1.0, having no
 year zero, counts -0001 as a leap year.
@@ -73,9 +75,30 @@ services.
 
 The decoder checks the sequence, the occurrences and the lexical space of the
 numbers, the booleans (`true`, `false`, `1`, `0` and nothing else) and the
-`xsd:dateTime`s, by the same rule as the encoder, and collapses the whitespace of every type but `string`. It does
-not check the facets of the simple types: hand the payload to
+`xsd:dateTime`s and `xsd:anyURI`s, by the same rule as the encoder, and collapses
+the whitespace of every type but `string`. Of the facets it checks `fractionDigits`
+only: on the collapsed text, once it is a decimal of the lexical space and before
+`Number` reads it, since the number can round digits away
+(`0.30000000000000000001` is the double `0.3`). It counts the digits of the value,
+trailing zeros being none (`1.50` has one), in one pass over the text
+([#349](https://github.com/open-ocpp-stack/ocpp-ts/issues/349)).
+A decimal is otherwise a double: one with more significant digits than a double
+holds reads rounded. For the other facets, hand the payload to
 [`validateSoapPayload`](#ocpp-s-validation).
+
+An `xsd:anyURI` is XSD 1.0's (XML Schema Part 2 §3.2.17): a string which, escaped
+as XLink 1.0 §5.4 says (non-ASCII characters, controls, the space and the RFC 2396
+§2.4.3 excluded characters but `#`, `%`, `[` and `]`), is a URI reference of RFC
+2396 §4.3 as RFC 2732 amends it, an IPv6 host as RFC 2373 §2.2 writes it. A
+relative reference is one, the empty string too, and `?y` alone, which Appendix C.1
+of RFC 2396 resolves although its grammar has no path for it.
+`node scripts/measure-anyuri.mjs` (by hand, with a JDK) asks the JDK's Xerces
+about 13,881 references, hand-picked and generated with a fixed seed, and fails
+unless it gets exactly one verdict, `0` or `1`, for each. Xerces differs on 23,
+all in two families where this package follows RFC 2396: `//`, an empty server
+(§3.2.2), is a reference, and an opaque part that starts with a bracket (`a:[b]`,
+`http:]`) is not, `uric_no_slash` (§3) having none. The headers' addresses are collapsed, not checked
+against this grammar.
 
 ## OCPP-S validation
 
@@ -105,12 +128,11 @@ sender's: answer it with a `Sender` Fault. The facets are in the dialect, genera
 from the pinned WSDLs beside each element's type (`maxLength`, `enumeration`,
 `fractionDigits`, the only ones the 1.6 WSDLs use).
 
-Limits, implementation policy rather than OCPP-S: `xsd:anyURI` is read as a
-string, without a lexical check (XSD 1.0 Part 2 §3.2.17 leaves it to the URI
-schemes); whether a string is text XML can carry is the encoder's to refuse
-(`invalid-text`); `fractionDigits` is checked on the number `decodeSoap` read, so
-a decimal written with more significant digits than a double holds is checked as
-that double reads.
+On a payload, `fractionDigits` is counted on the decimal the encoder would write
+for the number, and an `xsd:anyURI` must be collapsed already, since only such a
+one reads back as given. Whether a string is text XML can carry is the encoder's to
+refuse (`invalid-text`). A payload `decodeSoap` read has had its `fractionDigits`
+decided on the text already.
 
 ### The 1.6 WSDLs and JSON schemas
 
@@ -127,7 +149,7 @@ the same, or say nothing of validity.
 | `SampledValue.unit` (`MeterValues.req`, `StopTransaction.req`)                                                           | `Celsius`                                                                | `Celsius` and `Celcius`                                                                                           |
 | every integer (46 elements)                                                                                              | `xsd:int`, 32 bits                                                       | `integer`, unbounded                                                                                              |
 | every timestamp                                                                                                          | `xsd:dateTime`: time zone optional, `T` and `Z` upper case, no second 60 | RFC 3339 `date-time`: offset required, `t`/`z` allowed, leap second                                               |
-| `GetDiagnostics.req`, `UpdateFirmware.req` `location`                                                                    | `xsd:anyURI`, read as a string                                           | `format: "uri"`                                                                                                   |
+| `GetDiagnostics.req`, `UpdateFirmware.req` `location`                                                                    | `xsd:anyURI`: an RFC 2396 reference, relative ones included              | `format: "uri"`                                                                                                   |
 | `ChargingSchedulePeriod.limit`, `ChargingSchedule.minChargingRate`                                                       | `fractionDigits="1"`                                                     | `multipleOf: 0.1`, with the engine's tolerance ([ADR 0004](decisions/0004-in-house-json-schema-subset-engine.md)) |
 
 The JSON type of a payload follows the JSON schemas: a SOAP `MeterValues.req`

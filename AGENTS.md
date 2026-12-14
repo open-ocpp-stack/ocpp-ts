@@ -32,7 +32,8 @@ Benchmark the JSON Schema engine by hand after a build (not in CI):
 `mise exec -- node scripts/benchmark-json-schema.mjs [runs]` (5 by default), and the
 `multipleOf` verdicts with `scripts/measure-multiple-of.mjs [runs]` (3 by default),
 and the compatibility rules at their budget with `scripts/measure-compatibility.mjs [runs]`
-(5 by default, under Node and Bun).
+(5 by default, under Node and Bun), and the SOAP package's `xsd:anyURI` against the
+JDK's Xerces with `scripts/measure-anyuri.mjs [samples]` (a JDK on the PATH).
 
 Import boundaries are checked by `package:verify` only, not by `check` or `test`;
 check them alone with `mise exec -- node scripts/check-boundaries.mjs`.

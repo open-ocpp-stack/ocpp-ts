@@ -1,6 +1,13 @@
 import type { Result, Role } from "@open-ocpp-stack/ocpp-ts/model";
 import type { SoapDialect, SoapField, SoapService } from "./dialect.js";
-import { isDateTime, isInt32, plainDecimal } from "./lexical.js";
+import {
+  collapse,
+  fractionDigitsOf,
+  isAnyUri,
+  isDateTime,
+  isInt32,
+  plainDecimal,
+} from "./lexical.js";
 
 /** The message a payload is checked as: of `action`, requested by `requester`. */
 export interface SoapPayloadTarget {
@@ -148,6 +155,9 @@ function checkField(service: SoapService, field: SoapField, value: unknown, path
 // `type` is a primitive of the dialect: the generator admits no other.
 function isPrimitive(type: string, value: unknown): boolean {
   if (type === "string") return typeof value === "string";
+  if (type === "anyURI") {
+    return typeof value === "string" && collapse(value) === value && isAnyUri(value);
+  }
   if (type === "dateTime") return typeof value === "string" && isDateTime(value);
   if (type === "integer") return Number.isInteger(value) && isInt32(value as number);
   if (type === "decimal") return typeof value === "number" && Number.isFinite(value);
@@ -155,8 +165,4 @@ function isPrimitive(type: string, value: unknown): boolean {
 }
 
 /** The fraction digits of the decimal the encoder writes for `value`. */
-function fractionDigits(value: number): number {
-  const text = plainDecimal(value);
-  const point = text.indexOf(".");
-  return point < 0 ? 0 : text.length - point - 1;
-}
+const fractionDigits = (value: number) => fractionDigitsOf(plainDecimal(value));
