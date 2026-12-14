@@ -77,9 +77,11 @@ The decoder checks the sequence, the occurrences and the lexical space of the
 numbers, the booleans (`true`, `false`, `1`, `0` and nothing else) and the
 `xsd:dateTime`s and `xsd:anyURI`s, by the same rule as the encoder, and collapses
 the whitespace of every type but `string`. Of the facets it checks `fractionDigits`
-only, on the text, before the number it reads as can round digits away
-(`0.30000000000000000001` is the double `0.3`), and counts the digits of the
-value: `1.50` has one ([#349](https://github.com/open-ocpp-stack/ocpp-ts/issues/349)).
+only: on the collapsed text, once it is a decimal of the lexical space and before
+`Number` reads it, since the number can round digits away
+(`0.30000000000000000001` is the double `0.3`). It counts the digits of the value,
+trailing zeros being none (`1.50` has one), in one pass over the text
+([#349](https://github.com/open-ocpp-stack/ocpp-ts/issues/349)).
 A decimal is otherwise a double: one with more significant digits than a double
 holds reads rounded. For the other facets, hand the payload to
 [`validateSoapPayload`](#ocpp-s-validation).
@@ -89,11 +91,13 @@ as XLink 1.0 §5.4 says (non-ASCII characters, controls, the space and the RFC 2
 §2.4.3 excluded characters but `#`, `%`, `[` and `]`), is a URI reference of RFC
 2396 §4.3 as RFC 2732 amends it, an IPv6 host as RFC 2373 §2.2 writes it. A
 relative reference is one, the empty string too, and `?y` alone, which Appendix C.1
-of RFC 2396 resolves although its grammar has no path for it. The JDK's Xerces
-agrees on 13,881 references (`node scripts/measure-anyuri.mjs`, with a JDK) but
-two families, where this package follows RFC 2396: `//`, an empty server (§3.2.2),
-is a reference, and an opaque part that starts with a bracket (`a:[b]`) is not,
-`uric_no_slash` (§3) having none. The headers' addresses are collapsed, not checked
+of RFC 2396 resolves although its grammar has no path for it.
+`node scripts/measure-anyuri.mjs` (by hand, with a JDK) asks the JDK's Xerces
+about 13,881 references, hand-picked and generated with a fixed seed, and fails
+unless it gets exactly one verdict, `0` or `1`, for each. Xerces differs on 23,
+all in two families where this package follows RFC 2396: `//`, an empty server
+(§3.2.2), is a reference, and an opaque part that starts with a bracket (`a:[b]`,
+`http:]`) is not, `uric_no_slash` (§3) having none. The headers' addresses are collapsed, not checked
 against this grammar.
 
 ## OCPP-S validation

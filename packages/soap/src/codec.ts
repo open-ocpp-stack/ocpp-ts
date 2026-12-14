@@ -996,19 +996,17 @@ function readField(service: SoapService, field: SoapField, element: XmlElement, 
   if (element.children.length > 0 || element.attributes.size > 0) {
     throw refuse("invalid-body", path);
   }
-  const value = readPrimitive(field.type, element.text);
+  const value = readPrimitive(field.type, element.text, field.fractionDigits);
   if (value === undefined) throw refuse("invalid-body", path);
-  // Decided on the text: the number it reads as may have rounded digits away.
-  if (field.fractionDigits !== undefined) {
-    if (fractionDigitsOf(collapse(element.text)) > field.fractionDigits) {
-      throw refuse("invalid-body", path);
-    }
-  }
   return value;
 }
 
 // XSD Part 2 §3.2: every primitive but string collapses its whitespace.
-function readPrimitive(type: string, text: string): string | number | boolean | undefined {
+function readPrimitive(
+  type: string,
+  text: string,
+  fractionDigits?: number,
+): string | number | boolean | undefined {
   if (type === "string") return text;
   const collapsed = collapse(text);
   if (type === "anyURI") return isAnyUri(collapsed) ? collapsed : undefined;
@@ -1020,6 +1018,10 @@ function readPrimitive(type: string, text: string): string | number | boolean | 
   }
   if (type === "decimal") {
     if (!/^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$/.test(collapsed)) return undefined;
+    // Decided on the text, before Number reads it: the number may round digits away.
+    if (fractionDigits !== undefined && fractionDigitsOf(collapsed) > fractionDigits) {
+      return undefined;
+    }
     const value = Number(collapsed);
     return Number.isFinite(value) ? value + 0 : undefined;
   }

@@ -56,7 +56,13 @@ export const collapse = (text: string) => text.replace(/[ \t\r\n]+/g, " ").repla
 export function fractionDigitsOf(lexical: string): number {
   const point = lexical.indexOf(".");
   if (point < 0) return 0;
-  return lexical.slice(point + 1).replace(/0+$/, "").length;
+  // One backward scan: a regular expression anchored at the end, such as
+  // /0+$/, retries from every zero of a run that a non-zero digit ends, which
+  // is quadratic in the length of the run (#350).
+  // The point is no zero: the scan stops at it at the latest.
+  let end = lexical.length;
+  while (lexical.charCodeAt(end - 1) === 0x30) end -= 1;
+  return end - point - 1;
 }
 
 /*
