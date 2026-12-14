@@ -26,6 +26,7 @@ import {
   WSA_ANONYMOUS,
   WSA_FAULT_ACTION,
   WSA_NAMESPACE,
+  cxfFaultAction,
   decodeSoap,
   encodeSoapFault,
   encodeSoapRequest,
@@ -123,6 +124,7 @@ function station(
     maxBytes?: number;
     notTransmitted?: (cause: unknown) => boolean;
     limits?: { maxBytes: number };
+    cxfFaults?: boolean;
   } = {},
 ) {
   const time = createVirtualTime();
@@ -137,6 +139,7 @@ function station(
     from: STATION_URL,
     ...(options.maxBytes !== undefined && { limits: { maxBytes: options.maxBytes } }),
     ...(options.notTransmitted && { notTransmitted: options.notTransmitted }),
+    ...(options.cxfFaults !== undefined && { cxfFaults: options.cxfFaults }),
     scheduler: time.scheduler,
   });
   const endpoint = createSoapEndpoint("station", {
@@ -742,6 +745,123 @@ describe("a CALL of the channel", () => {
     answer(response(200, "<x/>"));
     await flush();
     expect(await outcome).toMatchObject({ ok: false, error: { kind: "outcome-unknown" } });
+  });
+});
+
+describe("the Faults of an Apache CXF peer (#341)", () => {
+  const cs = dialect.services.csms;
+  const bootFault = cxfFaultAction(cs, "BootNotification");
+  /** A Fault as SteVe 3.15.0 writes it, with its prefixes and its default action. */
+  const cxf = (relatesTo: string, action = bootFault, code = "Sender") =>
+    `<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope"><soap:Header>` +
+    `<Action xmlns="http://www.w3.org/2005/08/addressing">${action}</Action>` +
+    `<MessageID xmlns="http://www.w3.org/2005/08/addressing">urn:uuid:${UUID}</MessageID>` +
+    `<To xmlns="http://www.w3.org/2005/08/addressing">http://www.w3.org/2005/08/addressing/anonymous</To>` +
+    `<RelatesTo xmlns="http://www.w3.org/2005/08/addressing">${relatesTo}</RelatesTo></soap:Header>` +
+    `<soap:Body><soap:Fault><soap:Code><soap:Value>soap:${code}</soap:Value><soap:Subcode>` +
+    `<soap:Value xmlns:ns1="urn://Ocpp/Cs/2015/10/">ns1:SecurityError</soap:Value></soap:Subcode></soap:Code>` +
+    `<soap:Reason><soap:Text xml:lang="en">Sender failed authentication or is not authorized to use the requested operation.</soap:Text></soap:Reason>` +
+    `</soap:Fault></soap:Body></soap:Envelope>`;
+  const plain = "application/soap+xml; charset=UTF-8";
+  const remote = (deviations?: string[], code = "Sender") => ({
+    ok: false,
+    error: {
+      kind: "remote",
+      code,
+      description:
+        "Sender failed authentication or is not authorized to use the requested operation.",
+      details: {
+        subcodes: [{ namespace: "urn://Ocpp/Cs/2015/10/", local: "SecurityError" }],
+        ...(deviations && { deviations }),
+      },
+    },
+  });
+
+  it("derives CXF's action from the dialect: URN target namespace, port type, operation", () => {
+    expect(bootFault).toBe(
+      "urn://Ocpp/Cs/2015/10/:CentralSystemService:BootNotification:Fault:SoapFault",
+    );
+    expect(cxfFaultAction(dialect.services.station, "Reset")).toBe(
+      "urn://Ocpp/Cp/2015/10/:ChargePointService:Reset:Fault:SoapFault",
+    );
+  });
+
+  it("refuses such a Fault by default, as a reply that does not answer the CALL", async () => {
+    const { session, answers } = station();
+    answers.push(({ request }) => response(500, cxf(request.addressing.messageId), plain));
+    const outcome = await call(session, "BootNotification", boot);
+    expect(invalid(outcome)).toBe("invalid-response");
+    expect((outcome as { error: { message: string } }).error.message).toBe(
+      "The response was refused: action-mismatch",
+    );
+  });
+
+  it("reads SteVe's Sender Fault on HTTP 500 when asked, naming both deviations", async () => {
+    const { session, answers } = station({ cxfFaults: true });
+    answers.push(({ request }) => response(500, cxf(request.addressing.messageId), plain));
+    expect(await call(session, "BootNotification", boot)).toEqual(
+      remote(["cxf-fault-action", "sender-on-500"]),
+    );
+  });
+
+  it.each([
+    ["a Sender Fault on 400", 400, "Sender", ["cxf-fault-action"]],
+    ["a Receiver Fault on 500", 500, "Receiver", ["cxf-fault-action"]],
+  ])(
+    "reads %s with CXF's action, naming that deviation alone",
+    async (_, status, code, deviations) => {
+      const { session, answers } = station({ cxfFaults: true });
+      answers.push(({ request }) =>
+        response(status, cxf(request.addressing.messageId, bootFault, code), plain),
+      );
+      expect(await call(session, "BootNotification", boot)).toEqual(remote(deviations, code));
+    },
+  );
+
+  it("names no deviation for a Fault that has none", async () => {
+    const { session, answers } = station({ cxfFaults: true });
+    answers.push(({ request }) =>
+      response(400, cxf(request.addressing.messageId, WSA_FAULT_ACTION), plain),
+    );
+    expect(await call(session, "BootNotification", boot)).toEqual(remote());
+  });
+
+  it.each([
+    ["the CXF action of another operation", cxfFaultAction(cs, "Heartbeat"), 500, "Sender"],
+    [
+      "CXF's action of the peer's other service",
+      cxfFaultAction(dialect.services.station, "BootNotification"),
+      500,
+      "Sender",
+    ],
+    ["a Sender Fault on 500 with the WS-Addressing action", WSA_FAULT_ACTION, 500, "Sender"],
+    ["a Receiver Fault on 400 with CXF's action", bootFault, 400, "Receiver"],
+    ["a CXF Fault on 200", bootFault, 200, "Sender"],
+  ])("still refuses %s", async (_, action, status, code) => {
+    const { session, answers } = station({ cxfFaults: true });
+    answers.push(({ request }) =>
+      response(status, cxf(request.addressing.messageId, action, code), plain),
+    );
+    expect(invalid(await call(session, "BootNotification", boot))).toBe("invalid-response");
+  });
+
+  it("still refuses an uncorrelated CXF Fault", async () => {
+    const { session, answers } = station({ cxfFaults: true });
+    answers.push(() => response(500, cxf("urn:other"), plain));
+    expect(invalid(await call(session, "BootNotification", boot))).toBe("invalid-response");
+  });
+
+  it("refuses an option that is not a boolean", () => {
+    expect(() =>
+      createSoapChannel({
+        dialect,
+        role: "station",
+        identity: "CP1",
+        fetch: () => Promise.reject(new Error("unused")),
+        destination: () => undefined,
+        cxfFaults: "yes" as unknown as boolean,
+      }),
+    ).toThrow(new TypeError("cxfFaults must be a boolean"));
   });
 });
 

@@ -46,6 +46,11 @@ export interface SoapStationOptions<O extends SoapOffers> extends EndpointOption
     readonly maxBytes?: number;
     /** The longest a request of the CSMS waits for its reply. Default 60 s. */
     readonly requestMs?: number;
+    /**
+     * Reads the Faults of an Apache CXF peer, such as SteVe, as Faults, each
+     * naming its deviations (#341): see the channel's `cxfFaults`. Off by default.
+     */
+    readonly cxfFaults?: boolean;
   };
 }
 
@@ -90,6 +95,9 @@ export function createSoapStation<const O extends SoapOffers>(
   }
   const scheduler: Scheduler | undefined = options.scheduler;
   checkRequestMs(soap.requestMs);
+  if (soap.cxfFaults !== undefined && typeof soap.cxfFaults !== "boolean") {
+    throw new TypeError("cxfFaults must be a boolean");
+  }
   const endpoint = createSoapEndpoint("station", options);
   const headers = options.headers;
   const channel = createSoapChannel({
@@ -102,6 +110,7 @@ export function createSoapStation<const O extends SoapOffers>(
     limits: { maxBytes },
     ...(scheduler !== undefined && { scheduler }),
     ...(soap.requestMs !== undefined && { requestMs: soap.requestMs }),
+    ...(soap.cxfFaults !== undefined && { cxfFaults: soap.cxfFaults }),
     ...(options.notTransmitted && { notTransmitted: options.notTransmitted }),
   });
   const { session } = openLogicalSession(endpoint, "station", {

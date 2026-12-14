@@ -213,6 +213,28 @@ Fault is addressed with: the refused message's `MessageID` and `Action`, when it
 headers read. These are peer values, for addressing that Fault only, never for an
 event, an error or a log; without the option, a failure names no value of the message.
 
+### Faults of an Apache CXF peer
+
+A peer built on Apache CXF, such as SteVe 3.15.0, addresses a Fault the WSDL does
+not declare with CXF's default action, `<namespace>:<port type>:<operation>:Fault:SoapFault`
+(the WS-Addressing 1.0 Metadata §4.4.4 pattern), and answers a `Sender` Fault on HTTP
+500 ([#341](https://github.com/open-ocpp-stack/ocpp-ts/issues/341)). Neither is OCPP-S
+1.6, whose WSDLs declare no fault, so both are refused by default: the CALL fails
+`invalid-response`. `cxfFaultAction(service, operation)` gives that action, from the
+`portType` each service of a dialect now carries.
+
+`soap: { cxfFaults: true }` on `createSoapStation` or `createSoapCsms` (and
+`cxfFaults` on the channel) reads such a Fault, and only that one: the CXF action of
+the operation called, of the service called, correlated by `RelatesTo`, on its own
+status or, for `Sender`, on 500. The CALL then fails `remote` with the Fault's code,
+and `details.deviations` names what was tolerated: `cxf-fault-action`, and
+`sender-on-500` when it applied. A standard Fault has no `deviations`. The CXF action of
+another operation or service, a CXF Fault on 200, a `Receiver` on 400 and an
+uncorrelated Fault stay refused. `decodeSoap` takes the same exception as
+`faultActions`, a list of actions a Fault may carry besides the WS-Addressing ones. This
+is a tolerance for evidence against such a peer, not a conformance claim: nothing the
+SDK writes changes.
+
 ## Endpoints
 
 `createSoapCsms` and `createSoapStation`, from `/transport`, are the application API

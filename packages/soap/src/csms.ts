@@ -94,6 +94,11 @@ export interface SoapCsmsOptions<O extends SoapOffers> extends EndpointOptions<O
     readonly maxBytes?: number;
     /** The longest a request waits for its reply. Default 60 s. */
     readonly requestMs?: number;
+    /**
+     * Reads the Faults of an Apache CXF peer, such as SteVe, as Faults, each
+     * naming its deviations (#341): see the channel's `cxfFaults`. Off by default.
+     */
+    readonly cxfFaults?: boolean;
     /** The least a session lasts without activity. Default and minimum: 15 minutes. */
     readonly idleMs?: number;
     /** Sessions at a time; a new identity past it is refused. Default 1,024. */
@@ -165,6 +170,9 @@ export function createSoapCsms<const O extends SoapOffers>(
   const maxSessions = checkCount(soap.maxSessions, "maxSessions", 1024);
   const minIdleMs = Math.max(checkCount(soap.idleMs, "idleMs", MIN_IDLE_MS), MIN_IDLE_MS);
   checkRequestMs(soap.requestMs);
+  if (soap.cxfFaults !== undefined && typeof soap.cxfFaults !== "boolean") {
+    throw new TypeError("cxfFaults must be a boolean");
+  }
   const scheduler = options.scheduler ?? systemScheduler;
   const fetchFn: SoapFetch =
     options.fetch ?? ((url, init) => globalThis.fetch(url, init) as ReturnType<SoapFetch>);
@@ -235,6 +243,7 @@ export function createSoapCsms<const O extends SoapOffers>(
       limits: { maxBytes },
       scheduler,
       ...(soap.requestMs !== undefined && { requestMs: soap.requestMs }),
+      ...(soap.cxfFaults !== undefined && { cxfFaults: soap.cxfFaults }),
       ...(options.notTransmitted && { notTransmitted: options.notTransmitted }),
     });
     station = {

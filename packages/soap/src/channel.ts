@@ -23,6 +23,7 @@ import {
   WSA_ANONYMOUS,
   WSA_FAULT_ACTION,
   WSA_NAMESPACE,
+  cxfFaultAction,
   decodeSoap,
   encodeSoapFault,
   encodeSoapRequest,
@@ -101,6 +102,15 @@ export interface SoapChannelOptions {
    * A `NotTransmittedError` always does. None other by default.
    */
   readonly notTransmitted?: (cause: unknown) => boolean;
+  /**
+   * Reads the Faults of an Apache CXF peer, such as SteVe, as Faults (#341):
+   * a Fault addressed with CXF's default fault action of the operation that
+   * was called ({@link cxfFaultAction}), and such a `Sender` Fault on HTTP 500
+   * as well as 400. Nothing else is loosened, and every such Fault names its
+   * deviations in `details.deviations`. Off by default: those Faults are
+   * refused replies (`invalid-response`).
+   */
+  readonly cxfFaults?: boolean;
 }
 
 /** The HTTP answer to a request (SOAP 1.2 Part 2 §7.5.2.2, table 20). */
@@ -346,6 +356,9 @@ export function createSoapChannel(options: SoapChannelOptions): SoapChannel {
   const fetchFn = options.fetch;
   const maxBytes = options.limits?.maxBytes ?? DEFAULT_MAX_BYTES;
   const requestMs = checkRequestMs(options.requestMs);
+  if (options.cxfFaults !== undefined && typeof options.cxfFaults !== "boolean") {
+    throw new TypeError("cxfFaults must be a boolean");
+  }
   const scheduler = options.scheduler ?? systemScheduler;
   const notTransmitted = options.notTransmitted ?? (() => false);
   const own = dialect.services[role];
@@ -481,9 +494,15 @@ export function createSoapChannel(options: SoapChannelOptions): SoapChannel {
     } catch {
       return unknown("The response is not UTF-8");
     }
+    // The one more Fault action that may answer this CALL, if asked for.
+    const cxfAction =
+      options.cxfFaults === true
+        ? cxfFaultAction(dialect.services[peer], exchange.meta.action)
+        : undefined;
     const read = decodeSoap(dialect, text, {
       role,
       ...(options.limits && { limits: options.limits }),
+      ...(cxfAction !== undefined && { faultActions: [cxfAction] }),
     });
     if (!read.ok) return refuseReply(messageId, `The response was refused: ${read.error.reason}`);
     const reply = read.value;
@@ -503,8 +522,13 @@ export function createSoapChannel(options: SoapChannelOptions): SoapChannel {
       return tell({ kind: "result", messageId, payload: reply.payload });
     }
     const { code, subcodes, reasons } = reply.fault;
-    // SOAP 1.2 Part 2 §7.5.2.2, table 20: Sender on 400, every other Fault on 500.
-    if (status !== statusOf(code)) {
+    const deviations: string[] = [];
+    if (cxfAction !== undefined && action === cxfAction) deviations.push("cxf-fault-action");
+    // SOAP 1.2 Part 2 §7.5.2.2, table 20: Sender on 400, every other Fault on 500;
+    // a CXF Fault may be a Sender one on 500.
+    if (deviations.length > 0 && code === "Sender" && status === 500) {
+      deviations.push("sender-on-500");
+    } else if (status !== statusOf(code)) {
       return refuseReply(messageId, `A ${code} Fault is not carried with HTTP ${statusOf(code)}`);
     }
     tell({
@@ -512,7 +536,10 @@ export function createSoapChannel(options: SoapChannelOptions): SoapChannel {
       messageId,
       code,
       description: reasons[0]!.text,
-      details: { subcodes: subcodes.map(({ namespace, local }) => ({ namespace, local })) },
+      details: {
+        subcodes: subcodes.map(({ namespace, local }) => ({ namespace, local })),
+        ...(deviations.length > 0 && { deviations }),
+      },
     });
   }
 
