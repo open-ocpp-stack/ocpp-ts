@@ -26,9 +26,8 @@ CSMS role passes against the CXF station (`C-cxf-16`), its requests and the
 CSMS's callbacks. That station is a WSDL-generated stack, not a charge point
 product, and its SOAP stack is SteVe's, so it shows that the CSMS role reads
 and writes the WSDLs' wire as a second implementation does. It is not
-evidence about any station on the market.
-[#30](https://github.com/open-ocpp-stack/ocpp-ts/issues/30) stays open for
-the interoperability of a charge point product.
+evidence about any station on the market: no charge point product has a
+cell.
 
 ## Cells
 
