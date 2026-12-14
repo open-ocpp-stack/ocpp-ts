@@ -58,4 +58,71 @@ series: a `minor` bump of `0.0.1-alpha.1` gives `0.1.0`. While the SDK stays in
 that series, write the next `0.0.1-alpha.N` by hand in `packages/sdk/package.json`
 afterwards, then refresh `bun.lock` with `bun install`. The root changelog
 is maintained by hand in Keep a Changelog format. Update it in the release
-change alongside the version bump. npm publication is tracked by #41.
+change alongside the version bump.
+
+### Publishing a prerelease
+
+A `0.0.1-alpha.N` prerelease of the SDK goes to npm under the `next` dist-tag,
+never `latest` (#338); the stable release is #41. The SOAP package stays
+private and is never published. Nothing reaches npm without a maintainer's
+2FA: GitHub enforces neither rulesets nor environment reviewers on this
+private repository ([merge policy](docs/merge-policy.md)), so the workflow only
+**stages** a version, and an owner approves it on npm.
+
+The `Release` workflow (`.github/workflows/release.yml`) builds from a clean
+install on a commit that must be on `main`, runs `check`, `test`, `build` and
+`package:verify`, and keeps the verified tarball with its evidence (commit,
+`sha512` integrity, `sha256`, size and file list) as the artifact
+`release-<version>` for 90 days. npm records no provenance statement for a
+private repository: this artifact is the record of what was released.
+
+#### Every release after the first
+
+1. Merge the release pull request (the version in `packages/sdk/package.json`
+   and `bun.lock`, CHANGELOG), and push the tag `v0.0.1-alpha.N` of its commit
+   on `main`. `scripts/check-release-tag.mjs` refuses a tag that is not the
+   manifest's prerelease.
+2. The workflow stages that tarball with `npm stage publish` under `next`,
+   through trusted publishing: no token.
+3. Check the staged tarball against the evidence, then approve it with 2FA:
+
+   ```sh
+   npm stage list @open-ocpp-stack/ocpp-ts
+   npm stage download <stage-id>   # its sha512 must be the evidence's integrity
+   npm stage approve <stage-id>    # or reject it: npm stage reject <stage-id>
+   ```
+
+A version that is staged but not approved is not on npm: a second run of the
+same tag stages it again. Reject the stale one.
+
+#### The first release (bootstrap)
+
+npm configures a trusted publisher only for a package that exists, and a
+trusted publisher that has not published within 48 hours of being added
+expires. So the first version is published by hand, from a tarball that the
+workflow built, and the trusted publisher is added only with the next release:
+
+The first version on npm is `0.0.1-alpha.4`. `0.0.1-alpha.1` to `.3` are git
+tags of earlier SDK states and never go to npm: `check-release-tag.mjs`
+refuses them, the manual run included. Nothing is published before the OCA
+has clarified the redistribution of the schemas (owner's decision).
+
+1. Merge the release pull request of the first version. Do not tag it yet.
+2. Run the workflow by hand on `main` (`gh workflow run release.yml --ref main`).
+   A manual run builds and verifies, and sends nothing to npm.
+3. Download its artifact, check that the tarball's `sha512` is the integrity in
+   `evidence.json`, and publish that file, from an npm account with 2FA:
+
+   ```sh
+   npm publish open-ocpp-stack-ocpp-ts-0.0.1-alpha.N.tgz --tag next --access public
+   ```
+
+4. Push the tag `v0.0.1-alpha.N` of the commit that run built. The workflow finds
+   the version on npm, stages nothing, and passes only if npm serves the tarball
+   it rebuilds from the tag, byte for byte.
+5. When the next release is ready, and not before (48 hours), add the trusted
+   publisher in the package settings on npm (GitHub Actions, repository
+   `open-ocpp-stack/ocpp-ts`, workflow `release.yml`, environment `npm`), then
+   release it as above. Once its staged version is approved, set the package's
+   publishing access on npm to require 2FA and disallow tokens: only the trusted
+   publisher and a maintainer's 2FA can publish from then on.

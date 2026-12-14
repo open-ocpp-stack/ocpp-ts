@@ -17,7 +17,8 @@ const githubActions = 15368;
 const known = {
   workflow: ["name", "on", "permissions", "concurrency", "jobs"],
   event: ["push", "pull_request", "schedule", "workflow_dispatch"],
-  filter: ["types", "branches", "branches-ignore", "paths", "paths-ignore"],
+  // A tag push (release.yml) reports on no pull request.
+  filter: ["types", "branches", "branches-ignore", "tags", "paths", "paths-ignore"],
   job: [
     "name",
     "runs-on",
@@ -28,6 +29,9 @@ const known = {
     "uses",
     "timeout-minutes",
     "env",
+    // The deployment environment of a publishing job: it gates the job, and
+    // reports no check of its own.
+    "environment",
     "steps",
   ],
 };
@@ -435,7 +439,7 @@ test.each([
   ["another indentation", `    ${types}`, "   types: [opened]"],
   ["a deeper indentation", `    ${types}`, "      types: [opened]"],
   ["a duplicate key", types, `${types}\n    types: [opened]`],
-  ["an unknown filter", types, "tags: [x]"],
+  ["an unknown filter", types, "tags-ignore: [x]"],
   ["an unknown event", "  pull_request:\n", "  pull_request_target:\n"],
   ["an unknown workflow key", "permissions:\n", "defaults:\n"],
   ["an unknown job key", title, `${title}    continue-on-error: true\n`],

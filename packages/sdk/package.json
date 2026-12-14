@@ -1,8 +1,12 @@
 {
   "name": "@open-ocpp-stack/ocpp-ts",
   "version": "0.0.1-alpha.3",
-  "private": true,
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/open-ocpp-stack/ocpp-ts.git",
+    "directory": "packages/sdk"
+  },
   "files": [
     "derived-schemas",
     "dist",
@@ -98,6 +102,10 @@
       "types": "./dist/validation/v21.d.ts",
       "import": "./dist/validation/v21.js"
     }
+  },
+  "publishConfig": {
+    "access": "public",
+    "tag": "next"
   },
   "devDependencies": {
     "@types/ws": "8.18.2",

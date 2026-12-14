@@ -32,10 +32,13 @@ to apply then is versioned: see [Apply the ruleset](#apply-the-ruleset).
 
 These are rules that people follow. **They are not technical enforcement.**
 
-- Until the first distributable version, 0.1.0 (nothing is published before it),
-  the owner (`juherr`) reviews every pull request, their own included, and gives the
+- Until the first distributable version, the owner (`juherr`) reviews every pull request, their own included, and gives the
   go-ahead for each merge. This is not an independent review. The owner decided it
   on 2026-11-24, after #115 to #118 were merged with the same go-ahead.
+  The first distributable version is the first one on npm: a `0.0.1-alpha.N`
+  prerelease under `next` counts (#338), and 0.1.0 is no longer the first.
+  A release is approved on npm, with 2FA, because GitHub enforces nothing here
+  ([Publishing a prerelease](../CONTRIBUTING.md#publishing-a-prerelease)).
 - From that version on, the other maintainer reviews, and the author does not merge
   an unreviewed pull request. Confirm this rule with `shiv3` before it applies.
 - A push after the review is reviewed too.

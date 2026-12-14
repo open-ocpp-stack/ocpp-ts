@@ -30,8 +30,11 @@ Release verification is recorded by [CI](https://github.com/open-ocpp-stack/ocpp
 [SDK interop](https://github.com/open-ocpp-stack/ocpp-ts/actions/runs/48254036934)
 and [Deep verification](https://github.com/open-ocpp-stack/ocpp-ts/actions/runs/48285463533)
 on that commit. The package remains private: this is a GitHub tag and prerelease,
-without an npm publication or release asset. npm delivery remains with
-[#41](https://github.com/open-ocpp-stack/ocpp-ts/issues/41).
+without an npm publication or release asset. The stable npm release remains
+with [#41](https://github.com/open-ocpp-stack/ocpp-ts/issues/41); later
+`0.0.1-alpha.N` prereleases go to npm under the `next` dist-tag, so that M5
+consumers install a versioned artifact
+([#338](https://github.com/open-ocpp-stack/ocpp-ts/issues/338)).
 
 The [runtime and interoperability matrix](docs/interop/README.md#supported-runtime-and-interoperability-matrix)
 and [normalized evidence](docs/interop/evidence/sdk/summary.json) record 21
