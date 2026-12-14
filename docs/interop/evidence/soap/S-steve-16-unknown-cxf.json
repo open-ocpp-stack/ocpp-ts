@@ -1,0 +1,77 @@
+{
+  "answers": [],
+  "cell": {
+    "id": "S-steve-16-unknown-cxf",
+    "peer": "steve-3.15.0",
+    "sdkRole": "station"
+  },
+  "received": [
+    {
+      "contentType": "application/soap+xml; charset=UTF-8",
+      "status": 200,
+      "wsaAction": "/BootNotificationResponse"
+    },
+    {
+      "contentType": "application/soap+xml; charset=UTF-8",
+      "fault": {
+        "code": "Sender",
+        "subcode": "SecurityError"
+      },
+      "status": 500,
+      "wsaAction": "urn://Ocpp/Cs/2015/10/:CentralSystemService:Heartbeat:Fault:SoapFault"
+    },
+    {
+      "contentType": "application/soap+xml; charset=UTF-8",
+      "fault": {
+        "code": "Sender",
+        "subcode": "SecurityError"
+      },
+      "status": 500,
+      "wsaAction": "urn://Ocpp/Cs/2015/10/:CentralSystemService:StatusNotification:Fault:SoapFault"
+    }
+  ],
+  "sdk": [
+    {
+      "action": "BootNotification",
+      "ok": true,
+      "status": "Rejected"
+    },
+    {
+      "action": "Heartbeat",
+      "code": "Sender",
+      "deviations": [
+        "cxf-fault-action",
+        "sender-on-500"
+      ],
+      "kind": "remote",
+      "ok": false,
+      "subcodes": [
+        "SecurityError"
+      ]
+    },
+    {
+      "action": "StatusNotification",
+      "code": "Sender",
+      "deviations": [
+        "cxf-fault-action",
+        "sender-on-500"
+      ],
+      "kind": "remote",
+      "ok": false,
+      "subcodes": [
+        "SecurityError"
+      ]
+    }
+  ],
+  "sent": [
+    {
+      "action": "/BootNotification"
+    },
+    {
+      "action": "/Heartbeat"
+    },
+    {
+      "action": "/StatusNotification"
+    }
+  ]
+}

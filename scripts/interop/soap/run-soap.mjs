@@ -358,7 +358,15 @@ const within = (promise, ms, what) =>
  */
 async function station(
   scope,
-  { csmsUrl, host, advertised, identity = "CP1", prepare = undefined, after = undefined },
+  {
+    csmsUrl,
+    host,
+    advertised,
+    identity = "CP1",
+    prepare = undefined,
+    after = undefined,
+    soap: soapOptions = undefined,
+  },
 ) {
   const { call } = await sdk("rpc/index.js");
   const { createSoapStation, defineSoapOffer } = await soap("transport.js");
@@ -382,6 +390,7 @@ async function station(
     allowInsecureHttp: true,
     authenticate: () => ({}),
     deadlines: { responseMs: CALL_MS },
+    ...(soapOptions !== undefined && { soap: soapOptions }),
     fetch: async (url, init) => {
       sent.push({ action: /action="([^"]+)"/.exec(init.headers["content-type"])?.[1] });
       const response = await fetch(url, init);
@@ -415,6 +424,10 @@ async function station(
           ...(result.error.code !== undefined && { code: result.error.code }),
           ...(result.error.details?.subcodes && {
             subcodes: result.error.details.subcodes.map(({ local }) => local),
+          }),
+          // What a tolerance read that the protocol does not allow (#341).
+          ...(result.error.details?.deviations && {
+            deviations: result.error.details.deviations,
           }),
         };
   const sdkEvents = [];
@@ -641,6 +654,11 @@ function steveUnknownCell(scope) {
   return atSteve(scope, "CP-UNKNOWN");
 }
 
+/** S-steve-16-unknown-cxf: the same, with the opt-in reading of CXF Faults (#341). */
+function steveUnknownCxfCell(scope) {
+  return atSteve(scope, "CP-UNKNOWN-CXF", { soap: { cxfFaults: true } });
+}
+
 /** C-oca-16: the Java-OCA-OCPP station calls the SDK's CSMS. */
 async function csmsCell(scope, classpath) {
   const { onCall, onEvent } = await sdk("rpc/index.js");
@@ -698,7 +716,13 @@ function sameActions(what, actions, expected) {
 }
 
 const describe = (outcome) =>
-  [outcome.kind, outcome.code, outcome.subcodes?.join("/"), outcome.message]
+  [
+    outcome.kind,
+    outcome.code,
+    outcome.subcodes?.join("/"),
+    outcome.deviations && `deviations ${outcome.deviations.join(",")}`,
+    outcome.message,
+  ]
     .filter((part) => part !== undefined)
     .join(" ");
 
@@ -815,16 +839,25 @@ export function steveCallback(result) {
   return problems;
 }
 
+/** What `cxfFaults` tolerates in SteVe's Fault: CXF's action and Sender on 500. */
+export const STEVE_FAULT_DEVIATIONS = ["cxf-fault-action", "sender-on-500"];
+
 /**
- * How the SDK may end a CALL of a station SteVe does not know: as the
- * Sender/SecurityError Fault SteVe sends, or, as today, refused because CXF
- * gives that Fault its own default action (#337). Any other failure, a network
- * one included, is not this refusal.
+ * How the SDK ends a CALL of a station SteVe does not know. By default, as
+ * `invalid-response` with `action-mismatch`, since CXF gives SteVe's Fault its
+ * own default action; with `cxfFaults`, as that Sender/SecurityError Fault,
+ * naming exactly the two deviations it tolerated (#341). Anything else, a
+ * network failure included, is not this refusal.
  */
-export function isUnknownStationRefusal(outcome) {
+export function isUnknownStationRefusal(outcome, { cxfFaults = false } = {}) {
   if (outcome.ok) return false;
-  if (outcome.kind === "remote") {
-    return outcome.code === "Sender" && outcome.subcodes?.includes("SecurityError") === true;
+  if (cxfFaults) {
+    return (
+      outcome.kind === "remote" &&
+      outcome.code === "Sender" &&
+      outcome.subcodes?.join(",") === "SecurityError" &&
+      outcome.deviations?.join(",") === STEVE_FAULT_DEVIATIONS.join(",")
+    );
   }
   return (
     outcome.kind === "invalid-response" &&
@@ -832,8 +865,8 @@ export function isUnknownStationRefusal(outcome) {
   );
 }
 
-/** S-steve-16-unknown: the boot Rejected, every later CALL refused by SteVe. */
-export function steveUnknown(result) {
+/** S-steve-16-unknown(-cxf): the boot Rejected, every later CALL refused by SteVe. */
+const steveUnknownOf = (cxfFaults) => (result) => {
   const problems = sameActions(
     "the SDK's CALLs",
     result.sdk.map(({ action }) => action),
@@ -845,12 +878,17 @@ export function steveUnknown(result) {
   }
   for (const outcome of rest) {
     if (outcome.ok) problems.push(`${outcome.action} succeeded`);
-    else if (!isUnknownStationRefusal(outcome)) {
+    else if (!isUnknownStationRefusal(outcome, { cxfFaults })) {
       problems.push(`${outcome.action} failed otherwise: ${describe(outcome)}`);
     }
   }
   return problems;
-}
+};
+
+/** S-steve-16-unknown: SteVe's Faults refused, as the SDK does by default. */
+export const steveUnknown = steveUnknownOf(false);
+/** S-steve-16-unknown-cxf: SteVe's Faults read, each naming its deviations. */
+export const steveUnknownCxf = steveUnknownOf(true);
 
 /**
  * S-oca-16: the Java CSMS opened the station's session, then answered none of
@@ -958,6 +996,14 @@ export const cells = [
     sdkRole: "station",
     run: steveUnknownCell,
     expect: steveUnknown,
+  },
+  {
+    id: "S-steve-16-unknown-cxf",
+    of: "steve",
+    peer: "steve-3.15.0",
+    sdkRole: "station",
+    run: steveUnknownCxfCell,
+    expect: steveUnknownCxf,
   },
 ];
 
