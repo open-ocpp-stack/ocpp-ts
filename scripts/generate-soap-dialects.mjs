@@ -30,14 +30,14 @@ const targets = [{ version: "1.6", output: "packages/soap/src/generated/v16.ts" 
 const header = [
   "// This file is generated, do not edit.",
   "// Regenerate with: node scripts/generate-soap-dialects.mjs --wsdl-dir <dir> --write",
-  "// formatVersion: 2",
+  "// formatVersion: 3",
 ];
 const XSD = "http://www.w3.org/2001/XMLSchema";
 const WSDL = "http://schemas.xmlsoap.org/wsdl/";
 const WSAW = "http://www.w3.org/2006/05/addressing/wsdl";
 const primitives = new Map([
   ["string", "string"],
-  ["anyURI", "string"],
+  ["anyURI", "anyURI"],
   ["int", "integer"],
   ["decimal", "decimal"],
   ["boolean", "boolean"],

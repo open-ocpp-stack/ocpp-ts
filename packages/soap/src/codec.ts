@@ -7,7 +7,14 @@ import type {
   Role,
 } from "@open-ocpp-stack/ocpp-ts/model";
 import type { SoapDialect, SoapField, SoapService, SoapVersion } from "./dialect.js";
-import { isDateTime, isInt32, plainDecimal } from "./lexical.js";
+import {
+  collapse,
+  fractionDigitsOf,
+  isAnyUri,
+  isDateTime,
+  isInt32,
+  plainDecimal,
+} from "./lexical.js";
 import { escapeXml, isXmlText, readXml, type XmlElement, type XmlRefusal } from "./xml.js";
 
 /** SOAP 1.2 envelope namespace (SOAP 1.2 Part 1 §5). */
@@ -400,9 +407,6 @@ export function soapContentType(action: string): string {
   return `application/soap+xml; charset=utf-8; action="${action.replace(/["\\]/g, "\\$&")}"`;
 }
 
-// XML Schema Part 2 §4.3.6, `collapse`: what the decoder makes of an anyURI.
-const collapse = (text: string) => text.replace(/[ \t\r\n]+/g, " ").replace(/^ | $/g, "");
-
 /**
  * The first header value the decoder would not read back as given: not a
  * string, not XML text, empty, or not already collapsed as an `xsd:anyURI`.
@@ -523,12 +527,22 @@ function writeField(service: SoapService, field: SoapField, value: unknown, path
   const text = writePrimitive(field.type, value);
   if (text === undefined) throw new EncodeError("invalid-payload", path);
   if (!isXmlText(text)) throw new EncodeError("invalid-text", path);
+  // The decoder decides fractionDigits on the text: written past it, it would not read back.
+  if (field.fractionDigits !== undefined && fractionDigitsOf(text) > field.fractionDigits) {
+    throw new EncodeError("invalid-payload", path);
+  }
   return element(`o:${field.name}`, text);
 }
 
 // `type` is a primitive of the dialect: the generator admits no other.
 function writePrimitive(type: string, value: unknown): string | undefined {
   if (type === "string") return typeof value === "string" ? value : undefined;
+  // An xsd:anyURI collapses its white space: only a collapsed one reads back as given.
+  if (type === "anyURI") {
+    return typeof value === "string" && collapse(value) === value && isAnyUri(value)
+      ? value
+      : undefined;
+  }
   if (type === "dateTime") {
     return typeof value === "string" && isDateTime(value) ? value : undefined;
   }
@@ -984,6 +998,12 @@ function readField(service: SoapService, field: SoapField, element: XmlElement, 
   }
   const value = readPrimitive(field.type, element.text);
   if (value === undefined) throw refuse("invalid-body", path);
+  // Decided on the text: the number it reads as may have rounded digits away.
+  if (field.fractionDigits !== undefined) {
+    if (fractionDigitsOf(collapse(element.text)) > field.fractionDigits) {
+      throw refuse("invalid-body", path);
+    }
+  }
   return value;
 }
 
@@ -991,6 +1011,7 @@ function readField(service: SoapService, field: SoapField, element: XmlElement, 
 function readPrimitive(type: string, text: string): string | number | boolean | undefined {
   if (type === "string") return text;
   const collapsed = collapse(text);
+  if (type === "anyURI") return isAnyUri(collapsed) ? collapsed : undefined;
   if (type === "dateTime") return isDateTime(collapsed) ? collapsed : undefined;
   if (type === "integer") {
     if (!/^[+-]?[0-9]+$/.test(collapsed)) return undefined;
