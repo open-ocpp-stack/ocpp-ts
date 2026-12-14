@@ -54,6 +54,12 @@ export const soapReceivers = ["csms", "station"];
 export const archiveKeys = ["file", "url", "sha256"];
 export const documentKeys = ["path", "sha256"];
 export const legacyErrataKeys = [...documentKeys, "revision"];
+// An errata of a non-legacy release is read from the release archive (path),
+// from its own archive (archive and archivePath, always together), or both.
+// reviewedRevision names the revision the SDK was studied against when the
+// pinned one is newer and not yet reviewed.
+const errataKeys = ["sha256", "revision"];
+const optionalErrataKeys = ["path", "archive", "archivePath", "reviewedRevision"];
 // Directory and number of the schemas derived for each legacy version, from the
 // WSDLs alone apart from one reviewed exception. derive-legacy-schemas.py holds
 // the same values.
@@ -177,6 +183,35 @@ function requireDocument(document, label) {
   requireDigest(document.sha256, label);
 }
 
+function validateErrata(entry, label, version) {
+  requireKeys(entry, label, errataKeys, optionalErrataKeys);
+  requireString(entry.revision, `${label}.revision`);
+  const inBundle = Object.hasOwn(entry, "path");
+  const inArchive = Object.hasOwn(entry, "archive");
+  assert.equal(
+    inArchive,
+    Object.hasOwn(entry, "archivePath"),
+    `${label} must name archive and archivePath together`,
+  );
+  assert(
+    inBundle || inArchive,
+    `Errata ${entry.revision} of ${version} has no path and no archive`,
+  );
+  if (inBundle) requireString(entry.path, `${label}.path`);
+  if (inArchive) {
+    requireStrings(entry.archive, `${label}.archive`, archiveKeys);
+    requireString(entry.archivePath, `${label}.archivePath`);
+  }
+  if (Object.hasOwn(entry, "reviewedRevision")) {
+    requireString(entry.reviewedRevision, `${label}.reviewedRevision`);
+    assert.notEqual(
+      entry.reviewedRevision,
+      entry.revision,
+      `${label}.reviewedRevision repeats its revision`,
+    );
+  }
+}
+
 function validateSupplement(supplement, label) {
   requireKeys(supplement, label, supplementKeys);
   const { id, title, edition, bindings, archive, specification, jsonSchema } = supplement;
@@ -243,8 +278,8 @@ export function validateRelease(release) {
   assert(Array.isArray(errata) && (legacy || errata.length > 0), `Missing errata for ${version}`);
   for (const [index, entry] of errata.entries()) {
     if (legacy) requireStrings(entry, `${label}.errata[${index}]`, legacyErrataKeys);
-    requireDigest(entry.sha256, entry.path);
-    assert(entry.revision, `Missing errata revision for ${version}`);
+    else validateErrata(entry, `${label}.errata[${index}]`, version);
+    requireDigest(entry.sha256, entry.path ?? entry.archivePath);
   }
 }
 

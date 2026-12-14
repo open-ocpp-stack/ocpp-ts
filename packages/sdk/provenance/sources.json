@@ -131,7 +131,7 @@
       "archive": {
         "file": "ocpp-201.zip",
         "url": "https://openchargealliance.org/download/caaab79c63336ff203104d9940c8eba29adb7d324c384e0578f7f3b7265e03ac",
-        "sha256": "9e025b7d0ef45deb221a7b0bb24b6eb0d199dce8927e1512a8aa75419f511a64"
+        "sha256": "b9d4f2aa7a8064662b5bf68108b73dd91dc6279bcdb6033fed1bd31563c98109"
       },
       "specification": {
         "path": "OCPP-2.0.1_all_files/OCPP-2.0.1_edition4_part2_specification.pdf",
@@ -143,15 +143,16 @@
       },
       "errata": [
         {
-          "path": "OCPP-2.0.1_all_files/OCPP-2.0.1_edition4_errata_2026-09.pdf",
-          "sha256": "65827b28394462db57fe6d1b7520ed7f12e7127a2a5d071a5962c9547e9398dd",
-          "revision": "2026-09",
+          "path": "OCPP-2.0.1_all_files/OCPP-2.0.1_edition4_errata_2026-11.pdf",
+          "sha256": "670c1ce9615f478c300169fae0576424b807c5feaa11307c33809ec7cec8d45a",
+          "revision": "2026-11",
           "archive": {
             "file": "ocpp-201-errata.zip",
             "url": "https://openchargealliance.org/download/46b1a248048c0221159baf9f5947af523110728e8666795a4c757bb868dd38ac",
-            "sha256": "3f80639b8570575d551211b503dcba88c1583a73702be43f6a0866eb5a685007"
+            "sha256": "f48904cecffde9cf30cecebcd0cc2fba072d16a194053f92bf5df1c7c840ede7"
           },
-          "archivePath": "OCPP-2.0.1_edition4_errata_2026-09/OCPP-2.0.1_edition4_errata_2026-09.pdf"
+          "archivePath": "OCPP-2.0.1_edition4_errata_2026-11/OCPP-2.0.1_edition4_errata_2026-11.pdf",
+          "reviewedRevision": "2026-09"
         }
       ],
       "jsonSchema": {
@@ -167,7 +168,7 @@
       "archive": {
         "file": "ocpp-21.zip",
         "url": "https://openchargealliance.org/download/f6531d9fc45e3603186edb68e78b11c281b260f71af967330aaa611bda4888da",
-        "sha256": "2774ada26a709e3bf8680ee6721b3b215b8bc345dc6d8979b4c6b3d77f3a1f69"
+        "sha256": "f4aa06d6a12a5ec6fc6974774c87abc5a77cbb887ee603eb713bceacb7b1ab8f"
       },
       "specification": {
         "path": "OCPP-2.1_all_files/OCPP-2.1_edition2_part2_specification.pdf",
@@ -179,15 +180,16 @@
       },
       "errata": [
         {
-          "path": "OCPP-2.1_all_files/OCPP-2.1_edition2_errata_2026-09.pdf",
-          "sha256": "f07e284f6f810179b8d0b56093c6d3e816fb57a62a8fc034a023496c3c0269fa",
-          "revision": "2026-09",
+          "path": "OCPP-2.1_all_files/OCPP-2.1_edition2_errata_2026-11.pdf",
+          "sha256": "8548dd3880f837582cadbff73d0feab26bedd3b2ef75efae993533b9d97eaec7",
+          "revision": "2026-11",
           "archive": {
             "file": "ocpp-21-errata.zip",
             "url": "https://openchargealliance.org/download/a164930cec4d71ccc0801617091a291fd833fdebfb682ec65c659b23e085d749",
-            "sha256": "c9279e5e9cbb6373951b666d22263b2ee79865387a987a7374a44c38e9915872"
+            "sha256": "1adca1511101da3908b33651679991189818e1b805bd243336c4bb7a1523a0fe"
           },
-          "archivePath": "OCPP-2.1_edition2_errata_2026-09/OCPP-2.1_edition2_errata_2026-09.pdf"
+          "archivePath": "OCPP-2.1_edition2_errata_2026-11/OCPP-2.1_edition2_errata_2026-11.pdf",
+          "reviewedRevision": "2026-09"
         }
       ],
       "jsonSchema": {

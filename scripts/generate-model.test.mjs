@@ -118,7 +118,7 @@ test("records the version, edition and schema digests in payload type headers", 
       "// formatVersion: 1",
       "// ocppVersion: 2.0.1",
       "// edition: 4",
-      "// archiveSha256: 9e025b7d0ef45deb221a7b0bb24b6eb0d199dce8927e1512a8aa75419f511a64",
+      "// archiveSha256: b9d4f2aa7a8064662b5bf68108b73dd91dc6279bcdb6033fed1bd31563c98109",
       `// schemaManifestSha256: ${fingerprint(manifest)}`,
     ].join("\n"),
   );

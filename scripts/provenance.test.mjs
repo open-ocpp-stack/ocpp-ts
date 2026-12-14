@@ -512,7 +512,7 @@ const refusedSources = [
     (release) => {
       delete release.errata[1].revision;
     },
-    /Missing errata revision for 1\.6/,
+    /Missing key revision in OCPP 1\.6 release\.errata\[1\]/,
   ],
   [
     "a release that was not reviewed",
@@ -756,6 +756,81 @@ test("rejects the legacy shape without a version", async () => {
   delete release.version;
   assert.throws(() => validateRelease(release), /Missing key version in OCPP undefined release/);
 });
+
+async function errataOf(version) {
+  const manifest = await readSources();
+  const [errata] = manifest.releases.find((release) => release.version === version).errata;
+  return { manifest, errata };
+}
+
+test("pins the 2.x errata 2026-11 and records 2026-09 as the reviewed revision", async () => {
+  for (const version of ["2.0.1", "2.1"]) {
+    const { errata } = await errataOf(version);
+    assert.equal(errata.revision, "2026-11");
+    assert.equal(errata.reviewedRevision, "2026-09");
+  }
+});
+
+test("accepts an errata read from its own archive only, and refuses an errata nowhere", async () => {
+  const { manifest, errata } = await errataOf("2.0.1");
+  delete errata.path;
+  validateSources(manifest);
+  delete errata.archive;
+  delete errata.archivePath;
+  assert.throws(
+    () => validateSources(manifest),
+    /Errata 2026-11 of 2\.0\.1 has no path and no archive/,
+  );
+});
+
+const errataRefusals = [
+  ["a null path", (errata) => (errata.path = null), /errata\[0\]\.path must be a non-empty string/],
+  [
+    "an empty path",
+    (errata) => (errata.path = " "),
+    /errata\[0\]\.path must be a non-empty string/,
+  ],
+  [
+    "an archive without archivePath",
+    (errata) => delete errata.archivePath,
+    /errata\[0\] must name archive and archivePath together/,
+  ],
+  [
+    "an archivePath without archive",
+    (errata) => delete errata.archive,
+    /errata\[0\] must name archive and archivePath together/,
+  ],
+  ["a null archive", (errata) => (errata.archive = null), /errata\[0\]\.archive must be an object/],
+  [
+    "an archive with a missing key",
+    (errata) => delete errata.archive.url,
+    /Missing key url in .*errata\[0\]\.archive/,
+  ],
+  [
+    "an empty archivePath",
+    (errata) => (errata.archivePath = ""),
+    /errata\[0\]\.archivePath must be a non-empty string/,
+  ],
+  [
+    "a reviewedRevision equal to its revision",
+    (errata) => (errata.reviewedRevision = errata.revision),
+    /errata\[0\]\.reviewedRevision repeats its revision/,
+  ],
+  [
+    "an empty reviewedRevision",
+    (errata) => (errata.reviewedRevision = ""),
+    /errata\[0\]\.reviewedRevision must be a non-empty string/,
+  ],
+  ["an unknown key", (errata) => (errata.reviewed = "2026-09"), /Unknown key reviewed in/],
+];
+
+for (const [name, mutate, message] of errataRefusals) {
+  test(`refuses a 2.x errata with ${name}`, async () => {
+    const { manifest, errata } = await errataOf("2.0.1");
+    mutate(errata);
+    assert.throws(() => validateSources(manifest), message);
+  });
+}
 
 test("heads the notice of a release with its edition, when it has one", () => {
   assert.equal(releaseHeading({ version: "1.5" }), "## OCPP 1.5");

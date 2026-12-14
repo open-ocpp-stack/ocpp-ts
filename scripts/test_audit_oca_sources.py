@@ -8,6 +8,7 @@ import json
 import sys
 import tempfile
 import unittest
+import warnings
 import zipfile
 from pathlib import Path
 from unittest import mock
@@ -158,6 +159,110 @@ class ReadReleases(unittest.TestCase):
                 ValueError, f"SHA-256 mismatch for {label}"
             ):
                 self.read(edited(edit))
+
+
+class DescribeChangedArchives(unittest.TestCase):
+    PINNED = [
+        ("spec.pdf", sha256(b"spec")),
+        ("soap.pdf", sha256(b"old soap")),
+        ("gone.pdf", sha256(b"gone")),
+    ]
+
+    def test_names_each_pinned_member_and_lists_every_member(self):
+        text = audit.describe_archive(ARCHIVE, self.PINNED)
+        self.assertIn(f"SHA-256 {sha256(ARCHIVE)}", text)
+        self.assertIn("  spec.pdf: unchanged", text)
+        self.assertIn(f"  soap.pdf: CHANGED, now {sha256(b'soap')}", text)
+        self.assertIn("  gone.pdf: MISSING", text)
+        for name, data in MEMBERS.items():
+            self.assertRegex(text, rf"  {name}  {len(data)} bytes  .*  {sha256(data)}")
+
+    def test_says_when_it_is_no_zip(self):
+        self.assertIn("It is not a ZIP archive.", audit.describe_archive(b"html", []))
+
+    def test_a_changed_archive_is_described_then_refused(self):
+        release = edited(put("0" * 64, "archive", "sha256"))
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / "test.zip").write_bytes(ARCHIVE)
+            stderr = io.StringIO()
+            with mock.patch.object(audit.sys, "stderr", stderr), self.assertRaisesRegex(
+                audit.ArchiveDigestMismatch, "SHA-256 mismatch for test.zip"
+            ):
+                audit.inventory_for_release(release, Path(directory), {}, [])
+        self.assertIn("test.zip changed.", stderr.getvalue())
+        self.assertIn("  spec.pdf: unchanged", stderr.getvalue())
+        self.assertIn("  cs.wsdl: unchanged", stderr.getvalue())
+
+    def test_reports_an_unreadable_member_instead_of_failing(self):
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as archive:
+            archive.writestr("spec.pdf", b"0123456789")
+            archive.writestr("other.pdf", b"other")
+        data = buffer.getvalue().replace(b"0123456789", b"9123456789", 1)
+        text = audit.describe_archive(data, [("spec.pdf", sha256(b"0123456789"))])
+        self.assertRegex(text, r"  spec\.pdf: unreadable \(BadZipFile: .*CRC")
+        self.assertRegex(text, r"  spec\.pdf  10 bytes  .*  unreadable \(BadZipFile")
+        self.assertIn(f"  other.pdf  5 bytes", text)
+        self.assertIn(sha256(b"other"), text)
+
+    def test_reads_each_entry_of_a_duplicated_name(self):
+        buffer = io.BytesIO()
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            with zipfile.ZipFile(buffer, "w") as archive:
+                archive.writestr("spec.pdf", b"spec")
+                archive.writestr("spec.pdf", b"forged")
+        text = audit.describe_archive(buffer.getvalue(), [("spec.pdf", sha256(b"spec"))])
+        self.assertIn(f"  spec.pdf: unchanged, CHANGED, now {sha256(b'forged')}", text)
+        self.assertRegex(text, rf"  spec\.pdf  4 bytes  .*  {sha256(b'spec')}")
+        self.assertRegex(text, rf"  spec\.pdf  6 bytes  .*  {sha256(b'forged')}")
+
+    def test_a_failing_description_keeps_the_digest_refusal(self):
+        release = edited(put("0" * 64, "archive", "sha256"))
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / "test.zip").write_bytes(ARCHIVE)
+            stderr = io.StringIO()
+            with mock.patch.object(audit.sys, "stderr", stderr), mock.patch.object(
+                audit, "describe_archive", side_effect=RuntimeError("boom")
+            ), self.assertRaisesRegex(audit.ArchiveDigestMismatch, "SHA-256 mismatch for test.zip"):
+                audit.inventory_for_release(release, Path(directory), {}, [])
+        self.assertIn("test.zip changed. It could not be described (RuntimeError: boom).", stderr.getvalue())
+
+
+class ErrataInTheirOwnArchive(unittest.TestCase):
+    """An errata the release archive no longer carries is read from its own archive."""
+
+    SEPARATE = zip_bytes({"errata.pdf": b"errata"})
+
+    def release(self, **errata):
+        return legacy_release(errata=[{"sha256": sha256(b"errata"), "revision": "1", **errata}])
+
+    def read(self, release):
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / "test.zip").write_bytes(ARCHIVE)
+            (Path(directory) / "errata.zip").write_bytes(self.SEPARATE)
+            verified = {}
+            audit.inventory_for_release(release, Path(directory), verified, [])
+        return verified
+
+    def test_reads_an_errata_without_path_from_its_archive(self):
+        source = {"file": "errata.zip", "url": "https://test.invalid", "sha256": sha256(self.SEPARATE)}
+        verified = self.read(self.release(archive=source, archivePath="errata.pdf"))
+        self.assertEqual(verified, {"test.zip": sha256(ARCHIVE), "errata.zip": sha256(self.SEPARATE)})
+        self.assertNotIn(("errata.pdf", sha256(b"errata")), audit.pinned_members(
+            self.release(archive=source, archivePath="errata.pdf")
+        ))
+
+    def test_still_checks_the_errata_in_its_archive(self):
+        source = {"file": "errata.zip", "url": "https://test.invalid", "sha256": sha256(self.SEPARATE)}
+        release = self.release(archive=source, archivePath="errata.pdf")
+        release["errata"][0]["sha256"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "SHA-256 mismatch for errata.pdf"):
+            self.read(release)
+
+    def test_refuses_an_errata_with_no_path_and_no_archive(self):
+        with self.assertRaisesRegex(ValueError, "errata 1 has no path and no archive"):
+            self.read(self.release())
 
 
 ARCHIVE_KEYS = "have exactly ['file', 'sha256', 'url']"

@@ -93,16 +93,16 @@ that was read on its last check.
   simulator's own code is one implementation, hence vendor behavior.
 - **Versions**: several documents are older than the pins.
 
-  | Document                | Mirror            | SDK pin           |
-  | ----------------------- | ----------------- | ----------------- |
-  | 1.6                     | Edition 2         | Edition 2         |
-  | 1.6 Security Whitepaper | Edition 3         | Edition 4         |
-  | 1.6 general, J errata   | 2025-04           | 2025-04           |
-  | 1.6 S errata            | 2019-12-04        | 2019-12-04        |
-  | 2.0.1                   | Edition 3         | Edition 4         |
-  | 2.0.1 errata            | Edition 3 2025-09 | Edition 4 2026-09 |
-  | 2.1                     | Edition 1         | Edition 2         |
-  | 2.1 errata              | Edition 1 2025-09 | Edition 2 2026-09 |
+  | Document                | Mirror            | SDK pin                               |
+  | ----------------------- | ----------------- | ------------------------------------- |
+  | 1.6                     | Edition 2         | Edition 2                             |
+  | 1.6 Security Whitepaper | Edition 3         | Edition 4                             |
+  | 1.6 general, J errata   | 2025-04           | 2025-04                               |
+  | 1.6 S errata            | 2019-12-04        | 2019-12-04                            |
+  | 2.0.1                   | Edition 3         | Edition 4                             |
+  | 2.0.1 errata            | Edition 3 2025-09 | Edition 4 2026-11 (reviewed: 2026-09) |
+  | 2.1                     | Edition 1         | Edition 2                             |
+  | 2.1 errata              | Edition 1 2025-09 | Edition 2 2026-11 (reviewed: 2026-09) |
 
 - **License**: the repository's `REUSE.toml` declares Apache-2.0 for every
   path, but the OCA documents carry their own CC BY-ND 4.0 notice. Do not copy

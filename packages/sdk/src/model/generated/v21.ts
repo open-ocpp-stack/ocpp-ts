@@ -3,8 +3,8 @@
 // formatVersion: 1
 // ocppVersion: 2.1
 // edition: 2
-// archiveSha256: 2774ada26a709e3bf8680ee6721b3b215b8bc345dc6d8979b4c6b3d77f3a1f69
-// schemaManifestSha256: 22e6baaa48fa3e5974a899bca61e40cb5370ce04eb4ac76abdb7d178ec236093
+// archiveSha256: f4aa06d6a12a5ec6fc6974774c87abc5a77cbb887ee603eb713bceacb7b1ab8f
+// schemaManifestSha256: 64b6644dd1c964785dfacbbba4fc62389becec6b353c310af18229b8621cac26
 
 export type ACChargingParametersType = {
   readonly energyAmount: number;

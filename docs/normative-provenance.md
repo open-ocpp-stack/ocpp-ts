@@ -3,15 +3,37 @@
 [sources.json](../packages/sdk/provenance/sources.json) pins the official OCA
 archives, selected inner files and their SHA-256 values. The OCA download index
 lists the releases. These digests are the project's fingerprints of the OCA
-downloads retrieved on 2026-11-23.
+downloads retrieved on 2026-11-23, except the 2.0.1 and 2.1 bundles and their
+errata archives, re-pinned on 2026-12-13.
+
+The OCA republished the 2.0.1 and 2.1 bundles and their separate errata
+archives on 2026-12-09
+([#342](https://github.com/open-ocpp-stack/ocpp-ts/issues/342)). In both
+bundles the specification, OCPP-J specification and Part 3 JSON schemas are
+byte-identical to the earlier ones. Every archive carries the 2026-11 errata in
+place of 2026-09, which the OCA no longer distributes.
+
+Two revisions are therefore recorded for each 2.x errata, and they are not the
+same claim:
+
+- `revision` (2026-11) is the downloaded source the audit verifies by SHA-256.
+  It says what the OCA publishes, nothing about the SDK.
+- `reviewedRevision` (2026-09) is the revision the SDK was studied and
+  implemented against. Every errata section the code, the tests and the
+  documentation cite (E201 and E21 in the [codec](ocpp-j-codec.md), §4.1 and
+  §4.2 of the 2.0.1 errata, §4.1 and §4.3 of the 2.1 errata) refers to it.
+
+Nothing here claims conformance to 2026-11. Checking it against the SDK, then
+dropping `reviewedRevision` or recording the differences, is
+[#344](https://github.com/open-ocpp-stack/ocpp-ts/issues/344).
 
 | OCPP edition    | JSON schema snapshot      | Errata in the manifest                    | SOAP inventory                              |
 | --------------- | ------------------------- | ----------------------------------------- | ------------------------------------------- |
 | 1.2             | —                         | —                                         | CentralSystem and ChargePoint service WSDLs |
 | 1.5             | —                         | —                                         | CentralSystem and ChargePoint service WSDLs |
 | 1.6 Edition 2   | 2025-04 archive snapshot  | General and JSON 2025-04, SOAP 2019-12-04 | CentralSystem and ChargePoint service WSDLs |
-| 2.0.1 Edition 4 | 2020-03-31 Part 3 archive | 2026-09 bundle with separate ZIP pin      | —                                           |
-| 2.1 Edition 2   | 2025-01-23 Part 3 archive | 2026-09 bundle with separate ZIP pin      | —                                           |
+| 2.0.1 Edition 4 | 2020-03-31 Part 3 archive | 2026-11 pin, 2026-09 reviewed (#344)      | —                                           |
+| 2.1 Edition 2   | 2025-01-23 Part 3 archive | 2026-11 pin, 2026-09 reviewed (#344)      | —                                           |
 
 The 1.2 and 1.5 releases pin a specification and two WSDLs. The pinned archives
 of these versions hold no JSON schema, OCPP-J specification or errata. Their
@@ -41,7 +63,7 @@ whitepaper covers OCPP 1.6-J only and publishes no WSDL, so the 1.6 SOAP
 inventory keeps its 28 actions. The Edition 4 schemas are byte-identical to the Edition 3 ones.
 
 The two 2.x edition readmes retain the earlier Part 3 schema snapshots. The
-2026-09 2.x errata describe corrections to requirements and test cases without
+2026-09 2.x errata, which the manifest pinned before 2026-11, describe corrections to requirements and test cases without
 changes to the message schemas. The 1.6 JSON 2025-04 errata accompanied updated
 JSON schema files in the 1.6 archive.
 
@@ -56,7 +78,12 @@ key that no tool reads is refused instead of ignored.
   `specification`, `jsonSpecification`, `errata` and `jsonSchema`, and may add
   `soapSpecification`, `soapServices` and `supplements`. The keys of its own
   nested objects, such as `jsonSchema`, are not checked. `errata` has at least
-  one entry.
+  one entry. An entry has `sha256` and `revision`, may add `path`, `archive`,
+  `archivePath` and `reviewedRevision`, and no other key. It names a bundle
+  `path`, its own `archive` and `archivePath` (always together), or both; an
+  entry with neither is refused. Every path and revision is a non-empty string,
+  `archive` has exactly `file`, `url` and `sha256`, and a `reviewedRevision`
+  differs from `revision`.
 - A release whose version is in `legacyVersions`, that is 1.2 or 1.5, has the
   legacy shape instead: the pinned archives of these versions hold no JSON
   schema or OCPP-J specification, and the manifest names no edition for them. It
@@ -212,9 +239,13 @@ whitepaper ones.
 1. From a clean checkout, run `python3 scripts/audit-oca-sources.py`. The audit
    fetches the pinned ZIPs, verifies full and inner SHA-256 values and compares
    the extracted action inventories. It also verifies that the separate 2.x
-   errata PDFs exactly match the copies in the edition archives, and verifies
+   errata PDFs exactly match the copies in the edition archives, where an
+   errata entry names its bundle `path` (every 2.x entry today), and verifies
    the supplementary archives of a release, such as the 1.6 security
    whitepaper, with the same outer and inner digest checks.
+   An archive whose digest changed is refused after a description on stderr:
+   each member the manifest pins, unchanged, changed or missing, then every
+   member with its size, date and SHA-256. Review it before any re-pin.
 2. For an offline archive audit, save the downloaded ZIPs outside the
    checkout using the manifest's `file` names. Pass that directory as
    `--archive-dir`.
