@@ -29,3 +29,4 @@ recommends. A decision that is replaced is not edited away: its status becomes
 | [0017](0017-optional-soap-package-and-xml-policy.md)              | accepted                                    | Optional SOAP package and XML policy                                |
 | [0018](0018-deterministic-fault-injection.md)                     | accepted                                    | Deterministic fault injection below the session                     |
 | [0019](0019-soap-transport-and-callbacks.md)                      | accepted                                    | OCPP 1.6 SOAP transport and callbacks                               |
+| [0020](0020-binding-aware-payload-contracts.md)                   | proposed                                    | Binding-aware payload contracts                                     |
