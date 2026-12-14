@@ -1,0 +1,137 @@
+{
+  "answers": [
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    }
+  ],
+  "callbacks": [
+    {
+      "action": "/GetConfiguration",
+      "answerAction": "/GetConfigurationResponse",
+      "messageId": "urn:uuid:<uuid>",
+      "relatesTo": "urn:uuid:<uuid>",
+      "to": "http://127.0.0.1:<port>/cp"
+    },
+    {
+      "action": "/Reset",
+      "answerAction": "/ResetResponse",
+      "messageId": "urn:uuid:<uuid>",
+      "relatesTo": "urn:uuid:<uuid>",
+      "to": "http://127.0.0.1:<port>/cp"
+    },
+    {
+      "action": "/ClearCache",
+      "answerAction": "urn://Ocpp/Cp/2015/10/:ChargePointService:ClearCache:Fault:UnsupportedOperationException",
+      "messageId": "urn:uuid:<uuid>",
+      "relatesTo": "urn:uuid:<uuid>",
+      "to": "http://127.0.0.1:<port>/cp"
+    }
+  ],
+  "cell": {
+    "id": "C-cxf-16",
+    "peer": "apache-cxf-4.2.5",
+    "sdkRole": "csms"
+  },
+  "exchanges": [
+    {
+      "action": "/BootNotification",
+      "answerAction": "/BootNotificationResponse",
+      "messageId": "urn:uuid:<uuid>",
+      "relatesTo": "urn:uuid:<uuid>",
+      "to": "http://127.0.0.1:<port>/"
+    },
+    {
+      "action": "/Heartbeat",
+      "answerAction": "/HeartbeatResponse",
+      "messageId": "urn:uuid:<uuid>",
+      "relatesTo": "urn:uuid:<uuid>",
+      "to": "http://127.0.0.1:<port>/"
+    },
+    {
+      "action": "/StatusNotification",
+      "answerAction": "/StatusNotificationResponse",
+      "messageId": "urn:uuid:<uuid>",
+      "relatesTo": "urn:uuid:<uuid>",
+      "to": "http://127.0.0.1:<port>/"
+    }
+  ],
+  "peer": [
+    {
+      "event": "ready"
+    },
+    {
+      "action": "BootNotification",
+      "confirmation": "Accepted",
+      "event": "call-result",
+      "outcome": "confirmation"
+    },
+    {
+      "action": "Heartbeat",
+      "confirmation": "HeartbeatResponse",
+      "event": "call-result",
+      "outcome": "confirmation"
+    },
+    {
+      "action": "StatusNotification",
+      "confirmation": "StatusNotificationResponse",
+      "event": "call-result",
+      "outcome": "confirmation"
+    },
+    {
+      "action": "GetConfiguration",
+      "event": "call-received"
+    },
+    {
+      "action": "Reset",
+      "event": "call-received"
+    },
+    {
+      "action": "ClearCache",
+      "event": "call-received"
+    },
+    {
+      "event": "done"
+    }
+  ],
+  "sdk": [
+    {
+      "event": "logical-connection-opened",
+      "identity": "CP-CXF"
+    }
+  ],
+  "sdkCalls": [
+    {
+      "action": "GetConfiguration",
+      "ok": true,
+      "value": {
+        "configurationKey": [
+          {
+            "key": "HeartbeatInterval",
+            "readonly": false,
+            "value": "300"
+          }
+        ]
+      }
+    },
+    {
+      "action": "Reset",
+      "ok": true,
+      "status": "Accepted",
+      "value": {
+        "status": "Accepted"
+      }
+    },
+    {
+      "action": "ClearCache",
+      "kind": "invalid-response",
+      "message": "The response was refused: action-mismatch",
+      "ok": false
+    }
+  ]
+}
