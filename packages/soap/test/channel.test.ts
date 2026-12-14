@@ -837,6 +837,13 @@ describe("the Faults of an Apache CXF peer (#341)", () => {
     ["a Sender Fault on 500 with the WS-Addressing action", WSA_FAULT_ACTION, 500, "Sender"],
     ["a Receiver Fault on 400 with CXF's action", bootFault, 400, "Receiver"],
     ["a CXF Fault on 200", bootFault, 200, "Sender"],
+    [
+      // CXF names the fault after the exception thrown: measured with CXF 4.2.5.
+      "the action of a CXF service that threw another exception",
+      bootFault.replace(/SoapFault$/, "UnsupportedOperationException"),
+      500,
+      "Receiver",
+    ],
   ])("still refuses %s", async (_, action, status, code) => {
     const { session, answers } = station({ cxfFaults: true });
     answers.push(({ request }) =>

@@ -38,8 +38,11 @@ export const WSA_ADDRESSING_FAULT_ACTION = "http://www.w3.org/2005/08/addressing
  * The action Apache CXF gives a Fault its WSDL does not declare, for
  * `operation` of `service`: the WS-Addressing default action pattern
  * (WS-Addressing 1.0 Metadata §4.4.4), `:` after a URN target namespace and
- * `/` otherwise, with `SoapFault`, CXF's name for an undeclared fault, as the
- * fault name. SteVe 3.15.0 sends it (#341). Not an OCPP-S 1.6 action: the
+ * `/` otherwise, with `SoapFault` as the fault name. CXF names an undeclared
+ * fault after the class of the exception its service threw: SteVe 3.15.0 throws
+ * `org.apache.cxf.binding.soap.SoapFault`, so this is the action it sends (#341),
+ * and a CXF service throwing another exception sends another action, which this
+ * one does not cover. Not an OCPP-S 1.6 action: the
  * WSDLs declare no fault, so a Fault is addressed with
  * {@link WSA_FAULT_ACTION}.
  */

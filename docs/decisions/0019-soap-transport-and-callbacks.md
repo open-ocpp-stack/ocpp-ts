@@ -302,7 +302,9 @@ and a `Sender` Fault on HTTP 500:
 - **Strict by default.** The channel keeps refusing such a reply as `invalid-response`,
   as the correlation rules above say.
 - **A narrow opt-in.** `cxfFaults: true` accepts exactly CXF's default fault action for
-  the operation and service called, and `Sender` on 500 with it, nothing wider; the
+  the operation and service called with SteVe's fault name `SoapFault` (CXF names an
+  undeclared fault after the exception thrown, so another CXF service may send another
+  name, which stays refused), and `Sender` on 500 with it, nothing wider; the
   outcome is `remote` with `details.deviations` naming each tolerance, so that
   evidence never reads as conformance.
 - **Not a compatibility profile.** Java-OCA-OCPP's deviations stay #337's, not
