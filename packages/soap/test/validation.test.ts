@@ -272,8 +272,8 @@ describe("validateSoapPayload", () => {
   });
 
   it("differs from Xerces 2.12 where RFC 2396 says otherwise, and nowhere else known", () => {
-    // Measured against the JDK's Xerces on 13,922 generated references (see the pull
-    // request of #349): these two families are the only differences.
+    // `node scripts/measure-anyuri.mjs` (by hand, with a JDK) asks the JDK's Xerces about
+    // 13,881 references: its 23 differences are these two families, and no other.
     const at = (location: string) => soap("GetDiagnostics", "request", { location }, "csms").ok;
     // server = [ [ userinfo "@" ] hostport ] (RFC 2396 §3.2.2) may be empty; Xerces refuses it.
     expect(at("//")).toBe(true);
@@ -559,6 +559,25 @@ describe("decodeSoap, for what a number cannot carry", () => {
         error: { reason: "invalid-body", faultCode: "Sender", path },
       });
     }
+  });
+
+  it("counts the digits of a long decimal in linear time", () => {
+    // 200,000 zeros, a body within the default 256 KiB: /0+$/ took about 15 s here.
+    const zeros = "0".repeat(200_000);
+    const started = performance.now();
+    expect(schedule(`1.${zeros}1`)).toEqual({
+      ok: false,
+      error: { reason: "invalid-body", faultCode: "Sender", path },
+    });
+    const read = schedule(`1.5${zeros}`);
+    expect(read.ok && read.value.kind === "response" && read.value.payload).toEqual({
+      status: "Accepted",
+      chargingSchedule: {
+        chargingRateUnit: "W",
+        chargingSchedulePeriod: [{ startPeriod: 0, limit: 1.5 }],
+      },
+    });
+    expect(performance.now() - started).toBeLessThan(2_000);
   });
 
   it("counts the digits of the value: trailing zeros are none", () => {

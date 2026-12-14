@@ -1,5 +1,7 @@
 // The xsd:anyURI verdict of the JDK's Xerces for each line of stdin, a base64
-// UTF-8 string: 1 valid, 0 not. Used by scripts/measure-anyuri.mjs only.
+// UTF-8 string: 1 valid, 0 refused by the validator, one line each. Any other
+// failure ends the program with an error, never a verdict. Used by
+// scripts/measure-anyuri.mjs only, which gives it only text XML can carry.
 import javax.xml.XMLConstants;
 import javax.xml.transform.stream.StreamSource;
 import javax.xml.validation.*;
@@ -19,7 +21,7 @@ public class AnyUriOracle {
       StringBuilder b = new StringBuilder();
       for (int i=0;i<esc.length();i++){char c=esc.charAt(i); if(c<0x20) b.append("&#"+(int)c+";"); else b.append(c);}
       try { v.validate(new StreamSource(new StringReader("<u>"+b+"</u>"))); System.out.println("1"); }
-      catch (Exception e) { System.out.println("0"); }
+      catch (org.xml.sax.SAXParseException e) { System.out.println("0"); }
     }
   }
 }

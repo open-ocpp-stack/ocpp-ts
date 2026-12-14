@@ -66,30 +66,58 @@ const generated = fc.sample(
   { numRuns: samples, seed: 42 },
 );
 const collapsed = (text) => text.replace(/[ \t\r\n]+/g, " ").replace(/^ | $/g, "") === text;
-const corpus = [...new Set([...hand, ...generated])].filter(collapsed);
+// XML 1.0 §2.2: a reference XML cannot carry would be the parser's refusal, not an
+// anyURI verdict of Xerces, so it is not asked.
+const xmlText = (text) =>
+  [...text].every((char) => {
+    const code = char.codePointAt(0);
+    return (
+      code === 0x9 ||
+      code === 0xa ||
+      code === 0xd ||
+      (code >= 0x20 && code <= 0xd7ff) ||
+      (code >= 0xe000 && code <= 0xfffd) ||
+      code >= 0x10000
+    );
+  });
+const corpus = [...new Set([...hand, ...generated])].filter(
+  (text) => collapsed(text) && xmlText(text),
+);
 const ours = corpus.map(
   (location) =>
     validateSoapPayload(
       dialect,
       { requester: "csms", action: "GetDiagnostics", kind: "request" },
-      {
-        location,
-      },
+      { location },
     ).ok,
 );
 const input = corpus.map((text) => Buffer.from(text, "utf8").toString("base64")).join("\n") + "\n";
-const theirs = execFileSync("java", [oracle], {
+// The oracle's stderr is shown: a Java failure is a failed measurement, never a verdict.
+const output = execFileSync("java", [oracle], {
   input,
   encoding: "utf8",
-  stdio: ["pipe", "pipe", "ignore"],
-})
-  .trim()
-  .split("\n")
-  .map((line) => line === "1");
-const differences = corpus.filter((_, index) => ours[index] !== theirs[index]);
-for (const text of differences) {
-  console.log(
-    `${JSON.stringify(text)}: package ${ours[corpus.indexOf(text)]}, Xerces ${!ours[corpus.indexOf(text)]}`,
+  stdio: ["pipe", "pipe", "inherit"],
+  maxBuffer: 64 * 1024 * 1024,
+});
+// One line per reference, "1" or "0" and nothing else: anything missing, extra or
+// malformed ends the measurement rather than be read as a verdict.
+const lines = output.endsWith("\n") ? output.slice(0, -1).split("\n") : output.split("\n");
+if (output === "" || lines.length !== corpus.length) {
+  throw new Error(
+    `Xerces gave ${output === "" ? 0 : lines.length} verdicts for ${corpus.length} references`,
   );
 }
-console.log(`${corpus.length} references, ${differences.length} differences`);
+const malformed = lines.findIndex((line) => line !== "0" && line !== "1");
+if (malformed >= 0) {
+  throw new Error(
+    `Xerces verdict ${malformed + 1} is ${JSON.stringify(lines[malformed])}, not 0 or 1`,
+  );
+}
+const theirs = lines.map((line) => line === "1");
+let differences = 0;
+for (const [index, text] of corpus.entries()) {
+  if (ours[index] === theirs[index]) continue;
+  differences += 1;
+  console.log(`${JSON.stringify(text)}: package ${ours[index]}, Xerces ${theirs[index]}`);
+}
+console.log(`${corpus.length} references, ${differences} differences`);
