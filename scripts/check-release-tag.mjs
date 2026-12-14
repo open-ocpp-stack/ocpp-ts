@@ -5,7 +5,10 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-const PRERELEASE = /^0\.0\.1-alpha\.(?:0|[1-9]\d*)$/;
+const PRERELEASE = /^0\.0\.1-alpha\.(0|[1-9]\d*)$/;
+// 0.0.1-alpha.1 to .3 are git tags of earlier SDK states, never on npm: the
+// first npm prerelease is a new version, alpha.4 (owner's decision, 2026-12-14).
+const FIRST_NPM_ALPHA = 4;
 
 /**
  * The version a tag publishes, or the reason it may not.
@@ -21,10 +24,17 @@ export function checkReleaseTag(tag, manifest) {
   if (manifest.private !== undefined) {
     return { ok: false, reason: "The SDK manifest is marked private" };
   }
-  if (typeof version !== "string" || !PRERELEASE.test(version)) {
+  const alpha = typeof version === "string" ? PRERELEASE.exec(version)?.[1] : undefined;
+  if (alpha === undefined) {
     return {
       ok: false,
       reason: `Version ${JSON.stringify(version)} is not a 0.0.1-alpha.N prerelease`,
+    };
+  }
+  if (Number(alpha) < FIRST_NPM_ALPHA) {
+    return {
+      ok: false,
+      reason: `Version ${version} predates npm: the first npm prerelease is 0.0.1-alpha.${FIRST_NPM_ALPHA}`,
     };
   }
   if (tag !== `v${version}`) {

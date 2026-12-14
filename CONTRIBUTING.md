@@ -102,6 +102,11 @@ trusted publisher that has not published within 48 hours of being added
 expires. So the first version is published by hand, from a tarball that the
 workflow built, and the trusted publisher is added only with the next release:
 
+The first version on npm is `0.0.1-alpha.4`. `0.0.1-alpha.1` to `.3` are git
+tags of earlier SDK states and never go to npm: `check-release-tag.mjs`
+refuses them, the manual run included. Nothing is published before the OCA
+has clarified the redistribution of the schemas (owner's decision).
+
 1. Merge the release pull request of the first version. Do not tag it yet.
 2. Run the workflow by hand on `main` (`gh workflow run release.yml --ref main`).
    A manual run builds and verifies, and sends nothing to npm.
