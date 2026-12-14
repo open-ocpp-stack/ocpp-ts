@@ -52,6 +52,7 @@ const refusal = (text: string, role: "csms" | "station" = "csms", limits = {}) =
 const SAMPLE = {
   string: "a<&>\"'b",
   integer: -7,
+  anyURI: "https://example.com/firmware.bin",
   decimal: 1.5,
   boolean: true,
   dateTime: "2026-12-12T20:00:00.000Z",
@@ -233,7 +234,6 @@ describe("encodeSoapRequest and encodeSoapResponse", () => {
 
   it("write a decimal without an exponent, which xsd:decimal has not", () => {
     for (const [limit, text] of [
-      [1e-7, "0.0000001"],
       [1e21, "1000000000000000000000"],
       [-0, "0"],
       [16.5, "16.5"],
@@ -259,6 +259,27 @@ describe("encodeSoapRequest and encodeSoapResponse", () => {
       });
       expect(encoded.ok && encoded.value).toContain(`<o:limit>${text}</o:limit>`);
     }
+  });
+
+  it("refuse a decimal past its fractionDigits, which the decoder decides on the text", () => {
+    const encoded = (limit: number) =>
+      encodeSoapResponse(dialect, {
+        requester: "csms",
+        action: "GetCompositeSchedule",
+        payload: {
+          status: "Accepted",
+          chargingSchedule: {
+            chargingRateUnit: "W",
+            chargingSchedulePeriod: [{ startPeriod: 0, limit }],
+          },
+        },
+        addressing: { relatesTo: "m" },
+      });
+    const path = "/chargingSchedule/chargingSchedulePeriod/0/limit";
+    for (const limit of [1e-7, 0.25, 0.1 + 0.2]) {
+      expect(encoded(limit)).toEqual({ ok: false, error: { reason: "invalid-payload", path } });
+    }
+    expect(encoded(0.1).ok).toBe(true);
   });
 
   it("refuse what the WSDL cannot carry, naming the member and never its value", () => {

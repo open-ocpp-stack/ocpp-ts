@@ -92,10 +92,12 @@ describe("the divergences of the 1.6 WSDLs from the JSON schemas", () => {
     expect(at("2026-02-30T00:00:00Z")).toEqual(invalid("type", "/currentTime"));
   });
 
-  it("reads an xsd:anyURI as a string, where OCPP-J wants an RFC 3986 URI", () => {
-    const payload = { location: "not a uri", retrieveDate: "2026-01-01T00:00:00Z" };
-    expect(soap("UpdateFirmware", "request", payload, "csms").ok).toBe(true);
-    expect(json.validate("UpdateFirmware", "request", payload).ok).toBe(false);
+  it("reads an xsd:anyURI, a relative reference included, where OCPP-J wants an RFC 3986 URI", () => {
+    for (const location of ["../firmware.bin", "firmware bin", "ftp://é.example/f"]) {
+      const payload = { location, retrieveDate: "2026-01-01T00:00:00Z" };
+      expect(soap("UpdateFirmware", "request", payload, "csms").ok).toBe(true);
+      expect(json.validate("UpdateFirmware", "request", payload).ok).toBe(false);
+    }
   });
 });
 
@@ -214,6 +216,72 @@ describe("validateSoapPayload", () => {
     }
   });
 
+  it("checks an xsd:anyURI: collapsed, then an RFC 2396 reference once escaped", () => {
+    const at = (location: string) => soap("GetDiagnostics", "request", { location }, "csms");
+    // XSD 1.0 Part 2 §3.2.17 escapes what XLink 1.0 §5.4 lists, then reads RFC 2396 with RFC 2732.
+    for (const location of [
+      "",
+      "#fragment",
+      "?query",
+      "relative/path;param?q#f",
+      "urn:oasis:names",
+      "mailto:a@b.example",
+      "https://u:p@host.example:8443/a/b?c=d#e",
+      "http://[2001:db8::1]:80/",
+      "http://[::ffff:192.0.2.1]/",
+      "http://[1:2:3:4:5:6:7:8]/",
+      "file:///tmp/x",
+      "with spaces/and é",
+      "a?[b]#[c]",
+      "%41%7e",
+      "http://a:b@[::1]:8080/",
+      "http://[::1]:/",
+      "http://[::1]?q",
+      "http://[::1]#f",
+      "a:b?[c]",
+    ]) {
+      expect(at(location), location).toEqual({ ok: true, value: undefined });
+    }
+    for (const location of [
+      " leading",
+      "trailing ",
+      "two  spaces",
+      "a\tb",
+      "%",
+      "%4",
+      "%zz",
+      "a#b#c",
+      "1a:b",
+      "a b:c",
+      "a:",
+      "/a[b]",
+      "http://a[b]/",
+      "http://[::1/",
+      "http://[1:2:3:4:5:6:7:8:9]/",
+      "http://[1::2::3]/",
+      "http://[::256.0.0.1]/",
+      "http://[1.2.3.4::]/",
+      "http://[::1]x/",
+      "http://[::1]:8a/",
+      "http://x[::1]/",
+      "http://a@b@[::1]/",
+      "http://[v1.x]/",
+    ]) {
+      expect(at(location), location).toEqual(invalid("type", "/location"));
+    }
+  });
+
+  it("differs from Xerces 2.12 where RFC 2396 says otherwise, and nowhere else known", () => {
+    // Measured against the JDK's Xerces on 13,922 generated references (see the pull
+    // request of #349): these two families are the only differences.
+    const at = (location: string) => soap("GetDiagnostics", "request", { location }, "csms").ok;
+    // server = [ [ userinfo "@" ] hostport ] (RFC 2396 §3.2.2) may be empty; Xerces refuses it.
+    expect(at("//")).toBe(true);
+    // uric_no_slash (§3) has no bracket, RFC 2732 adds none; Xerces accepts one.
+    expect(at("a:[b]")).toBe(false);
+    expect(at("http:]")).toBe(false);
+  });
+
   it("finds the operation in the service of the requester's peer", () => {
     // Reset is the station's service: a CSMS requests it.
     expect(soap("Reset", "request", { type: "Hard" }, "csms").ok).toBe(true);
@@ -267,6 +335,7 @@ function goodValue(field: SoapField): unknown {
   if (field.type === "decimal") return 0.5;
   if (field.type === "integer") return 1;
   if (field.type === "boolean") return true;
+  if (field.type === "anyURI") return "https://example.com/firmware.bin";
   return "2026-01-01T00:00:00Z";
 }
 
@@ -369,6 +438,12 @@ const primitives = (field: SoapField): fc.Arbitrary<unknown> => {
       : fc.integer({ min: -1e6, max: 1e6 }).map((tenths) => tenths / 10);
   }
   if (field.type === "boolean") return fc.boolean();
+  if (field.type === "anyURI") {
+    return fc.oneof(
+      fc.webUrl({ withQueryParameters: true, withFragments: true }),
+      fc.constantFrom("a/b", "é"),
+    );
+  }
   return fc.constantFrom(
     "2026-01-01T00:00:00Z",
     "2026-06-30T23:59:59.5+02:00",
@@ -448,4 +523,112 @@ describe("a payload that keeps the WSDL's facets", () => {
     },
     PROPERTY_TEST_TIMEOUT,
   );
+});
+
+describe("decodeSoap, for what a number cannot carry", () => {
+  const schedule = (limit: string) => {
+    const written = encodeSoapResponse(dialect, {
+      requester: "csms",
+      action: "GetCompositeSchedule",
+      payload: {
+        status: "Accepted",
+        chargingSchedule: {
+          chargingRateUnit: "W",
+          chargingSchedulePeriod: [{ startPeriod: 0, limit: 7 }],
+        },
+      },
+      addressing: { relatesTo: "urn:uuid:1" },
+    });
+    if (!written.ok) throw new Error("not written");
+    return decodeSoap(
+      dialect,
+      written.value.replace("<o:limit>7</o:limit>", `<o:limit>${limit}</o:limit>`),
+      {
+        role: "csms",
+      },
+    );
+  };
+  const path = "/chargingSchedule/chargingSchedulePeriod/0/limit";
+
+  it("decides fractionDigits on the text, before a double rounds it", () => {
+    // 0.30000000000000000001 reads as the double 0.3: one digit, where the text has 20.
+    expect(Number("0.30000000000000000001")).toBe(0.3);
+    for (const limit of ["0.30000000000000000001", "0.25", "1.0000000000000000001", " 0.05 "]) {
+      expect(schedule(limit), limit).toEqual({
+        ok: false,
+        error: { reason: "invalid-body", faultCode: "Sender", path },
+      });
+    }
+  });
+
+  it("counts the digits of the value: trailing zeros are none", () => {
+    for (const [limit, value] of [
+      ["1.50", 1.5],
+      ["2.000000000000000000000", 2],
+      [" 3. ", 3],
+      [".5", 0.5],
+      ["-0.0", 0],
+    ] as const) {
+      const read = schedule(limit);
+      expect(read.ok && read.value.kind === "response" && read.value.payload, limit).toEqual({
+        status: "Accepted",
+        chargingSchedule: {
+          chargingRateUnit: "W",
+          chargingSchedulePeriod: [{ startPeriod: 0, limit: value }],
+        },
+      });
+    }
+  });
+});
+
+describe("an xsd:anyURI on the wire", () => {
+  const diagnostics = (location: string) => {
+    const written = encodeSoapRequest(dialect, {
+      sender: "csms",
+      action: "GetDiagnostics",
+      chargeBoxIdentity: "CP1",
+      payload: { location: "x" },
+      addressing: { messageId: "urn:uuid:1", to: "http://station.example/" },
+    });
+    if (!written.ok) throw new Error("not written");
+    return decodeSoap(
+      dialect,
+      written.value.replace("<o:location>x</o:location>", `<o:location>${location}</o:location>`),
+      { role: "station" },
+    );
+  };
+
+  it("is collapsed when read, as its whiteSpace facet says", () => {
+    const read = diagnostics(" \n https://a.example/x  ");
+    expect(read.ok && read.value.kind === "request" && read.value.payload).toEqual({
+      location: "https://a.example/x",
+    });
+  });
+
+  it("is refused outside its lexical space", () => {
+    for (const location of ["%zz", "a#b#c", "1a:b"]) {
+      expect(diagnostics(location)).toEqual({
+        ok: false,
+        error: { reason: "invalid-body", faultCode: "Sender", path: "/location" },
+      });
+    }
+  });
+
+  it("is written only collapsed and in its lexical space", () => {
+    const write = (location: string) =>
+      encodeSoapRequest(dialect, {
+        sender: "csms",
+        action: "GetDiagnostics",
+        chargeBoxIdentity: "CP1",
+        payload: { location },
+        addressing: { messageId: "urn:uuid:1", to: "http://station.example/" },
+      });
+    for (const location of [" a", "a  b", "%zz"]) {
+      expect(write(location)).toEqual({
+        ok: false,
+        error: { reason: "invalid-payload", path: "/location" },
+      });
+    }
+    expect(write("a b").ok).toBe(true);
+  });
 });

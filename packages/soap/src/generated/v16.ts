@@ -1,6 +1,6 @@
 // This file is generated, do not edit.
 // Regenerate with: node scripts/generate-soap-dialects.mjs --wsdl-dir <dir> --write
-// formatVersion: 2
+// formatVersion: 3
 // csms: OCPP_CentralSystemService_1.6.wsdl sha256 7362c69bb8dcb62e9e6fd5d8fca6fd77bcdadbcc9d487df5032b7986e28e9a69
 // station: OCPP_ChargePointService_1.6.wsdl sha256 f01cbe77d6f49e4db36956e9d201c4e8634de3f8c96434fc6a159841dd658331
 
@@ -611,7 +611,7 @@ export const services = {
         { name: "status", type: "string", enumeration: ["Accepted", "Rejected", "Scheduled"] },
       ],
       GetDiagnosticsRequest: [
-        { name: "location", type: "string" },
+        { name: "location", type: "anyURI" },
         { name: "startTime", type: "dateTime", optional: true },
         { name: "stopTime", type: "dateTime", optional: true },
         { name: "retries", type: "integer", optional: true },
@@ -640,7 +640,7 @@ export const services = {
       ],
       UpdateFirmwareRequest: [
         { name: "retrieveDate", type: "dateTime" },
-        { name: "location", type: "string" },
+        { name: "location", type: "anyURI" },
         { name: "retries", type: "integer", optional: true },
         { name: "retryInterval", type: "integer", optional: true },
       ],

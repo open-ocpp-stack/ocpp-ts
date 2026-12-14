@@ -4,7 +4,7 @@ import type { Role } from "@open-ocpp-stack/ocpp-ts/model";
 export type SoapVersion = "1.6";
 
 /** The XSD types a payload element may have, its simple types reduced to their base. */
-export type SoapPrimitive = "string" | "integer" | "decimal" | "boolean" | "dateTime";
+export type SoapPrimitive = "string" | "anyURI" | "integer" | "decimal" | "boolean" | "dateTime";
 
 /**
  * One element of a complex type's sequence, in the order of the WSDL. An element
