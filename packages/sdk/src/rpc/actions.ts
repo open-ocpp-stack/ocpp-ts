@@ -128,24 +128,34 @@ export type VendorActions<V extends Version, X extends ActionDescriptor> =
 /** The names of vendor actions `Vendor`. */
 export type VendorName<Vendor> = Vendor extends VendorAction<infer Name, any, any> ? Name : never;
 
-/** Request of the CALL `A` of version `V` or of `Vendor`; `never` for a union of actions. */
-export type CallRequest<V extends Version, A, Vendor = never> = Single<
+/**
+ * Request of the CALL `A` of version `V` on binding `B`, or of `Vendor`; `never`
+ * for a union of actions.
+ */
+export type CallRequest<V extends Version, A, Vendor = never, B extends Binding = "json"> = Single<
   A,
-  A extends CallAction<V, ActionRole>
-    ? RequestOf<V, A>
-    : Vendor extends VendorAction<A & string, infer Req, any>
-      ? Req
-      : never
+  B extends BindingFor<V>
+    ? A extends CallAction<V, ActionRole, B>
+      ? RequestOf<V, A, B>
+      : Vendor extends VendorAction<A & string, infer Req, any>
+        ? Req
+        : never
+    : never
 >;
 
-/** Response of the CALL `A` of version `V` or of `Vendor`; `never` for a union of actions. */
-export type CallResponse<V extends Version, A, Vendor = never> = Single<
+/**
+ * Response of the CALL `A` of version `V` on binding `B`, or of `Vendor`;
+ * `never` for a union of actions.
+ */
+export type CallResponse<V extends Version, A, Vendor = never, B extends Binding = "json"> = Single<
   A,
-  A extends CallAction<V, ActionRole>
-    ? ResponseOf<V, A>
-    : Vendor extends VendorAction<A & string, any, infer Res>
-      ? Res
-      : never
+  B extends BindingFor<V>
+    ? A extends CallAction<V, ActionRole, B>
+      ? ResponseOf<V, A, B>
+      : Vendor extends VendorAction<A & string, any, infer Res>
+        ? Res
+        : never
+    : never
 >;
 
 /** What a handler of version `V` answers: a response, or a call error of its edition. */
@@ -155,17 +165,19 @@ type Answer<V extends Version, Res> =
   | Promise<Res | CallError<RpcErrorCode<V & SessionVersion>>>;
 
 /**
- * Handler of the CALL `A` of version `V` or of `Vendor`, which also gets a
+ * Handler of the CALL `A` of version `V` on binding `B`, or of `Vendor`, which also gets a
  * `Context`. A conditional type as a whole: its payloads are then known when the
  * compiler checks the function it is given.
  */
-export type CallHandler<V extends Version, A, Vendor, Context> = Single<
+export type CallHandler<V extends Version, A, Vendor, Context, B extends Binding = "json"> = Single<
   A,
-  A extends CallAction<V, ActionRole>
-    ? (request: RequestOf<V, A>, context: Context) => Answer<V, ResponseOf<V, A>>
-    : Vendor extends VendorAction<A & string, infer Req, infer Res>
-      ? (request: Req, context: Context) => Answer<V, Res>
-      : never
+  B extends BindingFor<V>
+    ? A extends CallAction<V, ActionRole, B>
+      ? (request: RequestOf<V, A, B>, context: Context) => Answer<V, ResponseOf<V, A, B>>
+      : Vendor extends VendorAction<A & string, infer Req, infer Res>
+        ? (request: Req, context: Context) => Answer<V, Res>
+        : never
+    : never
 >;
 
 /** Payload of the SEND `A` of version `V`; `never` for a union of actions. */

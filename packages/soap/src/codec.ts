@@ -1,5 +1,4 @@
 import type {
-  ActionRole,
   CallAction,
   RequestOf,
   ResponseOf,
@@ -113,7 +112,6 @@ export interface SoapFault {
 
 /** The actions `S` may call on SOAP. Only 1.6 has a dialect yet. */
 type ActionOf<_V extends SoapVersion, S extends Role> = CallAction<"1.6", S, "soap">;
-type Json<A> = A & CallAction<"1.6", ActionRole>;
 
 export interface SoapRequestOptions<
   V extends SoapVersion,
@@ -124,7 +122,7 @@ export interface SoapRequestOptions<
   readonly sender: S;
   readonly action: A;
   readonly chargeBoxIdentity: string;
-  readonly payload: RequestOf<"1.6", Json<A>>;
+  readonly payload: RequestOf<"1.6", A, "soap">;
   readonly addressing: SoapRequestAddressing;
 }
 
@@ -136,7 +134,7 @@ export interface SoapResponseOptions<
   /** The role that sent the request answered. */
   readonly requester: S;
   readonly action: A;
-  readonly payload: ResponseOf<"1.6", Json<A>>;
+  readonly payload: ResponseOf<"1.6", A, "soap">;
   readonly addressing: SoapReplyAddressing;
 }
 

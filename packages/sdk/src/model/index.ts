@@ -4,6 +4,7 @@ import type { jsonOnlyActions } from "./generated/bindings.js";
 import type * as v12 from "./generated/v12.js";
 import type * as v15 from "./generated/v15.js";
 import type * as v16 from "./generated/v16.js";
+import type * as v16soap from "./generated/v16-soap.js";
 import type * as v201 from "./generated/v201.js";
 import type * as v21 from "./generated/v21.js";
 
@@ -115,25 +116,41 @@ type CallResponseMaps = {
   readonly "2.0.1": v201.CallResponses;
   readonly "2.1": v21.CallResponses;
 };
-type PayloadIn<Maps extends Record<Version, object>, V extends Version, A> = V extends Version
-  ? A extends keyof Maps[V]
-    ? Maps[V][A]
+// Generated from the 1.6 SOAP dialect (ADR 0020): types only, built from the
+// OCPP-J ones where the WSDL differs.
+type SoapCallRequestMaps = { readonly "1.6": v16soap.CallRequests };
+type SoapCallResponseMaps = { readonly "1.6": v16soap.CallResponses };
+type PayloadIn<
+  Maps extends Partial<Record<Version, object>>,
+  V extends Version,
+  A,
+> = V extends Version
+  ? V extends keyof Maps
+    ? A extends keyof Maps[V]
+      ? Maps[V][A]
+      : never
     : never
   : never;
 
-/** Request payload of CALL action `A` in version `V`, whoever initiates it. */
-export type RequestOf<V extends Version, A extends CallAction<V, ActionRole>> = PayloadIn<
-  CallRequestMaps,
-  V,
-  A
->;
+/**
+ * Request payload of CALL action `A` in version `V` on binding `B`, JSON by
+ * default, whoever initiates it. On SOAP, it is the message of the WSDL.
+ */
+export type RequestOf<
+  V extends Version,
+  A extends CallAction<V, ActionRole, B>,
+  B extends BindingFor<V> = "json",
+> = B extends "soap" ? PayloadIn<SoapCallRequestMaps, V, A> : PayloadIn<CallRequestMaps, V, A>;
 
-/** Response payload of CALL action `A` in version `V`, whoever initiates it. */
-export type ResponseOf<V extends Version, A extends CallAction<V, ActionRole>> = PayloadIn<
-  CallResponseMaps,
-  V,
-  A
->;
+/**
+ * Response payload of CALL action `A` in version `V` on binding `B`, JSON by
+ * default, whoever initiates it. On SOAP, it is the message of the WSDL.
+ */
+export type ResponseOf<
+  V extends Version,
+  A extends CallAction<V, ActionRole, B>,
+  B extends BindingFor<V> = "json",
+> = B extends "soap" ? PayloadIn<SoapCallResponseMaps, V, A> : PayloadIn<CallResponseMaps, V, A>;
 
 type SendPayloadMaps = {
   readonly "1.2": v12.SendPayloads;

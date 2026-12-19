@@ -23,10 +23,12 @@ station calls (CentralSystemService, `urn://Ocpp/Cs/2015/10/`), and
 
 - `encodeSoapRequest(dialect, { sender, action, chargeBoxIdentity, payload, addressing })`
   writes a request of `sender` to its peer's service. `action` is typed by
-  `CallAction<"1.6", sender, "soap">` and `payload` by `RequestOf`: the 1.6 actions
+  `CallAction<"1.6", sender, "soap">` and `payload` by `RequestOf<"1.6", action, "soap">`
+  ([Payload types](#payload-types)): the 1.6 actions
   that only have a JSON binding (the Security Whitepaper's) are refused.
 - `encodeSoapResponse(dialect, { requester, action, payload, addressing })` writes
-  the response to a request of `requester`, with `RelatesTo`.
+  the response to a request of `requester`, with `RelatesTo`, its `payload` typed by
+  `ResponseOf<"1.6", action, "soap">`.
 - `decodeSoap(dialect, text, { role, limits })` reads a request for the service of
   `role`, a response of its peer's, or a Fault.
 
@@ -155,7 +157,8 @@ the same, or say nothing of validity.
 | `ChargingSchedulePeriod.limit`, `ChargingSchedule.minChargingRate`                                                       | `fractionDigits="1"`                                                     | `multipleOf: 0.1`, with the engine's tolerance ([ADR 0004](decisions/0004-in-house-json-schema-subset-engine.md)) |
 
 The JSON type of a payload follows the JSON schemas: a SOAP `MeterValues.req`
-without `meterValue` is not a `RequestOf<"1.6", "MeterValues">`. OCPP 1.2 and 1.5
+without `meterValue` is not a `RequestOf<"1.6", "MeterValues">`, and is a
+`RequestOf<"1.6", "MeterValues", "soap">` (see [Payload types](#payload-types)). OCPP 1.2 and 1.5
 have no SOAP dialect here yet; their JSON schemas are derived from their WSDLs
 ([OCPP 1.2 and 1.5 over JSON](legacy-ocpp-json.md)), and the same inventory is to be
 made when their dialects are generated (#55).
@@ -346,9 +349,33 @@ constraint names the WSDL's rule, never a value:
 An inbound CALL refused is answered with its code, as a `Sender` Fault; an inbound
 response refused settles its CALL as `invalid-response`; an outbound CALL refused, by
 the check or by the encoder, ends as `invalid-payload`; an outbound answer refused is
-not sent, and the CALL is answered `InternalError`, a `Receiver` Fault. The handlers
-still get the JSON types of 1.6 for now; the types generated from the WSDL are the next part of
-[#348](https://github.com/open-ocpp-stack/ocpp-ts/issues/348).
+not sent, and the CALL is answered `InternalError`, a `Receiver` Fault. The handlers,
+`call` and its result have the [payload types](#payload-types) of OCPP-S, so a session
+hands its handlers no value its types exclude.
+
+## Payload types
+
+`RequestOf<V, A, B>` and `ResponseOf<V, A, B>` take a binding, `"json"` by default
+([ADR 0020](decisions/0020-binding-aware-payload-contracts.md), D2). On `"soap"`, they
+are the messages of the 1.6 WSDLs, and every API of a SOAP session uses them: `call`,
+its result, `onCall`, `onCalls`, and what a handler answers. A message whose OCPP-S shape
+is its OCPP-J one is the OCPP-J type itself; the five that differ (`MeterValues.req`,
+`StopTransaction.req`, `RemoteStartTransaction.req`, `SetChargingProfile.req`,
+`GetCompositeSchedule.conf`) are built from it, and `@open-ocpp-stack/ocpp-ts/model/v16`
+exports them in its `soap` namespace (`soap.MeterValuesRequest`):
+
+- `meterValue` is optional in a `MeterValues.req`;
+- a required unbounded list (a `sampledValue`, a `chargingSchedulePeriod`) is a readonly
+  non-empty tuple, `readonly [T, ...T[]]`;
+- a `unit` has no `Celcius`.
+
+What a type cannot say (32-bit integers, `xsd:dateTime`, `xsd:anyURI`, `maxLength`,
+`fractionDigits`) stays with the check, as the OCPP-J types leave `format` and
+`maxLength` to their validator. `RequestOf<"2.0.1", A, "soap">`, and a 1.6 action of the
+JSON binding only, do not compile. `scripts/generate-soap-model.mjs` generates
+`packages/sdk/src/model/generated/v16-soap.ts` from the committed dialect and the 1.6 JSON
+schemas, types only, and refuses a difference no type rule covers; `check` regenerates it
+and compares.
 
 ## Refusals
 

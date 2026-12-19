@@ -105,7 +105,13 @@ type StreamAction = SentAction<"2.1", "json", "station", "SEND">;
 
 /** Handlers of CALLs that session `S` receives. */
 type CallHandlers<S extends NegotiatedSession> = {
-  readonly [A in IncomingCall<S>]?: CallHandler<S["version"], A, VendorOf<S>, HandlerContext<S, A>>;
+  readonly [A in IncomingCall<S>]?: CallHandler<
+    S["version"],
+    A,
+    VendorOf<S>,
+    HandlerContext<S, A>,
+    S["binding"]
+  >;
 };
 
 type KeyOf<T> = T extends unknown ? keyof T : never;
@@ -273,22 +279,22 @@ export function drainSession(session: NegotiatedSession): Promise<void> {
 export function submit<const S extends NegotiatedSession, const A extends OutgoingCall<NoInfer<S>>>(
   session: S & Narrowed<S>,
   action: A & OneAction<A, OutgoingCall<NoInfer<S>>>,
-  request: NoInfer<CallRequest<S["version"], A, VendorOf<S>>>,
+  request: NoInfer<CallRequest<S["version"], A, VendorOf<S>, S["binding"]>>,
   options?: CallOptions,
-): Operation<CallResponse<S["version"], A, VendorOf<S>>> {
+): Operation<CallResponse<S["version"], A, VendorOf<S>, S["binding"]>> {
   const operation: unknown = engineOf(session).submit(action, request, options);
 
   // The caller's action selects its response type after OCPP message ID correlation.
-  return operation as Operation<CallResponse<S["version"], A, VendorOf<S>>>;
+  return operation as Operation<CallResponse<S["version"], A, VendorOf<S>, S["binding"]>>;
 }
 
 /** The outcome of {@link submit}, which throws the same errors. */
 export function call<const S extends NegotiatedSession, const A extends OutgoingCall<NoInfer<S>>>(
   session: S & Narrowed<S>,
   action: A & OneAction<A, OutgoingCall<NoInfer<S>>>,
-  request: NoInfer<CallRequest<S["version"], A, VendorOf<S>>>,
+  request: NoInfer<CallRequest<S["version"], A, VendorOf<S>, S["binding"]>>,
   options?: CallOptions,
-): Promise<Result<CallResponse<S["version"], A, VendorOf<S>>, CallFailure>> {
+): Promise<Result<CallResponse<S["version"], A, VendorOf<S>, S["binding"]>, CallFailure>> {
   return submit<S, A>(session, action, request, options).outcome;
 }
 
@@ -360,7 +366,7 @@ function entry(action: string, handler: unknown): HandlerEntry {
 export function onCall<const S extends NegotiatedSession, const A extends IncomingCall<NoInfer<S>>>(
   session: S & Narrowed<S>,
   action: A & OneAction<A, IncomingCall<NoInfer<S>>>,
-  handler: NoInfer<CallHandler<S["version"], A, VendorOf<S>, HandlerContext<S, A>>>,
+  handler: NoInfer<CallHandler<S["version"], A, VendorOf<S>, HandlerContext<S, A>, S["binding"]>>,
 ): () => void {
   return engineOf(session).register("call", [entry(action, handler)]);
 }

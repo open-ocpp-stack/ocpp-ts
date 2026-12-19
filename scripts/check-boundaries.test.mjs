@@ -27,6 +27,27 @@ test("allows the portable runtime graph", () => {
   );
 });
 
+test("allows the generated OCPP-S payload types in the model, and only them", () => {
+  checkGraph(
+    new Map([
+      ["index.ts", ["model/index.ts"]],
+      ["model/index.ts", ["model/generated/v16-soap.ts"]],
+      ["model/generated/v16-soap.ts", ["model/generated/v16.ts"]],
+    ]),
+    ["index.ts"],
+  );
+  // They reach no SOAP code in turn, and no other SOAP name passes.
+  for (const graph of [
+    [
+      ["model/index.ts", ["model/generated/v16-soap.ts"]],
+      ["model/generated/v16-soap.ts", ["transports/soap.ts"]],
+    ],
+    [["model/index.ts", ["model/generated/v15-soap.ts"]]],
+  ]) {
+    assert.throws(() => checkGraph(new Map(graph), []), /Model\/RPC dependency forbidden/);
+  }
+});
+
 for (const [start, target, entries, expected] of [
   ["index.ts", "fast-xml-parser", ["index.ts"], /JSON entry point/],
   ["model/index.ts", "transports/soap.ts", [], /Model\/RPC/],
