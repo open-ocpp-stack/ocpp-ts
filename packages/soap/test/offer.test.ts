@@ -13,7 +13,7 @@ import {
   soapContentType,
 } from "../src/index.js";
 import type { SoapMessage } from "../src/index.js";
-import { createSoapCsms } from "../src/transport.js";
+import { createSoapCsms, createSoapStation } from "../src/transport.js";
 import type { SoapCsmsOptions, SoapHttpRequest } from "../src/transport.js";
 import { dialect } from "../src/v16.js";
 
@@ -291,6 +291,154 @@ describe("a SOAP CSMS session", () => {
     expect(await call(session, "Reset", { type: "Soft" })).toMatchObject({
       ok: false,
       error: { kind: "invalid-response", failure: { code: "PropertyConstraintViolation" } },
+    });
+  });
+});
+
+/** A body of `text` with the SOAP 1.2 media type of `action`. */
+function soapBody(text: string, action: string) {
+  const bytes = new TextEncoder().encode(text);
+  const type = soapContentType(action);
+  return {
+    headers: { get: (name: string) => (name.toLowerCase() === "content-type" ? type : null) },
+    body: new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(bytes);
+        controller.close();
+      },
+    }),
+  };
+}
+
+/** A station session whose CSMS the test plays: it answers each CALL with `answers`. */
+function station() {
+  const time = createVirtualTime();
+  const answers: Record<string, unknown> = { MeterValues: {}, BootNotification: accepted };
+  const sent: SoapMessage[] = [];
+  const fetch: SoapFetch = (_, init) => {
+    const read = decodeSoap(dialect, init.body, { role: "csms" });
+    const asked = (read as { value: Extract<SoapMessage, { kind: "request" }> }).value;
+    sent.push(asked);
+    const { action } = asked;
+    const body = encodeSoapResponse(dialect, {
+      requester: "station",
+      action: action as "Heartbeat",
+      payload: answers[action] as never,
+      addressing: { relatesTo: asked.addressing.messageId },
+    });
+    if (!body.ok) throw new Error("not encoded");
+    const response = dialect.services.csms.operations[action]!.response.action;
+    return Promise.resolve({ status: 200, ...soapBody(body.value, response) });
+  };
+  const created = createSoapStation({
+    offers: [defineSoapOffer()],
+    identity: "CP1",
+    csmsUrl: "https://csms.example/ocpp",
+    from: STATION,
+    authenticate: () => ({}),
+    fetch,
+    clock: time.clock,
+    scheduler: time.scheduler,
+  });
+  /** What the station answers the CSMS's request, as written, edited by `edit`. */
+  const ask = async (action: string, payload: unknown, edit = (text: string) => text) => {
+    ids += 1;
+    const written = encodeSoapRequest(dialect, {
+      sender: "csms",
+      action: action as "Reset",
+      chargeBoxIdentity: "CP1",
+      payload: payload as never,
+      addressing: { messageId: `urn:uuid:${ids}`, to: STATION },
+    });
+    if (!written.ok) throw new Error(`not encoded: ${JSON.stringify(written.error)}`);
+    const operation = dialect.services.station.operations[action]!.request.action;
+    const answer = await created.handle({
+      method: "POST",
+      ...soapBody(edit(written.value), operation),
+    });
+    const decoded = decodeSoap(dialect, answer.body, { role: "csms" });
+    return { status: answer.status, message: decoded.ok ? decoded.value : undefined };
+  };
+  return { session: created.session, ask, answers, sent };
+}
+
+const schedule = {
+  chargingRateUnit: "W",
+  chargingSchedulePeriod: [{ startPeriod: 0, limit: 16 }],
+} as const;
+
+describe("a SOAP station session", () => {
+  it("sends a MeterValues.req without meterValue, which OCPP-S allows", async () => {
+    const { session, sent } = station();
+    expect(await call(session, "MeterValues", { connectorId: 1 })).toEqual({ ok: true, value: {} });
+    expect(sent[0]).toMatchObject({ action: "MeterValues", payload: { connectorId: 1 } });
+  });
+
+  it("refuses to send an empty required list as invalid-payload, and POSTs nothing", async () => {
+    const { session, sent } = station();
+    const meterValue = [{ timestamp: "2026-01-01T00:00:00Z", sampledValue: [] }];
+    const outcome = await call(session, "MeterValues", { connectorId: 1, meterValue } as never);
+    expect(outcome).toMatchObject({
+      ok: false,
+      error: {
+        kind: "invalid-payload",
+        failure: {
+          code: "OccurenceConstraintViolation",
+          diagnostics: [{ instancePath: "/meterValue/0/sampledValue", keyword: "minOccurs" }],
+        },
+      },
+    });
+    expect(sent).toEqual([]);
+  });
+
+  it("is refused a CALLRESULT the WSDL refuses, as invalid-response", async () => {
+    const { session, answers } = station();
+    answers.BootNotification = { ...accepted, status: "Maybe" };
+    expect(await call(session, "BootNotification", boot)).toMatchObject({
+      ok: false,
+      error: { kind: "invalid-response", failure: { code: "PropertyConstraintViolation" } },
+    });
+  });
+
+  it("hands its handler a request of the WSDL, and refuses one that breaks it", async () => {
+    const { session, ask } = station();
+    const received: unknown[] = [];
+    onCall(session, "SetChargingProfile", (request) => {
+      received.push(request.csChargingProfiles.chargingSchedule.chargingSchedulePeriod[0]);
+      return { status: "Accepted" };
+    });
+    const profile = {
+      connectorId: 1,
+      csChargingProfiles: {
+        chargingProfileId: 1,
+        stackLevel: 0,
+        chargingProfilePurpose: "TxDefaultProfile",
+        chargingProfileKind: "Absolute",
+        chargingSchedule: schedule,
+      },
+    };
+    expect((await ask("SetChargingProfile", profile)).status).toBe(200);
+    expect(received).toEqual([{ startPeriod: 0, limit: 16 }]);
+    // A limit with two fraction digits: XML the codec reads, a facet the WSDL refuses.
+    const refused = await ask("SetChargingProfile", profile, (text) =>
+      text.replace(/>16(\.0)?</, ">16.25<"),
+    );
+    expect(refused.status).toBe(400);
+    expect(faultOf(refused.message)).toMatchObject({ code: "Sender" });
+    expect(received).toHaveLength(1);
+  });
+
+  it("answers InternalError, a Receiver Fault, for a handler's answer the WSDL refuses", async () => {
+    const { session, ask } = station();
+    onCall(session, "GetCompositeSchedule", () => ({
+      status: "Accepted",
+      chargingSchedule: { chargingRateUnit: "W", chargingSchedulePeriod: [] } as never,
+    }));
+    const answered = await ask("GetCompositeSchedule", { connectorId: 1, duration: 60 });
+    expect(answered.status).toBe(500);
+    expect(faultOf(answered.message)).toMatchObject({
+      code: "Receiver",
+      reasons: [expect.objectContaining({ text: "InternalError" })],
     });
   });
 });
