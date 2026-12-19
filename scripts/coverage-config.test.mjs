@@ -68,7 +68,9 @@ test("the folders left out of the coverage hold only generated files", () => {
       "actions",
       "bindings",
       "feature-profiles",
+      "v12-soap",
       "v12",
+      "v15-soap",
       "v15",
       "v16-soap",
       "v16",
@@ -78,7 +80,7 @@ test("the folders left out of the coverage hold only generated files", () => {
     ...["v12", "v15", "v16", "v201", "v21"].map(
       (name) => "packages/sdk/src/validation/generated/" + name + ".ts",
     ),
-    "packages/soap/src/generated/v16.ts",
+    ...["v12", "v15", "v16"].map((name) => "packages/soap/src/generated/" + name + ".ts"),
   ]);
 });
 

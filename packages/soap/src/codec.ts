@@ -129,8 +129,24 @@ export interface SoapFault {
   readonly detail: boolean;
 }
 
-/** The actions `S` may call on SOAP. Only 1.6 has a dialect yet. */
-type ActionOf<_V extends SoapVersion, S extends Role> = CallAction<"1.6", S, "soap">;
+// Spelled per version: `BindingFor` does not resolve for a version left generic.
+type SoapActions<S extends Role> = {
+  readonly "1.2": CallAction<"1.2", S, "soap">;
+  readonly "1.5": CallAction<"1.5", S, "soap">;
+  readonly "1.6": CallAction<"1.6", S, "soap">;
+};
+/** The actions `S` may call on SOAP in version `V`. */
+type ActionOf<V extends SoapVersion, S extends Role> = SoapActions<S>[V];
+type SoapRequests<A> = {
+  readonly "1.2": A extends CallAction<"1.2", Role, "soap"> ? RequestOf<"1.2", A, "soap"> : never;
+  readonly "1.5": A extends CallAction<"1.5", Role, "soap"> ? RequestOf<"1.5", A, "soap"> : never;
+  readonly "1.6": A extends CallAction<"1.6", Role, "soap"> ? RequestOf<"1.6", A, "soap"> : never;
+};
+type SoapResponses<A> = {
+  readonly "1.2": A extends CallAction<"1.2", Role, "soap"> ? ResponseOf<"1.2", A, "soap"> : never;
+  readonly "1.5": A extends CallAction<"1.5", Role, "soap"> ? ResponseOf<"1.5", A, "soap"> : never;
+  readonly "1.6": A extends CallAction<"1.6", Role, "soap"> ? ResponseOf<"1.6", A, "soap"> : never;
+};
 
 export interface SoapRequestOptions<
   V extends SoapVersion,
@@ -141,7 +157,7 @@ export interface SoapRequestOptions<
   readonly sender: S;
   readonly action: A;
   readonly chargeBoxIdentity: string;
-  readonly payload: RequestOf<"1.6", A, "soap">;
+  readonly payload: SoapRequests<A>[V];
   readonly addressing: SoapRequestAddressing;
 }
 
@@ -153,7 +169,7 @@ export interface SoapResponseOptions<
   /** The role that sent the request answered. */
   readonly requester: S;
   readonly action: A;
-  readonly payload: ResponseOf<"1.6", A, "soap">;
+  readonly payload: SoapResponses<A>[V];
   readonly addressing: SoapReplyAddressing;
 }
 
@@ -533,6 +549,7 @@ function writeComplex(
       throw new EncodeError("invalid-payload", pointer(path, key), "element");
     }
   }
+  if (fields.some((field) => field.text)) return writeSimpleContent(fields, name, value, path);
   let content = "";
   for (const field of fields) {
     const member = Object.hasOwn(value, field.name) ? value[field.name] : undefined;
@@ -557,10 +574,44 @@ function writeComplex(
   return `<o:${name}>${content}</o:${name}>`;
 }
 
+/**
+ * A type of character content with attributes: the text field is the content,
+ * every other field an unqualified attribute (the WSDLs set no
+ * attributeFormDefault), in the order of the dialect.
+ */
+function writeSimpleContent(
+  fields: readonly SoapField[],
+  name: string,
+  value: Record<string, unknown>,
+  path: string,
+): string {
+  let attributes = "";
+  let content = "";
+  for (const field of fields) {
+    const member = Object.hasOwn(value, field.name) ? value[field.name] : undefined;
+    const at = pointer(path, field.name);
+    if (member === undefined) {
+      if (field.optional) continue;
+      throw new EncodeError("invalid-payload", at, "minOccurs");
+    }
+    const text = writeText(field, member, at);
+    // escapeXml writes a quote, a tab or a line break as a reference, which
+    // attribute-value normalization keeps.
+    if (field.text) content = escapeXml(text);
+    else attributes += ` ${field.name}="${escapeXml(text)}"`;
+  }
+  return `<o:${name}${attributes}>${content}</o:${name}>`;
+}
+
 function writeField(service: SoapService, field: SoapField, value: unknown, path: string): string {
   if (Object.hasOwn(service.types, field.type)) {
     return writeComplex(service, field.name, field.type, value, path);
   }
+  return element(`o:${field.name}`, writeText(field, value, path));
+}
+
+/** The lexical form of a primitive field's value, or why it has none. */
+function writeText(field: SoapField, value: unknown, path: string): string {
   const text = writePrimitive(field.type, value);
   if (text === undefined) throw new EncodeError("invalid-payload", path, "type");
   if (!isXmlText(text)) throw new EncodeError("invalid-text", path, "type");
@@ -568,7 +619,7 @@ function writeField(service: SoapService, field: SoapField, value: unknown, path
   if (field.fractionDigits !== undefined && fractionDigitsOf(text) > field.fractionDigits) {
     throw new EncodeError("invalid-payload", path, "fractionDigits");
   }
-  return element(`o:${field.name}`, text);
+  return text;
 }
 
 // `type` is a primitive of the dialect: the generator admits no other.
@@ -1012,6 +1063,7 @@ function readFault(fault: XmlElement): SoapFault {
 
 function readComplex(service: SoapService, element: XmlElement, type: string, path: string) {
   const fields = service.types[type]!;
+  if (fields.some((field) => field.text)) return readSimpleContent(fields, element, path);
   if (element.attributes.size > 0 || !isWhitespace(element.text)) {
     throw refuse("invalid-body", path);
   }
@@ -1037,6 +1089,30 @@ function readComplex(service: SoapService, element: XmlElement, type: string, pa
     result[field.name] = field.list ? items : items[0];
   }
   if (at < children.length) throw refuse("invalid-body", path);
+  return result;
+}
+
+/** Character content with attributes: unqualified attributes of the dialect only, no child. */
+function readSimpleContent(fields: readonly SoapField[], element: XmlElement, path: string) {
+  if (element.children.length > 0) throw refuse("invalid-body", path);
+  for (const key of element.attributes.keys()) {
+    // The element's path: the attribute's name is the peer's, never repeated.
+    if (!fields.some((field) => field.attribute && field.name === key)) {
+      throw refuse("invalid-body", path);
+    }
+  }
+  const result: Record<string, unknown> = {};
+  for (const field of fields) {
+    const at = pointer(path, field.name);
+    const text = field.text ? element.text : element.attributes.get(field.name);
+    if (text === undefined) {
+      if (!field.optional) throw refuse("invalid-body", at);
+      continue;
+    }
+    const value = readPrimitive(field.type, text, field.fractionDigits);
+    if (value === undefined) throw refuse("invalid-body", at);
+    result[field.name] = value;
+  }
   return result;
 }
 

@@ -1,7 +1,7 @@
 import type { Role } from "@open-ocpp-stack/ocpp-ts/model";
 
 /** The OCPP versions that have a SOAP dialect in this package. */
-export type SoapVersion = "1.6";
+export type SoapVersion = "1.2" | "1.5" | "1.6";
 
 /** The XSD types a payload element may have, its simple types reduced to their base. */
 export type SoapPrimitive = "string" | "anyURI" | "integer" | "decimal" | "boolean" | "dateTime";
@@ -25,6 +25,14 @@ export interface SoapField {
   readonly enumeration?: readonly string[];
   /** `xs:fractionDigits` of a decimal (XML Schema Part 2 §4.3.12). */
   readonly fractionDigits?: number;
+  /**
+   * The character content of a type declared as `xs:simpleContent`, an
+   * extension of `xs:string`: its field `value`, as the OCPP-J derivation of the
+   * same WSDL names it. The type's other fields are then its attributes.
+   */
+  readonly text?: true;
+  /** An unqualified XML attribute of a `xs:simpleContent` type, of a primitive type. */
+  readonly attribute?: true;
 }
 
 /** The body element of a request or a response, and its WS-Addressing action. */

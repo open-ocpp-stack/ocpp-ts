@@ -30,7 +30,9 @@ const soap = (path) =>
 // The generated payload types of OCPP-S, data contracts that the model may hold
 // (ADR 0020): a SOAP name, and no SOAP or XML code. Their own imports are still
 // checked, so they reach nothing with a SOAP name in turn.
-const soapDataContracts = new Set(["model/generated/v16-soap.ts"]);
+const soapDataContracts = new Set(
+  ["v12", "v15", "v16"].map((version) => `model/generated/${version}-soap.ts`),
+);
 const soapCode = (path) => soap(path) && !soapDataContracts.has(path);
 // The only directory outside src/ a version's schema set may reach: 1.2 and 1.5
 // read the schemas this project derives, later versions the vendored ones.

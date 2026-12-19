@@ -2,7 +2,9 @@ import { deepFreeze } from "./deep-freeze.js";
 import { actionCatalog as generatedActionCatalog } from "./generated/actions.js";
 import type { jsonOnlyActions } from "./generated/bindings.js";
 import type * as v12 from "./generated/v12.js";
+import type * as v12soap from "./generated/v12-soap.js";
 import type * as v15 from "./generated/v15.js";
+import type * as v15soap from "./generated/v15-soap.js";
 import type * as v16 from "./generated/v16.js";
 import type * as v16soap from "./generated/v16-soap.js";
 import type * as v201 from "./generated/v201.js";
@@ -116,10 +118,18 @@ type CallResponseMaps = {
   readonly "2.0.1": v201.CallResponses;
   readonly "2.1": v21.CallResponses;
 };
-// Generated from the 1.6 SOAP dialect (ADR 0020): types only, built from the
-// OCPP-J ones where the WSDL differs.
-type SoapCallRequestMaps = { readonly "1.6": v16soap.CallRequests };
-type SoapCallResponseMaps = { readonly "1.6": v16soap.CallResponses };
+// Generated from the SOAP dialect of each version (ADR 0020): types only, built
+// from the OCPP-J ones where the WSDL differs.
+type SoapCallRequestMaps = {
+  readonly "1.2": v12soap.CallRequests;
+  readonly "1.5": v15soap.CallRequests;
+  readonly "1.6": v16soap.CallRequests;
+};
+type SoapCallResponseMaps = {
+  readonly "1.2": v12soap.CallResponses;
+  readonly "1.5": v15soap.CallResponses;
+  readonly "1.6": v16soap.CallResponses;
+};
 type PayloadIn<
   Maps extends Partial<Record<Version, object>>,
   V extends Version,

@@ -13,6 +13,14 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./v12": {
+      "types": "./dist/v12.d.ts",
+      "import": "./dist/v12.js"
+    },
+    "./v15": {
+      "types": "./dist/v15.d.ts",
+      "import": "./dist/v15.js"
+    },
     "./v16": {
       "types": "./dist/v16.d.ts",
       "import": "./dist/v16.js"

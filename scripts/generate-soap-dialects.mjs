@@ -26,7 +26,11 @@ import { XMLParser } from "fast-xml-parser";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const sources = "packages/sdk/provenance/sources.json";
-const targets = [{ version: "1.6", output: "packages/soap/src/generated/v16.ts" }];
+const targets = [
+  { version: "1.2", output: "packages/soap/src/generated/v12.ts" },
+  { version: "1.5", output: "packages/soap/src/generated/v15.ts" },
+  { version: "1.6", output: "packages/soap/src/generated/v16.ts" },
+];
 const header = [
   "// This file is generated, do not edit.",
   "// Regenerate with: node scripts/generate-soap-dialects.mjs --wsdl-dir <dir> --write",
@@ -147,6 +151,42 @@ export function readService(text) {
   };
 
   const types = {};
+  // An element whose type is declared inline, as character content with
+  // attributes (the 1.5 MeterValue value): an anonymous type, named after the
+  // complex type and the element with a "/", which no XSD name contains. Its
+  // character content is the field `value`, as the OCPP-J derivation names it.
+  const simpleContentOf = (parent, element) => {
+    const name = `${parent}/${element["@name"]}`;
+    const keys = Object.keys(element).filter((key) => !key.startsWith("@") && key !== "#scope");
+    assert.deepEqual(keys, [`{${XSD}}complexType`], `${name}: no type`);
+    const inline = element[`{${XSD}}complexType`];
+    const content = Object.keys(inline).filter((key) => !key.startsWith("@") && key !== "#scope");
+    assert.deepEqual(content, [`{${XSD}}simpleContent`], `${name}: ${content}`);
+    const extension = inline[`{${XSD}}simpleContent`][`{${XSD}}extension`];
+    assert.ok(extension, `${name}: no extension`);
+    const base = qname(extension["@base"], extension["#scope"]);
+    assert.ok(base.uri === XSD && base.local === "string", `${name}: base ${base.local}`);
+    const fields = [{ name: "value", type: "string", text: true }];
+    for (const attribute of list(extension[`{${XSD}}attribute`])) {
+      const use = attribute["@use"] ?? "optional";
+      assert.ok(["optional", "required"].includes(use), `${name}: use ${use}`);
+      const { type: of, ...restriction } = typeOf(attribute);
+      assert.ok([...primitives.values()].includes(of), `${name}: attribute of type ${of}`);
+      assert.ok(
+        !fields.some((field) => field.name === attribute["@name"]),
+        `${name}: ${attribute["@name"]} twice`,
+      );
+      fields.push({
+        name: attribute["@name"],
+        type: of,
+        attribute: true,
+        ...(use === "optional" ? { optional: true } : {}),
+        ...restriction,
+      });
+    }
+    types[name] = fields;
+    return name;
+  };
   for (const type of list(schema[`{${XSD}}complexType`])) {
     const keys = Object.keys(type).filter((key) => !key.startsWith("@") && key !== "#scope");
     for (const key of keys) {
@@ -161,7 +201,10 @@ export function readService(text) {
       const max = element["@maxOccurs"] ?? "1";
       assert.ok(["0", "1"].includes(min), `${element["@name"]}: minOccurs ${min}`);
       assert.ok(["1", "unbounded"].includes(max), `${element["@name"]}: maxOccurs ${max}`);
-      const { type: of, ...restriction } = typeOf(element);
+      const { type: of, ...restriction } =
+        element["@type"] === undefined
+          ? { type: simpleContentOf(type["@name"], element) }
+          : typeOf(element);
       return {
         name: element["@name"],
         type: of,
@@ -211,7 +254,8 @@ export function readService(text) {
       const message = qname(node["@message"], node["#scope"]);
       const element = messages.get(message.local);
       assert.ok(elements.has(element), `${operation["@name"]}: ${key} element ${element}`);
-      const action = node[`@${prefixOf(node["#scope"], WSAW)}:Action`];
+      const declared = node[`@${prefixOf(node["#scope"], WSAW)}:Action`];
+      const action = declared ?? defaultAction(namespace, portTypes[0]["@name"], operation, key);
       assert.ok(typeof action === "string", `${operation["@name"]}: ${key} action`);
       return { element, type: elements.get(element), action };
     };
@@ -248,6 +292,26 @@ function restrictionOf(name, primitive, restriction) {
     found[local] = Number(values[0]);
   }
   return found;
+}
+
+/**
+ * The action of a message whose WSDL declares none: the default action pattern
+ * of the WS-Addressing WSDL binding the WSDLs use (wsaw, 2006/05),
+ * [target namespace][delimiter][port type name][delimiter][message name], the
+ * delimiter ":" for a namespace with the "urn" scheme, "/" otherwise, and not
+ * doubled where the namespace already ends with it. A message name the WSDL
+ * leaves out is the operation's name followed by "Request" or "Response".
+ * Only the OCPP 1.2 responses need it: every other action is declared.
+ */
+function defaultAction(namespace, portType, operation, key) {
+  const node = operation[`{${WSDL}}${key}`];
+  const name = node["@name"] ?? `${operation["@name"]}${key === "input" ? "Request" : "Response"}`;
+  const delimiter = namespace.startsWith("urn:") ? ":" : "/";
+  const join = (base, path) =>
+    base.endsWith(delimiter) || path.startsWith(delimiter)
+      ? `${base}${path}`
+      : `${base}${delimiter}${path}`;
+  return join(join(namespace, portType), name);
 }
 
 function prefixOf(scope, uri) {
