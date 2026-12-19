@@ -165,16 +165,46 @@ describe("defineOffer and defineBindingOffer", () => {
     expect(() => untyped(defineBindingOffer, options)).toThrow(new TypeError(message));
   });
 
-  it("needs no SOAP action of the JSON-only catalog", () => {
-    const soapOnly = {
-      station: allActions16.station.filter((a) => a !== "SignCertificate"),
-    };
+  it.each([
+    [
+      "an action of the JSON-only catalog",
+      { station: [...allActions16.station, "SignCertificate"] },
+      "The 1.6 SOAP binding has no SignCertificate CALL of the station",
+    ],
+    [
+      "an action of the other role",
+      { csms: [...allActions16.csms, "BootNotification"] },
+      "The 1.6 SOAP binding has no BootNotification CALL of the csms",
+    ],
+    [
+      "a vendor name",
+      { station: [...allActions16.station, "VendorPing"] },
+      "The 1.6 SOAP binding has no VendorPing CALL of the station",
+    ],
+    [
+      "a value that is no string",
+      { station: [...allActions16.station, 1] },
+      "The 1.6 SOAP binding has no 1 CALL of the station",
+    ],
+    [
+      "an action listed twice",
+      { station: [...allActions16.station, "Heartbeat"] },
+      "The actions of the station list Heartbeat twice",
+    ],
+  ])("refuses %s, an action list that drifts from the catalog", (_, listed, message) => {
     expect(() =>
-      defineBindingOffer({
-        ...base,
-        actions: { ...allActions16, ...soapOnly },
-      } as never),
-    ).not.toThrow();
+      untyped(defineBindingOffer, { ...base, actions: { ...allActions16, ...listed } }),
+    ).toThrow(new TypeError(message));
+  });
+
+  it("takes the exact lists of the 1.6 SOAP catalog, in any order", () => {
+    const reversed = {
+      station: [...allActions16.station].reverse(),
+      csms: [...allActions16.csms].reverse(),
+    };
+    expect(() => defineBindingOffer({ ...base, actions: reversed } as never)).not.toThrow();
+    expect(allActions16.station).not.toContain("SignCertificate");
+    expect(allActions16.station).toContain("MeterValues");
   });
 });
 

@@ -338,9 +338,10 @@ export interface BindingOfferOptions {
    */
   readonly check: BindingCheck;
   /**
-   * The CALL actions the binding carries, by the role that sends them: each one
-   * the 1.6 SOAP catalog authorizes must be listed, so that an authorized action
-   * never meets a check without its message.
+   * The CALL actions the binding carries, by the role that sends them: exactly
+   * those the 1.6 SOAP catalog authorizes, each once, so that an authorized
+   * action never meets a check without its message and a list that drifts from
+   * the catalog is refused rather than read as more than the engine carries.
    */
   readonly actions: Readonly<Record<Role, readonly string[]>>;
   /**
@@ -357,8 +358,10 @@ export interface BindingOfferOptions {
  * to it: the profiles read the diagnostics of the JSON schemas.
  *
  * @throws TypeError when the version is not 1.6, the binding not `soap`, the
- * check not a function, a `compatibility`, a `capture` or `schemas` is given, or the extensions hold anything but a DataTransfer
- * registry, or one that `createValidator` refuses.
+ * check not a function, a `compatibility`, a `capture` or `schemas` is given,
+ * the actions of a role are not exactly those the 1.6 SOAP catalog authorizes,
+ * each once, or the extensions hold anything but a DataTransfer registry, or one
+ * that `createValidator` refuses.
  */
 export function defineBindingOffer(options: BindingOfferOptions): Offer<"1.6", "soap"> {
   expect(isObject(options), "The options of a binding offer must be an object");
@@ -378,7 +381,17 @@ export function defineBindingOffer(options: BindingOfferOptions): Offer<"1.6", "
   for (const sender of roles as readonly Role[]) {
     const listed: unknown = (actions as Readonly<Record<string, unknown>>)[sender];
     expect(Array.isArray(listed), `The actions of a binding offer list the ${sender}'s`);
-    const missing = soapActionsOf(sender).find((action) => !(listed as unknown[]).includes(action));
+    const authorized = soapActionsOf(sender);
+    const seen = new Set<unknown>();
+    for (const action of listed as readonly unknown[]) {
+      expect(
+        typeof action === "string" && authorized.includes(action),
+        `The 1.6 SOAP binding has no ${String(action)} CALL of the ${sender}`,
+      );
+      expect(!seen.has(action), `The actions of the ${sender} list ${action} twice`);
+      seen.add(action);
+    }
+    const missing = authorized.find((action) => !seen.has(action));
     expect(
       missing === undefined,
       `The binding carries no ${String(missing)} CALL of the ${sender}`,
