@@ -34,7 +34,11 @@ part of a message.
   branch is up to date with `main`. Update it with a rebase: CI refuses the merge
   commit of "Update branch", whose header is not conventional.
 - Merge by squash. Keep the `Signed-off-by` lines in the message, as its last
-  paragraph.
+  paragraph. GitHub makes the author of the pull request the author of the squash
+  commit, and the push check wants that author's sign-off too: a pull request
+  whose commits someone else authored for the owner, an agent included, carries
+  the owner's `Signed-off-by` in each commit, beside the author's, with the
+  owner's agreement, so that the default squash message keeps it.
 
 GitHub does not enforce these rules on this plan. The
 [merge policy](docs/merge-policy.md) gives the details and the ruleset to apply.
