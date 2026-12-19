@@ -6,6 +6,7 @@ import {
   SOAP12_NAMESPACE,
   WSA_ADDRESSING_FAULT_ACTION,
   WSA_FAULT_ACTION,
+  cxfFaultAction,
   decodeSoap,
   encodeSoapFault,
   encodeSoapRequest,
@@ -587,6 +588,59 @@ describe("decodeSoap", () => {
       ok: false,
       error: { reason: "invalid-addressing", path: "ProblemAction" },
     });
+  });
+
+  it("reads a Fault addressed with an action the caller adds, and refuses it otherwise", () => {
+    const extra = cxfFaultAction(dialect.services.csms, "Heartbeat");
+    const fault = encodeSoapFault({
+      code: "Sender",
+      reason: "no",
+      addressing: { relatesTo: "urn:uuid:1" },
+    });
+    if (!fault.ok) throw new Error("not encoded");
+    const text = fault.value.replace(WSA_FAULT_ACTION, extra);
+    expect(decodeSoap(dialect, text, { role: "station" })).toMatchObject({
+      ok: false,
+      error: { reason: "action-mismatch", path: "Action" },
+    });
+    expect(
+      decodeSoap(dialect, text, { role: "station", faultActions: ["urn:other", extra] }),
+    ).toMatchObject({ ok: true, value: { kind: "fault", addressing: { action: extra } } });
+    // An added action is a Fault's only: a response addressed with it stays refused.
+    const response = encodeSoapResponse(dialect, {
+      requester: "station",
+      action: "Heartbeat",
+      payload: { currentTime: "2026-01-01T00:00:00Z" },
+      addressing: { relatesTo: "urn:uuid:1" },
+    });
+    if (!response.ok) throw new Error("not encoded");
+    expect(
+      decodeSoap(dialect, response.value.replace("/HeartbeatResponse", extra), {
+        role: "station",
+        faultActions: [extra],
+      }),
+    ).toMatchObject({ ok: false, error: { reason: "action-mismatch" } });
+  });
+
+  it("refuses faultActions that are not an array of strings", () => {
+    for (const faultActions of ["urn:x", [1], null]) {
+      expect(() =>
+        decodeSoap(dialect, "<x/>", {
+          role: "station",
+          faultActions: faultActions as unknown as string[],
+        }),
+      ).toThrow(new TypeError("faultActions must be an array of strings"));
+    }
+  });
+
+  it("derives CXF's default fault action with '/' after a namespace that is no URN", () => {
+    const service = { ...dialect.services.csms, namespace: "http://example.com/ocpp/" };
+    expect(cxfFaultAction(service, "Heartbeat")).toBe(
+      "http://example.com/ocpp/CentralSystemService/Heartbeat/Fault/SoapFault",
+    );
+    expect(cxfFaultAction({ ...service, namespace: "http://example.com/ocpp" }, "Heartbeat")).toBe(
+      "http://example.com/ocpp/CentralSystemService/Heartbeat/Fault/SoapFault",
+    );
   });
 
   it("writes the WS-Addressing fault action when asked, and no other", () => {

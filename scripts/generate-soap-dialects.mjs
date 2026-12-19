@@ -9,8 +9,8 @@
 // read. The WSDLs stay out of the repository: without --wsdl-dir, --check only
 // verifies that each generated module names the digests sources.json pins.
 //
-// What a module keeps of a WSDL is structural: the target namespace of each
-// service, the WS-Addressing actions and body elements of each operation, and
+// What a module keeps of a WSDL is structural: the target namespace and port
+// type name of each service, the WS-Addressing actions and body elements of each operation, and
 // for each complex type the sequence of its elements with their XSD type and
 // occurrence, and the facets of its simple type (maxLength, enumeration,
 // fractionDigits, the only ones the 1.6 WSDLs use) beside its base type. No
@@ -217,7 +217,11 @@ export function readService(text) {
     };
     operations[operation["@name"]] = { request: io("input"), response: io("output") };
   }
-  return { namespace, operations, types };
+  // Named for the WS-Addressing default actions a peer may derive from it,
+  // such as Apache CXF's for an undeclared Fault (#341).
+  const portType = portTypes[0]["@name"];
+  assert.ok(typeof portType === "string" && portType.length > 0, "A named port type");
+  return { namespace, portType, operations, types };
 }
 
 /** The facets of a simple type: each one of `facets`, on a base it applies to. */

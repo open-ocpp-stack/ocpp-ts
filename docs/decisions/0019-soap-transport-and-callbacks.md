@@ -292,6 +292,24 @@ accepted address arrives":
   past 2^31 − 1 ms included), re-exported by `/rpc/transport`; `requestMs` that is not
   a positive finite number is refused at construction.
 
+### Amendment: Apache CXF Faults (2026-12-14)
+
+Chosen by the owner on 2026-12-14 (#341), after the SteVe interoperability cell
+S-steve-16-unknown recorded that SteVe 3.15.0 (Apache CXF) answers a refused request
+with `wsa:Action` `urn://Ocpp/Cs/2015/10/:CentralSystemService:<Op>:Fault:SoapFault`
+and a `Sender` Fault on HTTP 500:
+
+- **Strict by default.** The channel keeps refusing such a reply as `invalid-response`,
+  as the correlation rules above say.
+- **A narrow opt-in.** `cxfFaults: true` accepts exactly CXF's default fault action for
+  the operation and service called with SteVe's fault name `SoapFault` (CXF names an
+  undeclared fault after the exception thrown, so another CXF service may send another
+  name, which stays refused), and `Sender` on 500 with it, nothing wider; the
+  outcome is `remote` with `details.deviations` naming each tolerance, so that
+  evidence never reads as conformance.
+- **Not a compatibility profile.** Java-OCA-OCPP's deviations stay #337's, not
+  implemented.
+
 ### Consequences
 
 - Good: the SOAP package is the only new code a SOAP consumer installs; handlers and

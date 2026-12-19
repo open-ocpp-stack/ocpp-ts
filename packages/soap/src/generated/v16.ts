@@ -9,6 +9,7 @@
 export const services = {
   csms: {
     namespace: "urn://Ocpp/Cs/2015/10/",
+    portType: "CentralSystemService",
     operations: {
       Authorize: {
         request: { element: "authorizeRequest", type: "AuthorizeRequest", action: "/Authorize" },
@@ -369,6 +370,7 @@ export const services = {
   },
   station: {
     namespace: "urn://Ocpp/Cp/2015/10/",
+    portType: "ChargePointService",
     operations: {
       CancelReservation: {
         request: {

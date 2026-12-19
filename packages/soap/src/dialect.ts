@@ -37,6 +37,8 @@ export interface SoapMessageShape {
 /** One SOAP service of a version: the one a CSMS exposes, or a station's. */
 export interface SoapService {
   readonly namespace: string;
+  /** The WSDL port type, which WS-Addressing default actions are named after. */
+  readonly portType: string;
   readonly operations: { readonly [action: string]: SoapOperationShape };
   readonly types: { readonly [type: string]: readonly SoapField[] };
 }

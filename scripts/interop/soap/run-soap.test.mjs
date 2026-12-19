@@ -21,6 +21,7 @@ import {
   steveAccepted,
   steveCallback,
   steveUnknown,
+  steveUnknownCxf,
 } from "./run-soap.mjs";
 
 describe("parseArguments", () => {
@@ -83,6 +84,7 @@ describe("cells", () => {
       "S-steve-16": steveAccepted,
       "S-steve-16-callback": steveCallback,
       "S-steve-16-unknown": steveUnknown,
+      "S-steve-16-unknown-cxf": steveUnknownCxf,
     };
     expect(Object.fromEntries(cells.map((cell) => [cell.id, cell.expect]))).toEqual(expected);
   });
@@ -347,13 +349,40 @@ describe("steveUnknown", () => {
   });
 });
 
+/** SteVe's Fault for an unknown station, as cxfFaults reads it. */
+const cxfRefusal = (action) => ({
+  action,
+  ok: false,
+  kind: "remote",
+  code: "Sender",
+  subcodes: ["SecurityError"],
+  deviations: ["cxf-fault-action", "sender-on-500"],
+});
+
+describe("steveUnknownCxf", () => {
+  const rejected = ok("BootNotification", { status: "Rejected" });
+  it("accepts a Rejected boot, then SteVe's two Faults read with both deviations", () => {
+    expect(
+      steveUnknownCxf({
+        sdk: [rejected, cxfRefusal("Heartbeat"), cxfRefusal("StatusNotification")],
+      }),
+    ).toEqual([]);
+  });
+  it.each([
+    ["the default refusal", [rejected, mismatch("Heartbeat"), cxfRefusal("StatusNotification")]],
+    ["one CALL after the boot", [rejected, cxfRefusal("Heartbeat")]],
+    ["an answered CALL", [rejected, ok("Heartbeat"), cxfRefusal("StatusNotification")]],
+    ["a network failure", [rejected, lost("Heartbeat"), cxfRefusal("StatusNotification")]],
+  ])("refuses %s", (_, sdk) => {
+    expect(steveUnknownCxf({ sdk })).not.toEqual([]);
+  });
+});
+
 describe("isUnknownStationRefusal", () => {
-  it("is SteVe's Fault, read or refused for its action, and nothing else", () => {
+  it("is, by default, the refusal for CXF's action, and nothing else", () => {
     expect(isUnknownStationRefusal(mismatch("Heartbeat"))).toBe(true);
-    const remote = { ok: false, kind: "remote", code: "Sender", subcodes: ["SecurityError"] };
-    expect(isUnknownStationRefusal(remote)).toBe(true);
-    expect(isUnknownStationRefusal({ ...remote, subcodes: ["ProtocolError"] })).toBe(false);
-    expect(isUnknownStationRefusal({ ...remote, code: "Receiver" })).toBe(false);
+    // Read as a Fault, it is not what the default SDK does.
+    expect(isUnknownStationRefusal(cxfRefusal("Heartbeat"))).toBe(false);
     expect(
       isUnknownStationRefusal({
         ...mismatch("Heartbeat"),
@@ -362,6 +391,21 @@ describe("isUnknownStationRefusal", () => {
     ).toBe(false);
     expect(isUnknownStationRefusal(lost("Heartbeat"))).toBe(false);
     expect(isUnknownStationRefusal(ok("Heartbeat"))).toBe(false);
+  });
+  it.each([
+    ["another subcode", { subcodes: ["ProtocolError"] }],
+    ["an added subcode", { subcodes: ["SecurityError", "ProtocolError"] }],
+    ["Receiver", { code: "Receiver" }],
+    ["no deviation", { deviations: undefined }],
+    ["one deviation alone", { deviations: ["cxf-fault-action"] }],
+  ])("is, with cxfFaults, SteVe's Fault exactly, not with %s", (_, change) => {
+    const cxfFaults = { cxfFaults: true };
+    expect(isUnknownStationRefusal(cxfRefusal("Heartbeat"), cxfFaults)).toBe(true);
+    expect(isUnknownStationRefusal({ ...cxfRefusal("Heartbeat"), ...change }, cxfFaults)).toBe(
+      false,
+    );
+    expect(isUnknownStationRefusal(mismatch("Heartbeat"), cxfFaults)).toBe(false);
+    expect(isUnknownStationRefusal(lost("Heartbeat"), cxfFaults)).toBe(false);
   });
 });
 

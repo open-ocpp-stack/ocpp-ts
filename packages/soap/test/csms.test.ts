@@ -9,6 +9,7 @@ import type { SoapFetch, SoapFetchInit, SoapFetchResponse } from "../src/channel
 import {
   WSA_ADDRESSING_FAULT_ACTION,
   WSA_NAMESPACE,
+  cxfFaultAction,
   decodeSoap,
   encodeSoapRequest,
   encodeSoapResponse,
@@ -933,6 +934,54 @@ describe("the edges of the SOAP CSMS", () => {
 });
 
 describe("createSoapCsms", () => {
+  /** The Fault an Apache CXF station answers Reset with, on 500 (#341). */
+  const cxfResetFault = ({ init }: Sent): SoapFetchResponse => {
+    const request = decodeSoap(dialect, init.body, { role: "station" });
+    const relatesTo = (request as { value: Extract<SoapMessage, { kind: "request" }> }).value
+      .addressing.messageId;
+    const bytes = new TextEncoder().encode(
+      `<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope"><soap:Header>` +
+        `<Action xmlns="${WSA_NAMESPACE}">${cxfFaultAction(dialect.services.station, "Reset")}</Action>` +
+        `<RelatesTo xmlns="${WSA_NAMESPACE}">${relatesTo}</RelatesTo></soap:Header>` +
+        `<soap:Body><soap:Fault><soap:Code><soap:Value>soap:Sender</soap:Value></soap:Code>` +
+        `<soap:Reason><soap:Text xml:lang="en">refused</soap:Text></soap:Reason>` +
+        `</soap:Fault></soap:Body></soap:Envelope>`,
+    );
+    return {
+      status: 500,
+      headers: {
+        get: (name: string) =>
+          name.toLowerCase() === "content-type" ? "application/soap+xml" : null,
+      },
+      body: new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(bytes);
+          controller.close();
+        },
+      }),
+    };
+  };
+
+  it.each([
+    ["refuses", {}, { kind: "invalid-response" }],
+    [
+      "with cxfFaults, reads",
+      { soap: { cxfFaults: true } },
+      {
+        kind: "remote",
+        code: "Sender",
+        details: { subcodes: [], deviations: ["cxf-fault-action", "sender-on-500"] },
+      },
+    ],
+  ])("%s the CXF Fault a station calls back answers", async (_, options, error) => {
+    const { server, answers, sessions, auth } = csms(options);
+    expect((await server.handle(post(envelope(), auth))).status).toBe(200);
+    answers.push(cxfResetFault);
+    const reset = await call(sessions[0]!, "Reset", { type: "Soft" });
+    expect(reset).toMatchObject({ ok: false, error });
+    server.close();
+  });
+
   it.each(["authenticate", "authorizeIdentity", "acceptCallback"] as const)(
     "requires %s",
     (name) => {
@@ -955,6 +1004,7 @@ describe("createSoapCsms", () => {
     [{ requestMs: 0 }],
     [{ requestMs: Number.NaN }],
     [{ requestMs: Number.POSITIVE_INFINITY }],
+    [{ cxfFaults: 1 as unknown as boolean }],
   ])("refuses the bounds %j", (soap) => {
     expect(() =>
       createSoapCsms({

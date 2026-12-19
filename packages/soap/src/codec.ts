@@ -33,6 +33,25 @@ const WSA_REPLY = "http://www.w3.org/2005/08/addressing/reply";
  * addressing header (WS-Addressing SOAP Binding §6).
  */
 export const WSA_ADDRESSING_FAULT_ACTION = "http://www.w3.org/2005/08/addressing/fault";
+
+/**
+ * The action Apache CXF gives a Fault its WSDL does not declare, for
+ * `operation` of `service`: the WS-Addressing default action pattern
+ * (WS-Addressing 1.0 Metadata §4.4.4), `:` after a URN target namespace and
+ * `/` otherwise, with `SoapFault` as the fault name. CXF names an undeclared
+ * fault after the class of the exception its service threw: SteVe 3.15.0 throws
+ * `org.apache.cxf.binding.soap.SoapFault`, so this is the action it sends (#341),
+ * and a CXF service throwing another exception sends another action, which this
+ * one does not cover. Not an OCPP-S 1.6 action: the
+ * WSDLs declare no fault, so a Fault is addressed with
+ * {@link WSA_FAULT_ACTION}.
+ */
+export function cxfFaultAction(service: SoapService, operation: string): string {
+  const { namespace, portType } = service;
+  const delimiter = namespace.startsWith("urn:") ? ":" : "/";
+  const base = delimiter === "/" && namespace.endsWith("/") ? namespace.slice(0, -1) : namespace;
+  return [base, portType, operation, "Fault", "SoapFault"].join(delimiter);
+}
 // The roles of SOAP 1.2 Part 1 §2.2: an endpoint of OCPP-S is the ultimate
 // receiver and the next node, and plays no other.
 const ROLE_NEXT = `${SOAP12_NAMESPACE}/role/next`;
@@ -266,6 +285,11 @@ export interface SoapDecodeOptions {
    * that a failure names no value of the message unless the caller asks.
    */
   readonly reply?: boolean;
+  /**
+   * More actions a Fault may be addressed with, besides the two WS-Addressing
+   * fault actions. None by default; the channel's `cxfFaults` gives one.
+   */
+  readonly faultActions?: readonly string[];
 }
 
 const peerOf = (role: Role): Role => (role === "station" ? "csms" : "station");
@@ -603,11 +627,18 @@ export function decodeSoap(
   if (options.role !== "csms" && options.role !== "station") {
     throw new TypeError('role must be "csms" or "station"');
   }
+  const faultActions = options.faultActions === undefined ? [] : options.faultActions;
+  if (!Array.isArray(faultActions) || !faultActions.every((a) => typeof a === "string")) {
+    throw new TypeError("faultActions must be an array of strings");
+  }
   if (typeof text !== "string") throw new TypeError("A message is a string");
   const read = readXml(text, limits);
   if (!read.ok) return fail({ reason: read.error, faultCode: "Sender" });
   try {
-    return { ok: true, value: decodeEnvelope(dialect, read.value, options.role) };
+    return {
+      ok: true,
+      value: decodeEnvelope(dialect, read.value, options.role, faultActions),
+    };
   } catch (error) {
     if (!(error instanceof DecodeError)) throw error;
     return fail({
@@ -622,7 +653,12 @@ export function decodeSoap(
 const isWhitespace = (text: string) => /^[ \t\r\n]*$/.test(text);
 const SOAP_ATTRIBUTE = (local: string) => `{${SOAP12_NAMESPACE}}${local}`;
 
-function decodeEnvelope(dialect: SoapDialect, root: XmlElement, role: Role): SoapMessage {
+function decodeEnvelope(
+  dialect: SoapDialect,
+  root: XmlElement,
+  role: Role,
+  faultActions: readonly string[],
+): SoapMessage {
   if (root.local === "Envelope" && root.uri === SOAP11_NAMESPACE) {
     throw refuse("version-mismatch", undefined, "VersionMismatch");
   }
@@ -651,7 +687,7 @@ function decodeEnvelope(dialect: SoapDialect, root: XmlElement, role: Role): Soa
   }
   if (header !== undefined) checkEnvelopeAttributes(header);
   try {
-    return decodeBody(dialect, header, body, role);
+    return decodeBody(dialect, header, body, role, faultActions);
   } catch (error) {
     if (error instanceof DecodeError) error.reply = replyOf(header, dialect.services[role]);
     throw error;
@@ -680,6 +716,7 @@ function decodeBody(
   header: XmlElement | undefined,
   body: XmlElement,
   role: Role,
+  faultActions: readonly string[],
 ): SoapMessage {
   checkEnvelopeAttributes(body);
   const [content, ...extra] = body.children;
@@ -695,7 +732,8 @@ function decodeBody(
     if (
       headers.action !== undefined &&
       headers.action !== WSA_FAULT_ACTION &&
-      headers.action !== WSA_ADDRESSING_FAULT_ACTION
+      headers.action !== WSA_ADDRESSING_FAULT_ACTION &&
+      !faultActions.includes(headers.action)
     ) {
       throw refuse("action-mismatch", "Action");
     }

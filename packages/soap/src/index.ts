@@ -7,6 +7,7 @@ export {
   WSA_ANONYMOUS,
   WSA_FAULT_ACTION,
   WSA_NAMESPACE,
+  cxfFaultAction,
   decodeSoap,
   encodeSoapFault,
   encodeSoapRequest,

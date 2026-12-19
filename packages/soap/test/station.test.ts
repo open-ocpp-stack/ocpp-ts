@@ -6,7 +6,9 @@ import { call, onCall } from "@open-ocpp-stack/ocpp-ts/rpc";
 import { createVirtualTime } from "../../sdk/src/testing/index.js";
 import type { SoapFetch, SoapFetchInit } from "../src/channel.js";
 import {
+  cxfFaultAction,
   decodeSoap,
+  encodeSoapFault,
   encodeSoapRequest,
   encodeSoapResponse,
   soapContentType,
@@ -142,6 +144,48 @@ describe("a SOAP station", () => {
   });
 
   it.each([
+    [false, "invalid-response"],
+    [true, "remote"],
+  ])(
+    "reads a Fault with CXF's default action as one only with soap.cxfFaults %s",
+    async (cxfFaults, kind) => {
+      const action = cxfFaultAction(dialect.services.csms, "BootNotification");
+      const fetch: SoapFetch = (_url, init) => {
+        const read = decodeSoap(dialect, init.body, { role: "csms" });
+        const request = (read as { value: Request }).value;
+        const fault = encodeSoapFault({
+          code: "Sender",
+          reason: "unknown",
+          addressing: { relatesTo: request.addressing.messageId },
+        });
+        const body = (fault as { value: string }).value.replace(
+          "http://www.w3.org/2005/08/addressing/soap/fault",
+          action,
+        );
+        return Promise.resolve({
+          status: 500,
+          headers: {
+            get: (name: string) => (name === "content-type" ? "application/soap+xml" : null),
+          },
+          body: new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode(body));
+              controller.close();
+            },
+          }),
+        });
+      };
+      const { session } = station({ fetch, soap: { cxfFaults } });
+      const outcome = await call(session, "BootNotification", {
+        chargePointVendor: "V",
+        chargePointModel: "M",
+      });
+      expect(outcome.ok).toBe(false);
+      expect((outcome as { error: { kind: string } }).error.kind).toBe(kind);
+    },
+  );
+
+  it.each([
     [{ identity: "" }],
     [{ csmsUrl: "http://csms.example/" }],
     [{ csmsUrl: "https://u:p@csms.example/" }],
@@ -151,6 +195,7 @@ describe("a SOAP station", () => {
     [{ soap: { requestMs: 0 } }],
     [{ soap: { requestMs: Number.NaN } }],
     [{ soap: { requestMs: Number.POSITIVE_INFINITY } }],
+    [{ soap: { cxfFaults: "yes" } }],
   ])("refuses the options %j", (overrides) => {
     expect(() => station(overrides)).toThrow(TypeError);
   });
