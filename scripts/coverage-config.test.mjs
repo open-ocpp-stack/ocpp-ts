@@ -60,12 +60,21 @@ test("the coverage has no other option", () => {
 });
 
 // Both gates ignore these folders: a file added here escapes them, so list only
-// what scripts/generate-model.mjs and scripts/generate-soap-dialects.mjs write.
+// what scripts/generate-model.mjs, generate-soap-dialects.mjs and
+// generate-soap-model.mjs write.
 test("the folders left out of the coverage hold only generated files", () => {
   expect(tracked.filter(isGenerated)).toEqual([
-    ...["actions", "bindings", "feature-profiles", "v12", "v15", "v16", "v201", "v21"].map(
-      (name) => "packages/sdk/src/model/generated/" + name + ".ts",
-    ),
+    ...[
+      "actions",
+      "bindings",
+      "feature-profiles",
+      "v12",
+      "v15",
+      "v16-soap",
+      "v16",
+      "v201",
+      "v21",
+    ].map((name) => "packages/sdk/src/model/generated/" + name + ".ts"),
     ...["v12", "v15", "v16", "v201", "v21"].map(
       (name) => "packages/sdk/src/validation/generated/" + name + ".ts",
     ),
