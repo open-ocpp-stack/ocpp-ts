@@ -27,8 +27,9 @@ type, and has no plugin mechanism: a transport imports it explicitly.
 A SOAP offer is `defineBindingOffer({ version: "1.6", binding: "soap", check, actions,
 extensions? })`, which the SOAP package's `defineSoapOffer` calls: `check` is
 the binding's payload check, a function of JSON values, and `actions` lists, per
-requester, the actions it has a message for, which must cover every action the 1.6
-SOAP catalog authorizes. It takes no `schemas`, `compatibility`,
+requester, the actions it has a message for: exactly those the 1.6 SOAP catalog
+authorizes, each once. A missing, extra or repeated action throws a `TypeError`, so a
+list that drifts from the catalog is refused. It takes no `schemas`, `compatibility`,
 `specificationDivergences` or `capture`, which nothing of a 1.6 binding offer would reach.
 
 - `check(target, payload)` gets `{ action, kind, requester }`, `requester` being the
