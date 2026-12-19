@@ -137,8 +137,8 @@ entry point.
 
 ### Amendment: generated SOAP payload types (2026-12-14)
 
-Proposed with [ADR 0020](0020-binding-aware-payload-contracts.md), in force once it is
-accepted; the owner approved the principle on 2026-12-14. "The SDK imports nothing of
+Accepted with [ADR 0020](0020-binding-aware-payload-contracts.md) on 2026-12-19; the
+owner approved the principle on 2026-12-14. "The SDK imports nothing of
 the SOAP package, not even a type" still holds. What changes is what the SDK may hold
 itself:
 

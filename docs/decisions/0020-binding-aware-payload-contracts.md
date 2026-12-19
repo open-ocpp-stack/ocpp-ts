@@ -1,6 +1,6 @@
 ---
-status: "proposed"
-date: 2026-12-14
+status: "accepted"
+date: 2026-12-19
 decision-makers: Julien Herr
 ---
 
@@ -75,7 +75,8 @@ a binding check:
 ## Decision Outcome
 
 Option 1 of each. The owner approved D1, D2 and the reading of the model boundary on
-2026-12-14; the contracts below are proposed for agreement before implementation.
+2026-12-14, accepted D1 to D4 and the boundary amendments in the final review of the
+record (#356), and accepted the record on 2026-12-19.
 
 ### D1: a binding check through the transport SPI
 

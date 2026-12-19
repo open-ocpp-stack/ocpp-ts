@@ -48,7 +48,7 @@ downstream consumers. SDK runtime cannot depend on simulator code, toolkit
 cannot depend on the viewer, and model and RPC cannot depend on SOAP: they hold no SOAP
 or XML implementation code and import neither the SOAP package nor an XML library. The
 model may hold generated SOAP payload types, data contracts only
-([ADR 0020](decisions/0020-binding-aware-payload-contracts.md), proposed). The
+([ADR 0020](decisions/0020-binding-aware-payload-contracts.md)). The
 artifact has zero runtime dependencies, including optional, peer and bundled
 dependencies.
 
