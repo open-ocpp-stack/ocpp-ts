@@ -6,9 +6,14 @@ import { configDefaults, defineConfig } from "vite-plus";
 // Subdirectories only, so manifest.json and NOTICE.md stay formatted.
 const pinnedSchemas = ["packages/sdk/schemas/*/**", "packages/sdk/derived-schemas/*/**"];
 
-// Written by run-sdk.mjs and run-soap.mjs (--write-evidence) and diffed byte
-// for byte against a fresh run by interop.yml: formatting them would fail CI.
-const sdkEvidence = ["docs/interop/evidence/sdk/**", "docs/interop/evidence/soap/**"];
+// Written by run-sdk.mjs, run-soap.mjs and run-legacy-json.mjs
+// (--write-evidence) and diffed byte for byte against a fresh run by
+// interop.yml: formatting them would fail CI.
+const sdkEvidence = [
+  "docs/interop/evidence/sdk/**",
+  "docs/interop/evidence/soap/**",
+  "docs/interop/evidence/legacy-json/**",
+];
 
 // The SOAP package's tests run on the SDK's sources, as its type check does
 // (tsconfig.json `paths`): one copy of each class, whose `instanceof` holds.

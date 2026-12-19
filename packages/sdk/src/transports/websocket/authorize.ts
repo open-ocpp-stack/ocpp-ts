@@ -7,7 +7,7 @@ import type { HandshakeFailure } from "../../rpc/handshake.js";
 import { decodeBasicAuthorization } from "./core/basic-auth.js";
 import type { BasicCredentials } from "./core/basic-auth.js";
 import type { ConnectionInfo, PeerCertificate } from "./core/socket.js";
-import { profileOf } from "./security.js";
+import { isLegacy, profileOf } from "./security.js";
 
 /** The decoded Basic credentials of a request: the password stays bytes, as a 1.6 key is not UTF-8. */
 export type WebSocketCredentials = BasicCredentials;
@@ -103,14 +103,20 @@ export interface ListenerSecurity {
  * @throws TypeError when `security` is not a profile from 0 to 3, `authorize`
  * is given and not a function, or missing from profile 1.
  */
-export function checkListenerSecurity(options: {
-  readonly security?: unknown;
-  readonly authorize?: unknown;
-}): ListenerSecurity {
+export function checkListenerSecurity(
+  options: {
+    readonly security?: unknown;
+    readonly authorize?: unknown;
+  },
+  versions: readonly Version[],
+): ListenerSecurity {
   const { security, authorize } = options;
   const profile = security === undefined ? 0 : profileOf(security);
   if (profile === undefined) {
     throw new TypeError("The security of a listener is a profile from 0 to 3");
+  }
+  if (profile !== 0 && versions.some(isLegacy)) {
+    throw new TypeError("A listener that offers OCPP 1.2 or 1.5 has security profile 0 only");
   }
   if (authorize !== undefined && typeof authorize !== "function") {
     throw new TypeError("The authorize of a listener is a function");

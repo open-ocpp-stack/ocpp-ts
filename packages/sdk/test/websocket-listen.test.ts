@@ -549,17 +549,20 @@ describe("the limits of a listener", () => {
     },
   );
 
-  it.each([
-    ["1.2", offer12],
-    ["1.5", offer15],
-  ] as const)("throws a TypeError on an offer of OCPP %s, before listening", (version, offer) => {
-    const { csms } = setup([offer16, offer]);
-    const fake = adapter();
-    expect(() => listen(csms, { server: fake.server })).toThrow(
-      new TypeError(`OCPP ${version} has no WebSocket subprotocol`),
-    );
-    expect(() => fake.request("/CP1", ["ocpp1.6"])).toThrow("Not listening");
-  });
+  it.each([offer12, offer15])(
+    "throws a TypeError above profile 0 on an offer of OCPP $version, before listening",
+    (offer) => {
+      const { csms } = setup([offer16, offer]);
+      const fake = adapter();
+      const authorize = () => ({ ok: true }) as const;
+      expect(() =>
+        listen(csms, { server: fake.server, security: { profile: 1 }, authorize }),
+      ).toThrow(
+        new TypeError("A listener that offers OCPP 1.2 or 1.5 has security profile 0 only"),
+      );
+      expect(() => fake.request("/CP1", ["ocpp1.6"])).toThrow("Not listening");
+    },
+  );
 
   it("throws a TypeError on an onConnection that is not a function", () => {
     const { csms } = setup();

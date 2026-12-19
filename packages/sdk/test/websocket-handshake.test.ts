@@ -87,14 +87,27 @@ describe("the subprotocol a CSMS selects", () => {
     expect(result).toMatchObject({ error: { offered: ["ocpp1.5"] } });
   });
 
-  it("has a token for each JSON version", () => {
-    expect(subprotocolsOf(["1.6", "2.0.1", "2.1"])).toEqual(["ocpp1.6", "ocpp2.0.1", "ocpp2.1"]);
+  it("has a token for each version, those of J16 §3.1.2 for 1.2 and 1.5 (#90)", () => {
+    expect(subprotocolsOf(["1.2", "1.5", "1.6", "2.0.1", "2.1"])).toEqual([
+      "ocpp1.2",
+      "ocpp1.5",
+      "ocpp1.6",
+      "ocpp2.0.1",
+      "ocpp2.1",
+    ]);
   });
 
-  it.each(["1.2", "1.5"] as const)("has none for OCPP %s, which throws", (version) => {
-    expect(() => subprotocolsOf(["1.6", version])).toThrow(
-      new TypeError(`OCPP ${version} has no WebSocket subprotocol`),
-    );
+  it("selects ocpp1.5 or ocpp1.2 as any other token, in the station's order", () => {
+    const result = selectSubprotocol(["ocpp1.5", "ocpp1.2"], offers("1.2", "1.5"));
+    expect(result).toMatchObject({ ok: true, value: { subprotocol: "ocpp1.5" } });
+    expect(checkSelected("ocpp1.2", offers("1.2", "1.5"))).toMatchObject({
+      ok: true,
+      value: { version: "1.2" },
+    });
+    expect(checkSelected("ocpp1.6", offers("1.2", "1.5"))).toEqual({
+      ok: false,
+      error: { kind: "subprotocol-mismatch", offered: ["ocpp1.2", "ocpp1.5"], selected: "ocpp1.6" },
+    });
   });
 });
 

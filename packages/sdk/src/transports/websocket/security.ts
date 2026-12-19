@@ -58,7 +58,12 @@ export type WebSocketSecurity =
 
 /** Why a connection was refused before any I/O. */
 export type WebSocketConfigurationReason =
-  /** A profile the SDK does not support, or a `security` that is not one. */
+  /**
+   * A profile the SDK does not support, or a `security` that is not one. An
+   * offer of OCPP 1.2 or 1.5 supports profile 0 only: the profiles are those
+   * of the 1.6 Security Whitepaper, which no 1.2 or 1.5 source has
+   * (implementation policy, #90).
+   */
   | "unsupported-profile"
   /** A password given with profile 0 or 3. */
   | "unexpected-password"
@@ -146,6 +151,7 @@ export function planSecurity(
 ): Result<SecurityPlan | undefined, WebSocketConfigurationError> {
   const profile = security === undefined ? 0 : profileOf(security);
   if (profile === undefined) return refuse("unsupported-profile");
+  if (profile !== 0 && connection.versions.some(isLegacy)) return refuse("unsupported-profile");
   const { password, tls } = (security ?? {}) as {
     readonly password?: unknown;
     readonly tls?: unknown;
@@ -226,6 +232,9 @@ function planTls(
   }
   return { ok: true, value: plan as TlsPlan };
 }
+
+/** OCPP 1.2 and 1.5, which have no security profile but 0 (implementation policy, #90). */
+export const isLegacy = (version: Version): boolean => version === "1.2" || version === "1.5";
 
 /** The profile of `security`, when it is one the SDK supports. */
 export function profileOf(security: unknown): 0 | 1 | 2 | 3 | undefined {

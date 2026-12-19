@@ -191,10 +191,10 @@ tracked separately. In particular, the 1.2 and 1.5 SOAP bindings in the matrix
 are protocol facts only, and the JSON bindings of these versions are derived
 from them. For these JSON bindings, the SDK offers model types, the codec,
 payload validation and [sessions](legacy-ocpp-json.md#sessions) over the memory
-link, whose negotiation selects them. The WebSocket transport offers no
-`ocpp1.2` or `ocpp1.5` subprotocol: it throws a `TypeError` before any I/O for
-an endpoint that offers either. These tokens wait for [#90](https://github.com/open-ocpp-stack/ocpp-ts/issues/90)
-(M4).
+link and over WebSocket, as the `ocpp1.2` and `ocpp1.5` subprotocols of J16
+§3.1.2, which names the tokens and no binding. Their
+[replay against SteVe](interop/legacy-json.md) ([#90](https://github.com/open-ocpp-stack/ocpp-ts/issues/90))
+records the differences it found; it is no conformance claim.
 
 ### Origins
 

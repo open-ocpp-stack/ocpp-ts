@@ -16,7 +16,7 @@ import type { ClientAdapter, ClientOpenOptions } from "../src/transports/websock
 import { connectWebSocket } from "../src/transports/websocket/connect.js";
 import type { WebSocketSecurity } from "../src/transports/websocket/security.js";
 import { closeAll, later, loopback } from "./websocket-loopback.js";
-import { offer16, offer201, offer21 } from "./session-peer.js";
+import { offer12, offer15, offer16, offer201, offer21 } from "./session-peer.js";
 
 afterEach(closeAll);
 
@@ -144,6 +144,16 @@ describe("the security of connectWebSocket", () => {
       "userinfo in the URL at profile 1",
       { url: "wss://id@csms.example", security: { profile: 1, password: KEY } },
       "url-userinfo",
+    ],
+    [
+      "an offer of 1.5 at profile 1",
+      { offers: [offer16, offer15], security: { profile: 1, password: KEY } },
+      "unsupported-profile",
+    ],
+    [
+      "an offer of 1.2 at profile 3",
+      { offers: [offer12], capabilities: TLS, security: { profile: 3, tls: {} } },
+      "unsupported-profile",
     ],
     [
       "offers of 1.6 and 2.x at profile 1",

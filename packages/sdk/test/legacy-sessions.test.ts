@@ -353,6 +353,21 @@ describe("the specificationDivergences of an OCPP 1.2 or 1.5 offer", () => {
     expect(received).toStrictEqual([entry.broken]);
   });
 
+  it("hand a 1.2 station the connectorId of a RemoteStartTransaction by default, as sent (#90, D2)", async () => {
+    // SteVe sends it, as the 1.2 WSDL has it; 1.2 §6.22 does not.
+    const sessions = connect12();
+    const received: unknown[] = [];
+    untyped(onCall, sessions.station, "RemoteStartTransaction", (request: unknown) => {
+      received.push(request);
+      return { status: "Accepted" };
+    });
+    const request = { connectorId: 2, idTag: "TAG-2" };
+    await expect(
+      untyped(call, sessions.csms, "RemoteStartTransaction", request),
+    ).resolves.toStrictEqual({ ok: true, value: { status: "Accepted" } });
+    expect(received).toStrictEqual([request]);
+  });
+
   it.each([
     ["1.6", schemas16],
     ["2.0.1", schemas201],

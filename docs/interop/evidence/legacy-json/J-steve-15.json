@@ -1,0 +1,929 @@
+{
+  "cell": {
+    "id": "J-steve-15",
+    "peer": "steve-3.15.0",
+    "sdkRole": "station",
+    "version": "1.5"
+  },
+  "exchanges": [
+    {
+      "action": "GetConfiguration",
+      "initiator": "steve",
+      "outcome": "received",
+      "request": {
+        "key": []
+      },
+      "variant": "on connection"
+    },
+    {
+      "action": "BootNotification",
+      "initiator": "station",
+      "ok": true,
+      "response": {
+        "currentTime": "<time>",
+        "heartbeatInterval": 14400,
+        "status": "Accepted"
+      }
+    },
+    {
+      "action": "Heartbeat",
+      "initiator": "station",
+      "ok": true,
+      "response": {
+        "currentTime": "<time>"
+      }
+    },
+    {
+      "action": "Authorize",
+      "initiator": "station",
+      "ok": true,
+      "response": {
+        "idTagInfo": {
+          "expiryDate": "<time>",
+          "status": "Accepted"
+        }
+      }
+    },
+    {
+      "action": "StatusNotification",
+      "initiator": "station",
+      "ok": true,
+      "response": {}
+    },
+    {
+      "action": "StartTransaction",
+      "initiator": "station",
+      "ok": true,
+      "response": {
+        "idTagInfo": {
+          "expiryDate": "<time>",
+          "status": "Accepted"
+        },
+        "transactionId": "<id>"
+      }
+    },
+    {
+      "action": "MeterValues",
+      "code": "PropertyConstraintViolation",
+      "initiator": "station",
+      "kind": "remote",
+      "ok": false
+    },
+    {
+      "action": "RemoteStopTransaction",
+      "initiator": "steve",
+      "outcome": "success",
+      "response": "Accepted",
+      "rest": 200
+    },
+    {
+      "action": "StopTransaction",
+      "initiator": "station",
+      "ok": true,
+      "response": {
+        "idTagInfo": {
+          "expiryDate": "<time>",
+          "status": "Accepted"
+        }
+      }
+    },
+    {
+      "action": "DiagnosticsStatusNotification",
+      "initiator": "station",
+      "ok": true,
+      "response": {}
+    },
+    {
+      "action": "FirmwareStatusNotification",
+      "initiator": "station",
+      "ok": true,
+      "response": {}
+    },
+    {
+      "action": "DataTransfer",
+      "initiator": "station",
+      "ok": true,
+      "response": {
+        "status": "Rejected"
+      }
+    },
+    {
+      "action": "ChangeAvailability",
+      "initiator": "steve",
+      "outcome": "success",
+      "response": "Accepted",
+      "rest": 200
+    },
+    {
+      "action": "ChangeConfiguration",
+      "initiator": "steve",
+      "outcome": "success",
+      "response": "Accepted",
+      "rest": 200
+    },
+    {
+      "action": "GetConfiguration",
+      "initiator": "steve",
+      "outcome": "received",
+      "request": {
+        "key": []
+      },
+      "variant": "after ChangeConfiguration"
+    },
+    {
+      "action": "ClearCache",
+      "initiator": "steve",
+      "outcome": "success",
+      "response": "Accepted",
+      "rest": 200
+    },
+    {
+      "action": "GetDiagnostics",
+      "initiator": "steve",
+      "outcome": "success",
+      "response": {
+        "fileName": "diagnostics.log"
+      },
+      "rest": 200
+    },
+    {
+      "action": "RemoteStartTransaction",
+      "initiator": "steve",
+      "outcome": "success",
+      "response": "Accepted",
+      "rest": 200,
+      "variant": "without connectorId"
+    },
+    {
+      "action": "RemoteStartTransaction",
+      "initiator": "steve",
+      "outcome": "success",
+      "response": "Accepted",
+      "rest": 200,
+      "variant": "with connectorId"
+    },
+    {
+      "action": "UnlockConnector",
+      "initiator": "steve",
+      "message": "Accepted",
+      "outcome": "exception",
+      "rest": 200
+    },
+    {
+      "action": "UpdateFirmware",
+      "initiator": "steve",
+      "outcome": "success",
+      "response": "OK",
+      "rest": 200
+    },
+    {
+      "action": "ReserveNow",
+      "initiator": "steve",
+      "outcome": "success",
+      "response": "Accepted",
+      "rest": 200
+    },
+    {
+      "action": "CancelReservation",
+      "initiator": "steve",
+      "outcome": "success",
+      "response": "Accepted",
+      "rest": 200
+    },
+    {
+      "action": "DataTransfer",
+      "initiator": "steve",
+      "outcome": "success",
+      "response": {
+        "data": "pong",
+        "status": "Accepted"
+      },
+      "rest": 200
+    },
+    {
+      "action": "GetConfiguration",
+      "initiator": "steve",
+      "outcome": "success",
+      "response": {
+        "configurationKeys": [
+          {
+            "key": "HeartbeatInterval",
+            "readonly": false,
+            "value": "300"
+          }
+        ],
+        "unknownKeys": []
+      },
+      "rest": 200
+    },
+    {
+      "action": "GetLocalListVersion",
+      "initiator": "steve",
+      "outcome": "success",
+      "response": 1,
+      "rest": 200
+    },
+    {
+      "action": "SendLocalList",
+      "initiator": "steve",
+      "outcome": "success",
+      "response": "Accepted",
+      "rest": 200
+    },
+    {
+      "action": "Reset",
+      "initiator": "steve",
+      "outcome": "success",
+      "response": "Accepted",
+      "rest": 200
+    }
+  ],
+  "received": [
+    "GetConfiguration",
+    "RemoteStopTransaction",
+    "ChangeAvailability",
+    "ChangeConfiguration",
+    "GetConfiguration",
+    "ClearCache",
+    "GetDiagnostics",
+    "RemoteStartTransaction",
+    "RemoteStartTransaction",
+    "UnlockConnector",
+    "UpdateFirmware",
+    "ReserveNow",
+    "CancelReservation",
+    "DataTransfer",
+    "GetConfiguration",
+    "GetLocalListVersion",
+    "SendLocalList",
+    "Reset"
+  ],
+  "refusals": [],
+  "subprotocol": "ocpp1.5",
+  "wire": [
+    {
+      "direction": "received",
+      "frame": [
+        2,
+        "<id>",
+        "GetConfiguration",
+        {
+          "key": []
+        }
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        2,
+        "<id>",
+        "BootNotification",
+        {
+          "chargePointModel": "interop",
+          "chargePointVendor": "ocpp-ts"
+        }
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        3,
+        "<id>",
+        {
+          "configurationKey": [
+            {
+              "key": "HeartbeatInterval",
+              "readonly": false,
+              "value": "300"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        3,
+        "<id>",
+        {
+          "currentTime": "<time>",
+          "heartbeatInterval": 14400,
+          "status": "Accepted"
+        }
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        2,
+        "<id>",
+        "Heartbeat",
+        {}
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        3,
+        "<id>",
+        {
+          "currentTime": "<time>"
+        }
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        2,
+        "<id>",
+        "Authorize",
+        {
+          "idTag": "OCPP-TS-TAG-1"
+        }
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        3,
+        "<id>",
+        {
+          "idTagInfo": {
+            "expiryDate": "<time>",
+            "status": "Accepted"
+          }
+        }
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        2,
+        "<id>",
+        "StatusNotification",
+        {
+          "connectorId": 1,
+          "errorCode": "NoError",
+          "status": "Available",
+          "timestamp": "<time>"
+        }
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        3,
+        "<id>",
+        {}
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        2,
+        "<id>",
+        "StartTransaction",
+        {
+          "connectorId": 1,
+          "idTag": "OCPP-TS-TAG-1",
+          "meterStart": 0,
+          "timestamp": "<time>"
+        }
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        3,
+        "<id>",
+        {
+          "idTagInfo": {
+            "expiryDate": "<time>",
+            "status": "Accepted"
+          },
+          "transactionId": "<id>"
+        }
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        2,
+        "<id>",
+        "MeterValues",
+        {
+          "connectorId": 1,
+          "transactionId": "<id>",
+          "values": [
+            {
+              "timestamp": "<time>",
+              "value": [
+                {
+                  "measurand": "Energy.Active.Import.Register",
+                  "unit": "Wh",
+                  "value": "10"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        4,
+        "<id>",
+        "PropertyConstraintViolation",
+        "Message validation failed",
+        {
+          "errorMsg": "Invalid payload value (cannot understand one field)"
+        }
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        2,
+        "<id>",
+        "RemoteStopTransaction",
+        {
+          "transactionId": "<id>"
+        }
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        3,
+        "<id>",
+        {
+          "status": "Accepted"
+        }
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        2,
+        "<id>",
+        "StopTransaction",
+        {
+          "idTag": "OCPP-TS-TAG-1",
+          "meterStop": 20,
+          "timestamp": "<time>",
+          "transactionId": "<id>"
+        }
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        3,
+        "<id>",
+        {
+          "idTagInfo": {
+            "expiryDate": "<time>",
+            "status": "Accepted"
+          }
+        }
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        2,
+        "<id>",
+        "DiagnosticsStatusNotification",
+        {
+          "status": "Uploaded"
+        }
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        3,
+        "<id>",
+        {}
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        2,
+        "<id>",
+        "FirmwareStatusNotification",
+        {
+          "status": "Installed"
+        }
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        3,
+        "<id>",
+        {}
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        2,
+        "<id>",
+        "DataTransfer",
+        {
+          "data": "ping",
+          "messageId": "interop",
+          "vendorId": "ocpp-ts"
+        }
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        3,
+        "<id>",
+        {
+          "status": "Rejected"
+        }
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        2,
+        "<id>",
+        "ChangeAvailability",
+        {
+          "connectorId": 1,
+          "type": "Inoperative"
+        }
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        3,
+        "<id>",
+        {
+          "status": "Accepted"
+        }
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        2,
+        "<id>",
+        "ChangeConfiguration",
+        {
+          "key": "HeartbeatInterval",
+          "value": "300"
+        }
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        3,
+        "<id>",
+        {
+          "status": "Accepted"
+        }
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        2,
+        "<id>",
+        "GetConfiguration",
+        {
+          "key": []
+        }
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        3,
+        "<id>",
+        {
+          "configurationKey": [
+            {
+              "key": "HeartbeatInterval",
+              "readonly": false,
+              "value": "300"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        2,
+        "<id>",
+        "ClearCache",
+        {}
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        3,
+        "<id>",
+        {
+          "status": "Accepted"
+        }
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        2,
+        "<id>",
+        "GetDiagnostics",
+        {
+          "location": "ftp://diagnostics.example/upload"
+        }
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        3,
+        "<id>",
+        {
+          "fileName": "diagnostics.log"
+        }
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        2,
+        "<id>",
+        "RemoteStartTransaction",
+        {
+          "idTag": "OCPP-TS-TAG-2"
+        }
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        3,
+        "<id>",
+        {
+          "status": "Accepted"
+        }
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        2,
+        "<id>",
+        "RemoteStartTransaction",
+        {
+          "connectorId": 2,
+          "idTag": "OCPP-TS-TAG-2"
+        }
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        3,
+        "<id>",
+        {
+          "status": "Accepted"
+        }
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        2,
+        "<id>",
+        "UnlockConnector",
+        {
+          "connectorId": 1
+        }
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        3,
+        "<id>",
+        {
+          "status": "Accepted"
+        }
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        2,
+        "<id>",
+        "UpdateFirmware",
+        {
+          "location": "ftp://firmware.example/fw.bin",
+          "retrieveDate": "<time>"
+        }
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        3,
+        "<id>",
+        {}
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        2,
+        "<id>",
+        "ReserveNow",
+        {
+          "connectorId": 1,
+          "expiryDate": "<time>",
+          "idTag": "OCPP-TS-TAG-3",
+          "reservationId": "<id>"
+        }
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        3,
+        "<id>",
+        {
+          "status": "Accepted"
+        }
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        2,
+        "<id>",
+        "CancelReservation",
+        {
+          "reservationId": "<id>"
+        }
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        3,
+        "<id>",
+        {
+          "status": "Accepted"
+        }
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        2,
+        "<id>",
+        "DataTransfer",
+        {
+          "data": "ping",
+          "messageId": "interop",
+          "vendorId": "ocpp-ts"
+        }
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        3,
+        "<id>",
+        {
+          "data": "pong",
+          "status": "Accepted"
+        }
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        2,
+        "<id>",
+        "GetConfiguration",
+        {
+          "key": [
+            "HeartbeatInterval"
+          ]
+        }
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        3,
+        "<id>",
+        {
+          "configurationKey": [
+            {
+              "key": "HeartbeatInterval",
+              "readonly": false,
+              "value": "300"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        2,
+        "<id>",
+        "GetLocalListVersion",
+        {}
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        3,
+        "<id>",
+        {
+          "listVersion": 1
+        }
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        2,
+        "<id>",
+        "SendLocalList",
+        {
+          "listVersion": 1,
+          "localAuthorisationList": [
+            {
+              "idTag": "OCPP-TS-TAG-1",
+              "idTagInfo": {
+                "status": "Accepted"
+              }
+            },
+            {
+              "idTag": "OCPP-TS-TAG-2",
+              "idTagInfo": {
+                "status": "Accepted"
+              }
+            },
+            {
+              "idTag": "OCPP-TS-TAG-3",
+              "idTagInfo": {
+                "status": "Accepted"
+              }
+            }
+          ],
+          "updateType": "Full"
+        }
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        3,
+        "<id>",
+        {
+          "status": "Accepted"
+        }
+      ]
+    },
+    {
+      "direction": "received",
+      "frame": [
+        2,
+        "<id>",
+        "Reset",
+        {
+          "type": "Soft"
+        }
+      ]
+    },
+    {
+      "direction": "sent",
+      "frame": [
+        3,
+        "<id>",
+        {
+          "status": "Accepted"
+        }
+      ]
+    }
+  ]
+}
