@@ -138,8 +138,10 @@ A new or renamed CI job: `.github/rulesets/main.json` (not applied) and
 
 ## Architecture
 
-Keep model and RPC free of SOAP and keep SOAP/XML dependencies outside the
-JSON installation path. Keep SDK runtime independent of simulator code and
+Keep model and RPC free of SOAP and XML implementation code and dependencies,
+and keep SOAP/XML dependencies outside the JSON installation path. Generated SOAP
+payload types (data contracts, types only) may live in the model
+([ADR 0020](docs/decisions/0020-binding-aware-payload-contracts.md), proposed). Keep SDK runtime independent of simulator code and
 toolkit independent of the viewer. Follow the
 [session API decision record](docs/decisions/0001-functional-session-api.md) for session semantics
 and stabilization criteria. Expected failures are `Result` values

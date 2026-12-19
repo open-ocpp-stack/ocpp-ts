@@ -135,6 +135,21 @@ Applications still import neither: `createSoapStation` and `createSoapCsms` (#31
 lot 4) are what the package exposes, and `/rpc/transport` stays an integration
 entry point.
 
+### Amendment: generated SOAP payload types (2026-12-14)
+
+Proposed with [ADR 0020](0020-binding-aware-payload-contracts.md), in force once it is
+accepted; the owner approved the principle on 2026-12-14. "The SDK imports nothing of
+the SOAP package, not even a type" still holds. What changes is what the SDK may hold
+itself:
+
+- SOAP **data contracts** may live in the SDK model: the payload types of the `soap`
+  binding, generated as types only into `packages/sdk/src/model/generated/` from the
+  committed dialect of the SOAP package, by a generator that reads no WSDL.
+- SOAP or XML **implementation code and dependencies** may not: no parser, codec,
+  envelope, WS-Addressing or HTTP logic, and no import of the SOAP package or of an
+  XML library, from the model, the RPC layer or any JSON entry point. The boundary
+  checks and `package:verify` keep enforcing it, and the JSON install path is unchanged.
+
 ### Consequences
 
 - Good, because the JSON installation is unchanged and its proof is untouched.
