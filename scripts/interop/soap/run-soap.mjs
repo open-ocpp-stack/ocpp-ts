@@ -765,16 +765,15 @@ async function csmsCell(scope, classpath) {
  * refuses with an exception.
  */
 async function cxfCsmsCell(scope, classpath) {
-  const { call, defineOffer, onCall, onEvent } = await sdk("rpc/index.js");
-  const { schemas } = await sdk("validation/v16.js");
-  const { createSoapCsms } = await soap("transport.js");
+  const { call, onCall, onEvent } = await sdk("rpc/index.js");
+  const { createSoapCsms, defineSoapOffer } = await soap("transport.js");
   const answers = [];
   const exchanges = [];
   const events = [];
   const callbacks = [];
   let session;
   const csms = createSoapCsms({
-    offers: [defineOffer({ version: "1.6", binding: "soap", schemas })],
+    offers: [defineSoapOffer()],
     authenticate: () => ({}),
     authorizeIdentity: (_, identity) => identity === CXF_IDENTITY,
     acceptCallback: (identity, url) => identity === CXF_IDENTITY && url === callbackUrl,
