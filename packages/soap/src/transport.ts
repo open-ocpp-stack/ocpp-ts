@@ -1,6 +1,8 @@
 // The OCPP-S transport: a station and a CSMS over HTTP, on the SDK's engine
 // through its transport SPI (ADR 0019). Applications import this entry point,
 // never `/rpc/transport`.
+export { defineSoapOffer } from "./offer.js";
+export type { SoapOfferOptions } from "./offer.js";
 export { createSoapCsms } from "./csms.js";
 export type { CallbackRefusedEvent, SoapCsms, SoapCsmsOptions } from "./csms.js";
 export { createSoapStation } from "./station.js";

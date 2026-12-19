@@ -1,7 +1,12 @@
 // The transport SPI (ADR 0019), typed: SOAP endpoints, their sessions, and the channel.
 import { call, createCsms, defineOffer, events } from "../src/index.js";
-import { createSoapEndpoint, openLogicalSession } from "../src/rpc/transport.js";
-import type { Channel, MessageHead } from "../src/rpc/transport.js";
+import {
+  PayloadRefusedError,
+  createSoapEndpoint,
+  defineBindingOffer,
+  openLogicalSession,
+} from "../src/rpc/transport.js";
+import type { BindingCheck, Channel, MessageHead } from "../src/rpc/transport.js";
 import type { Offer } from "../src/index.js";
 import type { ActionDescriptor } from "../src/validation/index.js";
 import { schemas } from "../src/validation/v16.js";
@@ -14,7 +19,9 @@ function same<A, B>(equal: Equal<A, B>) {
 type Ping = ActionDescriptor<"VendorPing", { at: string }, { status: "Alive" }>;
 
 declare const channel: Channel;
-const soap = defineOffer({ version: "1.6", binding: "soap", schemas });
+declare const check: BindingCheck;
+const actions = { station: [], csms: [] };
+const soap = defineBindingOffer({ version: "1.6", binding: "soap", check, actions });
 const json = defineOffer({ version: "1.6", binding: "json", schemas });
 const csms = createSoapEndpoint("csms", { offers: [soap] });
 const options = {
@@ -50,23 +57,38 @@ export async function typed() {
   return [id, head];
 }
 
-// The type arguments of `defineOffer` keep their order: the extensions second,
-// the binding last, so an explicit `<V, X>` means what it did before SOAP.
+// `defineOffer` is JSON-only (ADR 0020): its type arguments are the version and
+// the extensions, and a SOAP offer is the SPI's.
 export function explicit(actions: readonly (Ping & { readonly action: "VendorPing" })[]) {
   const extensions = { actions };
   const vendor = defineOffer<"1.6", Ping>({ version: "1.6", binding: "json", schemas, extensions });
   same<typeof vendor, Offer<"1.6", "json", Ping>>(true);
-  const vendorSoap = defineOffer<"1.6", Ping, "soap">({
-    version: "1.6",
-    binding: "soap",
-    schemas,
-    extensions,
-  });
-  same<typeof vendorSoap, Offer<"1.6", "soap", Ping>>(true);
   same<typeof soap, Offer<"1.6", "soap">>(true);
-  // @ts-expect-error Explicit `<V, X>` is a JSON offer, as it always was.
-  defineOffer<"1.6", Ping>({ version: "1.6", binding: "soap", schemas, extensions });
-  // @ts-expect-error The binding is not the second type argument.
-  defineOffer<"1.6", "soap">({ version: "1.6", binding: "soap", schemas });
-  return [vendor, vendorSoap];
+  // @ts-expect-error defineOffer is JSON-only: a SOAP offer is defineSoapOffer's.
+  defineOffer({ version: "1.6", binding: "soap", schemas });
+  // @ts-expect-error defineOffer takes the version and the extensions, no binding.
+  defineOffer<"1.6", Ping, "soap">({ version: "1.6", binding: "json", schemas, extensions });
+  return [vendor];
+}
+
+// The SPI of a binding check.
+export function bindings() {
+  const refusal = new PayloadRefusedError({
+    instancePath: "/a",
+    keyword: "minOccurs",
+    category: "occurrence",
+  });
+  const keyword: string = refusal.diagnostic.keyword;
+  const good: BindingCheck = ({ requester }) =>
+    requester === "station" ? undefined : { instancePath: "", keyword: "type", category: "type" };
+  // @ts-expect-error A binding check has no `limit`: it never stops short.
+  const bad: BindingCheck = () => ({ instancePath: "", keyword: "x", category: "limit" });
+  // @ts-expect-error A binding offer takes no schemas.
+  defineBindingOffer({ version: "1.6", binding: "soap", check, actions, schemas });
+  const profiles = { profiles: [] };
+  // @ts-expect-error A binding offer takes no compatibility (ADR 0020 D4).
+  defineBindingOffer({ version: "1.6", binding: "soap", check, actions, compatibility: profiles });
+  // @ts-expect-error A binding offer is SOAP on 1.6.
+  defineBindingOffer({ version: "1.5", binding: "soap", check, actions });
+  return [keyword, good, bad];
 }

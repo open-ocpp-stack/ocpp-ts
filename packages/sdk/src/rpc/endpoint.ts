@@ -1,7 +1,10 @@
 // Endpoints and their offers: what each side brings to a negotiation.
 import { deepFreeze } from "../model/deep-freeze.js";
+import { actionCatalog } from "../model/index.js";
 import type { Binding, JsonProfile, Result, Role, Version } from "../model/index.js";
-import { expect, withPropertyLookup } from "../validation/extensions.js";
+import { jsonOnlyActions } from "../model/generated/bindings.js";
+import { STRUCTURAL_CHECK, expect, withPropertyLookup } from "../validation/extensions.js";
+import type { BindingCheck, ValidationExtensions } from "../validation/extensions.js";
 import type { DivergentVersion } from "../validation/divergences.js";
 import { createValidator } from "../validation/index.js";
 import type {
@@ -101,15 +104,14 @@ export interface NegotiationFailure {
   readonly csms: readonly Version[];
 }
 
-interface OfferOptions<
-  V extends OfferVersion,
-  X extends ActionDescriptor,
-  B extends OfferBinding<V> = "json",
-> {
+interface OfferOptions<V extends OfferVersion, X extends ActionDescriptor> {
   /** OCPP 1.2 and 1.5 are on the JSON binding this project derives (ADR 0008). */
   readonly version: V;
-  /** `soap` on 1.6 only (ADR 0019), for the transport of the SOAP package. */
-  readonly binding: B & OfferBinding<V>;
+  /**
+   * JSON only: the offer of a SOAP session is `defineSoapOffer`'s, of the SOAP
+   * package (ADR 0020).
+   */
+  readonly binding: "json";
   /** Schema set of the same version. */
   readonly schemas: VersionSchemas<NoInfer<V>>;
   /**
@@ -259,20 +261,16 @@ function snapshot(extensions: unknown): Registries {
  * Defines a profile that endpoints can offer, and creates its validator.
  *
  * @throws TypeError when OCPP `version` has no session, the binding is not
- * `json`, the schemas are malformed or of another version, the extensions or
+ * `json` (a SOAP offer is `defineSoapOffer`'s, ADR 0020), the schemas are malformed or of another version, the extensions or
  * `specificationDivergences` are refused by `createValidator` (a level on a
  * version other than 1.2 and 1.5 included), or, in any mode, the compatibility
  * is malformed: its mode, its list, a profile that `defineCompatibilityProfile`
  * would refuse or that does not list `version`, two profiles with the same id, or
  * more than 256 rules in all.
  */
-// The binding comes last: `defineOffer<V, X>` keeps the meaning it had before
-// SOAP offers (ADR 0019), its extensions second.
-export function defineOffer<
-  const V extends OfferVersion,
-  X extends ActionDescriptor = never,
-  const B extends OfferBinding<V> = "json",
->(options: OfferOptions<V, X, B>): Offer<V, B, X> {
+export function defineOffer<const V extends OfferVersion, X extends ActionDescriptor = never>(
+  options: OfferOptions<V, X>,
+): Offer<V, "json", X> {
   const {
     version,
     binding,
@@ -287,9 +285,10 @@ export function defineOffer<
   );
   expect(offerVersions.includes(version), "An offer is for OCPP 1.2, 1.5, 1.6, 2.0.1 or 2.1");
   expect(
-    binding === "json" || (binding === "soap" && version === "1.6"),
-    "An offer is for the JSON binding, or for SOAP on OCPP 1.6",
+    (binding as string) !== "soap",
+    "defineOffer is for the JSON binding: a SOAP offer is defineSoapOffer's, of @open-ocpp-stack/ocpp-ts-soap",
   );
+  expect(binding === "json", "An offer is for the JSON binding");
   expect(
     isObject(schemas) && [schemas.request, schemas.response, schemas.send].every(isObject),
     `Expected the OCPP ${version} schemas`,
@@ -315,7 +314,98 @@ export function defineOffer<
     ...(compatibility && { compatibility }),
     ...(capture && { capture }),
   });
-  return offer as unknown as Offer<V, B, X>;
+  return offer as unknown as Offer<V, "json", X>;
+}
+
+/** The CALL actions of the 1.6 SOAP binding that `sender` sends. */
+function soapActionsOf(sender: Role): readonly string[] {
+  const jsonOnly: readonly string[] = jsonOnlyActions["1.6"];
+  return Object.entries(actionCatalog["1.6"])
+    .filter(
+      ([action, routes]) =>
+        !jsonOnly.includes(action) && routes.CALL.some((route) => route.sender === sender),
+    )
+    .map(([action]) => action);
+}
+
+/** What {@link defineBindingOffer} takes: a binding check instead of schemas. */
+export interface BindingOfferOptions {
+  readonly version: "1.6";
+  readonly binding: "soap";
+  /**
+   * The structural check of the binding (ADR 0020), which takes the place of the
+   * JSON schemas: never a fallback to them. It must not throw.
+   */
+  readonly check: BindingCheck;
+  /**
+   * The CALL actions the binding carries, by the role that sends them: each one
+   * the 1.6 SOAP catalog authorizes must be listed, so that an authorized action
+   * never meets a check without its message.
+   */
+  readonly actions: Readonly<Record<Role, readonly string[]>>;
+  /**
+   * The DataTransfer registry, applied after the check as on OCPP-J. OCPP-S has
+   * no vendor action: an `actions` registry is refused.
+   */
+  readonly extensions?: Pick<ValidationExtensions<"1.6", never>, "dataTransfer">;
+}
+
+/**
+ * Defines the offer of a binding that has no JSON schemas, for a transport of
+ * this project: the SOAP package's `defineSoapOffer` (ADR 0020). Part of the
+ * transport SPI, not of the application API. No compatibility profile applies
+ * to it: the profiles read the diagnostics of the JSON schemas.
+ *
+ * @throws TypeError when the version is not 1.6, the binding not `soap`, the
+ * check not a function, a `compatibility`, a `capture` or `schemas` is given, or the extensions hold anything but a DataTransfer
+ * registry, or one that `createValidator` refuses.
+ */
+export function defineBindingOffer(options: BindingOfferOptions): Offer<"1.6", "soap"> {
+  expect(isObject(options), "The options of a binding offer must be an object");
+  const { version, binding, check } = options;
+  expect(version === "1.6" && binding === "soap", "A binding offer is for SOAP on OCPP 1.6");
+  expect(typeof check === "function", "The check of a binding offer must be a function");
+  // What a capture gets comes from a compatibility rule or a 2.1 CALLRESULTERROR,
+  // which a 1.6 binding offer never has: an option that gets nothing is refused.
+  for (const key of ["compatibility", "capture", "schemas", "specificationDivergences"]) {
+    expect(
+      (options as unknown as Record<string, unknown>)[key] === undefined,
+      `A binding offer takes no ${key} (ADR 0020)`,
+    );
+  }
+  const { actions } = options;
+  expect(isObject(actions), "The actions of a binding offer must be an object");
+  for (const sender of roles as readonly Role[]) {
+    const listed: unknown = (actions as Readonly<Record<string, unknown>>)[sender];
+    expect(Array.isArray(listed), `The actions of a binding offer list the ${sender}'s`);
+    const missing = soapActionsOf(sender).find((action) => !(listed as unknown[]).includes(action));
+    expect(
+      missing === undefined,
+      `The binding carries no ${String(missing)} CALL of the ${sender}`,
+    );
+  }
+  const extensions = snapshot(options.extensions);
+  expect(
+    Object.keys(extensions).every((key) => key === "dataTransfer"),
+    "A binding offer takes a DataTransfer registry only",
+  );
+  const validator = createValidator<"1.6">({
+    version,
+    // The check takes the place of every schema (ADR 0020).
+    schemas: { version, request: {}, response: {}, send: {} } as unknown as VersionSchemas<"1.6">,
+    extensions,
+    [STRUCTURAL_CHECK]: check,
+  } as unknown as ValidatorOptions<"1.6", never>);
+  const offer = Object.freeze({ version, binding });
+  offers.set(offer, {
+    version,
+    binding,
+    validator: validator as unknown as OfferInternals["validator"],
+    // A binding check names no property: no rule reads it.
+    propertyOf: () => undefined,
+    extensions,
+  });
+  return offer as unknown as Offer<"1.6", "soap">;
 }
 
 /** What `offer` holds. Throws a `TypeError` unless `defineOffer` created it. */

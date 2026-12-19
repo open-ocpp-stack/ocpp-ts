@@ -645,7 +645,7 @@ describe("an xsd:anyURI on the wire", () => {
     for (const location of [" a", "a  b", "%zz"]) {
       expect(write(location)).toEqual({
         ok: false,
-        error: { reason: "invalid-payload", path: "/location" },
+        error: { reason: "invalid-payload", path: "/location", constraint: "type" },
       });
     }
     expect(write("a b").ok).toBe(true);

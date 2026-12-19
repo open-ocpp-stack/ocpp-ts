@@ -14,6 +14,8 @@ type, and has no plugin mechanism: a transport imports it explicitly.
 | `openLogicalSession`    | the session of a logical connection on a SOAP endpoint, over the `Channel` the transport gives           |
 | `drainLogicalSession`   | waits for what a session has in flight, as a closing transport does                                      |
 | `Channel` and its types | `encode`, `write(raw, head)`, `subscribe`, `abandon`; the listener's `lost`; the messages; `MessageHead` |
+| `defineBindingOffer`    | the offer of a binding with its own payload check: SOAP on 1.6, with `check` and `actions`               |
+| `PayloadRefusedError`   | what a channel's encoder rejects with when the binding refuses a payload, with its `BindingDiagnostic`   |
 | `NotTransmittedError`   | the SDK's class, re-exported so that a transport loads `/rpc/transport` only                             |
 | `systemScheduler`       | the SDK's runtime timers, delays past 2^31 − 1 ms included, for a transport's own deadlines              |
 | `readBoundedBody`       | reads an HTTP body stream up to a byte bound, under a signal; cancels and releases it past the bound     |
@@ -21,9 +23,27 @@ type, and has no plugin mechanism: a transport imports it explicitly.
 
 ## Offers and endpoints of a binding
 
-`defineOffer` takes `binding: "soap"` on OCPP 1.6 only, and throws a `TypeError` on
-any other version; the action types of a SOAP session already exclude the actions
-that only have a JSON binding. An endpoint offers one binding: `createStation` and
+`defineOffer` is JSON-only ([ADR 0020](decisions/0020-binding-aware-payload-contracts.md)).
+A SOAP offer is `defineBindingOffer({ version: "1.6", binding: "soap", check, actions,
+extensions? })`, which the SOAP package's `defineSoapOffer` calls: `check` is
+the binding's payload check, a function of JSON values, and `actions` lists, per
+requester, the actions it has a message for, which must cover every action the 1.6
+SOAP catalog authorizes. It takes no `schemas`, `compatibility`,
+`specificationDivergences` or `capture`, which nothing of a 1.6 binding offer would reach.
+
+- `check(target, payload)` gets `{ action, kind, requester }`, `requester` being the
+  role that sent the CALL, a response's included, and the payload the peer reads,
+  deeply frozen. It returns `undefined` for a valid payload or a `BindingDiagnostic`
+  (`instancePath`, `keyword`, `category`: `structure`, `occurrence`, `type`, `value`
+  or `unknown-action`), never a value of the payload. There is no fallback to the
+  JSON schemas.
+- A check that throws, or returns anything else, is a failure of the validator: the
+  engine takes the path it takes for a validator that throws.
+- A channel whose encoder refuses a payload rejects with `PayloadRefusedError`, which
+  carries a `BindingDiagnostic`: the CALL ends as `invalid-payload`, not `transport`.
+
+The action types of a SOAP session already exclude the actions that only have a JSON
+binding. An endpoint offers one binding: `createStation` and
 `createCsms` take JSON offers, `createSoapEndpoint` the one SOAP offer, and each
 throws a `TypeError` on the other binding. The WebSocket and memory transports refuse
 a SOAP endpoint (`Expected an endpoint of JSON offers`), and `openLogicalSession` a

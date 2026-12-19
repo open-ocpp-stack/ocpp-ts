@@ -1,4 +1,5 @@
 import type { Result, Role } from "@open-ocpp-stack/ocpp-ts/model";
+import type { BindingDiagnostic as SoapDiagnostic } from "@open-ocpp-stack/ocpp-ts/rpc/transport";
 import type { SoapDialect, SoapField, SoapService } from "./dialect.js";
 import {
   collapse,
@@ -45,6 +46,24 @@ export type SoapValidationFailure =
       readonly constraint: SoapConstraint;
       readonly path: string;
     };
+
+/** The diagnostic category of each XSD constraint, as OCPP-J names them (ADR 0020 D3). */
+const categories = {
+  element: "structure",
+  minOccurs: "occurrence",
+  maxOccurs: "occurrence",
+  type: "type",
+  maxLength: "value",
+  enumeration: "value",
+  fractionDigits: "value",
+} as const satisfies Record<SoapConstraint, SoapDiagnostic["category"]>;
+
+/** The diagnostic of `constraint` at `path`, for the engine. */
+export const diagnosticOf = (constraint: SoapConstraint, path: string): SoapDiagnostic => ({
+  instancePath: path,
+  keyword: constraint,
+  category: categories[constraint],
+});
 
 class Invalid {
   constructor(

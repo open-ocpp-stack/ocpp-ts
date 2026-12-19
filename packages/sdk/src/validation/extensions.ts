@@ -2,7 +2,7 @@
 import type { SchemaCompiler, SchemaIssue, SchemaValidator } from "../json-schema/index.js";
 import { deepFreeze } from "../model/deep-freeze.js";
 import { actionCatalog } from "../model/index.js";
-import type { ActionRole, Version } from "../model/index.js";
+import type { ActionRole, Role, Version } from "../model/index.js";
 import type { JsonSchemaDocument } from "./schemas.js";
 
 /** A direction an extension action may travel in, as a CALL. */
@@ -393,6 +393,8 @@ export interface ExtensionIssue {
    * too many. Internal: the peer chooses the second, and no diagnostic shows it.
    */
   readonly property?: string;
+  /** Given by a binding check; else the category of `keyword`. */
+  readonly category?: BindingDiagnostic["category"];
 }
 
 /** The name of the property a structural issue of the engine is about. */
@@ -500,6 +502,47 @@ export type PropertyLookup = (diagnostic: object) => string | undefined;
  * the name a peer chose.
  */
 export const PROPERTY_LOOKUP = Symbol("propertyLookup");
+
+/**
+ * Internal option of `createValidator`: the structural check of a binding that
+ * has no JSON schemas (ADR 0020), which takes the place of the schema engine.
+ */
+export const STRUCTURAL_CHECK = Symbol("structuralCheck");
+
+/** The message a payload is checked as: of `action`, its CALL sent by `requester`. */
+export interface PayloadTarget {
+  readonly action: string;
+  readonly kind: "request" | "response";
+  /** The role that sent the CALL: for a response, the original requester. */
+  readonly requester: Role;
+}
+
+/** What a binding check refuses: where and which constraint, never a value. */
+export interface BindingDiagnostic {
+  /** RFC 6901 JSON Pointer into the payload, `""` for the root. */
+  readonly instancePath: string;
+  /** The binding's own name of the broken constraint, as `minOccurs`. */
+  readonly keyword: string;
+  readonly category: "structure" | "occurrence" | "type" | "value" | "unknown-action";
+}
+
+/**
+ * The structural check of a binding: `undefined` when `payload` is valid, else
+ * the first constraint it breaks. Must not throw.
+ */
+export type BindingCheck = (
+  target: PayloadTarget,
+  payload: unknown,
+) => BindingDiagnostic | undefined;
+
+/**
+ * The internal option {@link STRUCTURAL_CHECK} names. A validator created with
+ * it takes the requester of the CALL as a fifth argument of `validate`, which
+ * only the engine passes.
+ */
+export interface StructuralOptions {
+  readonly [STRUCTURAL_CHECK]?: BindingCheck;
+}
 
 /** The internal option that {@link PROPERTY_LOOKUP} names. */
 export interface PropertyLookupSink {

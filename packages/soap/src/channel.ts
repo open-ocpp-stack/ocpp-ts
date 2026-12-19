@@ -5,6 +5,7 @@ import type { Result, Role } from "@open-ocpp-stack/ocpp-ts/model";
 import type { Scheduler } from "@open-ocpp-stack/ocpp-ts/rpc";
 import {
   NotTransmittedError,
+  PayloadRefusedError,
   discardBody,
   readBoundedBody,
   systemScheduler,
@@ -28,7 +29,14 @@ import {
   encodeSoapResponse,
   soapContentType,
 } from "./codec.js";
-import type { SoapFaultCode, SoapLimits, SoapMessage, SoapQName } from "./codec.js";
+import type {
+  SoapEncodeFailure,
+  SoapFaultCode,
+  SoapLimits,
+  SoapMessage,
+  SoapQName,
+} from "./codec.js";
+import { diagnosticOf } from "./validation.js";
 import type { SoapDialect } from "./dialect.js";
 
 /** What the channel hands the injected `fetch`: redirects are never followed. */
@@ -391,12 +399,25 @@ export function createSoapChannel(options: SoapChannelOptions): SoapChannel {
       payload: message.payload as never,
       addressing: { messageId: soapId, to: target.url, ...(from !== undefined && { from }) },
     });
-    if (!raw.ok) return { ok: false, error: raw.error };
+    if (!raw.ok) return { ok: false, error: refusalOf(raw.error) };
     // What the peer reads, which the engine checks: not the caller's object.
     const read = decodeSoap(dialect, raw.value, { role: peer });
     if (!read.ok || read.value.kind !== "request") return { ok: false, error: read };
     const meta = new CallMeta(message.action, soapId, target.url);
     return { ok: true, value: { raw: raw.value, payload: read.value.payload, meta } };
+  }
+
+  /**
+   * A payload the encoder refuses is the engine's `invalid-payload`, not a
+   * transport failure (ADR 0020); any other refusal is given as is.
+   */
+  function refusalOf(error: SoapEncodeFailure): unknown {
+    const { reason, path, constraint } = error;
+    return (reason === "invalid-payload" || reason === "invalid-text") &&
+      constraint !== undefined &&
+      path !== undefined
+      ? new PayloadRefusedError(diagnosticOf(constraint, path))
+      : error;
   }
 
   function encodeReply(

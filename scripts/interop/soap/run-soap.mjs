@@ -360,9 +360,8 @@ async function station(
   scope,
   { csmsUrl, host, advertised, identity = "CP1", prepare = undefined, after = undefined },
 ) {
-  const { call, defineOffer } = await sdk("rpc/index.js");
-  const { schemas } = await sdk("validation/v16.js");
-  const { createSoapStation } = await soap("transport.js");
+  const { call } = await sdk("rpc/index.js");
+  const { createSoapStation, defineSoapOffer } = await soap("transport.js");
   const answers = [];
   let created;
   scope.open();
@@ -376,7 +375,7 @@ async function station(
   const received = [];
   const raw = [];
   created = createSoapStation({
-    offers: [defineOffer({ version: "1.6", binding: "soap", schemas })],
+    offers: [defineSoapOffer()],
     identity,
     csmsUrl,
     from,
@@ -644,13 +643,12 @@ function steveUnknownCell(scope) {
 
 /** C-oca-16: the Java-OCA-OCPP station calls the SDK's CSMS. */
 async function csmsCell(scope, classpath) {
-  const { defineOffer, onCall, onEvent } = await sdk("rpc/index.js");
-  const { schemas } = await sdk("validation/v16.js");
-  const { createSoapCsms } = await soap("transport.js");
+  const { onCall, onEvent } = await sdk("rpc/index.js");
+  const { createSoapCsms, defineSoapOffer } = await soap("transport.js");
   const answers = [];
   const events = [];
   const csms = createSoapCsms({
-    offers: [defineOffer({ version: "1.6", binding: "soap", schemas })],
+    offers: [defineSoapOffer()],
     authenticate: () => ({}),
     authorizeIdentity: () => true,
     acceptCallback: () => true,

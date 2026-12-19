@@ -1,16 +1,10 @@
 // The channel of an OCPP-S logical session: mapping, HTTP correlation, Faults,
 // deadlines and cancellation (ADR 0019).
+import { defineSoapOffer } from "../src/offer.js";
 import { afterEach, describe, expect, it } from "vite-plus/test";
-import {
-  NotTransmittedError,
-  call,
-  callError,
-  defineOffer,
-  onCall,
-} from "@open-ocpp-stack/ocpp-ts/rpc";
+import { NotTransmittedError, call, callError, onCall } from "@open-ocpp-stack/ocpp-ts/rpc";
 import type { CallFailure } from "@open-ocpp-stack/ocpp-ts/rpc";
 import { createSoapEndpoint, openLogicalSession } from "@open-ocpp-stack/ocpp-ts/rpc/transport";
-import { schemas } from "@open-ocpp-stack/ocpp-ts/validation/v16";
 import { createVirtualTime } from "../../sdk/src/testing/index.js";
 import {
   SoapHttpError,
@@ -43,7 +37,7 @@ import { dialect } from "../src/v16.js";
 
 const CSMS_URL = "https://csms.example/ocpp";
 const STATION_URL = "https://station.example/ocpp";
-const soap16 = defineOffer({ version: "1.6", binding: "soap", schemas });
+const soap16 = defineSoapOffer();
 const boot = { chargePointVendor: "Example", chargePointModel: "A" } as const;
 const accepted = { status: "Accepted", currentTime: "2026-01-01T00:00:00Z", interval: 60 } as const;
 const BOOT_RESPONSE = dialect.services.csms.operations.BootNotification!.response.action;

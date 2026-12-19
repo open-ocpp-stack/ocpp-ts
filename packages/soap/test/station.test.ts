@@ -1,8 +1,8 @@
 // The station of OCPP 1.6S (ADR 0019): its CALLs to the CSMS, and the
 // requests of the CSMS its ChargePointService answers.
+import { defineSoapOffer } from "../src/offer.js";
 import { describe, expect, it } from "vite-plus/test";
-import { call, defineOffer, onCall } from "@open-ocpp-stack/ocpp-ts/rpc";
-import { schemas } from "@open-ocpp-stack/ocpp-ts/validation/v16";
+import { call, onCall } from "@open-ocpp-stack/ocpp-ts/rpc";
 import { createVirtualTime } from "../../sdk/src/testing/index.js";
 import type { SoapFetch, SoapFetchInit } from "../src/channel.js";
 import {
@@ -16,7 +16,7 @@ import { createSoapStation } from "../src/transport.js";
 import type { SoapHttpRequest } from "../src/transport.js";
 import { dialect } from "../src/v16.js";
 
-const soap16 = defineOffer({ version: "1.6", binding: "soap", schemas });
+const soap16 = defineSoapOffer();
 const CSMS = "https://csms.example/ocpp";
 const OWN = "https://cp1.example/ocpp";
 const accepted = { status: "Accepted", currentTime: "2026-01-01T00:00:00Z", interval: 60 } as const;

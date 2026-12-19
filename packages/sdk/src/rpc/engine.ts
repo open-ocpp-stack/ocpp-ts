@@ -1,4 +1,5 @@
 // Assembles what one session is made of, whatever its binding and its actions.
+import { deepFreeze } from "../model/deep-freeze.js";
 import type { Result } from "../model/index.js";
 import { versionRules } from "../wire/frames.js";
 import type { Payload } from "../wire/index.js";
@@ -27,7 +28,10 @@ import type {
   ResolvedDeadlines,
   SendOptions,
 } from "./outbound.js";
+import { PayloadRefusedError } from "./ports.js";
 import type { Clock, IdGenerator, Scheduler } from "./ports.js";
+import { categoryCodes } from "../validation/codes.js";
+import type { ValidationFailure } from "../validation/index.js";
 
 type ActionMessage = Extract<OutboundMessage, { kind: "call" | "send" }>;
 
@@ -178,10 +182,39 @@ export function createEngine({
    */
   function prepare(message: ActionMessage): Result<EncodedMessage, SendFailure> {
     const encoded = channel.encode(message);
-    if (!encoded.ok) return { ok: false, error: { kind: "transport", cause: encoded.error } };
     const kind = message.kind === "call" ? "request" : "send";
-    const failure = check(offer, message.action, kind, encoded.value.payload);
+    if (!encoded.ok) {
+      const failure = refusedBy(encoded.error, message.action, kind);
+      return failure
+        ? { ok: false, error: { kind: "invalid-payload", failure } }
+        : { ok: false, error: { kind: "transport", cause: encoded.error } };
+    }
+    const failure = check(offer, message.action, kind, encoded.value.payload, role);
     return failure ? { ok: false, error: { kind: "invalid-payload", failure } } : encoded;
+  }
+
+  /**
+   * The failure that a channel's refusal of a payload is (ADR 0020), as the
+   * offer's validator would give it; undefined for any other error.
+   */
+  function refusedBy(
+    error: unknown,
+    action: string,
+    kind: "request" | "send",
+  ): ValidationFailure<typeof scope.version> | undefined {
+    if (!(error instanceof PayloadRefusedError)) return undefined;
+    const { instancePath, keyword, category } = error.diagnostic;
+    const codes = categoryCodes[scope.version] as Readonly<Record<string, string>>;
+    // A channel of another package: its category is checked, not trusted.
+    if (!Object.hasOwn(codes, category) || (category as string) === "limit") return undefined;
+    const code = codes[category] as ValidationFailure<typeof scope.version>["code"];
+    return deepFreeze({
+      version: scope.version,
+      action,
+      kind,
+      code,
+      diagnostics: [{ instancePath, keyword, category, code }],
+    });
   }
 
   /** What the write of `message` is told, with the `meta` its encoding gave. */

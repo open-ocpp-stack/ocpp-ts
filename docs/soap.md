@@ -107,7 +107,9 @@ payload as the WSDL defines its message
 ([#325](https://github.com/open-ocpp-stack/ocpp-ts/issues/325)): the operation is
 `action` of the service of `requester`'s peer, its `request` or its `response`.
 It is the validation of OCPP-S, not of OCPP-J: `/validation/v16` stays the OCPP-J
-validator, unchanged, and where the two bindings differ, the WSDL decides here.
+validator, unchanged, and where the two bindings differ, the WSDL decides here. It is
+also what a SOAP session checks its payloads with, through the offer of
+`defineSoapOffer` (see [Offers](#offers)).
 
 | Checks                                                   | Refused as `constraint`                                             |
 | -------------------------------------------------------- | ------------------------------------------------------------------- |
@@ -213,7 +215,7 @@ event, an error or a log; without the option, a failure names no value of the me
 `createSoapCsms` and `createSoapStation`, from `/transport`, are the application API
 of OCPP-S ([ADR 0019](decisions/0019-soap-transport-and-callbacks.md)): applications
 never import `/rpc/transport`. Each takes the options of `createCsms` /
-`createStation` (`offers` of `defineOffer({ version: "1.6", binding: "soap" })`,
+`createStation` (`offers` of [`defineSoapOffer()`](#offers),
 clock, scheduler, ids, limits, deadlines, middleware, handlers) and gives `endpoint`,
 for `onEvent`, and a runtime-neutral `handle(request)`: a WHATWG `Request` is a
 `SoapHttpRequest`, and the `{ status, headers, body }` it resolves with makes a
@@ -303,10 +305,50 @@ Implementation policy, not OCPP-S ([ADR 0019 amendment](decisions/0019-soap-tran
 which codes blame the sender, the opaque exchange ids, the admission of one exchange per
 `MessageID`, `requestMs`, an HTTP answer that is not SOAP as `outcome-unknown`, and the
 statuses a response and a Fault must come with (SOAP 1.2 Part 2 §7.5.2.2 for the server side). The payloads are
-checked by the OCPP-J validator of the offer, not by `validateSoapPayload`: a session
-hands its handlers values of the JSON types, so it refuses what OCPP-J refuses, a
-`MeterValues` request without `meterValue` included, and accepts what only OCPP-J
-accepts, such as `Celcius` (see [OCPP-S validation](#the-16-wsdls-and-json-schemas)).
+checked by `validateSoapPayload`, through the offer (see [Offers](#offers)).
+
+## Offers
+
+`defineSoapOffer({ extensions? })`, from `/transport`, builds the offer of
+`createSoapCsms` and `createSoapStation`
+([ADR 0020](decisions/0020-binding-aware-payload-contracts.md)). A session of that offer
+checks every payload with `validateSoapPayload` on the pinned 1.6 dialect, in the four
+paths of the engine, and never with the OCPP-J JSON schemas: a `MeterValues` request
+without `meterValue` is accepted, the unit `Celcius` and an empty required list are
+refused. The DataTransfer registry of `extensions` applies after the WSDL, as on OCPP-J.
+It takes no `schemas`, no `compatibility`, no `specificationDivergences` and no
+`capture`: a compatibility profile is a rule of the JSON binding, and what a capture
+gets comes from those rules or from a 2.1 CALLRESULTERROR. An option it does not know
+throws a `TypeError`.
+
+`defineOffer` is JSON-only: `binding: "soap"` no longer compiles and throws a `TypeError`
+that names `defineSoapOffer`. To migrate:
+
+```ts
+// Before
+import { defineOffer } from "@open-ocpp-stack/ocpp-ts/rpc";
+const offer = defineOffer({ version: "1.6", binding: "soap", extensions });
+// After
+import { defineSoapOffer } from "@open-ocpp-stack/ocpp-ts-soap/transport";
+const offer = defineSoapOffer({ extensions });
+```
+
+A refusal is a `ValidationFailure` of the existing categories, as on OCPP-J, and the
+constraint names the WSDL's rule, never a value:
+
+| Constraint                                   | Category     | CALLERROR code                 | Fault    |
+| -------------------------------------------- | ------------ | ------------------------------ | -------- |
+| `element`                                    | `structure`  | `FormationViolation`           | `Sender` |
+| `minOccurs`, `maxOccurs`                     | `occurrence` | `OccurenceConstraintViolation` | `Sender` |
+| `type`                                       | `type`       | `TypeConstraintViolation`      | `Sender` |
+| `maxLength`, `enumeration`, `fractionDigits` | `value`      | `PropertyConstraintViolation`  | `Sender` |
+
+An inbound CALL refused is answered with its code, as a `Sender` Fault; an inbound
+response refused settles its CALL as `invalid-response`; an outbound CALL refused, by
+the check or by the encoder, ends as `invalid-payload`; an outbound answer refused is
+not sent, and the CALL is answered `InternalError`, a `Receiver` Fault. The handlers
+still get the JSON types of 1.6 for now; the types generated from the WSDL are the next part of
+[#348](https://github.com/open-ocpp-stack/ocpp-ts/issues/348).
 
 ## Refusals
 

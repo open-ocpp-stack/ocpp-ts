@@ -1,18 +1,20 @@
 // The transport SPI (ADR 0019): what a transport of this project that lives in
 // another package, the SOAP one, needs to open sessions. Not an application API.
 import type { Role } from "../model/index.js";
-import { createSoapEndpoint, endpointInternals } from "./endpoint.js";
+import { createSoapEndpoint, defineBindingOffer, endpointInternals } from "./endpoint.js";
 import type { Endpoint, SessionOf, SoapOffers } from "./endpoint.js";
 import type { Initiator } from "./events.js";
 import type { Channel } from "./messages.js";
 import { drainSession, openSession } from "./session.js";
 import type { NegotiatedSession } from "./session.js";
 
-export { createSoapEndpoint };
+export { createSoapEndpoint, defineBindingOffer };
+export type { BindingOfferOptions } from "./endpoint.js";
+export type { BindingCheck, BindingDiagnostic, PayloadTarget } from "../validation/extensions.js";
 // One entry point for a transport: the error the engine recognizes, the
 // runtime's timers (delays past 2^31 - 1 ms included), and the bounded reading
 // of an HTTP body the Lab uses too.
-export { NotTransmittedError, systemScheduler } from "./ports.js";
+export { NotTransmittedError, PayloadRefusedError, systemScheduler } from "./ports.js";
 export { discardBody, readBoundedBody } from "../transports/http-body.js";
 export type { BodyRead } from "../transports/http-body.js";
 export type {
