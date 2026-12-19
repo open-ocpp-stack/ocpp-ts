@@ -38,8 +38,9 @@ scan() {
     jq -r '.results[] | "\(.path):\(.start.line): \(.check_id): \(.extra.message)"' "$report" >&2
   fi
   # Semgrep also exits 0 on files that it cannot parse or that take too long. It
-  # does not know `export type *`: it skips the word `type` and reads the rest.
-  known=$({ grep -HnE '^export type \* from "[^"]+";$' -- "$@" || true; } |
+  # does not know `export type *`, with or without `as <name>`: it skips the word
+  # `type` and reads the rest.
+  known=$({ grep -HnE '^export type \* (as [A-Za-z_$][A-Za-z0-9_$]* )?from "[^"]+";$' -- "$@" || true; } |
     jq -Rnc '[inputs | capture("^(?<path>.*):(?<line>[0-9]+):export ") | "\(.path):\(.line)"]')
   errors=$(jq -r --argjson known "$known" '.errors[] | select(
     (.type | type) != "array" or .type[0] != "PartialParsing" or .type[1] == [] or any(.type[1][];
@@ -112,7 +113,7 @@ for rules in common sdk; do
   mkdir -p "$scratch/known/$rules"
   for file in "$scratch/rules/$rules"/*; do
     {
-      [[ $file != *ts ]] || printf 'export type * from "./types.js";\n'
+      [[ $file != *ts ]] || printf 'export type * from "./types.js";\nexport type * as types from "./types.js";\n'
       sed 's#// ruleid:#// nosemgrep:#' "$file"
     } > "$scratch/known/$rules/${file##*/}"
   done
