@@ -1,14 +1,13 @@
 package interop;
 
 import jakarta.jws.WebService;
-import java.util.concurrent.CountDownLatch;
 import ocpp.cp._2015._10.*;
 
 /**
  * The ChargePointService of the CXF station: GetConfiguration and Reset
  * answered, every other operation refused by an exception, which CXF sends as
  * a Receiver Fault of its own (an undeclared fault: the WSDLs declare none).
- * Each request is told as a call-received event, and counted.
+ * Each request is told as a call-received event; Station counts the answers.
  */
 @WebService(
     serviceName = "ChargePointService",
@@ -16,15 +15,8 @@ import ocpp.cp._2015._10.*;
     targetNamespace = "urn://Ocpp/Cp/2015/10/",
     endpointInterface = "ocpp.cp._2015._10.ChargePointService")
 public class ChargePoint implements ChargePointService {
-  private final CountDownLatch received;
-
-  ChargePoint(CountDownLatch received) {
-    this.received = received;
-  }
-
   private void received(String action) {
     Events.emit("call-received", "action", action);
-    received.countDown();
   }
 
   @Override
