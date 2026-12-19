@@ -74,7 +74,9 @@ agreed codec and addressing contract.
 
 ### Critical path and parallel work
 
-- **SOAP:** #30 -> #31 -> independent bidirectional 1.6S and callback evidence
+- **SOAP:** #30 -> #31 -> binding-aware validation and payload types of SOAP
+  sessions ([#348](https://github.com/open-ocpp-stack/ocpp-ts/issues/348), ADR 0020) ->
+  independent bidirectional 1.6S and callback evidence
   (owned by #31) -> legacy dialects and migration regression evidence in
   [#55](https://github.com/open-ocpp-stack/ocpp-ts/issues/55). Sources, generated
   models and JSON sessions already delivered by earlier milestones are inputs,
