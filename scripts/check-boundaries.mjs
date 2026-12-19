@@ -27,6 +27,11 @@ const soap = (path) =>
       "expat",
     ].includes(name),
   );
+// The generated payload types of OCPP-S, data contracts that the model may hold
+// (ADR 0020): a SOAP name, and no SOAP or XML code. Their own imports are still
+// checked, so they reach nothing with a SOAP name in turn.
+const soapDataContracts = new Set(["model/generated/v16-soap.ts"]);
+const soapCode = (path) => soap(path) && !soapDataContracts.has(path);
 // The only directory outside src/ a version's schema set may reach: 1.2 and 1.5
 // read the schemas this project derives, later versions the vendored ones.
 const schemaDirectories = new Map([
@@ -68,8 +73,8 @@ export function checkGraph(graph, entries) {
     }
   }
   const rules = [
-    ["JSON entry point", (path) => entries.includes(path), soap],
-    ["Model/RPC", (path) => ["model", "rpc"].includes(layer(path)), soap],
+    ["JSON entry point", (path) => entries.includes(path), soapCode],
+    ["Model/RPC", (path) => ["model", "rpc"].includes(layer(path)), soapCode],
     ["SDK runtime", (path) => layer(path) !== "lab", (path) => names(path).includes("simulator")],
     // The Lab reaches a socket and the ports, never an endpoint, a session, a
     // schema set or a nominal transport (#32); and nothing reaches the Lab.
@@ -114,7 +119,7 @@ export function checkGraph(graph, entries) {
       (path) => path === "transports/memory.ts" || path === "transports/memory-link.ts",
       (path) => path.startsWith("transports/websocket/"),
     ],
-    ["Validation", (path) => layer(path) === "validation", soap],
+    ["Validation", (path) => layer(path) === "validation", soapCode],
     // The validator receives a schema set; importing it loads no schema.
     ["Validation API", (path) => path === "validation/index.ts", (path) => path.startsWith("../")],
     // Importing one version's schema set never loads another version's schemas.

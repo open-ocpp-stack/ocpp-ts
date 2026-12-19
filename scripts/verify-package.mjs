@@ -1001,6 +1001,7 @@ try {
     "model/generated/v12",
     "model/generated/v15",
     "model/generated/v16",
+    "model/generated/v16-soap",
     "model/generated/v201",
     "model/generated/v21",
     "json-schema/index",

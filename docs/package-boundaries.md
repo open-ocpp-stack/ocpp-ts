@@ -52,6 +52,11 @@ model may hold generated SOAP payload types, data contracts only
 artifact has zero runtime dependencies, including optional, peer and bundled
 dependencies.
 
+`scripts/check-boundaries.mjs` refuses every module with a SOAP or XML name that the
+JSON entry points, the model, RPC or validation reach, except
+`model/generated/v16-soap.ts`, the generated OCPP-S 1.6 payload types, types only, whose
+own imports it still checks.
+
 The package ships the vendored JSON schemas verbatim under `schemas/`, with
 their manifest and notice. It ships the OCPP 1.2 and 1.5 schemas under
 `derived-schemas/`, with their own manifest and
