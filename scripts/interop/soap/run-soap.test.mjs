@@ -12,6 +12,7 @@ import {
   exchangeOf,
   faultOf,
   faultOf12,
+  cxfCsms,
   isPeerEvent,
   isUnknownStationRefusal,
   normalise,
@@ -32,6 +33,12 @@ describe("parseArguments", () => {
       writeEvidence: true,
       peer: "steve",
     });
+    expect(parseArguments(["out", "--peer", "cxf", "--wsdl-dir", "w"])).toEqual({
+      out: "out",
+      writeEvidence: false,
+      peer: "cxf",
+      wsdlDir: "w",
+    });
   });
 
   it.each([
@@ -41,6 +48,12 @@ describe("parseArguments", () => {
     [["out", "--peer", "other"]],
     [["out", "--peer", "java", "--peer", "java"]],
     [["out", "--other"]],
+    [["out", "--peer", "cxf", "--wsdl-dir"]],
+    [["out", "--peer", "cxf", "--wsdl-dir", "--write-evidence"]],
+    [["out", "--peer", "cxf", "--wsdl-dir", "a", "--wsdl-dir", "b"]],
+    // The WSDLs are the CXF station's alone.
+    [["out", "--wsdl-dir", "w"]],
+    [["out", "--peer", "steve", "--wsdl-dir", "w"]],
   ])("refuses %j", (argv) => {
     expect(() => parseArguments(argv)).toThrow(TypeError);
   });
@@ -75,7 +88,7 @@ describe("faultOf", () => {
 describe("cells", () => {
   it("have unique ids, each of a known peer", () => {
     expect(new Set(cells.map((cell) => cell.id)).size).toBe(cells.length);
-    expect(cells.every((cell) => cell.of === "java" || cell.of === "steve")).toBe(true);
+    expect(cells.every((cell) => ["java", "steve", "cxf"].includes(cell.of))).toBe(true);
   });
   it("each have the expectation of their own", () => {
     const expected = {
@@ -85,6 +98,7 @@ describe("cells", () => {
       "S-steve-16-callback": steveCallback,
       "S-steve-16-unknown": steveUnknown,
       "S-steve-16-unknown-cxf": steveUnknownCxf,
+      "C-cxf-16": cxfCsms,
     };
     expect(Object.fromEntries(cells.map((cell) => [cell.id, cell.expect]))).toEqual(expected);
   });
@@ -95,10 +109,7 @@ describe("cells", () => {
  * literal stays itself, any other argument becomes "x".
  */
 function emittedBy(file) {
-  const source = readFileSync(
-    new URL(`java-oca/src/main/java/interop/${file}`, import.meta.url),
-    "utf8",
-  );
+  const source = readFileSync(new URL(`${file}`, import.meta.url), "utf8");
   return [...source.matchAll(/Events\.emit\(([^;]*?)\);/gs)].map(([, list]) => {
     const parts = list.split(",").map((part) => part.trim());
     const literal = (part) => (/^"[^"]*"$/.test(part) ? part.slice(1, -1) : "x");
@@ -111,13 +122,18 @@ function emittedBy(file) {
 }
 
 describe("isPeerEvent", () => {
-  it.each(["Station.java", "Csms.java"])("accepts every event %s emits", (file) => {
+  it.each([
+    "java-oca/src/main/java/interop/Station.java",
+    "java-oca/src/main/java/interop/Csms.java",
+    "java-cxf/src/main/java/interop/Station.java",
+    "java-cxf/src/main/java/interop/ChargePoint.java",
+  ])("accepts every event %s emits", (file) => {
     const events = emittedBy(file);
     expect(events.length).toBeGreaterThan(0);
     for (const event of events) expect([event, isPeerEvent(event)]).toEqual([event, true]);
   });
   it("reads a confirmation as Station.java writes it", () => {
-    const confirmation = emittedBy("Station.java").find(
+    const confirmation = emittedBy("java-oca/src/main/java/interop/Station.java").find(
       (event) => event.outcome === "confirmation",
     );
     expect(confirmation).toEqual({
@@ -476,6 +492,59 @@ describe("ocaCsms", () => {
     ["a session", { ...passing, sdk: [{ event: "session-opened" }] }],
   ])("refuses %s", (_, result) => {
     expect(ocaCsms(result)).not.toEqual([]);
+  });
+});
+
+describe("cxfCsms", () => {
+  const passing = JSON.parse(
+    readFileSync(
+      new URL("../../../docs/interop/evidence/soap/C-cxf-16.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  const edit = (change) => {
+    const result = structuredClone(passing);
+    change(result);
+    return result;
+  };
+  it("accepts the committed evidence", () => {
+    expect(cxfCsms(passing)).toEqual([]);
+  });
+  it.each([
+    ["a boot not Accepted", (r) => (r.peer[1].confirmation = "Rejected")],
+    [
+      "a CALL of the station failed",
+      (r) => (r.peer[2] = { ...r.peer[2], outcome: "error", error: "x" }),
+    ],
+    ["a CALL of the station missing", (r) => r.peer.splice(3, 1)],
+    ["a request not received", (r) => r.peer.splice(6, 1)],
+    ["no done", (r) => r.peer.pop()],
+    ["an answer with a Fault", (r) => (r.answers[1] = { status: 400, fault: { code: "Sender" } })],
+    [
+      "a second session",
+      (r) => r.sdk.push({ event: "logical-connection-opened", identity: "CP-CXF" }),
+    ],
+    [
+      "a session closed",
+      (r) => r.sdk.push({ event: "logical-connection-closed", identity: "CP-CXF" }),
+    ],
+    ["another configuration value", (r) => (r.sdkCalls[0].value.configurationKey[0].value = "60")],
+    ["an added configuration key", (r) => r.sdkCalls[0].value.configurationKey.push({ key: "x" })],
+    ["a configuration member more", (r) => (r.sdkCalls[0].value.configurationKey[0].extra = 1)],
+    ["a Reset Rejected", (r) => (r.sdkCalls[1].status = "Rejected")],
+    ["a Reset failed", (r) => (r.sdkCalls[1] = { action: "Reset", ok: false, kind: "remote" })],
+    ["ClearCache answered", (r) => (r.sdkCalls[2] = { action: "ClearCache", ok: true })],
+    [
+      "ClearCache failed otherwise",
+      (r) => (r.sdkCalls[2] = { action: "ClearCache", ok: false, kind: "outcome-unknown" }),
+    ],
+    ["a callback missing", (r) => r.callbacks.pop()],
+    ["a callback uncorrelated", (r) => (r.callbacks[0].relatesTo = "urn:other")],
+    ["a request missing", (r) => r.exchanges.pop()],
+    ["a request uncorrelated", (r) => (r.exchanges[1].relatesTo = undefined)],
+    ["a request answered with another action", (r) => (r.exchanges[0].answerAction = "/Other")],
+  ])("refuses %s", (_, change) => {
+    expect(cxfCsms(edit(change))).not.toEqual([]);
   });
 });
 

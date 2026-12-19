@@ -2,7 +2,7 @@
 
 The OCPP-S transport of the SOAP package ([SOAP codec](../soap.md#endpoints),
 [#31](https://github.com/open-ocpp-stack/ocpp-ts/issues/31)) is run against
-two independent OCPP 1.6S implementations, in two different roles:
+independent OCPP 1.6S implementations, in both roles:
 
 - [SteVe](https://github.com/steve-community/steve) 3.15.0 is the reference
   CSMS. Its cell passes only when every exchange succeeds.
@@ -12,24 +12,34 @@ two independent OCPP 1.6S implementations, in two different roles:
   cells pass only when no exchange succeeds, on either side. A peer that
   starts to interoperate changes the evidence and fails the run: it never
   passes silently.
+- A station that [Apache CXF](https://cxf.apache.org/) 4.2.5 generates from
+  the pinned OCA 1.6 WSDLs ([`java-cxf/`](../../scripts/interop/soap/java-cxf/))
+  is the external station of the SDK's CSMS. Its cell passes only when the
+  exchanges it is expected to complete all succeed, and the one it is expected
+  to fail is refused the way the SDK refuses it.
 
 A compatibility profile that would accept Java-OCA-OCPP's deviations is
 [#337](https://github.com/open-ocpp-stack/ocpp-ts/issues/337), not
 implemented. The nominal station path passes against SteVe in CI (`S-steve-16`),
-and so do SteVe's callbacks to the station (`S-steve-16-callback`); the
-CSMS role has no positive peer yet, so
-[#30](https://github.com/open-ocpp-stack/ocpp-ts/issues/30) stays open.
+and so do SteVe's callbacks to the station (`S-steve-16-callback`). The
+CSMS role passes against the CXF station (`C-cxf-16`), its requests and the
+CSMS's callbacks. That station is a WSDL-generated stack, not a charge point
+product, and its SOAP stack is SteVe's, so it shows that the CSMS role reads
+and writes the WSDLs' wire as a second implementation does. It is not
+evidence about any station on the market: no charge point product has a
+cell.
 
 ## Cells
 
-| Cell                     | SDK role | Peer                                             | Exchanges                                                                                        | Expected                                                                                                                                                                                                                                                                                  | Evidence                                                                   |
-| ------------------------ | -------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `S-steve-16`             | Station  | SteVe 3.15.0 CSMS, by digest in the compose file | BootNotification (Accepted), Heartbeat, StatusNotification                                       | the three CALLs answered, once each, in order                                                                                                                                                                                                                                             | [`S-steve-16.json`](evidence/soap/S-steve-16.json)                         |
-| `S-steve-16-callback`    | Station  | SteVe 3.15.0 CSMS, by digest in the compose file | the three CALLs of `S-steve-16`, then SteVe calls the station back: GetConfiguration, ClearCache | the CALLs answered; GetConfiguration handled once and read back by SteVe; ClearCache refused by the handler, a `Receiver` Fault on 500, reported by SteVe as a CXF `SoapFault` exception; every answer relates to its request's MessageID, every request addressed to the advertised From | [`S-steve-16-callback.json`](evidence/soap/S-steve-16-callback.json)       |
-| `S-steve-16-unknown`     | Station  | SteVe 3.15.0 CSMS, by digest in the compose file | BootNotification, Heartbeat, StatusNotification, from a station SteVe does not know              | boot Rejected; Heartbeat and StatusNotification each refused as SteVe refuses an unknown station                                                                                                                                                                                          | [`S-steve-16-unknown.json`](evidence/soap/S-steve-16-unknown.json)         |
-| `S-steve-16-unknown-cxf` | Station  | SteVe 3.15.0 CSMS, by digest in the compose file | the CALLs of `S-steve-16-unknown`, with `soap: { cxfFaults: true }`                              | boot Rejected; Heartbeat and StatusNotification each read as SteVe's `Sender`/`SecurityError` Fault, `remote`, with the deviations `cxf-fault-action` and `sender-on-500`                                                                                                                 | [`S-steve-16-unknown-cxf.json`](evidence/soap/S-steve-16-unknown-cxf.json) |
-| `S-oca-16`               | Station  | Java-OCA-OCPP `ocpp16s` 2.0 CSMS                 | BootNotification, Heartbeat, StatusNotification                                                  | a session opened; each of the three CALLs lost (`outcome-unknown`)                                                                                                                                                                                                                        | [`S-oca-16.json`](evidence/soap/S-oca-16.json)                             |
-| `C-oca-16`               | CSMS     | Java-OCA-OCPP `ocpp16s` 2.0 station              | BootNotification, Heartbeat                                                                      | both requests answered 400 `Sender`/`ActionNotSupported`; neither CALL of the station confirmed                                                                                                                                                                                           | [`C-oca-16.json`](evidence/soap/C-oca-16.json)                             |
+| Cell                     | SDK role | Peer                                                              | Exchanges                                                                                                     | Expected                                                                                                                                                                                                                                                                                                              | Evidence                                                                   |
+| ------------------------ | -------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `S-steve-16`             | Station  | SteVe 3.15.0 CSMS, by digest in the compose file                  | BootNotification (Accepted), Heartbeat, StatusNotification                                                    | the three CALLs answered, once each, in order                                                                                                                                                                                                                                                                         | [`S-steve-16.json`](evidence/soap/S-steve-16.json)                         |
+| `S-steve-16-callback`    | Station  | SteVe 3.15.0 CSMS, by digest in the compose file                  | the three CALLs of `S-steve-16`, then SteVe calls the station back: GetConfiguration, ClearCache              | the CALLs answered; GetConfiguration handled once and read back by SteVe; ClearCache refused by the handler, a `Receiver` Fault on 500, reported by SteVe as a CXF `SoapFault` exception; every answer relates to its request's MessageID, every request addressed to the advertised From                             | [`S-steve-16-callback.json`](evidence/soap/S-steve-16-callback.json)       |
+| `S-steve-16-unknown`     | Station  | SteVe 3.15.0 CSMS, by digest in the compose file                  | BootNotification, Heartbeat, StatusNotification, from a station SteVe does not know                           | boot Rejected; Heartbeat and StatusNotification each refused as SteVe refuses an unknown station                                                                                                                                                                                                                      | [`S-steve-16-unknown.json`](evidence/soap/S-steve-16-unknown.json)         |
+| `S-steve-16-unknown-cxf` | Station  | SteVe 3.15.0 CSMS, by digest in the compose file                  | the CALLs of `S-steve-16-unknown`, with `soap: { cxfFaults: true }`                                           | boot Rejected; Heartbeat and StatusNotification each read as SteVe's `Sender`/`SecurityError` Fault, `remote`, with the deviations `cxf-fault-action` and `sender-on-500`                                                                                                                                             | [`S-steve-16-unknown-cxf.json`](evidence/soap/S-steve-16-unknown-cxf.json) |
+| `S-oca-16`               | Station  | Java-OCA-OCPP `ocpp16s` 2.0 CSMS                                  | BootNotification, Heartbeat, StatusNotification                                                               | a session opened; each of the three CALLs lost (`outcome-unknown`)                                                                                                                                                                                                                                                    | [`S-oca-16.json`](evidence/soap/S-oca-16.json)                             |
+| `C-oca-16`               | CSMS     | Java-OCA-OCPP `ocpp16s` 2.0 station                               | BootNotification, Heartbeat                                                                                   | both requests answered 400 `Sender`/`ActionNotSupported`; neither CALL of the station confirmed                                                                                                                                                                                                                       | [`C-oca-16.json`](evidence/soap/C-oca-16.json)                             |
+| `C-cxf-16`               | CSMS     | a station generated by Apache CXF 4.2.5 from the pinned 1.6 WSDLs | BootNotification, Heartbeat, StatusNotification; then the CSMS calls back GetConfiguration, Reset, ClearCache | the station's three CALLs confirmed (boot Accepted), one session; GetConfiguration and Reset answered as the station answers them; ClearCache refused by the station with an exception, whose CXF Fault the SDK refuses (`invalid-response`, `action-mismatch`); every request and callback answered on its MessageID | [`C-cxf-16.json`](evidence/soap/C-cxf-16.json)                             |
 
 SteVe registers an unknown station at its WebSocket handshake only. Over
 SOAP, the BootNotification of a station missing from its database is
@@ -117,6 +127,29 @@ What the negative cells show today:
   body of a Central System operation in the Charge Point namespace. The
   station's CALLs time out; no logical session is opened.
 
+## The CXF station
+
+[`java-cxf/`](../../scripts/interop/soap/java-cxf/) is a station whose
+classes CXF's `wsdl2java` generates from the two pinned 1.6 WSDLs.
+[`extract-wsdl.py`](../../scripts/interop/soap/extract-wsdl.py) writes them
+from the OCA archive and checks the archive's digest and each WSDL's against
+the provenance manifest, or reads loose copies with `--wsdl-dir` and checks
+those. It sends its CALLs with WS-Addressing 1.0 and a `wsa:From` naming its
+own ChargePointService, which the cell's callback policy accepts for that
+address and identity only. Of the CSMS's three callbacks, it answers
+GetConfiguration and Reset and refuses ClearCache by throwing an exception.
+
+That refusal shows the limit of the opt-in reading of CXF Faults
+([#341](https://github.com/open-ocpp-stack/ocpp-ts/issues/341)): CXF names an
+undeclared fault after the exception thrown, so this Fault's action is
+`urn://Ocpp/Cp/2015/10/:ChargePointService:ClearCache:Fault:UnsupportedOperationException`,
+not SteVe's `...:Fault:SoapFault`. The SDK refuses it as `action-mismatch`,
+the default; the cell runs without the option.
+
+Measured with this station: the SDK's CSMS answers its requests 200 with the
+response action and `RelatesTo` of each request, and its callbacks reach the
+`From` address, each answered on its `MessageID`.
+
 ## Why Java-OCA-OCPP is negative evidence
 
 Measured on `eu.chargetime.ocpp:ocpp16s:2.0`, its wire deviates from the OCPP
@@ -155,6 +188,14 @@ for cell in S-oca-16 C-oca-16; do
 done
 ```
 
+The CXF station needs the same JDK and Maven, and the OCA download host (or
+`--wsdl-dir` with copies of the two WSDLs, whose digests are still checked):
+
+```sh
+mise exec -- node scripts/interop/soap/run-soap.mjs <cxf-output-directory> --peer cxf
+diff -u docs/interop/evidence/soap/C-cxf-16.json <cxf-output-directory>/evidence/C-cxf-16.json
+```
+
 SteVe needs Docker and access to GHCR. Its
 [compose file](../../scripts/interop/soap/steve/compose.yaml) pins the same
 images, by digest, as the Open OCPP TCK's SteVe driver, publishes the
@@ -174,7 +215,7 @@ docker compose -f scripts/interop/soap/steve/compose.yaml down --volumes
 ```
 
 Each run writes the cells of one peer, so compare each with its own files;
-CI compares both runs together with the whole directory. `--write-evidence`
+CI compares the three runs together with the whole directory. `--write-evidence`
 copies the cells of a run that passed to [`evidence/soap/`](evidence/soap/),
 and copies nothing when any cell failed. The harness exits 1 when a cell
 failed, a peer failed or the Java peers did not build, 2 on a usage error.

@@ -3,11 +3,17 @@
 // normalised evidence of each cell.
 //
 //   bun run build
-//   node scripts/interop/soap/run-soap.mjs NEW_OUTPUT_DIRECTORY [--write-evidence] [--peer java|steve]
+//   node scripts/interop/soap/run-soap.mjs NEW_OUTPUT_DIRECTORY [--write-evidence] [--peer java|steve|cxf] [--wsdl-dir DIR]
 //
 // SteVe (scripts/interop/soap/steve/compose.yaml, up beforehand) is the
 // reference CSMS: its cell asserts that every exchange succeeds. The cells of
 // the peer named by `--peer` run, Java-OCA-OCPP's by default.
+//
+// The CXF station (scripts/interop/soap/java-cxf) is the positive external
+// station for the SDK's CSMS: Apache CXF generates it from the pinned OCA 1.6
+// WSDLs, which extract-wsdl.py writes after checking their digests (fetched
+// from OCA, or read from `--wsdl-dir`). Its cell asserts every exchange the
+// station and the CSMS are expected to complete, and the one refusal measured.
 //
 // Java-OCA-OCPP is negative evidence (owner's decision, 2026-12-13; #337): its
 // wire is not OCPP-S 1.6 (WS-Addressing 2004/08, a bare `From`, a bare-UUID
@@ -26,9 +32,10 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const peers = join(root, "scripts", "interop", "soap", "java-oca");
+const cxfPeer = join(root, "scripts", "interop", "soap", "java-cxf");
 const committedEvidence = join(root, "docs", "interop", "evidence", "soap");
 const usage =
-  "Usage: node scripts/interop/soap/run-soap.mjs NEW_OUTPUT_DIRECTORY [--write-evidence] [--peer java|steve]";
+  "Usage: node scripts/interop/soap/run-soap.mjs NEW_OUTPUT_DIRECTORY [--write-evidence] [--peer java|steve|cxf] [--wsdl-dir DIR]";
 /** SteVe's OCPP-S endpoint, as compose.yaml publishes it. */
 const STEVE_URL = "http://127.0.0.1:8180/steve/services/CentralSystemService";
 // SteVe's REST API for CSMS-initiated operations (since 3.x), Basic auth.
@@ -50,22 +57,33 @@ const CALL_MS = 5_000;
 /** How long a cell may last before it is a failure. */
 const CELL_MS = 60_000;
 
-/** `{ out, writeEvidence, peer }`, or a TypeError on misuse. */
+/** `{ out, writeEvidence, peer, wsdlDir? }`, or a TypeError on misuse. */
 export function parseArguments(argv) {
   const positional = [];
   let writeEvidence = false;
   let peer;
+  let wsdlDir;
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
     if (argument === "--write-evidence") writeEvidence = true;
     else if (argument === "--peer" && peer === undefined) {
       peer = argv[(index += 1)];
-      if (peer !== "java" && peer !== "steve") throw new TypeError(usage);
+      if (peer !== "java" && peer !== "steve" && peer !== "cxf") throw new TypeError(usage);
+    } else if (argument === "--wsdl-dir" && wsdlDir === undefined) {
+      wsdlDir = argv[(index += 1)];
+      if (wsdlDir === undefined || wsdlDir.startsWith("--")) throw new TypeError(usage);
     } else if (argument.startsWith("--")) throw new TypeError(usage);
     else positional.push(argument);
   }
   if (positional.length !== 1) throw new TypeError(usage);
-  return { out: positional[0], writeEvidence, peer: peer ?? "java" };
+  // The WSDLs are the CXF station's alone.
+  if (wsdlDir !== undefined && peer !== "cxf") throw new TypeError(usage);
+  return {
+    out: positional[0],
+    writeEvidence,
+    peer: peer ?? "java",
+    ...(wsdlDir !== undefined && { wsdlDir }),
+  };
 }
 
 /**
@@ -344,6 +362,42 @@ function build() {
   ].join(":");
 }
 
+/**
+ * Builds the CXF station: the pinned 1.6 WSDLs written by extract-wsdl.py
+ * (digests checked), then wsdl2java and the classes. Its classpath.
+ */
+function buildCxf(wsdlDir) {
+  const wsdl = join(cxfPeer, "target", "wsdl");
+  const extract = spawnSync(
+    "python3",
+    [
+      "-B",
+      join(root, "scripts", "interop", "soap", "extract-wsdl.py"),
+      wsdl,
+      ...(wsdlDir === undefined ? [] : ["--wsdl-dir", wsdlDir]),
+    ],
+    { stdio: ["ignore", "inherit", "inherit"] },
+  );
+  if (extract.status !== 0) throw new Error("The pinned 1.6 WSDLs could not be written");
+  const run = spawnSync(
+    "mvn",
+    [
+      "-q",
+      "-B",
+      `-Dwsdl.dir=${wsdl}`,
+      "package",
+      "dependency:build-classpath",
+      "-Dmdep.outputFile=target/classpath.txt",
+    ],
+    { cwd: cxfPeer, stdio: ["ignore", "inherit", "inherit"] },
+  );
+  if (run.status !== 0) throw new Error("The CXF station did not build");
+  return [
+    join(cxfPeer, "target", "cxf-ocpp16s-station-0.jar"),
+    readFileSync(join(cxfPeer, "target", "classpath.txt"), "utf8").trim(),
+  ].join(":");
+}
+
 const within = (promise, ms, what) =>
   Promise.race([
     promise,
@@ -351,6 +405,30 @@ const within = (promise, ms, what) =>
       setTimeout(() => reject(new Error(`${what} took more than ${ms} ms`)), ms).unref(),
     ),
   ]);
+
+/** What the SDK recorded of one CALL: its status, or how it failed. */
+const outcome = (action, result) =>
+  result.ok
+    ? {
+        action,
+        ok: true,
+        ...(result.value.status !== undefined && { status: result.value.status }),
+      }
+    : {
+        action,
+        ok: false,
+        kind: result.error.kind,
+        // The SDK's own words, or the code and subcodes of a Fault.
+        ...(typeof result.error.message === "string" && { message: result.error.message }),
+        ...(result.error.code !== undefined && { code: result.error.code }),
+        ...(result.error.details?.subcodes && {
+          subcodes: result.error.details.subcodes.map(({ local }) => local),
+        }),
+        // What a tolerance read that the protocol does not allow (#341).
+        ...(result.error.details?.deviations && {
+          deviations: result.error.details.deviations,
+        }),
+      };
 
 /**
  * The SDK's station calling `csmsUrl`, its own service on `host`, advertised
@@ -408,28 +486,6 @@ async function station(
   });
   scope.defer(() => created.close());
   if (prepare !== undefined) prepare(created.session);
-  const outcome = (action, result) =>
-    result.ok
-      ? {
-          action,
-          ok: true,
-          ...(result.value.status !== undefined && { status: result.value.status }),
-        }
-      : {
-          action,
-          ok: false,
-          kind: result.error.kind,
-          // The SDK's own words, or the code and subcodes of a Fault.
-          ...(typeof result.error.message === "string" && { message: result.error.message }),
-          ...(result.error.code !== undefined && { code: result.error.code }),
-          ...(result.error.details?.subcodes && {
-            subcodes: result.error.details.subcodes.map(({ local }) => local),
-          }),
-          // What a tolerance read that the protocol does not allow (#341).
-          ...(result.error.details?.deviations && {
-            deviations: result.error.details.deviations,
-          }),
-        };
   const sdkEvents = [];
   for (const [action, payload] of [
     ["BootNotification", { chargePointVendor: "ocpp-ts", chargePointModel: "interop" }],
@@ -703,6 +759,89 @@ async function csmsCell(scope, classpath) {
   return { sdk: events, answers, peer: peer.events };
 }
 
+/**
+ * C-cxf-16: the CXF station calls the SDK's CSMS, which then calls it back:
+ * GetConfiguration and Reset, which it answers, and ClearCache, which it
+ * refuses with an exception.
+ */
+async function cxfCsmsCell(scope, classpath) {
+  const { call, onCall, onEvent } = await sdk("rpc/index.js");
+  const { createSoapCsms, defineSoapOffer } = await soap("transport.js");
+  const answers = [];
+  const exchanges = [];
+  const events = [];
+  const callbacks = [];
+  let session;
+  const csms = createSoapCsms({
+    offers: [defineSoapOffer()],
+    authenticate: () => ({}),
+    authorizeIdentity: (_, identity) => identity === CXF_IDENTITY,
+    acceptCallback: (identity, url) => identity === CXF_IDENTITY && url === callbackUrl,
+    allowInsecureHttp: true,
+    deadlines: { responseMs: CALL_MS },
+    fetch: async (url, init) => {
+      const response = await fetch(url, init);
+      callbacks.push(exchangeOf(init.body, await response.clone().text()));
+      return response;
+    },
+    onSession: (opened) => {
+      session = opened;
+      onCall(opened, "BootNotification", () => ({
+        status: "Accepted",
+        currentTime: new Date().toISOString(),
+        interval: 300,
+      }));
+      onCall(opened, "Heartbeat", () => ({ currentTime: new Date().toISOString() }));
+      onCall(opened, "StatusNotification", () => ({}));
+    },
+  });
+  for (const type of ["logical-connection-opened", "logical-connection-closed"]) {
+    onEvent(csms.endpoint, type, (event) => events.push({ event: type, identity: event.identity }));
+  }
+  scope.defer(() => csms.close());
+  scope.open();
+  const server = await serveSoap(csms.handle, answers, "127.0.0.1", exchanges);
+  scope.defer(() => closeServer(server));
+  const own = await freePort();
+  const callbackUrl = `http://127.0.0.1:${own}/cp`;
+  const peer = runPeer(scope, classpath, "interop.Station", [
+    `http://127.0.0.1:${portOf(server)}/`,
+    callbackUrl,
+    CXF_IDENTITY,
+    String(CXF_CALLBACKS.length),
+    String(CELL_MS / 2),
+  ]);
+  await peer.waitFor(
+    (event) => event.event === "call-result" && event.action === "StatusNotification",
+    CELL_MS / 2,
+    "its StatusNotification",
+  );
+  if (session === undefined) throw new HarnessError("The CSMS opened no session for the station");
+  const sdkCalls = [];
+  for (const [action, payload] of CXF_CALLBACKS) {
+    scope.open();
+    const result = await call(session, action, payload);
+    sdkCalls.push({ ...outcome(action, result), ...(result.ok && { value: result.value }) });
+  }
+  // The station must run to its end: a crash or a hang is no evidence.
+  await peer.finished(CELL_MS);
+  if (peer.events.at(-1)?.event !== "done") {
+    throw new HarnessError("interop.Station (CXF) exited without its done event");
+  }
+  return { sdk: events, answers, exchanges, sdkCalls, callbacks, peer: peer.events };
+}
+
+/** The identity of the CXF station. */
+const CXF_IDENTITY = "CP-CXF";
+/** The CALLs of the SDK's CSMS to the CXF station, in order, once each. */
+export const CXF_CALLBACKS = [
+  ["GetConfiguration", {}],
+  ["Reset", { type: "Soft" }],
+  ["ClearCache", {}],
+];
+/** What the CXF station answers GetConfiguration. */
+const CXF_CONFIGURATION = { key: "HeartbeatInterval", readonly: false, value: "300" };
+
 /** The CALLs of the SDK's station in every station cell, in order, once each. */
 export const STATION_ACTIONS = ["BootNotification", "Heartbeat", "StatusNotification"];
 /** The CALLs of the Java station, in order, once each. */
@@ -956,6 +1095,112 @@ export function ocaCsms(result) {
   return problems;
 }
 
+/**
+ * C-cxf-16: the station's three CALLs confirmed (the boot Accepted), each
+ * answered 200; one session; GetConfiguration and Reset answered as the
+ * station answers them; ClearCache's CXF Fault refused, as the SDK refuses a
+ * Fault with an action OCPP-S does not define; every callback answered on its
+ * request's MessageID.
+ */
+export function cxfCsms(result) {
+  const results = result.peer.filter((event) => event.event === "call-result");
+  const problems = sameActions(
+    "the station's CALLs",
+    results.map(({ action }) => action),
+    STATION_ACTIONS,
+  );
+  const confirmations = {
+    BootNotification: "Accepted",
+    Heartbeat: "HeartbeatResponse",
+    StatusNotification: "StatusNotificationResponse",
+  };
+  for (const event of results) {
+    if (event.outcome !== "confirmation" || event.confirmation !== confirmations[event.action]) {
+      problems.push(`the station's ${event.action} ended ${JSON.stringify(event)}`);
+    }
+  }
+  problems.push(
+    ...sameActions(
+      "the station's requests received",
+      result.peer.filter((event) => event.event === "call-received").map(({ action }) => action),
+      CXF_CALLBACKS.map(([action]) => action),
+    ),
+  );
+  if (result.peer.at(-1)?.event !== "done") problems.push("the station did not report done");
+  if (
+    result.answers.length !== STATION_ACTIONS.length ||
+    result.answers.some((answer) => answer.status !== 200 || answer.fault !== undefined)
+  ) {
+    problems.push(`the SDK answered ${JSON.stringify(result.answers)}`);
+  }
+  if (
+    JSON.stringify(result.sdk) !==
+    JSON.stringify([{ event: "logical-connection-opened", identity: CXF_IDENTITY }])
+  ) {
+    problems.push(`the CSMS's sessions were ${JSON.stringify(result.sdk)}`);
+  }
+  problems.push(
+    ...sameActions(
+      "the SDK's CALLs",
+      result.sdkCalls.map(({ action }) => action),
+      CXF_CALLBACKS.map(([action]) => action),
+    ),
+  );
+  const [configuration, reset, clear] = result.sdkCalls;
+  const keys = configuration?.value?.configurationKey;
+  if (
+    !configuration?.ok ||
+    keys?.length !== 1 ||
+    Object.keys(keys[0]).sort().join(",") !== "key,readonly,value" ||
+    keys[0].key !== CXF_CONFIGURATION.key ||
+    keys[0].readonly !== CXF_CONFIGURATION.readonly ||
+    keys[0].value !== CXF_CONFIGURATION.value
+  ) {
+    problems.push(`GetConfiguration ended ${JSON.stringify(configuration)}`);
+  }
+  if (!reset?.ok || reset.status !== "Accepted") {
+    problems.push(`Reset ended ${JSON.stringify(reset)}`);
+  }
+  if (
+    clear === undefined ||
+    clear.ok ||
+    clear.kind !== "invalid-response" ||
+    clear.message !== "The response was refused: action-mismatch"
+  ) {
+    problems.push(`ClearCache ended ${JSON.stringify(clear)}`);
+  }
+  problems.push(
+    ...sameActions(
+      "the callbacks sent",
+      result.callbacks.map(({ action }) => action),
+      CXF_CALLBACKS.map(([action]) => `/${action}`),
+    ),
+  );
+  problems.push(
+    ...sameActions(
+      "the station's requests answered",
+      result.exchanges.map(({ action }) => action),
+      STATION_ACTIONS.map((action) => `/${action}`),
+    ),
+  );
+  for (const [who, exchanges] of [
+    ["the station", result.callbacks],
+    ["the CSMS", result.exchanges],
+  ]) {
+    for (const exchange of exchanges) {
+      if (exchange.messageId === undefined || exchange.relatesTo !== exchange.messageId) {
+        problems.push(`${who} answered ${exchange.action} on ${exchange.relatesTo}`);
+      }
+    }
+  }
+  for (const exchange of result.exchanges) {
+    if (exchange.answerAction !== `${exchange.action}Response`) {
+      problems.push(`the CSMS answered ${exchange.action} with ${exchange.answerAction}`);
+    }
+  }
+  return problems;
+}
+
 export const cells = [
   {
     id: "S-oca-16",
@@ -1005,6 +1250,14 @@ export const cells = [
     run: steveUnknownCxfCell,
     expect: steveUnknownCxf,
   },
+  {
+    id: "C-cxf-16",
+    of: "cxf",
+    peer: "apache-cxf-4.2.5",
+    sdkRole: "csms",
+    run: cxfCsmsCell,
+    expect: cxfCsms,
+  },
 ];
 
 async function main(argv) {
@@ -1023,7 +1276,12 @@ async function main(argv) {
   mkdirSync(evidence, { recursive: true });
   let failed = false;
   const chosen = cells.filter((cell) => cell.of === options.peer);
-  const classpath = options.peer === "java" ? build() : undefined;
+  const classpath =
+    options.peer === "java"
+      ? build()
+      : options.peer === "cxf"
+        ? buildCxf(options.wsdlDir)
+        : undefined;
   for (const cell of chosen) {
     const scope = createScope();
     // A cell that throws at once (registerAtSteve) rejects like any other.
