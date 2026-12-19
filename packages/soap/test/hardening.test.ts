@@ -465,7 +465,7 @@ describe("the encoder", () => {
       });
     expect(meter(sparse)).toEqual({
       ok: false,
-      error: { reason: "invalid-payload", path: "/meterValue/1" },
+      error: { reason: "invalid-payload", path: "/meterValue/1", constraint: "type" },
     });
     for (const timestamp of [
       "t",
@@ -482,7 +482,7 @@ describe("the encoder", () => {
     ]) {
       expect(meter([{ timestamp, sampledValue: sampled }])).toEqual({
         ok: false,
-        error: { reason: "invalid-payload", path: "/meterValue/0/timestamp" },
+        error: { reason: "invalid-payload", path: "/meterValue/0/timestamp", constraint: "type" },
       });
     }
   });

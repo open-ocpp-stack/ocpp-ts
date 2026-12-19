@@ -1,6 +1,6 @@
 // What a session makes of the messages it receives.
 import { deepFreeze } from "../model/deep-freeze.js";
-import type { Result } from "../model/index.js";
+import type { Result, Role } from "../model/index.js";
 import type { PayloadKind, ValidationContext, ValidationFailure } from "../validation/index.js";
 import { boundId, isObject, isRpcErrorCode, versionRules } from "../wire/frames.js";
 import type { Payload } from "../wire/index.js";
@@ -133,15 +133,35 @@ function outcomeOf({ message, payload }: Answer): InboundOutcome {
     : callError(message.code as CallError["code"], message.description, given);
 }
 
-/** Why `payload` is invalid. Throws when a schema of the offer is malformed. */
+/** The validation of an offer, with the requester a binding check needs (ADR 0020). */
+type TargetedValidate = (
+  action: string,
+  kind: PayloadKind<ActionScope["version"]>,
+  payload: unknown,
+  context: ValidationContext | undefined,
+  requester: Role,
+) => ReturnType<OfferInternals["validator"]["validate"]>;
+
+/**
+ * Why `payload` is invalid, as the CALL that `requester` sent carries it: a
+ * request, or the response to it. Throws when a schema of the offer is malformed,
+ * or what a binding check throws or wrongly returns; never falls back.
+ */
 export function check(
   { validator }: OfferInternals,
   action: string,
   kind: PayloadKind<ActionScope["version"]>,
   payload: unknown,
+  requester: Role,
   context?: ValidationContext,
 ): Failure | undefined {
-  const checked = validator.validate(action, kind, payload, context);
+  const checked = (validator.validate as TargetedValidate)(
+    action,
+    kind,
+    payload,
+    context,
+    requester,
+  );
   return checked.ok ? undefined : checked.error;
 }
 
@@ -329,7 +349,8 @@ export function createInbound({
     const direction = kind === "response" ? "incoming-response" : "incoming-request";
     const accepts = (candidate: unknown) => {
       try {
-        return check(offer, action, kind, candidate, context) === undefined;
+        const requester = kind === "request" ? peer(role) : role;
+        return check(offer, action, kind, candidate, requester, context) === undefined;
       } catch {
         return false;
       }
@@ -360,7 +381,7 @@ export function createInbound({
       return invalidResponse("CALLRESULT payload is not a JSON object", payloadCode);
     }
     try {
-      const failure = check(offer, action, "response", payload, context);
+      const failure = check(offer, action, "response", payload, role, context);
       if (!failure) return { result: { ok: true, value: payload as Payload } };
       const { accepted, report } =
         review(action, "response", payload as Payload, failure, context) ?? {};
@@ -486,7 +507,10 @@ export function createInbound({
       if (!encoded.ok) return undefined;
       const { raw, payload, meta } = encoded.value;
       if (!fits(raw)) return undefined;
-      if (message.kind === "result" && check(offer, action, "response", payload, context)) {
+      if (
+        message.kind === "result" &&
+        check(offer, action, "response", payload, peer(role), context)
+      ) {
         return undefined;
       }
       return { message, raw, payload, meta };
@@ -604,7 +628,7 @@ export function createInbound({
     if (!isObject(payload)) return refusePayload(message, payloadCode);
     let failure: Failure | undefined;
     try {
-      failure = check(offer, action, kind === "call" ? "request" : "send", payload);
+      failure = check(offer, action, kind === "call" ? "request" : "send", payload, peer(role));
     } catch {
       tell({ type: "receive-error" });
       return refuse(message, "InternalError");

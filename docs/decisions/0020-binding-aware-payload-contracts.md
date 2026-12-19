@@ -95,12 +95,14 @@ const offer = defineSoapOffer({ extensions });
 ```
 
 `defineSoapOffer` is the only way to build the offer of `createSoapCsms` and
-`createSoapStation`; it takes `extensions` and `capture`, and neither `schemas` nor
-`compatibility` (D4). Applications still never import `/rpc/transport`. A SOAP
+`createSoapStation`; it takes `extensions`, and neither `schemas` nor
+`compatibility` (D4), nor `capture`: what a capture gets comes from a compatibility
+rule or a 2.1 CALLRESULTERROR, neither of which a 1.6 binding offer has (found in
+the implementation, 2026-12-19). Applications still never import `/rpc/transport`. A SOAP
 endpoint refuses, with a `TypeError`, an offer that `defineBindingOffer` did not create.
 
 **The SPI.** `/rpc/transport` exports `defineBindingOffer({ version: "1.6", binding:
-"soap", check, extensions?, capture? })`. It names no SOAP type; `check` is a function of
+"soap", check, actions, extensions? })`. It names no SOAP type; `check` is a function of
 JSON values:
 
 ```ts
@@ -137,7 +139,7 @@ type BindingCheck = (target: PayloadTarget, payload: Payload) => BindingDiagnost
   JSON Schema engine performs today. An offer of `defineOffer` keeps the schema engine,
   unchanged; an offer of `defineBindingOffer` uses its check. What follows is the same
   for both: the extension registries (DataTransfer `vendorId`/`messageId` schemas and
-  `dataEncoding`, with `decodedData`), `maxIssues`, the capture. The engine calls
+  `dataEncoding`, with `decodedData`), `maxIssues`. The engine calls
   `validate` only; no binding validator has a typed `parse` of its own.
 - Authorization runs first and is not the check's: an action the catalog refuses for
   the binding (`refusalOf`, `NotSupported` / `NotImplemented`) never reaches `check`.

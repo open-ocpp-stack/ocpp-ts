@@ -277,7 +277,10 @@ describe("encodeSoapRequest and encodeSoapResponse", () => {
       });
     const path = "/chargingSchedule/chargingSchedulePeriod/0/limit";
     for (const limit of [1e-7, 0.25, 0.1 + 0.2]) {
-      expect(encoded(limit)).toEqual({ ok: false, error: { reason: "invalid-payload", path } });
+      expect(encoded(limit)).toEqual({
+        ok: false,
+        error: { reason: "invalid-payload", path, constraint: "fractionDigits" },
+      });
     }
     expect(encoded(0.1).ok).toBe(true);
   });
@@ -294,32 +297,32 @@ describe("encodeSoapRequest and encodeSoapResponse", () => {
     const start = { connectorId: 1, idTag: "T", timestamp: "2026-12-12T20:00:00Z", meterStart: 0 };
     expect(refuse({ ...start, secret: "s3cr3t" })).toEqual({
       ok: false,
-      error: { reason: "invalid-payload", path: "/secret" },
+      error: { reason: "invalid-payload", path: "/secret", constraint: "element" },
     });
     const { idTag: _, ...withoutTag } = start;
     expect(refuse(withoutTag)).toEqual({
       ok: false,
-      error: { reason: "invalid-payload", path: "/idTag" },
+      error: { reason: "invalid-payload", path: "/idTag", constraint: "minOccurs" },
     });
     expect(refuse({ ...start, connectorId: "1" })).toEqual({
       ok: false,
-      error: { reason: "invalid-payload", path: "/connectorId" },
+      error: { reason: "invalid-payload", path: "/connectorId", constraint: "type" },
     });
     expect(refuse({ ...start, meterStart: 2 ** 31 })).toEqual({
       ok: false,
-      error: { reason: "invalid-payload", path: "/meterStart" },
+      error: { reason: "invalid-payload", path: "/meterStart", constraint: "type" },
     });
     expect(refuse({ ...start, meterStart: 1.5 })).toEqual({
       ok: false,
-      error: { reason: "invalid-payload", path: "/meterStart" },
+      error: { reason: "invalid-payload", path: "/meterStart", constraint: "type" },
     });
     expect(refuse({ ...start, idTag: "a\u0001b" })).toEqual({
       ok: false,
-      error: { reason: "invalid-text", path: "/idTag" },
+      error: { reason: "invalid-text", path: "/idTag", constraint: "type" },
     });
     expect(refuse([], "Heartbeat")).toEqual({
       ok: false,
-      error: { reason: "invalid-payload", path: "" },
+      error: { reason: "invalid-payload", path: "", constraint: "type" },
     });
     expect(
       refuse(
@@ -328,7 +331,11 @@ describe("encodeSoapRequest and encodeSoapResponse", () => {
       ),
     ).toEqual({
       ok: false,
-      error: { reason: "invalid-payload", path: "/meterValue/0/sampledValue/0/value" },
+      error: {
+        reason: "invalid-payload",
+        path: "/meterValue/0/sampledValue/0/value",
+        constraint: "minOccurs",
+      },
     });
     expect(
       refuse(
@@ -337,7 +344,11 @@ describe("encodeSoapRequest and encodeSoapResponse", () => {
       ),
     ).toEqual({
       ok: false,
-      error: { reason: "invalid-payload", path: "/meterValue/0/sampledValue" },
+      error: {
+        reason: "invalid-payload",
+        path: "/meterValue/0/sampledValue",
+        constraint: "minOccurs",
+      },
     });
   });
 
@@ -1177,7 +1188,7 @@ describe("decodeSoap", () => {
           payload: payload as never,
           addressing: { relatesTo: "m" },
         }),
-      ).toEqual({ ok: false, error: { reason: "invalid-payload", path } });
+      ).toEqual({ ok: false, error: { reason: "invalid-payload", path, constraint: "type" } });
     }
     expect(
       encodeSoapResponse(dialect, {
@@ -1188,7 +1199,11 @@ describe("decodeSoap", () => {
       }),
     ).toEqual({
       ok: false,
-      error: { reason: "invalid-payload", path: "/configurationKey/0/readonly" },
+      error: {
+        reason: "invalid-payload",
+        path: "/configurationKey/0/readonly",
+        constraint: "type",
+      },
     });
     expect(
       encodeSoapResponse(dialect, {

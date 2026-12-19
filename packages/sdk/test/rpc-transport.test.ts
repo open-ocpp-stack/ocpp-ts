@@ -28,8 +28,9 @@ import { createVirtualTime } from "../src/testing/index.js";
 import { connectMemory } from "../src/transports/memory.js";
 import { schemas as schemas16 } from "../src/validation/v16.js";
 import { accepted, boot, countingIds, offer16 } from "./session-peer.js";
+import { bindingOffer16 } from "./binding-offer.js";
 
-const soap16 = defineOffer({ version: "1.6", binding: "soap", schemas: schemas16 });
+const soap16 = bindingOffer16();
 
 /** A channel that writes each message as its JSON, and whose peer the test plays. */
 function fakeChannel(

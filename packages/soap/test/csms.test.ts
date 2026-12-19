@@ -1,9 +1,9 @@
 // The CSMS of OCPP 1.6S (ADR 0019): the five steps of a request, the callback
 // address and its SSRF rules, the sessions and their expiry.
+import { defineSoapOffer } from "../src/offer.js";
 import { describe, expect, it } from "vite-plus/test";
-import { call, defineOffer, onCall, onEvent } from "@open-ocpp-stack/ocpp-ts/rpc";
+import { call, onCall, onEvent } from "@open-ocpp-stack/ocpp-ts/rpc";
 import type { EndpointEvent } from "@open-ocpp-stack/ocpp-ts/rpc";
-import { schemas } from "@open-ocpp-stack/ocpp-ts/validation/v16";
 import { createVirtualTime } from "../../sdk/src/testing/index.js";
 import type { SoapFetch, SoapFetchInit, SoapFetchResponse } from "../src/channel.js";
 import {
@@ -19,7 +19,7 @@ import { callbackAllowlist, createSoapCsms } from "../src/transport.js";
 import type { CallbackRefusedEvent, SoapCsmsOptions, SoapHttpRequest } from "../src/transport.js";
 import { dialect } from "../src/v16.js";
 
-const soap16 = defineOffer({ version: "1.6", binding: "soap", schemas });
+const soap16 = defineSoapOffer();
 const boot = { chargePointVendor: "Example", chargePointModel: "A" } as const;
 const accepted = {
   status: "Accepted",

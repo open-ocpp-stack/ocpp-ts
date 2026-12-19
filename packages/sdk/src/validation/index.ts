@@ -32,6 +32,7 @@ import type {
   SendPayloadOf,
   Version,
 } from "../model/index.js";
+import { deepFreeze } from "../model/deep-freeze.js";
 import { ACTION_NAME_LIMIT, cutText } from "../wire/frames.js";
 import { categoryCodes, categoryOf } from "./codes.js";
 import type { DiagnosticCategory, ValidationErrorCode } from "./codes.js";
@@ -51,15 +52,20 @@ import {
   dataTransferKey,
   decodeJsonData,
   PROPERTY_LOOKUP,
+  STRUCTURAL_CHECK,
   issuesAt,
 } from "./extensions.js";
 import type {
   ActionDescriptor,
+  BindingCheck,
+  BindingDiagnostic,
   CheckedData,
   DecodedData,
   ExtensionIssue,
   PropertyLookup,
+  PayloadTarget,
   PropertyLookupSink,
+  StructuralOptions,
   ValidationContext,
   ValidationExtensions,
 } from "./extensions.js";
@@ -403,8 +409,9 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
     keyword,
     rule,
     property,
+    category: given,
   }: Issue): ValidationDiagnostic<V> & DivergenceDiagnostic => {
-    const category = categorize(keyword);
+    const category = given ?? categorize(keyword);
     const found = {
       instancePath,
       keyword,
@@ -419,11 +426,31 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
   const warning = ({ instancePath, keyword, rule }: BrokenRule): SpecificationDivergenceWarning => {
     const { document, section } = rule.source;
     const category = categorize(keyword);
-    return { rule: rule.id, instancePath, keyword, category, source: { document, section } };
+    return {
+      rule: rule.id,
+      instancePath,
+      keyword,
+      category,
+      source: { document, section },
+    };
   };
 
-  /** Issues of the normative schema, else of a registered action, for `kind`. */
-  function normativeIssues(action: string, kind: PayloadKind<V>, payload: unknown) {
+  const structural = (options as StructuralOptions)[STRUCTURAL_CHECK];
+
+  /**
+   * Issues of the normative schema, else of a registered action, for `kind`; of
+   * the binding check instead, for a binding without schemas (ADR 0020).
+   */
+  function normativeIssues(
+    action: string,
+    kind: PayloadKind<V>,
+    payload: unknown,
+    requester: PayloadTarget["requester"] | undefined,
+  ): readonly Issue[] {
+    if (structural !== undefined) {
+      // A binding offer is of 1.6, whose kinds are a request and a response.
+      return bindingIssues(structural, action, kind as PayloadTarget["kind"], payload, requester);
+    }
     const table: Readonly<Record<string, object>> = schemas[kind];
     // Own keys only: `toString` or `__proto__` is an unknown action, not a schema.
     const validator = Object.hasOwn(table, action)
@@ -453,7 +480,10 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
     payload: unknown,
     context: ValidationContext | undefined,
     blocking: BrokenRules,
-  ): { readonly issues: readonly Issue[]; readonly decoded?: DecodedData | undefined } {
+  ): {
+    readonly issues: readonly Issue[];
+    readonly decoded?: DecodedData | undefined;
+  } {
     let decoded: DecodedData | undefined;
     const issues: Issue[] = [...blocking.issues];
     let { dropped } = blocking;
@@ -520,7 +550,10 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
         maxIssues,
       );
     }
-    return { issues: dropped ? [...issues, MAX_ISSUES_ISSUE] : issues, decoded };
+    return {
+      issues: dropped ? [...issues, MAX_ISSUES_ISSUE] : issues,
+      decoded,
+    };
   }
 
   const isKind = (kind: string): kind is PayloadKind<V> =>
@@ -531,6 +564,7 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
     kind: string,
     payload: unknown,
     context?: ValidationContext,
+    requester?: PayloadTarget["requester"],
   ): Checked<V, void> {
     if (typeof action !== "string") {
       throw new TypeError(`Action must be a string, got ${typeof action}`);
@@ -539,7 +573,7 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
       throw new TypeError(`OCPP ${version} has no ${JSON.stringify(kind)} payload kind`);
     }
     checkContext(context);
-    const normative = normativeIssues(action, kind, payload);
+    const normative = normativeIssues(action, kind, payload, requester);
     const isNormative = normative.length === 0;
     const broken = isNormative ? brokenRules(action, kind, payload) : NO_BROKEN_RULE;
     const blocking = level === "block" ? broken : NO_BROKEN_RULE;
@@ -550,7 +584,12 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
     const [first] = diagnostics;
     if (first === undefined) {
       const warnings = broken.issues.map(warning);
-      return { ok: true, value: undefined, ...(warnings.length > 0 && { warnings }), ...decoded };
+      return {
+        ok: true,
+        value: undefined,
+        ...(warnings.length > 0 && { warnings }),
+        ...decoded,
+      };
     }
     return {
       ok: false,
@@ -581,6 +620,54 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
   (options as PropertyLookupSink)[PROPERTY_LOOKUP]?.(lookup);
   // The overloads only narrow the payload type; one implementation serves them all.
   return Object.freeze({ version, validate, safeParse, parse }) as Validator<V, X>;
+}
+
+const bindingCategories: readonly unknown[] = [
+  "structure",
+  "occurrence",
+  "type",
+  "value",
+  "unknown-action",
+] satisfies BindingDiagnostic["category"][];
+
+/**
+ * The issue of what `check` returns for a payload, none when it is valid. A
+ * binding check has no fallback: what it throws is thrown, and a return that is
+ * neither `undefined` nor a diagnostic is a `TypeError` (ADR 0020). Only the
+ * fields of a diagnostic are kept, so nothing else the check gives reaches an event.
+ */
+function bindingIssues(
+  check: BindingCheck,
+  action: string,
+  kind: PayloadTarget["kind"],
+  payload: unknown,
+  requester: PayloadTarget["requester"] | undefined,
+): readonly Issue[] {
+  if (requester !== "station" && requester !== "csms") {
+    throw new TypeError("A binding check needs the role that sent the CALL");
+  }
+  // The payload is the engine's own, decoded from what the peer reads: frozen, it
+  // is the one the check saw.
+  const found: unknown = check(deepFreeze({ action, kind, requester }), deepFreeze(payload));
+  if (found === undefined) return [];
+  const { instancePath, keyword, category } = (found ?? {}) as Partial<BindingDiagnostic>;
+  if (
+    typeof found !== "object" ||
+    typeof instancePath !== "string" ||
+    !(instancePath === "" || instancePath.startsWith("/")) ||
+    typeof keyword !== "string" ||
+    keyword === "" ||
+    !bindingCategories.includes(category)
+  ) {
+    throw new TypeError("A binding check returned a malformed diagnostic");
+  }
+  return [
+    {
+      instancePath,
+      keyword,
+      category: category as BindingDiagnostic["category"],
+    },
+  ];
 }
 
 /** A malformed context is a programmer error, whatever the action. */

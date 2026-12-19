@@ -1,3 +1,4 @@
+import type { BindingDiagnostic } from "../validation/extensions.js";
 /** Reads the time. The two readings are independent. */
 export interface Clock {
   /** Monotonic time in milliseconds, for durations. Its origin is arbitrary. */
@@ -63,6 +64,24 @@ export interface TransportListener {
  */
 export class NotTransmittedError extends Error {
   override readonly name = "NotTransmittedError";
+}
+
+/**
+ * What a channel's `encode` gives when its binding cannot carry the payload of a
+ * CALL (ADR 0020): the CALL is refused as `invalid-payload`, never as
+ * `transport`. It names where and which constraint, never a value.
+ */
+export class PayloadRefusedError extends Error {
+  override readonly name = "PayloadRefusedError";
+  readonly diagnostic: BindingDiagnostic;
+
+  constructor(diagnostic: BindingDiagnostic) {
+    super(
+      `The binding refuses the payload: ${diagnostic.keyword} at ${JSON.stringify(diagnostic.instancePath)}`,
+    );
+    const { instancePath, keyword, category } = diagnostic;
+    this.diagnostic = Object.freeze({ instancePath, keyword, category });
+  }
 }
 
 /** One connection to a peer, which carries texts. */

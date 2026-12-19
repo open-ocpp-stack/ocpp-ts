@@ -49,14 +49,16 @@ const modules = [
   "station",
   "http",
   "callbacks",
+  "offer",
 ];
 // The SDK entry points a module may load at run time (ADR 0017): the channel
 // needs NotTransmittedError, whose `instanceof` the SDK's engine relies on, and
 // the bounded body reader, both from the transport SPI and from nowhere else.
-// The endpoints open sessions through it. The codec loads none. Any other
+// The endpoints open sessions through it, and a SOAP offer is defined through
+// it (ADR 0020). The codec loads none. Any other
 // import of the SDK is a type.
 const spi = ["@open-ocpp-stack/ocpp-ts/rpc/transport"];
-const runtimeImports = { channel: spi, csms: spi, station: spi, http: spi };
+const runtimeImports = { channel: spi, csms: spi, station: spi, http: spi, offer: spi };
 const expected = [
   "LICENSE",
   "README.md",
@@ -167,10 +169,9 @@ try {
   writeFileSync(
     join(consumer, "loop.mjs"),
     [
-      'import { defineOffer, call, onCall } from "@open-ocpp-stack/ocpp-ts/rpc";',
-      'import { schemas } from "@open-ocpp-stack/ocpp-ts/validation/v16";',
-      'import { createSoapCsms, createSoapStation } from "@open-ocpp-stack/ocpp-ts-soap/transport";',
-      'const offers = [defineOffer({ version: "1.6", binding: "soap", schemas })];',
+      'import { call, onCall } from "@open-ocpp-stack/ocpp-ts/rpc";',
+      'import { createSoapCsms, createSoapStation, defineSoapOffer } from "@open-ocpp-stack/ocpp-ts-soap/transport";',
+      "const offers = [defineSoapOffer()];",
       "const csms = createSoapCsms({",
       "  offers, authenticate: () => ({}), authorizeIdentity: () => true, acceptCallback: () => false,",
       '  onSession: (session) => onCall(session, "Heartbeat", () => ({ currentTime: "2026-01-01T00:00:00Z" })),',

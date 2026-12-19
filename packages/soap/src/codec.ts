@@ -7,6 +7,7 @@ import type {
   Role,
 } from "@open-ocpp-stack/ocpp-ts/model";
 import type { SoapDialect, SoapField, SoapService, SoapVersion } from "./dialect.js";
+import type { SoapConstraint } from "./validation.js";
 import {
   collapse,
   fractionDigitsOf,
@@ -172,6 +173,13 @@ export interface SoapEncodeFailure {
    * of the header refused.
    */
   readonly path?: string;
+  /**
+   * The XSD constraint an `invalid-payload` or `invalid-text` member breaks, as
+   * `validateSoapPayload` names it: `element` for a member the type does not have,
+   * `minOccurs` for a required one absent or an empty required list, `type` for a
+   * value outside its type (text XML cannot carry included), `fractionDigits`.
+   */
+  readonly constraint?: SoapConstraint;
 }
 
 export type SoapDecodeRefusal =
@@ -453,6 +461,7 @@ class EncodeError {
   constructor(
     readonly reason: SoapEncodeFailure["reason"],
     readonly path: string,
+    readonly constraint: SoapConstraint,
   ) {}
 }
 
@@ -469,7 +478,10 @@ function envelope(
   try {
     body = writeComplex(service, name, type, payload, "");
   } catch (error) {
-    if (error instanceof EncodeError) return fail({ reason: error.reason, path: error.path });
+    if (error instanceof EncodeError) {
+      const { reason, path, constraint } = error;
+      return fail({ reason, path, constraint });
+    }
     throw error;
   }
   return {
@@ -493,10 +505,10 @@ function writeComplex(
   path: string,
 ): string {
   const fields = service.types[type]!;
-  if (!isRecord(value)) throw new EncodeError("invalid-payload", path);
+  if (!isRecord(value)) throw new EncodeError("invalid-payload", path, "type");
   for (const key of Object.keys(value)) {
     if (!fields.some((field) => field.name === key)) {
-      throw new EncodeError("invalid-payload", pointer(path, key));
+      throw new EncodeError("invalid-payload", pointer(path, key), "element");
     }
   }
   let content = "";
@@ -505,16 +517,19 @@ function writeComplex(
     const at = pointer(path, field.name);
     if (member === undefined) {
       if (field.optional) continue;
-      throw new EncodeError("invalid-payload", at);
+      throw new EncodeError("invalid-payload", at, "minOccurs");
     }
     if (field.list) {
-      if (!Array.isArray(member) || (member.length === 0 && !field.optional)) {
-        throw new EncodeError("invalid-payload", at);
+      if (!Array.isArray(member)) throw new EncodeError("invalid-payload", at, "type");
+      if (member.length === 0 && !field.optional) {
+        throw new EncodeError("invalid-payload", at, "minOccurs");
       }
       // An index, not `forEach`: a hole of a sparse array is a missing item.
       for (let index = 0; index < member.length; index += 1) {
         content += writeField(service, field, member[index], pointer(at, index));
       }
+    } else if (Array.isArray(member)) {
+      throw new EncodeError("invalid-payload", at, "maxOccurs");
     } else content += writeField(service, field, member, at);
   }
   return `<o:${name}>${content}</o:${name}>`;
@@ -525,11 +540,11 @@ function writeField(service: SoapService, field: SoapField, value: unknown, path
     return writeComplex(service, field.name, field.type, value, path);
   }
   const text = writePrimitive(field.type, value);
-  if (text === undefined) throw new EncodeError("invalid-payload", path);
-  if (!isXmlText(text)) throw new EncodeError("invalid-text", path);
+  if (text === undefined) throw new EncodeError("invalid-payload", path, "type");
+  if (!isXmlText(text)) throw new EncodeError("invalid-text", path, "type");
   // The decoder decides fractionDigits on the text: written past it, it would not read back.
   if (field.fractionDigits !== undefined && fractionDigitsOf(text) > field.fractionDigits) {
-    throw new EncodeError("invalid-payload", path);
+    throw new EncodeError("invalid-payload", path, "fractionDigits");
   }
   return element(`o:${field.name}`, text);
 }

@@ -30,6 +30,7 @@ import { schemas as schemas15 } from "../src/validation/v15.js";
 import { schemas as schemas16 } from "../src/validation/v16.js";
 import { schemas as schemas201 } from "../src/validation/v201.js";
 import { schemas as schemas21 } from "../src/validation/v21.js";
+import { bindingOffer16 } from "./binding-offer.js";
 
 type Equal<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
@@ -415,11 +416,9 @@ function definitions() {
   defineOffer({ ...json, version: "1.2", schemas: schemas15 });
   // @ts-expect-error OCPP 1.5 has no SOAP offer.
   defineOffer({ version: "1.5", binding: "soap", schemas: schemas15 });
-  const soap: Offer<"1.6", "soap"> = defineOffer({
-    version: "1.6",
-    binding: "soap",
-    schemas: schemas16,
-  });
+  // @ts-expect-error defineOffer is JSON-only: a SOAP offer is defineSoapOffer's (ADR 0020).
+  defineOffer({ version: "1.6", binding: "soap", schemas: schemas16 });
+  const soap: Offer<"1.6", "soap"> = bindingOffer16();
   // @ts-expect-error A SOAP offer is no JSON offer.
   const _notJson: Offer<"1.6"> = soap;
   const json201 = defineOffer({ ...json, version: "2.0.1", schemas: schemas201 });
