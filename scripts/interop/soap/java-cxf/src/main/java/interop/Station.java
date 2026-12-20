@@ -29,7 +29,8 @@ import org.apache.cxf.ws.addressing.WSAddressingFeature;
  * CSMS's URL, the URL its own ChargePointService listens on and sends as
  * wsa:From, its identity, the number of CSMS requests to wait for and how long.
  * It sends BootNotification, Heartbeat and StatusNotification, then serves the
- * CSMS until it answered that many requests or the time is up, then exits 0.
+ * CSMS until it answered that many requests, then exits 0. Past the time, it
+ * exits 1 without its done event.
  */
 public final class Station {
   private Station() {}
@@ -81,8 +82,16 @@ public final class Station {
       return "StatusNotificationResponse";
     });
 
-    received.await(waitMs, TimeUnit.MILLISECONDS);
+    boolean complete = received.await(waitMs, TimeUnit.MILLISECONDS);
     server.destroy();
+    if (!complete) {
+      // No done event and a nonzero exit: run-soap.mjs reports a harness
+      // failure with this line, rather than evidence of a short exchange.
+      System.err.printf(
+          "answered %d of %s CSMS requests within %d ms%n",
+          Long.parseLong(args[3]) - received.getCount(), args[3], waitMs);
+      System.exit(1);
+    }
     Events.emit("done");
     System.exit(0);
   }
