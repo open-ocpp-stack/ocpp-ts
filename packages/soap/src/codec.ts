@@ -809,7 +809,12 @@ function decodeBody(
   const service = request === undefined ? peer : own;
   const headers = readHeaders(header, request === undefined ? new Set() : new Set([own.namespace]));
   if (headers.action === undefined) throw refuse("invalid-header", "Action");
-  if (headers.action !== found.shape.action) throw refuse("action-mismatch", "Action");
+  if (
+    headers.action !== found.shape.action &&
+    !(response !== undefined && found.shape.alternateActions?.includes(headers.action) === true)
+  ) {
+    throw refuse("action-mismatch", "Action");
+  }
   const payload = readComplex(service, content, found.shape.type, "");
   if (request !== undefined) {
     if (headers.messageId === undefined) throw refuse("invalid-header", "MessageID");

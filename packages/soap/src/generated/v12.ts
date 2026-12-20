@@ -17,6 +17,7 @@ export const services = {
           element: "authorizeResponse",
           type: "AuthorizeResponse",
           action: "urn://Ocpp/Cs/2010/08/:CentralSystemService:AuthorizeResponse",
+          alternateActions: ["urn://Ocpp/Cs/2010/08/CentralSystemService/AuthorizeResponse"],
         },
       },
       StartTransaction: {
@@ -29,6 +30,7 @@ export const services = {
           element: "startTransactionResponse",
           type: "StartTransactionResponse",
           action: "urn://Ocpp/Cs/2010/08/:CentralSystemService:StartTransactionResponse",
+          alternateActions: ["urn://Ocpp/Cs/2010/08/CentralSystemService/StartTransactionResponse"],
         },
       },
       StopTransaction: {
@@ -41,6 +43,7 @@ export const services = {
           element: "stopTransactionResponse",
           type: "StopTransactionResponse",
           action: "urn://Ocpp/Cs/2010/08/:CentralSystemService:StopTransactionResponse",
+          alternateActions: ["urn://Ocpp/Cs/2010/08/CentralSystemService/StopTransactionResponse"],
         },
       },
       Heartbeat: {
@@ -49,6 +52,7 @@ export const services = {
           element: "heartbeatResponse",
           type: "HeartbeatResponse",
           action: "urn://Ocpp/Cs/2010/08/:CentralSystemService:HeartbeatResponse",
+          alternateActions: ["urn://Ocpp/Cs/2010/08/CentralSystemService/HeartbeatResponse"],
         },
       },
       MeterValues: {
@@ -61,6 +65,7 @@ export const services = {
           element: "meterValuesResponse",
           type: "MeterValuesResponse",
           action: "urn://Ocpp/Cs/2010/08/:CentralSystemService:MeterValuesResponse",
+          alternateActions: ["urn://Ocpp/Cs/2010/08/CentralSystemService/MeterValuesResponse"],
         },
       },
       BootNotification: {
@@ -73,6 +78,7 @@ export const services = {
           element: "bootNotificationResponse",
           type: "BootNotificationResponse",
           action: "urn://Ocpp/Cs/2010/08/:CentralSystemService:BootNotificationResponse",
+          alternateActions: ["urn://Ocpp/Cs/2010/08/CentralSystemService/BootNotificationResponse"],
         },
       },
       StatusNotification: {
@@ -85,6 +91,9 @@ export const services = {
           element: "statusNotificationResponse",
           type: "StatusNotificationResponse",
           action: "urn://Ocpp/Cs/2010/08/:CentralSystemService:StatusNotificationResponse",
+          alternateActions: [
+            "urn://Ocpp/Cs/2010/08/CentralSystemService/StatusNotificationResponse",
+          ],
         },
       },
       FirmwareStatusNotification: {
@@ -97,6 +106,9 @@ export const services = {
           element: "firmwareStatusNotificationResponse",
           type: "FirmwareStatusNotificationResponse",
           action: "urn://Ocpp/Cs/2010/08/:CentralSystemService:FirmwareStatusNotificationResponse",
+          alternateActions: [
+            "urn://Ocpp/Cs/2010/08/CentralSystemService/FirmwareStatusNotificationResponse",
+          ],
         },
       },
       DiagnosticsStatusNotification: {
@@ -110,6 +122,9 @@ export const services = {
           type: "DiagnosticsStatusNotificationResponse",
           action:
             "urn://Ocpp/Cs/2010/08/:CentralSystemService:DiagnosticsStatusNotificationResponse",
+          alternateActions: [
+            "urn://Ocpp/Cs/2010/08/CentralSystemService/DiagnosticsStatusNotificationResponse",
+          ],
         },
       },
     },
@@ -220,6 +235,7 @@ export const services = {
           element: "unlockConnectorResponse",
           type: "UnlockConnectorResponse",
           action: "urn://Ocpp/Cp/2010/08/:ChargePointService:UnlockConnectorResponse",
+          alternateActions: ["urn://Ocpp/Cp/2010/08/ChargePointService/UnlockConnectorResponse"],
         },
       },
       Reset: {
@@ -228,6 +244,7 @@ export const services = {
           element: "resetResponse",
           type: "ResetResponse",
           action: "urn://Ocpp/Cp/2010/08/:ChargePointService:ResetResponse",
+          alternateActions: ["urn://Ocpp/Cp/2010/08/ChargePointService/ResetResponse"],
         },
       },
       ChangeAvailability: {
@@ -240,6 +257,7 @@ export const services = {
           element: "changeAvailabilityResponse",
           type: "ChangeAvailabilityResponse",
           action: "urn://Ocpp/Cp/2010/08/:ChargePointService:ChangeAvailabilityResponse",
+          alternateActions: ["urn://Ocpp/Cp/2010/08/ChargePointService/ChangeAvailabilityResponse"],
         },
       },
       GetDiagnostics: {
@@ -252,6 +270,7 @@ export const services = {
           element: "getDiagnosticsResponse",
           type: "GetDiagnosticsResponse",
           action: "urn://Ocpp/Cp/2010/08/:ChargePointService:GetDiagnosticsResponse",
+          alternateActions: ["urn://Ocpp/Cp/2010/08/ChargePointService/GetDiagnosticsResponse"],
         },
       },
       ClearCache: {
@@ -260,6 +279,7 @@ export const services = {
           element: "clearCacheResponse",
           type: "ClearCacheResponse",
           action: "urn://Ocpp/Cp/2010/08/:ChargePointService:ClearCacheResponse",
+          alternateActions: ["urn://Ocpp/Cp/2010/08/ChargePointService/ClearCacheResponse"],
         },
       },
       UpdateFirmware: {
@@ -272,6 +292,7 @@ export const services = {
           element: "updateFirmwareResponse",
           type: "UpdateFirmwareResponse",
           action: "urn://Ocpp/Cp/2010/08/:ChargePointService:UpdateFirmwareResponse",
+          alternateActions: ["urn://Ocpp/Cp/2010/08/ChargePointService/UpdateFirmwareResponse"],
         },
       },
       ChangeConfiguration: {
@@ -284,6 +305,9 @@ export const services = {
           element: "changeConfigurationResponse",
           type: "ChangeConfigurationResponse",
           action: "urn://Ocpp/Cp/2010/08/:ChargePointService:ChangeConfigurationResponse",
+          alternateActions: [
+            "urn://Ocpp/Cp/2010/08/ChargePointService/ChangeConfigurationResponse",
+          ],
         },
       },
       RemoteStartTransaction: {
@@ -296,6 +320,9 @@ export const services = {
           element: "remoteStartTransactionResponse",
           type: "RemoteStartTransactionResponse",
           action: "urn://Ocpp/Cp/2010/08/:ChargePointService:RemoteStartTransactionResponse",
+          alternateActions: [
+            "urn://Ocpp/Cp/2010/08/ChargePointService/RemoteStartTransactionResponse",
+          ],
         },
       },
       RemoteStopTransaction: {
@@ -308,6 +335,9 @@ export const services = {
           element: "remoteStopTransactionResponse",
           type: "RemoteStopTransactionResponse",
           action: "urn://Ocpp/Cp/2010/08/:ChargePointService:RemoteStopTransactionResponse",
+          alternateActions: [
+            "urn://Ocpp/Cp/2010/08/ChargePointService/RemoteStopTransactionResponse",
+          ],
         },
       },
     },

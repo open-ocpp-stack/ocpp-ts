@@ -109,33 +109,45 @@ describe("requests other implementations wrote", () => {
   }
 });
 
-// Which captured 1.2 responses the dialect's default action accepts: the
-// other ones are refused, never read under another action.
+// The OCPP 1.2 WSDLs declare no response action, and the stacks derive two:
+// "/" without the WSDL, ":" with it (golden/legacy/README.md). The codec
+// writes the ":" one and reads both, each for its own operation only.
 const responses = {
-  "v12-authorize-response.steve.xml": false,
-  "v12-authorize-response.cxf-sei.xml": false,
-  "v12-authorize-response.cxf-wsdl.xml": true,
-  "v12-authorize-response.metro.xml": true,
+  "v12-authorize-response.steve.xml":
+    "urn://Ocpp/Cs/2010/08/CentralSystemService/AuthorizeResponse",
+  "v12-authorize-response.cxf-sei.xml":
+    "urn://Ocpp/Cs/2010/08/CentralSystemService/AuthorizeResponse",
+  "v12-authorize-response.cxf-wsdl.xml":
+    "urn://Ocpp/Cs/2010/08/:CentralSystemService:AuthorizeResponse",
+  "v12-authorize-response.metro.xml":
+    "urn://Ocpp/Cs/2010/08/:CentralSystemService:AuthorizeResponse",
 } as const;
+const CANONICAL = "urn://Ocpp/Cs/2010/08/:CentralSystemService:AuthorizeResponse";
+const MISMATCH = {
+  ok: false,
+  error: { reason: "action-mismatch", faultCode: "Sender", path: "Action" },
+};
+const withAction = (text: string, from: string, to: string) => {
+  const replaced = text.replace(`>${from}</`, `>${to}</`);
+  if (replaced === text) throw new Error(`no action ${from}`);
+  return replaced;
+};
 
 describe("OCPP 1.2 responses other implementations wrote", () => {
-  const payload = {
-    idTagInfo: { status: "Accepted", expiryDate: "2026-12-20T12:00:00Z", parentIdTag: "x" },
-  };
-  for (const [file, accepted] of Object.entries(responses)) {
-    it(`${accepted ? "reads" : "refuses"} ${file}`, () => {
+  for (const [file, action] of Object.entries(responses)) {
+    it(`reads ${file}, and writes its body under the canonical action`, () => {
       const text = golden(file);
       const read = decodeSoap(dialect12, text, { role: "station" });
-      if (!accepted) {
-        expect(read).toEqual({
-          ok: false,
-          error: { reason: "action-mismatch", faultCode: "Sender", path: "Action" },
-        });
-        return;
-      }
-      expect(read).toMatchObject({ ok: true, value: { kind: "response", action: "Authorize" } });
+      expect(read).toMatchObject({
+        ok: true,
+        value: { kind: "response", action: "Authorize", addressing: { action } },
+      });
       if (!read.ok || read.value.kind !== "response") return;
-      if (!file.includes(".steve.")) expect(read.value.payload).toEqual(payload);
+      if (!file.includes(".steve.")) {
+        expect(read.value.payload).toEqual({
+          idTagInfo: { status: "Accepted", expiryDate: "2026-12-20T12:00:00Z", parentIdTag: "x" },
+        });
+      }
       const written = encodeSoapResponse(dialect12, {
         requester: "station",
         action: "Authorize",
@@ -144,6 +156,47 @@ describe("OCPP 1.2 responses other implementations wrote", () => {
       });
       if (!written.ok) throw new Error(JSON.stringify(written.error));
       expect(bodyOf(written.value)).toBe(bodyOf(text));
+      expect(decodeSoap(dialect12, written.value, { role: "station" })).toMatchObject({
+        ok: true,
+        value: { addressing: { action: CANONICAL } },
+      });
     });
   }
+
+  it("refuses either form of another operation's action, and an action of no form", () => {
+    const text = golden("v12-authorize-response.steve.xml");
+    const steve = responses["v12-authorize-response.steve.xml"];
+    for (const other of [
+      "urn://Ocpp/Cs/2010/08/CentralSystemService/StartTransactionResponse",
+      "urn://Ocpp/Cs/2010/08/:CentralSystemService:StartTransactionResponse",
+      // The station's service, the same operation name.
+      "urn://Ocpp/Cp/2010/08/ChargePointService/AuthorizeResponse",
+      "urn://Ocpp/Cs/2010/08/CentralSystemService:AuthorizeResponse",
+      "/AuthorizeResponse",
+    ]) {
+      expect(decodeSoap(dialect12, withAction(text, steve, other), { role: "station" })).toEqual(
+        MISMATCH,
+      );
+    }
+  });
+
+  it("gives the alternate action to responses only, never to a request or a Fault", () => {
+    const request = golden("v12-remote-start-transaction-request.cxf.xml");
+    for (const derived of [
+      "urn://Ocpp/Cp/2010/08/ChargePointService/RemoteStartTransaction",
+      "urn://Ocpp/Cp/2010/08/ChargePointService/RemoteStartTransactionRequest",
+    ]) {
+      expect(
+        decodeSoap(dialect12, withAction(request, "/RemoteStartTransaction", derived), {
+          role: "station",
+        }),
+      ).toEqual(MISMATCH);
+    }
+    const fault = golden("v12-authorize-response.steve.xml").replace(
+      /<soap:Body>.*<\/soap:Body>/s,
+      "<soap:Body><soap:Fault><soap:Code><soap:Value>soap:Receiver</soap:Value></soap:Code>" +
+        '<soap:Reason><soap:Text xml:lang="en">x</soap:Text></soap:Reason></soap:Fault></soap:Body>',
+    );
+    expect(decodeSoap(dialect12, fault, { role: "station" })).toEqual(MISMATCH);
+  });
 });

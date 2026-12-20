@@ -431,14 +431,36 @@ dialect, typed by `CallAction<"1.2" | "1.5", sender, "soap">` and their payload 
 Two constructs are new:
 
 - **The 1.2 response actions.** The 1.2 WSDLs declare a `wsaw:Action` on every input
-  (`/Authorize`) and on no output, and the 1.2 specification names none. A response's
-  action is then the default action of the WS-Addressing WSDL binding the WSDLs declare,
-  as Apache CXF computes it, and so SteVe: the namespace, the port type and the operation
-  name followed by `Response`, joined by `:` since the namespace starts with `urn:`, the
-  delimiter not doubled where the namespace ends with it
-  (`urn://Ocpp/Cs/2010/08/:CentralSystemService:AuthorizeResponse`). The encoder writes
-  it and the decoder requires it, as for every declared action. 1.5 and 1.6 declare
+  (`/Authorize`) and on no output, and the 1.2 specification names none, so each stack
+  derives a response's action itself, and the stacks disagree. Measured on 2026-12-20
+  (captures in `packages/soap/test/golden/legacy/`):
+
+  | stack                                            | `Authorize` response action                                     |
+  | ------------------------------------------------ | --------------------------------------------------------------- |
+  | SteVe 3.15.0, pinned image                       | `urn://Ocpp/Cs/2010/08/CentralSystemService/AuthorizeResponse`  |
+  | Apache CXF 4.2.5, published without the WSDL     | `urn://Ocpp/Cs/2010/08/CentralSystemService/AuthorizeResponse`  |
+  | Apache CXF 4.2.5, published with the pinned WSDL | `urn://Ocpp/Cs/2010/08/:CentralSystemService:AuthorizeResponse` |
+  | Eclipse Metro 4.0.3 (`jaxws-rt`)                 | `urn://Ocpp/Cs/2010/08/:CentralSystemService:AuthorizeResponse` |
+
+  The `:` form is the default action of the WS-Addressing WSDL binding the WSDLs declare
+  (wsaw 2006/05): the namespace, the port type and the operation name followed by
+  `Response`, joined by `:` since the namespace starts with `urn:`, the delimiter not
+  doubled where the namespace ends with it. The `/` form is the JAX-WS default of a
+  service published from generated classes without the WSDL, `/` whatever the scheme.
+  SteVe also writes its Faults with `:`
+  ([Faults of an Apache CXF peer](#faults-of-an-apache-cxf-peer)), its responses with `/`.
+
+  The policy: the encoder writes the `:` form, the canonical action of the dialect. The
+  decoder also reads the `/` form, the response's `alternateActions`, which the generator
+  derives for this operation of this service only, and only on an output the WSDL
+  declares no action for: an OCPP 1.2 response. Every other check is unchanged: a request,
+  a Fault, a 1.5 or 1.6 message, and either form of another operation's action are
+  refused as before. A decoded response keeps the action it carried in
+  `addressing.action`. Reading SteVe's 1.2 responses does not by itself make SteVe a
+  qualified 1.2 peer: a whole session both ways, through SteVe, remains to be qualified
+  ([#55](https://github.com/open-ocpp-stack/ocpp-ts/issues/55)). 1.5 and 1.6 declare
   `/AuthorizeResponse`.
+
 - **Character content with attributes.** A 1.5 meter value's `value` is an `xs:string`
   extended with the attributes `context`, `format`, `measurand`, `location` and `unit`.
   The dialect names the anonymous type `MeterValue/value`, which no XSD name can be, its

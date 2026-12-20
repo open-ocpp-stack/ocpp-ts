@@ -18,7 +18,9 @@ writes the same body.
 The OCPP 1.2 WSDLs declare no `wsaw:Action` on their outputs, so each stack
 derives the response action itself, and they disagree: SteVe and CXF without
 the WSDL write `<namespace>/<portType>/<operation>Response`, CXF with the WSDL
-and Metro write `<namespace>:<portType>:<operation>Response`.
+and Metro write `<namespace>:<portType>:<operation>Response`. The codec writes
+the second, the WSDL binding's default, and reads both, each for its own
+operation only (`docs/soap.md`, "The 1.2 and 1.5 dialects").
 
 SteVe is not consistent with itself either: its Faults carry the `:` form
 (`urn://Ocpp/Cs/2010/08/:CentralSystemService:Authorize:Fault:SoapFault`, the

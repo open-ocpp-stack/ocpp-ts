@@ -208,15 +208,32 @@ describe("the OCPP 1.2 SOAP dialect", () => {
       response: {
         element: "heartbeatResponse",
         type: "HeartbeatResponse",
-        // What Apache CXF, and so SteVe, sends for an output without wsaw:Action.
+        // The wsaw default for an output without wsaw:Action: CXF with the WSDL and Metro.
         action: "urn://Ocpp/Cs/2010/08/:CentralSystemService:HeartbeatResponse",
+        // The JAX-WS default without the WSDL: SteVe 3.15.0 and CXF 4.2.5.
+        alternateActions: ["urn://Ocpp/Cs/2010/08/CentralSystemService/HeartbeatResponse"],
       },
     });
     for (const role of ["csms", "station"] as const) {
       const { namespace, portType } = dialect12.services[role];
       for (const [action, operation] of Object.entries(dialect12.services[role].operations)) {
+        expect(operation.request).not.toHaveProperty("alternateActions");
         expect(operation.request.action).toBe(`/${action}`);
         expect(operation.response.action).toBe(`${namespace}:${portType}:${action}Response`);
+        expect(operation.response.alternateActions).toEqual([
+          `${namespace}${portType}/${action}Response`,
+        ]);
+      }
+    }
+  });
+
+  it("gives an alternate action to no message of 1.5 or 1.6, whose actions are declared", () => {
+    for (const of of [dialect15, dialect]) {
+      for (const role of ["csms", "station"] as const) {
+        for (const operation of Object.values(of.services[role].operations)) {
+          expect(operation.request).not.toHaveProperty("alternateActions");
+          expect(operation.response).not.toHaveProperty("alternateActions");
+        }
       }
     }
   });

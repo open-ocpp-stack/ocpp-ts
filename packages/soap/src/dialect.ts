@@ -39,7 +39,14 @@ export interface SoapField {
 export interface SoapMessageShape {
   readonly element: string;
   readonly type: string;
+  /** The action a message is written with. */
   readonly action: string;
+  /**
+   * Further actions this message is read with, besides `action`: only on a
+   * response whose WSDL declares no action, the default action other stacks
+   * derive for this operation of this service (an OCPP 1.2 response).
+   */
+  readonly alternateActions?: readonly string[];
 }
 
 /** One SOAP service of a version: the one a CSMS exposes, or a station's. */

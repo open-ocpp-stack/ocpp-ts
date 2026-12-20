@@ -255,9 +255,21 @@ export function readService(text) {
       const element = messages.get(message.local);
       assert.ok(elements.has(element), `${operation["@name"]}: ${key} element ${element}`);
       const declared = node[`@${prefixOf(node["#scope"], WSAW)}:Action`];
-      const action = declared ?? defaultAction(namespace, portTypes[0]["@name"], operation, key);
-      assert.ok(typeof action === "string", `${operation["@name"]}: ${key} action`);
-      return { element, type: elements.get(element), action };
+      if (declared !== undefined) {
+        assert.ok(typeof declared === "string", `${operation["@name"]}: ${key} action`);
+        return { element, type: elements.get(element), action: declared };
+      }
+      // Only a response may go undeclared: a request's action is never derived.
+      assert.equal(key, "output", `${operation["@name"]}: an undeclared ${key} action`);
+      const portType = portTypes[0]["@name"];
+      const action = defaultAction(namespace, portType, operation, key, wsdlDelimiter(namespace));
+      const alternate = defaultAction(namespace, portType, operation, key, "/");
+      return {
+        element,
+        type: elements.get(element),
+        action,
+        ...(alternate !== action && { alternateActions: [alternate] }),
+      };
     };
     operations[operation["@name"]] = { request: io("input"), response: io("output") };
   }
@@ -295,24 +307,32 @@ function restrictionOf(name, primitive, restriction) {
 }
 
 /**
- * The action of a message whose WSDL declares none: the default action pattern
- * of the WS-Addressing WSDL binding the WSDLs use (wsaw, 2006/05),
- * [target namespace][delimiter][port type name][delimiter][message name], the
- * delimiter ":" for a namespace with the "urn" scheme, "/" otherwise, and not
- * doubled where the namespace already ends with it. A message name the WSDL
- * leaves out is the operation's name followed by "Request" or "Response".
- * Only the OCPP 1.2 responses need it: every other action is declared.
+ * The action of a message whose WSDL declares none, by the default action
+ * pattern [target namespace][delimiter][port type name][delimiter][message
+ * name], the delimiter not doubled where the namespace already ends with it. A
+ * message name the WSDL leaves out is the operation's name followed by
+ * "Request" or "Response". Only the OCPP 1.2 responses need it: every other
+ * action is declared.
+ *
+ * The WS-Addressing WSDL binding the WSDLs use (wsaw, 2006/05) gives the
+ * delimiter of `wsdlDelimiter`, the canonical action, which CXF with the WSDL
+ * and Metro write. JAX-WS stacks publishing generated classes without the WSDL
+ * write "/" whatever the scheme: SteVe 3.15.0 and CXF 4.2.5 do
+ * (packages/soap/test/golden/legacy/README.md). That one becomes the response's
+ * only alternate action.
  */
-function defaultAction(namespace, portType, operation, key) {
+function defaultAction(namespace, portType, operation, key, delimiter) {
   const node = operation[`{${WSDL}}${key}`];
   const name = node["@name"] ?? `${operation["@name"]}${key === "input" ? "Request" : "Response"}`;
-  const delimiter = namespace.startsWith("urn:") ? ":" : "/";
   const join = (base, path) =>
     base.endsWith(delimiter) || path.startsWith(delimiter)
       ? `${base}${path}`
       : `${base}${delimiter}${path}`;
   return join(join(namespace, portType), name);
 }
+
+/** The delimiter of the WSDL binding's default actions: ":" for the "urn" scheme, else "/". */
+const wsdlDelimiter = (namespace) => (namespace.startsWith("urn:") ? ":" : "/");
 
 function prefixOf(scope, uri) {
   for (const [prefix, value] of scope) if (value === uri && prefix !== "") return prefix;
