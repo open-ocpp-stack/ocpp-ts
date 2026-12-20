@@ -4,8 +4,12 @@
 // ("OCPP-S validation"), and this test pins it (#325).
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
+import { schemas as schemas12 } from "../../sdk/src/validation/v12.js";
+import { schemas as schemas15 } from "../../sdk/src/validation/v15.js";
 import { schemas } from "../../sdk/src/validation/v16.js";
-import type { SoapService } from "../src/index.js";
+import type { SoapDialect, SoapService } from "../src/index.js";
+import { dialect as dialect12 } from "../src/v12.js";
+import { dialect as dialect15 } from "../src/v15.js";
 import { dialect } from "../src/v16.js";
 
 type Schema = {
@@ -158,5 +162,140 @@ describe("the OCPP 1.6 SOAP dialect", () => {
     const module = readFileSync(new URL("../src/generated/v16.ts", import.meta.url), "utf8");
     expect(module).toContain(`sha256 ${pinned.csms!.sha256}`);
     expect(module).toContain(`sha256 ${pinned.station!.sha256}`);
+  });
+});
+
+function inventory(of: SoapDialect, json: { request: object; response: object }) {
+  const found: string[] = [];
+  for (const role of ["csms", "station"] as const) {
+    const service = of.services[role];
+    for (const [action, operation] of Object.entries(service.operations)) {
+      for (const kind of ["request", "response"] as const) {
+        const schema = (json[kind] as Record<string, Schema>)[action]!;
+        found.push(
+          ...differences(service, operation[kind].type, schema, schema, `${action}.${kind}`),
+        );
+      }
+    }
+  }
+  return found;
+}
+
+const pinnedIn = (version: string, file: string) => {
+  const manifest = JSON.parse(
+    readFileSync(new URL("../../sdk/provenance/sources.json", import.meta.url), "utf8"),
+  ) as { releases: { version: string; soapServices?: Record<string, { sha256: string }> }[] };
+  const pinned = manifest.releases.find((release) => release.version === version)!.soapServices!;
+  const module = readFileSync(new URL(`../src/generated/${file}.ts`, import.meta.url), "utf8");
+  return [pinned.csms!.sha256, pinned.station!.sha256].every((sha) =>
+    module.includes(`sha256 ${sha}`),
+  );
+};
+
+describe("the OCPP 1.2 SOAP dialect", () => {
+  it("has the operations of the pinned WSDLs: 9 for the CSMS, 9 for a station", () => {
+    expect(Object.keys(dialect12.services.csms.operations)).toHaveLength(9);
+    expect(Object.keys(dialect12.services.station.operations)).toHaveLength(9);
+    expect(dialect12.services.csms.namespace).toBe("urn://Ocpp/Cs/2010/08/");
+    expect(dialect12.services.station.namespace).toBe("urn://Ocpp/Cp/2010/08/");
+    expect(dialect12.services.csms.portType).toBe("CentralSystemService");
+    expect(dialect12.services.station.portType).toBe("ChargePointService");
+  });
+
+  it("declares the request actions, and gives each response its WS-Addressing default action", () => {
+    expect(dialect12.services.csms.operations.Heartbeat).toEqual({
+      request: { element: "heartbeatRequest", type: "HeartbeatRequest", action: "/Heartbeat" },
+      response: {
+        element: "heartbeatResponse",
+        type: "HeartbeatResponse",
+        // The wsaw default for an output without wsaw:Action: CXF with the WSDL and Metro.
+        action: "urn://Ocpp/Cs/2010/08/:CentralSystemService:HeartbeatResponse",
+        // The JAX-WS default without the WSDL: SteVe 3.15.0 and CXF 4.2.5.
+        alternateActions: ["urn://Ocpp/Cs/2010/08/CentralSystemService/HeartbeatResponse"],
+      },
+    });
+    for (const role of ["csms", "station"] as const) {
+      const { namespace, portType } = dialect12.services[role];
+      for (const [action, operation] of Object.entries(dialect12.services[role].operations)) {
+        expect(operation.request).not.toHaveProperty("alternateActions");
+        expect(operation.request.action).toBe(`/${action}`);
+        expect(operation.response.action).toBe(`${namespace}:${portType}:${action}Response`);
+        expect(operation.response.alternateActions).toEqual([
+          `${namespace}${portType}/${action}Response`,
+        ]);
+      }
+    }
+  });
+
+  it("gives an alternate action to no message of 1.5 or 1.6, whose actions are declared", () => {
+    for (const of of [dialect15, dialect]) {
+      for (const role of ["csms", "station"] as const) {
+        for (const operation of Object.values(of.services[role].operations)) {
+          expect(operation.request).not.toHaveProperty("alternateActions");
+          expect(operation.response).not.toHaveProperty("alternateActions");
+        }
+      }
+    }
+  });
+
+  it("names every member of the derived 1.2 JSON schemas but the connectorId of the specification", () => {
+    expect(inventory(dialect12, schemas12)).toEqual([
+      // An xsd:anyURI, an RFC 2396 URI reference; the derivation writes format uri, as 1.6 does.
+      "GetDiagnostics.request/location: format uri",
+      "UpdateFirmware.request/location: format uri",
+      // The derived schema adds it from 1.2 §6.22; the WSDL has none (ADR 0008).
+      "RemoteStartTransaction.request/connectorId: JSON only",
+    ]);
+  });
+
+  it("is frozen and generated from the pinned WSDLs", () => {
+    expect(Object.isFrozen(dialect12.services.csms.operations)).toBe(true);
+    expect(pinnedIn("1.2", "v12")).toBe(true);
+  });
+});
+
+describe("the OCPP 1.5 SOAP dialect", () => {
+  it("has the operations of the pinned WSDLs: 10 for the CSMS, 15 for a station", () => {
+    expect(Object.keys(dialect15.services.csms.operations)).toHaveLength(10);
+    expect(Object.keys(dialect15.services.station.operations)).toHaveLength(15);
+    expect(dialect15.services.csms.namespace).toBe("urn://Ocpp/Cs/2012/06/");
+    expect(dialect15.services.station.namespace).toBe("urn://Ocpp/Cp/2012/06/");
+    expect(dialect15.services.csms.operations.Heartbeat!.response.action).toBe(
+      "/HeartbeatResponse",
+    );
+  });
+
+  it("reads a meter value's value as character content with attributes", () => {
+    const fields = dialect15.services.csms.types["MeterValue/value"]!;
+    expect(fields.map((field) => [field.name, field.text ?? field.attribute])).toEqual([
+      ["value", true],
+      ["context", true],
+      ["format", true],
+      ["measurand", true],
+      ["location", true],
+      ["unit", true],
+    ]);
+    expect(fields[0]).toEqual({ name: "value", type: "string", text: true });
+    expect(fields.slice(1).every((field) => field.attribute && field.optional)).toBe(true);
+    expect(dialect15.services.csms.types.MeterValue).toContainEqual({
+      name: "value",
+      type: "MeterValue/value",
+      list: true,
+    });
+  });
+
+  it("names every member of the derived 1.5 JSON schemas, and differs where 1.6 does", () => {
+    expect(inventory(dialect15, schemas15)).toEqual([
+      // A required list of the WSDL has an item at least; the derivation emits no minItems.
+      "StopTransaction.request/transactionData/values/value: minItems",
+      "MeterValues.request/values/value: minItems",
+      "GetDiagnostics.request/location: format uri",
+      "UpdateFirmware.request/location: format uri",
+    ]);
+  });
+
+  it("is frozen and generated from the pinned WSDLs", () => {
+    expect(Object.isFrozen(dialect15.services.csms.types["MeterValue/value"])).toBe(true);
+    expect(pinnedIn("1.5", "v15")).toBe(true);
   });
 });

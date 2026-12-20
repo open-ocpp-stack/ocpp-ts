@@ -1,5 +1,7 @@
-// Generates the OCPP 1.6 SOAP payload types of the SDK model from the committed
-// dialect of packages/soap, against the 1.6 JSON schemas (ADR 0020, D2).
+// Generates the OCPP-S payload types of the SDK model, for each version with a
+// SOAP dialect, from the committed dialect of packages/soap, against the JSON
+// schemas of the version (ADR 0020, D2): those OCA publishes for 1.6, the ones
+// this project derives from the same WSDLs for 1.2 and 1.5.
 //
 //   node scripts/generate-soap-model.mjs --write
 //   node scripts/generate-soap-model.mjs --check
@@ -21,14 +23,30 @@ import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const dialectPath = "packages/soap/src/generated/v16.ts";
-const schemaDirectory = "packages/sdk/schemas/v16";
-export const output = "packages/sdk/src/model/generated/v16-soap.ts";
-const header = [
+// `jsonOnly` lists, by message path, each optional OCPP-J member that the
+// version's WSDL cannot carry, which its OCPP-S type omits. Any other member
+// of OCPP-J only is refused, and so is an entry that matches nothing: the list
+// is the exception, never a rule that hides a drift of the schemas.
+export const targets = [
+  {
+    version: "1.2",
+    folder: "v12",
+    schemas: "packages/sdk/derived-schemas/v12",
+    // The derivation adds it from §6.22 of the 1.2 specification (ADR 0008).
+    jsonOnly: ["RemoteStartTransaction.request/connectorId"],
+  },
+  { version: "1.5", folder: "v15", schemas: "packages/sdk/derived-schemas/v15", jsonOnly: [] },
+  { version: "1.6", folder: "v16", schemas: "packages/sdk/schemas/v16", jsonOnly: [] },
+].map((target) => ({
+  ...target,
+  dialect: `packages/soap/src/generated/${target.folder}.ts`,
+  output: `packages/sdk/src/model/generated/${target.folder}-soap.ts`,
+}));
+const headerOf = ({ version, dialect }) => [
   "// This file is generated, do not edit.",
   "// Regenerate with: node scripts/generate-soap-model.mjs --write",
   "// formatVersion: 1",
-  `// From ${dialectPath} and the 1.6 JSON schemas: types only, no SOAP or XML code.`,
+  `// From ${dialect} and the ${version} JSON schemas: types only, no SOAP or XML code.`,
 ];
 // The JSON type of each XSD primitive of the dialect.
 const primitives = {
@@ -51,7 +69,8 @@ const capitalized = (name) => name[0].toUpperCase() + name.slice(1);
  * a nested type is named after its path, `name`, and the OCPP-J type it
  * overrides gets a local alias, `Json<name>`.
  */
-function shapeOf(service, type, schema, rootSchema, base, path, name, declarations) {
+function shapeOf(target, service, type, schema, rootSchema, base, path, name, declarations) {
+  const { version } = target;
   const resolveRef = (node) => {
     if (node.$ref === undefined) return node;
     const name = node.$ref.split("/").pop();
@@ -63,11 +82,19 @@ function shapeOf(service, type, schema, rootSchema, base, path, name, declaratio
   const fields = service.types[type];
   assert(fields, `${path}: no type ${type} in the dialect`);
   const required = new Set(node.required ?? []);
+  // A member of OCPP-J only is omitted where the target lists it, optional;
+  // anywhere else it is refused.
+  const removed = [];
   for (const name of Object.keys(node.properties ?? {})) {
+    if (fields.some((field) => field.name === name)) continue;
+    const at = `${path}/${name}`;
     assert(
-      fields.some((field) => field.name === name),
-      `${path}/${name}: a member of OCPP-J only, which no type rule covers`,
+      target.jsonOnly.includes(at),
+      `${at}: a member of OCPP-J only, which no type rule covers`,
     );
+    assert(!required.has(name), `${at}: a required member of OCPP-J only`);
+    target.omitted?.add(at);
+    removed.push(name);
   }
   const overrides = [];
   for (const field of fields) {
@@ -88,6 +115,7 @@ function shapeOf(service, type, schema, rootSchema, base, path, name, declaratio
       const nested = `${name}${capitalized(field.name)}`;
       const inner = [];
       const shape = shapeOf(
+        target,
         service,
         field.type,
         item,
@@ -139,39 +167,46 @@ function shapeOf(service, type, schema, rootSchema, base, path, name, declaratio
       line: `readonly ${field.name}${optional ? "?" : ""}: ${value};`,
     });
   }
-  if (overrides.length === 0) return undefined;
-  const omitted = overrides.map((override) => quote(override.name)).join(" | ");
+  if (overrides.length === 0 && removed.length === 0) return undefined;
+  const omitted = [...removed, ...overrides.map((override) => override.name)]
+    .map(quote)
+    .join(" | ");
   const lines = overrides.map(({ line }) => line).join(" ");
   declarations.push(
-    `/** ${path} as OCPP-S 1.6 has it. */`,
-    `export type ${name} = Omit<${base}, ${omitted}> & { ${lines} };`,
+    `/** ${path} as OCPP-S ${version} has it. */`,
+    overrides.length === 0
+      ? `export type ${name} = Omit<${base}, ${omitted}>;`
+      : `export type ${name} = Omit<${base}, ${omitted}> & { ${lines} };`,
     "",
   );
   return name;
 }
 
-/** The module of the 1.6 SOAP payload types of the repository, unformatted. */
-export async function emitSoapModel(directory = root) {
-  const { services } = await import(pathToFileURL(join(directory, dialectPath)).href);
+/** The module of the SOAP payload types of `target`, a version of `targets`, unformatted. */
+export async function emitSoapModel(target = targets.at(-1), directory = root) {
+  const { services } = await import(pathToFileURL(join(directory, target.dialect)).href);
   const schemas = {};
   for (const receiver of ["csms", "station"]) {
     for (const action of Object.keys(services[receiver].operations)) {
       for (const kind of ["request", "response"]) {
         const file = `${action}${kind === "response" ? "Response" : ""}.json`;
         schemas[`${action}.${kind}`] = JSON.parse(
-          await readFile(join(directory, schemaDirectory, file), "utf8"),
+          await readFile(join(directory, target.schemas, file), "utf8"),
         );
       }
     }
   }
-  return emitSoapTypes(services, (action, kind) => schemas[`${action}.${kind}`]);
+  return emitSoapTypes(services, (action, kind) => schemas[`${action}.${kind}`], target);
 }
 
 /**
  * The module of the payload types of SOAP `services`, a dialect's, unformatted;
- * `schemaOf(action, kind)` gives the OCPP-J schema of each message.
+ * `schemaOf(action, kind)` gives the OCPP-J schema of each message, and
+ * `target` the version of `targets` they are of, 1.6 by default.
  */
-export function emitSoapTypes(services, schemaOf) {
+export function emitSoapTypes(services, schemaOf, given = targets.at(-1)) {
+  const target = { ...given, omitted: new Set() };
+  const { version } = target;
   const named = [];
   const maps = { request: [], response: [] };
   // The service of the receiver holds the operations its peer sends.
@@ -190,6 +225,7 @@ export function emitSoapTypes(services, schemaOf) {
       const schema = schemaOf(action, kind);
       const declarations = [];
       const shape = shapeOf(
+        target,
         service,
         type,
         schema,
@@ -211,21 +247,29 @@ export function emitSoapTypes(services, schemaOf) {
       maps[kind].push({ action, line });
     }
   }
+  for (const at of target.jsonOnly) {
+    assert(target.omitted.has(at), `${at}: listed as a member of OCPP-J only, and is none`);
+  }
   return [
-    ...header,
+    ...headerOf(target),
     "",
-    'import type * as json from "./v16.js";',
+    `import type * as json from "./${target.folder}.js";`,
     "",
-    "/** A list of `minOccurs` 1 and `maxOccurs` unbounded. */",
-    "type NonEmpty<T> = readonly [T, ...T[]];",
-    "",
+    // Declared where a type uses it: the 1.2 types have no required list.
+    ...(named.some((line) => line.includes("NonEmpty<"))
+      ? [
+          "/** A list of `minOccurs` 1 and `maxOccurs` unbounded. */",
+          "type NonEmpty<T> = readonly [T, ...T[]];",
+          "",
+        ]
+      : []),
     ...named,
-    "/** The request of each CALL of OCPP-S 1.6, by action. */",
+    `/** The request of each CALL of OCPP-S ${version}, by action. */`,
     "export interface CallRequests {",
     ...maps.request.map(({ line }) => line),
     "}",
     "",
-    "/** The response of each CALL of OCPP-S 1.6, by action. */",
+    `/** The response of each CALL of OCPP-S ${version}, by action. */`,
     "export interface CallResponses {",
     ...maps.response.map(({ line }) => line),
     "}",
@@ -249,10 +293,13 @@ async function format(module) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const mode = process.argv[2];
   assert(mode === "--write" || mode === "--check", "Pass --write or --check");
-  const module = await format(await emitSoapModel());
-  if (mode === "--write") await writeFile(join(root, output), module);
-  else {
-    const current = await readFile(join(root, output), "utf8").catch(() => "");
-    assert(current === module, `${output} is stale. Regenerate it with --write.`);
+  for (const target of targets) {
+    const module = await format(await emitSoapModel(target));
+    const { output } = target;
+    if (mode === "--write") await writeFile(join(root, output), module);
+    else {
+      const current = await readFile(join(root, output), "utf8").catch(() => "");
+      assert(current === module, `${output} is stale. Regenerate it with --write.`);
+    }
   }
 }

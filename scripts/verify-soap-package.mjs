@@ -36,6 +36,8 @@ const run = (binary, arguments_, cwd = root) => {
 // The modules the package ships, each with its declarations.
 const modules = [
   "index",
+  "v12",
+  "v15",
   "v16",
   "codec",
   "channel",
@@ -43,6 +45,8 @@ const modules = [
   "lexical",
   "validation",
   "xml",
+  "generated/v12",
+  "generated/v15",
   "generated/v16",
   "transport",
   "csms",

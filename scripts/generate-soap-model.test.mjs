@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vite-plus/test";
-import { emitSoapModel, emitSoapTypes } from "./generate-soap-model.mjs";
+import { emitSoapModel, emitSoapTypes, targets } from "./generate-soap-model.mjs";
 
 const object = (properties, required = []) => ({ type: "object", properties, required });
 const operation = (type) => ({
@@ -79,9 +79,48 @@ test("names a nested type after its path, over a local alias of the OCPP-J one",
   assert.match(changed, /readonly items\?: readonly \(OpRequestItems\)\[\];/);
 });
 
+test("omits a member of OCPP-J only that the target lists, and refuses any other", () => {
+  const fields = [{ name: "id", type: "integer" }];
+  const schema = (required) =>
+    object({ id: { type: "integer" }, extra: { type: "integer" } }, ["id", ...required]);
+  const target = (jsonOnly) => ({ version: "9.9", folder: "v99", jsonOnly });
+  const station = { operations: {}, types: {} };
+  const emitFor = (jsonOnly, required = []) =>
+    emitSoapTypes(
+      {
+        csms: { operations: { Op: operation("Op") }, types: { OpRequest: fields, OpResponse: [] } },
+        station,
+      },
+      (_, kind) => (kind === "request" ? schema(required) : object({})),
+      target(jsonOnly),
+    ).replace(/\s+/g, " ");
+  assert.match(
+    emitFor(["Op.request/extra"]),
+    /export type OpRequest = Omit<json\.CallRequests\["Op"\], "extra">;/,
+  );
+  // Unlisted, listed under another path, required, or listed and absent: refused.
+  assert.throws(() => emitFor([]), /Op\.request\/extra: a member of OCPP-J only/);
+  assert.throws(
+    () => emitFor(["Op.response/extra"]),
+    /Op\.request\/extra: a member of OCPP-J only/,
+  );
+  assert.throws(
+    () => emitFor(["Op.request/extra"], ["extra"]),
+    /Op\.request\/extra: a required member of OCPP-J only/,
+  );
+  assert.throws(
+    () => emitFor(["Op.request/extra", "Op.request/other"]),
+    /Op\.request\/other: listed as a member of OCPP-J only, and is none/,
+  );
+});
+
 test("refuses every difference no type rule covers", () => {
   const refusals = [
-    [[], object({ x: { type: "string" } }), /Op\.request\/x: a member of OCPP-J only/],
+    [
+      [],
+      object({ x: { type: "string" } }, ["x"]),
+      /Op\.request\/x: a member of OCPP-J only, which no type rule covers/,
+    ],
     [[{ name: "x", type: "string" }], object({}), /Op\.request\/x: a member of OCPP-S only/],
     [
       [{ name: "x", type: "string", list: true }],
@@ -154,4 +193,23 @@ test("generates the 1.6 differences that docs/soap.md lists, and only them", asy
     "StopTransactionRequest",
   ]);
   assert.doesNotMatch(output, /from "@open-ocpp-stack\/ocpp-ts-soap|fast-xml-parser/);
+});
+
+test("generates the 1.2 and 1.5 differences, and only them", async () => {
+  const named = async (version) => {
+    const target = targets.find((candidate) => candidate.version === version);
+    const output = await emitSoapModel(target);
+    assert.match(output, new RegExp(`import type \\* as json from "\\./${target.folder}\\.js";`));
+    return [...output.matchAll(/^export type (\w+) =/gm)].map(([, name]) => name);
+  };
+  // 1.2: the connectorId the derivation adds from the specification.
+  assert.deepEqual(await named("1.2"), ["RemoteStartTransactionRequest"]);
+  // 1.5: a meter value has a value at least, as in the WSDL.
+  assert.deepEqual(await named("1.5"), [
+    "MeterValuesRequestValues",
+    "MeterValuesRequest",
+    "StopTransactionRequestTransactionDataValues",
+    "StopTransactionRequestTransactionData",
+    "StopTransactionRequest",
+  ]);
 });

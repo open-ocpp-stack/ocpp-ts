@@ -2,7 +2,8 @@
 
 OCPP-S for [`@open-ocpp-stack/ocpp-ts`](../sdk/README.md): SOAP 1.2 envelopes,
 WS-Addressing headers and SOAP Faults for the OCPP 1.6 SOAP services, with the
-operation tables generated from the pinned 1.6 WSDLs.
+operation tables generated from the pinned 1.6 WSDLs. The codec also has the
+1.2 and 1.5 dialects (`/v12`, `/v15`), generated the same way; sessions are 1.6 only.
 
 This package is installed on purpose: it depends on `fast-xml-parser`, and the
 JSON packages never import it ([ADR 0017](../../docs/decisions/0017-optional-soap-package-and-xml-policy.md)).

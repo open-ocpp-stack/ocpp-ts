@@ -31,7 +31,12 @@ test("allows the generated OCPP-S payload types in the model, and only them", ()
   checkGraph(
     new Map([
       ["index.ts", ["model/index.ts"]],
-      ["model/index.ts", ["model/generated/v16-soap.ts"]],
+      [
+        "model/index.ts",
+        ["v12", "v15", "v16"].map((version) => `model/generated/${version}-soap.ts`),
+      ],
+      ["model/generated/v12-soap.ts", ["model/generated/v12.ts"]],
+      ["model/generated/v15-soap.ts", ["model/generated/v15.ts"]],
       ["model/generated/v16-soap.ts", ["model/generated/v16.ts"]],
     ]),
     ["index.ts"],
@@ -42,7 +47,7 @@ test("allows the generated OCPP-S payload types in the model, and only them", ()
       ["model/index.ts", ["model/generated/v16-soap.ts"]],
       ["model/generated/v16-soap.ts", ["transports/soap.ts"]],
     ],
-    [["model/index.ts", ["model/generated/v15-soap.ts"]]],
+    [["model/index.ts", ["model/generated/v201-soap.ts"]]],
   ]) {
     assert.throws(() => checkGraph(new Map(graph), []), /Model\/RPC dependency forbidden/);
   }
