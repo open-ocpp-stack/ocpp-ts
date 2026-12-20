@@ -1,0 +1,120 @@
+{
+  "answers": [
+    {
+      "status": 200
+    },
+    {
+      "fault": {
+        "code": "Receiver"
+      },
+      "status": 500
+    }
+  ],
+  "cell": {
+    "id": "S-steve-12-callback",
+    "peer": "steve-3.15.0",
+    "sdkRole": "station"
+  },
+  "endpoint": {
+    "from": "http://host.docker.internal:<port>/",
+    "protocol": "ocpp1.2S"
+  },
+  "exchanges": [
+    {
+      "action": "/ChangeConfiguration",
+      "answerAction": "urn://Ocpp/Cp/2010/08/:ChargePointService:ChangeConfigurationResponse",
+      "messageId": "urn:uuid:<uuid>",
+      "relatesTo": "urn:uuid:<uuid>",
+      "to": "http://host.docker.internal:<port>/"
+    },
+    {
+      "action": "/ClearCache",
+      "answerAction": "http://www.w3.org/2005/08/addressing/soap/fault",
+      "messageId": "urn:uuid:<uuid>",
+      "relatesTo": "urn:uuid:<uuid>",
+      "to": "http://host.docker.internal:<port>/"
+    }
+  ],
+  "handled": [
+    {
+      "action": "ChangeConfiguration",
+      "payload": {
+        "key": "HeartbeatInterval",
+        "value": "300"
+      }
+    },
+    {
+      "action": "ClearCache",
+      "payload": {}
+    }
+  ],
+  "received": [
+    {
+      "contentType": "application/soap+xml; charset=UTF-8",
+      "status": 200,
+      "wsaAction": "urn://Ocpp/Cs/2010/08/CentralSystemService/BootNotificationResponse"
+    },
+    {
+      "contentType": "application/soap+xml; charset=UTF-8",
+      "status": 200,
+      "wsaAction": "urn://Ocpp/Cs/2010/08/CentralSystemService/HeartbeatResponse"
+    },
+    {
+      "contentType": "application/soap+xml; charset=UTF-8",
+      "status": 200,
+      "wsaAction": "urn://Ocpp/Cs/2010/08/CentralSystemService/StatusNotificationResponse"
+    }
+  ],
+  "sdk": [
+    {
+      "action": "BootNotification",
+      "ok": true,
+      "status": "Accepted"
+    },
+    {
+      "action": "Heartbeat",
+      "ok": true
+    },
+    {
+      "action": "StatusNotification",
+      "ok": true
+    }
+  ],
+  "sent": [
+    {
+      "action": "/BootNotification"
+    },
+    {
+      "action": "/Heartbeat"
+    },
+    {
+      "action": "/StatusNotification"
+    }
+  ],
+  "steve": [
+    {
+      "action": "ChangeConfiguration",
+      "errorResponses": [],
+      "exceptions": [],
+      "successResponses": [
+        {
+          "chargeBoxId": "CP-12-CALLBACK",
+          "response": "Accepted"
+        }
+      ],
+      "taskFinished": true
+    },
+    {
+      "action": "ClearCache",
+      "errorResponses": [],
+      "exceptions": [
+        {
+          "chargeBoxId": "CP-12-CALLBACK",
+          "exceptionMessage": "org.apache.cxf.binding.soap.SoapFault: InternalError"
+        }
+      ],
+      "successResponses": [],
+      "taskFinished": true
+    }
+  ]
+}

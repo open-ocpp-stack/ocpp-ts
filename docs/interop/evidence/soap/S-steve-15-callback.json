@@ -1,0 +1,130 @@
+{
+  "answers": [
+    {
+      "status": 200
+    },
+    {
+      "fault": {
+        "code": "Receiver"
+      },
+      "status": 500
+    }
+  ],
+  "cell": {
+    "id": "S-steve-15-callback",
+    "peer": "steve-3.15.0",
+    "sdkRole": "station"
+  },
+  "endpoint": {
+    "from": "http://host.docker.internal:<port>/",
+    "protocol": "ocpp1.5S"
+  },
+  "exchanges": [
+    {
+      "action": "/GetConfiguration",
+      "answerAction": "/GetConfigurationResponse",
+      "messageId": "urn:uuid:<uuid>",
+      "relatesTo": "urn:uuid:<uuid>",
+      "to": "http://host.docker.internal:<port>/"
+    },
+    {
+      "action": "/ClearCache",
+      "answerAction": "http://www.w3.org/2005/08/addressing/soap/fault",
+      "messageId": "urn:uuid:<uuid>",
+      "relatesTo": "urn:uuid:<uuid>",
+      "to": "http://host.docker.internal:<port>/"
+    }
+  ],
+  "handled": [
+    {
+      "action": "GetConfiguration",
+      "payload": {
+        "key": [
+          "HeartbeatInterval"
+        ]
+      }
+    },
+    {
+      "action": "ClearCache",
+      "payload": {}
+    }
+  ],
+  "received": [
+    {
+      "contentType": "application/soap+xml; charset=UTF-8",
+      "status": 200,
+      "wsaAction": "/BootNotificationResponse"
+    },
+    {
+      "contentType": "application/soap+xml; charset=UTF-8",
+      "status": 200,
+      "wsaAction": "/HeartbeatResponse"
+    },
+    {
+      "contentType": "application/soap+xml; charset=UTF-8",
+      "status": 200,
+      "wsaAction": "/StatusNotificationResponse"
+    }
+  ],
+  "sdk": [
+    {
+      "action": "BootNotification",
+      "ok": true,
+      "status": "Accepted"
+    },
+    {
+      "action": "Heartbeat",
+      "ok": true
+    },
+    {
+      "action": "StatusNotification",
+      "ok": true
+    }
+  ],
+  "sent": [
+    {
+      "action": "/BootNotification"
+    },
+    {
+      "action": "/Heartbeat"
+    },
+    {
+      "action": "/StatusNotification"
+    }
+  ],
+  "steve": [
+    {
+      "action": "GetConfiguration",
+      "errorResponses": [],
+      "exceptions": [],
+      "successResponses": [
+        {
+          "chargeBoxId": "CP-15-CALLBACK",
+          "response": {
+            "configurationKeys": [
+              {
+                "key": "HeartbeatInterval",
+                "readonly": false,
+                "value": "300"
+              }
+            ],
+            "unknownKeys": []
+          }
+        }
+      ],
+      "taskFinished": true
+    },
+    {
+      "action": "ClearCache",
+      "errorResponses": [],
+      "exceptions": [
+        {
+          "chargeBoxId": "CP-15-CALLBACK",
+          "exceptionMessage": "org.apache.cxf.binding.soap.SoapFault: InternalError"
+        }
+      ],
+      "successResponses": [],
+      "taskFinished": true
+    }
+  ]
+}

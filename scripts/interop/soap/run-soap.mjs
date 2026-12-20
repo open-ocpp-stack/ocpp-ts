@@ -441,6 +441,7 @@ async function station(
     host,
     advertised,
     identity = "CP1",
+    version = "1.6",
     prepare = undefined,
     after = undefined,
     soap: soapOptions = undefined,
@@ -461,7 +462,7 @@ async function station(
   const received = [];
   const raw = [];
   created = createSoapStation({
-    offers: [defineSoapOffer()],
+    offers: [defineSoapOffer({ version })],
     identity,
     csmsUrl,
     from,
@@ -663,47 +664,94 @@ const SOAP_FAULT_ACTION = "http://www.w3.org/2005/08/addressing/soap/fault";
 export const STEVE_FAULT_EXCEPTION = "org.apache.cxf.binding.soap.SoapFault: InternalError";
 
 /**
- * S-steve-16-callback: SteVe calls the SDK's station back, through its REST
- * API, at the endpoint the station advertised in its From: a GetConfiguration
- * the station answers, then a ClearCache it refuses with a CALLERROR, which the
- * SOAP binding carries as a Fault.
+ * What SteVe calls a station back with first, by OCPP version: an operation
+ * the station answers. OCPP 1.2 has no GetConfiguration, so its station is
+ * asked to change the key the others report (#55).
  */
-async function steveCallbackCell(scope) {
-  const { callError, onCall } = await sdk("rpc/index.js");
-  const identity = "CP-CALLBACK";
-  registerAtSteve(identity);
-  enableSteveApi();
-  const handled = [];
-  return atSteve(scope, identity, {
-    prepare: (session) => {
-      onCall(session, "GetConfiguration", (payload) => {
-        handled.push({ action: "GetConfiguration", payload });
-        return { configurationKey: [CALLBACK_CONFIGURATION], unknownKey: [] };
-      });
-      onCall(session, "ClearCache", (payload) => {
-        handled.push({ action: "ClearCache", payload });
-        return callError(...CALLBACK_REFUSAL);
-      });
-    },
-    after: async ({ from }) => {
-      const protocol = await steveEndpoint(scope, identity, from);
-      const steve = [
-        await steveOperation(scope, "GetConfiguration", {
-          chargeBoxIdList: [identity],
-          confKeyList: [CALLBACK_CONFIGURATION.key],
-        }),
-        await steveOperation(scope, "ClearCache", { chargeBoxIdList: [identity] }),
-      ];
-      return { endpoint: { from, protocol }, handled, steve };
-    },
-  });
-}
+export const CALLBACKS = {
+  1.6: {
+    identity: "CP-CALLBACK",
+    protocol: "ocpp1.6S",
+    action: "GetConfiguration",
+    rest: (identity) => ({
+      chargeBoxIdList: [identity],
+      confKeyList: [CALLBACK_CONFIGURATION.key],
+    }),
+  },
+  1.5: {
+    identity: "CP-15-CALLBACK",
+    protocol: "ocpp1.5S",
+    action: "GetConfiguration",
+    rest: (identity) => ({
+      chargeBoxIdList: [identity],
+      confKeyList: [CALLBACK_CONFIGURATION.key],
+    }),
+  },
+  1.2: {
+    identity: "CP-12-CALLBACK",
+    protocol: "ocpp1.2S",
+    action: "ChangeConfiguration",
+    rest: (identity) => ({
+      chargeBoxIdList: [identity],
+      keyType: "PREDEFINED",
+      confKey: CALLBACK_CONFIGURATION.key,
+      value: CALLBACK_CONFIGURATION.value,
+    }),
+  },
+};
+
+/**
+ * S-steve-16-callback, S-steve-15-callback, S-steve-12-callback: SteVe calls
+ * the SDK's station back, through its REST API, at the endpoint the station
+ * advertised in its From: an operation the station answers (CALLBACKS), then
+ * a ClearCache it refuses with a CALLERROR, which the SOAP binding carries as
+ * a Fault.
+ */
+const steveCallbackCell =
+  (version = "1.6") =>
+  async (scope) => {
+    const { callError, onCall } = await sdk("rpc/index.js");
+    const { identity, action, rest } = CALLBACKS[version];
+    registerAtSteve(identity);
+    enableSteveApi();
+    const handled = [];
+    return atSteve(scope, identity, {
+      version,
+      prepare: (session) => {
+        onCall(session, action, (payload) => {
+          handled.push({ action, payload });
+          return action === "GetConfiguration"
+            ? { configurationKey: [CALLBACK_CONFIGURATION], unknownKey: [] }
+            : { status: "Accepted" };
+        });
+        onCall(session, "ClearCache", (payload) => {
+          handled.push({ action: "ClearCache", payload });
+          return callError(...CALLBACK_REFUSAL);
+        });
+      },
+      after: async ({ from }) => {
+        const protocol = await steveEndpoint(scope, identity, from);
+        const steve = [
+          await steveOperation(scope, action, rest(identity)),
+          await steveOperation(scope, "ClearCache", { chargeBoxIdList: [identity] }),
+        ];
+        return { endpoint: { from, protocol }, handled, steve };
+      },
+    });
+  };
 
 /** S-steve-16: the SDK's station, registered beforehand, calls SteVe. */
 function steveCell(scope) {
   registerAtSteve("CP1");
   return atSteve(scope, "CP1");
 }
+
+/** S-steve-12, S-steve-15: S-steve-16 on a station of OCPP 1.2 or 1.5 (#55). */
+const steveLegacyCell = (version) => (scope) => {
+  const identity = `CP-${version.replace(".", "")}`;
+  registerAtSteve(identity);
+  return atSteve(scope, identity, { version });
+};
 
 /** S-steve-16-unknown: a station SteVe does not know calls it. */
 function steveUnknownCell(scope) {
@@ -880,6 +928,33 @@ export function steveAccepted(result) {
   return problems;
 }
 
+/**
+ * The action SteVe 3.15.0 answers the station's `action` with, measured, on
+ * OCPP 1.2 and 1.5: on 1.2 the "/" form CXF derives without a WSDL, which the
+ * SDK reads as the alternative of that response (#55); on 1.5 the WSDL's.
+ */
+export const steveLegacyAnswerAction = (version, action) =>
+  version === "1.2"
+    ? `urn://Ocpp/Cs/2010/08/CentralSystemService/${action}Response`
+    : `/${action}Response`;
+
+/**
+ * S-steve-12, S-steve-15: S-steve-16's expectation, and every CALL answered
+ * over HTTP 200 with the action SteVe was measured to answer it with.
+ */
+export const steveLegacyAccepted = (version) => (result) => {
+  const problems = steveAccepted(result);
+  const actions = (result.received ?? []).map((received) => received.wsaAction);
+  const expected = STATION_ACTIONS.map((action) => steveLegacyAnswerAction(version, action));
+  if (JSON.stringify(actions) !== JSON.stringify(expected)) {
+    problems.push(`SteVe answered with the actions ${JSON.stringify(actions)}`);
+  }
+  for (const received of result.received ?? []) {
+    if (received.status !== 200) problems.push(`SteVe answered over HTTP ${received.status}`);
+  }
+  return problems;
+};
+
 /** Whether SteVe read back exactly CALLBACK_CONFIGURATION, whatever its key order. */
 const sameConfiguration = (keys) =>
   Array.isArray(keys) &&
@@ -891,92 +966,129 @@ const sameConfiguration = (keys) =>
 const reportOf = (result, action) => result.steve?.find((report) => report.action === action);
 
 /**
- * S-steve-16-callback: the station's CALLs as in S-steve-16; then SteVe's
- * GetConfiguration reached the station's endpoint, was handled once, and SteVe
- * read the configuration back; its ClearCache was refused by the handler, and
- * SteVe did not read that refusal as a success. Every exchange correlated: the
- * answer relates to the request's MessageID, and the request is addressed to
- * the advertised From. The refusal is a Receiver Fault on HTTP 500 with the
- * WS-A Fault action, which SteVe reports as the exception it measured.
+ * The action the SDK's station answers SteVe's callback `action` with: the
+ * WSDL's on 1.5 and 1.6, the canonical WS-Addressing default on 1.2, whose
+ * WSDL names none for an output (#55).
  */
-export function steveCallback(result) {
-  const problems = steveAccepted(result);
-  const identity = "CP-CALLBACK";
-  if (result.endpoint?.protocol !== "ocpp1.6S") {
-    problems.push(`SteVe stored the protocol ${result.endpoint?.protocol}`);
-  }
-  problems.push(
-    ...sameActions(
-      "the callbacks handled",
-      (result.handled ?? []).map(({ action }) => action),
-      ["GetConfiguration", "ClearCache"],
-    ),
-  );
-  const keys = result.handled?.[0]?.payload?.key;
-  if (JSON.stringify(keys) !== JSON.stringify([CALLBACK_CONFIGURATION.key])) {
-    problems.push(`GetConfiguration asked for ${JSON.stringify(keys)}`);
-  }
-  const exchanges = result.exchanges ?? [];
-  problems.push(
-    ...sameActions(
-      "the callback requests",
-      exchanges.map(({ action }) => action?.split("/").pop()),
-      ["GetConfiguration", "ClearCache"],
-    ),
-  );
-  for (const exchange of exchanges) {
-    if (!text(exchange.messageId) || exchange.relatesTo !== exchange.messageId) {
-      problems.push(
-        `the answer to ${exchange.action} relates to ${exchange.relatesTo}, not ${exchange.messageId}`,
-      );
+const callbackAnswerAction = (version, action) =>
+  version === "1.2"
+    ? `urn://Ocpp/Cp/2010/08/:ChargePointService:${action}Response`
+    : `/${action}Response`;
+
+/**
+ * S-steve-16-callback, and S-steve-15/12-callback on OCPP 1.5/1.2: the
+ * station's CALLs as in S-steve-16; then SteVe's first callback (CALLBACKS)
+ * reached the station's endpoint, was handled once with the payload asked,
+ * and SteVe read the answer back -- the configuration of GetConfiguration,
+ * Accepted for ChangeConfiguration; its ClearCache was refused by the
+ * handler, and SteVe did not read that refusal as a success. Every exchange
+ * correlated: the answer relates to the request's MessageID, carries the
+ * action of its version, and the request is addressed to the advertised From.
+ * The refusal is a Receiver Fault on HTTP 500 with the WS-A Fault action,
+ * which SteVe reports as the exception it measured. SteVe stored the station
+ * under the SOAP protocol of its version.
+ */
+export const steveCallbackOf =
+  (version = "1.6") =>
+  (result) => {
+    const problems = (version === "1.6" ? steveAccepted : steveLegacyAccepted(version))(result);
+    const { identity, protocol, action } = CALLBACKS[version];
+    if (result.endpoint?.protocol !== protocol) {
+      problems.push(`SteVe stored the protocol ${result.endpoint?.protocol}`);
     }
-    const answerAction =
-      exchange.action === "/ClearCache" ? SOAP_FAULT_ACTION : `${exchange.action}Response`;
-    if (exchange.answerAction !== answerAction) {
-      problems.push(`${exchange.action} was answered with the action ${exchange.answerAction}`);
+    problems.push(
+      ...sameActions(
+        "the callbacks handled",
+        (result.handled ?? []).map((handled) => handled.action),
+        [action, "ClearCache"],
+      ),
+    );
+    const asked = result.handled?.[0]?.payload;
+    const expected =
+      action === "GetConfiguration"
+        ? { key: [CALLBACK_CONFIGURATION.key] }
+        : { key: CALLBACK_CONFIGURATION.key, value: CALLBACK_CONFIGURATION.value };
+    if (JSON.stringify(asked) !== JSON.stringify(expected)) {
+      problems.push(`${action} asked for ${JSON.stringify(asked)}`);
     }
-    if (exchange.to !== result.endpoint?.from) {
-      problems.push(
-        `${exchange.action} was addressed to ${exchange.to}, not ${result.endpoint?.from}`,
-      );
+    const exchanges = result.exchanges ?? [];
+    problems.push(
+      ...sameActions(
+        "the callback requests",
+        exchanges.map((exchange) => exchange.action),
+        [`/${action}`, "/ClearCache"],
+      ),
+    );
+    for (const exchange of exchanges) {
+      if (!text(exchange.messageId) || exchange.relatesTo !== exchange.messageId) {
+        problems.push(
+          `the answer to ${exchange.action} relates to ${exchange.relatesTo}, not ${exchange.messageId}`,
+        );
+      }
+      const answerAction =
+        exchange.action === "/ClearCache"
+          ? SOAP_FAULT_ACTION
+          : callbackAnswerAction(version, exchange.action?.slice(1));
+      if (exchange.answerAction !== answerAction) {
+        problems.push(`${exchange.action} was answered with the action ${exchange.answerAction}`);
+      }
+      if (exchange.to !== result.endpoint?.from) {
+        problems.push(
+          `${exchange.action} was addressed to ${exchange.to}, not ${result.endpoint?.from}`,
+        );
+      }
     }
-  }
-  const [ok, refused] = result.answers ?? [];
-  if (result.answers?.length !== 2) {
-    problems.push(`the station answered ${result.answers?.length} callbacks, not 2`);
-  } else {
-    if (ok.status !== 200 || ok.fault !== undefined) {
-      problems.push(`GetConfiguration was answered ${JSON.stringify(ok)}`);
+    const [ok, refused] = result.answers ?? [];
+    if (result.answers?.length !== 2) {
+      problems.push(`the station answered ${result.answers?.length} callbacks, not 2`);
+    } else {
+      if (ok.status !== 200 || ok.fault !== undefined) {
+        problems.push(`${action} was answered ${JSON.stringify(ok)}`);
+      }
+      if (refused.status !== 500 || refused.fault?.code !== "Receiver") {
+        problems.push(`ClearCache was answered ${JSON.stringify(refused)}`);
+      }
     }
-    if (refused.status !== 500 || refused.fault?.code !== "Receiver") {
-      problems.push(`ClearCache was answered ${JSON.stringify(refused)}`);
+    const first = reportOf(result, action);
+    const read = first?.successResponses ?? [];
+    const readBack =
+      action === "GetConfiguration"
+        ? sameConfiguration(read[0]?.response?.configurationKeys)
+        : read[0]?.response === "Accepted";
+    if (
+      !first?.taskFinished ||
+      read.length !== 1 ||
+      read[0].chargeBoxId !== identity ||
+      !readBack ||
+      first.errorResponses?.length !== 0 ||
+      first.exceptions?.length !== 0
+    ) {
+      problems.push(`SteVe reported ${action} as ${JSON.stringify(first)}`);
     }
-  }
-  const configuration = reportOf(result, "GetConfiguration");
-  const read = configuration?.successResponses ?? [];
-  if (
-    !configuration?.taskFinished ||
-    read.length !== 1 ||
-    read[0].chargeBoxId !== identity ||
-    !sameConfiguration(read[0].response?.configurationKeys) ||
-    configuration.errorResponses?.length !== 0 ||
-    configuration.exceptions?.length !== 0
-  ) {
-    problems.push(`SteVe reported GetConfiguration as ${JSON.stringify(configuration)}`);
-  }
-  const clear = reportOf(result, "ClearCache");
-  if (
-    !clear?.taskFinished ||
-    clear.successResponses?.length !== 0 ||
-    clear.errorResponses?.length !== 0 ||
-    clear.exceptions?.length !== 1 ||
-    clear.exceptions[0].chargeBoxId !== identity ||
-    clear.exceptions[0].exceptionMessage !== STEVE_FAULT_EXCEPTION
-  ) {
-    problems.push(`SteVe reported ClearCache as ${JSON.stringify(clear)}`);
-  }
-  return problems;
-}
+    const clear = reportOf(result, "ClearCache");
+    if (
+      !clear?.taskFinished ||
+      clear.successResponses?.length !== 0 ||
+      clear.errorResponses?.length !== 0 ||
+      clear.exceptions?.length !== 1 ||
+      clear.exceptions[0].chargeBoxId !== identity ||
+      clear.exceptions[0].exceptionMessage !== STEVE_FAULT_EXCEPTION
+    ) {
+      problems.push(`SteVe reported ClearCache as ${JSON.stringify(clear)}`);
+    }
+    return problems;
+  };
+
+/** S-steve-16-callback. */
+export const steveCallback = steveCallbackOf("1.6");
+/** S-steve-15-callback. */
+export const steveCallback15 = steveCallbackOf("1.5");
+/** S-steve-12-callback. */
+export const steveCallback12 = steveCallbackOf("1.2");
+/** S-steve-15. */
+export const steveAccepted15 = steveLegacyAccepted("1.5");
+/** S-steve-12. */
+export const steveAccepted12 = steveLegacyAccepted("1.2");
 
 /** What `cxfFaults` tolerates in SteVe's Fault: CXF's action and Sender on 500. */
 export const STEVE_FAULT_DEVIATIONS = ["cxf-fault-action", "sender-on-500"];
@@ -1227,12 +1339,44 @@ export const cells = [
     expect: steveAccepted,
   },
   {
+    id: "S-steve-12",
+    of: "steve",
+    peer: "steve-3.15.0",
+    sdkRole: "station",
+    run: steveLegacyCell("1.2"),
+    expect: steveAccepted12,
+  },
+  {
+    id: "S-steve-15",
+    of: "steve",
+    peer: "steve-3.15.0",
+    sdkRole: "station",
+    run: steveLegacyCell("1.5"),
+    expect: steveAccepted15,
+  },
+  {
     id: "S-steve-16-callback",
     of: "steve",
     peer: "steve-3.15.0",
     sdkRole: "station",
-    run: steveCallbackCell,
+    run: steveCallbackCell(),
     expect: steveCallback,
+  },
+  {
+    id: "S-steve-15-callback",
+    of: "steve",
+    peer: "steve-3.15.0",
+    sdkRole: "station",
+    run: steveCallbackCell("1.5"),
+    expect: steveCallback15,
+  },
+  {
+    id: "S-steve-12-callback",
+    of: "steve",
+    peer: "steve-3.15.0",
+    sdkRole: "station",
+    run: steveCallbackCell("1.2"),
+    expect: steveCallback12,
   },
   {
     id: "S-steve-16-unknown",

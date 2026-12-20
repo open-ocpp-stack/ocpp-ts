@@ -482,9 +482,10 @@ Two constructs are new:
   declares no action for: an OCPP 1.2 response. Every other check is unchanged: a request,
   a Fault, a 1.5 or 1.6 message, and either form of another operation's action are
   refused as before. A decoded response keeps the action it carried in
-  `addressing.action`. Reading SteVe's 1.2 responses does not by itself make SteVe a
-  qualified 1.2 peer: a whole session both ways, through SteVe, remains to be qualified
-  ([#55](https://github.com/open-ocpp-stack/ocpp-ts/issues/55)). 1.5 and 1.6 declare
+  `addressing.action`. A whole 1.2 session through SteVe 3.15.0, in the station role and
+  both CALL directions, is measured by the cells `S-steve-12` and `S-steve-12-callback`
+  ([SOAP interoperability](interop/soap.md#ocpp-12-and-15),
+  [#55](https://github.com/open-ocpp-stack/ocpp-ts/issues/55)). 1.5 and 1.6 declare
   `/AuthorizeResponse`.
 
 - **Character content with attributes.** A 1.5 meter value's `value` is an `xs:string`
