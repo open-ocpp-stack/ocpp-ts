@@ -12,8 +12,12 @@ import ocpp.cs._2015._10.ChargePointStatus;
 import ocpp.cs._2015._10.HeartbeatRequest;
 import ocpp.cs._2015._10.StatusNotificationRequest;
 import org.apache.cxf.endpoint.Server;
+import org.apache.cxf.interceptor.Interceptor;
 import org.apache.cxf.jaxws.JaxWsProxyFactoryBean;
 import org.apache.cxf.jaxws.JaxWsServerFactoryBean;
+import org.apache.cxf.message.Message;
+import org.apache.cxf.phase.AbstractPhaseInterceptor;
+import org.apache.cxf.phase.Phase;
 import org.apache.cxf.ws.addressing.AddressingProperties;
 import org.apache.cxf.ws.addressing.AttributedURIType;
 import org.apache.cxf.ws.addressing.EndpointReferenceType;
@@ -25,7 +29,8 @@ import org.apache.cxf.ws.addressing.WSAddressingFeature;
  * CSMS's URL, the URL its own ChargePointService listens on and sends as
  * wsa:From, its identity, the number of CSMS requests to wait for and how long.
  * It sends BootNotification, Heartbeat and StatusNotification, then serves the
- * CSMS until that many requests arrived or the time is up, then exits 0.
+ * CSMS until it answered that many requests, then exits 0. Past the time, it
+ * exits 1 without its done event.
  */
 public final class Station {
   private Station() {}
@@ -38,7 +43,13 @@ public final class Station {
     long waitMs = Long.parseLong(args[4]);
 
     JaxWsServerFactoryBean service = new JaxWsServerFactoryBean();
-    service.setServiceBean(new ChargePoint(received));
+    service.setServiceBean(new ChargePoint());
+    // A request is counted once its answer, a response or a Fault, was written:
+    // counted on arrival, the last one raced the exit below, which then cut
+    // its Fault off and left the CSMS without an answer.
+    Interceptor<Message> answered = new Answered(received);
+    service.getOutInterceptors().add(answered);
+    service.getOutFaultInterceptors().add(answered);
     service.setAddress(own);
     service.setBindingId(SOAPBinding.SOAP12HTTP_BINDING);
     service.getFeatures().add(new WSAddressingFeature());
@@ -71,10 +82,37 @@ public final class Station {
       return "StatusNotificationResponse";
     });
 
-    received.await(waitMs, TimeUnit.MILLISECONDS);
+    boolean complete = received.await(waitMs, TimeUnit.MILLISECONDS);
     server.destroy();
+    if (!complete) {
+      // No done event and a nonzero exit: run-soap.mjs reports a harness
+      // failure with this line, rather than evidence of a short exchange.
+      System.err.printf(
+          "answered %d of %s CSMS requests within %d ms%n",
+          Long.parseLong(args[3]) - received.getCount(), args[3], waitMs);
+      System.exit(1);
+    }
     Events.emit("done");
     System.exit(0);
+  }
+
+  /**
+   * Counts an answer of the ChargePointService. SETUP_ENDING is the last phase
+   * of the out and out-fault chains, after the message sender closed the
+   * output stream, which flushed the answer.
+   */
+  private static final class Answered extends AbstractPhaseInterceptor<Message> {
+    private final CountDownLatch received;
+
+    Answered(CountDownLatch received) {
+      super(Phase.SETUP_ENDING);
+      this.received = received;
+    }
+
+    @Override
+    public void handleMessage(Message message) {
+      received.countDown();
+    }
   }
 
   /**
