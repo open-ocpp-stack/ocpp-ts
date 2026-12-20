@@ -8,27 +8,27 @@ application creates endpoints, defines handlers and calls through `/rpc` and the
 transports, whatever the binding. The SPI is versioned with the SDK, names no SOAP
 type, and has no plugin mechanism: a transport imports it explicitly.
 
-| Export                  | Gives                                                                                                    |
-| ----------------------- | -------------------------------------------------------------------------------------------------------- |
-| `createSoapEndpoint`    | a station or a CSMS of one 1.6 SOAP offer, with the options and errors of `createStation`/`createCsms`   |
-| `openLogicalSession`    | the session of a logical connection on a SOAP endpoint, over the `Channel` the transport gives           |
-| `drainLogicalSession`   | waits for what a session has in flight, as a closing transport does                                      |
-| `Channel` and its types | `encode`, `write(raw, head)`, `subscribe`, `abandon`; the listener's `lost`; the messages; `MessageHead` |
-| `defineBindingOffer`    | the offer of a binding with its own payload check: SOAP on 1.6, with `check` and `actions`               |
-| `PayloadRefusedError`   | what a channel's encoder rejects with when the binding refuses a payload, with its `BindingDiagnostic`   |
-| `NotTransmittedError`   | the SDK's class, re-exported so that a transport loads `/rpc/transport` only                             |
-| `systemScheduler`       | the SDK's runtime timers, delays past 2^31 − 1 ms included, for a transport's own deadlines              |
-| `readBoundedBody`       | reads an HTTP body stream up to a byte bound, under a signal; cancels and releases it past the bound     |
-| `discardBody`           | cancels a body that will not be read                                                                     |
+| Export                  | Gives                                                                                                                |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `createSoapEndpoint`    | a station or a CSMS of one SOAP offer (1.2, 1.5 or 1.6), with the options and errors of `createStation`/`createCsms` |
+| `openLogicalSession`    | the session of a logical connection on a SOAP endpoint, over the `Channel` the transport gives                       |
+| `drainLogicalSession`   | waits for what a session has in flight, as a closing transport does                                                  |
+| `Channel` and its types | `encode`, `write(raw, head)`, `subscribe`, `abandon`; the listener's `lost`; the messages; `MessageHead`             |
+| `defineBindingOffer`    | the offer of a binding with its own payload check: SOAP on 1.2, 1.5 or 1.6, with `check` and `actions`               |
+| `PayloadRefusedError`   | what a channel's encoder rejects with when the binding refuses a payload, with its `BindingDiagnostic`               |
+| `NotTransmittedError`   | the SDK's class, re-exported so that a transport loads `/rpc/transport` only                                         |
+| `systemScheduler`       | the SDK's runtime timers, delays past 2^31 − 1 ms included, for a transport's own deadlines                          |
+| `readBoundedBody`       | reads an HTTP body stream up to a byte bound, under a signal; cancels and releases it past the bound                 |
+| `discardBody`           | cancels a body that will not be read                                                                                 |
 
 ## Offers and endpoints of a binding
 
 `defineOffer` is JSON-only ([ADR 0020](decisions/0020-binding-aware-payload-contracts.md)).
-A SOAP offer is `defineBindingOffer({ version: "1.6", binding: "soap", check, actions,
-extensions? })`, which the SOAP package's `defineSoapOffer` calls: `check` is
+A SOAP offer is `defineBindingOffer({ version, binding: "soap", check, actions,
+extensions? })`, `version` being `"1.2"`, `"1.5"` or `"1.6"`, which the SOAP package's `defineSoapOffer` calls: `check` is
 the binding's payload check, a function of JSON values, and `actions` lists, per
-requester, the actions it has a message for: exactly those the 1.6 SOAP catalog
-authorizes, each once. A missing, extra or repeated action throws a `TypeError`, so a
+requester, the actions it has a message for: exactly those the SOAP catalog of that
+version authorizes, each once. A missing, extra or repeated action throws a `TypeError`, so a
 list that drifts from the catalog is refused. It takes no `schemas`, `compatibility`,
 `specificationDivergences` or `capture`, which nothing of a 1.6 binding offer would reach.
 

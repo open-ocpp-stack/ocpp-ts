@@ -1,4 +1,4 @@
-// The station side of OCPP 1.6S (ADR 0019): one logical session, whose CALLs
+// The station side of OCPP-S, one version per endpoint (ADR 0019): one logical session, whose CALLs
 // are POSTed to the CSMS, and whose ChargePointService the host serves.
 import type { Scheduler } from "@open-ocpp-stack/ocpp-ts/rpc";
 import { createSoapEndpoint, openLogicalSession } from "@open-ocpp-stack/ocpp-ts/rpc/transport";
@@ -7,11 +7,13 @@ import { checkRequestMs, createSoapChannel } from "./channel.js";
 import type { SoapFetch } from "./channel.js";
 import { admit, plain } from "./http.js";
 import type { SoapHttpRequest, SoapHttpResponse } from "./http.js";
-import { dialect } from "./v16.js";
+import { dialectOfOffers } from "./offer.js";
 
 type SoapOffers = Parameters<typeof createSoapEndpoint>[1]["offers"];
-type EndpointOptions<O> = Parameters<typeof createSoapEndpoint<"station", O & SoapOffers>>[1];
-type SoapStationEndpoint<O> = ReturnType<typeof createSoapEndpoint<"station", O & SoapOffers>>;
+type EndpointOptions<O extends SoapOffers> = Parameters<typeof createSoapEndpoint<"station", O>>[1];
+type SoapStationEndpoint<O extends SoapOffers> = ReturnType<
+  typeof createSoapEndpoint<"station", O>
+>;
 type SessionOf<E> = ReturnType<
   typeof openLogicalSession<E & SoapStationEndpoint<SoapOffers>>
 >["session"];
@@ -65,12 +67,13 @@ export interface SoapStation<E> {
 }
 
 /**
- * Creates a station of OCPP 1.6S, its session open at once: no connection
+ * Creates a station of OCPP-S, of the version of its one offer, its session open at once: no connection
  * backs it, so nothing is sent until a CALL is.
  *
  * @throws TypeError when an address is not one the transport may use, a bound
- * is malformed or `authenticate` is missing; and what `createStation` throws
- * for the endpoint options.
+ * is malformed or `authenticate` is missing; what `createStation` throws
+ * for the endpoint options; and when `offers` is not one offer of
+ * `defineSoapOffer`.
  */
 export function createSoapStation<const O extends SoapOffers>(
   options: SoapStationOptions<O>,
@@ -99,6 +102,7 @@ export function createSoapStation<const O extends SoapOffers>(
     throw new TypeError("cxfFaults must be a boolean");
   }
   const endpoint = createSoapEndpoint("station", options);
+  const dialect = dialectOfOffers(options.offers);
   const headers = options.headers;
   const channel = createSoapChannel({
     dialect,
@@ -130,6 +134,7 @@ export function createSoapStation<const O extends SoapOffers>(
           authenticate,
           maxBytes,
           role: "station",
+          dialect,
           unauthorized: options.unauthorizedHeaders,
         });
         if (!("message" in admitted)) return admitted;

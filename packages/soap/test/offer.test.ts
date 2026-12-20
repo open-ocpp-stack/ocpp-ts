@@ -84,7 +84,7 @@ function reply(action: string, payload: unknown) {
 }
 
 type Session = Parameters<
-  NonNullable<SoapCsmsOptions<readonly [ReturnType<typeof defineSoapOffer>]>["onSession"]>
+  NonNullable<SoapCsmsOptions<readonly [ReturnType<typeof defineSoapOffer<"1.6">>]>["onSession"]>
 >[0];
 
 /** A booted CSMS session whose station the test plays. */

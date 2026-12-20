@@ -88,7 +88,8 @@ export function bindings() {
   const profiles = { profiles: [] };
   // @ts-expect-error A binding offer takes no compatibility (ADR 0020 D4).
   defineBindingOffer({ version: "1.6", binding: "soap", check, actions, compatibility: profiles });
-  // @ts-expect-error A binding offer is SOAP on 1.6.
   defineBindingOffer({ version: "1.5", binding: "soap", check, actions });
+  // @ts-expect-error A binding offer is SOAP on 1.2, 1.5 or 1.6.
+  defineBindingOffer({ version: "2.0.1", binding: "soap", check, actions });
   return [keyword, good, bad];
 }

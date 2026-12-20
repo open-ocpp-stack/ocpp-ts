@@ -13,7 +13,7 @@ import {
   soapContentType,
 } from "./codec.js";
 import type { SoapFaultCode, SoapMessage, SoapQName } from "./codec.js";
-import { dialect } from "./v16.js";
+import type { SoapDialect } from "./dialect.js";
 
 /** An HTTP request, as the host's server received it: a WHATWG `Request` is one. */
 export interface SoapHttpRequest {
@@ -83,7 +83,7 @@ export function faultAnswer(
 const strictUtf8 = new TextDecoder("utf-8", { fatal: true });
 
 /** The request actions of the service `role` serves. */
-const actionsOf = (role: Role): ReadonlySet<string> =>
+const actionsOf = (dialect: SoapDialect, role: Role): ReadonlySet<string> =>
   new Set(Object.values(dialect.services[role].operations).map(({ request }) => request.action));
 
 type SoapRequest = Extract<SoapMessage, { kind: "request" }>;
@@ -99,6 +99,8 @@ export async function admit(
     readonly authenticate: (request: SoapHttpRequest) => unknown;
     readonly maxBytes: number;
     readonly role: Role;
+    /** The dialect of the version the endpoint serves. */
+    readonly dialect: SoapDialect;
     /** The headers of a 401: the host's challenge. */
     readonly unauthorized?: Readonly<Record<string, string>> | undefined;
   },
@@ -129,6 +131,7 @@ export async function admit(
   } catch {
     return faultAnswer("Sender", "The body is not UTF-8");
   }
+  const { dialect } = options;
   const decoded = decodeSoap(dialect, text, {
     role: options.role,
     limits: { maxBytes },
@@ -140,7 +143,8 @@ export async function admit(
     // action, one this binding does not carry (ADR 0019), or a body of a known
     // operation under an unknown action. A known action with another body is
     // an action-mismatch, below.
-    const unknownAction = reply?.action !== undefined && !actionsOf(options.role).has(reply.action);
+    const unknownAction =
+      reply?.action !== undefined && !actionsOf(dialect, options.role).has(reply.action);
     if (reason === "unknown-operation" || (reason === "action-mismatch" && unknownAction)) {
       return faultAnswer("Sender", "The action is not supported", {
         relatesTo: reply?.messageId,

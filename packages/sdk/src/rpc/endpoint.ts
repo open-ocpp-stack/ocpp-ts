@@ -50,8 +50,8 @@ export declare class OfferBrand<V extends OfferVersion, B extends Binding, Vendo
  * {@link defineOffer} creates one. `X` are the vendor actions of the registries,
  * forgotten and never gained, as in a session.
  */
-/** The bindings an offer of `V` may have: SOAP on 1.6 only (ADR 0019). */
-export type OfferBinding<V extends OfferVersion> = V extends "1.6" ? Binding : "json";
+/** The bindings an offer of `V` may have: SOAP on 1.2, 1.5 and 1.6 (ADR 0019, #55). */
+export type OfferBinding<V extends OfferVersion> = V extends SoapVersion ? Binding : "json";
 
 export type Offer<
   V extends OfferVersion,
@@ -63,10 +63,14 @@ export type Offer<
 export type Offers = readonly [Offer<OfferVersion>, ...Offer<OfferVersion>[]];
 
 /**
- * The offers of an endpoint for OCPP 1.6 SOAP: an endpoint offers one binding,
- * and SOAP has only 1.6. Its transport is the SOAP package's.
+ * The offers of a SOAP endpoint: one offer, of OCPP 1.2, 1.5 or 1.6. A SOAP
+ * endpoint serves one version (#55): its URL names no version, its WSDL
+ * namespace does. Its transport is the SOAP package's.
  */
-export type SoapOffers = readonly [Offer<"1.6", "soap">];
+export type SoapOffers =
+  | readonly [Offer<"1.2", "soap">]
+  | readonly [Offer<"1.5", "soap">]
+  | readonly [Offer<"1.6", "soap">];
 
 /**
  * What an {@link Endpoint} is, named so that declarations can spell an inferred
@@ -317,10 +321,10 @@ export function defineOffer<const V extends OfferVersion, X extends ActionDescri
   return offer as unknown as Offer<V, "json", X>;
 }
 
-/** The CALL actions of the 1.6 SOAP binding that `sender` sends. */
-function soapActionsOf(sender: Role): readonly string[] {
-  const jsonOnly: readonly string[] = jsonOnlyActions["1.6"];
-  return Object.entries(actionCatalog["1.6"])
+/** The CALL actions of the SOAP binding of `version` that `sender` sends. */
+function soapActionsOf(version: SoapVersion, sender: Role): readonly string[] {
+  const jsonOnly: readonly string[] = jsonOnlyActions[version];
+  return Object.entries(actionCatalog[version])
     .filter(
       ([action, routes]) =>
         !jsonOnly.includes(action) && routes.CALL.some((route) => route.sender === sender),
@@ -328,9 +332,19 @@ function soapActionsOf(sender: Role): readonly string[] {
     .map(([action]) => action);
 }
 
+/** The versions that have a SOAP binding. */
+export type SoapVersion = "1.2" | "1.5" | "1.6";
+
+/** The SOAP offer of `V`, spelled per version: a generic `Offer<V, "soap">` does not resolve its binding. */
+export type SoapOfferOf<V extends SoapVersion> = V extends "1.2"
+  ? Offer<"1.2", "soap">
+  : V extends "1.5"
+    ? Offer<"1.5", "soap">
+    : Offer<"1.6", "soap">;
+
 /** What {@link defineBindingOffer} takes: a binding check instead of schemas. */
-export interface BindingOfferOptions {
-  readonly version: "1.6";
+export interface BindingOfferOptions<V extends SoapVersion = SoapVersion> {
+  readonly version: V;
   readonly binding: "soap";
   /**
    * The structural check of the binding (ADR 0020), which takes the place of the
@@ -339,7 +353,7 @@ export interface BindingOfferOptions {
   readonly check: BindingCheck;
   /**
    * The CALL actions the binding carries, by the role that sends them: exactly
-   * those the 1.6 SOAP catalog authorizes, each once, so that an authorized
+   * those the SOAP catalog of the version authorizes, each once, so that an authorized
    * action never meets a check without its message and a list that drifts from
    * the catalog is refused rather than read as more than the engine carries.
    */
@@ -348,7 +362,7 @@ export interface BindingOfferOptions {
    * The DataTransfer registry, applied after the check as on OCPP-J. OCPP-S has
    * no vendor action: an `actions` registry is refused.
    */
-  readonly extensions?: Pick<ValidationExtensions<"1.6", never>, "dataTransfer">;
+  readonly extensions?: Pick<ValidationExtensions<V, never>, "dataTransfer">;
 }
 
 /**
@@ -357,16 +371,21 @@ export interface BindingOfferOptions {
  * transport SPI, not of the application API. No compatibility profile applies
  * to it: the profiles read the diagnostics of the JSON schemas.
  *
- * @throws TypeError when the version is not 1.6, the binding not `soap`, the
+ * @throws TypeError when the version is not 1.2, 1.5 or 1.6, the binding not `soap`, the
  * check not a function, a `compatibility`, a `capture` or `schemas` is given,
- * the actions of a role are not exactly those the 1.6 SOAP catalog authorizes,
+ * the actions of a role are not exactly those the version's SOAP catalog authorizes,
  * each once, or the extensions hold anything but a DataTransfer registry, or one
  * that `createValidator` refuses.
  */
-export function defineBindingOffer(options: BindingOfferOptions): Offer<"1.6", "soap"> {
+export function defineBindingOffer<const V extends SoapVersion>(
+  options: BindingOfferOptions<V>,
+): SoapOfferOf<V> {
   expect(isObject(options), "The options of a binding offer must be an object");
   const { version, binding, check } = options;
-  expect(version === "1.6" && binding === "soap", "A binding offer is for SOAP on OCPP 1.6");
+  expect(
+    (version === "1.2" || version === "1.5" || version === "1.6") && binding === "soap",
+    "A binding offer is for SOAP on OCPP 1.2, 1.5 or 1.6",
+  );
   expect(typeof check === "function", "The check of a binding offer must be a function");
   // What a capture gets comes from a compatibility rule or a 2.1 CALLRESULTERROR,
   // which a 1.6 binding offer never has: an option that gets nothing is refused.
@@ -381,12 +400,12 @@ export function defineBindingOffer(options: BindingOfferOptions): Offer<"1.6", "
   for (const sender of roles as readonly Role[]) {
     const listed: unknown = (actions as Readonly<Record<string, unknown>>)[sender];
     expect(Array.isArray(listed), `The actions of a binding offer list the ${sender}'s`);
-    const authorized = soapActionsOf(sender);
+    const authorized = soapActionsOf(version, sender);
     const seen = new Set<unknown>();
     for (const action of listed as readonly unknown[]) {
       expect(
         typeof action === "string" && authorized.includes(action),
-        `The 1.6 SOAP binding has no ${String(action)} CALL of the ${sender}`,
+        `The ${version} SOAP binding has no ${String(action)} CALL of the ${sender}`,
       );
       expect(!seen.has(action), `The actions of the ${sender} list ${action} twice`);
       seen.add(action);
@@ -418,7 +437,7 @@ export function defineBindingOffer(options: BindingOfferOptions): Offer<"1.6", "
     propertyOf: () => undefined,
     extensions,
   });
-  return offer as unknown as Offer<"1.6", "soap">;
+  return offer as unknown as SoapOfferOf<V>;
 }
 
 /** What `offer` holds. Throws a `TypeError` unless `defineOffer` created it. */

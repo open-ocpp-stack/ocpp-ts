@@ -496,11 +496,23 @@ describe("the actions of an OCPP 1.2 or 1.5 JSON session", () => {
     expect(refusalOf(scope, "call", "SignedUpdateFirmware", "csms")).toBe("NotImplemented");
   });
 
-  it.each(["1.2", "1.5"] as const)("refuses SEND and SOAP on OCPP %s", (version) => {
+  it.each(["1.2", "1.5"] as const)("refuses SEND, and authorizes SOAP, on OCPP %s", (version) => {
     const json = { version, binding: "json", offer } as const;
     expect(refusalOf(json, "send", "BootNotification", "station")).toBe("NotSupported");
-    // A plain JavaScript caller: no session of these versions is on SOAP.
-    const soap = { version, binding: "soap", offer } as unknown as typeof json;
-    expect(refusalOf(soap, "call", "BootNotification", "station")).toBe("NotSupported");
+    // OCPP-S of these versions carries their whole catalog (#55).
+    const soap = { version, binding: "soap", offer } as const;
+    expect(refusalOf(soap, "call", "BootNotification", "station")).toBeUndefined();
+    expect(refusalOf(soap, "send", "BootNotification", "station")).toBe("NotSupported");
+  });
+
+  it("refuses SOAP on OCPP 2.0.1 and 2.1, from a plain JavaScript caller", () => {
+    for (const version of ["2.0.1", "2.1"] as const) {
+      const soap = { version, binding: "soap", offer } as unknown as {
+        version: "1.6";
+        binding: "soap";
+        offer: typeof offer;
+      };
+      expect(refusalOf(soap, "call", "BootNotification", "station")).toBe("NotSupported");
+    }
   });
 });

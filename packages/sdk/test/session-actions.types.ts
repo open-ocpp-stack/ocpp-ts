@@ -465,7 +465,9 @@ async function narrowing(session: NegotiatedSession) {
     else onSend(session, "NotifyPeriodicEventStream", () => {});
   }
   if (session.binding === "soap" && session.role === "csms") {
+    // @ts-expect-error The SOAP version has not been narrowed.
     await call(session, "Reset", { type: "Soft" });
+    if (session.version === "1.6") await call(session, "Reset", { type: "Soft" });
   }
 }
 
