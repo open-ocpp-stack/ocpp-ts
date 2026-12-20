@@ -23,10 +23,20 @@ import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
+// `jsonOnly` lists, by message path, each optional OCPP-J member that the
+// version's WSDL cannot carry, which its OCPP-S type omits. Any other member
+// of OCPP-J only is refused, and so is an entry that matches nothing: the list
+// is the exception, never a rule that hides a drift of the schemas.
 export const targets = [
-  { version: "1.2", folder: "v12", schemas: "packages/sdk/derived-schemas/v12" },
-  { version: "1.5", folder: "v15", schemas: "packages/sdk/derived-schemas/v15" },
-  { version: "1.6", folder: "v16", schemas: "packages/sdk/schemas/v16" },
+  {
+    version: "1.2",
+    folder: "v12",
+    schemas: "packages/sdk/derived-schemas/v12",
+    // The derivation adds it from §6.22 of the 1.2 specification (ADR 0008).
+    jsonOnly: ["RemoteStartTransaction.request/connectorId"],
+  },
+  { version: "1.5", folder: "v15", schemas: "packages/sdk/derived-schemas/v15", jsonOnly: [] },
+  { version: "1.6", folder: "v16", schemas: "packages/sdk/schemas/v16", jsonOnly: [] },
 ].map((target) => ({
   ...target,
   dialect: `packages/soap/src/generated/${target.folder}.ts`,
@@ -59,7 +69,8 @@ const capitalized = (name) => name[0].toUpperCase() + name.slice(1);
  * a nested type is named after its path, `name`, and the OCPP-J type it
  * overrides gets a local alias, `Json<name>`.
  */
-function shapeOf(version, service, type, schema, rootSchema, base, path, name, declarations) {
+function shapeOf(target, service, type, schema, rootSchema, base, path, name, declarations) {
+  const { version } = target;
   const resolveRef = (node) => {
     if (node.$ref === undefined) return node;
     const name = node.$ref.split("/").pop();
@@ -71,16 +82,18 @@ function shapeOf(version, service, type, schema, rootSchema, base, path, name, d
   const fields = service.types[type];
   assert(fields, `${path}: no type ${type} in the dialect`);
   const required = new Set(node.required ?? []);
-  // An optional member of OCPP-J only is one the WSDL cannot carry: OCPP-S
-  // omits it (the 1.2 RemoteStartTransaction.req connectorId, which the 1.2
-  // derivation adds from the specification). A required one has no rule.
+  // A member of OCPP-J only is omitted where the target lists it, optional;
+  // anywhere else it is refused.
   const removed = [];
   for (const name of Object.keys(node.properties ?? {})) {
     if (fields.some((field) => field.name === name)) continue;
+    const at = `${path}/${name}`;
     assert(
-      !required.has(name),
-      `${path}/${name}: a required member of OCPP-J only, which no type rule covers`,
+      target.jsonOnly.includes(at),
+      `${at}: a member of OCPP-J only, which no type rule covers`,
     );
+    assert(!required.has(name), `${at}: a required member of OCPP-J only`);
+    target.omitted?.add(at);
     removed.push(name);
   }
   const overrides = [];
@@ -102,7 +115,7 @@ function shapeOf(version, service, type, schema, rootSchema, base, path, name, d
       const nested = `${name}${capitalized(field.name)}`;
       const inner = [];
       const shape = shapeOf(
-        version,
+        target,
         service,
         field.type,
         item,
@@ -191,7 +204,8 @@ export async function emitSoapModel(target = targets.at(-1), directory = root) {
  * `schemaOf(action, kind)` gives the OCPP-J schema of each message, and
  * `target` the version of `targets` they are of, 1.6 by default.
  */
-export function emitSoapTypes(services, schemaOf, target = targets.at(-1)) {
+export function emitSoapTypes(services, schemaOf, given = targets.at(-1)) {
+  const target = { ...given, omitted: new Set() };
   const { version } = target;
   const named = [];
   const maps = { request: [], response: [] };
@@ -211,7 +225,7 @@ export function emitSoapTypes(services, schemaOf, target = targets.at(-1)) {
       const schema = schemaOf(action, kind);
       const declarations = [];
       const shape = shapeOf(
-        version,
+        target,
         service,
         type,
         schema,
@@ -232,6 +246,9 @@ export function emitSoapTypes(services, schemaOf, target = targets.at(-1)) {
       named.push(...declarations);
       maps[kind].push({ action, line });
     }
+  }
+  for (const at of target.jsonOnly) {
+    assert(target.omitted.has(at), `${at}: listed as a member of OCPP-J only, and is none`);
   }
   return [
     ...headerOf(target),

@@ -79,12 +79,39 @@ test("names a nested type after its path, over a local alias of the OCPP-J one",
   assert.match(changed, /readonly items\?: readonly \(OpRequestItems\)\[\];/);
 });
 
-test("omits an optional member of OCPP-J only, which the WSDL cannot carry", () => {
-  const output = emit(
-    [{ name: "id", type: "integer" }],
-    object({ id: { type: "integer" }, extra: { type: "integer" } }, ["id"]),
+test("omits a member of OCPP-J only that the target lists, and refuses any other", () => {
+  const fields = [{ name: "id", type: "integer" }];
+  const schema = (required) =>
+    object({ id: { type: "integer" }, extra: { type: "integer" } }, ["id", ...required]);
+  const target = (jsonOnly) => ({ version: "9.9", folder: "v99", jsonOnly });
+  const station = { operations: {}, types: {} };
+  const emitFor = (jsonOnly, required = []) =>
+    emitSoapTypes(
+      {
+        csms: { operations: { Op: operation("Op") }, types: { OpRequest: fields, OpResponse: [] } },
+        station,
+      },
+      (_, kind) => (kind === "request" ? schema(required) : object({})),
+      target(jsonOnly),
+    ).replace(/\s+/g, " ");
+  assert.match(
+    emitFor(["Op.request/extra"]),
+    /export type OpRequest = Omit<json\.CallRequests\["Op"\], "extra">;/,
   );
-  assert.match(output, /export type OpRequest = Omit<json\.CallRequests\["Op"\], "extra">;/);
+  // Unlisted, listed under another path, required, or listed and absent: refused.
+  assert.throws(() => emitFor([]), /Op\.request\/extra: a member of OCPP-J only/);
+  assert.throws(
+    () => emitFor(["Op.response/extra"]),
+    /Op\.request\/extra: a member of OCPP-J only/,
+  );
+  assert.throws(
+    () => emitFor(["Op.request/extra"], ["extra"]),
+    /Op\.request\/extra: a required member of OCPP-J only/,
+  );
+  assert.throws(
+    () => emitFor(["Op.request/extra", "Op.request/other"]),
+    /Op\.request\/other: listed as a member of OCPP-J only, and is none/,
+  );
 });
 
 test("refuses every difference no type rule covers", () => {
@@ -92,7 +119,7 @@ test("refuses every difference no type rule covers", () => {
     [
       [],
       object({ x: { type: "string" } }, ["x"]),
-      /Op\.request\/x: a required member of OCPP-J only/,
+      /Op\.request\/x: a member of OCPP-J only, which no type rule covers/,
     ],
     [[{ name: "x", type: "string" }], object({}), /Op\.request\/x: a member of OCPP-S only/],
     [
