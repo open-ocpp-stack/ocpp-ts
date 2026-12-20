@@ -13,7 +13,6 @@ import type {
   JsonProfile,
   NegotiatedSession,
   ProtocolProfile,
-  Role,
   SendFailure,
   SendPayloadOf,
   Session,
@@ -91,9 +90,11 @@ async function contract() {
     await send(negotiated, "NotifyPeriodicEventStream", stream);
   }
   if (negotiated.binding === "soap" && negotiated.role === "station") {
-    const version: "1.6" = negotiated.version;
+    const version: "1.2" | "1.5" | "1.6" = negotiated.version;
     void version;
+    // @ts-expect-error The SOAP version has not been narrowed.
     await call(negotiated, "BootNotification", legacyBoot);
+    if (negotiated.version === "1.6") await call(negotiated, "BootNotification", legacyBoot);
   }
 
   // @ts-expect-error inspectWire was removed in favour of decodeFrame.
@@ -189,16 +190,17 @@ async function sendResults(
 }
 
 // OCPP 1.2 and 1.5 have JSON sessions, on the binding derived by ADR 0008, and
-// no SOAP session.
+// SOAP sessions, on the OCA's (#55).
 export type Session12 = Expect<Equal<Session<"1.2", "json", "station">["version"], "1.2">>;
 export type Session15 = Expect<Equal<Session<"1.5", "json", "csms">["version"], "1.5">>;
 export type Session15Role = Expect<Equal<Session<"1.5", "json", "csms">["role"], "csms">>;
-export type SessionSoap = Expect<Equal<Session<"1.2" | "1.5", "soap", Role>, never>>;
+export type SessionSoap12 = Expect<Equal<Session<"1.2", "soap", "csms">["binding"], "soap">>;
+export type SessionSoap15 = Expect<Equal<Session<"1.5", "soap", "station">["version"], "1.5">>;
 export type Negotiated = Expect<
   Equal<NegotiatedSession["version"], "1.2" | "1.5" | "1.6" | "2.0.1" | "2.1">
 >;
 export type Negotiated12 = Expect<
-  Equal<Extract<NegotiatedSession, { version: "1.2" }>["binding"], "json">
+  Equal<Extract<NegotiatedSession, { version: "1.2" }>["binding"], "json" | "soap">
 >;
 
 declare const json12: Session<"1.2", "json", "station">;
@@ -213,10 +215,10 @@ function legacyOffers() {
   const crossed: Session<"1.5", "json", "station"> = json12;
   const profile12: ProtocolProfile = { version: "1.2", binding: "json" };
   const profile15: ProtocolProfile = { version: "1.5", binding: "json" };
-  // @ts-expect-error OCPP 1.2 SOAP is not an offered profile.
   const soap12: ProtocolProfile = { version: "1.2", binding: "soap" };
-  // @ts-expect-error OCPP 1.5 SOAP is not an offered profile.
   const soap15: ProtocolProfile = { version: "1.5", binding: "soap" };
+  // @ts-expect-error OCPP 2.0.1 has no SOAP binding.
+  const _soap201: ProtocolProfile = { version: "2.0.1", binding: "soap" };
   const jsonProfile12: JsonProfile = { version: "1.2", binding: "json" };
   const jsonProfile15: JsonProfile = { version: "1.5", binding: "json" };
   // @ts-expect-error OCPP 1.2 SOAP is not a JSON profile.

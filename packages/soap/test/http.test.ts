@@ -39,7 +39,7 @@ describe("admit", () => {
           },
         } as never,
       },
-      { authenticate: () => ({}), maxBytes: 9, role: "csms" },
+      { authenticate: () => ({}), maxBytes: 9, role: "csms", dialect },
     );
     expect(answer).toMatchObject({ status: 413 });
     expect(cancelled).toBe(1);

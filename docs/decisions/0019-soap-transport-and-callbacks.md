@@ -310,6 +310,21 @@ and a `Sender` Fault on HTTP 500:
 - **Not a compatibility profile.** Java-OCA-OCPP's deviations stay #337's, not
   implemented.
 
+### Amendment: one version per endpoint (2026-12-20)
+
+Chosen by the owner on 2026-12-20 (#55), when the sessions gained OCPP 1.2 and 1.5:
+
+- **One version per endpoint.** A SOAP endpoint has exactly one offer, of
+  `defineSoapOffer`, and serves its version; a CSMS of several versions runs one
+  endpoint per version, on its own URL. SOAP negotiates no version: the namespace of a
+  body names it, and an endpoint answers a message of another version as an
+  operation its WSDL lacks (`wsa:ActionNotSupported`), opening no session.
+- **Not chosen:** several offers on one URL, picked by the namespace of each body, as
+  SteVe does. It would make one URL's sessions differ by message, and the identity of a
+  station would no longer name one session.
+- The idle bound of D2 reads the `heartbeatInterval` of a 1.2 or 1.5
+  BootNotification answer, the `interval` of a 1.6 one.
+
 ### Consequences
 
 - Good: the SOAP package is the only new code a SOAP consumer installs; handlers and

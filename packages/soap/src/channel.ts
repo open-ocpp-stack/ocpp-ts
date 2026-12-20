@@ -72,7 +72,7 @@ export interface SoapDestination {
 }
 
 export interface SoapChannelOptions {
-  readonly dialect: SoapDialect<"1.6">;
+  readonly dialect: SoapDialect;
   /** The role of this side. */
   readonly role: Role;
   /** The station of the session: `chargeBoxIdentity` of every request. */

@@ -1,4 +1,4 @@
-// The CSMS side of OCPP 1.6S (ADR 0019): the five steps of a request, a logical
+// The CSMS side of OCPP-S, one version per endpoint (ADR 0019): the five steps of a request, a logical
 // session per station identity, the callback address, and the expiry.
 import {
   createSoapEndpoint,
@@ -14,11 +14,12 @@ import { decodeSoap } from "./codec.js";
 
 import { admit, faultAnswer, plain } from "./http.js";
 import type { SoapHttpRequest, SoapHttpResponse } from "./http.js";
-import { dialect } from "./v16.js";
+import { dialectOfOffers } from "./offer.js";
+import type { SoapDialect } from "./dialect.js";
 
-type EndpointOptions<O> = Parameters<typeof createSoapEndpoint<"csms", O & SoapOffers>>[1];
+type EndpointOptions<O extends SoapOffers> = Parameters<typeof createSoapEndpoint<"csms", O>>[1];
 type SoapOffers = Parameters<typeof createSoapEndpoint>[1]["offers"];
-type SoapCsmsEndpoint<O> = ReturnType<typeof createSoapEndpoint<"csms", O & SoapOffers>>;
+type SoapCsmsEndpoint<O extends SoapOffers> = ReturnType<typeof createSoapEndpoint<"csms", O>>;
 type SessionOf<E> = ReturnType<
   typeof openLogicalSession<E & SoapCsmsEndpoint<SoapOffers>>
 >["session"];
@@ -148,12 +149,13 @@ const checkCount = (value: number | undefined, name: string, fallback: number) =
 };
 
 /**
- * Creates a CSMS of OCPP 1.6S. Each request goes through five steps, and is
+ * Creates a CSMS of OCPP-S, of the version of its one offer. Each request goes through five steps, and is
  * answered at the first that refuses it: authentication, decoding, identity
  * authorization, the callback address, then the session of its identity.
  *
  * @throws TypeError when a required function is missing or a bound malformed,
- * and what `createCsms` throws for the endpoint options.
+ * what `createCsms` throws for the endpoint options, and when `offers` is not
+ * one offer of `defineSoapOffer`.
  */
 export function createSoapCsms<const O extends SoapOffers>(
   options: SoapCsmsOptions<O>,
@@ -177,6 +179,7 @@ export function createSoapCsms<const O extends SoapOffers>(
   const fetchFn: SoapFetch =
     options.fetch ?? ((url, init) => globalThis.fetch(url, init) as ReturnType<SoapFetch>);
   const endpoint = createSoapEndpoint("csms", options);
+  const dialect = dialectOfOffers(options.offers);
   const stations = new Map<string, Station>();
   /**
    * The identities with a request in progress, and the ticket at which their
@@ -348,6 +351,7 @@ export function createSoapCsms<const O extends SoapOffers>(
       authenticate,
       maxBytes,
       role: "csms",
+      dialect,
       unauthorized: options.unauthorizedHeaders,
     });
     if (!("message" in admitted)) return admitted;
@@ -393,7 +397,7 @@ export function createSoapCsms<const O extends SoapOffers>(
     const answer = await station.soap.request(message, request.signal);
     if (stations.get(identity) === station) {
       if (message.action === "BootNotification" && answer.status === 200) {
-        station.idleMs = idleAfterBoot(answer.body, minIdleMs);
+        station.idleMs = idleAfterBoot(dialect, answer.body, minIdleMs);
       }
       arm(identity, station);
     }
@@ -426,11 +430,15 @@ export function createSoapCsms<const O extends SoapOffers>(
   });
 }
 
-/** 3 × the interval a BootNotification.conf gives, at least `minimum` (ADR 0019, D2). */
-function idleAfterBoot(body: string, minimum: number): number {
+/**
+ * 3 × the interval a BootNotification.conf gives, at least `minimum` (ADR 0019,
+ * D2): its `interval`, `heartbeatInterval` before OCPP 1.6.
+ */
+function idleAfterBoot(dialect: SoapDialect, body: string, minimum: number): number {
   const read = decodeSoap(dialect, body, { role: "station" });
   if (!read.ok || read.value.kind !== "response") return minimum;
-  const interval = (read.value.payload as { interval?: unknown }).interval;
+  const payload = read.value.payload as { interval?: unknown; heartbeatInterval?: unknown };
+  const interval = dialect.version === "1.6" ? payload.interval : payload.heartbeatInterval;
   return typeof interval === "number" && Number.isFinite(interval) && interval > 0
     ? Math.max(minimum, 3 * interval * 1000)
     : minimum;

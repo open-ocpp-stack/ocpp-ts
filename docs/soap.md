@@ -1,13 +1,14 @@
 # SOAP codec
 
 `@open-ocpp-stack/ocpp-ts-soap` reads and writes OCPP-S messages: SOAP 1.2 envelopes
-with WS-Addressing headers, for the OCPP 1.6 SOAP services. It is a separate,
+with WS-Addressing headers, for the OCPP 1.2, 1.5 and 1.6 SOAP services. It is a separate,
 opt-in package ([ADR 0017](decisions/0017-optional-soap-package-and-xml-policy.md)):
 the JSON packages never import it, and it depends on `fast-xml-parser`. Its HTTP
 transport (#31) is `/transport`: a [station and a CSMS](#endpoints) on the SDK's
 engine, over the [channel of a session](#the-channel-of-a-session). Its runs against
 SteVe and Java-OCA-OCPP are in [SOAP interoperability](interop/soap.md). The codec
-also has the [1.2 and 1.5 dialects](#the-12-and-15-dialects) (#55); sessions are 1.6 only.
+also has the [1.2 and 1.5 dialects](#the-12-and-15-dialects) (#55), and their
+sessions: [one version per endpoint](#one-version-per-endpoint).
 
 | Import suffix | Gives                                                                                                                                    |
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
@@ -341,10 +342,11 @@ checked by `validateSoapPayload`, through the offer (see [Offers](#offers)).
 
 ## Offers
 
-`defineSoapOffer({ extensions? })`, from `/transport`, builds the offer of
+`defineSoapOffer({ version?, extensions? })`, from `/transport`, builds the offer of
 `createSoapCsms` and `createSoapStation`
-([ADR 0020](decisions/0020-binding-aware-payload-contracts.md)). A session of that offer
-checks every payload with `validateSoapPayload` on the pinned 1.6 dialect, in the four
+([ADR 0020](decisions/0020-binding-aware-payload-contracts.md)): `version` is `"1.2"`,
+`"1.5"` or `"1.6"`, 1.6 by default. A session of that offer
+checks every payload with `validateSoapPayload` on the pinned dialect of its version, in the four
 paths of the engine, and never with the OCPP-J JSON schemas: a `MeterValues` request
 without `meterValue` is accepted, the unit `Celcius` and an empty required list are
 refused. The DataTransfer registry of `extensions` applies after the WSDL, as on OCPP-J.
@@ -381,6 +383,30 @@ the check or by the encoder, ends as `invalid-payload`; an outbound answer refus
 not sent, and the CALL is answered `InternalError`, a `Receiver` Fault. The handlers,
 `call` and its result have the [payload types](#payload-types) of OCPP-S, so a session
 hands its handlers no value its types exclude.
+
+### One version per endpoint
+
+A SOAP endpoint serves one OCPP version: `offers` holds exactly one offer, of
+`defineSoapOffer`, and its version is the endpoint's. A CSMS of 1.2 and 1.6 stations
+runs two endpoints, on two URLs: SOAP negotiates no version, and the URL names none,
+the namespace of the body does. An endpoint answers a message of another version as
+it answers any operation its WSDL lacks, a `Sender` Fault with the subcode
+`wsa:ActionNotSupported`, and opens no session for it. `createSoapCsms` and
+`createSoapStation` throw a `TypeError` for an offer `defineSoapOffer` did not create,
+and for more than one offer.
+
+```ts
+import { createSoapCsms, defineSoapOffer } from "@open-ocpp-stack/ocpp-ts-soap/transport";
+const csms12 = createSoapCsms({ offers: [defineSoapOffer({ version: "1.2" })], ...options });
+const csms16 = createSoapCsms({ offers: [defineSoapOffer()], ...options });
+```
+
+The session is typed by its version: a 1.2 session's `call` takes the payloads of the
+1.2 WSDL, so `RemoteStartTransaction` has no `connectorId`. What differs by version
+in the endpoints is the session's idle bound, three times the `heartbeatInterval` of a
+1.2 or 1.5 `BootNotification` answer, its `interval` on 1.6. SteVe serves the three
+versions on one URL, by namespace; this package does not
+(#55, decided 2026-12-20).
 
 ## Payload types
 

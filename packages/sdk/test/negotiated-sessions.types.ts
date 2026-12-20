@@ -399,15 +399,15 @@ async function genericCalls<X extends ActionDescriptor>(generic: Station<X>) {
   await call(generic, "registered", {});
 }
 
-// OCPP 1.6 is offered on SOAP too, for the transport of the SOAP package (ADR 0019).
+// OCPP 1.2, 1.5 and 1.6 are offered on SOAP too, for the transport of the SOAP package (ADR 0019, #55).
 export type Soap = Offer<"1.6", "soap">;
 // OCPP 1.2 and 1.5 are offered on the derived JSON binding (ADR 0008).
 export type Offer12 = Offer<"1.2">;
 export type Offer15 = Offer<"1.5">;
-// @ts-expect-error OCPP 1.2 has no SOAP offer.
 export type Soap12 = Offer<"1.2", "soap">;
-// @ts-expect-error OCPP 1.5 has no SOAP offer.
 export type Soap15 = Offer<"1.5", "soap">;
+// @ts-expect-error OCPP 2.0.1 has no SOAP offer.
+export type Soap201 = Offer<"2.0.1", "soap">;
 
 function definitions() {
   defineOffer({ ...json, version: "1.2", schemas: schemas12 });

@@ -23,7 +23,7 @@ import { createVirtualTime } from "../src/testing/index.js";
 import { createValidator, defineDataTransfer } from "../src/validation/index.js";
 import { STRUCTURAL_CHECK } from "../src/validation/extensions.js";
 import { schemas } from "../src/validation/v16.js";
-import { allActions16, bindingOffer16, jsonCheck } from "./binding-offer.js";
+import { allActions16, bindingOffer16, jsonCheck, soapActions } from "./binding-offer.js";
 import { accepted, boot, countingIds, untyped } from "./session-peer.js";
 
 /** A channel that writes each message as its JSON, or refuses it with `refuse`. */
@@ -119,6 +119,17 @@ describe("defineOffer and defineBindingOffer", () => {
     expect(offer).toStrictEqual({ version: "1.6", binding: "soap" });
   });
 
+  it("defines a SOAP offer of 1.2 and of 1.5, on the actions of their own catalogs", () => {
+    for (const version of ["1.2", "1.5"] as const) {
+      const actions = {
+        station: soapActions(version, "station"),
+        csms: soapActions(version, "csms"),
+      };
+      const offer = defineBindingOffer({ version, binding: "soap", check: jsonCheck, actions });
+      expect(offer).toStrictEqual({ version, binding: "soap" });
+    }
+  });
+
   const base = {
     version: "1.6",
     binding: "soap",
@@ -127,8 +138,21 @@ describe("defineOffer and defineBindingOffer", () => {
   };
   it.each([
     ["no options", undefined, "The options of a binding offer must be an object"],
-    ["OCPP 1.5", { ...base, version: "1.5" }, "A binding offer is for SOAP on OCPP 1.6"],
-    ["the JSON binding", { ...base, binding: "json" }, "A binding offer is for SOAP on OCPP 1.6"],
+    [
+      "OCPP 2.0.1",
+      { ...base, version: "2.0.1" },
+      "A binding offer is for SOAP on OCPP 1.2, 1.5 or 1.6",
+    ],
+    [
+      "the JSON binding",
+      { ...base, binding: "json" },
+      "A binding offer is for SOAP on OCPP 1.2, 1.5 or 1.6",
+    ],
+    [
+      "the 1.6 actions on OCPP 1.5",
+      { ...base, version: "1.5" },
+      "The 1.5 SOAP binding has no ClearChargingProfile CALL of the csms",
+    ],
     ["no check", { ...base, check: undefined }, "The check of a binding offer must be a function"],
     [
       "a capture",

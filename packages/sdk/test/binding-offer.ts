@@ -10,14 +10,16 @@ import { schemas } from "../src/validation/v16.js";
 
 const json = createValidator({ version: "1.6", schemas });
 
-const soapActionsOf = (sender: "station" | "csms") =>
-  Object.entries(actionCatalog["1.6"])
+/** The SOAP CALL actions of `version` that `sender` sends. */
+export const soapActions = (version: "1.2" | "1.5" | "1.6", sender: "station" | "csms") =>
+  Object.entries(actionCatalog[version])
     .filter(
       ([action, routes]) =>
-        !(jsonOnlyActions["1.6"] as readonly string[]).includes(action) &&
-        routes.CALL.some((route) => route.sender === sender),
+        !(jsonOnlyActions[version] as readonly string[]).includes(action) &&
+        (routes.CALL as readonly { sender: string }[]).some((route) => route.sender === sender),
     )
     .map(([action]) => action);
+const soapActionsOf = (sender: "station" | "csms") => soapActions("1.6", sender);
 
 /** The 1.6 SOAP CALL actions, by their sender: the exact lists the SPI takes. */
 export const allActions16 = {
@@ -36,6 +38,6 @@ export const jsonCheck: BindingCheck = ({ action, kind }, payload) => {
 /** A SOAP offer of 1.6 whose check is `check`, the OCPP-J verdict by default. */
 export const bindingOffer16 = (
   check: BindingCheck = jsonCheck,
-  options: Partial<BindingOfferOptions> = {},
+  options: Partial<BindingOfferOptions<"1.6">> = {},
 ) =>
   defineBindingOffer({ version: "1.6", binding: "soap", actions: allActions16, check, ...options });

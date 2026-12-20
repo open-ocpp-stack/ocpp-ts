@@ -9,7 +9,7 @@ import { drainSession, openSession } from "./session.js";
 import type { NegotiatedSession } from "./session.js";
 
 export { createSoapEndpoint, defineBindingOffer };
-export type { BindingOfferOptions } from "./endpoint.js";
+export type { BindingOfferOptions, SoapOfferOf } from "./endpoint.js";
 export type { BindingCheck, BindingDiagnostic, PayloadTarget } from "../validation/extensions.js";
 // One entry point for a transport: the error the engine recognizes, the
 // runtime's timers (delays past 2^31 - 1 ms included), and the bounded reading

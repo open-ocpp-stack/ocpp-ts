@@ -228,7 +228,7 @@ export function refusalOf(
   // `authorizeAction` throws for what can only come from a programmer.
   if (
     typeof action !== "string" ||
-    (binding !== "json" && version !== "1.6") ||
+    (binding !== "json" && version !== "1.2" && version !== "1.5" && version !== "1.6") ||
     (frame === "send" && version !== "2.1")
   ) {
     return "NotSupported";
