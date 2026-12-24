@@ -515,7 +515,7 @@ function faultySocket<S extends Socket>(
           end();
           listener.close(code, clean);
         },
-        error: () => listener.error(),
+        error: (closing) => listener.error(closing),
         pong: () => listener.pong(),
       });
     },

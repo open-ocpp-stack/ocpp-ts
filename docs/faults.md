@@ -49,7 +49,7 @@ so on virtual time the run is deterministic.
 
 Every fault stays inside valid framing: a frame is never split, corrupted or
 sent as binary, and a close carries a code a peer may receive. Invalid RFC 6455
-framing and TLS faults are [#285][i285]'s. A plan that throws, or answers
+framing and TLS faults are [below the frames](#below-the-frames). A plan that throws, or answers
 anything but one of these actions, delivers nothing and closes the connection
 with 1011, recorded as `plan-error`: a broken plan never passes for one that
 applied. A frame sent through such a plan fails its write: `send` throws the
@@ -144,6 +144,44 @@ documented ones of the [endpoints](soap.md#endpoints), the
 observed. Every invalid body is a valid one with one substitution, and a
 substitution that matches nothing fails the row rather than sending the valid
 body.
+
+## Below the frames
+
+Faults of RFC 6455 framing and of TLS ([#285][i285]) are written by an adapter
+of the tests, not of the package:
+[`packages/sdk/test/lower-layer/`](../packages/sdk/test/lower-layer/). It is
+outside every entry point and every nominal transport: it imports `node:*` and
+its own directory only, and no SDK module reaches it, both held by the
+[boundary check](package-boundaries.md#verification). It has three parts:
+
+- `frames.ts` writes a frame bit by bit (FIN, RSV, opcode, mask, length form)
+  and reads back the frames a runtime wrote.
+- `raw-peer.ts` is a WebSocket server and client on a bare TCP socket: it does
+  the opening handshake by hand, then writes the bytes it is given and records
+  what comes back, frame by frame, and the end of the stream.
+- `tls-records.ts` relays TCP between a client and a TLS server, cut into TLS
+  records, and flips a bit of one, truncates it, resets the stream there or
+  replaces it.
+
+`framing-faults.ts` lists sixteen faults, each with the section of RFC 6455
+that has its receiver fail the connection and the code it sends (1002, 1007,
+or 1009 for a length past what it takes), and four valid framings next to them
+(fragments, a ping between fragments, an empty last continuation, a character
+split between fragments) that a receiver must deliver. Every case carries one
+valid CALL, so that a refusal can only be the framing's.
+
+The adapter is qualified on its own before any SDK test relies on it (T36):
+[`lower-layer-adapter.test.ts`](../packages/sdk/test/lower-layer-adapter.test.ts)
+has `ws` receive each case in both directions, and requires the code of each
+fault and the delivery of each valid framing, and has `node:tls` meet each
+record fault with its own error. A fault the relay never applied fails its row.
+Then [`websocket-framing-faults.test.ts`](../packages/sdk/test/websocket-framing-faults.test.ts)
+and [`websocket-tls-faults.test.ts`](../packages/sdk/test/websocket-tls-faults.test.ts)
+state what an SDK endpoint reports for each
+([a frame the runtime refuses](websocket.md#a-frame-the-runtime-refuses)), next
+to invalid OCPP in a valid TEXT frame, which it answers on a connection that
+stays. These are this SDK's verdicts, observed on `ws` and Bun 1.4.5; they are
+no certification of a runtime.
 
 [i33]: https://github.com/open-ocpp-stack/ocpp-ts/issues/33
 [i285]: https://github.com/open-ocpp-stack/ocpp-ts/issues/285

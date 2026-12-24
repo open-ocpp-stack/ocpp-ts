@@ -165,6 +165,28 @@ export function checkGraph(graph, entries) {
   }
 }
 
+// The lower-layer fault adapter (#285) writes RFC 6455 frames and TLS records
+// by hand, so it lives outside the package, among the tests: it reaches
+// `node:*` and its own directory, never the SDK, and no SDK module reaches it.
+export const lowerLayerDirectory = "test/lower-layer/";
+
+export function checkLowerLayer(adapter, sdkGraph) {
+  for (const [from, specifiers] of adapter) {
+    for (const specifier of specifiers) {
+      if (specifier.startsWith("node:")) continue;
+      if (/^\.\/[a-z0-9-]+\.js$/.test(specifier)) continue;
+      throw new Error("Lower-layer adapter dependency not allowed: " + from + " -> " + specifier);
+    }
+  }
+  for (const [from, targets] of sdkGraph) {
+    for (const target of targets) {
+      if (target.includes(lowerLayerDirectory)) {
+        throw new Error("Lower-layer adapter reached from the SDK: " + from + " -> " + target);
+      }
+    }
+  }
+}
+
 export function checkRuntimeDependencies(manifest) {
   // A zero-dependency artifact also excludes SOAP stack dependencies of any name.
   for (const key of [
@@ -236,6 +258,17 @@ export function checkBoundaries() {
     graph.set(from, dependencies);
   }
   checkGraph(graph, [...entries.values()]);
+  const lowerLayer = join(sdk, lowerLayerDirectory);
+  const adapter = new Map(
+    readdirSync(lowerLayer)
+      .filter((name) => name.endsWith(".ts"))
+      .map((name) => [
+        lowerLayerDirectory + name,
+        moduleReferences(readFileSync(join(lowerLayer, name), "utf8")),
+      ]),
+  );
+  if (adapter.size === 0) throw new Error("No lower-layer adapter in " + lowerLayerDirectory);
+  checkLowerLayer(adapter, graph);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url))

@@ -4,7 +4,34 @@
 // `close` (code), `error` and `pong`, and `send(data, callback)`, `ping()`,
 // `close(code)` and `terminate()`.
 import { relay } from "../core/socket.js";
-import type { Socket } from "../core/socket.js";
+import type { FailureCode, Socket } from "../core/socket.js";
+
+/**
+ * The errors of ws 8's receiver, each with the code it closes with
+ * (lib/receiver.js `createError`): an allowlist, so that an error of another
+ * kind fails no connection by name. The lengths are {@link oversized}.
+ */
+const failures: Readonly<Record<string, FailureCode>> = {
+  WS_ERR_EXPECTED_FIN: 1002,
+  WS_ERR_EXPECTED_MASK: 1002,
+  WS_ERR_INVALID_CLOSE_CODE: 1002,
+  WS_ERR_INVALID_CONTROL_PAYLOAD_LENGTH: 1002,
+  WS_ERR_INVALID_OPCODE: 1002,
+  WS_ERR_UNEXPECTED_MASK: 1002,
+  WS_ERR_UNEXPECTED_RSV_1: 1002,
+  WS_ERR_UNEXPECTED_RSV_2_3: 1002,
+  WS_ERR_INVALID_UTF8: 1007,
+  WS_ERR_TOO_MANY_BUFFERED_PARTS: 1008,
+};
+
+/**
+ * Beyond `maxPayload`, and a length past 2^53 - 1, which no `maxPayload`
+ * takes: both close with 1009, as Bun's one reason for both does.
+ */
+const oversized = new Set([
+  "WS_ERR_UNSUPPORTED_MESSAGE_LENGTH",
+  "WS_ERR_UNSUPPORTED_DATA_PAYLOAD_LENGTH",
+]);
 
 /** The part of a `ws` WebSocket that the adapters use. */
 export interface WsSocket {
@@ -47,11 +74,16 @@ export function fromWs(ws: WsSocket): Socket {
   });
   // ws closes with 1006 when no close frame came, and 1005 when it had no code.
   ws.on("close", (code) => tell((to) => to.close(code, code !== 1006)));
-  // Beyond `maxPayload`, ws closes with 1009, then emits this error (lib/receiver.js
-  // `haveLength`, lib/websocket.js `receiverOnError`): only its code is read.
+  // On a frame its receiver refuses, ws closes with the code of the error, then
+  // emits it (lib/websocket.js `receiverOnError`): beyond `maxPayload`, 1009
+  // (lib/receiver.js `haveLength`). Only its code is read.
   ws.on("error", (error) => {
-    if (error?.code === "WS_ERR_UNSUPPORTED_MESSAGE_LENGTH") tell((to) => to.oversized());
-    else tell((to) => to.error());
+    const code = error?.code;
+    if (typeof code === "string" && oversized.has(code)) tell((to) => to.oversized());
+    else if (typeof code === "string" && Object.hasOwn(failures, code)) {
+      const closing = failures[code];
+      tell((to) => to.error(closing));
+    } else tell((to) => to.error());
   });
   ws.on("pong", () => tell((to) => to.pong()));
   const socket: Socket = {

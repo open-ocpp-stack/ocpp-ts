@@ -56,4 +56,50 @@ describe("the core socket of ws", () => {
     socket.terminate?.();
     expect(terminated()).toBe(1);
   });
+
+  it("names the code ws closes with for each error of its receiver, and none for another error (#285)", async () => {
+    const listeners: Record<string, (error?: { readonly code?: unknown }) => void> = {};
+    const { ws } = fakeWs();
+    const socket = fromWs({
+      ...ws,
+      on: ((event: string, listener: (error?: { readonly code?: unknown }) => void) => {
+        listeners[event] = listener;
+        return ws;
+      }) as WsSocket["on"],
+    });
+    const told: string[] = [];
+    socket.listen({
+      text: () => {},
+      binary: () => {},
+      oversized: () => void told.push("oversized"),
+      close: () => {},
+      error: (closing) => void told.push(String(closing)),
+      pong: () => {},
+    });
+    for (const code of [
+      "WS_ERR_INVALID_OPCODE",
+      "WS_ERR_INVALID_UTF8",
+      "WS_ERR_TOO_MANY_BUFFERED_PARTS",
+      "WS_ERR_UNSUPPORTED_MESSAGE_LENGTH",
+      "WS_ERR_UNSUPPORTED_DATA_PAYLOAD_LENGTH",
+      "ECONNRESET",
+      "toString",
+      42,
+      undefined,
+    ]) {
+      listeners.error?.(code === undefined ? undefined : { code });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(told).toStrictEqual([
+      "1002",
+      "1007",
+      "1008",
+      "oversized",
+      "oversized",
+      "undefined",
+      "undefined",
+      "undefined",
+      "undefined",
+    ]);
+  });
 });

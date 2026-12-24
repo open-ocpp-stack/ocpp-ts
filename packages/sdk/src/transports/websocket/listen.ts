@@ -261,10 +261,10 @@ function watched(
       binary: () => keeps() && tell((to) => to.binary()),
       oversized: () => keeps() && tell((to) => to.oversized()),
       pong: () => keeps() && tell((to) => to.pong()),
-      error() {
+      error(closing) {
         if (!keeps()) return;
         if (!listening()) ended();
-        tell((to) => to.error());
+        tell((to) => to.error(closing));
       },
       close(code, clean) {
         if (!keeps()) return;

@@ -50,8 +50,11 @@ export interface SocketEnd {
   readonly initiator: Initiator;
 }
 
-/** Why this side ended a connection. */
-type Ours = "local" | "limit" | "pong-timeout";
+/**
+ * Why this side ended a connection. `protocol`: its runtime failed the
+ * connection over a frame it refused (RFC 6455 §7.1.7), and sent the code.
+ */
+type Ours = "local" | "limit" | "pong-timeout" | "protocol";
 
 /** A limit that closed a connection: those of a `limit` event that refuse no handshake. */
 type FrameBound = Exclude<
@@ -98,11 +101,13 @@ export function boundClose(
 }
 
 /**
- * Which side ended a connection: ours when we closed it, the network when the
- * pong did not come, else the peer when its close frame came, the network when not.
+ * Which side ended a connection: ours when we closed it, the transport's
+ * runtime included (`protocol`, which is `local`), the network when the pong
+ * did not come, else the peer when its close frame came, the network when not.
  */
 export function initiatorOf(ours: Ours | undefined, clean: boolean): Initiator {
   if (ours === "local" || ours === "limit") return ours;
+  if (ours === "protocol") return "local";
   if (ours === "pong-timeout") return "network";
   return clean ? "peer" : "network";
 }
@@ -258,7 +263,8 @@ export function bridgeSocket(
       };
       timers.add(boundClose(scheduler, closeBoundMs, terminate, () => abandon(why)));
     }
-    socket.close(abrupt ? 1001 : code);
+    // The runtime has sent its close frame: the close is only bounded.
+    if (why !== "protocol") socket.close(abrupt ? 1001 : code);
   };
   /**
    * Ends the connection without the runtime, which may keep the socket until
@@ -292,8 +298,11 @@ export function bridgeSocket(
       if (end !== undefined) return;
       endWith({ code: ours?.code ?? code, clean, initiator: initiatorOf(ours?.why, clean) });
     },
-    // The close that follows tells the end: what the runtime says is not kept.
-    error: () => {},
+    // The close that follows tells the end: what the runtime says is not kept,
+    // only the code it closes with when it failed the connection over a frame.
+    error: (closing) => {
+      if (closing !== undefined) closeBy("protocol", closing);
+    },
     pong: () => {
       awaiting?.();
       awaiting = undefined;
