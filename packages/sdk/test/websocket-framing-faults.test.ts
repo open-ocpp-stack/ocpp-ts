@@ -42,6 +42,8 @@ interface Side {
   readonly told: string[];
   /** How many times the handler of `call` ran. */
   readonly handled: () => number;
+  /** Starts a close of this side. */
+  readonly closeLocally: () => void;
 }
 
 const summary = (event: EndpointEvent): string => {
@@ -82,6 +84,7 @@ async function csms(): Promise<Side> {
   const raw = await rawClient(`${url}/ocpp/CP1`, "ocpp1.6");
   later(() => raw.destroy());
   return {
+    closeLocally: () => void close(listener),
     raw,
     call: '[2,"\u00e91","Heartbeat",{}]',
     answer: `[3,"\u00e91",${JSON.stringify(heartbeat)}]`,
@@ -115,6 +118,7 @@ async function station(): Promise<Side> {
   // First: the raw CSMS answers no close, so the station's close waits for its end.
   later(() => raw.destroy());
   return {
+    closeLocally: () => void close(connection),
     raw,
     call: '[2,"\u00e91","ClearCache",{}]',
     answer: '[3,"\u00e91",{"status":"Accepted"}]',
@@ -175,6 +179,30 @@ describe.each(sides)("an SDK %s", (_name, open, direction) => {
       expect(written(side.raw)).toStrictEqual({ texts: [side.answer], closes: [] });
       expect(side.handled()).toBe(1);
       expect(side.told).toStrictEqual([]);
+    },
+  );
+
+  // A framing fault the runtime meets once this side has sent its close frame
+  // may not end the connection a second time, nor with its own code: the end is
+  // the close this side started, told once, and no second close frame is sent.
+  it.each(framingFaults.map((c) => [c.name, c] as const))(
+    "keeps its own close when a framing fault follows it: %s",
+    async (_case, fault: FramingCase) => {
+      const side = await open();
+      side.closeLocally();
+      await until(() => written(side.raw).closes.length > 0);
+      const [code] = written(side.raw).closes;
+      side.raw.write(fault.bytes(direction, side.call));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      side.raw.destroy();
+      await until(() => side.told.some((line) => line.startsWith("connection-closed")));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(side.told).toStrictEqual([
+        "session-ended local",
+        `connection-closed ${code} not-clean local`,
+      ]);
+      expect(written(side.raw)).toStrictEqual({ texts: [], closes: [code] });
+      expect(side.handled()).toBe(0);
     },
   );
 

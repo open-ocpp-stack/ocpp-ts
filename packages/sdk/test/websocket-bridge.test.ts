@@ -145,12 +145,16 @@ describe("a connection that the runtime failed over a frame (#285)", () => {
   it("keeps the first end it tells: a failure after a close of this side changes nothing", async () => {
     const socket = fake();
     const { transport, ends } = bridge(socket);
-    transport.subscribe(listen());
+    const listener = listen();
+    transport.subscribe(listener);
     transport.close(1000);
     socket.peer.error(1002);
     socket.peer.close(1006, false);
     await settle();
     expect(ends).toEqual([{ code: 1000, clean: false, initiator: "local" }]);
+    // No second close is asked of the runtime, and the end is told once.
+    expect(socket.closes).toEqual([1000]);
+    expect(listener.told).toEqual([{ cause: undefined }]);
   });
 
   it("tells its end once, whatever the runtime tells after it", async () => {

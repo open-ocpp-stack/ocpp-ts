@@ -748,7 +748,9 @@ check, and is never reported as a fault it may not be. A runtime that says
 nothing, such as the WHATWG `WebSocket` of `globalClient`, which reports 1006
 on its own failure, leaves such an end at 1006 and `network` too. However the
 runtime tells the end, the connection is told it once: one `session-ended` and
-one `connection-closed`. Each fault is pinned, in both roles on `ws` and for a
+one `connection-closed`. A framing fault met after this side has started its own close
+changes nothing: the end is that close, with its code and initiator, and no
+second close frame is sent. Each fault is pinned, in both roles on `ws` and for a
 CSMS on `Bun.serve`, by
 [`websocket-framing-faults.test.ts`](../packages/sdk/test/websocket-framing-faults.test.ts),
 with frames from the [lower-layer adapter](faults.md#below-the-frames).
