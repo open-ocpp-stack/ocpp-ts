@@ -101,17 +101,54 @@ export const annotatedGeneral: CompatibilityProfile = defineCompatibilityProfile
   appliesTo: { versions: ["1.6"] },
   rules: [renameRule],
 });
-// Rules for OCPP 1.2 and 1.5 wait for M4, although these versions have sessions.
-// @ts-expect-error No profile is for OCPP 1.5.
+// OCPP 1.2 and 1.5 have profiles, as their sessions do (#171).
 export type Legacy15 = CompatibilityProfile<"1.5">;
-// @ts-expect-error Nor for OCPP 1.2.
 export type Legacy12 = CompatibilityProfile<"1.2">;
-// @ts-expect-error OCPP 1.5 has no profile yet.
-defineCompatibilityProfile({ id: "p", appliesTo: { versions: ["1.5"] }, rules: [nullRule] });
-// @ts-expect-error Nor does OCPP 1.2.
-defineCompatibilityProfile({ id: "p", appliesTo: { versions: ["1.2"] }, rules: [nullRule] });
-// @ts-expect-error Not even beside a version that has profiles.
-defineCompatibilityProfile({ id: "p", appliesTo: { versions: ["1.6", "1.5"] }, rules: [nullRule] });
+const girRename = {
+  id: "gir",
+  action: "MeterValues",
+  direction: "incoming-request",
+  behavior: "rename-property",
+  path: "/values/*/values",
+  to: "value",
+  reason: "GIR OCPP-J 1.5 page",
+} as const;
+export const gir: CompatibilityProfile<"1.5"> = defineCompatibilityProfile({
+  id: "p",
+  appliesTo: { versions: ["1.5"] },
+  rules: [girRename],
+});
+defineCompatibilityProfile({
+  id: "p",
+  appliesTo: { versions: ["1.2", "1.5"] },
+  rules: [{ ...girRename, path: "/values/*/value" }],
+});
+defineCompatibilityProfile({
+  id: "p",
+  appliesTo: { versions: ["1.5"] },
+  // @ts-expect-error OCPP 1.5 has no TransactionEvent.
+  rules: [{ ...girRename, action: "TransactionEvent" }],
+});
+defineCompatibilityProfile({
+  id: "p",
+  appliesTo: { versions: ["1.2"] },
+  // @ts-expect-error OCPP 1.2 has no DataTransfer.
+  rules: [{ ...girRename, action: "DataTransfer" }],
+});
+defineCompatibilityProfile({
+  id: "p",
+  appliesTo: { versions: ["1.5"] },
+  rules: [
+    {
+      id: "l",
+      action: "Reset",
+      direction: "incoming-response",
+      // @ts-expect-error accept-long-error-description is for 2.0.1 and 2.1.
+      behavior: "accept-long-error-description",
+      reason: "r",
+    },
+  ],
+});
 // @ts-expect-error A profile of other versions is not one of 1.6.
 export const wrongVersion: CompatibilityProfile<"1.6"> = modern;
 // @ts-expect-error A profile is read-only.
@@ -263,7 +300,7 @@ defineCompatibilityProfile({
   rules: [{ ...nullRule, limits: { maxDepth: 1000 } }],
 });
 // Types do not tie the profiles to the version of the offer: `defineOffer`
-// throws, since no profile lists OCPP 1.5.
+// throws, since these profiles do not list OCPP 1.5.
 export const legacyOffer = () =>
   defineOffer({ version: "1.5", binding: "json", schemas: schemas15, compatibility: { profiles } });
 

@@ -141,13 +141,13 @@ throws a `TypeError`.
 - No lenient admission: a payload is checked as received, with no type
   coercion and no property the schema forbids. `createValidator` takes no
   compatibility profile: only sessions run
-  [their rules](rpc.md#compatibility), on 1.6, 2.0.1 and 2.1.
-- `defineCompatibilityProfile` refuses a profile for OCPP 1.2 or 1.5: their
-  sessions run no rule, and no function that the package exports runs rules
-  outside a session. Their rules wait for M4. The rename of the `values` of the GIR 1.5 page
-  to `value` needs a design of its own besides: it moves signed SampledValues
-  ([integrity](rpc.md#integrity)). An application renames the property itself
-  before it calls a 1.5 validator.
+  [their rules](rpc.md#compatibility), on every version a session has.
+- A 1.2 or 1.5 JSON session runs the profiles of its offer or its connection,
+  as the later versions do. The rename of the `values` of the GIR 1.5 page to
+  `value` is the one rule allowed above signed SampledValues
+  ([corrections the protection blocks](rpc.md#corrections-the-protection-blocks)).
+  No function that the package exports runs rules outside a session: an
+  application renames the property itself before it calls a 1.5 validator.
 - [`multipleOf`](#multipleof) is the exception: it has a deliberate tolerance and three
   numeric limits.
 

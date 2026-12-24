@@ -67,9 +67,9 @@ export const PROTECTED_PATHS: Readonly<
  * The lists of SampledValue of OCPP 1.5 and 1.6, by version and action. The
  * `value` of an item is signed when its `format` is `SignedData`, which only the
  * instance tells. Rules are checked before any instance, so both are protected
- * whatever the format, like the paths above: on, above and into them. So the GIR
- * 1.5 spelling `values` of the list (issue #24) has no rule: a rename of it moves
- * signed SampledValues, which needs a design of its own.
+ * whatever the format, like the paths above: on, above and into them. A rename
+ * of a list itself moves signed SampledValues: only those of
+ * {@link LIST_RENAMES} are allowed.
  */
 export const SAMPLED_VALUES: Readonly<Record<Version, Readonly<Record<string, string>>>> = {
   "1.2": {},
@@ -84,6 +84,35 @@ export const SAMPLED_VALUES: Readonly<Record<Version, Readonly<Record<string, st
   "2.0.1": {},
   "2.1": {},
 };
+
+/**
+ * The renames of a list of SampledValues that a profile may have, exactly, by
+ * version and action, on an incoming request: the path, as a profile spells
+ * it, and its new name. Each moves the list as it is: no SampledValue, `value` or `format` is read or
+ * rewritten, and a rename that would overwrite a property is rejected
+ * (`target-exists`). The only exception to the integrity rules, decided on #174:
+ * the GIR OCPP-J 1.5 page spells the samples of a meter value `values`, where
+ * the schema this project derives from the WSDL says `value` (ADR 0008).
+ */
+export const LIST_RENAMES: Readonly<
+  Record<Version, Readonly<Record<string, readonly (readonly [path: string, to: string])[]>>>
+> = {
+  "1.2": {},
+  "1.5": {
+    MeterValues: [["/values/*/values", "value"]],
+    StopTransaction: [["/transactionData/*/values/*/values", "value"]],
+  },
+  "1.6": {},
+  "2.0.1": {},
+  "2.1": {},
+};
+
+/** Whether a rename of `path` to `to` in `action` of `version` is one of {@link LIST_RENAMES}. */
+export function isListRename(version: Version, action: string, path: string, to: unknown): boolean {
+  return (own(LIST_RENAMES[version], action) ?? []).some(
+    ([allowed, name]) => allowed === path && name === to,
+  );
+}
 
 const tokensOf = (path: string): readonly PathStep[] =>
   path
@@ -106,14 +135,20 @@ const own = <T>(record: Readonly<Record<string, T>>, key: string): T | undefined
 /**
  * Whether a rule on `steps` of `action` would change signed data of `version`,
  * or what holds it: a step has a signed name, or the path is on, above or into
- * a protected one, or the `value` or `format` of a 1.5 or 1.6 SampledValue.
+ * a protected one, or the `value` or `format` of a 1.5 or 1.6 SampledValue,
+ * in a list of SAMPLED_VALUES or one that a rename of LIST_RENAMES moves.
  */
 export function isProtected(version: Version, action: string, steps: readonly PathStep[]): boolean {
   if (steps.some((step) => step !== null && SIGNED_NAME.test(step))) return true;
   const list = own(SAMPLED_VALUES[version], action);
+  // A list that a rename of LIST_RENAMES moves holds SampledValues too.
+  const lists = [
+    ...(list === undefined ? [] : [list]),
+    ...(own(LIST_RENAMES[version], action) ?? []).map(([path]) => `${path}/*`),
+  ];
   const paths = [
     ...(own(PROTECTED_PATHS[version], action) ?? []),
-    ...(list === undefined ? [] : SAMPLED.map((name) => `${list}/${name}`)),
+    ...lists.flatMap((items) => SAMPLED.map((name) => `${items}/${name}`)),
   ];
   return paths.some((path) => overlaps(tokensOf(path), steps));
 }

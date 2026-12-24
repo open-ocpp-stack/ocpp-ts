@@ -79,7 +79,7 @@ describe("an OCPP 1.2 or 1.5 offer", () => {
     ).toThrow(new TypeError("An offer is for OCPP 1.2, 1.5, 1.6, 2.0.1 or 2.1"));
   });
 
-  it("refuses a compatibility profile, which no profile of 1.2 or 1.5 can be", () => {
+  it("refuses a compatibility profile of another version", () => {
     const profile = nullInterval;
     expect(() =>
       untyped(defineOffer, {

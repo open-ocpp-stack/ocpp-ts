@@ -4,8 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { defineCompatibilityProfile } from "../src/compatibility/index.js";
 import { parsePath } from "../src/compatibility/path.js";
-import type { RulePath } from "../src/compatibility/path.js";
-import { PROTECTED_PATHS, SAMPLED_VALUES, isProtected } from "../src/compatibility/protected.js";
+import { LIST_RENAMES, PROTECTED_PATHS, SAMPLED_VALUES } from "../src/compatibility/protected.js";
 import type { Version } from "../src/model/index.js";
 import { schemas as v12 } from "../src/validation/v12.js";
 import { schemas as v15 } from "../src/validation/v15.js";
@@ -130,23 +129,8 @@ const rule = (action: string, path: string, to?: string) => ({
     : { behavior: "rename-property", path, to }),
 });
 const refusal = 'Compatibility rule "r" must not change signed data or what holds it';
-// No profile is for OCPP 1.2 or 1.5 (their rules wait for M4): their inventory
-// is checked on the guard that defineCompatibilityProfile runs, with the paths
-// that a rule changes.
-const guarded = (version: Version, rules: readonly object[]) => {
-  for (const { action, path, to } of rules as readonly { [key: string]: string }[]) {
-    const { parents, property } = parsePath(path) as RulePath;
-    const changed = [[...parents, property], ...(to === undefined ? [] : [[...parents, to]])];
-    if (changed.some((steps) => isProtected(version, action as string, steps))) {
-      throw new TypeError(refusal);
-    }
-  }
-  return { rules };
-};
 const define = (version: Version, ...rules: object[]) =>
-  version === "1.2" || version === "1.5"
-    ? guarded(version, rules)
-    : defineCompatibilityProfile({ id: "p", appliesTo: { versions: [version] }, rules } as never);
+  defineCompatibilityProfile({ id: "p", appliesTo: { versions: [version] }, rules } as never);
 
 describe("defineCompatibilityProfile keeps rules off signed data", () => {
   const entries = (Object.keys(sets) as Version[]).flatMap((version) =>
@@ -252,7 +236,6 @@ describe("defineCompatibilityProfile keeps rules off signed data", () => {
   it.each([
     ["1.6", "MeterValues", "/meterValue/*/SampledValue", "sampledValue"],
     ["1.6", "MeterValues", "/MeterValue", "meterValue"],
-    ["1.5", "MeterValues", "/values/*/values", "value"],
     ["1.5", "StopTransaction", "/transactionData/*/Values", "values"],
   ])(
     "by refusing a rename above a 1.5 or 1.6 SampledValue in %s %s from %s",
@@ -260,6 +243,59 @@ describe("defineCompatibilityProfile keeps rules off signed data", () => {
       expect(() => define(version as Version, rule(action, path, to))).toThrow(refusal);
     },
   );
+
+  // The exception decided on #174: the GIR 1.5 spelling of the list, exactly.
+  it.each(
+    Object.entries(LIST_RENAMES).flatMap(([version, actions]) =>
+      Object.entries(actions).flatMap(([action, renames]) =>
+        renames.map(([path, to]) => [version, action, path, to] as const),
+      ),
+    ),
+  )("and takes the rename of the list in %s %s from %s to %s", (version, action, path, to) => {
+    expect(define(version as Version, rule(action, path, to)).rules).toHaveLength(1);
+  });
+
+  it("allows two renames of a list, both of 1.5", () => {
+    expect(
+      Object.keys(LIST_RENAMES).filter((v) => Object.keys(LIST_RENAMES[v as Version]).length > 0),
+    ).toEqual(["1.5"]);
+    expect(LIST_RENAMES["1.5"]).toStrictEqual({
+      MeterValues: [["/values/*/values", "value"]],
+      StopTransaction: [["/transactionData/*/values/*/values", "value"]],
+    });
+  });
+
+  it.each([
+    ["another name", "MeterValues", "/values/*/values", "other"],
+    ["another case", "MeterValues", "/values/*/Values", "value"],
+    ["the other way", "MeterValues", "/values/*/value", "values"],
+    ["one level up", "StopTransaction", "/transactionData/*/values", "value"],
+    ["a list in it", "MeterValues", "/values/*/values/*/value", "values"],
+  ])("and refuses a rename of the list in 1.5 with %s: %s %s to %s", (_label, action, path, to) => {
+    expect(() => define("1.5", rule(action, path, to))).toThrow(refusal);
+  });
+
+  it.each([
+    ["MeterValues", "/values/*/values/*/value"],
+    ["MeterValues", "/values/*/values/*/format"],
+    ["StopTransaction", "/transactionData/*/values/*/values/*/value"],
+  ])("and keeps rules off the SampledValues of the list in 1.5 %s at %s", (action, path) => {
+    expect(() => define("1.5", rule(action, path))).toThrow(refusal);
+    expect(() => define("1.5", rule(action, path, "other"))).toThrow(refusal);
+  });
+
+  it("and refuses the rename in 1.6, where the list is sampledValue", () => {
+    const attempt = rule("MeterValues", "/meterValue/*/sampledValues", "sampledValue");
+    expect(() => define("1.6", attempt)).toThrow(refusal);
+  });
+
+  it("and refuses it on an incoming response", () => {
+    const response = {
+      ...rule("MeterValues", "/values/*/values", "value"),
+      direction: "incoming-response",
+    };
+    expect(() => define("1.5", response)).toThrow(refusal);
+  });
 
   it.each([
     ["1.6", "MeterValues", "/meterValue/*/timestamp"],

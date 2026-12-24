@@ -83,7 +83,6 @@ const compileRule = (rule: PayloadRule): CompiledRule => ({
  */
 export function compileRules(profile: CompatibilityProfile, version: Version): RuleSelector {
   const { id, appliesTo, rules } = defineCompatibilityProfile(profile as never) as typeof profile;
-  // No profile lists OCPP 1.2 or 1.5, which have sessions: they throw here.
   if (!(appliesTo.versions as readonly Version[]).includes(version)) {
     throw new TypeError(
       `Compatibility profile ${JSON.stringify(id)} does not apply to OCPP ${version}`,
