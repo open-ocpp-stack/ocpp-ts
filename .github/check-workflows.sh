@@ -22,7 +22,7 @@ else
 fi
 
 # zizmor --no-ignores would also drop the ignore rules of .github/zizmor.yml,
-# the one place for an ignore. The pattern is the one of zizmor 1.32.0.
+# the one place for an ignore. The pattern is the one of zizmor 1.33.1.
 status=0
 ignores=$(grep -rnE '# zizmor: ignore\[' .github) || status=$?
 [[ $status -eq 1 ]] || fail \
