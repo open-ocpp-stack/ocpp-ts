@@ -13,12 +13,15 @@ import {
   faultOf,
   faultOf12,
   cxfCsms,
+  installDrift,
   isPeerEvent,
   isUnknownStationRefusal,
   normalise,
   ocaCsms,
   ocaStation,
   parseArguments,
+  simulator12,
+  simulator15,
   steveAccepted,
   steveAccepted12,
   steveAccepted15,
@@ -28,6 +31,119 @@ import {
   steveUnknown,
   steveUnknownCxf,
 } from "./run-soap.mjs";
+
+describe("installDrift", () => {
+  // A bun.lock in its own spelling: JSONC with trailing commas.
+  const lock = (dependencies, packages) =>
+    JSON.stringify(
+      { lockfileVersion: 1, workspaces: { "": { name: "root", dependencies } }, packages },
+      null,
+      2,
+    ).replace(/\n(\s*)([}\]])/g, ",\n$1$2");
+  const installed = (versions) => (path) => versions[path];
+
+  it("is empty when every package a workspace reaches is installed at its version", () => {
+    const text = lock(
+      { a: "1", "@s/b": "2" },
+      {
+        a: ["a@1.0.0", "", { dependencies: { c: "3" } }, "sha"],
+        "@s/b": ["@s/b@2.0.0", "", {}, "sha"],
+        "a/c": ["c@3.0.0", "", {}, "sha"],
+        c: ["c@4.0.0", "", {}, "sha"],
+      },
+    );
+    expect(
+      installDrift(
+        text,
+        installed({
+          "node_modules/a/package.json": "1.0.0",
+          "node_modules/@s/b/package.json": "2.0.0",
+          "node_modules/a/node_modules/c/package.json": "3.0.0",
+        }),
+      ),
+    ).toEqual([]);
+  });
+
+  it("names a package at another version, and one missing, nested or scoped", () => {
+    const text = lock(
+      { a: "1" },
+      {
+        a: ["a@1.0.0", "", { dependencies: { "@s/c": "3" } }, "sha"],
+        "a/@s/c": ["@s/c@3.0.0", "", {}, "sha"],
+      },
+    );
+    expect(installDrift(text, installed({ "node_modules/a/package.json": "1.0.1" }))).toEqual([
+      "a 1.0.1, locked 1.0.0",
+      "a/@s/c missing",
+    ]);
+  });
+
+  it("finds a dependency at the nearest nesting that has it", () => {
+    const text = lock(
+      { a: "1" },
+      {
+        a: ["a@1.0.0", "", { dependencies: { b: "1" } }, "sha"],
+        "a/b": ["b@1.0.0", "", { dependencies: { c: "2" } }, "sha"],
+        "a/c": ["c@2.0.0", "", {}, "sha"],
+        c: ["c@1.0.0", "", {}, "sha"],
+      },
+    );
+    expect(
+      installDrift(
+        text,
+        installed({
+          "node_modules/a/package.json": "1.0.0",
+          "node_modules/a/node_modules/b/package.json": "1.0.0",
+        }),
+      ),
+    ).toEqual(["a/c missing"]);
+  });
+
+  it("passes over the trace viewer and what only it reaches, bundled packages and another platform's", () => {
+    const text = lock(
+      {
+        core: "workspace:*",
+        "@open-ocpp-trace/viewer": "0.1.0",
+        w: "1",
+        "darwin-only": "1",
+        "arm-only": "1",
+      },
+      {
+        core: ["core@workspace:packages/core"],
+        "@open-ocpp-trace/viewer": [
+          "@open-ocpp-trace/viewer@0.1.0",
+          "",
+          { dependencies: { virtual: "3" } },
+          "sha",
+        ],
+        virtual: ["virtual@3.0.0", "", {}, "sha"],
+        w: ["w@1.0.0", "", { dependencies: { x: "1" } }, "sha"],
+        "w/x": ["x@1.0.0", "", { bundled: true }, "sha"],
+        "darwin-only": ["darwin-only@1.0.0", "", { os: "darwin" }, "sha"],
+        "arm-only": ["arm-only@1.0.0", "", { cpu: "arm64" }, "sha"],
+      },
+    );
+    expect(
+      installDrift(
+        text,
+        installed({
+          "node_modules/w/package.json": "1.0.0",
+          "node_modules/w/node_modules/x/package.json": "0.9.0",
+        }),
+      ),
+    ).toEqual([]);
+  });
+
+  it("still reads a gated package installed here", () => {
+    const text = lock(
+      { "linux-only": "1" },
+      { "linux-only": ["linux-only@1.0.0", "", { os: "linux" }, "sha"] },
+    );
+    expect(
+      installDrift(text, installed({ "node_modules/linux-only/package.json": "0.9.0" })),
+    ).toEqual(["linux-only 0.9.0, locked 1.0.0"]);
+  });
+});
 
 describe("parseArguments", () => {
   it("takes one output directory, --write-evidence and one --peer", () => {
@@ -61,6 +177,25 @@ describe("parseArguments", () => {
   ])("refuses %j", (argv) => {
     expect(() => parseArguments(argv)).toThrow(TypeError);
   });
+
+  it("takes --simulator-dir with the simulator peer, and only with it", () => {
+    expect(parseArguments(["out", "--peer", "simulator", "--simulator-dir", "s"])).toEqual({
+      out: "out",
+      writeEvidence: false,
+      peer: "simulator",
+      simulatorDir: "s",
+    });
+    for (const argv of [
+      ["out", "--peer", "simulator"],
+      ["out", "--simulator-dir", "s"],
+      ["out", "--peer", "steve", "--simulator-dir", "s"],
+      ["out", "--peer", "simulator", "--simulator-dir"],
+      ["out", "--peer", "simulator", "--simulator-dir", "--write-evidence"],
+      ["out", "--peer", "simulator", "--simulator-dir", "s", "--simulator-dir", "t"],
+    ]) {
+      expect(() => parseArguments(argv)).toThrow(TypeError);
+    }
+  });
 });
 
 describe("normalise", () => {
@@ -92,7 +227,9 @@ describe("faultOf", () => {
 describe("cells", () => {
   it("have unique ids, each of a known peer", () => {
     expect(new Set(cells.map((cell) => cell.id)).size).toBe(cells.length);
-    expect(cells.every((cell) => ["java", "steve", "cxf"].includes(cell.of))).toBe(true);
+    expect(cells.every((cell) => ["java", "steve", "cxf", "simulator"].includes(cell.of))).toBe(
+      true,
+    );
   });
   it("each have the expectation of their own", () => {
     const expected = {
@@ -106,6 +243,8 @@ describe("cells", () => {
       "S-steve-12-callback": steveCallback12,
       "S-steve-16-unknown": steveUnknown,
       "S-steve-16-unknown-cxf": steveUnknownCxf,
+      "C-sim-15": simulator15,
+      "C-sim-12": simulator12,
       "C-cxf-16": cxfCsms,
     };
     expect(Object.fromEntries(cells.map((cell) => [cell.id, cell.expect]))).toEqual(expected);
@@ -765,5 +904,79 @@ describe("faultOf12", () => {
     expect(faultOf12(body)).toEqual({ code: "Sender", subcode: "SecurityError" });
     expect(faultOf12("<Code><Value>Receiver</Value></Code>")).toEqual({ code: "Receiver" });
     expect(faultOf12("<Envelope/>")).toBeUndefined();
+  });
+});
+
+const committed = (cell) =>
+  JSON.parse(
+    readFileSync(
+      new URL(`../../../docs/interop/evidence/soap-simulator/${cell}.json`, import.meta.url),
+      "utf8",
+    ),
+  );
+const edited = (passing) => (change) => {
+  const result = structuredClone(passing);
+  change(result);
+  return result;
+};
+
+describe("simulator15", () => {
+  const passing = committed("C-sim-15");
+  const edit = edited(passing);
+  it("accepts the committed evidence", () => {
+    expect(simulator15(passing)).toEqual([]);
+  });
+  it.each([
+    ["a request refused", (r) => r.refused.push({ action: "MeterValues", code: "x" })],
+    ["an answer off 200", (r) => (r.answers[3] = { status: 400, fault: { code: "Sender" } })],
+    ["an answer missing", (r) => r.answers.pop()],
+    ["a response unrelated", (r) => (r.exchanges[2].relatesTo = "uuid:other")],
+    ["a response of another action", (r) => (r.exchanges[4].answerAction = "/HeartbeatResponse")],
+    ["a request less", (r) => r.received.splice(8, 1)],
+    ["a request more", (r) => r.received.push("Heartbeat")],
+    ["an error of the simulator", (r) => r.simulator.push("[OCPP] SOAP Heartbeat failed")],
+    ["UnlockConnector answered", (r) => (r.sdkCalls[0] = { action: "UnlockConnector", ok: true })],
+    ["a callback failed", (r) => (r.sdkCalls[3] = { action: "ClearCache", ok: false, kind: "x" })],
+    ["another status", (r) => (r.sdkCalls[5].status = "Accepted")],
+    ["a callback missing", (r) => r.sdkCalls.pop()],
+    ["an answer of the station unrelated", (r) => (r.callbacks[1].relatesTo = "urn:uuid:x")],
+    ["an answer of the station missing", (r) => r.callbacks.splice(2, 1)],
+    ["another answer action", (r) => (r.callbacks[0].answerAction = "/ResetResponse")],
+  ])("refuses %s", (_, change) => {
+    expect(simulator15(edit(change))).not.toEqual([]);
+  });
+});
+
+describe("simulator12", () => {
+  const passing = committed("C-sim-12");
+  const edit = edited(passing);
+  it("accepts the committed evidence", () => {
+    expect(simulator12(passing)).toEqual([]);
+  });
+  it.each([
+    [
+      "the boot answered with the / form",
+      (r) => (r.exchanges[0].answerAction = "/BootNotificationResponse"),
+    ],
+    ["a request more", (r) => r.received.push("StatusNotification")],
+    ["no refusal logged", (r) => (r.simulator = [])],
+    ["another error logged", (r) => r.simulator.push("[OCPP] SOAP Heartbeat failed")],
+    [
+      "a callback answered",
+      (r) => (r.sdkCalls[0] = { action: "UnlockConnector", ok: true, status: "Accepted" }),
+    ],
+    [
+      "a callback failed otherwise",
+      (r) => (r.sdkCalls[1] = { action: "ChangeConfiguration", ok: false, kind: "remote" }),
+    ],
+    ["a callback missing", (r) => r.sdkCalls.pop()],
+    [
+      "an answer of the station in the : form",
+      (r) =>
+        (r.callbacks[0].answerAction =
+          "urn://Ocpp/Cp/2010/08/:ChargePointService:UnlockConnectorResponse"),
+    ],
+  ])("refuses %s", (_, change) => {
+    expect(simulator12(edit(change))).not.toEqual([]);
   });
 });

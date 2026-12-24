@@ -12,6 +12,7 @@ const pinnedSchemas = ["packages/sdk/schemas/*/**", "packages/sdk/derived-schema
 const sdkEvidence = [
   "docs/interop/evidence/sdk/**",
   "docs/interop/evidence/soap/**",
+  "docs/interop/evidence/soap-simulator/**",
   "docs/interop/evidence/legacy-json/**",
 ];
 

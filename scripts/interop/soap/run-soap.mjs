@@ -3,7 +3,7 @@
 // normalised evidence of each cell.
 //
 //   bun run build
-//   node scripts/interop/soap/run-soap.mjs NEW_OUTPUT_DIRECTORY [--write-evidence] [--peer java|steve|cxf] [--wsdl-dir DIR]
+//   node scripts/interop/soap/run-soap.mjs NEW_OUTPUT_DIRECTORY [--write-evidence] [--peer java|steve|cxf|simulator] [--wsdl-dir DIR] [--simulator-dir DIR]
 //
 // SteVe (scripts/interop/soap/steve/compose.yaml, up beforehand) is the
 // reference CSMS: its cell asserts that every exchange succeeds. The cells of
@@ -14,6 +14,12 @@
 // WSDLs, which extract-wsdl.py writes after checking their digests (fetched
 // from OCA, or read from `--wsdl-dir`). Its cell asserts every exchange the
 // station and the CSMS are expected to complete, and the one refusal measured.
+//
+// The OCPP-S station of ocpp-cp-simulator (`--peer simulator`, a checkout at
+// SIMULATOR_COMMIT given by `--simulator-dir`) is the external station of the
+// SDK's 1.2 and 1.5 CSMS (#55): what the simulator's move to the SDK must not
+// regress. Its evidence is in docs/interop/evidence/soap-simulator/, outside
+// what CI compares, since CI does not run it.
 //
 // Java-OCA-OCPP is negative evidence (owner's decision, 2026-12-13; #337): its
 // wire is not OCPP-S 1.6 (WS-Addressing 2004/08, a bare `From`, a bare-UUID
@@ -34,8 +40,10 @@ const root = fileURLToPath(new URL("../../../", import.meta.url));
 const peers = join(root, "scripts", "interop", "soap", "java-oca");
 const cxfPeer = join(root, "scripts", "interop", "soap", "java-cxf");
 const committedEvidence = join(root, "docs", "interop", "evidence", "soap");
+// Apart: CI does not run the simulator, and compares evidence/soap/ whole.
+const simulatorEvidence = join(root, "docs", "interop", "evidence", "soap-simulator");
 const usage =
-  "Usage: node scripts/interop/soap/run-soap.mjs NEW_OUTPUT_DIRECTORY [--write-evidence] [--peer java|steve|cxf] [--wsdl-dir DIR]";
+  "Usage: node scripts/interop/soap/run-soap.mjs NEW_OUTPUT_DIRECTORY [--write-evidence] [--peer java|steve|cxf|simulator] [--wsdl-dir DIR] [--simulator-dir DIR]";
 /** SteVe's OCPP-S endpoint, as compose.yaml publishes it. */
 const STEVE_URL = "http://127.0.0.1:8180/steve/services/CentralSystemService";
 // SteVe's REST API for CSMS-initiated operations (since 3.x), Basic auth.
@@ -57,32 +65,39 @@ const CALL_MS = 5_000;
 /** How long a cell may last before it is a failure. */
 const CELL_MS = 60_000;
 
-/** `{ out, writeEvidence, peer, wsdlDir? }`, or a TypeError on misuse. */
+/** `{ out, writeEvidence, peer, wsdlDir?, simulatorDir? }`, or a TypeError on misuse. */
 export function parseArguments(argv) {
   const positional = [];
   let writeEvidence = false;
   let peer;
   let wsdlDir;
+  let simulatorDir;
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
     if (argument === "--write-evidence") writeEvidence = true;
     else if (argument === "--peer" && peer === undefined) {
       peer = argv[(index += 1)];
-      if (peer !== "java" && peer !== "steve" && peer !== "cxf") throw new TypeError(usage);
+      if (!["java", "steve", "cxf", "simulator"].includes(peer)) throw new TypeError(usage);
     } else if (argument === "--wsdl-dir" && wsdlDir === undefined) {
       wsdlDir = argv[(index += 1)];
       if (wsdlDir === undefined || wsdlDir.startsWith("--")) throw new TypeError(usage);
+    } else if (argument === "--simulator-dir" && simulatorDir === undefined) {
+      simulatorDir = argv[(index += 1)];
+      if (simulatorDir === undefined || simulatorDir.startsWith("--")) throw new TypeError(usage);
     } else if (argument.startsWith("--")) throw new TypeError(usage);
     else positional.push(argument);
   }
   if (positional.length !== 1) throw new TypeError(usage);
   // The WSDLs are the CXF station's alone.
   if (wsdlDir !== undefined && peer !== "cxf") throw new TypeError(usage);
+  // The simulator's checkout is its cells' alone, and they need it.
+  if ((simulatorDir !== undefined) !== (peer === "simulator")) throw new TypeError(usage);
   return {
     out: positional[0],
     writeEvidence,
     peer: peer ?? "java",
     ...(wsdlDir !== undefined && { wsdlDir }),
+    ...(simulatorDir !== undefined && { simulatorDir }),
   };
 }
 
@@ -879,6 +894,341 @@ async function cxfCsmsCell(scope, classpath) {
   return { sdk: events, answers, exchanges, sdkCalls, callbacks, peer: peer.events };
 }
 
+/**
+ * The commit of shiv3/ocpp-cp-simulator the simulator cells measure: a
+ * `--simulator-dir` checkout at another commit is refused, since its station
+ * may have changed.
+ */
+export const SIMULATOR_COMMIT = "5d7e6fceb943c2b069d3cf526056416fd0aa63dd";
+/** The identity of the simulator's station. */
+const SIMULATOR_IDENTITY = "CP-SIM";
+
+/** The JSON commands the cell gives the simulator's station, in order (its CP command table). */
+export const SIMULATOR_COMMANDS = [
+  { command: "authorize", params: { tagId: "TAG1" } },
+  { command: "start_transaction", params: { connector: 1, tagId: "TAG1" } },
+  { command: "send_meter_value", params: { connector: 1 } },
+  { command: "heartbeat" },
+  { command: "stop_transaction", params: { connector: 1 } },
+];
+
+/**
+ * The CALLs of the SDK's CSMS to the simulator's station, in order, once each:
+ * every CS-to-CP operation of the version but Reset, which reboots the
+ * station, and those that need a fixture (a reservation, a local list).
+ */
+export const SIMULATOR_CALLBACKS = {
+  1.2: [
+    ["UnlockConnector", { connectorId: 1 }],
+    ["ChangeConfiguration", { key: "HeartbeatInterval", value: "300" }],
+    ["ClearCache", {}],
+    ["ChangeAvailability", { connectorId: 1, type: "Operative" }],
+    ["RemoteStopTransaction", { transactionId: 42 }],
+  ],
+  1.5: [
+    ["UnlockConnector", { connectorId: 1 }],
+    ["ChangeConfiguration", { key: "HeartbeatInterval", value: "300" }],
+    ["GetConfiguration", { key: ["HeartbeatInterval"] }],
+    ["ClearCache", {}],
+    ["ChangeAvailability", { connectorId: 1, type: "Operative" }],
+    ["RemoteStopTransaction", { transactionId: 42 }],
+    ["GetLocalListVersion", {}],
+    ["DataTransfer", { vendorId: "interop" }],
+  ],
+};
+
+/**
+ * The packages a `--simulator-dir` install may leave out of its `bun.lock`:
+ * the simulator's trace viewer, from GitHub Packages, which needs a
+ * `read:packages` token and which the station does not load.
+ */
+export const SIMULATOR_UNINSTALLED = ["@open-ocpp-trace/"];
+
+/**
+ * How an installed `node_modules` departs from the `bun.lock` it was installed
+ * from, one line each: a package at another version, or missing. The packages
+ * read are those a workspace reaches, through dependencies of every kind,
+ * without passing through `SIMULATOR_UNINSTALLED`; of those, a package bundled
+ * in its parent's tarball (whose version the lock does not decide) is not
+ * read, nor one missing and gated by `os` or `cpu`, which is another
+ * platform's. `versionAt(path)` is the version of the `package.json` at that
+ * path under the checkout, or undefined.
+ */
+export function installDrift(lock, versionAt) {
+  const { workspaces, packages } = JSON.parse(lock.replace(/,(\s*[}\]])/g, "$1"));
+  const kinds = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"];
+  const namesOf = (declared) => kinds.flatMap((kind) => Object.keys(declared?.[kind] ?? {}));
+  // bun's key for `name` seen from `parent`: the nearest nesting that has it.
+  const keyOf = (parent, name) => {
+    for (let scope = parent; scope !== ""; scope = scope.replace(/\/?(@[^/]+\/)?[^/]+$/, "")) {
+      if (packages[`${scope}/${name}`] !== undefined) return `${scope}/${name}`;
+    }
+    return packages[name] === undefined ? undefined : name;
+  };
+  const reached = new Set();
+  const visit = (parent, name) => {
+    if (SIMULATOR_UNINSTALLED.some((prefix) => name.startsWith(prefix))) return;
+    const key = keyOf(parent, name);
+    if (key === undefined || reached.has(key)) return;
+    reached.add(key);
+    for (const next of namesOf(packages[key][2])) visit(key, next);
+  };
+  for (const workspace of Object.values(workspaces)) {
+    for (const name of namesOf(workspace)) visit("", name);
+  }
+  const drift = [];
+  for (const key of [...reached].sort()) {
+    const [spec, , meta = {}] = packages[key];
+    const version = spec.slice(spec.lastIndexOf("@") + 1);
+    if (version.startsWith("workspace:") || meta.bundled === true) continue;
+    const segments = key.match(/(@[^/]+\/)?[^/]+/g);
+    const installed = versionAt(`node_modules/${segments.join("/node_modules/")}/package.json`);
+    if (installed === undefined) {
+      if (meta.os === undefined && meta.cpu === undefined) drift.push(`${key} missing`);
+    } else if (installed !== version) {
+      drift.push(`${key} ${installed}, locked ${version}`);
+    }
+  }
+  return drift;
+}
+
+/**
+ * The checkout of the simulator, refused unless it is at SIMULATOR_COMMIT,
+ * clean, installed as its `bun.lock` says, and run by the Bun its
+ * `.tool-versions` names.
+ */
+function simulatorCheckout(dir) {
+  const git = (...args) => {
+    const ran = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8" });
+    if (ran.status !== 0)
+      throw new HarnessError(`git ${args[0]} failed in ${dir}: ${ran.stderr.trim()}`);
+    return ran.stdout.trim();
+  };
+  const head = git("rev-parse", "HEAD");
+  if (head !== SIMULATOR_COMMIT) {
+    throw new HarnessError(`${dir} is at ${head}, not ${SIMULATOR_COMMIT}`);
+  }
+  if (git("status", "--porcelain", "--untracked-files=no") !== "") {
+    throw new HarnessError(`${dir} has local changes`);
+  }
+  if (!existsSync(join(dir, "node_modules"))) {
+    throw new HarnessError(`${dir} has no node_modules: run bun install there first`);
+  }
+  const drift = installDrift(readFileSync(join(dir, "bun.lock"), "utf8"), (path) => {
+    const file = join(dir, path);
+    return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")).version : undefined;
+  });
+  if (drift.length > 0) {
+    throw new HarnessError(
+      `${dir}'s node_modules is not its bun.lock: ${drift.slice(0, 5).join("; ")}`,
+    );
+  }
+  const pinned = /^bun\s+(\S+)$/m.exec(readFileSync(join(dir, ".tool-versions"), "utf8"))?.[1];
+  const bun = spawnSync("bun", ["--version"], { encoding: "utf8" });
+  if (bun.status !== 0) throw new HarnessError("bun is not on the PATH");
+  if (bun.stdout.trim() !== pinned) {
+    throw new HarnessError(
+      `bun is ${bun.stdout.trim()}, and ${dir}'s .tool-versions pins ${pinned}`,
+    );
+  }
+}
+
+/**
+ * The simulator's CLI in daemon mode, one SOAP station of `version`. Its
+ * `[ERROR]` lines are kept, without their time; the scope stops it.
+ */
+function runSimulator(scope, dir, version, csmsUrl, port) {
+  scope.open();
+  const child = spawn(
+    "bun",
+    [
+      "apps/cli/src/main.ts",
+      "--http-port",
+      String(port),
+      "--cp-id",
+      SIMULATOR_IDENTITY,
+      "--ocpp-version",
+      `OCPP-${version}`,
+      "--ws-url",
+      csmsUrl,
+      "--soap-callback-url",
+      `http://127.0.0.1:${port}/ocpp/soap/${SIMULATOR_IDENTITY}/ChargePointService`,
+    ],
+    { cwd: dir, stdio: ["ignore", "pipe", "pipe"] },
+  );
+  const errors = [];
+  let output = "";
+  let exit;
+  const exited = new Promise((resolve) => {
+    child.on("error", (error) => resolve((exit ??= { code: null, error: error.message })));
+    child.on("close", (code, signal) => resolve((exit ??= { code, signal })));
+  });
+  for (const stream of [child.stdout, child.stderr]) {
+    createInterface({ input: stream }).on("line", (line) => {
+      output += `${line}\n`;
+      const error = /^\[[^\]]+\] \[ERROR\] (.*)$/.exec(line);
+      if (error) errors.push(error[1]);
+    });
+  }
+  scope.defer(async () => {
+    if (exit === undefined) child.kill();
+    await exited;
+  });
+  /** Its answer to one JSON command, through the CLI's client mode. */
+  const send = (command) => {
+    scope.open();
+    if (exit !== undefined) {
+      throw new HarnessError(`The simulator exited (${JSON.stringify(exit)}):\n${tail(output)}`);
+    }
+    const sent = spawnSync(
+      "bun",
+      [
+        "apps/cli/src/main.ts",
+        "--cp-id",
+        SIMULATOR_IDENTITY,
+        "--http-url",
+        `http://127.0.0.1:${port}`,
+        "--send",
+        JSON.stringify(command),
+      ],
+      { cwd: dir, encoding: "utf8", timeout: CELL_MS / 4 },
+    );
+    const answer = sent.stdout
+      .trim()
+      .split("\n")
+      .map((line) => {
+        try {
+          return JSON.parse(line);
+        } catch {
+          return undefined;
+        }
+      })
+      .find((value) => value !== undefined && "ok" in value);
+    if (answer?.ok !== true) {
+      throw new HarnessError(
+        `The simulator refused ${JSON.stringify(command)}: ${sent.stdout}${sent.stderr}`,
+      );
+    }
+    return answer;
+  };
+  return { errors, send, output: () => output };
+}
+
+/** Resolves once `ready()` holds, polling; a harness failure past `ms`. */
+async function until(ready, ms, what) {
+  const deadline = Date.now() + ms;
+  while (!ready()) {
+    if (Date.now() > deadline) throw new HarnessError(`Timed out waiting for ${what}`);
+    await sleep(50);
+  }
+}
+
+/**
+ * C-sim-12 and C-sim-15: the simulator's OCPP-S station, its CLI as it runs,
+ * calls the SDK's CSMS of `version`: its boot, then the transaction of
+ * SIMULATOR_COMMANDS. The CSMS then calls it back with each of
+ * SIMULATOR_CALLBACKS. What the SDK's CSMS received, how it answered, and the
+ * simulator's own errors are the evidence.
+ */
+const simulatorCell =
+  (version) =>
+  async (scope, _classpath, { simulatorDir }) => {
+    simulatorCheckout(simulatorDir);
+    const { call, onCall, onEvent } = await sdk("rpc/index.js");
+    const { createSoapCsms, defineSoapOffer } = await soap("transport.js");
+    const answers = [];
+    const exchanges = [];
+    const received = [];
+    const refused = [];
+    const callbacks = [];
+    let session;
+    const now = () => new Date().toISOString();
+    const csms = createSoapCsms({
+      offers: [defineSoapOffer({ version })],
+      authenticate: () => ({}),
+      authorizeIdentity: (_, identity) => identity === SIMULATOR_IDENTITY,
+      acceptCallback: (identity, url) => identity === SIMULATOR_IDENTITY && url === callbackUrl,
+      allowInsecureHttp: true,
+      deadlines: { responseMs: CALL_MS },
+      fetch: async (url, init) => {
+        const response = await fetch(url, init);
+        callbacks.push(exchangeOf(init.body, await response.clone().text()));
+        return response;
+      },
+      onSession: (opened) => {
+        session = opened;
+        const answer = (action, response) =>
+          onCall(opened, action, () => {
+            received.push(action);
+            return typeof response === "function" ? response() : response;
+          });
+        answer("BootNotification", () => ({
+          status: "Accepted",
+          currentTime: now(),
+          heartbeatInterval: 300,
+        }));
+        answer("Heartbeat", () => ({ currentTime: now() }));
+        answer("StatusNotification", {});
+        answer("Authorize", { idTagInfo: { status: "Accepted" } });
+        answer("StartTransaction", { transactionId: 42, idTagInfo: { status: "Accepted" } });
+        answer("MeterValues", {});
+        answer("StopTransaction", {});
+      },
+    });
+    onEvent(csms.endpoint, "invalid-payload", (event) =>
+      refused.push({ action: event.action, code: event.failure?.code }),
+    );
+    scope.defer(() => csms.close());
+    scope.open();
+    const server = await serveSoap(csms.handle, answers, "127.0.0.1", exchanges);
+    scope.defer(() => closeServer(server));
+    const port = await freePort();
+    const callbackUrl = `http://127.0.0.1:${port}/ocpp/soap/${SIMULATOR_IDENTITY}/ChargePointService`;
+    const simulator = runSimulator(
+      scope,
+      simulatorDir,
+      version,
+      `http://127.0.0.1:${portOf(server)}/CentralSystemService`,
+      port,
+    );
+    await until(() => exchanges.length > 0, CELL_MS / 2, "the simulator's BootNotification");
+    // Its boot settles: answered, then its StatusNotifications, or refused.
+    let settled = -1;
+    await until(
+      () => {
+        const quiet = exchanges.length === settled;
+        settled = exchanges.length;
+        return quiet;
+      },
+      CELL_MS / 2,
+      "the simulator's boot to settle",
+    );
+    // Polled every 50 ms: a quiet period of one poll is too short for the CLI.
+    await sleep(2_000);
+    for (const command of SIMULATOR_COMMANDS) {
+      const before = exchanges.length;
+      simulator.send(command);
+      await sleep(1_000);
+      if (exchanges.length === before) await sleep(1_000);
+    }
+    if (session === undefined)
+      throw new HarnessError("The CSMS opened no session for the simulator");
+    const sdkCalls = [];
+    for (const [action, payload] of SIMULATOR_CALLBACKS[version]) {
+      scope.open();
+      sdkCalls.push(outcome(action, await call(session, action, payload)));
+    }
+    return {
+      answers,
+      exchanges,
+      received,
+      refused,
+      sdkCalls,
+      callbacks,
+      simulator: simulator.errors,
+    };
+  };
+
 /** The identity of the CXF station. */
 const CXF_IDENTITY = "CP-CXF";
 /** The CALLs of the SDK's CSMS to the CXF station, in order, once each. */
@@ -1323,6 +1673,147 @@ export function cxfCsms(result) {
   return problems;
 }
 
+/**
+ * The requests the SDK's CSMS handles from the simulator's 1.5 station, in
+ * order: its boot and the StatusNotifications of its connectors, then
+ * SIMULATOR_COMMANDS. Authorize twice: once for the command, once more by
+ * start_transaction, the simulator's own choice.
+ */
+export const SIMULATOR_RECEIVED_15 = [
+  "BootNotification",
+  "StatusNotification",
+  "StatusNotification",
+  "StatusNotification",
+  "Authorize",
+  "Authorize",
+  "StartTransaction",
+  "StatusNotification",
+  "MeterValues",
+  "Heartbeat",
+  "StopTransaction",
+  "StatusNotification",
+  "StatusNotification",
+  "StatusNotification",
+];
+
+/**
+ * What the SDK's CSMS gets back from the simulator's 1.5 station for each
+ * SIMULATOR_CALLBACKS: an answer and its status, or the refusal measured. Its
+ * UnlockConnector answer is `Unlocked`, a 1.6 status that 1.5 does not have.
+ */
+export const SIMULATOR_OUTCOMES_15 = [
+  {
+    action: "UnlockConnector",
+    ok: false,
+    kind: "invalid-response",
+    message: "CALLRESULT payload is invalid: PropertyConstraintViolation",
+  },
+  { action: "ChangeConfiguration", ok: true, status: "Accepted" },
+  { action: "GetConfiguration", ok: true },
+  { action: "ClearCache", ok: true, status: "Accepted" },
+  { action: "ChangeAvailability", ok: true, status: "Accepted" },
+  { action: "RemoteStopTransaction", ok: true, status: "Rejected" },
+  { action: "GetLocalListVersion", ok: true },
+  { action: "DataTransfer", ok: true, status: "UnknownVendorId" },
+];
+
+/** What the simulator logs when it refuses the SDK's 1.2 BootNotification answer. */
+export const SIMULATOR_BOOT_REFUSAL_12 =
+  "[OCPP] SOAP BootNotification failed: SOAP Action must be /BootNotificationResponse";
+
+/** The canonical 1.2 response action of a CentralSystemService operation (#55). */
+const action12 = (operation) => `urn://Ocpp/Cs/2010/08/:CentralSystemService:${operation}Response`;
+
+/** Problems unless every exchange relates to its request and every request was valid. */
+function simulatorExchanges(result, answerAction) {
+  const problems = [];
+  if (result.refused.length > 0)
+    problems.push(`the CSMS refused ${JSON.stringify(result.refused)}`);
+  if (result.answers.length !== result.exchanges.length) problems.push("an exchange is missing");
+  for (const answer of result.answers) {
+    if (answer.status !== 200) problems.push(`the CSMS answered ${JSON.stringify(answer)}`);
+  }
+  for (const exchange of result.exchanges) {
+    if (exchange.messageId === undefined || exchange.relatesTo !== exchange.messageId) {
+      problems.push(`the CSMS answered ${exchange.action} on ${exchange.relatesTo}`);
+    }
+    if (exchange.answerAction !== answerAction(exchange.action.slice(1))) {
+      problems.push(`the CSMS answered ${exchange.action} with ${exchange.answerAction}`);
+    }
+  }
+  return problems;
+}
+
+/** Problems unless the callbacks of `version` ended as `expected`, related to their requests. */
+function simulatorCallbacks(result, version, expected, answerAction) {
+  const actions = SIMULATOR_CALLBACKS[version].map(([action]) => action);
+  const problems = sameActions(
+    "the CSMS's CALLs",
+    result.sdkCalls.map(({ action }) => action),
+    actions,
+  );
+  if (JSON.stringify(normalise(result.sdkCalls)) !== JSON.stringify(normalise(expected))) {
+    problems.push(`the CALLs ended ${JSON.stringify(result.sdkCalls)}`);
+  }
+  problems.push(
+    ...sameActions(
+      "the station's answers",
+      result.callbacks.map(({ action }) => action),
+      actions.map((action) => `/${action}`),
+    ),
+  );
+  for (const exchange of result.callbacks) {
+    if (exchange.messageId === undefined || exchange.relatesTo !== exchange.messageId) {
+      problems.push(`the station answered ${exchange.action} on ${exchange.relatesTo}`);
+    }
+    if (exchange.answerAction !== answerAction(exchange.action)) {
+      problems.push(`the station answered ${exchange.action} with ${exchange.answerAction}`);
+    }
+  }
+  return problems;
+}
+
+/**
+ * C-sim-15: every request of the simulator's 1.5 station valid and answered,
+ * in SIMULATOR_RECEIVED_15's order, with no error on its side; each callback
+ * as SIMULATOR_OUTCOMES_15 says, its UnlockConnector answer refused.
+ */
+export function simulator15(result) {
+  const problems = simulatorExchanges(result, (operation) => `/${operation}Response`);
+  if (result.received.join(",") !== SIMULATOR_RECEIVED_15.join(",")) {
+    problems.push(`the CSMS handled ${result.received.join(",")}`);
+  }
+  if (result.simulator.length > 0) problems.push(`the simulator logged ${result.simulator}`);
+  problems.push(
+    ...simulatorCallbacks(result, "1.5", SIMULATOR_OUTCOMES_15, (action) => `${action}Response`),
+  );
+  return problems;
+}
+
+/**
+ * C-sim-12: the simulator's 1.2 station refuses the CSMS's BootNotification
+ * answer for its canonical 1.2 action and sends nothing more; it answers each
+ * callback with the 1.5 and 1.6 form `/<Operation>Response`, which the SDK
+ * refuses as `action-mismatch`.
+ */
+export function simulator12(result) {
+  const problems = simulatorExchanges(result, action12);
+  if (result.received.join(",") !== "BootNotification") {
+    problems.push(`the CSMS handled ${result.received.join(",")}`);
+  }
+  if (result.simulator.join("\n") !== SIMULATOR_BOOT_REFUSAL_12) {
+    problems.push(`the simulator logged ${JSON.stringify(result.simulator)}`);
+  }
+  const refused = SIMULATOR_CALLBACKS["1.2"].map(([action]) => ({
+    action,
+    ok: false,
+    kind: "invalid-response",
+    message: "The response was refused: action-mismatch",
+  }));
+  problems.push(...simulatorCallbacks(result, "1.2", refused, (action) => `${action}Response`));
+  return problems;
+}
+
 export const cells = [
   {
     id: "S-oca-16",
@@ -1405,6 +1896,22 @@ export const cells = [
     expect: steveUnknownCxf,
   },
   {
+    id: "C-sim-15",
+    of: "simulator",
+    peer: `ocpp-cp-simulator@${SIMULATOR_COMMIT.slice(0, 8)}`,
+    sdkRole: "csms",
+    run: simulatorCell("1.5"),
+    expect: simulator15,
+  },
+  {
+    id: "C-sim-12",
+    of: "simulator",
+    peer: `ocpp-cp-simulator@${SIMULATOR_COMMIT.slice(0, 8)}`,
+    sdkRole: "csms",
+    run: simulatorCell("1.2"),
+    expect: simulator12,
+  },
+  {
     id: "C-cxf-16",
     of: "cxf",
     peer: "apache-cxf-4.2.5",
@@ -1439,7 +1946,7 @@ async function main(argv) {
   for (const cell of chosen) {
     const scope = createScope();
     // A cell that throws at once (registerAtSteve) rejects like any other.
-    const running = Promise.resolve().then(() => cell.run(scope, classpath));
+    const running = Promise.resolve().then(() => cell.run(scope, classpath, options));
     try {
       const { raw, ...result } = await within(running, CELL_MS, cell.id);
       // The peer's bodies as received, for a diagnosis: never evidence.
@@ -1478,10 +1985,11 @@ async function main(argv) {
     }
   }
   if (options.writeEvidence && !failed) {
-    mkdirSync(committedEvidence, { recursive: true });
+    const committed = options.peer === "simulator" ? simulatorEvidence : committedEvidence;
+    mkdirSync(committed, { recursive: true });
     for (const cell of chosen) {
       writeFileSync(
-        join(committedEvidence, `${cell.id}.json`),
+        join(committed, `${cell.id}.json`),
         readFileSync(join(evidence, `${cell.id}.json`)),
       );
     }

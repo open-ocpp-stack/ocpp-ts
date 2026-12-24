@@ -1,5 +1,6 @@
 {
   "ignoreBinaries": ["openssl", "java", "mvn"],
+  "ignoreUnresolved": ["apps/cli/src/main.ts"],
   "workspaces": {
     ".": {
       "entry": ["scripts/**/*.mjs"],
