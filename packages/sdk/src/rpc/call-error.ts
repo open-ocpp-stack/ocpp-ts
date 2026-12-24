@@ -6,6 +6,7 @@ type SessionVersion = ProtocolProfile["version"];
 
 /** Makes an object of the same shape, and any response, another type. */
 declare class CallErrorBrand {
+  // oxlint-disable-next-line no-unused-private-class-members -- a type-only brand
   private readonly callError: true;
 }
 
