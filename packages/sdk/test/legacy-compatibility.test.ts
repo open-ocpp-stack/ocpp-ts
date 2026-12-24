@@ -68,7 +68,10 @@ const girStop = {
   meterStop: 1234,
   transactionData: [{ values: [{ timestamp: at, values: samples }] }],
 };
-/** The list of samples a handler got, as text. */
+/**
+ * The list of samples a handler got, as text: it shows that the parsed content
+ * of each sample, its key order included, is kept. It is no wire-byte equality.
+ */
 const textOf = (value: unknown) => JSON.stringify(value);
 
 describe("a compatibility profile of OCPP 1.2 or 1.5", () => {
@@ -128,7 +131,7 @@ describe("the GIR 1.5 rename of a list of SampledValues", () => {
     },
   );
 
-  it("moves the samples of MeterValues in apply, byte for byte", async () => {
+  it("moves the samples of MeterValues in apply, their parsed content kept", async () => {
     const peer = open(offerOf("1.5", "apply", [meterValues]));
     const requests = peer.handle("MeterValues", {});
     await peer.receive("MeterValues", girMeterValues);
@@ -143,7 +146,7 @@ describe("the GIR 1.5 rename of a list of SampledValues", () => {
     ]);
   });
 
-  it("moves the samples of StopTransaction in apply, byte for byte", async () => {
+  it("moves the samples of StopTransaction in apply, their parsed content kept", async () => {
     const peer = open(offerOf("1.5", "apply", [stopTransaction]));
     const requests = peer.handle("StopTransaction", {});
     await peer.receive("StopTransaction", girStop);
@@ -197,6 +200,32 @@ describe("the GIR 1.5 rename of a list of SampledValues", () => {
       ],
     ]);
     expect(peer.log).toEqual(["compatibility", "invalid-payload"]);
+  });
+
+  it("is rejected whole when one list may move and another collides, and nothing is moved", async () => {
+    const peer = open(offerOf("1.5", "apply", [meterValues]));
+    const requests = peer.handle("MeterValues", {});
+    await peer.receive("MeterValues", {
+      connectorId: 1,
+      values: [
+        { timestamp: at, values: samples },
+        { timestamp: at, value: samples, values: samples },
+      ],
+    });
+    // The first list alone would move: the rule still applies to none.
+    expect(requests).toEqual([]);
+    expect(peer.events.map(({ rules }) => rules)).toEqual([
+      [
+        {
+          profile: "legacy",
+          rule: "gir-meter-values",
+          status: "rejected",
+          reason: "target-exists",
+        },
+      ],
+    ]);
+    expect(peer.log).toEqual(["compatibility", "invalid-payload"]);
+    expect(peer.written).toEqual([[4, "a-1", "OccurenceConstraintViolation", "", {}]]);
   });
 
   it("is rejected when the list holds a signed-looking name", async () => {
