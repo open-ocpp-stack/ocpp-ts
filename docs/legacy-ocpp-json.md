@@ -455,9 +455,10 @@ this is the project's derivation. It differs from a 1.6 session in these points:
   The replay against SteVe and what it found are in
   [OCPP 1.2J and 1.5J interoperability](interop/legacy-json.md).
 - **No SOAP session.** Neither version has a SOAP profile.
-- **No compatibility profile.** `defineCompatibilityProfile` refuses one for
-  1.2 or 1.5, and an offer given a profile that does not list its version
-  throws. Their rules wait for M4.
+- **Compatibility profiles on JSON.** A profile may list 1.2 and 1.5, and their
+  JSON sessions run it in `strict`, `audit` or `apply` as the later versions do
+  ([compatibility](rpc.md#compatibility)); an offer given a profile that does
+  not list its version throws. SOAP offers take none (ADR 0020).
 - **The payloads of the version.** The actions, directions and fields are those
   of the [matrix](#compatibility-matrix): no `DataTransfer` on 1.2,
   `heartbeatInterval` in the `BootNotification` response.
@@ -514,9 +515,10 @@ is a choice of this project.
   [Left out, and why](#left-out-and-why).
 - **1.5 MeterValue key.** The samples of a 1.5 meter value are under `value`, the
   XSD name (1.5 §7.27): `values[].value[].value`. The informative
-  [GIR page](https://www.gir.fr/ocppjs/ocpp_1.5.shtml) writes `values`. Accepting
-  that spelling is left to the application
-  ([strictness](validation.md#strictness)).
+  [GIR page](https://www.gir.fr/ocppjs/ocpp_1.5.shtml) writes `values`. Strict
+  validation refuses it; a profile may rename it to `value`, in `MeterValues` and
+  in `StopTransaction`, which moves the samples as they are
+  ([corrections the protection blocks](rpc.md#corrections-the-protection-blocks)).
 - **`heartbeatInterval`.** The 1.2 and 1.5 `BootNotification` response keeps this
   name (1.2 §6.3, 1.5 §6.4). It is not renamed to the 1.6 `interval`.
 - **1.2 RemoteStartTransaction `connectorId`.** The specification lists it (1.2

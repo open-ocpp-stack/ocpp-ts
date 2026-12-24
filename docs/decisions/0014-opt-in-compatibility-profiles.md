@@ -71,8 +71,9 @@ policy.
 
 - A profile is plain data: an `id`, the versions it `appliesTo`, and a list of rules.
   `defineCompatibilityProfile` checks it and returns a deeply frozen copy.
-- A profile is for OCPP 1.6, 2.0.1 or 2.1, the versions that a session has. One for 1.2 or 1.5 is
-  a `TypeError`, and its type is refused: their rules wait for M4.
+- A profile is for the versions that a session has: OCPP 1.2, 1.5, 1.6, 2.0.1 and 2.1. (Amended
+  on 2026-12-24 for [#171](https://github.com/open-ocpp-stack/ocpp-ts/issues/171): 1.2 and 1.5
+  were refused until their JSON sessions existed.)
 - A rule has an `id`, one CALL action that every version of the profile has, one direction
   (`incoming-request` or `incoming-response`), a `reason`, and one of three behaviors:
   `remove-null-optional-property`, `rename-property` and `accept-long-error-description`. There
@@ -195,9 +196,11 @@ sets no limit, so a profile that lists it cannot have the rule.
     `MeterValues` and `StopTransaction`. The value is signed when the format is `SignedData`,
     which only the payload tells, so both are kept off whatever the format; a removed
     `format: null` would make the value `Raw`, the default (1.6 Core §7.43). A rule on the list or
-    on what holds it is refused too, such as the rename of `values` to `value` that the GIR 1.5
-    page needs: it moves signed SampledValues. The 1.5 entries wait for the rules of M4, which
-    need a design that keeps signed content through a rename of its container;
+    on what holds it is refused too: it moves signed SampledValues. (Amended on 2026-12-24 for
+    [#174](https://github.com/open-ocpp-stack/ocpp-ts/issues/174): the one exception is the rename
+    of `values` to `value` that the GIR 1.5 page needs, in `MeterValues` and `StopTransaction`, on
+    an incoming request and in no other form. It moves the list as it is, and the `value` and
+    `format` of the list it renames are kept off as those of the list it makes;)
   - in every version and action, a path through a name with `signature`, `signed` or `signing`, in
     any case: a floor for what no schema declares, such as vendor data.
 - That floor holds for what a rename moves too, when a message is received: a path of the profile
@@ -240,9 +243,9 @@ sets no limit, so a profile that lists it cannot have the rule.
   on 2.x, a removal of a `null` `signedMeterValue`, a vendor property whose name has `signed`.
 - Bad, because a payload deeper or larger than the guard allows is refused without a compatibility
   event.
-- Bad, because there are no rules for 1.2 and 1.5 before M4: no session has these versions, so
-  `defineCompatibilityProfile` refuses them rather than define a profile that nothing runs. The GIR
-  1.5 spelling `values` stays refused until then.
+- Bad, because there were no rules for 1.2 and 1.5 before M4: no session had these versions, so
+  `defineCompatibilityProfile` refused them rather than define a profile that nothing runs.
+  Amended on 2026-12-24 (#171): their JSON sessions run profiles now.
 
 Limits left to other issues:
 

@@ -1206,17 +1206,17 @@ test fails when a schema has a signed property that it misses:
 - On 1.5 and 1.6, the `value` of a SampledValue is signed when its `format` is `SignedData`, which
   only the payload tells. Rules are checked before any payload, so both are kept off whatever the
   format: a removed `format: null` would make the value `Raw`, the default (1.6 Core §7.43).
-- A rename of a list that holds signed data is refused, since it makes a path above it: of
-  `MeterValue` to `meterValue` in 1.6, 2.0.1 or 2.1, or of `values` to `value`, the spelling of the GIR
-  1.5 page.
+- A rename of a list that holds signed data is refused, since it makes a path above it, such as
+  `MeterValue` to `meterValue` in 1.6, 2.0.1 or 2.1. The one exception is the two 1.5 renames of
+  the [table below](#corrections-the-protection-blocks), exactly, on an incoming request
+  (`LIST_RENAMES`, internal): each moves the list as it is, and the `value` and `format` of the
+  SampledValues of the list it renames are kept off as those of the list it makes.
 - The schemas leave some content open: a `customData` object takes any property, and so does what
   a vendor defines. No path of the inventory knows what it holds, so a rename is also checked when
   a message is received: one whose moved value holds, at any depth, a property whose name has
   `signature`, `signed` or `signing` is rejected for `signed-data`, in `audit` as in `apply`, and
   changes nothing. Names only: a property named otherwise is moved as it is, even when it holds
   signed content.
-- No profile is for 1.5 yet ([left to the product](#left-to-the-product)): its row waits for the
-  rules of M4.
 
 #### Corrections the protection blocks
 
@@ -1226,17 +1226,19 @@ action, the path a rule would leave and the one it would make, what refuses it, 
 the need. "Observed" means a source shows a peer or a published binding using that spelling;
 "none" means no source has been found yet, and the row records the cost of the protection only.
 
-| Version    | Action                            | Correction                                                                                                                         | Refused by                                                                  | Source                                                                                                                                                                                                                                            |
-| ---------- | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1.5        | `MeterValues` request             | rename `/values/*/values` to `/values/*/value`, the samples of a meter value                                                       | the path it makes is above `/values/*/value/*`, a SampledValue list         | observed: the informative [GIR OCPP-J 1.5 page](https://www.gir.fr/ocppjs/ocpp_1.5.shtml), example and schema, read 2026-12-24; SteVe 3.15.0 reads both names (`MeterValue15Deserializer`), see [legacy OCPP-J](legacy-ocpp-json.md) and ADR 0008 |
-| 1.5        | `StopTransaction` request         | rename `/transactionData/*/values/*/values` to `/transactionData/*/values/*/value`                                                 | the path it makes is above `/transactionData/*/values/*/value/*`            | observed: the same GIR page, example and schema, read 2026-12-24. SteVe 3.15.0 does not read this spelling: its mixin covers `MeterValuesRequest` only                                                                                            |
-| 1.6        | `MeterValues`, `StopTransaction`  | rename of a container of SampledValues, such as `MeterValue` to `meterValue`                                                       | above `/meterValue/*/sampledValue/*` or `/transactionData/*/sampledValue/*` | none ([ADR 0014](decisions/0014-opt-in-compatibility-profiles.md), consequences)                                                                                                                                                                  |
-| 2.0.1, 2.1 | `MeterValues`, `TransactionEvent` | rename `MeterValue` to `meterValue`; removal of a `"signedMeterValue": null`                                                       | above, or on, `/meterValue/*/sampledValue/*/signedMeterValue`               | none ([ADR 0014](decisions/0014-opt-in-compatibility-profiles.md), consequences)                                                                                                                                                                  |
-| all        | all, received                     | rename of an open object, such as a `customData`, whose moved value holds a property named with `signature`, `signed` or `signing` | the `signed-data` check of a rename when a message is received              | none: the protection [#181](https://github.com/open-ocpp-stack/ocpp-ts/pull/181) added, recorded on #174                                                                                                                                          |
+| Version    | Action                            | Correction                                                                                                                         | Refused by                                                                     | Source                                                                                                                                                                                                                                            |
+| ---------- | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1.5        | `MeterValues` request             | rename `/values/*/values` to `/values/*/value`, the samples of a meter value                                                       | allowed, exactly (#174); otherwise above `/values/*/value/*`                   | observed: the informative [GIR OCPP-J 1.5 page](https://www.gir.fr/ocppjs/ocpp_1.5.shtml), example and schema, read 2026-12-24; SteVe 3.15.0 reads both names (`MeterValue15Deserializer`), see [legacy OCPP-J](legacy-ocpp-json.md) and ADR 0008 |
+| 1.5        | `StopTransaction` request         | rename `/transactionData/*/values/*/values` to `/transactionData/*/values/*/value`                                                 | allowed, exactly (#174); otherwise above `/transactionData/*/values/*/value/*` | observed: the same GIR page, example and schema, read 2026-12-24. SteVe 3.15.0 does not read this spelling: its mixin covers `MeterValuesRequest` only                                                                                            |
+| 1.6        | `MeterValues`, `StopTransaction`  | rename of a container of SampledValues, such as `MeterValue` to `meterValue`                                                       | above `/meterValue/*/sampledValue/*` or `/transactionData/*/sampledValue/*`    | none ([ADR 0014](decisions/0014-opt-in-compatibility-profiles.md), consequences)                                                                                                                                                                  |
+| 2.0.1, 2.1 | `MeterValues`, `TransactionEvent` | rename `MeterValue` to `meterValue`; removal of a `"signedMeterValue": null`                                                       | above, or on, `/meterValue/*/sampledValue/*/signedMeterValue`                  | none ([ADR 0014](decisions/0014-opt-in-compatibility-profiles.md), consequences)                                                                                                                                                                  |
+| all        | all, received                     | rename of an open object, such as a `customData`, whose moved value holds a property named with `signature`, `signed` or `signing` | the `signed-data` check of a rename when a message is received                 | none: the protection [#181](https://github.com/open-ocpp-stack/ocpp-ts/pull/181) added, recorded on #174                                                                                                                                          |
 
 Only the two 1.5 rows have a source. Both rename a list of SampledValues and move it as it is:
-no item, `value` or `format` is read or rewritten. Whether such a rename may be allowed, and how
-narrowly, is decided on #174; until then each row stays refused.
+no item, `value` or `format` is read or rewritten. They are allowed as they are written here and
+in no other form: another name, another case, another path, another version or an incoming
+response stays refused, a meter value that has both spellings is rejected for `target-exists`, and
+a moved list holding a signed-looking name for `signed-data`. Every other row stays refused.
 
 ### The compatibility event
 
@@ -1356,8 +1358,6 @@ The package has no rule for these, and the application keeps them:
 - **coercions**, such as a number written as a string, and **default** values;
 - **unknown properties**: dropping those that the schema forbids;
 - **vendor actions** and the payloads of **SENDs**;
-- **OCPP 1.2 and 1.5**: their sessions run no rule ([validation](validation.md#strictness)), and
-  `defineCompatibilityProfile` refuses a profile for them. Their rules wait for M4;
 - **matching a peer to a profile**, by its vendor, model, firmware, tenant or identity: the
   application gives the offers to its endpoint, or [profiles to a connection](#profiles-of-a-connection).
   The package reads no field of BootNotification for it;

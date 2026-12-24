@@ -243,8 +243,8 @@ describe("a malformed compatibility of a connection", () => {
     ],
     [
       "a profile that defineCompatibilityProfile refuses",
-      { csms: { profiles: [{ ...byConnection, appliesTo: { versions: ["1.5"] } }] } },
-      'Compatibility profile "connection-profile" appliesTo versions has "1.5": compatibility rules are for OCPP 1.6, 2.0.1 and 2.1',
+      { csms: { profiles: [{ ...byConnection, appliesTo: { versions: ["1.4"] } }] } },
+      'Compatibility profile "connection-profile" appliesTo versions has "1.4", which is not an OCPP version',
     ],
   ])("is refused when it is %s, and leaves the link free", (_label, compatibility, message) => {
     const link = createMemoryLink();
@@ -304,8 +304,8 @@ describe("a malformed compatibility of a connection", () => {
     ],
     [
       "a profile that defineCompatibilityProfile refuses",
-      { csms: { profiles: [{ ...byConnection, appliesTo: { versions: ["1.5"] } }] } },
-      'Compatibility profile "connection-profile" appliesTo versions has "1.5": compatibility rules are for OCPP 1.6, 2.0.1 and 2.1',
+      { csms: { profiles: [{ ...byConnection, appliesTo: { versions: ["1.4"] } }] } },
+      'Compatibility profile "connection-profile" appliesTo versions has "1.4", which is not an OCPP version',
     ],
   ])("is refused when it is %s, before negotiation", (_label, compatibility, message) => {
     expect(() => untyped(connectMemory, stranger, csms, { compatibility })).toThrow(

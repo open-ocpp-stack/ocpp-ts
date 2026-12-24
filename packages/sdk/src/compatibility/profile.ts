@@ -2,7 +2,7 @@ import { deepFreeze } from "../model/deep-freeze.js";
 import { actionCatalog } from "../model/index.js";
 import type { ActionRole, CallAction, ProtocolProfile, Version } from "../model/index.js";
 import { isPropertyName, parsePath } from "./path.js";
-import { isProtected } from "./protected.js";
+import { isListRename, isProtected } from "./protected.js";
 
 /**
  * What a session does with the rules of its offer, on a payload that strict
@@ -85,11 +85,8 @@ export type CompatibilityRule<Action extends string = string> =
   | PayloadRule<Action>
   | AcceptLongErrorDescriptionRule<Action>;
 
-/**
- * The versions of a profile: those a session has, but OCPP 1.2 and 1.5, whose
- * rules wait for M4.
- */
-type ProfileVersion = Exclude<ProtocolProfile["version"], "1.2" | "1.5">;
+/** The versions of a profile: those a session has. */
+type ProfileVersion = ProtocolProfile["version"];
 
 /**
  * The rules an application accepts for a kind of peer. The application chooses
@@ -133,7 +130,6 @@ const behaviors: Readonly<Record<CompatibilityRule["behavior"], readonly string[
   "rename-property": ["path", "to"],
   "accept-long-error-description": [],
 };
-const profileVersions: readonly unknown[] = ["1.6", "2.0.1", "2.1"] satisfies ProfileVersion[];
 const longDescriptionVersions: readonly unknown[] = [
   "2.0.1",
   "2.1",
@@ -181,10 +177,6 @@ function checkVersions(label: string, versions: readonly unknown[]): void {
     expect(
       typeof version === "string" && Object.hasOwn(actionCatalog, version),
       `${label} versions has ${quote(version)}, which is not an OCPP version`,
-    );
-    expect(
-      profileVersions.includes(version),
-      `${label} versions has ${quote(version)}: compatibility rules are for OCPP 1.6, 2.0.1 and 2.1`,
     );
     expect(!versions.includes(version, index + 1), `${label} lists ${quote(version)} twice`);
   }
@@ -240,8 +232,12 @@ function checkRule(rule: Fields, index: number, versions: readonly Version[]): v
   const changed = [[...parsed.parents, parsed.property]];
   if (renames && typeof to === "string") changed.push([...parsed.parents, to]);
   expect(
-    versions.every((version) =>
-      changed.every((steps) => !isProtected(version, action as string, steps)),
+    versions.every(
+      (version) =>
+        (renames &&
+          direction === "incoming-request" &&
+          isListRename(version, action as string, path as string, to)) ||
+        changed.every((steps) => !isProtected(version, action as string, steps)),
     ),
     `${label} must not change signed data or what holds it`,
   );
@@ -258,8 +254,7 @@ function checkRule(rule: Fields, index: number, versions: readonly Version[]): v
  *
  * @throws TypeError when the profile is not plain data of the shape of
  * {@link CompatibilityProfile}, with no other property, or when it has no
- * version, OCPP 1.2 or 1.5 (their rules wait for M4), no
- * rule, a version or a rule id twice, an action that is not a CALL action of
+ * version, no rule, a version or a rule id twice, an action that is not a CALL action of
  * each version, a malformed path, a new name that no path can name or that the
  * property already has, or `accept-long-error-description` on a request or
  * before OCPP 2.0.1, or more than 64 rules. Also when a payload rule would
