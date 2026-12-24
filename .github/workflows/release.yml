@@ -54,8 +54,8 @@ jobs:
         with:
           cache: false
       - run: |
-          test "$(mise exec -- node --version)" = "v26.13.1"
-          test "$(mise exec -- bun --version)" = "1.4.5"
+          test "$(mise exec -- node --version)" = "v26.15.1"
+          test "$(mise exec -- bun --version)" = "1.5.0"
       - name: Check that the tag is the manifest's prerelease
         id: version
         env:
@@ -82,7 +82,7 @@ jobs:
         run: |
           mise install node@22.13.0 node@24.0.0 node@24.22.3 node@26.0.0
           mise exec -- bun run package:verify 22.13.0 24.0.0 24.22.3 26.0.0
-      # The bundled npm of Node.js 26.13.1 is 11.20.0; `npm stage` needs 11.15.0.
+      # The bundled npm of Node.js 26.15.1 is 11.21.3; `npm stage` needs 11.15.0.
       - name: Stage under next, or check the version npm has
         env:
           OCPP_PACK_DIR: ${{ runner.temp }}/release

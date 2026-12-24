@@ -54,7 +54,7 @@ which the host builds from its own objects:
 | `wsServerAdapter(WebSocketServer, http)` | CSMS    | Node.js, with the `ws` package and a `node:http` server |
 | `bunServerAdapter()`                     | CSMS    | `Bun.serve`                                             |
 
-On Node.js, the tests of this repository run `globalClient` on 26.13.1, and
+On Node.js, the tests of this repository run `globalClient` on 26.15.1, and
 `package:verify` runs a station on it, from the packed package, against a CSMS
 on `ws` on every Node.js of the CI matrix: 22.13.0, 24.0.0, 24.22.3 and 26.0.0
 (see [package verification](package-boundaries.md)). No browser is tested.
@@ -613,7 +613,7 @@ sets so that its bound trips first:
   taken by a socket that held nothing, takes Bun's count past its limit, and
   Bun then drops the SDK's pings without telling it: with no text after it,
   such a connection ends at `pongTimeoutMs` rather than with the `limit`
-  event. Tests run under Bun 1.4.5 pin the `limit` event with a station that
+  event. Tests run under Bun 1.5.0 pin the `limit` event with a station that
   never reads, at the default bound and at 24 MiB.
 - **Runtime limitation.** Bun's `send` returns -1 for a text it took with
   backpressure: it holds it in its own queue, and the SDK reads this as taken,
@@ -688,19 +688,19 @@ a WHATWG `WebSocket` throws on `close(code)` unless `code` is 1000 or in
 `global-client.ts` closes it without a code and the peer receives 1005. Its
 `connection-closed` still tells the code the SDK chose:
 
-- 1009, clean, initiator `limit`: pinned under Node.js 26.13.1 and Bun 1.4.5.
-- 1003, clean, initiator `limit`: pinned under Node.js 26.13.1.
+- 1009, clean, initiator `limit`: pinned under Node.js 26.15.1 and Bun 1.5.0.
+- 1003, clean, initiator `limit`: pinned under Node.js 26.15.1.
 - 1011, when the session fails to open: follows from `closable` alone.
 
 Two of these codes are not told that way:
 
 - 1011, when the `ids` port throws: no connection was told, so no
   `connection-closed` comes, and `connectWebSocket` rejects with the error of
-  the port; the peer receiving 1005 is pinned under Node.js 26.13.1.
+  the port; the peer receiving 1005 is pinned under Node.js 26.15.1.
 - 1001, which stands in for the `terminate` a WHATWG `WebSocket` lacks after a
   write beyond `maxBufferedBytes` (`globalClient` has no ping, so no pong is
   ever missed): `connection-closed` then reports 1006, not clean, initiator
-  `limit`, pinned under Node.js 26.13.1 by
+  `limit`, pinned under Node.js 26.15.1 by
   [`websocket-unreported-writes.test.ts`](../packages/sdk/test/websocket-unreported-writes.test.ts).
 
 1002 is never asked of `globalClient`: a WHATWG `WebSocket` fails a handshake
@@ -709,7 +709,7 @@ reports a `network` failure and opens no connection (probed under Node.js
 26.13.1). Bun's `WebSocket` does the same, for a response with no
 subprotocol and for one with a subprotocol not offered: `network`, no event,
 and the server reads the end of the TCP connection with no close frame,
-pinned under Bun 1.4.5 by
+pinned under Bun 1.5.0 by
 [`websocket-bun-server.test.ts`](../packages/sdk/test/websocket-bun-server.test.ts)
 ("opens no session on a globalClient station whose server answers with no
 subprotocol or a foreign one"). The runtime refuses before the adapter sees a
@@ -734,7 +734,7 @@ valid TEXT frame is answered on a connection that stays
 
 The adapters read which fault it was from their runtime, each from an allowlist
 of what that runtime says: `ws` 8 from the code of its receiver's error,
-`bunServerAdapter` from the reason Bun 1.4.5 gives with 1006. Each allowlist
+`bunServerAdapter` from the reason Bun 1.5.0 gives with 1006. Each allowlist
 holds exactly what the fault matrix draws from the pinned runtime, and a test
 holds it there: the errors `ws` gives for the matrix must be the names of
 `wsFailures`, each with the code of its fault
@@ -1166,7 +1166,7 @@ A00.FR.313 / A00.FR.416; SW16 A00.FR.312 / A00.FR.416).
   at most fails with `tls`/`protocol`.
 - **Server.** TLS is the HTTPS server of the host: its `minVersion` option. Node
   defaults to TLS 1.2 (`tls.DEFAULT_MIN_VERSION`, checked by a test on Node
-  26.13.1); a host that lowers it breaks A00.FR.313.
+  26.15.1); a host that lowers it breaks A00.FR.313.
 - The security events of the station (`InvalidTLSVersion`,
   `InvalidCsmsCertificate`, SW16 A00.FR.309 and A00.FR.315, P2-201 A00.FR.310
   and A00.FR.316) are the application's, from the `tls` failure.
@@ -1207,7 +1207,7 @@ A00.FR.313 / A00.FR.416; SW16 A00.FR.312 / A00.FR.416).
 ## Runtimes
 
 What each runtime can do, from the tests of this repository, run on Node.js
-26.13.1 and Bun 1.4.5 (see `global-client.ts` and `bun-server.ts`), probes of
+26.15.1 and Bun 1.5.0 (see `global-client.ts` and `bun-server.ts`), probes of
 Node.js 24, and `package:verify`, whose station exchanges a BootNotification
 with `ws` and with `globalClient` on Node.js 22.13.0, 24.0.0, 24.22.3 and
 26.0.0. No browser is tested here. The
@@ -1243,7 +1243,7 @@ gives up. `maxBufferedBytes` bounds what the SDK lets pile up there, not the
 memory of the runtime ([limits](#limits)).
 
 Under Bun, both adapters are bounded by `maxBufferedBytes`, and tests run
-under Bun 1.4.5 pin the `limit` event with the bound `write` against a peer
+under Bun 1.5.0 pin the `limit` event with the bound `write` against a peer
 that never reads, for `bunServerAdapter` and for `globalClient`:
 
 - **SDK guarantee.** `bunServerAdapter` gives `Bun.serve` a
