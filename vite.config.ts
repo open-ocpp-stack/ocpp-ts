@@ -18,7 +18,7 @@ const sdkEvidence = [
 
 // The SOAP package's tests run on the SDK's sources, as its type check does
 // (tsconfig.json `paths`): one copy of each class, whose `instanceof` holds.
-const sdkSources = ["model", "rpc", "rpc/transport", "validation", "validation/v16"].map(
+const sdkSources = ["lab", "model", "rpc", "rpc/transport", "validation", "validation/v16"].map(
   (entry) => ({
     find: new RegExp(`^@open-ocpp-stack/ocpp-ts/${entry.replace("/", "\\/")}$`),
     replacement: new URL(
