@@ -180,7 +180,7 @@ and [`websocket-tls-faults.test.ts`](../packages/sdk/test/websocket-tls-faults.t
 state what an SDK endpoint reports for each
 ([a frame the runtime refuses](websocket.md#a-frame-the-runtime-refuses)), next
 to invalid OCPP in a valid TEXT frame, which it answers on a connection that
-stays. These are this SDK's verdicts, observed on `ws` and Bun 1.4.5; they are
+stays. These are this SDK's verdicts, observed on `ws` and Bun 1.5.0; they are
 no certification of a runtime.
 
 [i33]: https://github.com/open-ocpp-stack/ocpp-ts/issues/33

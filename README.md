@@ -3,7 +3,7 @@
 The monorepo contains the independently consumable TypeScript SDK in `packages/sdk`,
 and its opt-in OCPP-S codec in `packages/soap` ([SOAP codec](docs/soap.md)).
 The SDK supports Node.js 22.13+ within 22.x, Node.js 24.x and 26.x, and Bun
-1.4.5. The workspace and CI pin Node.js 26.13.1 for builds and tooling.
+1.5.0. The workspace and CI pin Node.js 26.15.1 for builds and tooling.
 
 M3 (WebSocket and observability) is complete in the GitHub prerelease
 [`v0.0.1-alpha.3`](https://github.com/open-ocpp-stack/ocpp-ts/releases/tag/v0.0.1-alpha.3).

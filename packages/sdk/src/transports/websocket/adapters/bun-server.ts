@@ -119,7 +119,7 @@ export const TOO_BIG = "Received too big message";
 /**
  * The reasons Bun gives the `close` handler, with 1006, when it failed the
  * connection over a frame it refused, each with the code it sent: exactly
- * those that the framing faults of #285 draw from Bun 1.4.5 (and 1.4.4). An
+ * those that the framing faults of #285 draw from Bun 1.5.0 (and 1.4.4, 1.4.5). An
  * allowlist, held to that matrix by `websocket-framing-faults.test.ts`, so that
  * a Bun that moves fails a test rather than a connection. Any other reason
  * fails no connection by name: its end stays 1006 and `network`. A 64-bit

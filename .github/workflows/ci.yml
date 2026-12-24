@@ -23,8 +23,8 @@ jobs:
           bash .github/check-commits.sh "$BASE" "$HEAD"
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
       - run: |
-          test "$(mise exec -- node --version)" = "v26.13.1"
-          test "$(mise exec -- bun --version)" = "1.4.5"
+          test "$(mise exec -- node --version)" = "v26.15.1"
+          test "$(mise exec -- bun --version)" = "1.5.0"
       - run: mise exec -- bun install --frozen-lockfile --linker isolated
       - run: mise exec -- bun run check
       - id: coverage
