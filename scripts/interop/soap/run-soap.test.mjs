@@ -20,7 +20,11 @@ import {
   ocaStation,
   parseArguments,
   steveAccepted,
+  steveAccepted12,
+  steveAccepted15,
   steveCallback,
+  steveCallback12,
+  steveCallback15,
   steveUnknown,
   steveUnknownCxf,
 } from "./run-soap.mjs";
@@ -95,7 +99,11 @@ describe("cells", () => {
       "S-oca-16": ocaStation,
       "C-oca-16": ocaCsms,
       "S-steve-16": steveAccepted,
+      "S-steve-12": steveAccepted12,
+      "S-steve-15": steveAccepted15,
       "S-steve-16-callback": steveCallback,
+      "S-steve-15-callback": steveCallback15,
+      "S-steve-12-callback": steveCallback12,
       "S-steve-16-unknown": steveUnknown,
       "S-steve-16-unknown-cxf": steveUnknownCxf,
       "C-cxf-16": cxfCsms,
@@ -184,6 +192,42 @@ describe("steveAccepted", () => {
     ["a Rejected boot", [ok("BootNotification", { status: "Rejected" }), ...passing.slice(1)]],
   ])("refuses %s", (_, sdk) => {
     expect(steveAccepted({ sdk })).not.toEqual([]);
+  });
+});
+
+describe("steveAccepted12, steveAccepted15", () => {
+  const sdk = [
+    ok("BootNotification", { status: "Accepted" }),
+    ok("Heartbeat"),
+    ok("StatusNotification"),
+  ];
+  const received = (form) =>
+    STATION_ACTIONS.map((action) => ({ status: 200, wsaAction: form(action) }));
+  const slash12 = (action) => `urn://Ocpp/Cs/2010/08/CentralSystemService/${action}Response`;
+  const wsdl = (action) => `/${action}Response`;
+  it("accept the CALLs answered with the actions SteVe was measured to send", () => {
+    expect(steveAccepted12({ sdk, received: received(slash12) })).toEqual([]);
+    expect(steveAccepted15({ sdk, received: received(wsdl) })).toEqual([]);
+  });
+  it.each([
+    ["1.2 answered with the WSDL form", steveAccepted12, received(wsdl)],
+    [
+      "1.2 answered with the canonical form",
+      steveAccepted12,
+      received((action) => `urn://Ocpp/Cs/2010/08/:CentralSystemService:${action}Response`),
+    ],
+    ["1.5 answered with the 1.2 form", steveAccepted15, received(slash12)],
+    ["an answer missing", steveAccepted15, received(wsdl).slice(1)],
+    [
+      "an answer over HTTP 500",
+      steveAccepted15,
+      received(wsdl).map((answer, index) => (index === 1 ? { ...answer, status: 500 } : answer)),
+    ],
+  ])("refuse %s", (_, expectation, answers) => {
+    expect(expectation({ sdk, received: answers })).not.toEqual([]);
+  });
+  it("refuse what S-steve-16 refuses", () => {
+    expect(steveAccepted12({ sdk: sdk.slice(0, 2), received: received(slash12) })).not.toEqual([]);
   });
 });
 
@@ -304,6 +348,9 @@ describe("steveCallback", () => {
     ],
     ["a refusal of another station", (r) => (r.steve[1].exceptions[0].chargeBoxId = "CP1")],
     ["no SteVe report", (r) => (r.steve = [])],
+    ["a second report of the same operation", (r) => r.steve.push(r.steve[0])],
+    ["a second refusal report", (r) => r.steve.splice(1, 0, r.steve[1])],
+    ["reports in another order", (r) => r.steve.reverse()],
     [
       "a refusal SteVe reads as an error response",
       (r) => {
@@ -337,6 +384,139 @@ describe("steveCallback", () => {
     const result = passing();
     mutate(result);
     expect(steveCallback(result)).not.toEqual([]);
+  });
+});
+
+describe("steveCallback15, steveCallback12", () => {
+  const from = "http://host.docker.internal:39001/";
+  const legacyStation = (form) => ({
+    sdk: [
+      ok("BootNotification", { status: "Accepted" }),
+      ok("Heartbeat"),
+      ok("StatusNotification"),
+    ],
+    received: STATION_ACTIONS.map((action) => ({ status: 200, wsaAction: form(action) })),
+  });
+  const exchange = (action, answerAction, id) => ({
+    action: `/${action}`,
+    messageId: id,
+    to: from,
+    answerAction,
+    relatesTo: id,
+  });
+  const fault = "http://www.w3.org/2005/08/addressing/soap/fault";
+  const refusal = (identity) => ({
+    action: "ClearCache",
+    taskFinished: true,
+    successResponses: [],
+    errorResponses: [],
+    exceptions: [{ chargeBoxId: identity, exceptionMessage: STEVE_FAULT_EXCEPTION }],
+  });
+  const passing12 = () => ({
+    ...legacyStation((action) => `urn://Ocpp/Cs/2010/08/CentralSystemService/${action}Response`),
+    endpoint: { from, protocol: "ocpp1.2S" },
+    handled: [
+      { action: "ChangeConfiguration", payload: { key: "HeartbeatInterval", value: "300" } },
+      { action: "ClearCache", payload: {} },
+    ],
+    exchanges: [
+      exchange(
+        "ChangeConfiguration",
+        "urn://Ocpp/Cp/2010/08/:ChargePointService:ChangeConfigurationResponse",
+        "urn:uuid:1",
+      ),
+      exchange("ClearCache", fault, "urn:uuid:2"),
+    ],
+    answers: [{ status: 200 }, { status: 500, fault: { code: "Receiver" } }],
+    steve: [
+      {
+        action: "ChangeConfiguration",
+        taskFinished: true,
+        successResponses: [{ chargeBoxId: "CP-12-CALLBACK", response: "Accepted" }],
+        errorResponses: [],
+        exceptions: [],
+      },
+      refusal("CP-12-CALLBACK"),
+    ],
+  });
+  const passing15 = () => ({
+    ...legacyStation((action) => `/${action}Response`),
+    endpoint: { from, protocol: "ocpp1.5S" },
+    handled: [
+      { action: "GetConfiguration", payload: { key: [CALLBACK_CONFIGURATION.key] } },
+      { action: "ClearCache", payload: {} },
+    ],
+    exchanges: [
+      exchange("GetConfiguration", "/GetConfigurationResponse", "urn:uuid:1"),
+      exchange("ClearCache", fault, "urn:uuid:2"),
+    ],
+    answers: [{ status: 200 }, { status: 500, fault: { code: "Receiver" } }],
+    steve: [
+      {
+        action: "GetConfiguration",
+        taskFinished: true,
+        successResponses: [
+          {
+            chargeBoxId: "CP-15-CALLBACK",
+            response: { configurationKeys: [CALLBACK_CONFIGURATION], unknownKeys: [] },
+          },
+        ],
+        errorResponses: [],
+        exceptions: [],
+      },
+      refusal("CP-15-CALLBACK"),
+    ],
+  });
+  it("accept the callbacks of each version, answered with that version's actions", () => {
+    expect(steveCallback12(passing12())).toEqual([]);
+    expect(steveCallback15(passing15())).toEqual([]);
+  });
+  it.each([
+    ["a 1.6 protocol", (r) => (r.endpoint.protocol = "ocpp1.6S")],
+    ["a JSON protocol", (r) => (r.endpoint.protocol = "ocpp1.2J")],
+    ["another value asked", (r) => (r.handled[0].payload.value = "60")],
+    ["a key list asked", (r) => (r.handled[0].payload = { key: ["HeartbeatInterval"] })],
+    [
+      "the 1.2 answer in the alternative form",
+      (r) =>
+        (r.exchanges[0].answerAction =
+          "urn://Ocpp/Cp/2010/08/ChargePointService/ChangeConfigurationResponse"),
+    ],
+    [
+      "the 1.2 answer in the WSDL form of 1.6",
+      (r) => (r.exchanges[0].answerAction = "/ChangeConfigurationResponse"),
+    ],
+    [
+      "a change SteVe read as Rejected",
+      (r) => (r.steve[0].successResponses[0].response = "Rejected"),
+    ],
+    ["a change of another station", (r) => (r.steve[0].successResponses[0].chargeBoxId = "CP1")],
+    ["a GetConfiguration instead", (r) => (r.handled[0].action = "GetConfiguration")],
+    [
+      "the station answered with the 1.6 action",
+      (r) => (r.received[0].wsaAction = "/BootNotificationResponse"),
+    ],
+    ["the refusal of another station", (r) => (r.steve[1].exceptions[0].chargeBoxId = "CP1")],
+    ["a second change report", (r) => r.steve.push(r.steve[0])],
+  ])("on 1.2, refuse %s", (_, mutate) => {
+    const result = passing12();
+    mutate(result);
+    expect(steveCallback12(result)).not.toEqual([]);
+  });
+  it.each([
+    ["a 1.2 protocol", (r) => (r.endpoint.protocol = "ocpp1.2S")],
+    ["the 1.6 identity", (r) => (r.steve[0].successResponses[0].chargeBoxId = "CP-CALLBACK")],
+    ["a ChangeConfiguration instead", (r) => (r.handled[0].action = "ChangeConfiguration")],
+    [
+      "an answer in the 1.2 form",
+      (r) =>
+        (r.exchanges[0].answerAction =
+          "urn://Ocpp/Cp/2010/08/:ChargePointService:GetConfigurationResponse"),
+    ],
+  ])("on 1.5, refuse %s", (_, mutate) => {
+    const result = passing15();
+    mutate(result);
+    expect(steveCallback15(result)).not.toEqual([]);
   });
 });
 

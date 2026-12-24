@@ -57,30 +57,37 @@ function pair<const V extends "1.2" | "1.5">(version: V) {
       return asResponse(answer);
     };
   const sessions: unknown[] = [];
+  // One offer of the version asked, each spelt with its own literal.
+  const offers = () =>
+    version === "1.2"
+      ? ([defineSoapOffer({ version: "1.2" })] as const)
+      : ([defineSoapOffer({ version: "1.5" })] as const);
   const csms = createSoapCsms({
-    offers: [defineSoapOffer({ version: version as "1.2" })],
+    offers: offers(),
     clock: time.clock,
     scheduler: time.scheduler,
     authenticate: () => ({}),
     authorizeIdentity: () => true,
     acceptCallback: () => true,
     fetch: via(() => stationHandle),
-    onSession: (given) => {
-      sessions.push(given);
-      // The handlers of both versions take the same payloads here.
-      const session = given as unknown as Session<"1.5", "soap", "csms">;
-      onCall(session, "BootNotification", () => ({
-        status: "Accepted",
-        currentTime: now,
-        heartbeatInterval: 600,
-      }));
-      onCall(session, "MeterValues", () => ({}));
-      onCall(session, "StopTransaction", () => ({}));
+    onSession: (session) => {
+      sessions.push(session);
+      const accepted = { status: "Accepted", currentTime: now, heartbeatInterval: 600 } as const;
+      // The session's own version narrows it: each branch is typed by its version.
+      if (session.version === "1.2") {
+        onCall(session, "BootNotification", () => accepted);
+        onCall(session, "MeterValues", () => ({}));
+        onCall(session, "StopTransaction", () => ({}));
+      } else {
+        onCall(session, "BootNotification", () => accepted);
+        onCall(session, "MeterValues", () => ({}));
+        onCall(session, "StopTransaction", () => ({}));
+      }
     },
   });
   csmsHandle = (request) => csms.handle(request);
   const station = createSoapStation({
-    offers: [defineSoapOffer({ version: version as "1.2" })],
+    offers: offers(),
     identity: "CP1",
     csmsUrl: CSMS_URL,
     from: STATION_URL,
@@ -93,7 +100,8 @@ function pair<const V extends "1.2" | "1.5">(version: V) {
   return {
     time,
     csms,
-    station: station.session as unknown as Of<V, "station">,
+    // The member of the session union for V: the offer above is of V.
+    station: station.session as Of<"1.2" | "1.5", "station"> as Of<V, "station">,
     sessions: sessions as Csms[],
     wire,
   };

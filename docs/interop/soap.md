@@ -29,12 +29,21 @@ and writes the WSDLs' wire as a second implementation does. It is not
 evidence about any station on the market: no charge point product has a
 cell.
 
+The station role also speaks OCPP 1.2 and 1.5 over SOAP to the same SteVe
+([#55](https://github.com/open-ocpp-stack/ocpp-ts/issues/55)), see
+[OCPP 1.2 and 1.5](#ocpp-12-and-15). Those four cells are the whole of the
+legacy SOAP evidence: one CSMS, the station role only.
+
 ## Cells
 
 | Cell                     | SDK role | Peer                                                              | Exchanges                                                                                                     | Expected                                                                                                                                                                                                                                                                                                              | Evidence                                                                   |
 | ------------------------ | -------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | `S-steve-16`             | Station  | SteVe 3.15.0 CSMS, by digest in the compose file                  | BootNotification (Accepted), Heartbeat, StatusNotification                                                    | the three CALLs answered, once each, in order                                                                                                                                                                                                                                                                         | [`S-steve-16.json`](evidence/soap/S-steve-16.json)                         |
+| `S-steve-12`             | Station  | SteVe 3.15.0 CSMS, by digest in the compose file                  | the three CALLs of `S-steve-16`, on an OCPP 1.2 station                                                       | the three CALLs answered, once each, in order, boot Accepted, each over HTTP 200 with the `/` form SteVe writes (`urn://Ocpp/Cs/2010/08/CentralSystemService/<Op>Response`)                                                                                                                                           | [`S-steve-12.json`](evidence/soap/S-steve-12.json)                         |
+| `S-steve-15`             | Station  | SteVe 3.15.0 CSMS, by digest in the compose file                  | the three CALLs of `S-steve-16`, on an OCPP 1.5 station                                                       | the three CALLs answered, once each, in order, boot Accepted, each over HTTP 200 with its WSDL action (`/<Op>Response`)                                                                                                                                                                                               | [`S-steve-15.json`](evidence/soap/S-steve-15.json)                         |
 | `S-steve-16-callback`    | Station  | SteVe 3.15.0 CSMS, by digest in the compose file                  | the three CALLs of `S-steve-16`, then SteVe calls the station back: GetConfiguration, ClearCache              | the CALLs answered; GetConfiguration handled once and read back by SteVe; ClearCache refused by the handler, a `Receiver` Fault on 500, reported by SteVe as a CXF `SoapFault` exception; every answer relates to its request's MessageID, every request addressed to the advertised From                             | [`S-steve-16-callback.json`](evidence/soap/S-steve-16-callback.json)       |
+| `S-steve-15-callback`    | Station  | SteVe 3.15.0 CSMS, by digest in the compose file                  | the CALLs of `S-steve-15`, then SteVe calls the station back: GetConfiguration, ClearCache                    | as `S-steve-16-callback`, on OCPP 1.5: SteVe stores the protocol `ocpp1.5S`, the answers carry the 1.5 WSDL actions                                                                                                                                                                                                   | [`S-steve-15-callback.json`](evidence/soap/S-steve-15-callback.json)       |
+| `S-steve-12-callback`    | Station  | SteVe 3.15.0 CSMS, by digest in the compose file                  | the CALLs of `S-steve-12`, then SteVe calls the station back: ChangeConfiguration, ClearCache                 | as `S-steve-16-callback`, on OCPP 1.2, which has no GetConfiguration: ChangeConfiguration handled once and read back by SteVe as Accepted; SteVe stores `ocpp1.2S`; the station answers with the canonical action (`urn://Ocpp/Cp/2010/08/:ChargePointService:<Op>Response`)                                          | [`S-steve-12-callback.json`](evidence/soap/S-steve-12-callback.json)       |
 | `S-steve-16-unknown`     | Station  | SteVe 3.15.0 CSMS, by digest in the compose file                  | BootNotification, Heartbeat, StatusNotification, from a station SteVe does not know                           | boot Rejected; Heartbeat and StatusNotification each refused as SteVe refuses an unknown station                                                                                                                                                                                                                      | [`S-steve-16-unknown.json`](evidence/soap/S-steve-16-unknown.json)         |
 | `S-steve-16-unknown-cxf` | Station  | SteVe 3.15.0 CSMS, by digest in the compose file                  | the CALLs of `S-steve-16-unknown`, with `soap: { cxfFaults: true }`                                           | boot Rejected; Heartbeat and StatusNotification each read as SteVe's `Sender`/`SecurityError` Fault, `remote`, with the deviations `cxf-fault-action` and `sender-on-500`                                                                                                                                             | [`S-steve-16-unknown-cxf.json`](evidence/soap/S-steve-16-unknown-cxf.json) |
 | `S-oca-16`               | Station  | Java-OCA-OCPP `ocpp16s` 2.0 CSMS                                  | BootNotification, Heartbeat, StatusNotification                                                               | a session opened; each of the three CALLs lost (`outcome-unknown`)                                                                                                                                                                                                                                                    | [`S-oca-16.json`](evidence/soap/S-oca-16.json)                             |
@@ -127,6 +136,36 @@ What the negative cells show today:
   body of a Central System operation in the Charge Point namespace. The
   station's CALLs time out; no logical session is opened.
 
+## OCPP 1.2 and 1.5
+
+Each of these cells runs a station of one version: a SOAP endpoint carries a
+single OCPP version ([one version per endpoint](../soap.md#one-version-per-endpoint)),
+and SteVe stores the station under the SOAP protocol of the version it booted
+with (`ocpp1.2S`, `ocpp1.5S`), which the callback cells check.
+
+What SteVe 3.15.0 does, as measured:
+
+- On 1.5, it answers each CALL with the action of the 1.5 WSDL,
+  `/<Op>Response`, as on 1.6.
+- On 1.2, whose WSDL declares no action for an output, it answers with the
+  `/` form, `urn://Ocpp/Cs/2010/08/CentralSystemService/<Op>Response`. The
+  codec reads that form as the alternative of that one response only; it
+  writes the canonical `:` form
+  ([the 1.2 response actions](../soap.md#the-12-and-15-dialects)). The
+  cell requires the `/` form: a SteVe that changed its action changes the
+  evidence.
+- SteVe addresses its 1.5 GetConfiguration and its 1.2 ChangeConfiguration to
+  the advertised From, with the input action of the WSDL (`/<Op>`), and reads
+  the station's answer back as a success. On 1.2 that answer carries the `:`
+  form, `urn://Ocpp/Cp/2010/08/:ChargePointService:ChangeConfigurationResponse`,
+  which SteVe accepts.
+- The refused ClearCache is reported, on both versions, as on 1.6: the
+  exception `org.apache.cxf.binding.soap.SoapFault: InternalError`.
+
+This is interoperability with one CSMS, SteVe 3.15.0 on Apache CXF, in the
+station role. The CSMS role of 1.2 and 1.5 has no external cell, and no
+other SOAP stack has been measured on these versions.
+
 ## The CXF station
 
 [`java-cxf/`](../../scripts/interop/soap/java-cxf/) is a station whose
@@ -199,8 +238,9 @@ diff -u docs/interop/evidence/soap/C-cxf-16.json <cxf-output-directory>/evidence
 SteVe needs Docker and access to GHCR. Its
 [compose file](../../scripts/interop/soap/steve/compose.yaml) pins the same
 images, by digest, as the Open OCPP TCK's SteVe driver, publishes the
-endpoint on loopback only; the harness registers the stations of `S-steve-16`
-and `S-steve-16-callback`, and the API password of the callback cell, with
+endpoint on loopback only; the harness registers the stations of `S-steve-16`,
+`S-steve-12`, `S-steve-15` and the three callback cells, and the API password
+of the callback cells, with
 `docker compose exec` on the database. The
 station's own service listens on every interface so that SteVe can reach it
 as `host.docker.internal`:
@@ -208,7 +248,8 @@ as `host.docker.internal`:
 ```sh
 docker compose -f scripts/interop/soap/steve/compose.yaml up --detach --wait
 mise exec -- node scripts/interop/soap/run-soap.mjs <other-new-output-directory> --peer steve
-for cell in S-steve-16 S-steve-16-callback S-steve-16-unknown S-steve-16-unknown-cxf; do
+for cell in S-steve-16 S-steve-12 S-steve-15 S-steve-16-callback S-steve-15-callback \
+  S-steve-12-callback S-steve-16-unknown S-steve-16-unknown-cxf; do
   diff -u docs/interop/evidence/soap/$cell.json <other-new-output-directory>/evidence/$cell.json
 done
 docker compose -f scripts/interop/soap/steve/compose.yaml down --volumes
