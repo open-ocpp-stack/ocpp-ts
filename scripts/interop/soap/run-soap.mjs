@@ -937,19 +937,99 @@ export const SIMULATOR_CALLBACKS = {
   ],
 };
 
-/** The checkout of the simulator, refused unless it is at SIMULATOR_COMMIT. */
-function simulatorCheckout(dir) {
-  const head = spawnSync("git", ["-C", dir, "rev-parse", "HEAD"], { encoding: "utf8" });
-  if (head.status !== 0) throw new HarnessError(`${dir} is not a git checkout`);
-  if (head.stdout.trim() !== SIMULATOR_COMMIT) {
-    throw new HarnessError(`${dir} is at ${head.stdout.trim()}, not ${SIMULATOR_COMMIT}`);
+/**
+ * The packages a `--simulator-dir` install may leave out of its `bun.lock`:
+ * the simulator's trace viewer, from GitHub Packages, which needs a
+ * `read:packages` token and which the station does not load.
+ */
+export const SIMULATOR_UNINSTALLED = ["@open-ocpp-trace/"];
+
+/**
+ * How an installed `node_modules` departs from the `bun.lock` it was installed
+ * from, one line each: a package at another version, or missing. The packages
+ * read are those a workspace reaches, through dependencies of every kind,
+ * without passing through `SIMULATOR_UNINSTALLED`; of those, a package bundled
+ * in its parent's tarball (whose version the lock does not decide) is not
+ * read, nor one missing and gated by `os` or `cpu`, which is another
+ * platform's. `versionAt(path)` is the version of the `package.json` at that
+ * path under the checkout, or undefined.
+ */
+export function installDrift(lock, versionAt) {
+  const { workspaces, packages } = JSON.parse(lock.replace(/,(\s*[}\]])/g, "$1"));
+  const kinds = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"];
+  const namesOf = (declared) => kinds.flatMap((kind) => Object.keys(declared?.[kind] ?? {}));
+  // bun's key for `name` seen from `parent`: the nearest nesting that has it.
+  const keyOf = (parent, name) => {
+    for (let scope = parent; scope !== ""; scope = scope.replace(/\/?(@[^/]+\/)?[^/]+$/, "")) {
+      if (packages[`${scope}/${name}`] !== undefined) return `${scope}/${name}`;
+    }
+    return packages[name] === undefined ? undefined : name;
+  };
+  const reached = new Set();
+  const visit = (parent, name) => {
+    if (SIMULATOR_UNINSTALLED.some((prefix) => name.startsWith(prefix))) return;
+    const key = keyOf(parent, name);
+    if (key === undefined || reached.has(key)) return;
+    reached.add(key);
+    for (const next of namesOf(packages[key][2])) visit(key, next);
+  };
+  for (const workspace of Object.values(workspaces)) {
+    for (const name of namesOf(workspace)) visit("", name);
   }
-  const dirty = spawnSync("git", ["-C", dir, "status", "--porcelain", "--untracked-files=no"], {
-    encoding: "utf8",
-  });
-  if (dirty.stdout.trim() !== "") throw new HarnessError(`${dir} has local changes`);
+  const drift = [];
+  for (const key of [...reached].sort()) {
+    const [spec, , meta = {}] = packages[key];
+    const version = spec.slice(spec.lastIndexOf("@") + 1);
+    if (version.startsWith("workspace:") || meta.bundled === true) continue;
+    const segments = key.match(/(@[^/]+\/)?[^/]+/g);
+    const installed = versionAt(`node_modules/${segments.join("/node_modules/")}/package.json`);
+    if (installed === undefined) {
+      if (meta.os === undefined && meta.cpu === undefined) drift.push(`${key} missing`);
+    } else if (installed !== version) {
+      drift.push(`${key} ${installed}, locked ${version}`);
+    }
+  }
+  return drift;
+}
+
+/**
+ * The checkout of the simulator, refused unless it is at SIMULATOR_COMMIT,
+ * clean, installed as its `bun.lock` says, and run by the Bun its
+ * `.tool-versions` names.
+ */
+function simulatorCheckout(dir) {
+  const git = (...args) => {
+    const ran = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8" });
+    if (ran.status !== 0)
+      throw new HarnessError(`git ${args[0]} failed in ${dir}: ${ran.stderr.trim()}`);
+    return ran.stdout.trim();
+  };
+  const head = git("rev-parse", "HEAD");
+  if (head !== SIMULATOR_COMMIT) {
+    throw new HarnessError(`${dir} is at ${head}, not ${SIMULATOR_COMMIT}`);
+  }
+  if (git("status", "--porcelain", "--untracked-files=no") !== "") {
+    throw new HarnessError(`${dir} has local changes`);
+  }
   if (!existsSync(join(dir, "node_modules"))) {
     throw new HarnessError(`${dir} has no node_modules: run bun install there first`);
+  }
+  const drift = installDrift(readFileSync(join(dir, "bun.lock"), "utf8"), (path) => {
+    const file = join(dir, path);
+    return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")).version : undefined;
+  });
+  if (drift.length > 0) {
+    throw new HarnessError(
+      `${dir}'s node_modules is not its bun.lock: ${drift.slice(0, 5).join("; ")}`,
+    );
+  }
+  const pinned = /^bun\s+(\S+)$/m.exec(readFileSync(join(dir, ".tool-versions"), "utf8"))?.[1];
+  const bun = spawnSync("bun", ["--version"], { encoding: "utf8" });
+  if (bun.status !== 0) throw new HarnessError("bun is not on the PATH");
+  if (bun.stdout.trim() !== pinned) {
+    throw new HarnessError(
+      `bun is ${bun.stdout.trim()}, and ${dir}'s .tool-versions pins ${pinned}`,
+    );
   }
 }
 

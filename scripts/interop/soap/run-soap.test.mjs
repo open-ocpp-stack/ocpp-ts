@@ -13,6 +13,7 @@ import {
   faultOf,
   faultOf12,
   cxfCsms,
+  installDrift,
   isPeerEvent,
   isUnknownStationRefusal,
   normalise,
@@ -30,6 +31,119 @@ import {
   steveUnknown,
   steveUnknownCxf,
 } from "./run-soap.mjs";
+
+describe("installDrift", () => {
+  // A bun.lock in its own spelling: JSONC with trailing commas.
+  const lock = (dependencies, packages) =>
+    JSON.stringify(
+      { lockfileVersion: 1, workspaces: { "": { name: "root", dependencies } }, packages },
+      null,
+      2,
+    ).replace(/\n(\s*)([}\]])/g, ",\n$1$2");
+  const installed = (versions) => (path) => versions[path];
+
+  it("is empty when every package a workspace reaches is installed at its version", () => {
+    const text = lock(
+      { a: "1", "@s/b": "2" },
+      {
+        a: ["a@1.0.0", "", { dependencies: { c: "3" } }, "sha"],
+        "@s/b": ["@s/b@2.0.0", "", {}, "sha"],
+        "a/c": ["c@3.0.0", "", {}, "sha"],
+        c: ["c@4.0.0", "", {}, "sha"],
+      },
+    );
+    expect(
+      installDrift(
+        text,
+        installed({
+          "node_modules/a/package.json": "1.0.0",
+          "node_modules/@s/b/package.json": "2.0.0",
+          "node_modules/a/node_modules/c/package.json": "3.0.0",
+        }),
+      ),
+    ).toEqual([]);
+  });
+
+  it("names a package at another version, and one missing, nested or scoped", () => {
+    const text = lock(
+      { a: "1" },
+      {
+        a: ["a@1.0.0", "", { dependencies: { "@s/c": "3" } }, "sha"],
+        "a/@s/c": ["@s/c@3.0.0", "", {}, "sha"],
+      },
+    );
+    expect(installDrift(text, installed({ "node_modules/a/package.json": "1.0.1" }))).toEqual([
+      "a 1.0.1, locked 1.0.0",
+      "a/@s/c missing",
+    ]);
+  });
+
+  it("finds a dependency at the nearest nesting that has it", () => {
+    const text = lock(
+      { a: "1" },
+      {
+        a: ["a@1.0.0", "", { dependencies: { b: "1" } }, "sha"],
+        "a/b": ["b@1.0.0", "", { dependencies: { c: "2" } }, "sha"],
+        "a/c": ["c@2.0.0", "", {}, "sha"],
+        c: ["c@1.0.0", "", {}, "sha"],
+      },
+    );
+    expect(
+      installDrift(
+        text,
+        installed({
+          "node_modules/a/package.json": "1.0.0",
+          "node_modules/a/node_modules/b/package.json": "1.0.0",
+        }),
+      ),
+    ).toEqual(["a/c missing"]);
+  });
+
+  it("passes over the trace viewer and what only it reaches, bundled packages and another platform's", () => {
+    const text = lock(
+      {
+        core: "workspace:*",
+        "@open-ocpp-trace/viewer": "0.1.0",
+        w: "1",
+        "darwin-only": "1",
+        "arm-only": "1",
+      },
+      {
+        core: ["core@workspace:packages/core"],
+        "@open-ocpp-trace/viewer": [
+          "@open-ocpp-trace/viewer@0.1.0",
+          "",
+          { dependencies: { virtual: "3" } },
+          "sha",
+        ],
+        virtual: ["virtual@3.0.0", "", {}, "sha"],
+        w: ["w@1.0.0", "", { dependencies: { x: "1" } }, "sha"],
+        "w/x": ["x@1.0.0", "", { bundled: true }, "sha"],
+        "darwin-only": ["darwin-only@1.0.0", "", { os: "darwin" }, "sha"],
+        "arm-only": ["arm-only@1.0.0", "", { cpu: "arm64" }, "sha"],
+      },
+    );
+    expect(
+      installDrift(
+        text,
+        installed({
+          "node_modules/w/package.json": "1.0.0",
+          "node_modules/w/node_modules/x/package.json": "0.9.0",
+        }),
+      ),
+    ).toEqual([]);
+  });
+
+  it("still reads a gated package installed here", () => {
+    const text = lock(
+      { "linux-only": "1" },
+      { "linux-only": ["linux-only@1.0.0", "", { os: "linux" }, "sha"] },
+    );
+    expect(
+      installDrift(text, installed({ "node_modules/linux-only/package.json": "0.9.0" })),
+    ).toEqual(["linux-only 0.9.0, locked 1.0.0"]);
+  });
+});
 
 describe("parseArguments", () => {
   it("takes one output directory, --write-evidence and one --peer", () => {

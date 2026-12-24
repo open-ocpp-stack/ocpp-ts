@@ -175,8 +175,10 @@ charge point product. No other SOAP stack has been measured on these versions.
 
 `C-sim-15` and `C-sim-12` run the CLI of
 [ocpp-cp-simulator](https://github.com/shiv3/ocpp-cp-simulator) at commit
-`5d7e6fce` (`SIMULATOR_COMMIT` in the harness, which refuses another commit or
-a checkout with local changes). The station is the one the simulator ships: its
+`5d7e6fce` (`SIMULATOR_COMMIT` in the harness). The harness refuses another
+commit, a checkout with local changes, a `node_modules` that departs from the
+checkout's `bun.lock`, and a `bun` other than the one its `.tool-versions` pins,
+1.4.3 at that commit. The station is the one the simulator ships: its
 daemon mode, one OCPP-S station of the version, which hosts its callback
 endpoint. The harness drives it with the CLI's own client mode (`--send`):
 `authorize`, `start_transaction`, `send_meter_value`, `heartbeat`,
@@ -306,16 +308,30 @@ simulator at `SIMULATOR_COMMIT`, with its dependencies installed:
 ```sh
 git clone https://github.com/shiv3/ocpp-cp-simulator <checkout>
 git -C <checkout> checkout 5d7e6fceb943c2b069d3cf526056416fd0aa63dd
-(cd <checkout> && GITHUB_TOKEN=$(gh auth token) bun install)
+(cd <checkout> && GITHUB_TOKEN=$(gh auth token) bun install --frozen-lockfile)
 mise exec -- node scripts/interop/soap/run-soap.mjs <sim-output-directory> --peer simulator --simulator-dir <checkout>
 for cell in C-sim-15 C-sim-12; do
   diff -u docs/interop/evidence/soap-simulator/$cell.json <sim-output-directory>/evidence/$cell.json
 done
 ```
 
-Its install reads `@open-ocpp-trace/*` from GitHub Packages, which needs a token
-with `read:packages`; the station does not load them, so a checkout installed
-without them runs the cells as well.
+Run it with the `bun` of the checkout's `.tool-versions`, 1.4.3, first on the
+`PATH`: the harness runs the station with that `bun` and refuses any other.
+The install reads `@open-ocpp-trace/*` from GitHub Packages, which needs a token
+with `read:packages`. The station does not load them, so without such a token
+drop their entries from the lock for the install only, and restore it:
+
+```sh
+(cd <checkout> && grep -v '"@open-ocpp-trace/' bun.lock > bun.lock.install \
+  && cp bun.lock bun.lock.orig && mv bun.lock.install bun.lock \
+  && bun install --frozen-lockfile; mv bun.lock.orig bun.lock)
+```
+
+Every other package is then installed at its locked version, which the harness
+checks package by package against `bun.lock` (`installDrift`): every package a
+workspace reaches, except the `@open-ocpp-trace/*` packages and what only they
+reach, those bundled in their parent's tarball, and another platform's. The committed evidence was recorded this way, with Bun
+1.4.3.
 
 Each run writes the cells of one peer, so compare each with its own files;
 CI compares the three runs together with the whole directory. `--write-evidence`
