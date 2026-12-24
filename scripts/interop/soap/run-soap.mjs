@@ -985,8 +985,9 @@ const callbackAnswerAction = (version, action) =>
  * correlated: the answer relates to the request's MessageID, carries the
  * action of its version, and the request is addressed to the advertised From.
  * The refusal is a Receiver Fault on HTTP 500 with the WS-A Fault action,
- * which SteVe reports as the exception it measured. SteVe stored the station
- * under the SOAP protocol of its version.
+ * which SteVe reports as the exception it measured. SteVe gave one report per
+ * operation, in order, and stored the station under the SOAP protocol of its
+ * version.
  */
 export const steveCallbackOf =
   (version = "1.6") =>
@@ -1049,6 +1050,15 @@ export const steveCallbackOf =
         problems.push(`ClearCache was answered ${JSON.stringify(refused)}`);
       }
     }
+    // One report per operation called, in order: an extra report of the same
+    // operation must not hide behind the first one reportOf finds.
+    problems.push(
+      ...sameActions(
+        "SteVe's reports",
+        (result.steve ?? []).map((report) => report.action),
+        [action, "ClearCache"],
+      ),
+    );
     const first = reportOf(result, action);
     const read = first?.successResponses ?? [];
     const readBack =

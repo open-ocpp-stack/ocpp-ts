@@ -348,6 +348,9 @@ describe("steveCallback", () => {
     ],
     ["a refusal of another station", (r) => (r.steve[1].exceptions[0].chargeBoxId = "CP1")],
     ["no SteVe report", (r) => (r.steve = [])],
+    ["a second report of the same operation", (r) => r.steve.push(r.steve[0])],
+    ["a second refusal report", (r) => r.steve.splice(1, 0, r.steve[1])],
+    ["reports in another order", (r) => r.steve.reverse()],
     [
       "a refusal SteVe reads as an error response",
       (r) => {
@@ -494,6 +497,7 @@ describe("steveCallback15, steveCallback12", () => {
       (r) => (r.received[0].wsaAction = "/BootNotificationResponse"),
     ],
     ["the refusal of another station", (r) => (r.steve[1].exceptions[0].chargeBoxId = "CP1")],
+    ["a second change report", (r) => r.steve.push(r.steve[0])],
   ])("on 1.2, refuse %s", (_, mutate) => {
     const result = passing12();
     mutate(result);
