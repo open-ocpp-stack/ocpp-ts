@@ -113,5 +113,37 @@ answers the copy with a `GenericError` CALLERROR before its handler's
 CALLRESULT, and that CALLERROR settles the station's call. The handler runs
 once.
 
+### Over OCPP-S
+
+[`packages/soap/test/negative-matrix.test.ts`](../packages/soap/test/negative-matrix.test.ts)
+does the same over SOAP, on real HTTP on the loopback. The Lab's
+[HTTP peer](lab.md#http) faces an endpoint of the SOAP package in each role:
+
+- **Requests to the CSMS.** A Lab station sends one invalid request: a body that
+  is no XML, a DOCTYPE, a SOAP 1.1 envelope, an unknown `mustUnderstand` block,
+  a body that breaks its XSD sequence, an unknown `Action`, a request of the
+  other role's service, a response nobody waits for, an `Action` or a
+  `Content-Type` action of another operation, a media type that is not SOAP 1.2,
+  a `GET`. Each row states the status, the Fault code and the subcodes it is
+  answered with, and that no handler ran.
+- **Answers to the station's CALLs.** A Lab CSMS gives one invalid answer to a
+  CALL of the SDK's station.
+- **Answers to the CSMS's callbacks.** A Lab station gives one invalid answer to
+  a callback of the SDK's CSMS, at the address it advertised in its `From`.
+
+In the last two, the invalid answers are a response related to another
+`MessageID`, of another operation or breaking its schema, a correlated `Receiver`
+Fault, a `Sender` Fault off 400, a 500 that is no SOAP, a redirect, and no answer
+within the deadline. Each row states the failure kind the application sees
+(`invalid-response`, `remote`, `outcome-unknown`), and that the redirect was not
+followed.
+
+After every row, a valid exchange still succeeds. The verdicts are the
+documented ones of the [endpoints](soap.md#endpoints), the
+[channel](soap.md#the-channel-of-a-session) and the [refusals](soap.md#refusals),
+observed. Every invalid body is a valid one with one substitution, and a
+substitution that matches nothing fails the row rather than sending the valid
+body.
+
 [i33]: https://github.com/open-ocpp-stack/ocpp-ts/issues/33
 [i285]: https://github.com/open-ocpp-stack/ocpp-ts/issues/285
