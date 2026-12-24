@@ -153,6 +153,22 @@ describe("a connection that the runtime failed over a frame (#285)", () => {
     expect(ends).toEqual([{ code: 1000, clean: false, initiator: "local" }]);
   });
 
+  it("tells its end once, whatever the runtime tells after it", async () => {
+    const socket = fake();
+    const { transport, ends } = bridge(socket);
+    const listener = listen();
+    transport.subscribe(listener);
+    socket.peer.error(1002);
+    socket.peer.close(1006, false);
+    await settle();
+    socket.peer.error(1007);
+    socket.peer.close(1000, true);
+    socket.peer.error();
+    await settle();
+    expect(listener.told).toEqual([{ cause: undefined }]);
+    expect(ends).toEqual([{ code: 1002, clean: false, initiator: "local" }]);
+  });
+
   it("is still the network after an error that names no failure", async () => {
     const socket = fake();
     const { transport, ends } = bridge(socket);

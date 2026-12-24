@@ -52,11 +52,19 @@ for (const type of ["session-ended", "connection-closed", "limit"] as const) {
 }
 const adapter = bunServerAdapter();
 const listener = listenWebSocket(csms, { server: adapter, limits: { pingIntervalMs: 0 } });
+// The reasons Bun gives its `close` handler with 1006, as they reach the adapter.
+let reasons: string[] = [];
 const served = Bun.serve({
   port: 0,
   hostname: "127.0.0.1",
   fetch: adapter.fetch,
-  websocket: adapter.websocket,
+  websocket: {
+    ...adapter.websocket,
+    close(ws, code, reason) {
+      if (code === 1006 && reason !== "") reasons.push(reason);
+      adapter.websocket.close(ws, code, reason);
+    },
+  },
 });
 
 const until = async (check: () => boolean): Promise<void> => {
@@ -70,6 +78,7 @@ const rows: Record<string, unknown> = {};
 for (const fault of [...framingFaults, ...validFramings]) {
   told = [];
   handled = 0;
+  reasons = [];
   const raw = await rawClient(`ws://127.0.0.1:${served.port}/ocpp/CP1`, "ocpp1.6");
   raw.write(fault.bytes("toServer", call));
   const texts = () =>
@@ -82,6 +91,7 @@ for (const fault of [...framingFaults, ...validFramings]) {
     texts: texts(),
     closes: raw.frames.filter((f) => f.opcode === OPCODE.close).map(closeCodeOf),
     handled,
+    reasons: [...reasons],
   };
   raw.destroy();
   if (fault.verdict.kind !== "fail")

@@ -8,10 +8,15 @@ import type { FailureCode, Socket } from "../core/socket.js";
 
 /**
  * The errors of ws 8's receiver, each with the code it closes with
- * (lib/receiver.js `createError`): an allowlist, so that an error of another
- * kind fails no connection by name. The lengths are {@link oversized}.
+ * (lib/receiver.js `createError`), exactly those that the framing faults of
+ * #285 draw from ws 8.23.1 with the options the adapters give it: an
+ * allowlist, held to that matrix by `lower-layer-adapter.test.ts`, so that a
+ * runtime that moves fails a test rather than a connection. Any other error,
+ * `WS_ERR_TOO_MANY_BUFFERED_PARTS` included (off unless `maxFragments` or
+ * `maxBufferedChunks` is set), fails no connection by name: its end stays
+ * 1006 and `network`. The lengths are {@link wsOversized}.
  */
-const failures: Readonly<Record<string, FailureCode>> = {
+export const wsFailures: Readonly<Record<string, FailureCode>> = {
   WS_ERR_EXPECTED_FIN: 1002,
   WS_ERR_EXPECTED_MASK: 1002,
   WS_ERR_INVALID_CLOSE_CODE: 1002,
@@ -21,14 +26,13 @@ const failures: Readonly<Record<string, FailureCode>> = {
   WS_ERR_UNEXPECTED_RSV_1: 1002,
   WS_ERR_UNEXPECTED_RSV_2_3: 1002,
   WS_ERR_INVALID_UTF8: 1007,
-  WS_ERR_TOO_MANY_BUFFERED_PARTS: 1008,
 };
 
 /**
  * Beyond `maxPayload`, and a length past 2^53 - 1, which no `maxPayload`
  * takes: both close with 1009, as Bun's one reason for both does.
  */
-const oversized = new Set([
+export const wsOversized: ReadonlySet<string> = new Set([
   "WS_ERR_UNSUPPORTED_MESSAGE_LENGTH",
   "WS_ERR_UNSUPPORTED_DATA_PAYLOAD_LENGTH",
 ]);
@@ -79,9 +83,9 @@ export function fromWs(ws: WsSocket): Socket {
   // (lib/receiver.js `haveLength`). Only its code is read.
   ws.on("error", (error) => {
     const code = error?.code;
-    if (typeof code === "string" && oversized.has(code)) tell((to) => to.oversized());
-    else if (typeof code === "string" && Object.hasOwn(failures, code)) {
-      const closing = failures[code];
+    if (typeof code === "string" && wsOversized.has(code)) tell((to) => to.oversized());
+    else if (typeof code === "string" && Object.hasOwn(wsFailures, code)) {
+      const closing = wsFailures[code];
       tell((to) => to.error(closing));
     } else tell((to) => to.error());
   });

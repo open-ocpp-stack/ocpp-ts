@@ -114,16 +114,18 @@ export interface BunServerAdapter extends ServerAdapter {
 }
 
 /** What Bun gives the `close` handler beyond `maxPayloadLength` (probe, Bun 1.4.5). */
-const TOO_BIG = "Received too big message";
+export const TOO_BIG = "Received too big message";
 
 /**
  * The reasons Bun gives the `close` handler, with 1006, when it failed the
- * connection over a frame it refused, each with the code it sent (probe of
- * #285's framing faults, Bun 1.4.4 and 1.4.5): an allowlist, so that another
- * reason fails no connection by name. A 64-bit length with its top bit set is
- * {@link TOO_BIG}, which tells `oversized`.
+ * connection over a frame it refused, each with the code it sent: exactly
+ * those that the framing faults of #285 draw from Bun 1.4.5 (and 1.4.4). An
+ * allowlist, held to that matrix by `websocket-framing-faults.test.ts`, so that
+ * a Bun that moves fails a test rather than a connection. Any other reason
+ * fails no connection by name: its end stays 1006 and `network`. A 64-bit
+ * length with its top bit set is {@link TOO_BIG}, which tells `oversized`.
  */
-const failures: Readonly<Record<string, FailureCode>> = {
+export const bunFailures: Readonly<Record<string, FailureCode>> = {
   "Received invalid opcode": 1002,
   "Received unexpected RSV1 bit": 1002,
   "Received unexpected RSV2 or RSV3 bit": 1002,
@@ -266,8 +268,8 @@ export function bunServerAdapter(): BunServerAdapter {
     pong: (ws) => tell(ws, (to) => to.pong()),
     close(ws, code, reason) {
       if (code === 1006 && reason === TOO_BIG) tell(ws, (to) => to.oversized());
-      else if (code === 1006 && Object.hasOwn(failures, reason)) {
-        const closing = failures[reason];
+      else if (code === 1006 && Object.hasOwn(bunFailures, reason)) {
+        const closing = bunFailures[reason];
         tell(ws, (to) => to.error(closing));
       }
       // Bun gives 1006 when no close frame came, and 1005 when it had no code.

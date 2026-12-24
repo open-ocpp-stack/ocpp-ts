@@ -26,6 +26,7 @@ import type { Direction, FramingCase } from "./lower-layer/framing-faults.js";
 import { rawClient, rawServer } from "./lower-layer/raw-peer.js";
 import type { RawConnection } from "./lower-layer/raw-peer.js";
 import { RECORD, recordFaultRelay } from "./lower-layer/tls-records.js";
+import { wsFailures, wsOversized } from "../src/transports/websocket/adapters/ws-socket.js";
 import type { RecordFault } from "./lower-layer/tls-records.js";
 import { tlsFixtures } from "./tls-fixtures.js";
 import { closeAll, later, until } from "./websocket-loopback.js";
@@ -153,6 +154,30 @@ describe.each(receivers)("a framing fault %s", (direction, receive) => {
     },
   );
 });
+
+// The regression gate of the ws adapter's allowlist (#285): the errors ws
+// gives for the matrix are exactly those the adapter names, each with the code
+// of its fault. A ws that renames one, or adds one, fails here, not a connection.
+it("draws from ws exactly the errors the ws adapter names, each with the code of its fault", async () => {
+  const seen = new Map<string, Set<number>>();
+  for (const [direction, receive] of receivers) {
+    for (const fault of framingFaults) {
+      if (fault.verdict.kind !== "fail") throw new Error("A fault fails");
+      const received = await receive(fault.bytes(direction, CALL));
+      await until(() => received.raw.ended());
+      for (const code of received.errors) {
+        seen.set(code, (seen.get(code) ?? new Set()).add(fault.verdict.code));
+      }
+    }
+  }
+  const named = new Map<string, Set<number>>([
+    ...Object.entries(wsFailures).map(([code, closing]) => [code, new Set([closing])] as const),
+    ...[...wsOversized]
+      .filter((code) => seen.has(code))
+      .map((code) => [code, new Set([1009])] as const),
+  ]);
+  expect(seen).toStrictEqual(named);
+}, 30_000);
 
 it("refuses a CALL without a character of two bytes for the split framing", () => {
   const split = validFramings.find((c) => c.name.startsWith("a UTF-8 character split"))!;

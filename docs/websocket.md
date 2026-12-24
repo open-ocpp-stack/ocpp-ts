@@ -678,7 +678,6 @@ which RFC 6455 gives:
 | 1002 | a handshake completed without a subprotocol; a frame the runtime refuses (RFC 6455)                                  |
 | 1003 | a binary frame                                                                                                       |
 | 1007 | a text that is not UTF-8, refused by the runtime (RFC 6455)                                                          |
-| 1008 | a message in more fragments than `ws` takes, refused by it                                                           |
 | 1009 | a text beyond `maxFrameBytes`, once inflated when compressed                                                         |
 | 1011 | the `ids` port of the endpoint threw while opening the session, or the session failed to open                        |
 | —    | a write beyond `writeTimeoutMs`, or a missed pong: terminated, or else closed with 1001 and ended by the SDK as 1006 |
@@ -735,10 +734,22 @@ valid TEXT frame is answered on a connection that stays
 
 The adapters read which fault it was from their runtime, each from an allowlist
 of what that runtime says: `ws` 8 from the code of its receiver's error,
-`bunServerAdapter` from the reason Bun 1.4.5 gives with 1006. A runtime that
-says nothing, such as the WHATWG `WebSocket` of `globalClient`, which reports
-1006 on its own failure, leaves such an end at 1006 and `network`. Each fault
-is pinned, in both roles on `ws` and for a CSMS on `Bun.serve`, by
+`bunServerAdapter` from the reason Bun 1.4.5 gives with 1006. Each allowlist
+holds exactly what the fault matrix draws from the pinned runtime, and a test
+holds it there: the errors `ws` gives for the matrix must be the names of
+`wsFailures`, each with the code of its fault
+([`lower-layer-adapter.test.ts`](../packages/sdk/test/lower-layer-adapter.test.ts)),
+and the reasons Bun gives must be those of `bunFailures`
+([`websocket-framing-faults.test.ts`](../packages/sdk/test/websocket-framing-faults.test.ts)).
+So moving the pin of `ws` or of Bun reruns that matrix, and a renamed or new
+error fails a test before it fails a connection. An error or a reason outside
+the allowlist names no fault: the end stays 1006 and `network`, as before this
+check, and is never reported as a fault it may not be. A runtime that says
+nothing, such as the WHATWG `WebSocket` of `globalClient`, which reports 1006
+on its own failure, leaves such an end at 1006 and `network` too. However the
+runtime tells the end, the connection is told it once: one `session-ended` and
+one `connection-closed`. Each fault is pinned, in both roles on `ws` and for a
+CSMS on `Bun.serve`, by
 [`websocket-framing-faults.test.ts`](../packages/sdk/test/websocket-framing-faults.test.ts),
 with frames from the [lower-layer adapter](faults.md#below-the-frames).
 

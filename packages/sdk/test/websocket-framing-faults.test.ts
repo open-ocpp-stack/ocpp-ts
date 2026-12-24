@@ -15,6 +15,7 @@ import WebSocket from "ws";
 
 import { createCsms, createStation, onCall, onEvent } from "../src/index.js";
 import type { EndpointEvent } from "../src/index.js";
+import { TOO_BIG, bunFailures } from "../src/transports/websocket/adapters/bun-server.js";
 import { wsClient } from "../src/transports/websocket/adapters/ws-client.js";
 import { close } from "../src/transports/websocket/close.js";
 import { connectWebSocket } from "../src/transports/websocket/connect.js";
@@ -149,6 +150,9 @@ describe.each(sides)("an SDK %s", (_name, open, direction) => {
       const side = await open();
       side.raw.write(fault.bytes(direction, side.call));
       await until(() => side.told.some((line) => line.startsWith("connection-closed")));
+      // A late end of the stream tells nothing more: one end, told once.
+      side.raw.destroy();
+      await new Promise((resolve) => setTimeout(resolve, 50));
       const { code } = fault.verdict;
       // 1009 of a length past what the runtime takes is a limit of this endpoint.
       const limit = code === 1009 ? ["limit"] : [];
@@ -203,7 +207,23 @@ describe("an SDK CSMS on Bun.serve", () => {
     const script = fileURLToPath(new URL("websocket-framing-faults-bun.ts", import.meta.url));
     const ran = spawnSync("bun", [script], { encoding: "utf8", timeout: 40_000 });
     expect(ran.status, ran.stderr).toBe(0);
-    const rows = JSON.parse(ran.stdout) as Record<string, unknown>;
+    const rows = JSON.parse(ran.stdout) as Record<string, { readonly reasons: string[] }>;
+    // The regression gate of the Bun adapter's allowlist (#285): Bun gives, for
+    // the matrix, exactly the reasons the adapter names, each for a fault of its
+    // code. A Bun that renames one, or adds one, fails here, not a connection.
+    const seen = new Map<string, Set<number>>();
+    for (const fault of framingFaults) {
+      const code = fault.verdict.kind === "fail" ? fault.verdict.code : 0;
+      for (const reason of rows[fault.name]?.reasons ?? []) {
+        seen.set(reason, (seen.get(reason) ?? new Set()).add(code));
+      }
+    }
+    expect(seen).toStrictEqual(
+      new Map([
+        ...Object.entries(bunFailures).map(([reason, code]) => [reason, new Set([code])] as const),
+        [TOO_BIG, new Set([1009])],
+      ]),
+    );
     const expected = Object.fromEntries([
       ...framingFaults.map((fault) => {
         const code = fault.verdict.kind === "fail" ? fault.verdict.code : 0;
@@ -220,6 +240,7 @@ describe("an SDK CSMS on Bun.serve", () => {
             texts: [],
             closes: [code],
             handled: 0,
+            reasons: rows[fault.name]?.reasons,
           },
         ];
       }),
@@ -230,6 +251,8 @@ describe("an SDK CSMS on Bun.serve", () => {
           texts: ['[3,"\u00e91",' + JSON.stringify(heartbeat) + "]"],
           closes: [],
           handled: 1,
+          // Bun's end of the connection the script drops, after the row is taken.
+          reasons: [],
         },
       ]),
     ]);

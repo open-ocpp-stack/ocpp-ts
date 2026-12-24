@@ -93,7 +93,7 @@ describe("the core socket of ws", () => {
     expect(told).toStrictEqual([
       "1002",
       "1007",
-      "1008",
+      "undefined",
       "oversized",
       "oversized",
       "undefined",
