@@ -1,0 +1,268 @@
+{
+  "answers": [
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    },
+    {
+      "status": 200
+    }
+  ],
+  "callbacks": [
+    {
+      "action": "/UnlockConnector",
+      "answerAction": "/UnlockConnectorResponse",
+      "messageId": "urn:uuid:<uuid>",
+      "relatesTo": "urn:uuid:<uuid>",
+      "to": "http://127.0.0.1:<port>/ocpp/soap/CP-SIM/ChargePointService"
+    },
+    {
+      "action": "/ChangeConfiguration",
+      "answerAction": "/ChangeConfigurationResponse",
+      "messageId": "urn:uuid:<uuid>",
+      "relatesTo": "urn:uuid:<uuid>",
+      "to": "http://127.0.0.1:<port>/ocpp/soap/CP-SIM/ChargePointService"
+    },
+    {
+      "action": "/GetConfiguration",
+      "answerAction": "/GetConfigurationResponse",
+      "messageId": "urn:uuid:<uuid>",
+      "relatesTo": "urn:uuid:<uuid>",
+      "to": "http://127.0.0.1:<port>/ocpp/soap/CP-SIM/ChargePointService"
+    },
+    {
+      "action": "/ClearCache",
+      "answerAction": "/ClearCacheResponse",
+      "messageId": "urn:uuid:<uuid>",
+      "relatesTo": "urn:uuid:<uuid>",
+      "to": "http://127.0.0.1:<port>/ocpp/soap/CP-SIM/ChargePointService"
+    },
+    {
+      "action": "/ChangeAvailability",
+      "answerAction": "/ChangeAvailabilityResponse",
+      "messageId": "urn:uuid:<uuid>",
+      "relatesTo": "urn:uuid:<uuid>",
+      "to": "http://127.0.0.1:<port>/ocpp/soap/CP-SIM/ChargePointService"
+    },
+    {
+      "action": "/RemoteStopTransaction",
+      "answerAction": "/RemoteStopTransactionResponse",
+      "messageId": "urn:uuid:<uuid>",
+      "relatesTo": "urn:uuid:<uuid>",
+      "to": "http://127.0.0.1:<port>/ocpp/soap/CP-SIM/ChargePointService"
+    },
+    {
+      "action": "/GetLocalListVersion",
+      "answerAction": "/GetLocalListVersionResponse",
+      "messageId": "urn:uuid:<uuid>",
+      "relatesTo": "urn:uuid:<uuid>",
+      "to": "http://127.0.0.1:<port>/ocpp/soap/CP-SIM/ChargePointService"
+    },
+    {
+      "action": "/DataTransfer",
+      "answerAction": "/DataTransferResponse",
+      "messageId": "urn:uuid:<uuid>",
+      "relatesTo": "urn:uuid:<uuid>",
+      "to": "http://127.0.0.1:<port>/ocpp/soap/CP-SIM/ChargePointService"
+    }
+  ],
+  "cell": {
+    "id": "C-sim-15",
+    "peer": "ocpp-cp-simulator@5d7e6fce",
+    "sdkRole": "csms"
+  },
+  "exchanges": [
+    {
+      "action": "/BootNotification",
+      "answerAction": "/BootNotificationResponse",
+      "messageId": "uuid:<uuid>",
+      "relatesTo": "uuid:<uuid>",
+      "to": "http://127.0.0.1:<port>/CentralSystemService"
+    },
+    {
+      "action": "/StatusNotification",
+      "answerAction": "/StatusNotificationResponse",
+      "messageId": "uuid:<uuid>",
+      "relatesTo": "uuid:<uuid>",
+      "to": "http://127.0.0.1:<port>/CentralSystemService"
+    },
+    {
+      "action": "/StatusNotification",
+      "answerAction": "/StatusNotificationResponse",
+      "messageId": "uuid:<uuid>",
+      "relatesTo": "uuid:<uuid>",
+      "to": "http://127.0.0.1:<port>/CentralSystemService"
+    },
+    {
+      "action": "/StatusNotification",
+      "answerAction": "/StatusNotificationResponse",
+      "messageId": "uuid:<uuid>",
+      "relatesTo": "uuid:<uuid>",
+      "to": "http://127.0.0.1:<port>/CentralSystemService"
+    },
+    {
+      "action": "/Authorize",
+      "answerAction": "/AuthorizeResponse",
+      "messageId": "uuid:<uuid>",
+      "relatesTo": "uuid:<uuid>",
+      "to": "http://127.0.0.1:<port>/CentralSystemService"
+    },
+    {
+      "action": "/Authorize",
+      "answerAction": "/AuthorizeResponse",
+      "messageId": "uuid:<uuid>",
+      "relatesTo": "uuid:<uuid>",
+      "to": "http://127.0.0.1:<port>/CentralSystemService"
+    },
+    {
+      "action": "/StartTransaction",
+      "answerAction": "/StartTransactionResponse",
+      "messageId": "uuid:<uuid>",
+      "relatesTo": "uuid:<uuid>",
+      "to": "http://127.0.0.1:<port>/CentralSystemService"
+    },
+    {
+      "action": "/StatusNotification",
+      "answerAction": "/StatusNotificationResponse",
+      "messageId": "uuid:<uuid>",
+      "relatesTo": "uuid:<uuid>",
+      "to": "http://127.0.0.1:<port>/CentralSystemService"
+    },
+    {
+      "action": "/MeterValues",
+      "answerAction": "/MeterValuesResponse",
+      "messageId": "uuid:<uuid>",
+      "relatesTo": "uuid:<uuid>",
+      "to": "http://127.0.0.1:<port>/CentralSystemService"
+    },
+    {
+      "action": "/Heartbeat",
+      "answerAction": "/HeartbeatResponse",
+      "messageId": "uuid:<uuid>",
+      "relatesTo": "uuid:<uuid>",
+      "to": "http://127.0.0.1:<port>/CentralSystemService"
+    },
+    {
+      "action": "/StopTransaction",
+      "answerAction": "/StopTransactionResponse",
+      "messageId": "uuid:<uuid>",
+      "relatesTo": "uuid:<uuid>",
+      "to": "http://127.0.0.1:<port>/CentralSystemService"
+    },
+    {
+      "action": "/StatusNotification",
+      "answerAction": "/StatusNotificationResponse",
+      "messageId": "uuid:<uuid>",
+      "relatesTo": "uuid:<uuid>",
+      "to": "http://127.0.0.1:<port>/CentralSystemService"
+    },
+    {
+      "action": "/StatusNotification",
+      "answerAction": "/StatusNotificationResponse",
+      "messageId": "uuid:<uuid>",
+      "relatesTo": "uuid:<uuid>",
+      "to": "http://127.0.0.1:<port>/CentralSystemService"
+    },
+    {
+      "action": "/StatusNotification",
+      "answerAction": "/StatusNotificationResponse",
+      "messageId": "uuid:<uuid>",
+      "relatesTo": "uuid:<uuid>",
+      "to": "http://127.0.0.1:<port>/CentralSystemService"
+    }
+  ],
+  "received": [
+    "BootNotification",
+    "StatusNotification",
+    "StatusNotification",
+    "StatusNotification",
+    "Authorize",
+    "Authorize",
+    "StartTransaction",
+    "StatusNotification",
+    "MeterValues",
+    "Heartbeat",
+    "StopTransaction",
+    "StatusNotification",
+    "StatusNotification",
+    "StatusNotification"
+  ],
+  "refused": [],
+  "sdkCalls": [
+    {
+      "action": "UnlockConnector",
+      "kind": "invalid-response",
+      "message": "CALLRESULT payload is invalid: PropertyConstraintViolation",
+      "ok": false
+    },
+    {
+      "action": "ChangeConfiguration",
+      "ok": true,
+      "status": "Accepted"
+    },
+    {
+      "action": "GetConfiguration",
+      "ok": true
+    },
+    {
+      "action": "ClearCache",
+      "ok": true,
+      "status": "Accepted"
+    },
+    {
+      "action": "ChangeAvailability",
+      "ok": true,
+      "status": "Accepted"
+    },
+    {
+      "action": "RemoteStopTransaction",
+      "ok": true,
+      "status": "Rejected"
+    },
+    {
+      "action": "GetLocalListVersion",
+      "ok": true
+    },
+    {
+      "action": "DataTransfer",
+      "ok": true,
+      "status": "UnknownVendorId"
+    }
+  ],
+  "simulator": []
+}

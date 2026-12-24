@@ -1,0 +1,97 @@
+{
+  "answers": [
+    {
+      "status": 200
+    }
+  ],
+  "callbacks": [
+    {
+      "action": "/UnlockConnector",
+      "answerAction": "/UnlockConnectorResponse",
+      "messageId": "urn:uuid:<uuid>",
+      "relatesTo": "urn:uuid:<uuid>",
+      "to": "http://127.0.0.1:<port>/ocpp/soap/CP-SIM/ChargePointService"
+    },
+    {
+      "action": "/ChangeConfiguration",
+      "answerAction": "/ChangeConfigurationResponse",
+      "messageId": "urn:uuid:<uuid>",
+      "relatesTo": "urn:uuid:<uuid>",
+      "to": "http://127.0.0.1:<port>/ocpp/soap/CP-SIM/ChargePointService"
+    },
+    {
+      "action": "/ClearCache",
+      "answerAction": "/ClearCacheResponse",
+      "messageId": "urn:uuid:<uuid>",
+      "relatesTo": "urn:uuid:<uuid>",
+      "to": "http://127.0.0.1:<port>/ocpp/soap/CP-SIM/ChargePointService"
+    },
+    {
+      "action": "/ChangeAvailability",
+      "answerAction": "/ChangeAvailabilityResponse",
+      "messageId": "urn:uuid:<uuid>",
+      "relatesTo": "urn:uuid:<uuid>",
+      "to": "http://127.0.0.1:<port>/ocpp/soap/CP-SIM/ChargePointService"
+    },
+    {
+      "action": "/RemoteStopTransaction",
+      "answerAction": "/RemoteStopTransactionResponse",
+      "messageId": "urn:uuid:<uuid>",
+      "relatesTo": "urn:uuid:<uuid>",
+      "to": "http://127.0.0.1:<port>/ocpp/soap/CP-SIM/ChargePointService"
+    }
+  ],
+  "cell": {
+    "id": "C-sim-12",
+    "peer": "ocpp-cp-simulator@5d7e6fce",
+    "sdkRole": "csms"
+  },
+  "exchanges": [
+    {
+      "action": "/BootNotification",
+      "answerAction": "urn://Ocpp/Cs/2010/08/:CentralSystemService:BootNotificationResponse",
+      "messageId": "uuid:<uuid>",
+      "relatesTo": "uuid:<uuid>",
+      "to": "http://127.0.0.1:<port>/CentralSystemService"
+    }
+  ],
+  "received": [
+    "BootNotification"
+  ],
+  "refused": [],
+  "sdkCalls": [
+    {
+      "action": "UnlockConnector",
+      "kind": "invalid-response",
+      "message": "The response was refused: action-mismatch",
+      "ok": false
+    },
+    {
+      "action": "ChangeConfiguration",
+      "kind": "invalid-response",
+      "message": "The response was refused: action-mismatch",
+      "ok": false
+    },
+    {
+      "action": "ClearCache",
+      "kind": "invalid-response",
+      "message": "The response was refused: action-mismatch",
+      "ok": false
+    },
+    {
+      "action": "ChangeAvailability",
+      "kind": "invalid-response",
+      "message": "The response was refused: action-mismatch",
+      "ok": false
+    },
+    {
+      "action": "RemoteStopTransaction",
+      "kind": "invalid-response",
+      "message": "The response was refused: action-mismatch",
+      "ok": false
+    }
+  ],
+  "simulator": [
+    "[OCPP] SOAP BootNotification failed: SOAP Action must be /BootNotificationResponse"
+  ]
+}

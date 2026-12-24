@@ -19,6 +19,8 @@ import {
   ocaCsms,
   ocaStation,
   parseArguments,
+  simulator12,
+  simulator15,
   steveAccepted,
   steveAccepted12,
   steveAccepted15,
@@ -61,6 +63,25 @@ describe("parseArguments", () => {
   ])("refuses %j", (argv) => {
     expect(() => parseArguments(argv)).toThrow(TypeError);
   });
+
+  it("takes --simulator-dir with the simulator peer, and only with it", () => {
+    expect(parseArguments(["out", "--peer", "simulator", "--simulator-dir", "s"])).toEqual({
+      out: "out",
+      writeEvidence: false,
+      peer: "simulator",
+      simulatorDir: "s",
+    });
+    for (const argv of [
+      ["out", "--peer", "simulator"],
+      ["out", "--simulator-dir", "s"],
+      ["out", "--peer", "steve", "--simulator-dir", "s"],
+      ["out", "--peer", "simulator", "--simulator-dir"],
+      ["out", "--peer", "simulator", "--simulator-dir", "--write-evidence"],
+      ["out", "--peer", "simulator", "--simulator-dir", "s", "--simulator-dir", "t"],
+    ]) {
+      expect(() => parseArguments(argv)).toThrow(TypeError);
+    }
+  });
 });
 
 describe("normalise", () => {
@@ -92,7 +113,9 @@ describe("faultOf", () => {
 describe("cells", () => {
   it("have unique ids, each of a known peer", () => {
     expect(new Set(cells.map((cell) => cell.id)).size).toBe(cells.length);
-    expect(cells.every((cell) => ["java", "steve", "cxf"].includes(cell.of))).toBe(true);
+    expect(cells.every((cell) => ["java", "steve", "cxf", "simulator"].includes(cell.of))).toBe(
+      true,
+    );
   });
   it("each have the expectation of their own", () => {
     const expected = {
@@ -106,6 +129,8 @@ describe("cells", () => {
       "S-steve-12-callback": steveCallback12,
       "S-steve-16-unknown": steveUnknown,
       "S-steve-16-unknown-cxf": steveUnknownCxf,
+      "C-sim-15": simulator15,
+      "C-sim-12": simulator12,
       "C-cxf-16": cxfCsms,
     };
     expect(Object.fromEntries(cells.map((cell) => [cell.id, cell.expect]))).toEqual(expected);
@@ -765,5 +790,79 @@ describe("faultOf12", () => {
     expect(faultOf12(body)).toEqual({ code: "Sender", subcode: "SecurityError" });
     expect(faultOf12("<Code><Value>Receiver</Value></Code>")).toEqual({ code: "Receiver" });
     expect(faultOf12("<Envelope/>")).toBeUndefined();
+  });
+});
+
+const committed = (cell) =>
+  JSON.parse(
+    readFileSync(
+      new URL(`../../../docs/interop/evidence/soap-simulator/${cell}.json`, import.meta.url),
+      "utf8",
+    ),
+  );
+const edited = (passing) => (change) => {
+  const result = structuredClone(passing);
+  change(result);
+  return result;
+};
+
+describe("simulator15", () => {
+  const passing = committed("C-sim-15");
+  const edit = edited(passing);
+  it("accepts the committed evidence", () => {
+    expect(simulator15(passing)).toEqual([]);
+  });
+  it.each([
+    ["a request refused", (r) => r.refused.push({ action: "MeterValues", code: "x" })],
+    ["an answer off 200", (r) => (r.answers[3] = { status: 400, fault: { code: "Sender" } })],
+    ["an answer missing", (r) => r.answers.pop()],
+    ["a response unrelated", (r) => (r.exchanges[2].relatesTo = "uuid:other")],
+    ["a response of another action", (r) => (r.exchanges[4].answerAction = "/HeartbeatResponse")],
+    ["a request less", (r) => r.received.splice(8, 1)],
+    ["a request more", (r) => r.received.push("Heartbeat")],
+    ["an error of the simulator", (r) => r.simulator.push("[OCPP] SOAP Heartbeat failed")],
+    ["UnlockConnector answered", (r) => (r.sdkCalls[0] = { action: "UnlockConnector", ok: true })],
+    ["a callback failed", (r) => (r.sdkCalls[3] = { action: "ClearCache", ok: false, kind: "x" })],
+    ["another status", (r) => (r.sdkCalls[5].status = "Accepted")],
+    ["a callback missing", (r) => r.sdkCalls.pop()],
+    ["an answer of the station unrelated", (r) => (r.callbacks[1].relatesTo = "urn:uuid:x")],
+    ["an answer of the station missing", (r) => r.callbacks.splice(2, 1)],
+    ["another answer action", (r) => (r.callbacks[0].answerAction = "/ResetResponse")],
+  ])("refuses %s", (_, change) => {
+    expect(simulator15(edit(change))).not.toEqual([]);
+  });
+});
+
+describe("simulator12", () => {
+  const passing = committed("C-sim-12");
+  const edit = edited(passing);
+  it("accepts the committed evidence", () => {
+    expect(simulator12(passing)).toEqual([]);
+  });
+  it.each([
+    [
+      "the boot answered with the / form",
+      (r) => (r.exchanges[0].answerAction = "/BootNotificationResponse"),
+    ],
+    ["a request more", (r) => r.received.push("StatusNotification")],
+    ["no refusal logged", (r) => (r.simulator = [])],
+    ["another error logged", (r) => r.simulator.push("[OCPP] SOAP Heartbeat failed")],
+    [
+      "a callback answered",
+      (r) => (r.sdkCalls[0] = { action: "UnlockConnector", ok: true, status: "Accepted" }),
+    ],
+    [
+      "a callback failed otherwise",
+      (r) => (r.sdkCalls[1] = { action: "ChangeConfiguration", ok: false, kind: "remote" }),
+    ],
+    ["a callback missing", (r) => r.sdkCalls.pop()],
+    [
+      "an answer of the station in the : form",
+      (r) =>
+        (r.callbacks[0].answerAction =
+          "urn://Ocpp/Cp/2010/08/:ChargePointService:UnlockConnectorResponse"),
+    ],
+  ])("refuses %s", (_, change) => {
+    expect(simulator12(edit(change))).not.toEqual([]);
   });
 });

@@ -31,8 +31,12 @@ cell.
 
 The station role also speaks OCPP 1.2 and 1.5 over SOAP to the same SteVe
 ([#55](https://github.com/open-ocpp-stack/ocpp-ts/issues/55)), see
-[OCPP 1.2 and 1.5](#ocpp-12-and-15). Those four cells are the whole of the
-legacy SOAP evidence: one CSMS, the station role only.
+[OCPP 1.2 and 1.5](#ocpp-12-and-15). The CSMS role of 1.2 and 1.5 is run
+against the OCPP-S station of
+[ocpp-cp-simulator](https://github.com/shiv3/ocpp-cp-simulator), whose own
+SOAP code is what the simulator's move to this SDK must not regress, see
+[the simulator's station](#the-simulators-station). These six cells are the
+whole of the legacy SOAP evidence.
 
 ## Cells
 
@@ -163,8 +167,49 @@ What SteVe 3.15.0 does, as measured:
   exception `org.apache.cxf.binding.soap.SoapFault: InternalError`.
 
 This is interoperability with one CSMS, SteVe 3.15.0 on Apache CXF, in the
-station role. The CSMS role of 1.2 and 1.5 has no external cell, and no
-other SOAP stack has been measured on these versions.
+station role. The CSMS role of 1.2 and 1.5 is measured against one station,
+[the simulator's](#the-simulators-station), which is a simulator and not a
+charge point product. No other SOAP stack has been measured on these versions.
+
+## The simulator's station
+
+`C-sim-15` and `C-sim-12` run the CLI of
+[ocpp-cp-simulator](https://github.com/shiv3/ocpp-cp-simulator) at commit
+`5d7e6fce` (`SIMULATOR_COMMIT` in the harness, which refuses another commit or
+a checkout with local changes). The station is the one the simulator ships: its
+daemon mode, one OCPP-S station of the version, which hosts its callback
+endpoint. The harness drives it with the CLI's own client mode (`--send`):
+`authorize`, `start_transaction`, `send_meter_value`, `heartbeat`,
+`stop_transaction`. The SDK's CSMS then calls it back with every CS-to-CP
+operation of the version except Reset, which reboots the station, and those
+that need a fixture (a reservation, a local list, a firmware or diagnostics
+location).
+
+| Cell       | SDK role | Peer                                    | Expected                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Evidence                                                 |
+| ---------- | -------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| `C-sim-15` | CSMS     | ocpp-cp-simulator `5d7e6fce`, OCPP 1.5S | the station's 14 requests, in order, each valid and answered on HTTP 200 with its WSDL action and on its MessageID, no error logged by the simulator; then UnlockConnector refused (`invalid-response`, `PropertyConstraintViolation`: the station answers `Unlocked`, a 1.6 status), and ChangeConfiguration, GetConfiguration, ClearCache, ChangeAvailability, RemoteStopTransaction, GetLocalListVersion and DataTransfer answered as listed in the harness | [`C-sim-15.json`](evidence/soap-simulator/C-sim-15.json) |
+| `C-sim-12` | CSMS     | ocpp-cp-simulator `5d7e6fce`, OCPP 1.2S | the BootNotification valid and answered with the canonical `:` action, which the simulator refuses ("SOAP Action must be /BootNotificationResponse"), so it sends nothing more; then each of five callbacks answered by the station with `/<Op>Response`, which the SDK refuses as `action-mismatch`                                                                                                                                                           | [`C-sim-12.json`](evidence/soap-simulator/C-sim-12.json) |
+
+What the cells measured, before they could pass:
+
+- **Fixed in the SDK.** The simulator required a `MessageID` and a `To` on
+  every response, as OCPP-S 1.6 §3.5 and §3.9 do, and the SDK wrote neither:
+  every 1.5 answer was refused. A reply now carries both
+  ([the channel](../soap.md#the-channel-of-a-session)).
+- **The simulator's, recorded.** On 1.2 it reads a response action only in the
+  `/` form, `.../<Op>Response`, and refuses the canonical `:` form that the
+  codec writes ([the 1.2 response actions](../soap.md#the-12-and-15-dialects))
+  and that CXF with the WSDL and Metro write. As a 1.2 station, it answers with
+  the 1.5 and 1.6 form `/<Op>Response`, which no 1.2 source derives and the SDK
+  refuses. As a 1.5 station, it answers UnlockConnector with `Unlocked`, a 1.6
+  status.
+
+Every 1.2 request the simulator sends past its boot was decoded and validated
+too, in a run with its 1.2 action check widened to the `:` form: none was
+refused. That run changed the simulator, so it is not evidence and has no
+cell. The cells are not run in CI, which has no checkout of the simulator; their
+evidence is kept apart, in [`evidence/soap-simulator/`](evidence/soap-simulator/),
+so that CI's comparison of [`evidence/soap/`](evidence/soap/) does not miss them.
 
 ## The CXF station
 
@@ -254,6 +299,23 @@ for cell in S-steve-16 S-steve-12 S-steve-15 S-steve-16-callback S-steve-15-call
 done
 docker compose -f scripts/interop/soap/steve/compose.yaml down --volumes
 ```
+
+The simulator's cells need [Bun](https://bun.sh) and a checkout of the
+simulator at `SIMULATOR_COMMIT`, with its dependencies installed:
+
+```sh
+git clone https://github.com/shiv3/ocpp-cp-simulator <checkout>
+git -C <checkout> checkout 5d7e6fceb943c2b069d3cf526056416fd0aa63dd
+(cd <checkout> && GITHUB_TOKEN=$(gh auth token) bun install)
+mise exec -- node scripts/interop/soap/run-soap.mjs <sim-output-directory> --peer simulator --simulator-dir <checkout>
+for cell in C-sim-15 C-sim-12; do
+  diff -u docs/interop/evidence/soap-simulator/$cell.json <sim-output-directory>/evidence/$cell.json
+done
+```
+
+Its install reads `@open-ocpp-trace/*` from GitHub Packages, which needs a token
+with `read:packages`; the station does not load them, so a checkout installed
+without them runs the cells as well.
 
 Each run writes the cells of one peer, so compare each with its own files;
 CI compares the three runs together with the whole directory. `--write-evidence`
