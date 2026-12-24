@@ -27,7 +27,9 @@ CSMS's callbacks. That station is a WSDL-generated stack, not a charge point
 product, and its SOAP stack is SteVe's, so it shows that the CSMS role reads
 and writes the WSDLs' wire as a second implementation does. It is not
 evidence about any station on the market: no charge point product has a
-cell.
+cell. Outside SteVe's stack, the CSMS role of 1.6 is measured against one
+station, the simulator's (`C-sim-16`, [#374](https://github.com/open-ocpp-stack/ocpp-ts/issues/374)):
+see [the simulator's station](#the-simulators-station).
 
 The station role also speaks OCPP 1.2 and 1.5 over SOAP to the same SteVe
 ([#55](https://github.com/open-ocpp-stack/ocpp-ts/issues/55)), see
@@ -173,7 +175,7 @@ charge point product. No other SOAP stack has been measured on these versions.
 
 ## The simulator's station
 
-`C-sim-15` and `C-sim-12` run the CLI of
+`C-sim-16`, `C-sim-15` and `C-sim-12` run the CLI of
 [ocpp-cp-simulator](https://github.com/shiv3/ocpp-cp-simulator) at commit
 `5d7e6fce` (`SIMULATOR_COMMIT` in the harness). The harness refuses another
 commit, a checkout with local changes, a `node_modules` that departs from the
@@ -185,10 +187,13 @@ endpoint. The harness drives it with the CLI's own client mode (`--send`):
 `stop_transaction`. The SDK's CSMS then calls it back with every CS-to-CP
 operation of the version except Reset, which reboots the station, and those
 that need a fixture (a reservation, a local list, a firmware or diagnostics
-location).
+location, a charging profile to set). On 1.6 these are eleven, TriggerMessage of
+a Heartbeat, ClearChargingProfile and GetCompositeSchedule among them, and the
+cell waits for the triggered Heartbeat.
 
 | Cell       | SDK role | Peer                                    | Expected                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Evidence                                                 |
 | ---------- | -------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| `C-sim-16` | CSMS     | ocpp-cp-simulator `5d7e6fce`, OCPP 1.6S | the station's 14 requests of `C-sim-15`, then the Heartbeat TriggerMessage asked for, in order, each valid and answered on HTTP 200 with its WSDL action and on its MessageID, no error logged by the simulator; then GetCompositeSchedule refused (`invalid-response`, `invalid-body`: its `chargingSchedule` has no `chargingSchedulePeriod`, which the 1.6 WSDL requires at least once), and the ten other callbacks answered as listed in the harness      | [`C-sim-16.json`](evidence/soap-simulator/C-sim-16.json) |
 | `C-sim-15` | CSMS     | ocpp-cp-simulator `5d7e6fce`, OCPP 1.5S | the station's 14 requests, in order, each valid and answered on HTTP 200 with its WSDL action and on its MessageID, no error logged by the simulator; then UnlockConnector refused (`invalid-response`, `PropertyConstraintViolation`: the station answers `Unlocked`, a 1.6 status), and ChangeConfiguration, GetConfiguration, ClearCache, ChangeAvailability, RemoteStopTransaction, GetLocalListVersion and DataTransfer answered as listed in the harness | [`C-sim-15.json`](evidence/soap-simulator/C-sim-15.json) |
 | `C-sim-12` | CSMS     | ocpp-cp-simulator `5d7e6fce`, OCPP 1.2S | the BootNotification valid and answered with the canonical `:` action, which the simulator refuses ("SOAP Action must be /BootNotificationResponse"), so it sends nothing more; then each of five callbacks answered by the station with `/<Op>Response`, which the SDK refuses as `action-mismatch`                                                                                                                                                           | [`C-sim-12.json`](evidence/soap-simulator/C-sim-12.json) |
 
@@ -204,7 +209,23 @@ What the cells measured, before they could pass:
   and that CXF with the WSDL and Metro write. As a 1.2 station, it answers with
   the 1.5 and 1.6 form `/<Op>Response`, which no 1.2 source derives and the SDK
   refuses. As a 1.5 station, it answers UnlockConnector with `Unlocked`, a 1.6
-  status.
+  status. As a 1.6 station, it answers GetCompositeSchedule with a
+  `chargingSchedule` that has no `chargingSchedulePeriod`. The SDK refuses
+  each as it would from any peer, with no tolerance for it.
+
+What `C-sim-16` shows is the CSMS role of 1.6 interoperating with an OCPP-S
+stack that shares nothing with SteVe's: the simulator's is TypeScript, its own
+envelope and addressing code over fast-xml-parser, and no CXF, JAX-WS or
+generated WSDL code. That is the measurement
+[#374](https://github.com/open-ocpp-stack/ocpp-ts/issues/374) asks for. What it
+does not show:
+
+- It is a simulator, not a charge point product, and one implementation: no
+  station on the market has a cell.
+- The station role of 1.6 has no peer outside SteVe's stack.
+- It holds for the pinned commit only. The simulator is to move onto this SDK
+  (M5), and from then on it is no independent peer: a later commit is a
+  regression test of that move, not interoperability evidence.
 
 Every 1.2 request the simulator sends past its boot was decoded and validated
 too, in a run with its 1.2 action check widened to the `:` form: none was
@@ -310,7 +331,7 @@ git clone https://github.com/shiv3/ocpp-cp-simulator <checkout>
 git -C <checkout> checkout 5d7e6fceb943c2b069d3cf526056416fd0aa63dd
 (cd <checkout> && GITHUB_TOKEN=$(gh auth token) bun install --frozen-lockfile)
 mise exec -- node scripts/interop/soap/run-soap.mjs <sim-output-directory> --peer simulator --simulator-dir <checkout>
-for cell in C-sim-15 C-sim-12; do
+for cell in C-sim-16 C-sim-15 C-sim-12; do
   diff -u docs/interop/evidence/soap-simulator/$cell.json <sim-output-directory>/evidence/$cell.json
 done
 ```
