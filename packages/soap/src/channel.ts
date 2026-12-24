@@ -36,6 +36,7 @@ import type {
   SoapLimits,
   SoapMessage,
   SoapQName,
+  SoapReplyAddressing,
 } from "./codec.js";
 import { diagnosticOf } from "./validation.js";
 import type { SoapDialect } from "./dialect.js";
@@ -310,6 +311,17 @@ export function checkRequestMs(value: number | undefined): number {
 const statusOf = (code: SoapFaultCode): 400 | 500 => (code === "Sender" ? 400 : 500);
 const strictUtf8 = new TextDecoder("utf-8", { fatal: true });
 
+/**
+ * The addressing of a response or a Fault this side writes: the `MessageID`
+ * and `To` that OCPP-S 1.6 §3.5 and §3.9 mark "Required: Yes", besides the
+ * `RelatesTo` of §3.6. `To` is the anonymous address, where a reply goes when
+ * the request's `ReplyTo` is anonymous (WS-Addressing 1.0 Core §3.4), the only
+ * one OCPP-S allows (§3.8). Applied to 1.2 and 1.5 as well: implementation policy.
+ */
+export function replyAddressing(relatesTo: string): SoapReplyAddressing {
+  return { messageId: soapMessageId(crypto.randomUUID()), relatesTo, to: WSA_ANONYMOUS };
+}
+
 /** What a CALL's write needs, made by `encode` and handed back by the engine. */
 class CallMeta {
   constructor(
@@ -391,7 +403,8 @@ export function createSoapChannel(options: SoapChannelOptions): SoapChannel {
     // The faults WS-Addressing defines carry its own fault action (SOAP Binding §6).
     const action =
       subcodes[0] === INVALID_ADDRESSING ? WSA_ADDRESSING_FAULT_ACTION : WSA_FAULT_ACTION;
-    const body = encodeSoapFault({ code, subcodes, reason, addressing: { relatesTo }, action });
+    const addressing = replyAddressing(relatesTo);
+    const body = encodeSoapFault({ code, subcodes, reason, addressing, action });
     // The reasons and subcodes are this module's constants.
     if (!body.ok) throw new Error("A Fault of the channel could not be encoded");
     return { status: statusOf(code), contentType: soapContentType(action), body: body.value };
@@ -452,7 +465,7 @@ export function createSoapChannel(options: SoapChannelOptions): SoapChannel {
       requester: peer,
       action: waiting.action as never,
       payload: message.payload as never,
-      addressing: { relatesTo },
+      addressing: replyAddressing(relatesTo),
     });
     if (!raw.ok) return { ok: false, error: raw.error };
     const read = decodeSoap(dialect, raw.value, { role: peer });

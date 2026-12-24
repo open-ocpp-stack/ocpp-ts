@@ -985,6 +985,34 @@ describe("a request the channel is handed", () => {
     expect(soap.busy).toBe(0);
   });
 
+  // OCPP-S 1.6 §3.5 and §3.9 mark MessageID and To "Required: Yes".
+  it("addresses each response and each Fault with a MessageID of its own and the anonymous To", async () => {
+    const { soap, session } = csms();
+    let refuse = false;
+    onCall(session, "BootNotification", () =>
+      refuse ? callError("InternalError", "no", {}) : accepted,
+    );
+    const answers = [await soap.request(requestOf())];
+    refuse = true;
+    answers.push(await soap.request(requestOf()));
+    const ids = answers.map(({ body }) => {
+      const { addressing } = read(body);
+      expect(addressing).toMatchObject({
+        relatesTo: `urn:uuid:${UUID}`,
+        to: "http://www.w3.org/2005/08/addressing/anonymous",
+      });
+      expect(body).toMatch(
+        /<a:MessageID s:mustUnderstand="true">urn:uuid:[0-9a-f-]{36}<\/a:MessageID>/,
+      );
+      expect(body).toContain(
+        '<a:To s:mustUnderstand="true">http://www.w3.org/2005/08/addressing/anonymous</a:To>',
+      );
+      return addressing.messageId;
+    });
+    expect(ids[0]).not.toBe(ids[1]);
+    expect(ids).not.toContain(`urn:uuid:${UUID}`);
+  });
+
   it.each([
     ["a missing member", { chargePointVendor: "Example" }],
     ["a mistyped member", { chargePointVendor: 1, chargePointModel: "A" }],

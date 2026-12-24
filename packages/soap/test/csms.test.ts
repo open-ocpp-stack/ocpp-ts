@@ -310,7 +310,12 @@ describe("a request to the SOAP CSMS", () => {
     expect(answer.body).toContain("<a:ProblemAction><a:Action>urn:example:Unknown</a:Action>");
     expect(read(answer.body)).toMatchObject({
       kind: "fault",
-      addressing: { action: WSA_ADDRESSING_FAULT_ACTION, relatesTo: "urn:uuid:aa" },
+      addressing: {
+        action: WSA_ADDRESSING_FAULT_ACTION,
+        relatesTo: "urn:uuid:aa",
+        messageId: expect.stringMatching(/^urn:uuid:[0-9a-f-]{36}$/),
+        to: "http://www.w3.org/2005/08/addressing/anonymous",
+      },
       fault: {
         code: "Sender",
         subcodes: [{ namespace: WSA_NAMESPACE, local: "ActionNotSupported" }],
