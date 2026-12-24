@@ -1218,6 +1218,26 @@ test fails when a schema has a signed property that it misses:
 - No profile is for 1.5 yet ([left to the product](#left-to-the-product)): its row waits for the
   rules of M4.
 
+#### Corrections the protection blocks
+
+The vendor corrections that the integrity rules above refuse, collected as a need appears
+([#174](https://github.com/open-ocpp-stack/ocpp-ts/issues/174)). A row names the version, the
+action, the path a rule would leave and the one it would make, what refuses it, and the source of
+the need. "Observed" means a source shows a peer or a published binding using that spelling;
+"none" means no source has been found yet, and the row records the cost of the protection only.
+
+| Version    | Action                            | Correction                                                                                                                         | Refused by                                                                  | Source                                                                                                                                                                                                                                            |
+| ---------- | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1.5        | `MeterValues` request             | rename `/values/*/values` to `/values/*/value`, the samples of a meter value                                                       | the path it makes is above `/values/*/value/*`, a SampledValue list         | observed: the informative [GIR OCPP-J 1.5 page](https://www.gir.fr/ocppjs/ocpp_1.5.shtml), example and schema, read 2026-12-24; SteVe 3.15.0 reads both names (`MeterValue15Deserializer`), see [legacy OCPP-J](legacy-ocpp-json.md) and ADR 0008 |
+| 1.5        | `StopTransaction` request         | rename `/transactionData/*/values/*/values` to `/transactionData/*/values/*/value`                                                 | the path it makes is above `/transactionData/*/values/*/value/*`            | observed: the same GIR page, example and schema, read 2026-12-24. SteVe 3.15.0 does not read this spelling: its mixin covers `MeterValuesRequest` only                                                                                            |
+| 1.6        | `MeterValues`, `StopTransaction`  | rename of a container of SampledValues, such as `MeterValue` to `meterValue`                                                       | above `/meterValue/*/sampledValue/*` or `/transactionData/*/sampledValue/*` | none ([ADR 0014](decisions/0014-opt-in-compatibility-profiles.md), consequences)                                                                                                                                                                  |
+| 2.0.1, 2.1 | `MeterValues`, `TransactionEvent` | rename `MeterValue` to `meterValue`; removal of a `"signedMeterValue": null`                                                       | above, or on, `/meterValue/*/sampledValue/*/signedMeterValue`               | none ([ADR 0014](decisions/0014-opt-in-compatibility-profiles.md), consequences)                                                                                                                                                                  |
+| all        | all, received                     | rename of an open object, such as a `customData`, whose moved value holds a property named with `signature`, `signed` or `signing` | the `signed-data` check of a rename when a message is received              | none: the protection [#181](https://github.com/open-ocpp-stack/ocpp-ts/pull/181) added, recorded on #174                                                                                                                                          |
+
+Only the two 1.5 rows have a source. Both rename a list of SampledValues and move it as it is:
+no item, `value` or `format` is read or rewritten. Whether such a rename may be allowed, and how
+narrowly, is decided on #174; until then each row stays refused.
+
 ### The compatibility event
 
 One `compatibility` [event](#events) at most for each message, and only when at least one rule
