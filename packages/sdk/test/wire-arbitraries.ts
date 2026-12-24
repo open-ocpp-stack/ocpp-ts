@@ -1,7 +1,7 @@
 // Random OCPP-J frames, valid by construction. The limits and code tables are
 // transcribed from docs/ocpp-j-codec.md and not imported from the codec, so
 // that they cannot move with it.
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { Version } from "../src/index.js";
 import { jsonOf, shortTextOf } from "./json-arbitraries.js";

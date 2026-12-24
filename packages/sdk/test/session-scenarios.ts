@@ -1,7 +1,7 @@
 // Random uses of sessions over memory links, and what must hold during each one.
 import { isDeepStrictEqual } from "node:util";
 
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { createCsms, createStation, onCall, onEvent, onSend, send, submit } from "../src/index.js";
 import type { IdGenerator, Operation, Result, Role } from "../src/index.js";

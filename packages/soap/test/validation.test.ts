@@ -1,7 +1,7 @@
 // The OCPP-S validation of a payload (#325): the WSDL decides, not the JSON
 // schema of OCPP-J. Each divergence of docs/soap.md is checked both ways, against
 // the OCPP-J validator, which stays as it is.
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
 import { createValidator } from "../../sdk/src/validation/index.js";
 import { schemas } from "../../sdk/src/validation/v16.js";
@@ -477,7 +477,7 @@ const operations = (["csms", "station"] as const).flatMap((owner) =>
 describe("a payload that keeps the WSDL's facets", () => {
   it(
     "is valid, before the codec and as decodeSoap reads it back",
-    () => {
+    async () => {
       const cases = fc.constantFrom(...operations).chain(({ owner, action }) => {
         const service = dialect.services[owner];
         const shape = service.operations[action]!;
@@ -489,7 +489,7 @@ describe("a payload that keeps the WSDL's facets", () => {
           response: payloadOf(service, shape.response.type),
         });
       });
-      assertProperty(
+      await assertProperty(
         fc.property(cases, ({ owner, action, kind, request, response }) => {
           const requester = peerOf(owner);
           const payload = kind === "request" ? request : response;

@@ -2,7 +2,7 @@
 // environment variables. The run count is the only bound of a property: with a
 // fast-check time limit, a run stopped by the clock would pass without having
 // looked at its instances.
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { expect } from "vite-plus/test";
 
 const DEFAULT_SEED = 97;
@@ -72,22 +72,32 @@ export function isReplay(settings: PropertySettings): boolean {
 /**
  * Checks a property and reports a failure with its seed, its path, its shrunk
  * counterexample, the error of the property and the command that replays it.
+ * Await it: a property that is not awaited fails after its test.
  */
-export function assertProperty<T>(
-  property: fc.IProperty<T>,
-  defaultRuns: number,
-  settings: PropertySettings = propertySettings(),
-): void {
-  report(fc.check(property, { numRuns: defaultRuns, ...settings }) as fc.RunDetails<T>);
-}
-
-/** As {@link assertProperty}. */
-export async function assertAsyncProperty<T>(
-  property: fc.IAsyncProperty<T>,
+export async function assertProperty<T>(
+  property: fc.Property<T>,
   defaultRuns: number,
   settings: PropertySettings = propertySettings(),
 ): Promise<void> {
-  report(await fc.check(property, { numRuns: defaultRuns, ...settings }));
+  // The details reach a plugin only, and `report` replaces fast-check's own reporter.
+  await fc.assert(property, {
+    numRuns: defaultRuns,
+    ...settings,
+    noDefaultPlugins: true,
+    plugins: [() => ({ onAllRunsComplete: report })],
+  });
+}
+
+function outcome<T>(details: fc.RunDetails<T>): string {
+  if (details.counterexamplePath === null) {
+    return `Property not checked: ${details.numRuns} runs, ${details.numSkips} skipped`;
+  }
+  return (
+    `Property failed after ${details.numRuns} tests\n` +
+    `{ seed: ${details.seed}, path: "${details.counterexamplePath}" }\n` +
+    `Counterexample: ${fc.stringify(details.counterexample)}\n` +
+    `Shrunk ${details.numShrinks} time(s)`
+  );
 }
 
 function report<T>(details: fc.RunDetails<T>): void {
@@ -95,10 +105,10 @@ function report<T>(details: fc.RunDetails<T>): void {
   const { currentTestName = "", testPath = "" } = expect.getState();
   // `-t` is a pattern: the test's own name, unique in its file, selects it alone.
   const name = currentTestName.split(" > ").at(-1);
-  // fast-check's includeErrorInReport would add the whole stack to the message.
-  // The cause keeps it, with the diff Vitest prints.
+  // The message has the error without its stack. The cause keeps it, with the
+  // diff Vitest prints.
   throw new Error(
-    `${name}\n${fc.defaultReportMessage(details)}\n\nGot ${String(details.errorInstance)}\n\nReplay:\n` +
+    `${name}\n${outcome(details)}\n\nGot ${String(details.errorInstance)}\n\nReplay:\n` +
       `OCPP_TS_PROPERTY_SEED=${details.seed} OCPP_TS_PROPERTY_PATH=${details.counterexamplePath} ` +
       `mise exec -- bun run test ${testPath.slice(testPath.lastIndexOf("/packages/") + 1)} -t "${name}"`,
     { cause: details.errorInstance },

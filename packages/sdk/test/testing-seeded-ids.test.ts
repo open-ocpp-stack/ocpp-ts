@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
 
 import { createSeededIds } from "../src/testing/index.js";
@@ -29,28 +29,28 @@ describe("seeded ids", { timeout: PROPERTY_TEST_TIMEOUT }, () => {
     ]);
   });
 
-  it("give the same sequence for the same seed", () => {
+  it("give the same sequence for the same seed", async () => {
     const property = fc.property(seed, fc.integer({ min: 1, max: 50 }), (from, length) => {
       expect(sequence(from, length)).toEqual(sequence(from, length));
     });
-    assertProperty(property, RUNS);
+    await assertProperty(property, RUNS);
   });
 
-  it("give distinct UUID v4 shaped ids", () => {
+  it("give distinct UUID v4 shaped ids", async () => {
     const property = fc.property(seed, (from) => {
       const ids = sequence(from, 50);
       expect(new Set(ids).size).toBe(50);
       for (const id of ids) expect(id).toMatch(UUID_V4);
     });
-    assertProperty(property, RUNS);
+    await assertProperty(property, RUNS);
   });
 
-  it("share no id between distinct seeds", () => {
+  it("share no id between distinct seeds", async () => {
     const property = fc.property(fc.uniqueArray(seed, { minLength: 2, maxLength: 2 }), (seeds) => {
       const ids = seeds.flatMap((from) => sequence(from, 50));
       expect(new Set(ids).size).toBe(100);
     });
-    assertProperty(property, RUNS);
+    await assertProperty(property, RUNS);
   });
 
   it("use every bit and the sign of the seed", () => {

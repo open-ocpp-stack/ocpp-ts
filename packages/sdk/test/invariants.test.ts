@@ -1,7 +1,7 @@
 // The four SDK invariants of the specification ("SDK invariants"), each checked
 // across the paths and editions it covers rather than on one case, through the
 // entry points of the package, but for the inventory that one check compares.
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
 
 import { defineCompatibilityProfile } from "../src/compatibility/index.js";
@@ -35,7 +35,7 @@ import { connectMemory, createMemoryLink } from "../src/transports/memory.js";
 import { schemas as schemas16 } from "../src/validation/v16.js";
 import { schemas as schemas201 } from "../src/validation/v201.js";
 import { schemas as schemas21 } from "../src/validation/v21.js";
-import { PROPERTY_TEST_TIMEOUT, assertAsyncProperty } from "./property-settings.js";
+import { PROPERTY_TEST_TIMEOUT, assertProperty } from "./property-settings.js";
 import { eventTypes } from "./rpc-integration-pair.js";
 import { untyped, unwrap } from "./session-peer.js";
 
@@ -915,8 +915,8 @@ describe("Compatibility per peer", () => {
             }),
           );
         });
-      await assertAsyncProperty(
-        fc.asyncProperty(drawn, async ([policies, order]) => {
+      await assertProperty(
+        fc.property(drawn, async ([policies, order]) => {
           const time = createVirtualTime({ start: new Date(at) });
           const ports = (seed: number) => ({
             clock: time.clock,

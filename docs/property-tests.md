@@ -149,7 +149,7 @@ characters, without the hint, the stacks and the cause:
 ```text
 Error: refuse a malformed message id on OCPP 1.6
 Property failed after 33 tests
-{ seed: 97, path: "32:0:0:0:0:0", endOnFailure: true }
+{ seed: 97, path: "32:0:0:0:0:0" }
 Counterexample: [[3,"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",{}],{"space":"","escaped":false}]
 Shrunk 5 time(s)
 

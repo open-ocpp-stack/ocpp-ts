@@ -1,6 +1,6 @@
 // What compatibility rules make of any JSON payload that a session receives. The
 // oracle is strict: a session without rules, and the validator of its offer.
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { CompatibilityMode } from "../src/compatibility/index.js";
@@ -13,7 +13,7 @@ import { internalsOf, profile, rulesOf } from "./compatibility-offer.js";
 import { jsonOf, shortTextOf } from "./json-arbitraries.js";
 import {
   PROPERTY_TEST_TIMEOUT,
-  assertAsyncProperty,
+  assertProperty,
   isReplay,
   propertySettings,
 } from "./property-settings.js";
@@ -169,8 +169,8 @@ it.each(editions)(
     const offers = offersOf(version);
     const settings = propertySettings();
     const met = new Set<string>();
-    await assertAsyncProperty(
-      fc.asyncProperty(payloads, async (payload) => {
+    await assertProperty(
+      fc.property(payloads, async (payload) => {
         const raw = `[2,"a-1","DataTransfer",${payload}]`;
         const strict = await receive(version, offers.strict, raw);
         const audit = await receive(version, offers.audit, raw);

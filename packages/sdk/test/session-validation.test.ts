@@ -1,6 +1,6 @@
 // Payloads at the four boundaries of a session, and SEND: nothing a validator
 // refuses is written, reaches a handler, or settles a call as a success.
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
 import { call, defineOffer, onCall, onEvent, onSend, send, submit } from "../src/index.js";
 import type { Binding, Role } from "../src/index.js";
@@ -697,7 +697,7 @@ describe("a validator that throws", () => {
 describe("a handler", () => {
   it(
     "only gets the requests that the validator accepts",
-    () => {
+    async () => {
       const validator = createValidator({ version: "1.6", schemas: schemas16 });
       const calls: { accepted: number; refused: number } = { accepted: 0, refused: 0 };
       const payload = fc.oneof(
@@ -711,7 +711,7 @@ describe("a handler", () => {
           { requiredKeys: [] },
         ),
       );
-      assertProperty(
+      await assertProperty(
         fc.property(payload, (request) => {
           const text = JSON.stringify(request);
           const valid = validator.validate("Reset", "request", JSON.parse(text)).ok;

@@ -2,7 +2,7 @@
 // decoder reads back in the receiving role, with the data it can represent, and
 // no text makes the decoder throw. The generators follow the dialect's types;
 // the expected values are the payloads given, never the codec's own reading.
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
 import { assertProperty, PROPERTY_TEST_TIMEOUT } from "../../sdk/test/property-settings.js";
 import {
@@ -142,8 +142,8 @@ const operation = fc.constantFrom(...operations);
 describe("the SOAP codec", () => {
   it(
     "reads back every request and response it writes, in the receiving role",
-    () => {
-      assertProperty(
+    async () => {
+      await assertProperty(
         fc.property(
           operation.chain((op) =>
             fc.record({
@@ -237,12 +237,12 @@ describe("the SOAP codec", () => {
 
   it(
     "reads back every Fault it writes",
-    () => {
+    async () => {
       const subcode = fc.record({
         namespace: address,
         local: fc.stringMatching(/^[A-Za-z_][A-Za-z0-9_.-]{0,8}$/),
       });
-      assertProperty(
+      await assertProperty(
         fc.property(
           fc.constantFrom(
             "VersionMismatch",
@@ -287,7 +287,7 @@ describe("the SOAP codec", () => {
 
   it(
     "reads back whatever it accepts to write, however malformed the input",
-    () => {
+    async () => {
       // A valid payload with some members replaced by any value, sparse lists included.
       const loose = (service: SoapService, type: string): fc.Arbitrary<unknown> =>
         fc.oneof(
@@ -332,7 +332,7 @@ describe("the SOAP codec", () => {
           to: fc.oneof(address, fc.string({ unit: "binary" })),
         }),
       );
-      assertProperty(
+      await assertProperty(
         fc.property(mutated, ({ op, payload, messageId, to }) => {
           const written = encodeSoapRequest(dialect, {
             sender: op.caller,
@@ -352,7 +352,7 @@ describe("the SOAP codec", () => {
 
   it(
     "accepts the four lexical forms of xsd:boolean, and no other text",
-    () => {
+    async () => {
       const message = (text: string) =>
         `<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:a="http://www.w3.org/2005/08/addressing" xmlns:o="urn://Ocpp/Cp/2015/10/">` +
         `<s:Header><a:Action>/GetConfigurationResponse</a:Action><a:RelatesTo>m</a:RelatesTo></s:Header>` +
@@ -374,7 +374,7 @@ describe("the SOAP codec", () => {
         )
         .filter((value) => !/[ \t\r\n]/.test(value));
       const padding = fc.stringMatching(/^[ \t\n]{0,3}$/);
-      assertProperty(
+      await assertProperty(
         fc.property(padding, text, padding, (before, value, after) => {
           const escaped = value.replace(/&/g, "&amp;").replace(/</g, "&lt;");
           const read = decodeSoap(dialect, message(before + escaped + after), { role: "csms" });
@@ -393,7 +393,7 @@ describe("the SOAP codec", () => {
 
   it(
     "never throws on a text",
-    () => {
+    async () => {
       const valid = encodeSoapRequest(dialect, {
         sender: "station",
         action: "Heartbeat",
@@ -409,7 +409,7 @@ describe("the SOAP codec", () => {
           fc.string({ unit: "binary", maxLength: 8 }),
         )
         .map(([at, cut, insert]) => base.slice(0, at) + insert + base.slice(at + cut));
-      assertProperty(
+      await assertProperty(
         fc.property(
           fc.oneof(edited, fc.string({ unit: "binary" })),
           fc.constantFrom<Role>("csms", "station"),

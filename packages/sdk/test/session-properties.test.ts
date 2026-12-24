@@ -1,12 +1,12 @@
 // The outgoing side of sessions, whatever their users, their peers and their
 // connections do. `session-scenarios.ts` plays a scenario and holds what is checked.
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { Role } from "../src/index.js";
 import {
   PROPERTY_TEST_TIMEOUT,
-  assertAsyncProperty,
+  assertProperty,
   isReplay,
   propertySettings,
 } from "./property-settings.js";
@@ -57,11 +57,11 @@ const expected = [
 
 it.each(editions)("hold whatever happens on OCPP %s", async (version) => {
   const met = new Set<string>();
-  const property = fc.asyncProperty(scenarios, async (scenario) => {
+  const property = fc.property(scenarios, async (scenario) => {
     for (const what of (await play(version, scenario)).met) met.add(what);
   });
   const settings = propertySettings();
-  await assertAsyncProperty(property, RUNS, settings);
+  await assertProperty(property, RUNS, settings);
   if (isReplay(settings)) return;
   const missing = [...expected, ...(version === "2.1" ? sends : [])].filter(
     (what) => !met.has(what),
@@ -74,7 +74,7 @@ it.each(editions)(
   async (version) => {
     const tracesOf = async (seed: number, ids?: { station: number; csms: number }) => {
       const traces: (readonly string[])[] = [];
-      for (const scenario of fc.sample(scenarios, { seed, numRuns: 25 })) {
+      for (const scenario of await fc.sample(scenarios, { seed, numRuns: 25 })) {
         traces.push((await play(version, scenario, ids)).trace);
       }
       return traces;
