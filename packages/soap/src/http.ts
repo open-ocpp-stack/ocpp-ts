@@ -2,7 +2,7 @@
 // `Request` and a plain object satisfy, so that any runtime's server adapts.
 import type { Role } from "@open-ocpp-stack/ocpp-ts/model";
 import { readBoundedBody } from "@open-ocpp-stack/ocpp-ts/rpc/transport";
-import { checkSoapContentType, checkSoapMediaType } from "./channel.js";
+import { checkSoapContentType, checkSoapMediaType, replyAddressing } from "./channel.js";
 import {
   WSA_ADDRESSING_FAULT_ACTION,
   WSA_ANONYMOUS,
@@ -43,8 +43,9 @@ export const plain = (status: number, headers: Record<string, string> = {}): Soa
 
 /**
  * A Fault, on the status its code has (SOAP 1.2 Part 2 §7.5.2.2): related to
- * the request when its `MessageID` was read, with the WS-Addressing fault
- * action for a WS-Addressing fault.
+ * the request when its `MessageID` was read, then with a `MessageID` and `To`
+ * of its own ({@link replyAddressing}), with the WS-Addressing fault action for
+ * a WS-Addressing fault.
  */
 export function faultAnswer(
   code: SoapFaultCode,
@@ -64,7 +65,7 @@ export function faultAnswer(
       subcodes,
       reason,
       action,
-      ...(options.relatesTo !== undefined && { addressing: { relatesTo: options.relatesTo } }),
+      ...(options.relatesTo !== undefined && { addressing: replyAddressing(options.relatesTo) }),
       ...(problemAction !== undefined && { problemAction }),
     });
   // A peer value the encoder refuses (a MessageID or an action it would not write
