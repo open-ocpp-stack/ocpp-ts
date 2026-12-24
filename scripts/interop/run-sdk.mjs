@@ -1066,12 +1066,21 @@ export async function runReconnectCell(
     const detached = ["run", "-d", "--name", container, "--network", network];
     return run([...detached, "-p", "127.0.0.1:" + host + ":9000", image, ...server]);
   };
-  /** Collects the events of a peer, tagged with its instance. */
+  /**
+   * Collects the events of a peer, tagged with its instance, its `ready`
+   * first. The station retries on the published port while the second peer
+   * starts, and that peer accepts a connection before it writes `ready`: its
+   * stdout then holds `ready` after the exchange, some runs only (#369). The
+   * position of `ready` is no fact of the scenario, the evidence must not
+   * vary with it, and the raw output keeps the order as written.
+   */
   const collectPeer = async (instance) => {
     const logs = await run(["logs", containers[instance - 1]]);
     writeFileSync(join(raw, "peer-" + instance + ".jsonl"), logs.stdout);
     writeFileSync(join(raw, "peer-" + instance + ".stderr.log"), logs.stderr);
-    for (const value of jsonLines(logs.stdout)) {
+    const events = jsonLines(logs.stdout);
+    const isReady = (event) => event?.event === "ready";
+    for (const value of [...events.filter(isReady), ...events.filter((event) => !isReady(event))]) {
       records.push({ side: "peer", value: { instance, ...value } });
     }
   };

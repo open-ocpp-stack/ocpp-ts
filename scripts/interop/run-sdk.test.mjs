@@ -1745,6 +1745,51 @@ test("kills the first peer only once it logged its answer to the first BootNotif
   assert.equal(classify(reconnectCell, result.observation).status, "pass");
 });
 
+test("records the second peer's ready first, whether it wrote it before or after the exchange (#369)", async () => {
+  const untagged = (instance) =>
+    reconnectPeerEvents(instance).map(({ instance: _instance, ...event }) => event);
+  const late = (events) => [...events.slice(1, 4), events[0], ...events.slice(4)];
+  const peers = async (second) => {
+    const { result } = await runReconnect({
+      logs: (args) => ({
+        code: 0,
+        stdout: jsonl(args[1] === firstPeer ? untagged(1) : second),
+      }),
+    });
+    assert.equal(result.error, undefined, String(result.error?.stack));
+    assert.deepEqual(classify(reconnectCell, result.observation), { status: "pass", reasons: [] });
+    return result.records.filter(({ side }) => side === "peer").map(({ value }) => value);
+  };
+  assert.equal(late(untagged(2))[3].event, "ready");
+  const written = await peers(late(untagged(2)));
+  assert.deepEqual(written, await peers(untagged(2)));
+  assert.deepEqual(written, [...reconnectPeerEvents(1), ...reconnectPeerEvents(2)]);
+});
+
+test("fails the reconnect cell when the second peer never writes ready, whatever the order (#369)", async () => {
+  const observation = reconnectObservation();
+  observation.peer = observation.peer.filter(
+    ({ instance, event }) => !(instance === 2 && event === "ready"),
+  );
+  assert.deepEqual(failed(reconnectAssertions(reconnectCell, observation)), [
+    "second peer emits ready",
+  ]);
+  const untagged = (instance) =>
+    reconnectPeerEvents(instance).map(({ instance: _instance, ...event }) => event);
+  const { result } = await runReconnect({
+    logs: (args) => ({
+      code: 0,
+      stdout: jsonl(
+        args[1] === firstPeer ? untagged(1) : untagged(2).filter(({ event }) => event !== "ready"),
+      ),
+    }),
+  });
+  assert.equal(result.error, undefined, String(result.error?.stack));
+  assert.equal(classify(reconnectCell, result.observation).status, "fail");
+  const peers = result.records.filter(({ side }) => side === "peer").map(({ value }) => value);
+  assert.ok(!peers.some(({ instance, event }) => instance === 2 && event === "ready"));
+});
+
 test("a first peer that never logs its answer times the cell out, still killed and cleaned up", async () => {
   const unanswered = reconnectPeerEvents(1)
     .slice(0, 3)
