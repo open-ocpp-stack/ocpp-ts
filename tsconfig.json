@@ -9,6 +9,7 @@
     "resolveJsonModule": true,
     "types": ["node"],
     "paths": {
+      "@open-ocpp-stack/ocpp-ts/lab": ["./packages/sdk/src/lab/index.ts"],
       "@open-ocpp-stack/ocpp-ts/model": ["./packages/sdk/src/model/index.ts"],
       "@open-ocpp-stack/ocpp-ts/rpc": ["./packages/sdk/src/rpc/index.ts"],
       "@open-ocpp-stack/ocpp-ts/rpc/transport": ["./packages/sdk/src/rpc/transport.ts"],
