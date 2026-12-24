@@ -4,7 +4,7 @@
 // read from the text.
 import { isDeepStrictEqual, types } from "node:util";
 
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { decodeFrame, encodeFrame } from "../src/index.js";
@@ -267,31 +267,36 @@ describe("transformations", () => {
 });
 
 describe("atypical frames", () => {
-  it.each(versions)("are refused or decode to their JSON projection on OCPP %s", (version) => {
-    const seen = new Map<string, number>();
-    const count = (...parts: readonly string[]) => {
-      const key = parts.join(", ");
-      seen.set(key, (seen.get(key) ?? 0) + 1);
-    };
-    const property = fc.property(cases(version), ({ kind, valid, name, ...rest }) => {
-      const transformation = transformations.find((candidate) => candidate.name === name);
-      if (!transformation) throw new Error(`No transformation ${name}`);
-      const { applied, verdict } = check({ transformation, ...rest }, version, valid);
-      if (!applied) return;
-      count(kind, name, verdict);
-      count(name, rest.scope, verdict);
-    });
-    const settings = propertySettings();
-    assertProperty(property, RUNS, settings);
-    if (isReplay(settings)) return;
-    // Without a refused transformation, « well-formed » is accepted; all else is
-    // refused: `check` requires it.
-    const required = transformations.flatMap((transformation) =>
-      ["well-formed", "ill-formed"].flatMap((verdict) => [
-        ...kindsOf(version).map((kind) => `${kind}, ${transformation.name}, ${verdict}`),
-        ...scopesOf(transformation).map((scope) => `${transformation.name}, ${scope}, ${verdict}`),
-      ]),
-    );
-    expect(required.filter((key) => !seen.has(key))).toEqual([]);
-  });
+  it.each(versions)(
+    "are refused or decode to their JSON projection on OCPP %s",
+    async (version) => {
+      const seen = new Map<string, number>();
+      const count = (...parts: readonly string[]) => {
+        const key = parts.join(", ");
+        seen.set(key, (seen.get(key) ?? 0) + 1);
+      };
+      const property = fc.property(cases(version), ({ kind, valid, name, ...rest }) => {
+        const transformation = transformations.find((candidate) => candidate.name === name);
+        if (!transformation) throw new Error(`No transformation ${name}`);
+        const { applied, verdict } = check({ transformation, ...rest }, version, valid);
+        if (!applied) return;
+        count(kind, name, verdict);
+        count(name, rest.scope, verdict);
+      });
+      const settings = propertySettings();
+      await assertProperty(property, RUNS, settings);
+      if (isReplay(settings)) return;
+      // Without a refused transformation, « well-formed » is accepted; all else is
+      // refused: `check` requires it.
+      const required = transformations.flatMap((transformation) =>
+        ["well-formed", "ill-formed"].flatMap((verdict) => [
+          ...kindsOf(version).map((kind) => `${kind}, ${transformation.name}, ${verdict}`),
+          ...scopesOf(transformation).map(
+            (scope) => `${transformation.name}, ${scope}, ${verdict}`,
+          ),
+        ]),
+      );
+      expect(required.filter((key) => !seen.has(key))).toEqual([]);
+    },
+  );
 });

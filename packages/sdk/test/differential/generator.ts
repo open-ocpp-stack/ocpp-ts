@@ -2,7 +2,7 @@
 // or several mutations of them, and arbitrary JSON. Never an oracle: only the
 // comparison of both validators decides what is valid. An instance stays far
 // below the engine bounds (100 issues, 64 levels).
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { jsonOf, shortTextOf } from "../json-arbitraries.js";
 import { inventory, replacements, resolve, validInstance } from "./instances.js";

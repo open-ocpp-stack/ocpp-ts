@@ -4,7 +4,7 @@
 // and raw relaying have their own tests.
 import { isDeepStrictEqual } from "node:util";
 
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { decodeFrame, encodeFrame } from "../src/index.js";
@@ -61,25 +61,25 @@ function assertSame(actual: unknown, expected: unknown): void {
 }
 
 /** Requires every kind of the version, unless a replay runs a few frames on purpose. */
-function assertEveryKind(
+async function assertEveryKind(
   version: Version,
   arbitrary: fc.Arbitrary<Frame>,
   check: (frame: Elements, style: Layout) => void,
-): void {
+): Promise<void> {
   const seen = new Set<Kind>();
   const property = fc.property(arbitrary, layout, ({ kind, frame }, style) => {
     check(frame, style);
     seen.add(kind);
   });
   const settings = propertySettings();
-  assertProperty(property, RUNS, settings);
+  await assertProperty(property, RUNS, settings);
   if (isReplay(settings)) return;
   expect([...seen].sort()).toEqual([...kindsOf(version)].sort());
 }
 
 describe("valid frames", () => {
-  it.each(versions)("round-trip every kind on OCPP %s", (version) => {
-    assertEveryKind(version, frames(version, knownCode(version)), (frame) => {
+  it.each(versions)("round-trip every kind on OCPP %s", async (version) => {
+    await assertEveryKind(version, frames(version, knownCode(version)), (frame) => {
       const encoded = encode(frame, version);
       if (!encoded.ok) throw new Error(encoded.message);
       // `-0` becomes `0`: the only canonicalisation, documented under "Encoder
@@ -89,9 +89,9 @@ describe("valid frames", () => {
     });
   });
 
-  it.each(versions)("decode from any JSON text on OCPP %s", (version) => {
+  it.each(versions)("decode from any JSON text on OCPP %s", async (version) => {
     const code = fc.oneof(knownCode(version), foreignCode(version));
-    assertEveryKind(version, frames(version, code), (frame, style) => {
+    await assertEveryKind(version, frames(version, code), (frame, style) => {
       const raw = jsonText(frame, style);
       assertSame(decodeFrame(raw, { version }), { ok: true, raw, frame });
     });
@@ -282,7 +282,7 @@ const reasons = {
 
 describe("malformed frames", () => {
   for (const { title, reason, on = versions, faults } of refusals) {
-    it.each(on)(`refuse ${title} on OCPP %s`, (version) => {
+    it.each(on)(`refuse ${title} on OCPP %s`, async (version) => {
       const property = fc.property(faults(version), layout, (frame, style) => {
         assertRefused(jsonText(frame, style), version, reason, frame);
         expect(encode(frame, version)).toStrictEqual({
@@ -291,32 +291,32 @@ describe("malformed frames", () => {
           message: expect.any(String),
         });
       });
-      assertProperty(property, REFUSAL_RUNS);
+      await assertProperty(property, REFUSAL_RUNS);
     });
   }
 
-  it.each(versions)("refuse a text that is not JSON on OCPP %s", (version) => {
+  it.each(versions)("refuse a text that is not JSON on OCPP %s", async (version) => {
     const text = fc
       .tuple(valid(version), layout, fc.constantFrom(...garbage), fc.nat())
       .map(([{ frame }, style, edit, at]) => edit(jsonText(frame, style), at));
-    assertProperty(
+    await assertProperty(
       fc.property(text, (raw) => assertRefused(raw, version, "invalid-json")),
       REFUSAL_RUNS,
     );
   });
 
-  it.each(versions)("refuse a JSON text that is no array on OCPP %s", (version) => {
+  it.each(versions)("refuse a JSON text that is no array on OCPP %s", async (version) => {
     const text = fc
       .tuple(json, layout)
       .filter(([value]) => !Array.isArray(value))
       .map(([value, style]) => jsonText(value, style));
-    assertProperty(
+    await assertProperty(
       fc.property(text, (raw) => assertRefused(raw, version, "not-an-array")),
       REFUSAL_RUNS,
     );
   });
 
-  it.each(versions)("never throw whatever the text on OCPP %s", (version) => {
+  it.each(versions)("never throw whatever the text on OCPP %s", async (version) => {
     const almost = fc
       .tuple(valid(version), fc.nat(6), json)
       .map(([{ frame }, index, value]) => replaced(frame, index, value));
@@ -330,7 +330,7 @@ describe("malformed frames", () => {
       expect(result.raw).toBe(raw);
       if (!result.ok) expect(Object.keys(reasons)).toContain(result.diagnostic.reason);
     });
-    assertProperty(property, RUNS);
+    await assertProperty(property, RUNS);
   });
 });
 
@@ -359,7 +359,7 @@ function nested(keys: readonly (string | null)[], value: unknown): readonly [unk
 }
 
 describe("encoded frames", () => {
-  it.each(versions)("refuse a value JSON would alter anywhere on OCPP %s", (version) => {
+  it.each(versions)("refuse a value JSON would alter anywhere on OCPP %s", async (version) => {
     const keys = fc
       .tuple(propertyName, fc.array(fc.option(propertyName), { maxLength: 3 }))
       .map(([first, rest]) => [first, ...rest]);
@@ -378,7 +378,7 @@ describe("encoded frames", () => {
         expect(result.ok ? "" : result.message.slice(0, prefix.length)).toBe(prefix);
       },
     );
-    assertProperty(property, RUNS);
+    await assertProperty(property, RUNS);
   });
 });
 
@@ -395,10 +395,9 @@ describe("random frames", () => {
     expect(() => assertSame({ a: undefined }, {})).toThrow(/Expected/);
   });
 
-  it.each(versions)("reach the limits and the odd values of OCPP %s", (version) => {
-    const sample = fc
-      .sample(frames(version, knownCode(version)), { seed: 97, numRuns: 1000 })
-      .map(({ frame }) => frame);
+  it.each(versions)("reach the limits and the odd values of OCPP %s", async (version) => {
+    const drawn = await fc.sample(frames(version, knownCode(version)), { seed: 97, numRuns: 1000 });
+    const sample = drawn.map(({ frame }) => frame);
     const lengths = (elements: Elements) => elements.map((element) => String(element).length);
     expect(lengths(sample.map(([, id]) => id))).toEqual(expect.arrayContaining([1, 35, 36]));
     const descriptions = sample.filter(([type]) => type === 4).map((frame) => frame[3]);

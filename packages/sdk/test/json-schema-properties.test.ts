@@ -1,7 +1,7 @@
 // Property test of the in-house JSON Schema engine against Ajv standalone
 // (#97): the same comparison as json-schema-differential.test.ts, which stays
 // the exhaustive one, on random and combined mutations.
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { DEFAULT_MAX_ISSUES } from "../src/json-schema/index.js";
@@ -70,7 +70,7 @@ describe("engine and Ajv verdicts", () => {
 
     const carriers = carriersOf(paths);
 
-    it(`agree on random OCPP ${version} payloads`, () => {
+    it(`agree on random OCPP ${version} payloads`, async () => {
       const seen = new Set<string>();
       /** The keywords that were the only issue of an instance. */
       const alone = new Set<string>();
@@ -111,7 +111,7 @@ describe("engine and Ajv verdicts", () => {
         },
       );
       const settings = propertySettings();
-      assertProperty(property, RUNS_PER_SCHEMA * paths.length, settings);
+      await assertProperty(property, RUNS_PER_SCHEMA * paths.length, settings);
 
       if (isReplay(settings)) return;
       expect([...seen].sort()).toEqual([...paths].sort());
@@ -131,17 +131,16 @@ describe("generator", () => {
     expect(() => instances({ type: "null" })).toThrow(/null/);
   });
 
-  it("reaches the length limit in code points, with astral characters and lone surrogates", () => {
+  it("reaches the length limit in code points, with astral characters and lone surrogates", async () => {
     const { valid, mutated } = instances({ type: "string", maxLength: 2500 });
-    const sample = (arbitrary: fc.Arbitrary<unknown>) =>
-      fc
-        .sample(arbitrary, { seed: 97, numRuns: 2000 })
+    const sample = async (arbitrary: fc.Arbitrary<unknown>) =>
+      (await fc.sample(arbitrary, { seed: 97, numRuns: 2000 }))
         .filter((value) => typeof value === "string")
         .map((value) => ({ value, length: [...value].length }));
-    const atLimit = sample(valid).filter(({ length }) => length === 2500);
+    const atLimit = (await sample(valid)).filter(({ length }) => length === 2500);
     expect(atLimit.some(({ value }) => value.length >= 2 * 2490)).toBe(true);
     expect(atLimit.some(({ value }) => /\p{Surrogate}/u.test(value))).toBe(true);
-    const lengths = new Set(sample(mutated).map(({ length }) => length));
+    const lengths = new Set((await sample(mutated)).map(({ length }) => length));
     for (const length of [2499, 2500, 2501]) expect(lengths).toContain(length);
   });
 });

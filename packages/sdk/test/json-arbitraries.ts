@@ -1,7 +1,7 @@
 // The texts and JSON values that the property tests draw.
 // Constants and weights are those of each test file: changing the shape of an
 // arbitrary here changes what the fixed seed runs in both.
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 /** How often a character is one of the constants, ASCII, or any code point. */
 type Weights = readonly [constants: number, ascii: number, binary: number];

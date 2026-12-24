@@ -6,7 +6,7 @@
 // 2396 and Xerces does not, are listed in packages/soap/test/validation.test.ts.
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 const { validateSoapPayload } = await import("../packages/soap/dist/index.js");
 const { dialect } = await import("../packages/soap/dist/v16.js");
@@ -61,7 +61,7 @@ const unit = fc.constantFrom(
   "http:",
   "[::1]",
 );
-const generated = fc.sample(
+const generated = await fc.sample(
   fc.array(unit, { maxLength: 8 }).map((parts) => parts.join("")),
   { numRuns: samples, seed: 42 },
 );
