@@ -33,6 +33,10 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 - The SDK is no longer private: from the next prerelease, `@open-ocpp-stack/ocpp-ts` is on npm under the `next` dist-tag, never `latest` ([#338](https://github.com/open-ocpp-stack/ocpp-ts/issues/338)). On a `v0.0.1-alpha.N` tag of a commit on `main`, the `release.yml` workflow stages the tarball that `package:verify` checked, through trusted publishing, and a maintainer approves it on npm with 2FA; the tarball and its digests are kept as the run's artifact. The first version on npm is `0.0.1-alpha.4`, published by hand from a tarball that a manual run built, and its tag checks that npm serves those bytes; the earlier alpha tags are refused. `@open-ocpp-stack/ocpp-ts-soap` stays private. The stable release remains [#41](https://github.com/open-ocpp-stack/ocpp-ts/issues/41).
 - **Breaking for types:** the `specificationDivergences` option of `createValidator` takes a level only when every version its `version` may be has specification divergences, as the option of `defineOffer` already did. A version typed as `"1.5" | "1.6"`, such as one read from a configuration, no longer compiles with a level, where it threw a `TypeError` at creation once the version was 1.6. `"1.2" | "1.5"` still takes one.
 
+### Fixed
+
+- A WebSocket connection that its runtime fails over a frame RFC 6455 forbids is reported with the close code the runtime sent (1002 or 1007) and the initiator `local`, not as a network loss with 1006 ([#285](https://github.com/open-ocpp-stack/ocpp-ts/issues/285)). `ws` and `bunServerAdapter` tell it from an allowlist of what their runtime says; `globalClient` still reports 1006 and `network`. A length past 2^53 − 1 on `ws` is a `frame-bytes` limit, as on Bun. The frames come from a lower-layer fault adapter of the tests, outside the package, which also corrupts TLS records ([fault injection](docs/faults.md#below-the-frames)).
+
 ## [0.0.1-alpha.3] - 2026-12-09
 
 ### Added

@@ -83,7 +83,11 @@ transport proves that a write it refuses did not leave. Their defaults on the ru
 internal. `/testing` controls the same ports, for tests only: `createVirtualTime` and
 `createSeededIds`, and wraps the WebSocket adapters with a [fault plan](faults.md)
 (`createFaultyClient`, `createFaultyServer`). What `testing/` imports is an
-allowlist, the ports and the adapter contract, and no other module reaches it. It patches no global, and the comments on their types state
+allowlist, the ports and the adapter contract, and no other module reaches it.
+Faults below the frames, RFC 6455 framing and TLS records, are not in the
+package at all: their [adapter](faults.md#below-the-frames) lives in
+`packages/sdk/test/lower-layer/`, and the boundary check holds it to `node:*`
+and its own directory, and every SDK module away from it. It patches no global, and the comments on their types state
 what `advance` waits for and what it does not. A session takes its message ids
 from the generator of its endpoint, after the id of its connection, which comes from the
 same generator, and writes to and listens on a `Transport`.

@@ -61,7 +61,7 @@ async function opened(client: ClientAdapter, url: string) {
     binary: () => void told.push("binary"),
     oversized: () => void told.push("oversized"),
     close: (code, clean) => void told.push(`close:${code}:${clean}`),
-    error: () => void told.push("error"),
+    error: (closing) => void told.push(closing === undefined ? "error" : `error:${closing}`),
     pong: () => void told.push("pong"),
   });
   return { socket, told };
@@ -94,7 +94,8 @@ describe.each(clients)("the socket of the %s client adapter", (_name, make) => {
     });
     const { told } = await opened(make(), url);
     await until(() => told.some((event) => event.startsWith("close")));
-    expect(told).toStrictEqual(["error", "close:1006:false"]);
+    // ws names the code it sent (#285); a WHATWG WebSocket's error carries none.
+    expect(told).toStrictEqual([_name === "ws" ? "error:1002" : "error", "close:1006:false"]);
   });
 
   it("sends a text, and tells the bytes not written yet", async () => {

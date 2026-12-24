@@ -3,6 +3,9 @@
 // `WebSocket`), which expose the same operations under other shapes.
 import type { ConnectionLife } from "../../../rpc/events.js";
 
+/** The codes a runtime fails a connection with over a frame it refused (RFC 6455 §7.4.1). */
+export type FailureCode = 1002 | 1007;
+
 /** What a socket tells the core. An adapter calls it from the events of its host. */
 export interface SocketListener {
   /** A text frame arrived. */
@@ -19,8 +22,15 @@ export interface SocketListener {
    * 1006 when no close frame came; `clean` when the peer's close frame was received.
    */
   close(code: number, clean: boolean): void;
-  /** The runtime reported an error: what it says is never kept. */
-  error(): void;
+  /**
+   * The runtime reported an error: what it says is never kept. `closing` when
+   * it failed the connection over a frame it refused (RFC 6455 §7.1.7) and
+   * sent a close frame with that code: 1002 for a protocol error, 1007 for a
+   * text that is not UTF-8. An adapter gives it only from a reason of its
+   * runtime that it knows; a frame beyond the bytes it takes is `oversized`
+   * instead, and any other error gives none.
+   */
+  error(closing?: FailureCode): void;
   /** A pong arrived. */
   pong(): void;
 }

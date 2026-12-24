@@ -103,7 +103,7 @@ function recorder(): SocketListener & { readonly seen: string[] } {
     binary: () => void seen.push("binary"),
     oversized: () => void seen.push("oversized"),
     close: (code, clean) => void seen.push(`close ${code} ${clean}`),
-    error: () => void seen.push("error"),
+    error: (closing) => void seen.push(closing === undefined ? "error" : `error ${closing}`),
     pong: () => void seen.push("pong"),
   };
 }
@@ -305,6 +305,12 @@ describe("the Bun server adapter", () => {
     for (const [code, reason] of [
       [1006, "Received too big message"],
       [1006, ""],
+      // A frame Bun refused (#285): the code it sent, from its reason, then the close.
+      [1006, "Received invalid opcode"],
+      [1006, "Received invalid UTF-8"],
+      // A reason it does not know fails no connection by name, nor one with a close frame.
+      [1006, "Received something else"],
+      [1002, "Received invalid opcode"],
     ] as const) {
       void adapter.fetch(upgradeRequest("/CP1"), server);
       requests.at(-1)?.accept("ocpp1.6", (socket) => {
@@ -319,6 +325,10 @@ describe("the Bun server adapter", () => {
     expect(listeners.map(({ seen }) => seen)).toStrictEqual([
       ["oversized", "close 1006 false"],
       ["close 1006 false"],
+      ["error 1002", "close 1006 false"],
+      ["error 1007", "close 1006 false"],
+      ["close 1006 false"],
+      ["close 1002 true"],
     ]);
   });
 

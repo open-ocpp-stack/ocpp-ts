@@ -6,7 +6,8 @@ It speaks OCPP-J over WebSocket in both roles, and raw HTTP for OCPP-S
 ([HTTP](#http)). The HTTP part is independent of the SOAP codec: it parses no
 XML and builds no envelope, so it sends documents the codec could not write,
 and keeps bodies the codec would refuse. Corrupting the WebSocket framing or TLS
-is out of its scope and belongs to [#285][i285].
+is out of its scope: the [lower-layer adapter](faults.md#below-the-frames) of
+the tests does it ([#285][i285]).
 
 A Lab connection has no endpoint, no session, no validator and no pending CALL
 of its own: it holds a socket. So nothing it sends or receives can reach a
@@ -255,7 +256,8 @@ frames and the close code. Over HTTP it works above the `fetch` and the
 runtime's server: it sees headers as they hand them over, and neither chunking,
 connection reuse nor the request line as written. It does not see pings, pongs, fragmentation,
 compression or TLS records, and it cannot produce invalid framing: those are
-the adapter's, and [#285][i285] owns faults at that level.
+the adapter's, and the [lower-layer adapter](faults.md#below-the-frames) writes
+faults at that level ([#285][i285]).
 
 The Lab is a peer that sends what it is told. To put a nominal session of this
 SDK under lost, late, repeated or reordered frames instead, see

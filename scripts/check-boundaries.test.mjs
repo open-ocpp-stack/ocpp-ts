@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "vite-plus/test";
-import { checkGraph, checkRuntimeDependencies, moduleReferences } from "./check-boundaries.mjs";
+import {
+  checkBoundaries,
+  checkGraph,
+  checkLowerLayer,
+  checkRuntimeDependencies,
+  moduleReferences,
+} from "./check-boundaries.mjs";
 
 const versionDirectories = [
   ["v12", "../derived-schemas/v12"],
@@ -310,4 +316,27 @@ test("rejects runtime, optional, peer and bundled dependencies", () => {
       /zero runtime dependencies/,
     );
   }
+});
+
+test("lets the lower-layer adapter import node:* and its own directory only (#285)", () => {
+  const sdk = new Map([["index.ts", ["rpc/session.ts"]]]);
+  checkLowerLayer(new Map([["test/lower-layer/a.ts", ["node:net", "./frames.js"]]]), sdk);
+  for (const specifier of ["../src/index.js", "ws", "../websocket-loopback.js", "./sub/x.js"]) {
+    assert.throws(
+      () => checkLowerLayer(new Map([["test/lower-layer/a.ts", [specifier]]]), sdk),
+      /Lower-layer adapter dependency not allowed/,
+    );
+  }
+});
+
+test("refuses an SDK module that reaches the lower-layer adapter", () => {
+  assert.throws(
+    () =>
+      checkLowerLayer(new Map(), new Map([["transports/x.ts", ["../test/lower-layer/frames.ts"]]])),
+    /Lower-layer adapter reached from the SDK/,
+  );
+});
+
+test("holds for the tree as it is", () => {
+  checkBoundaries();
 });

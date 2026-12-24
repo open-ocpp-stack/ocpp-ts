@@ -113,6 +113,93 @@ describe("which side ended a connection", () => {
     expect(initiatorOf(undefined, true)).toBe("peer");
     expect(initiatorOf(undefined, false)).toBe("network");
   });
+
+  it("is this side when its runtime failed the connection over a frame", () => {
+    expect(initiatorOf("protocol", true)).toBe("local");
+    expect(initiatorOf("protocol", false)).toBe("local");
+  });
+});
+
+describe("a connection that the runtime failed over a frame (#285)", () => {
+  it.each([
+    ["no close frame came back", 1006, false],
+    ["the peer answered with its own close frame", 1000, true],
+  ] as const)(
+    "ends with the code the runtime sent, this side its initiator, when %s",
+    async (_case, received, clean) => {
+      const socket = fake();
+      const { transport, ends } = bridge(socket);
+      const listener = listen();
+      transport.subscribe(listener);
+      socket.peer.error(1007);
+      // The runtime has sent its close frame: the bridge sends none.
+      expect(socket.closes).toEqual([]);
+      socket.peer.text("[after]");
+      socket.peer.close(received, clean);
+      await settle();
+      expect(listener.told).toEqual([{ cause: undefined }]);
+      expect(ends).toEqual([{ code: 1007, clean, initiator: "local" }]);
+    },
+  );
+
+  it("keeps the first end it tells: a failure after a close of this side changes nothing", async () => {
+    const socket = fake();
+    const { transport, ends } = bridge(socket);
+    transport.subscribe(listen());
+    transport.close(1000);
+    socket.peer.error(1002);
+    socket.peer.close(1006, false);
+    await settle();
+    expect(ends).toEqual([{ code: 1000, clean: false, initiator: "local" }]);
+  });
+
+  it("tells its end once, whatever the runtime tells after it", async () => {
+    const socket = fake();
+    const { transport, ends } = bridge(socket);
+    const listener = listen();
+    transport.subscribe(listener);
+    socket.peer.error(1002);
+    socket.peer.close(1006, false);
+    await settle();
+    socket.peer.error(1007);
+    socket.peer.close(1000, true);
+    socket.peer.error();
+    await settle();
+    expect(listener.told).toEqual([{ cause: undefined }]);
+    expect(ends).toEqual([{ code: 1002, clean: false, initiator: "local" }]);
+  });
+
+  it("is still the network after an error that names no failure", async () => {
+    const socket = fake();
+    const { transport, ends } = bridge(socket);
+    transport.subscribe(listen());
+    socket.peer.error();
+    socket.peer.close(1006, false);
+    await settle();
+    expect(ends).toEqual([{ code: 1006, clean: false, initiator: "network" }]);
+  });
+
+  it("is terminated at closeBoundMs when the runtime does not end it, and ends here without one", async () => {
+    const terminating = fake({ terminate: () => void (terminating.terminated = true) });
+    const bounded = bridge(terminating, {}, 500);
+    bounded.transport.subscribe(listen());
+    terminating.peer.error(1002);
+    await bounded.time.advance(499);
+    expect(terminating.terminated).toBe(false);
+    await bounded.time.advance(1);
+    expect(terminating.terminated).toBe(true);
+    terminating.peer.close(1006, false);
+    await settle();
+    expect(bounded.ends).toEqual([{ code: 1002, clean: false, initiator: "local" }]);
+
+    const stuck = fake();
+    const abandoned = bridge(stuck, {}, 500);
+    abandoned.transport.subscribe(listen());
+    stuck.peer.error(1002);
+    await abandoned.time.advance(500);
+    await settle();
+    expect(abandoned.ends).toEqual([{ code: 1006, clean: false, initiator: "local" }]);
+  });
 });
 
 describe("what a socket receives", () => {

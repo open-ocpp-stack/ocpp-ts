@@ -667,14 +667,17 @@ session ([bounds](rpc.md#bounds)).
 
 ### Close codes
 
-OCPP names no close code (J16, J201, J21). These are implementation policy:
+OCPP names no close code (J16, J201, J21). These are implementation policy,
+except those of a [frame the runtime refuses](#a-frame-the-runtime-refuses),
+which RFC 6455 gives:
 
 | Code | When                                                                                                                 |
 | ---- | -------------------------------------------------------------------------------------------------------------------- |
 | 1000 | `close` of a station connector                                                                                       |
 | 1001 | `close` of a listener, for each of its connections                                                                   |
-| 1002 | a handshake completed without a subprotocol                                                                          |
+| 1002 | a handshake completed without a subprotocol; a frame the runtime refuses (RFC 6455)                                  |
 | 1003 | a binary frame                                                                                                       |
+| 1007 | a text that is not UTF-8, refused by the runtime (RFC 6455)                                                          |
 | 1009 | a text beyond `maxFrameBytes`, once inflated when compressed                                                         |
 | 1011 | the `ids` port of the endpoint threw while opening the session, or the session failed to open                        |
 | —    | a write beyond `writeTimeoutMs`, or a missed pong: terminated, or else closed with 1001 and ended by the SDK as 1006 |
@@ -713,6 +716,49 @@ subprotocol or a foreign one"). The runtime refuses before the adapter sees a
 socket, so that test holds whatever the SDK's own check does. Its server is
 written on `node:net`: `Bun.serve` answered with the subprotocol offered when
 its `upgrade` gave none (probed under Bun 1.4.5 with one offered).
+
+### A frame the runtime refuses
+
+The SDK never reads a frame: its runtime does, and fails the connection over a
+frame RFC 6455 forbids (§7.1.7), with the close code of the fault. A reserved
+opcode or RSV bit, the masking of the other side, a fragmented or oversized
+control frame, a continuation out of place and an invalid close frame are 1002;
+a text or a close reason that is not UTF-8 is 1007 (§8.1). No message of that
+connection reaches the session from then on, and its `connection-closed`
+tells the code the runtime sent, the initiator `local` (the transport of this
+endpoint closed it) and `clean` as the peer answered or not. A peer that
+drops the connection instead is still 1006 and `network`, and invalid OCPP in a
+valid TEXT frame is answered on a connection that stays
+([#285][i285]). A length past 2^53 − 1 is a `limit` of `frame-bytes` with
+1009, as a frame beyond `maxFrameBytes` is: Bun gives both the same reason.
+
+The adapters read which fault it was from their runtime, each from an allowlist
+of what that runtime says: `ws` 8 from the code of its receiver's error,
+`bunServerAdapter` from the reason Bun 1.4.5 gives with 1006. Each allowlist
+holds exactly what the fault matrix draws from the pinned runtime, and a test
+holds it there: the errors `ws` gives for the matrix must be the names of
+`wsFailures`, each with the code of its fault
+([`lower-layer-adapter.test.ts`](../packages/sdk/test/lower-layer-adapter.test.ts)),
+and the reasons Bun gives must be those of `bunFailures`
+([`websocket-framing-faults.test.ts`](../packages/sdk/test/websocket-framing-faults.test.ts)).
+So moving the pin of `ws` or of Bun reruns that matrix, and a renamed or new
+error fails a test before it fails a connection. An error or a reason outside
+the allowlist names no fault: the end stays 1006 and `network`, as before this
+check, and is never reported as a fault it may not be. A runtime that says
+nothing, such as the WHATWG `WebSocket` of `globalClient`, which reports 1006
+on its own failure, leaves such an end at 1006 and `network` too. However the
+runtime tells the end, the connection is told it once: one `session-ended` and
+one `connection-closed`. Each fault is pinned, in both roles on `ws` and for a
+CSMS on `Bun.serve`, by
+[`websocket-framing-faults.test.ts`](../packages/sdk/test/websocket-framing-faults.test.ts),
+with frames from the [lower-layer adapter](faults.md#below-the-frames).
+
+TLS fails below the WebSocket. A record corrupted during the handshake fails the
+attempt (`tls` and `protocol` for a record TLS refuses, `network` for a stream
+that ends or resets); one corrupted once the connection is open ends it as a
+network loss, 1006 and `network`, since no close frame can pass. Pinned for a
+station on `ws` by
+[`websocket-tls-faults.test.ts`](../packages/sdk/test/websocket-tls-faults.test.ts).
 
 [whatwg-close]: https://websockets.spec.whatwg.org/#dom-websocket-close
 
@@ -1276,5 +1322,6 @@ consumer.
 [i25]: https://github.com/open-ocpp-stack/ocpp-ts/issues/25
 [i26]: https://github.com/open-ocpp-stack/ocpp-ts/issues/26
 [i27]: https://github.com/open-ocpp-stack/ocpp-ts/issues/27
+[i285]: https://github.com/open-ocpp-stack/ocpp-ts/issues/285
 [i38]: https://github.com/open-ocpp-stack/ocpp-ts/issues/38
 [i54]: https://github.com/open-ocpp-stack/ocpp-ts/issues/54
