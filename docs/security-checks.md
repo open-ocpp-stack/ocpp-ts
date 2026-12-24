@@ -9,9 +9,9 @@ explains the choice of the tools.
 
 | Job               | Tool                                                    | Covers                                                             | Required for a merge                             |
 | ----------------- | ------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------ |
-| `workflow-lint`   | actionlint 1.7.12 with shellcheck 0.11.0, zizmor 1.32.0 | the workflows and the Dependabot configuration in `.github`        | yes                                              |
-| `dependency-scan` | osv-scanner 2.7.1                                       | known vulnerabilities and malicious packages of `bun.lock`         | no, its verdict changes without a change of code |
-| `sast`            | Semgrep CE 1.186.0                                      | JavaScript and TypeScript code of `packages/sdk/src` and `scripts` | yes                                              |
+| `workflow-lint`   | actionlint 1.7.12 with shellcheck 0.12.0, zizmor 1.33.1 | the workflows and the Dependabot configuration in `.github`        | yes                                              |
+| `dependency-scan` | osv-scanner 2.8.0                                       | known vulnerabilities and malicious packages of `bun.lock`         | no, its verdict changes without a change of code |
+| `sast`            | Semgrep CE 1.190.0                                      | JavaScript and TypeScript code of `packages/sdk/src` and `scripts` | yes                                              |
 
 The names of the required checks are `workflow-lint` and `sast`. GitHub does not
 enforce them on this plan (see [GitHub features](#github-features)): whoever
@@ -53,7 +53,7 @@ On pull requests and pushes zizmor is offline, so that a commit keeps its
 verdict. Weekly and manual runs give it the token of the job, for the five audits
 that it skips without one: `impostor-commit`, `known-vulnerable-actions`,
 `ref-confusion`, `ref-version-mismatch` and `stale-action-refs`. The last one
-adds nothing here: zizmor 1.32.0 reports its findings under `--persona pedantic`
+adds nothing here: zizmor 1.33.1 reports its findings under `--persona pedantic`
 only.
 
 ### Run them locally
@@ -248,15 +248,13 @@ Not scanned:
   [#121](https://github.com/open-ocpp-stack/ocpp-ts/issues/121) tracks shellcheck
   on `.github/*.sh`.
 
-Six files of the SDK use `export type * from`, which Semgrep 1.186.0 cannot
-parse. Only that error, on that token, is accepted: Semgrep skips the word `type`
-and reads the rest of the file.
+Six files of the SDK use `export type * from`, which Semgrep 1.190.0 cannot
+parse, with or without `as <name>`. Only that error, on that token, is accepted:
+Semgrep skips the word `type` and reads the rest of the file.
 
 It cannot parse these either, and the check is red on a file that uses one:
 
-- a class block `static { … }`;
 - the variance annotations `in` and `out` of a type parameter;
-- `export type * as ns from "…"`;
 - `import defer * as ns from "…"`.
 
 This is on purpose: Semgrep can skip code around the error. Write the file
