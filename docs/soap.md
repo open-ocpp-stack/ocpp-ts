@@ -403,7 +403,21 @@ const csms16 = createSoapCsms({ offers: [defineSoapOffer()], ...options });
 ```
 
 The session is typed by its version: a 1.2 session's `call` takes the payloads of the
-1.2 WSDL, so `RemoteStartTransaction` has no `connectorId`. What differs by version
+1.2 WSDL, so `RemoteStartTransaction` has no `connectorId`. Code generic in the version
+keeps that type: an endpoint created from `defineSoapOffer({ version })`, with
+`version` of a generic `V`, has the session `SoapSessionOf<V, R>` (the station's
+`session`, the argument of the CSMS's `onSession`), the same type a literal
+version gives, so it needs no assertion (#372). A generic session does not narrow
+on its `version`; widen it to `SoapSessionOf<"1.2" | "1.5", R>` first, which does.
+
+```ts
+import type { SoapSessionOf } from "@open-ocpp-stack/ocpp-ts-soap/transport";
+function stationOf<V extends "1.2" | "1.5" | "1.6">(version: V): SoapSessionOf<V, "station"> {
+  return createSoapStation({ offers: [defineSoapOffer({ version })], ...options }).session;
+}
+```
+
+What differs by version
 in the endpoints is the session's idle bound, three times the `heartbeatInterval` of a
 1.2 or 1.5 `BootNotification` answer, its `interval` on 1.6. SteVe serves the three
 versions on one URL, by namespace; this package does not

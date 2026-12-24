@@ -5,7 +5,7 @@ import {
   openLogicalSession,
   systemScheduler,
 } from "@open-ocpp-stack/ocpp-ts/rpc/transport";
-import type { LogicalEnd } from "@open-ocpp-stack/ocpp-ts/rpc/transport";
+import type { LogicalEnd, SoapOfferOf } from "@open-ocpp-stack/ocpp-ts/rpc/transport";
 import { normalizeCallback } from "./callbacks.js";
 import type { CallbackPolicy, CallbackRefusal } from "./callbacks.js";
 import { checkRequestMs, createSoapChannel } from "./channel.js";
@@ -15,7 +15,8 @@ import { decodeSoap } from "./codec.js";
 import { admit, faultAnswer, plain } from "./http.js";
 import type { SoapHttpRequest, SoapHttpResponse } from "./http.js";
 import { dialectOfOffers } from "./offer.js";
-import type { SoapDialect } from "./dialect.js";
+import type { SoapDialect, SoapVersion } from "./dialect.js";
+import type { SoapSessionOf } from "./offer.js";
 
 type EndpointOptions<O extends SoapOffers> = Parameters<typeof createSoapEndpoint<"csms", O>>[1];
 type SoapOffers = Parameters<typeof createSoapEndpoint>[1]["offers"];
@@ -149,6 +150,22 @@ const checkCount = (value: number | undefined, name: string, fallback: number) =
 };
 
 /**
+ * The options of a CSMS of the offer of `V`, while `V` is generic: the
+ * {@link SoapCsmsOptions} of every version, with that one offer, and
+ * `onSession` given the session of `V` (#372).
+ */
+interface SoapCsmsOptionsOf<V extends SoapVersion> extends Omit<
+  SoapCsmsOptions<SoapOffers>,
+  "offers" | "onSession"
+> {
+  readonly offers: readonly [SoapOfferOf<V>];
+  readonly onSession?: (
+    session: SoapSessionOf<V, "csms">,
+    identity: string,
+  ) => void | PromiseLike<void>;
+}
+
+/**
  * Creates a CSMS of OCPP-S, of the version of its one offer. Each request goes through five steps, and is
  * answered at the first that refuses it: authentication, decoding, identity
  * authorization, the callback address, then the session of its identity.
@@ -159,7 +176,19 @@ const checkCount = (value: number | undefined, name: string, fallback: number) =
  */
 export function createSoapCsms<const O extends SoapOffers>(
   options: SoapCsmsOptions<O>,
-): SoapCsms<SoapCsmsEndpoint<O>> {
+): SoapCsms<SoapCsmsEndpoint<O>>;
+/**
+ * The same, from the offer of a generic version `V`, as
+ * `defineSoapOffer({ version })` gives it: `onSession` is given the session of
+ * `V`, for the code that is generic in the version (#372). Once `V` is a
+ * literal, the first signature applies.
+ */
+export function createSoapCsms<V extends SoapVersion>(
+  options: SoapCsmsOptionsOf<V>,
+): SoapCsms<SoapCsmsEndpoint<SoapOffers>>;
+export function createSoapCsms(
+  options: SoapCsmsOptions<SoapOffers> | SoapCsmsOptionsOf<SoapVersion>,
+): SoapCsms<SoapCsmsEndpoint<SoapOffers>> {
   const { authenticate, authorizeIdentity, acceptCallback, soap = {} } = options;
   for (const [name, value] of [
     ["authenticate", authenticate],
@@ -178,7 +207,8 @@ export function createSoapCsms<const O extends SoapOffers>(
   const scheduler = options.scheduler ?? systemScheduler;
   const fetchFn: SoapFetch =
     options.fetch ?? ((url, init) => globalThis.fetch(url, init) as ReturnType<SoapFetch>);
-  const endpoint = createSoapEndpoint("csms", options);
+  // One offer either way: a tuple of a union of offers is one of a union of tuples.
+  const endpoint = createSoapEndpoint("csms", options as SoapCsmsOptions<SoapOffers>);
   const dialect = dialectOfOffers(options.offers);
   const stations = new Map<string, Station>();
   /**
@@ -263,7 +293,7 @@ export function createSoapCsms<const O extends SoapOffers>(
     // Registered before the session opens, so that a concurrent request of the
     // identity finds it, and waits for the same initialization.
     stations.set(identity, station);
-    let session: SessionOf<SoapCsmsEndpoint<O>>;
+    let session: SessionOf<SoapCsmsEndpoint<SoapOffers>>;
     try {
       ({ session } = openLogicalSession(endpoint, "csms", {
         identity,
