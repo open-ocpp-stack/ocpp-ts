@@ -101,7 +101,7 @@ export function createWireInspector(options: WireInspectorOptions = {}): WireIns
       // onError's own failure has nowhere left to go.
     }
   };
-  const limit = capture === "raw" ? maxRawLength : Infinity;
+  const measure = createMeasure(capture === "raw" ? maxRawLength : Infinity);
 
   const notify = (observation: WireObservation): void => {
     let result: unknown;
@@ -131,7 +131,7 @@ export function createWireInspector(options: WireInspectorOptions = {}): WireIns
         report(error);
         return;
       }
-      const { size, end } = measure(raw, limit);
+      const { size, end } = measure(raw);
       let metadata: WireObservationMetadata = {};
       let decoded: DecodeResult<Version> | undefined;
       if (isVersion(version)) {
@@ -172,12 +172,31 @@ function isThenable(value: unknown): value is PromiseLike<unknown> {
   );
 }
 
+type Measured = { readonly size: number; readonly end: number };
+
+/**
+ * {@link scan} within `limit`, or the byte counter of Node, Bun and Deno where there
+ * is one: it gives the same size for a fraction of the cost (#416), and the scan then
+ * runs only for a text to cut.
+ */
+function createMeasure(limit: number): (text: string) => Measured {
+  const { Buffer: native } = globalThis as {
+    readonly Buffer?: { readonly byteLength?: (text: string) => number };
+  };
+  if (typeof native?.byteLength !== "function") return (text) => scan(text, limit);
+  const byteLength = native.byteLength.bind(native);
+  return (text) => {
+    const size = byteLength(text);
+    return size > limit ? scan(text, limit) : { size, end: text.length };
+  };
+}
+
 /**
  * UTF-8 length of `text` as `TextEncoder` counts it (a lone surrogate is
  * U+FFFD, 3 bytes), and the end of the longest prefix within `limit` bytes
  * that does not split a surrogate pair. Allocates nothing.
  */
-function measure(text: string, limit: number): { size: number; end: number } {
+function scan(text: string, limit: number): Measured {
   let size = 0;
   let end = text.length;
   for (let index = 0; index < text.length; index += 1) {

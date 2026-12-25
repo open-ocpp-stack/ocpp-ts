@@ -131,7 +131,9 @@ surrogate counts 3 bytes, as `TextEncoder` encodes it to U+FFFD. With
 empty frame is not.
 
 `size` is always the length of the whole input, truncated or not, and in every
-capture mode. It is counted without allocating an encoded copy.
+capture mode. It is counted without allocating an encoded copy, by
+`Buffer.byteLength` where the runtime has it, as Node, Bun and Deno do, and by a scan of
+the text elsewhere. Both give the same number, lone surrogates included.
 
 The text is never parsed into a new string, re-encoded or normalised.
 Whitespace, key order, duplicate keys, unicode escapes, a lone surrogate, a
@@ -269,6 +271,24 @@ with a counting wrapper, observes valid, refused and truncated frames through
 a disabled inspector, and asserts zero decodes and zero clock reads. The same
 file shows that an enabled inspector decodes exactly once per call, so the
 counter is wired.
+
+## Cost
+
+An enabled inspector costs one `decodeFrame`, plus about half a microsecond per frame,
+most of it the timestamp. Medians on an OCPP 1.6 `MeterValues` with 1, 8 and 80 sampled
+values, in metadata capture, on one machine; the ratio matters more than the times:
+
+| Frame   | Runtime      | `decodeFrame` | `observe` | Ratio | Ratio before #416 |
+| ------- | ------------ | ------------- | --------- | ----- | ----------------- |
+| 226 B   | Node 22.24.0 | 0.60 µs       | 1.15 µs   | 1.9   | 2.8               |
+| 926 B   | Node 22.24.0 | 1.46 µs       | 2.11 µs   | 1.4   | 2.7               |
+| 8,196 B | Node 22.24.0 | 11.3 µs       | 12.2 µs   | 1.1   | 2.5               |
+| 226 B   | Bun 1.4.5    | 0.47 µs       | 0.82 µs   | 1.7   | 2.3               |
+| 926 B   | Bun 1.4.5    | 1.09 µs       | 1.51 µs   | 1.4   | 2.6               |
+| 8,196 B | Bun 1.4.5    | 10.5 µs       | 11.0 µs   | 1.0   | 2.0               |
+
+Without `Buffer`, in a browser, the cost is that of the last column. So is that of a text
+beyond `maxRawLength` in raw capture, which is scanned to find where to cut it.
 
 ## Observer containment
 

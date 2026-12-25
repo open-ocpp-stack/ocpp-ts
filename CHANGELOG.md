@@ -17,6 +17,10 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 - Passive inspection with payloads, on one decoding per frame ([#415](https://github.com/open-ocpp-stack/ocpp-ts/issues/415), [ADR 0022](docs/decisions/0022-what-a-passive-consumer-reads.md)): `createWireInspector({ capture: "decoded" })` gives each observation the `DecodeResult` its metadata come from, as `decoded`, payload included and not bounded. `boundText`, which bounds the strings of the metadata, is exported. The documentation has a sample that checks envelope, direction and payload, and says how an observer reads a `null` payload. See [wire inspection](docs/wire-inspection.md#validating-the-payloads).
 - The parts of a frame that `decodeFrame` refuses ([#417](https://github.com/open-ocpp-stack/ocpp-ts/issues/417)): a refusal carries the parsed JSON as `value`, and `readFrameParts(value)` of `/wire` gives the message type, id, action, payload and error fields it finds, with no verdict. The verdicts and the due responses do not change. See [OCPP-J codec](docs/ocpp-j-codec.md#the-parts-of-a-frame).
 
+### Changed
+
+- The wire inspector costs little more than the decoding on Node and Bun ([#416](https://github.com/open-ocpp-stack/ocpp-ts/issues/416)): 1.0 to 1.1 times `decodeFrame` on an 8 KB frame, where it cost 2.0 to 2.5 times. The runtime counts the bytes of `size`; the scan stays for browsers and for a text to cut. The observations are the same. See [wire inspection](docs/wire-inspection.md#cost).
+
 ### Fixed
 
 - A consumer that emits declarations can export an offer, an endpoint or a session with vendor actions without writing its type ([#404](https://github.com/open-ocpp-stack/ocpp-ts/issues/404)): `/rpc` exports `VendorAction` and `VendorActions`, which the inferred types name. The compiler refused it with TS2742, TS2883 or TS4023.
