@@ -340,7 +340,7 @@ export function createEngine({
       const prepared = prepare(message);
       if (!prepared.ok) return prepared;
       const posted = await post(message, prepared.value, options);
-      return posted.ok ? { ok: true, value: { messageId, written: true } } : posted;
+      return posted.ok ? { ok: true, value: { messageId, taken: true } } : posted;
     },
     async callResultError(messageId, code, description, details) {
       if (!versionRules[scope.version].callResultError) {
@@ -358,7 +358,7 @@ export function createEngine({
       // Only its kind and its id are read: those of both.
       const posted = await post(fallback, sent.value);
       return posted.ok
-        ? { ok: true, value: { messageId: id, written: true, replaced: !fits } }
+        ? { ok: true, value: { messageId: id, taken: true, replaced: !fits } }
         : posted;
     },
     register(frame, entries) {

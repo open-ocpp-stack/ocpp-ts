@@ -437,7 +437,7 @@ describe("message ids", () => {
     expected.next();
     await expect(send(station, "NotifyPeriodicEventStream", stream)).resolves.toEqual({
       ok: true,
-      value: { messageId: expected.next(), written: true },
+      value: { messageId: expected.next(), taken: true },
     });
   });
 

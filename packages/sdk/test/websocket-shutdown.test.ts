@@ -223,7 +223,7 @@ describe("closing a station connector", () => {
     await time.advance(1000);
     expect(log.some((entry) => entry.startsWith("close"))).toBe(false);
     release();
-    expect(await sent).toMatchObject({ ok: true, value: { written: true } });
+    expect(await sent).toMatchObject({ ok: true, value: { taken: true } });
     await closing;
     expect(log.at(-1)).toBe("close 1000");
     expect(time.pending).toBe(0);

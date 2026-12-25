@@ -105,7 +105,7 @@ async function exchange(version) {
     onSend(first.csms, "NotifyPeriodicEventStream", ({ data }) => void received.push(data));
     const sent = await send(first.station, "NotifyPeriodicEventStream", stream);
     await time.advance(0);
-    result.send = { written: sent.ok && sent.value.written, received };
+    result.send = { taken: sent.ok && sent.value.taken, received };
 
     const refused = [];
     onEvent(
@@ -119,7 +119,7 @@ async function exchange(version) {
     await time.advance(0);
     result.callResultError = {
       receipt: receipt.ok
-        ? { written: receipt.value.written, replaced: receipt.value.replaced }
+        ? { taken: receipt.value.taken, replaced: receipt.value.replaced }
         : outcome(receipt),
       refused,
     };

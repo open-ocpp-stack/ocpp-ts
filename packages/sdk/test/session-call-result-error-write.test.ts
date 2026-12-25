@@ -24,7 +24,7 @@ const answerError = (session: unknown, ...rest: readonly unknown[]) =>
   untyped(callResultError, session, ...rest) as Promise<unknown>;
 const receipt = (messageId = "1", replaced = false) => ({
   ok: true,
-  value: { messageId, written: true, replaced },
+  value: { messageId, taken: true, replaced },
 });
 const notCorrelated = { ok: false, error: { kind: "not-correlated" } };
 
@@ -288,7 +288,7 @@ describe("the receipt of callResultError, in memory", () => {
     const { session, messageId } = await answered();
     await expect(callResultError(session, messageId, code, description)).resolves.toEqual({
       ok: true,
-      value: { messageId, written: true, replaced },
+      value: { messageId, taken: true, replaced },
     });
   });
 });

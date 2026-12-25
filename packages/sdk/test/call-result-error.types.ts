@@ -81,6 +81,13 @@ export type OldRejectResultFailure = import("../src/rpc/index.js").RejectResultF
 // The receipt is that of a write, and tells whether InternalError replaced the error.
 export type Replaced = Expect<Equal<CallResultErrorReceipt["replaced"], boolean>>;
 export type Fields = Expect<Equal<keyof CallResultErrorReceipt, keyof WriteReceipt | "replaced">>;
+export type ReceiptFields = Expect<
+  Equal<WriteReceipt, { readonly messageId: string; readonly taken: true }>
+>;
+// @ts-expect-error written is now taken: the transport took the text, and says no more
+export type OldWritten = WriteReceipt["written"];
+// @ts-expect-error As that of send.
+export type OldRefusalWritten = CallResultErrorReceipt["written"];
 export type ExtendsWriteReceipt = Expect<
   CallResultErrorReceipt extends WriteReceipt ? true : false
 >;
@@ -97,6 +104,6 @@ export async function readReceipt() {
     void [replaced, receipt];
   }
   // @ts-expect-error A write receipt alone does not tell whether it was replaced.
-  const bare: CallResultErrorReceipt = { messageId: "1", written: true };
+  const bare: CallResultErrorReceipt = { messageId: "1", taken: true };
   void bare;
 }
