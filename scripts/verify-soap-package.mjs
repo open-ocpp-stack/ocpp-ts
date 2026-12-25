@@ -1,9 +1,17 @@
-// Packs the SOAP package, checks what it ships, and runs it from a clean Node.js
-// consumer next to the packed SDK. The JSON-only consumer and the SDK's own
+// Packs the SOAP package, checks what it ships, and runs it from clean Node.js
+// and Bun consumers next to the packed SDK. The JSON-only consumer and the SDK's own
 // tarball are verify-package.mjs's: this one only adds the opt-in install.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -278,6 +286,34 @@ try {
   assert.deepEqual(Object.keys(own).sort(), ["@open-ocpp-stack/ocpp-ts", "fast-xml-parser"]);
   assert.equal(own["@open-ocpp-stack/ocpp-ts"].version, sdkVersion);
   assert.equal(own["@open-ocpp-stack/ocpp-ts"].dependencies, undefined);
+  // The same three scripts from a clean Bun project (T15, T41): the archives
+  // installed by Bun, the peer resolved to the one SDK beside the SOAP package.
+  const bunConsumer = join(scratch, "bun-consumer");
+  mkdirSync(bunConsumer);
+  writeFileSync(
+    join(bunConsumer, "package.json"),
+    JSON.stringify({ name: "soap-bun-consumer", private: true, type: "module" }),
+  );
+  execFileSync("bun", ["add", "--ignore-scripts", join(scratch, sdkArtifact.filename), archive], {
+    cwd: bunConsumer,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    env: { ...process.env, BUN_INSTALL_CACHE_DIR: join(bunConsumer, "bun-cache") },
+  });
+  assert(
+    !existsSync(
+      join(bunConsumer, "node_modules", manifest.name, "node_modules", "@open-ocpp-stack"),
+    ),
+    "The SOAP package must resolve the SDK installed beside it under Bun",
+  );
+  const ran = {};
+  for (const script of ["exchange.mjs", "channel.mjs", "loop.mjs"]) {
+    copyFileSync(join(consumer, script), join(bunConsumer, script));
+    ran[script] = JSON.parse(run("bun", [script], bunConsumer));
+    assert.deepEqual(ran[script], JSON.parse(run(process.execPath, [script], consumer)), script);
+  }
+  assert.deepEqual(ran["channel.mjs"], { notTransmitted: true, same: true });
+  assert.deepEqual(ran["loop.mjs"], { ok: true, value: { currentTime: "2026-01-01T00:00:00Z" } });
   console.log(
     JSON.stringify({ artifact: artifact.filename, files: packed, exchange: result }, null, 2),
   );
