@@ -157,6 +157,8 @@ export const requestOf =
 
 In a package that emits declarations, write the return type of a function that returns the
 operation of `submit`: `ReturnType<typeof submit<Station, A>>`. The compiler cannot name it.
+TypeScript 5.7 cannot name the arrow function above either: write it as a `function`
+declaration that takes the session first, or use 5.8.
 
 A session of several versions, bindings or roles is refused by `call`, `submit`, `onCall`
 and `onCalls`: narrow it first, on `session.version` for instance. The payloads of two
