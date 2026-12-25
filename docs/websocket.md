@@ -129,6 +129,28 @@ if (connected.ok) {
 }
 ```
 
+- `onSession`, an option, is called with each session of the station: that of the first connection, and
+  that of each [reconnection](#the-handle-across-connections). It comes after the `session-opened` of the
+  session and before its first frame. Its second argument has the `connectionId` and the `identity` of the connection. Register the handlers there, and what else belongs to a session, such as
+  `onInvalidCall` or `claimFrames`: the CSMS may send a CALL as soon as the connection opens.
+  [Middleware](rpc.md#middleware) is an option of the endpoint, and applies to every session by itself.
+
+  ```ts
+  await connectWebSocket(station, {
+    url,
+    identity: "CP1",
+    reconnect: { backoff },
+    onSession: (session) => {
+      onCall(session, "Reset", () => ({ status: "Accepted" }));
+    },
+  });
+  ```
+
+  It must not be asynchronous, since no frame waits for it: start a call from it with `void`. When it throws, or returns a
+  promise, the connection closes with 1011 and the connector for good: `connectWebSocket` rejects with the
+  error on the first connection, and `close(connection)` on a later one. It is not called when an event
+  listener closed the connection from its opening events.
+
 - `connectWebSocket(station, options)` resolves a `Result` of a
   `WebSocketConnection` (its `state`, and the `connectionId` and the `session`
   of its current connection) or a `ConnectFailure`: a `HandshakeFailure`, an
@@ -167,7 +189,7 @@ if (connected.ok) {
 
 The options are `ConnectWebSocketOptions` and `ListenWebSocketOptions`. Both take
 `limits` and a `compatibility` that replaces that of the offers on the
-connection. A station also takes `reconnect`, `signal` and `security` (its
+connection. A station also takes `reconnect`, `onSession`, `signal` and `security` (its
 [profile and credentials](#station-the-security-option)). A listener also takes
 `duplicates`, `identityCase` (see
 [a second connection of an identity](#a-second-connection-of-an-identity)),
@@ -427,6 +449,8 @@ The handle always gives the **current** connection: `connectionId` and
 `session` are getters. Until a reconnection opens, they give the ended
 connection; once it opens, the new one.
 
+- Each connection has a new session, without the handlers of the previous one: register them in
+  [`onSession`](#api), which every session goes through.
 - Read `handle.session` from the `session-opened` of the new connection on. The
   listeners of its `connection-opened` already read the new `connectionId` and
   the `connected` state, but still the previous session.

@@ -44,6 +44,12 @@ export interface OpenConnection {
   readonly ended: Promise<SocketEnd>;
 }
 
+/** The `onSession` of a station, whatever its offers. */
+export type OnSession = (
+  session: unknown,
+  of: { readonly connectionId: string; readonly identity: string },
+) => unknown;
+
 /** What a connector learns of a connection before its events are told. */
 export interface Opening {
   /** Before `connection-opened`: its session is not created yet. */
@@ -59,7 +65,9 @@ export interface Opening {
  * connections or `past` have, and what they throw: the socket is closed with
  * 1011, and no connection was told. What the opening of its session throws,
  * once `connection-opened` was told: the session is ended, and the connection
- * closed with 1011, which `connection-closed` ends.
+ * closed with 1011, which `connection-closed` ends. What `onSession` throws, and a
+ * TypeError when it gives a promise, whose end no frame waits for: the connection is
+ * closed with 1011.
  */
 export function openConnection(
   endpoint: EndpointInternals,
@@ -76,6 +84,12 @@ export function openConnection(
     /** Ids the connection may not have: that of the last connection of its connector. */
     readonly past?: ReadonlySet<string> | undefined;
     readonly opening?: Opening | undefined;
+    /**
+     * Called with the session once it is registered, before its first frame: the bridge
+     * only calls its listener from a microtask. Not when a listener of the opening
+     * events closed the connection.
+     */
+    readonly onSession?: OnSession | undefined;
   },
 ): OpenConnection {
   const { events } = endpoint;
@@ -88,6 +102,7 @@ export function openConnection(
     limits,
     past,
     opening,
+    onSession,
     closeBoundMs,
   } = options;
   let connectionId: string;
@@ -210,5 +225,18 @@ export function openConnection(
     throw error;
   }
   ready = true;
+  if (onSession !== undefined && machine.state === "open") {
+    try {
+      const given = onSession(session, Object.freeze({ connectionId, identity }));
+      if (given instanceof Promise) {
+        // What it rejects with has nowhere to go: the TypeError tells enough.
+        given.catch(() => {});
+        throw new TypeError("The onSession of a connection must not be asynchronous");
+      }
+    } catch (error) {
+      connection.close(1011);
+      throw error;
+    }
+  }
   return connection;
 }

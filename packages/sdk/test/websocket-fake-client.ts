@@ -158,10 +158,14 @@ export function reconnectingConnector(
     readonly ids?: IdGenerator;
     /** In place of that of the virtual time, given that one. */
     readonly scheduler?: (scheduler: Scheduler) => Scheduler;
+    readonly onSession?: (
+      session: unknown,
+      connection: { readonly connectionId: string },
+    ) => unknown;
   } = {},
 ) {
   const time = createVirtualTime();
-  const { backoff = (attempt: number) => attempt * 1000, ids } = options;
+  const { backoff = (attempt: number) => attempt * 1000, ids, onSession } = options;
   const station = createStation({
     offers: [offer16],
     ...time,
@@ -172,7 +176,13 @@ export function reconnectingConnector(
   endpointInternals(station, "station").events.on((event) => told.push(event));
   const { client, opened } = fakeClient();
   const connect = () =>
-    connectWebSocket(station, { url: "ws://h", identity: "CP1", client, reconnect: { backoff } });
+    connectWebSocket(station, {
+      url: "ws://h",
+      identity: "CP1",
+      client,
+      reconnect: { backoff },
+      ...(onSession !== undefined && { onSession: onSession as never }),
+    });
   /** Opens the handshake `index` with a new socket. */
   const open = (index: number) => {
     const made = clientSocket();
