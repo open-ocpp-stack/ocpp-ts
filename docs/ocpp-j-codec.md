@@ -50,10 +50,11 @@ if (sent.ok) socket.send(sent.raw);
 ```
 
 - `decodeFrame(raw, { version })` returns `{ ok: true, raw, frame }` or
-  `{ ok: false, raw, diagnostic }`. `raw` is always the input string, unchanged,
+  `{ ok: false, raw, diagnostic, value }`. `raw` is always the input string, unchanged,
   so the received text stays available as evidence. A decoded frame is equal by
   value to the parsed JSON: whitespace, key order, unicode escapes and vendor
-  fields are not normalised, and a `null` payload stays `null`.
+  fields are not normalised, and a `null` payload stays `null`. `value` is the
+  parsed JSON of a refused text, unchecked, and absent when it is not JSON.
 - `diagnostic` carries a `reason`, a human-readable `message`, the
   `messageType` when element 0 is a number, the `messageId` when element 1 is a
   string (even a refused one), and the due `response`: `{ kind: "ignore" }`,
@@ -85,6 +86,44 @@ code (`FormationViolation` for 1.6, `ProtocolError` for 2.x). The
 M0 `inspectWire` prototype and its `Frame` and `WireInspection` types were
 removed. Passive observation of frames, built on `decodeFrame`, is described
 in [wire inspection](wire-inspection.md).
+
+### The parts of a frame
+
+`decodeFrame` answers for a receiver: is this frame valid for the version, and what is
+owed for it. A log, a viewer or a trace archive asks something else, what the frame
+contains, and wants an answer for a frame that no receiver accepts
+([ADR 0022](decisions/0022-what-a-passive-consumer-reads.md)):
+
+```ts
+import { decodeFrame, readFrameParts } from "@open-ocpp-stack/ocpp-ts/wire";
+
+const result = decodeFrame('[4,"id","GenericError","boom"]', { version: "1.6" });
+if (!result.ok) {
+  result.diagnostic.reason; // "invalid-arity"
+  readFrameParts(result.value);
+  // { messageType: 4, messageId: "id", errorCode: "GenericError", errorDescription: "boom" }
+}
+```
+
+`readFrameParts(value)` takes a parsed value, such as the `frame` or the `value` of a
+result, and gives what it finds at the places of the message type, for any version:
+
+| Part                                            | Of                         | Present when                                               |
+| ----------------------------------------------- | -------------------------- | ---------------------------------------------------------- |
+| `messageType`                                   | any                        | element 0 is an integer, or its decimal text (`"3"`)       |
+| `messageId`                                     | any                        | element 1 is a string, empty or too long included          |
+| `action`                                        | CALL, SEND                 | it is a string, empty included                             |
+| `payload`                                       | CALL, CALLRESULT, SEND     | the frame has the element: any JSON value, `null` included |
+| `errorCode`, `errorDescription`, `errorDetails` | CALLERROR, CALLRESULTERROR | a string for the first two, any JSON value for the last    |
+
+It gives no verdict and invents nothing: a numeric id is absent, not converted. Elements
+past the last place are not read, nor reported, and an unknown message type has its type and id only. A
+CALL whose element 2 is an object and whose element 3 is a string is read as a
+[signed one](#signed-messages). The strings are those of the peer, of any length:
+`boundText(text, limit)` cuts them as the inspector does. A consumer whose output must
+match the text exactly, as an Open OCPP Trace record matches its `raw`, checks the type of
+element 0 and the number of elements on the value itself. A receiver never uses this
+reader to accept a frame that `decodeFrame` refuses.
 
 ### The version of a subprotocol
 

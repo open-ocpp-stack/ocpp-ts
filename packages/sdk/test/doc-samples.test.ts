@@ -59,6 +59,15 @@ const samples: readonly {
       await import("./samples/data-transfer-json.js");
     },
   },
+  {
+    doc: "docs/wire-inspection.md",
+    fixtures: ["wire-inspector.ts", "passive-validation.ts"],
+    run: async () => {
+      // This one defines a function, and calls none.
+      await import("./samples/wire-inspector.js");
+      await import("./samples/passive-validation.js");
+    },
+  },
 ];
 
 describe.each(samples)("samples of $doc", ({ doc, fixtures, run }) => {

@@ -1,13 +1,17 @@
 import type { Version } from "../model/index.js";
 import { decodeFrame } from "./decode.js";
 import { ACTION_NAME_LIMIT, boundId, boundText, isVersion, signedCallArity } from "./frames.js";
-import type { DiagnosticReason } from "./frames.js";
+import type { DecodeResult, DiagnosticReason } from "./frames.js";
 
 /** Who sent the frame, named after the peers (matches the model `Role`). */
 export type WireDirection = "station-to-csms" | "csms-to-station";
 /** How the caller obtained the text it observes; passed through, never checked. */
 export type WireEncoding = "text" | "binary" | "lossy-binary";
-export type WireCapture = "metadata" | "raw";
+/**
+ * What an observation keeps beyond the envelope: nothing, the text, bounded, or
+ * the result of the decoding, whole.
+ */
+export type WireCapture = "metadata" | "raw" | "decoded";
 
 export type WireContext = {
   readonly direction: WireDirection;
@@ -44,6 +48,13 @@ export type WireObservation = {
   readonly metadata: WireObservationMetadata;
   /** Raw capture only: the input itself, or a prefix of at most `maxRawLength` UTF-8 bytes. */
   readonly raw?: string;
+  /**
+   * Decoded capture only: the result of the one `decodeFrame` that also gave
+   * `metadata`, for a consumer that checks payloads or reads a refused frame. It
+   * holds the peer's text and payload, neither bounded nor redacted nor frozen.
+   * Absent when the context's version is unknown.
+   */
+  readonly decoded?: DecodeResult<Version>;
 };
 
 export type WireInspectorOptions = {
@@ -69,7 +80,8 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] };
  * Creates a passive observer of OCPP-J text frames. `observe` never throws,
  * never rejects and never changes the text: metadata comes from `decodeFrame`,
  * raw capture keeps the input itself or a prefix that never splits a surrogate
- * pair. Throws `TypeError` only for an invalid `maxRawLength`.
+ * pair, and decoded capture keeps the result of that same `decodeFrame`. Throws
+ * `TypeError` only for an invalid `maxRawLength`.
  */
 export function createWireInspector(options: WireInspectorOptions = {}): WireInspector {
   const {
@@ -121,8 +133,10 @@ export function createWireInspector(options: WireInspectorOptions = {}): WireIns
       }
       const { size, end } = measure(raw, limit);
       let metadata: WireObservationMetadata = {};
+      let decoded: DecodeResult<Version> | undefined;
       if (isVersion(version)) {
-        metadata = describeFrame(raw, version);
+        decoded = decodeFrame(raw, { version });
+        metadata = describeFrame(decoded);
       } else {
         report(new TypeError(`Unknown OCPP version "${String(version)}"`));
       }
@@ -140,6 +154,7 @@ export function createWireInspector(options: WireInspectorOptions = {}): WireIns
         observation.truncated = end < raw.length;
         observation.raw = observation.truncated ? raw.slice(0, end) : raw;
       }
+      if (capture === "decoded" && decoded !== undefined) observation.decoded = decoded;
       notify(Object.freeze(observation));
     } catch (error) {
       report(error);
@@ -192,8 +207,7 @@ const boundName = (name: string) => boundText(name, ACTION_NAME_LIMIT);
  * Envelope metadata from the codec's verdict; payloads are never copied, and
  * the peer's strings are bounded ({@link boundId}, {@link boundName}).
  */
-function describeFrame(raw: string, version: Version): WireObservationMetadata {
-  const result = decodeFrame(raw, { version });
+function describeFrame(result: DecodeResult<Version>): WireObservationMetadata {
   if (!result.ok) {
     const { reason, messageType, messageId } = result.diagnostic;
     const metadata: Mutable<WireObservationMetadata> = {};
