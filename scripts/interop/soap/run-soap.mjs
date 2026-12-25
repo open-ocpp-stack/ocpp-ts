@@ -1232,10 +1232,12 @@ const simulatorCell =
       scope.open();
       sdkCalls.push(outcome(action, await call(session, action, payload)));
     }
-    // The Heartbeat that TriggerMessage asks for comes after its answer.
+    // The Heartbeat that TriggerMessage asks for comes after its answer. Its
+    // handler runs before serveSoap records the answer, so the wait is on the
+    // recorded exchange, not on `received`.
     if (version === "1.6") {
       await until(
-        () => received.filter((action) => action === "Heartbeat").length > 1,
+        () => exchanges.filter(({ action }) => action === "/Heartbeat").length > 1,
         CELL_MS / 2,
         "the triggered Heartbeat",
       );
@@ -1777,14 +1779,30 @@ export const SIMULATOR_BOOT_REFUSAL_12 =
 /** The canonical 1.2 response action of a CentralSystemService operation (#55). */
 const action12 = (operation) => `urn://Ocpp/Cs/2010/08/:CentralSystemService:${operation}Response`;
 
-/** Problems unless every exchange relates to its request and every request was valid. */
-function simulatorExchanges(result, answerAction) {
+/**
+ * Problems unless the wire exchanges are `expected`, in order, each once: every
+ * request valid, answered 200 without a Fault, and each answer related to its
+ * request with `answerAction`. The wire records are checked on their own, not
+ * only through `received`, which the handler fills before the answer is sent.
+ */
+function simulatorExchanges(result, answerAction, expected) {
   const problems = [];
   if (result.refused.length > 0)
     problems.push(`the CSMS refused ${JSON.stringify(result.refused)}`);
-  if (result.answers.length !== result.exchanges.length) problems.push("an exchange is missing");
+  problems.push(
+    ...sameActions(
+      "the wire requests",
+      result.exchanges.map(({ action }) => action),
+      expected.map((action) => `/${action}`),
+    ),
+  );
+  if (result.answers.length !== expected.length) {
+    problems.push(`${result.answers.length} answers, not ${expected.length}`);
+  }
   for (const answer of result.answers) {
-    if (answer.status !== 200) problems.push(`the CSMS answered ${JSON.stringify(answer)}`);
+    if (answer.status !== 200 || answer.fault !== undefined) {
+      problems.push(`the CSMS answered ${JSON.stringify(answer)}`);
+    }
   }
   for (const exchange of result.exchanges) {
     if (exchange.messageId === undefined || exchange.relatesTo !== exchange.messageId) {
@@ -1832,7 +1850,11 @@ function simulatorCallbacks(result, version, expected, answerAction) {
  * as SIMULATOR_OUTCOMES_16 says, its GetCompositeSchedule answer refused.
  */
 export function simulator16(result) {
-  const problems = simulatorExchanges(result, (operation) => `/${operation}Response`);
+  const problems = simulatorExchanges(
+    result,
+    (operation) => `/${operation}Response`,
+    SIMULATOR_RECEIVED_16,
+  );
   if (result.received.join(",") !== SIMULATOR_RECEIVED_16.join(",")) {
     problems.push(`the CSMS handled ${result.received.join(",")}`);
   }
@@ -1849,7 +1871,11 @@ export function simulator16(result) {
  * as SIMULATOR_OUTCOMES_15 says, its UnlockConnector answer refused.
  */
 export function simulator15(result) {
-  const problems = simulatorExchanges(result, (operation) => `/${operation}Response`);
+  const problems = simulatorExchanges(
+    result,
+    (operation) => `/${operation}Response`,
+    SIMULATOR_RECEIVED_15,
+  );
   if (result.received.join(",") !== SIMULATOR_RECEIVED_15.join(",")) {
     problems.push(`the CSMS handled ${result.received.join(",")}`);
   }
@@ -1867,7 +1893,7 @@ export function simulator15(result) {
  * refuses as `action-mismatch`.
  */
 export function simulator12(result) {
-  const problems = simulatorExchanges(result, action12);
+  const problems = simulatorExchanges(result, action12, ["BootNotification"]);
   if (result.received.join(",") !== "BootNotification") {
     problems.push(`the CSMS handled ${result.received.join(",")}`);
   }

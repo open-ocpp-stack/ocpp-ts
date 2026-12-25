@@ -935,6 +935,17 @@ describe("simulator16", () => {
     ["a response unrelated", (r) => (r.exchanges[2].relatesTo = "uuid:other")],
     ["a response of another action", (r) => (r.exchanges[4].answerAction = "/HeartbeatResponse")],
     ["the triggered Heartbeat missing", (r) => r.received.pop()],
+    ["a request and its answer missing", (r) => (r.answers.pop(), r.exchanges.pop())],
+    ["no wire exchange at all", (r) => ((r.answers = []), (r.exchanges = []))],
+    [
+      "two wire requests swapped",
+      (r) => ([r.exchanges[0], r.exchanges[1]] = [r.exchanges[1], r.exchanges[0]]),
+    ],
+    ["a wire request substituted", (r) => (r.exchanges[8].action = "/Heartbeat")],
+    [
+      "an answer with a Fault",
+      (r) => (r.answers[1] = { status: 200, fault: { code: "Receiver" } }),
+    ],
     ["a request more", (r) => r.received.push("Heartbeat")],
     ["an error of the simulator", (r) => r.simulator.push("[OCPP] SOAP Heartbeat failed")],
     ["UnlockConnector refused", (r) => (r.sdkCalls[0] = { action: "UnlockConnector", ok: false })],
@@ -965,6 +976,17 @@ describe("simulator15", () => {
     ["a response unrelated", (r) => (r.exchanges[2].relatesTo = "uuid:other")],
     ["a response of another action", (r) => (r.exchanges[4].answerAction = "/HeartbeatResponse")],
     ["a request less", (r) => r.received.splice(8, 1)],
+    ["a request and its answer missing", (r) => (r.answers.pop(), r.exchanges.pop())],
+    ["no wire exchange at all", (r) => ((r.answers = []), (r.exchanges = []))],
+    [
+      "two wire requests swapped",
+      (r) => ([r.exchanges[0], r.exchanges[1]] = [r.exchanges[1], r.exchanges[0]]),
+    ],
+    ["a wire request substituted", (r) => (r.exchanges[8].action = "/Heartbeat")],
+    [
+      "an answer with a Fault",
+      (r) => (r.answers[1] = { status: 200, fault: { code: "Receiver" } }),
+    ],
     ["a request more", (r) => r.received.push("Heartbeat")],
     ["an error of the simulator", (r) => r.simulator.push("[OCPP] SOAP Heartbeat failed")],
     ["UnlockConnector answered", (r) => (r.sdkCalls[0] = { action: "UnlockConnector", ok: true })],
@@ -991,6 +1013,12 @@ describe("simulator12", () => {
       (r) => (r.exchanges[0].answerAction = "/BootNotificationResponse"),
     ],
     ["a request more", (r) => r.received.push("StatusNotification")],
+    ["no wire exchange at all", (r) => ((r.answers = []), (r.exchanges = []))],
+    [
+      "a wire request more",
+      (r) => (r.exchanges.push(r.exchanges[0]), r.answers.push(r.answers[0])),
+    ],
+    ["the wire request substituted", (r) => (r.exchanges[0].action = "/Heartbeat")],
     ["no refusal logged", (r) => (r.simulator = [])],
     ["another error logged", (r) => r.simulator.push("[OCPP] SOAP Heartbeat failed")],
     [
