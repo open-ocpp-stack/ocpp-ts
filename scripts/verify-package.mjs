@@ -1102,6 +1102,7 @@ try {
     "rpc/ports",
     "rpc/same-json",
     "rpc/session",
+    "rpc/unchecked-reply",
     "testing/faults",
     "testing/seeded-ids",
     "testing/virtual-time",

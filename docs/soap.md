@@ -475,6 +475,11 @@ dialect, typed by `CallAction<"1.2" | "1.5", sender, "soap">` and their payload 
 | 1.2     | `urn://Ocpp/Cs/2010/08/` | `urn://Ocpp/Cp/2010/08/` | 9, 9                       |
 | 1.5     | `urn://Ocpp/Cs/2012/06/` | `urn://Ocpp/Cp/2012/06/` | 10, 15                     |
 
+The 1.2 WSDLs declare no `maxLength`: every text is an `xs:string`. The lengths of the 1.2
+specification, such as the 15 characters of an `idTag`, are therefore not checked on SOAP, where the
+WSDL decides: a longer one is sent, and is valid. On JSON, `specificationDivergences` tells or refuses them
+([specification divergences](validation.md#specification-divergences)).
+
 Two constructs are new:
 
 - **The 1.2 response actions.** The 1.2 WSDLs declare a `wsaw:Action` on every input

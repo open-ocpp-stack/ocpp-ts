@@ -57,7 +57,8 @@ type ToldFailure = Omit<SessionFailure, "diagnostics"> & {
  *
  * - `valid`: neither refuses it.
  * - `tolerated`: validation refuses it, and something accepts it all the same: a
- *   compatibility rule, the handler of `onInvalidCall` or `submitUnchecked`.
+ *   compatibility rule, the handler of `onInvalidCall`, `submitUnchecked` or an
+ *   unchecked reply. An error with a code of no edition has no `failure`.
  * - `refused`: by the codec, with its `reason`, or by the session. `code` is the OCPP
  *   error code of the refusal, sent when the peer is owed an answer.
  * - `unchecked`: the session gave no verdict, as for the copy of a CALL or a reply

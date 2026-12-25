@@ -21,6 +21,8 @@ export type {
 } from "./handlers.js";
 export { callError } from "./call-error.js";
 export type { CallError } from "./call-error.js";
+export { uncheckedCallError, uncheckedResponse } from "./unchecked-reply.js";
+export type { UncheckedReply } from "./unchecked-reply.js";
 export {
   call,
   claimFrames,

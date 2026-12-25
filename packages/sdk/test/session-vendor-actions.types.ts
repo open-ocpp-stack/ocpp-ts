@@ -22,6 +22,7 @@ import type {
   Result,
   RpcErrorCode,
   Session,
+  UncheckedReply,
   SessionOf,
 } from "../src/index.js";
 import { defineAction } from "../src/validation/index.js";
@@ -92,7 +93,8 @@ export type OperationTypes = [
       ) =>
         | PingResponse
         | CallError<RpcErrorCode<"2.1">>
-        | Promise<PingResponse | CallError<RpcErrorCode<"2.1">>>
+        | UncheckedReply
+        | Promise<PingResponse | CallError<RpcErrorCode<"2.1">> | UncheckedReply>
     >
   >,
   Expect<

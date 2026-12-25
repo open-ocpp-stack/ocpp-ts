@@ -121,6 +121,32 @@ function refusedMessageOf(
   };
 }
 
+/** The text of a frame. Throws when the codec refuses it. */
+function textOf(message: OutboundMessage, version: Version): string {
+  // `encodeFrame` checks the frame against its version at runtime.
+  const encoded = encodeFrame(frameOf(message) as EncodableFrame<Version>, { version });
+  if (!encoded.ok) throw new TypeError(`Expected a serializable OCPP frame: ${encoded.message}`);
+  return encoded.raw;
+}
+
+/** The text of an error whose code and description may be any text. Throws as `textOf`. */
+function anyErrorOf(
+  message: Extract<OutboundMessage, { kind: "error" }>,
+  version: Version,
+): string {
+  const { code, description } = message as {
+    readonly code: unknown;
+    readonly description: unknown;
+  };
+  if (typeof code !== "string" || typeof description !== "string") {
+    throw new TypeError("Expected the code and the description of an error to be strings");
+  }
+  // The codec checks all the rest, on an error that every edition defines.
+  const raw = textOf({ ...message, code: "InternalError", description: "" }, version);
+  const [type, messageId, , , details] = JSON.parse(raw) as readonly unknown[];
+  return JSON.stringify([type, messageId, code, description, details]);
+}
+
 /**
  * `raw` as the application sees it. What is decoded of it is a frozen copy, made when
  * it is read: `decoded` itself is what the session goes on with. From `handOver` on, the
@@ -145,15 +171,12 @@ function receivedFrame(raw: string, decoded: DecodeResult<Version>, version: Ver
  */
 export function createJsonChannel(transport: Transport, version: Version): Channel {
   return {
-    encode(message) {
+    encode(message, unchecked) {
       try {
-        // `encodeFrame` checks the frame against its version at runtime.
-        const frame = frameOf(message) as EncodableFrame<Version>;
-        const encoded = encodeFrame(frame, { version });
-        if (!encoded.ok) {
-          throw new TypeError(`Expected a serializable OCPP frame: ${encoded.message}`);
-        }
-        const { raw } = encoded;
+        const raw =
+          unchecked && message.kind === "error"
+            ? anyErrorOf(message, version)
+            : textOf(message, version);
         const payload: unknown = (JSON.parse(raw) as readonly unknown[]).at(-1);
         return { ok: true, value: { raw, payload } };
       } catch (cause) {

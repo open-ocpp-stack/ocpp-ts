@@ -557,6 +557,7 @@ it("the engine reaches no session, no binding and nothing of its consumers", () 
       "outbound",
       "ports",
       "same-json",
+      "unchecked-reply",
     ].map((name) => `rpc/${name}.ts`),
   );
   const layers = new Set([...reached].map((path) => path.split("/")[0]));

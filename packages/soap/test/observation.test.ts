@@ -1,7 +1,14 @@
 // The messages that a SOAP endpoint observes (#428, ADR 0024): the envelopes of its
 // session, the Faults that its channel writes by itself included.
 import { describe, expect, it } from "vite-plus/test";
-import { call, onCall, onEvent } from "@open-ocpp-stack/ocpp-ts/rpc";
+import {
+  call,
+  onCall,
+  onEvent,
+  submitUnchecked,
+  uncheckedCallError,
+  uncheckedResponse,
+} from "@open-ocpp-stack/ocpp-ts/rpc";
 import type { SessionEvent } from "@open-ocpp-stack/ocpp-ts/rpc";
 import { createVirtualTime } from "../../sdk/src/testing/index.js";
 import type { SoapFetch } from "../src/channel.js";
@@ -167,6 +174,49 @@ describe("the messages of a SOAP endpoint", () => {
         ...valid,
       },
     ]);
+  });
+
+  it("are the replies that are not checked, when an envelope can carry them", async () => {
+    const { session, handle, trace } = station(booted, "raw");
+    const replies = [
+      uncheckedResponse({ status: "Perhaps" }),
+      uncheckedCallError("Custom"),
+      uncheckedResponse({ status: "Accepted", other: 1 }),
+    ];
+    onCall(session, "Reset", () => replies.shift()!);
+    const answers: string[] = [];
+    for (const messageId of ["urn:a", "urn:b", "urn:c"]) {
+      answers.push((await handle(requestOf({ messageId }).request)).body!);
+    }
+    expect(answers[0]).toContain("Perhaps");
+    expect(answers[1]).toContain("Custom");
+    // An element that the WSDL has not: InternalError, as for any response.
+    expect(answers[2]).toContain("InternalError");
+    const outgoing = trace().filter(({ direction }) => direction === "outgoing");
+    const failure = { diagnostics: [{ instancePath: "/status", keyword: "enumeration" }] };
+    expect(outgoing).toMatchObject([
+      { ...base, messageType: 3, verdict: { kind: "tolerated", failure } },
+      { ...base, messageType: 4, errorCode: "Custom", ...valid },
+      { ...base, messageType: 4, errorCode: "InternalError", ...valid },
+    ]);
+  });
+
+  it("are not the requests that no envelope can carry, whose operation has the failure", async () => {
+    const { session, sent } = station(booted, "raw");
+    const refused = submitUnchecked(session, "BootNotification", { ...boot, other: 1 });
+    expect(refused.failure).toMatchObject({ action: "BootNotification", kind: "request" });
+    await expect(refused.outcome).resolves.toEqual({
+      ok: false,
+      error: { kind: "invalid-payload", failure: refused.failure },
+    });
+    expect(sent).toEqual([]);
+    const carried = submitUnchecked(session, "BootNotification", {
+      ...boot,
+      chargePointModel: "x".repeat(21),
+    });
+    expect(carried.failure?.diagnostics).toMatchObject([{ keyword: "maxLength" }]);
+    await expect(carried.outcome).resolves.toMatchObject({ ok: true });
+    expect(sent).toHaveLength(1);
   });
 
   it("are the Faults that end a request without its reply", async () => {

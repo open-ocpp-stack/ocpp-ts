@@ -16,6 +16,8 @@ import {
   send,
   submit,
   submitUnchecked,
+  uncheckedCallError,
+  uncheckedResponse,
 } from "../src/index.js";
 import { defineCompatibilityProfile } from "../src/compatibility/index.js";
 import type { EndpointEvent, HandlerLimits, SessionEvent } from "../src/index.js";
@@ -379,6 +381,32 @@ describe.each(["1.6", "2.0.1", "2.1"] as const)("the verdict on a CALL, on %s", 
         verdict,
       },
     ]);
+  });
+
+  it("is tolerated in a reply that is not checked, valid or not", async () => {
+    const station = peer(version);
+    const replies = [
+      uncheckedResponse({ status: "?" }),
+      uncheckedResponse(accepted),
+      uncheckedCallError("Custom"),
+      uncheckedCallError("InternalError"),
+    ];
+    untyped(onCall, station.session, "Reset", () => replies.shift());
+    for (const id of ["a", "b", "c", "d"]) await station.receive([2, id, "Reset", reset(version)]);
+    const outgoing = station.trace().filter(({ direction }) => direction === "outgoing");
+    const reply = { direction: "outgoing", action: "Reset" };
+    expect(outgoing).toMatchObject([
+      {
+        ...reply,
+        messageType: 3,
+        raw: '[3,"a",{"status":"?"}]',
+        verdict: { kind: "tolerated", failure: failure(enumCode, "/status") },
+      },
+      { ...reply, messageType: 3, verdict: { kind: "valid" } },
+      { ...reply, messageType: 4, errorCode: "Custom" },
+      { ...reply, messageType: 4, errorCode: "InternalError", verdict: { kind: "valid" } },
+    ]);
+    expect(outgoing[2]!.verdict).toEqual({ kind: "tolerated" });
   });
 
   it("is tolerated when a compatibility rule makes it valid, and refused in audit", async () => {
