@@ -1262,7 +1262,9 @@ Of `claimFrames`:
 - A claimed frame is neither answered, handled nor matched, and gives no `frame`, `refused-frame` nor
   `late-response`. A claimed CALL is the application's to answer, with `sendRaw`. A claimed reply to a
   CALL of the session leaves it in flight, until its deadline.
-- `decoded` is what the session goes on with when the frame is not claimed: do not change it.
+- The frame is frozen, and `decoded` is a copy, frozen at every depth: nothing that `claim` does to it
+  changes what the session goes on with. The copy is made when `decoded` is first read, so a `claim` that
+  reads `raw` alone costs none, nor does a session without a `claim`.
 
 Either gives a `raw-frame` [event](#events), and a [`message-observed`](#observed-messages) one, with
 the text and the verdict `unchecked`, on an endpoint that observes its messages.

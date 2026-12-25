@@ -58,7 +58,7 @@ The raw frames follow the same line, on a JSON session:
 - `sendRaw(session, text)` writes a text in its turn, through the queue and within its bounds. The
   session neither reads it nor expects a reply.
 - `claimFrames(session, claim)` asks the application first of each frame received, with its text and
-  its one decoding. A claimed frame is out of the session: no answer, no correlation, no
+  a frozen copy of its one decoding, made when it is read. A claimed frame is out of the session: no answer, no correlation, no
   `late-response`.
 - Both are told as `raw-frame`.
 
@@ -103,6 +103,8 @@ session does not guess it: a raw text may repeat an id, hold none, or be a reply
 
 - `session-invalid-calls.test.ts` and `session-invalid-calls.types.ts`.
 - `session-raw-frames.test.ts` and `session-raw-frames.types.ts`.
+- `websocket-raw-frames.test.ts`: a raw exchange beside ordinary CALLs over a real socket, from each role on
+  1.6, 2.0.1 and 2.1.
 - `rpc-inbound.test.ts`, `session-validation.test.ts` and `session-frames.test.ts`: the strict
   answers, unchanged.
 - `doc-samples.test.ts`: the samples of [relaxed validation](../rpc.md#relaxed-validation) and

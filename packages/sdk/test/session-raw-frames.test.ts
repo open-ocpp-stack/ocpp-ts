@@ -207,6 +207,70 @@ describe("claimFrames", () => {
     expect(told()).toMatchObject([{ type: "frame" }, { type: "late-response" }]);
   });
 
+  it.each([
+    ["returns false", () => false],
+    [
+      "throws",
+      () => {
+        throw new Error("no");
+      },
+    ],
+  ])("gives a frozen copy, which leaves the session its own frame when it %s", async (_, end) => {
+    const { session, receive, told, written } = open();
+    const requests: unknown[] = [];
+    onCall(session, "Reset", (request) => {
+      requests.push(request);
+      return accepted as never;
+    });
+    const changes: boolean[] = [];
+    untyped(claimFrames, session, (frame: ReceivedFrame) => {
+      const { decoded } = frame;
+      const parts = (decoded.ok ? decoded.frame : decoded.value) as unknown[];
+      const holder = decoded.ok ? decoded : decoded.diagnostic;
+      changes.push(
+        Reflect.set(frame, "raw", "[]"),
+        Reflect.set(frame, "decoded", undefined),
+        Reflect.set(decoded, "ok", !decoded.ok),
+        Reflect.set(holder, decoded.ok ? "frame" : "messageId", "other"),
+        Reflect.set(parts, 1, "other"),
+        Reflect.set(parts[3] as object, "type", "Hard"),
+      );
+      expect(() => parts.push("more")).toThrow(TypeError);
+      expect(frame.decoded).toBe(decoded);
+      return end();
+    });
+    await receive([2, "a", "Reset", { type: "Soft" }]);
+    // Refused by the codec, for a payload that is an array.
+    await receive([2, "b", "Reset", ["Soft"]]);
+    expect(changes).toEqual(Array.from({ length: 12 }, () => false));
+    expect(requests).toEqual([{ type: "Soft" }]);
+    expect(written).toEqual([
+      '[3,"a",{"status":"Accepted"}]',
+      expect.stringMatching(/^\[4,"b","FormationViolation"/),
+    ]);
+    expect(told().filter(({ type }) => type === "refused-frame")).toMatchObject([
+      { messageId: "b" },
+    ]);
+  });
+
+  it("leaves the request of a handler writable, and tells the text all the same", async () => {
+    const { session, receive } = open();
+    const seen: ReceivedFrame[] = [];
+    claimFrames(session, (frame) => {
+      seen.push(frame);
+      return false;
+    });
+    const changed: unknown[] = [];
+    onCall(session, "Reset", (request) => {
+      changed.push(Reflect.set(request, "type", "Hard"), request.type);
+      return accepted as never;
+    });
+    await receive([2, "a", "Reset", { type: "Soft" }]);
+    expect(changed).toEqual([true, "Hard"]);
+    // Read only now, after the handler has changed its own.
+    expect(seen[0]!.decoded).toMatchObject({ frame: [2, "a", "Reset", { type: "Soft" }] });
+  });
+
   it("is one function at a time, and none after the end", async () => {
     const { session, listener, receive } = open();
     const seen: unknown[] = [];

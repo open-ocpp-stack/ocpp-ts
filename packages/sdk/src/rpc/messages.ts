@@ -114,10 +114,13 @@ export interface TextHead {
   readonly code?: string;
 }
 
-/** A text received on a session, before the session does anything of it. */
+/** A text received on a session, before the session does anything of it. Frozen. */
 export interface ReceivedFrame {
   readonly raw: string;
-  /** What `decodeFrame` makes of it, for the version of the session. Not to be changed. */
+  /**
+   * What `decodeFrame` makes of it, for the version of the session: a copy, frozen at
+   * every depth and made when it is first read. The session goes on with its own.
+   */
   readonly decoded: DecodeResult<Version>;
 }
 

@@ -1,4 +1,5 @@
 // The OCPP-J side of a session: the only file of `rpc` that knows its frames.
+import { deepFreeze } from "../model/deep-freeze.js";
 import type { Version } from "../model/index.js";
 import { isObject, signedCallArity, versionRules } from "../wire/frames.js";
 import { decodeFrame, encodeFrame, readFrameParts } from "../wire/index.js";
@@ -8,6 +9,7 @@ import type {
   Channel,
   InboundMessage,
   OutboundMessage,
+  ReceivedFrame,
   RefusedMessage,
   TextHead,
 } from "./messages.js";
@@ -120,6 +122,24 @@ function refusedMessageOf(
 }
 
 /**
+ * `raw` as the application sees it. What is decoded of it is a frozen copy, made when
+ * it is read: `decoded` itself is what the session goes on with. From `handOver` on, the
+ * session may change it, and the copy is that of the text.
+ */
+function receivedFrame(raw: string, decoded: DecodeResult<Version>, version: Version) {
+  let source: DecodeResult<Version> | undefined = decoded;
+  let copy: DecodeResult<Version> | undefined;
+  const frame: ReceivedFrame = Object.freeze({
+    raw,
+    get decoded() {
+      copy ??= deepFreeze(source ? structuredClone(source) : decodeFrame(raw, { version }));
+      return copy;
+    },
+  });
+  return { frame, handOver: () => void (source = undefined) };
+}
+
+/**
  * Carries the messages of one connection as OCPP-J frames. Signed CALLs (P4
  * §7.1), valid or malformed, are not supported (#54): they are dropped.
  */
@@ -155,7 +175,9 @@ export function createJsonChannel(transport: Transport, version: Version): Chann
           const { claim } = listener;
           if (claim) {
             const head = headOf(decoded.ok ? decoded.frame : decoded.value);
-            if (claim({ raw, decoded }, head)) return;
+            const { frame, handOver } = receivedFrame(raw, decoded, version);
+            if (claim(frame, head)) return;
+            handOver();
           }
           const message = decoded.ok
             ? messageOf(decoded.frame, raw)
