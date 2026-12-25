@@ -91,6 +91,12 @@ errata. See [reference sources](docs/reference-sources.md) for what mirrors,
 guides and proposals may be used for, and how to label vendor behavior,
 implementation policy and unverified interpretation.
 
+## TypeScript
+
+Follow the [TypeScript rules](CONTRIBUTING.md#typescript). Before proposing a refactoring
+of the generic types, a lint rule or a compiler option, look for it in the
+[audit](docs/research/typescript-api-audit.md): it may have been measured and refused.
+
 ## Tests
 
 Add a focused regression test for behavior changes, and positive and negative

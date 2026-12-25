@@ -43,6 +43,26 @@ part of a message.
 GitHub does not enforce these rules on this plan. The
 [merge policy](docs/merge-policy.md) gives the details and the ruleset to apply.
 
+## TypeScript
+
+The [audit of the TypeScript API](docs/research/typescript-api-audit.md) gives the reasons.
+
+- **Inference first.** A caller writes no type argument and no cast in ordinary use. Before
+  adding a type parameter, write the call that needs it.
+- **Validate at the boundary.** What comes from a peer, a file or an application is
+  `unknown` until a check has read it. A generated type does not prove that a payload is
+  valid.
+- **Justify an assertion.** `as`, `!` and `any` are allowed where the compiler cannot follow
+  a check that the code has made. When that check is not in view, a comment names it.
+  Never use one to silence an error that a caller would then meet.
+- **Test the type.** A change of a public type has a positive test and a negative one, with
+  `// @ts-expect-error <reason>`, in `packages/sdk/test/*.types.ts`. `package:verify` runs
+  them on the packed declarations.
+- **Export what a declaration names.** An application that exports a value of the SDK must
+  be able to emit its declarations: a type that appears in one is public.
+- **Mind the errors and the cost.** Read the message a wrong call gives. For a change of the
+  generic types of sessions, compare the instantiations before and after.
+
 ## Changelog
 
 Record notable user-facing changes in the [changelog](CHANGELOG.md) under
