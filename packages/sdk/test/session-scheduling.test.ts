@@ -526,7 +526,7 @@ it("a SEND leaves while CALLs wait, and one is unanswered", async () => {
   await x.settle();
   const sent = send(sender, "NotifyPeriodicEventStream", stream);
   await x.settle();
-  expect(await sent).toMatchObject({ ok: true, value: { written: true } });
+  expect(await sent).toMatchObject({ ok: true, value: { taken: true } });
   expect(received).toEqual([stream]);
   expect(x.sent()).toEqual([
     [2, "DataTransfer"],

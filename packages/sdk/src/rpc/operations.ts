@@ -94,7 +94,7 @@ export interface WriteReceipt {
    * it was written: a socket that does not tell when it wrote may still
    * hold it unsent.
    */
-  readonly written: true;
+  readonly taken: true;
 }
 
 /** What `callResultError` wrote: `replaced` when InternalError took the place of the error given. */

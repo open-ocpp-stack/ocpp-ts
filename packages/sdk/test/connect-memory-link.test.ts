@@ -383,9 +383,9 @@ describe("a lost frame", () => {
 
   it("is not seen by the station that sent a SEND", async () => {
     const { time, received, station } = connected21(faulty("station", 0, { kind: "drop" }));
-    const written = { ok: true, value: { written: true } };
-    expect(await send(station, "NotifyPeriodicEventStream", stream(1))).toMatchObject(written);
-    expect(await send(station, "NotifyPeriodicEventStream", stream(2))).toMatchObject(written);
+    const receipt = { ok: true, value: { taken: true } };
+    expect(await send(station, "NotifyPeriodicEventStream", stream(1))).toMatchObject(receipt);
+    expect(await send(station, "NotifyPeriodicEventStream", stream(2))).toMatchObject(receipt);
     await time.advance(LONG_MS);
     expect(received).toEqual([2]);
   });

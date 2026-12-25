@@ -69,7 +69,7 @@ describe("functional API", () => {
     });
     expect(result).toMatchObject({
       ok: true,
-      value: { messageId: expect.any(String), written: true },
+      value: { messageId: expect.any(String), taken: true },
     });
     await expect(received).resolves.toBe("10");
     finish();
@@ -78,7 +78,7 @@ describe("functional API", () => {
     expect(inboundTypes).toEqual([]);
   });
 
-  it("waits for local transport completion before reporting SEND written", async () => {
+  it("waits for local transport completion before the receipt of a SEND", async () => {
     let resolveWrite!: () => void;
     const write = new Promise<void>((resolve) => {
       resolveWrite = resolve;
@@ -103,7 +103,7 @@ describe("functional API", () => {
     expect(settled).toBe(false);
     expect(events).toEqual([]);
     resolveWrite();
-    await expect(sending).resolves.toMatchObject({ ok: true, value: { written: true } });
+    await expect(sending).resolves.toMatchObject({ ok: true, value: { taken: true } });
     expect(events).toEqual(["outgoing"]);
   });
 

@@ -584,8 +584,8 @@ const rpcExchangeResult = {
   1.6: exchanged("unsupported-action", "unsupported-version"),
   "2.0.1": exchanged("unsupported-action", "unsupported-version"),
   2.1: exchanged(
-    { written: true, received: [[{ t: 0, v: "1" }]] },
-    { receipt: { written: true, replaced: false }, refused: [["Heartbeat", "FormatViolation"]] },
+    { taken: true, received: [[{ t: 0, v: "1" }]] },
+    { receipt: { taken: true, replaced: false }, refused: [["Heartbeat", "FormatViolation"]] },
   ),
 };
 // A script whose process has not ended by itself by then fails.

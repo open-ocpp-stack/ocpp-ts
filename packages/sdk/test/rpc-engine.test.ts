@@ -163,7 +163,7 @@ describe("an engine over any channel", () => {
     const station = open("station");
     await expect(station.engine.send(stream, streamed)).resolves.toEqual({
       ok: true,
-      value: { messageId: "1", written: true },
+      value: { messageId: "1", taken: true },
     });
     const message = { kind: "send", messageId: "1", action: stream, payload: streamed } as const;
     expect(station.written).toEqual([message]);

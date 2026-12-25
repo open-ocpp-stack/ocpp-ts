@@ -26,7 +26,8 @@ its code, description and details. Invalid session identity and invalid handler
 registration throw as programmer errors.
 
 OCPP 2.1 `send` resolves with a local write receipt containing `messageId` and
-`written` once the transport reports write completion. The promise that the
+`taken: true` once the transport has taken the text; the field was `written`
+until [#295](https://github.com/open-ocpp-stack/ocpp-ts/issues/295). The promise that the
 memory transport returns for a write is fulfilled once the link has taken the
 serialized frame, before the peer receives it and even if the link then loses
 it. The session learns of it in a later microtask: the peer may receive the

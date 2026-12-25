@@ -1068,7 +1068,7 @@ export async function play(version: Edition, scenario: Scenario, seeds = { stati
     must(text !== undefined && !text.refused, "not written:", marker);
     const { messageId } = text;
     if (one.kind === "send") {
-      must(isDeepStrictEqual(result.value, { messageId, written: true }), "receipt", result);
+      must(isDeepStrictEqual(result.value, { messageId, taken: true }), "receipt", result);
       return;
     }
     const [first] = replies(one, messageId).sort((one, other) => one.at - other.at);

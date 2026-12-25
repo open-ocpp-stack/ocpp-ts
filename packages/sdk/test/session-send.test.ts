@@ -38,7 +38,7 @@ const failed = (error: object) => ({ ok: false, error });
 const unknown = (reason: string, rest: object = {}) =>
   failed({ kind: "outcome-unknown", reason, ...rest });
 const canceled = (cause: unknown) => failed({ kind: "canceled", cause });
-const receipt = { ok: true, value: { messageId: expect.any(String) as string, written: true } };
+const receipt = { ok: true, value: { messageId: expect.any(String) as string, taken: true } };
 const listeners = (signal: AbortSignal) => getEventListeners(signal, "abort");
 
 interface Receipt {
@@ -141,7 +141,7 @@ describe("the receipt of a SEND", () => {
     await x.settle();
     expect([x.writes.length, settled, x.events]).toEqual([1, [], []]);
     await x.handOver(0);
-    expect(settled).toEqual([{ ok: true, value: { messageId: "1", written: true } }]);
+    expect(settled).toEqual([{ ok: true, value: { messageId: "1", taken: true } }]);
     expect(x.events).toEqual([
       { type: "frame", direction: "outgoing", messageType: 6, messageId: "1" },
     ]);

@@ -306,7 +306,7 @@ it("a 2.1 station sends a SEND, which nothing answers, between CALLs", async () 
   const after = station.call("Heartbeat", {});
   await time.advance(0);
   const outcome = await sent;
-  expect(outcome).toEqual({ ok: true, value: { messageId: expect.any(String), written: true } });
+  expect(outcome).toEqual({ ok: true, value: { messageId: expect.any(String), taken: true } });
   expect(received).toEqual([payload]);
   expect(station.sent()[1]).toEqual([6, outcome.value.messageId, action, payload]);
   for (const call of [before, after]) {

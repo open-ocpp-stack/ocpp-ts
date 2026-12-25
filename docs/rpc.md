@@ -110,7 +110,7 @@ errors throw ([ADR 0001](decisions/0001-functional-session-api.md)).
 | `createStation`, `createCsms` | The endpoint.                                                                                                                                      | For its `limits` and `deadlines`: `TypeError` if one is not an object, `RangeError` if a limit is not a safe integer from 0, or a deadline a number from 0 or `null`. For its `middleware` and `handlers`: `TypeError` ([limits](#limits)). | Not a promise                  |
 | `submit`                      | At once, the [operation](#states-of-an-operation) `{ messageId, state, outcome, cancel }`. `outcome` is a promise of a `Result` and never rejects. | `TypeError`: the session was not negotiated, a schema of its offer is malformed, or an option is not of its type. `RangeError`: a deadline. `Error`: `ids` gave 16 ids in a row that are used. What a port or the signal throws.            | Never                          |
 | `call`                        | The `outcome` of `submit`.                                                                                                                         | As `submit`, and at once: not through the promise.                                                                                                                                                                                          | Never                          |
-| `send`                        | A promise of a `Result` with the receipt `{ messageId, written: true }`.                                                                           | Never                                                                                                                                                                                                                                       | With what `submit` would throw |
+| `send`                        | A promise of a `Result` with the receipt `{ messageId, taken: true }`.                                                                             | Never                                                                                                                                                                                                                                       | With what `submit` would throw |
 | `callResultError`             | The receipt of `send` with `replaced` ([refusing a valid response](#refusing-a-valid-response)).                                                   | Never                                                                                                                                                                                                                                       | As `send`                      |
 | `onCall`                      | A function that removes the handler.                                                                                                               | `TypeError`: not negotiated, the handler is not a function, or the peer may not send the action. `Error`: it already has a handler.                                                                                                         | Not a promise                  |
 | `onSend`                      | As `onCall`.                                                                                                                                       | As `onCall`.                                                                                                                                                                                                                                | Not a promise                  |
@@ -124,7 +124,7 @@ errors throw ([ADR 0001](decisions/0001-functional-session-api.md)).
 - `send` takes a `signal` too, and `deadlines` with `writeMs` only: the other deadlines do not
   compile, and are not read. An invalid option rejects before anything is queued.
 - `send` is for the SEND actions of a 2.1 station. Its receipt says that the
-  transport took the text: `written: true` means that, not that the peer or the socket
+  transport took the text: `taken: true` means that, not that the peer or the socket
   confirmed the text was written. A socket that does not tell when it wrote may still hold
   it unsent ([WebSocket limits](websocket.md#limits)).
 - There is one handler per action. Removing a handler twice does nothing more.
@@ -631,7 +631,7 @@ export async function authorize(
   table of 2.1 (P4-21 §4.2.3: the code "MUST contain a string from" it). Other sessions and
   codes do not compile.
 - It resolves to the receipt of [`send`](#functions) with `replaced`,
-  `{ messageId, written: true, replaced }`: the transport took the text, and nothing is known
+  `{ messageId, taken: true, replaced }`: the transport took the text, and nothing is known
   of the peer. The CALL keeps its outcome.
 - The id must be that of a CALL of this session whose CALLRESULT gave the caller its value, among
   the last 256 such CALLs of the connection not yet refused. The limit counts the CALLs settled
