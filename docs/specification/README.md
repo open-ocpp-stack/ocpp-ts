@@ -54,6 +54,7 @@ it, that sweeps its paths and editions.
 ## Implemented on main
 
 M3 is complete in [0.0.1-alpha.3](https://github.com/open-ocpp-stack/ocpp-ts/releases/tag/v0.0.1-alpha.3).
+M4 is complete in [0.0.1-alpha.4](https://github.com/open-ocpp-stack/ocpp-ts/releases/tag/v0.0.1-alpha.4).
 The [interoperability matrix](../interop/README.md#supported-runtime-and-interoperability-matrix)
 links tested capabilities and runtime limitations to executable evidence.
 SOAP and Lab remain planned in the [M4 handoff](../../ROADMAP.md#m4-execution-handoff).
