@@ -101,7 +101,12 @@ None changes the SDK:
   date would go unseen, except in the cited sections, which were read again.
 - **Stricter than the schema.** E21 §2.47, of 2026-06, says that
   `pctMaxDischargePower` of `LimitMaxDischargeType` "should be treated as a
-  required field". The 2.1 schema keeps it optional, and so does the validator.
+  required field". The 2.1 schema keeps it optional, and so does the validator:
+  [#398](https://github.com/open-ocpp-stack/ocpp-ts/issues/398) tracks this gap.
+- **No conformance claim.** The review shows that these errata require no change to
+  the SDK and that its citations hold. It does not establish conformance to
+  them, which is for the M6 conformance matrix
+  ([#38](https://github.com/open-ocpp-stack/ocpp-ts/issues/38)) to state.
 
 ## Manifest shape
 
