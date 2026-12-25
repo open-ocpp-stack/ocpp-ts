@@ -72,6 +72,7 @@ for (const [start, target, entries, expected] of [
   ["lab/index.ts", "validation/v16.ts", [], /Lab/],
   ["rpc/index.ts", "lab/connection.ts", [], /SDK outside the Lab/],
   ["transports/http-body.ts", "rpc/ports.ts", [], /HTTP body/],
+  ["index.ts", "rpc/testing.ts", ["index.ts"], /SDK outside the RPC testing entry point/],
 ]) {
   test("rejects a transitive edge from " + start + " to " + target, () => {
     const graph = new Map([

@@ -11,14 +11,16 @@ import {
   events,
   onCall,
   onEvent,
-  onInvalidCall,
   onSend,
   send,
   submit,
+} from "../src/index.js";
+import {
+  onInvalidCall,
   submitUnchecked,
   uncheckedCallError,
   uncheckedResponse,
-} from "../src/index.js";
+} from "../src/rpc/testing.js";
 import { defineCompatibilityProfile } from "../src/compatibility/index.js";
 import type { EndpointEvent, HandlerLimits, SessionEvent } from "../src/index.js";
 import { offerInternals } from "../src/rpc/endpoint.js";

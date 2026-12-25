@@ -68,6 +68,10 @@ The raw frames follow the same line, on a JSON session:
 The correlation of a raw CALL stays with the application, which alone knows what its text means. The
 session does not guess it: a raw text may repeat an id, hold none, or be a reply.
 
+All of them are exported by `/rpc/testing`, and not by the root nor `/rpc`: the import says that a
+module does what a product does not. They run on the engine of `/rpc`, whose code is the same with
+or without them. `scripts/check-boundaries.mjs` keeps every other module of the SDK away from this entry point.
+
 ### Consequences
 
 - Good, because the type of every handler and response stays true.

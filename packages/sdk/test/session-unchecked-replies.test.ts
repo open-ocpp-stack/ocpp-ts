@@ -1,14 +1,8 @@
 // The replies that a session sends without a check, on demand (#426, ADR 0023). The
 // replies that it checks are those of rpc-inbound and session-validation.
 import { describe, expect, it } from "vite-plus/test";
-import {
-  callError,
-  onCall,
-  onEvent,
-  onInvalidCall,
-  uncheckedCallError,
-  uncheckedResponse,
-} from "../src/index.js";
+import { callError, onCall, onEvent } from "../src/index.js";
+import { onInvalidCall, uncheckedCallError, uncheckedResponse } from "../src/rpc/testing.js";
 import type { InboundOutcome, Middleware, SessionEvent } from "../src/index.js";
 import { forgeries, openPeer, untyped } from "./session-peer.js";
 

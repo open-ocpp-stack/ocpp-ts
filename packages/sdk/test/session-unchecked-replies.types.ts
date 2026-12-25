@@ -1,6 +1,8 @@
 // Compiled, never run: what a handler may answer without a check (#426, ADR 0023).
-import { onCall, onInvalidCall, uncheckedCallError, uncheckedResponse } from "../src/index.js";
-import type { InboundOutcome, Middleware, Session, UncheckedReply } from "../src/index.js";
+import { onCall } from "../src/index.js";
+import { onInvalidCall, uncheckedCallError, uncheckedResponse } from "../src/rpc/testing.js";
+import type { InboundOutcome, Middleware, Session } from "../src/index.js";
+import type { UncheckedReply } from "../src/rpc/testing.js";
 
 declare const station16: Session<"1.6", "json", "station">;
 declare const faulty: boolean;

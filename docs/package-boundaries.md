@@ -14,6 +14,7 @@ side-effect free and portable across Node.js 22.13+, 24.x, 26.x and Bun 1.5.0. I
 | `/model/v21`            | OCPP 2.1 payload types and CALL maps, types only             |
 | `/wire`                 | Version-aware OCPP-J frame codec and passive inspector       |
 | `/rpc`                  | Offers, endpoints, session operations, events and port types |
+| `/rpc/testing`          | Invalid and raw messages on a session, for simulators        |
 | `/rpc/transport`        | Transport SPI for the SOAP package: logical sessions         |
 | `/compatibility`        | Opt-in profiles of named rules for the deviations of a peer  |
 | `/lab`                  | Raw OCPP-J over WebSocket and raw HTTP for negative tests    |

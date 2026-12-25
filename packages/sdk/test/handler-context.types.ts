@@ -16,8 +16,8 @@ import type {
   Role,
   RpcErrorCode,
   Session,
-  UncheckedReply,
 } from "../src/index.js";
+import type { UncheckedReply } from "../src/rpc/testing.js";
 import type { CallHandler, Peer, SentAction } from "../src/rpc/actions.js";
 import type { HandlerContext as RpcHandlerContext } from "../src/rpc/index.js";
 import type { ActionDescriptor } from "../src/validation/index.js";

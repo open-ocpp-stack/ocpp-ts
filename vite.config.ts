@@ -18,15 +18,21 @@ const sdkEvidence = [
 
 // The SOAP package's tests run on the SDK's sources, as its type check does
 // (tsconfig.json `paths`): one copy of each class, whose `instanceof` holds.
-const sdkSources = ["lab", "model", "rpc", "rpc/transport", "validation", "validation/v16"].map(
-  (entry) => ({
-    find: new RegExp(`^@open-ocpp-stack/ocpp-ts/${entry.replace("/", "\\/")}$`),
-    replacement: new URL(
-      `packages/sdk/src/${entry.includes("/") ? `${entry}.ts` : `${entry}/index.ts`}`,
-      import.meta.url,
-    ).pathname,
-  }),
-);
+const sdkSources = [
+  "lab",
+  "model",
+  "rpc",
+  "rpc/testing",
+  "rpc/transport",
+  "validation",
+  "validation/v16",
+].map((entry) => ({
+  find: new RegExp(`^@open-ocpp-stack/ocpp-ts/${entry.replace("/", "\\/")}$`),
+  replacement: new URL(
+    `packages/sdk/src/${entry.includes("/") ? `${entry}.ts` : `${entry}/index.ts`}`,
+    import.meta.url,
+  ).pathname,
+}));
 
 export default defineConfig({
   resolve: { alias: sdkSources },

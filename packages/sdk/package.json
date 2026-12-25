@@ -58,6 +58,10 @@
       "types": "./dist/rpc/index.d.ts",
       "import": "./dist/rpc/index.js"
     },
+    "./rpc/testing": {
+      "types": "./dist/rpc/testing.d.ts",
+      "import": "./dist/rpc/testing.js"
+    },
     "./rpc/transport": {
       "types": "./dist/rpc/transport.d.ts",
       "import": "./dist/rpc/transport.js"

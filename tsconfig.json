@@ -16,6 +16,7 @@
       "@open-ocpp-stack/ocpp-ts/lab": ["./packages/sdk/src/lab/index.ts"],
       "@open-ocpp-stack/ocpp-ts/model": ["./packages/sdk/src/model/index.ts"],
       "@open-ocpp-stack/ocpp-ts/rpc": ["./packages/sdk/src/rpc/index.ts"],
+      "@open-ocpp-stack/ocpp-ts/rpc/testing": ["./packages/sdk/src/rpc/testing.ts"],
       "@open-ocpp-stack/ocpp-ts/rpc/transport": ["./packages/sdk/src/rpc/transport.ts"],
       "@open-ocpp-stack/ocpp-ts/validation": ["./packages/sdk/src/validation/index.ts"],
       "@open-ocpp-stack/ocpp-ts/validation/v16": ["./packages/sdk/src/validation/v16.ts"]

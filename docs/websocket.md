@@ -132,7 +132,7 @@ if (connected.ok) {
 - `onSession`, an option, is called with each session of the station: that of the first connection, and
   that of each [reconnection](#the-handle-across-connections). It comes after the `session-opened` of the
   session and before its first frame. Its second argument has the `connectionId` and the `identity` of the connection. Register the handlers there, and what else belongs to a session, such as
-  `onInvalidCall` or `claimFrames`: the CSMS may send a CALL as soon as the connection opens.
+  `onInvalidCall` or `claimFrames` of a [simulator](rpc.md#relaxed-validation): the CSMS may send a CALL as soon as the connection opens.
   [Middleware](rpc.md#middleware) is an option of the endpoint, and applies to every session by itself.
 
   ```ts

@@ -4,16 +4,10 @@ import { afterEach, expect, it } from "vite-plus/test";
 
 import WebSocket from "ws";
 
-import {
-  call,
-  claimFrames,
-  createCsms,
-  createStation,
-  onCall,
-  onEvent,
-  sendRaw,
-} from "../src/index.js";
-import type { Middleware, ReceivedFrame } from "../src/index.js";
+import { call, createCsms, createStation, onCall, onEvent } from "../src/index.js";
+import { claimFrames, sendRaw } from "../src/rpc/testing.js";
+import type { Middleware } from "../src/index.js";
+import type { ReceivedFrame } from "../src/rpc/testing.js";
 import { wsClient } from "../src/transports/websocket/adapters/ws-client.js";
 import { close } from "../src/transports/websocket/close.js";
 import { connectWebSocket } from "../src/transports/websocket/connect.js";

@@ -2,7 +2,8 @@
 // requests of the CSMS its ChargePointService answers.
 import { defineSoapOffer } from "../src/offer.js";
 import { describe, expect, it } from "vite-plus/test";
-import { call, claimFrames, onCall, sendRaw } from "@open-ocpp-stack/ocpp-ts/rpc";
+import { call, onCall } from "@open-ocpp-stack/ocpp-ts/rpc";
+import { claimFrames, sendRaw } from "@open-ocpp-stack/ocpp-ts/rpc/testing";
 import { createVirtualTime } from "../../sdk/src/testing/index.js";
 import type { SoapFetch, SoapFetchInit } from "../src/channel.js";
 import {

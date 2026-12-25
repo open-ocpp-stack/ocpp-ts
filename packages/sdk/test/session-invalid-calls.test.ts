@@ -2,14 +2,10 @@
 // demand (#426, ADR 0023). Without either, nothing changes: rpc-inbound, session-frames
 // and session-validation check the strict refusals.
 import { describe, expect, it } from "vite-plus/test";
-import { callError, onCall, onEvent, onInvalidCall, submitUnchecked } from "../src/index.js";
-import type {
-  HandlerLimits,
-  InvalidCallContext,
-  Middleware,
-  Role,
-  SessionEvent,
-} from "../src/index.js";
+import { callError, onCall, onEvent } from "../src/index.js";
+import { onInvalidCall, submitUnchecked } from "../src/rpc/testing.js";
+import type { HandlerLimits, Middleware, Role, SessionEvent } from "../src/index.js";
+import type { InvalidCallContext } from "../src/rpc/testing.js";
 import { deferred } from "./rpc-integration-pair.js";
 import { refusedWith } from "./refused-payload.js";
 import { openPeer, reported, untyped } from "./session-peer.js";

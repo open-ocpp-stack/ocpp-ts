@@ -110,16 +110,18 @@ errors throw ([ADR 0001](decisions/0001-functional-session-api.md)).
 | `createStation`, `createCsms` | The endpoint.                                                                                                                                      | For its `limits` and `deadlines`: `TypeError` if one is not an object, `RangeError` if a limit is not a safe integer from 0, or a deadline a number from 0 or `null`. For its `middleware` and `handlers`: `TypeError` ([limits](#limits)). | Not a promise                  |
 | `submit`                      | At once, the [operation](#states-of-an-operation) `{ messageId, state, outcome, cancel }`. `outcome` is a promise of a `Result` and never rejects. | `TypeError`: the session was not negotiated, a schema of its offer is malformed, or an option is not of its type. `RangeError`: a deadline. `Error`: `ids` gave 16 ids in a row that are used. What a port or the signal throws.            | Never                          |
 | `call`                        | The `outcome` of `submit`.                                                                                                                         | As `submit`, and at once: not through the promise.                                                                                                                                                                                          | Never                          |
-| `submitUnchecked`             | As `submit`, with the `failure` of the payload if it is [invalid](#relaxed-validation).                                                            | As `submit`.                                                                                                                                                                                                                                |
+| `submitUnchecked` ¹           | As `submit`, with the `failure` of the payload if it is [invalid](#relaxed-validation).                                                            | As `submit`.                                                                                                                                                                                                                                |
 | `send`                        | A promise of a `Result` with the receipt `{ messageId, taken: true }`.                                                                             | Never                                                                                                                                                                                                                                       | With what `submit` would throw |
-| `sendRaw`                     | A promise of a `Result` with `{ taken: true }` ([raw frames](#raw-frames)).                                                                        | Never                                                                                                                                                                                                                                       |
+| `sendRaw` ¹                   | A promise of a `Result` with `{ taken: true }` ([raw frames](#raw-frames)).                                                                        | Never                                                                                                                                                                                                                                       |
 | `callResultError`             | The receipt of `send` with `replaced` ([refusing a valid response](#refusing-a-valid-response)).                                                   | Never                                                                                                                                                                                                                                       | As `send`                      |
 | `onCall`                      | A function that removes the handler.                                                                                                               | `TypeError`: not negotiated, the handler is not a function, or the peer may not send the action. `Error`: it already has a handler.                                                                                                         | Not a promise                  |
 | `onSend`                      | As `onCall`.                                                                                                                                       | As `onCall`.                                                                                                                                                                                                                                | Not a promise                  |
-| `onInvalidCall`               | As `onCall`.                                                                                                                                       | `TypeError`: not negotiated, or the handler is not a function. `Error`: the session already has one.                                                                                                                                        |
-| `claimFrames`                 | As `onCall`.                                                                                                                                       | `TypeError`: not negotiated, not a JSON session, or not given a function. `Error`: the session already has one.                                                                                                                             |
+| `onInvalidCall` ¹             | As `onCall`.                                                                                                                                       | `TypeError`: not negotiated, or the handler is not a function. `Error`: the session already has one.                                                                                                                                        |
+| `claimFrames` ¹               | As `onCall`.                                                                                                                                       | `TypeError`: not negotiated, not a JSON session, or not given a function. `Error`: the session already has one.                                                                                                                             |
 | `onEvent`                     | A function that removes the listener.                                                                                                              | `TypeError`: not negotiated.                                                                                                                                                                                                                | Not a promise                  |
 | `events`                      | At once, a bounded [stream](#event-streams) of the events of an endpoint.                                                                          | `TypeError`: not an endpoint, or an option is not of its type. `RangeError`: the buffer or `bufferBytes`.                                                                                                                                   | Not a promise                  |
+
+¹ Exported by `/rpc/testing` only, for a simulator or a test peer.
 
 - `call`, `submit` and `send` encode the payload, then check the text, before they
   return. A later change of the caller's object does not change the message.
@@ -1122,7 +1124,10 @@ Its limits:
 A session refuses an invalid payload in both directions, and no option of an offer or an endpoint
 changes it. A simulator or a test peer needs more, to be driven by a product that is wrong, or to be
 wrong itself. These functions relax one session, one message at a time
-([ADR 0023](decisions/0023-relaxed-validation-and-raw-frames.md)). A product needs none.
+([ADR 0023](decisions/0023-relaxed-validation-and-raw-frames.md)). A charging station
+or a CSMS needs none, so they have an entry point apart, `/rpc/testing`, which shares the engine of
+`/rpc`. Its name tells what they are for, not how stable they are: a simulator that ships may depend on
+it as on any other entry point.
 
 - `onInvalidCall(session, handler)` gives the handler the CALLs whose payload steps 3 and 4 refuse,
   whatever their action: the ones that `onCall` never sees.
@@ -1132,15 +1137,9 @@ wrong itself. These functions relax one session, one message at a time
   that a handler returns, or a middleware, to have it sent whether it is valid or not.
 
 ```ts
-import {
-  connectMemory,
-  createCsms,
-  createStation,
-  defineOffer,
-  onCall,
-  onInvalidCall,
-  submitUnchecked,
-} from "@open-ocpp-stack/ocpp-ts";
+import { createCsms, createStation, defineOffer, onCall } from "@open-ocpp-stack/ocpp-ts";
+import { onInvalidCall, submitUnchecked } from "@open-ocpp-stack/ocpp-ts/rpc/testing";
+import { connectMemory } from "@open-ocpp-stack/ocpp-ts/transports/memory";
 import { schemas } from "@open-ocpp-stack/ocpp-ts/validation/v16";
 
 const offers = [defineOffer({ version: "1.6", binding: "json", schemas })] as const;
@@ -1201,7 +1200,8 @@ SOAP, whose failure the operation has too. The response is validated, and an inv
 `invalid-response`.
 
 ```ts
-import { onCall, uncheckedCallError, uncheckedResponse } from "@open-ocpp-stack/ocpp-ts";
+import { onCall } from "@open-ocpp-stack/ocpp-ts";
+import { uncheckedCallError, uncheckedResponse } from "@open-ocpp-stack/ocpp-ts/rpc/testing";
 import type { Session } from "@open-ocpp-stack/ocpp-ts";
 
 /** What a scenario has the station answer a Reset with. */
@@ -1238,7 +1238,7 @@ Of the replies that are not checked:
 A session of the JSON binding can also carry texts that are none of its messages, for a simulator
 that is wrong on purpose while its boot, its heartbeats and its transactions go on
 ([ADR 0023](decisions/0023-relaxed-validation-and-raw-frames.md)). The [Lab](lab.md) is the tool of
-a test that needs no session beside them.
+a test that needs no session beside them. The two functions below are in `/rpc/testing` too.
 
 - `sendRaw(session, text, options?)` writes any text, and resolves to a `Result` with
   `{ taken: true }` as `send` does. It rejects as `send` does, and with a `TypeError` for what is
@@ -1247,8 +1247,9 @@ a test that needs no session beside them.
   and `decoded`, what `decodeFrame` makes of it. On `true`, the session does nothing of the frame.
 
 ```ts
-import { claimFrames, sendRaw } from "@open-ocpp-stack/ocpp-ts";
-import type { ReceivedFrame, Session } from "@open-ocpp-stack/ocpp-ts";
+import { claimFrames, sendRaw } from "@open-ocpp-stack/ocpp-ts/rpc/testing";
+import type { Session } from "@open-ocpp-stack/ocpp-ts";
+import type { ReceivedFrame } from "@open-ocpp-stack/ocpp-ts/rpc/testing";
 
 /**
  * Sends any CALL on the connection of a running session, and gives the first reply to

@@ -22,9 +22,9 @@ import type {
   Result,
   RpcErrorCode,
   Session,
-  UncheckedReply,
   SessionOf,
 } from "../src/index.js";
+import type { UncheckedReply } from "../src/rpc/testing.js";
 import { defineAction } from "../src/validation/index.js";
 import type { ActionDescriptor } from "../src/validation/index.js";
 import { schemas as schemas16 } from "../src/validation/v16.js";
