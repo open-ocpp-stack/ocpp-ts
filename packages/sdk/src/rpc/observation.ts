@@ -82,24 +82,45 @@ function verdictOf(verdict: ObservedVerdict, observation: Observation): MessageV
   };
 }
 
-/** The fields of an envelope: its ids, bounded, and with `"raw"` a copy of its payload. */
-function envelopeOf(
-  { addressing, payload }: MessageEnvelope,
-  observation: Observation,
-): Pick<MessageObserved, "addressing" | "payload"> {
-  const { messageId, relatesTo } = addressing ?? {};
+/** A frozen copy of JSON data. Throws on anything else, a cycle included. */
+function jsonCopy(value: unknown): unknown {
+  if (value === null || typeof value === "string" || typeof value === "boolean") return value;
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (Array.isArray(value)) return Object.freeze(Array.from(value, jsonCopy));
+  if (typeof value !== "object") throw new TypeError("Not JSON data");
+  const prototype: unknown = Object.getPrototypeOf(value);
+  // The prototype of a plain object, of any realm, has none.
+  if (prototype !== null && Object.getPrototypeOf(prototype) !== null) {
+    throw new TypeError("Not a plain object");
+  }
+  const members = Object.entries(value).filter(([, member]) => member !== undefined);
+  return Object.freeze(Object.fromEntries(members.map(([key, item]) => [key, jsonCopy(item)])));
+}
+
+/** What `read` gives, or nothing when it throws: a channel may be of another package. */
+function attempt<T>(read: () => T): T | undefined {
+  try {
+    return read();
+  } catch {
+    return undefined;
+  }
+}
+
+/** The ids of an envelope, bounded. One that is no string is left out. */
+function addressingOf({ addressing }: MessageEnvelope): Pick<MessageObserved, "addressing"> {
+  if (!addressing) return {};
+  const { messageId, relatesTo } = addressing;
   return {
-    ...(addressing && {
-      addressing: Object.freeze({
-        ...(messageId !== undefined && { messageId: boundText(messageId, MAX_URI_LENGTH) }),
-        ...(relatesTo !== undefined && { relatesTo: boundText(relatesTo, MAX_URI_LENGTH) }),
-      }),
+    addressing: Object.freeze({
+      ...(typeof messageId === "string" && { messageId: boundText(messageId, MAX_URI_LENGTH) }),
+      ...(typeof relatesTo === "string" && { relatesTo: boundText(relatesTo, MAX_URI_LENGTH) }),
     }),
-    // A copy: the handler of a request may change its own.
-    ...(observation === "raw" &&
-      payload !== undefined && { payload: deepFreeze(structuredClone(payload)) }),
   };
 }
+
+/** A copy: the handler of a request may change its own. */
+const payloadOf = ({ payload }: MessageEnvelope): Pick<MessageObserved, "payload"> =>
+  payload === undefined ? {} : { payload: jsonCopy(payload) };
 
 /** Undefined for an endpoint that observes nothing: its sessions then do no work for it. */
 export function createObserver(
@@ -116,7 +137,8 @@ export function createObserver(
       ...(action !== undefined && { action: boundText(action, MAX_NAME_LENGTH) }),
       ...(code !== undefined && { errorCode: boundText(code, MAX_NAME_LENGTH) }),
       ...(observation === "raw" && raw !== undefined && { raw }),
-      ...(envelope && envelopeOf(envelope, observation)),
+      ...(envelope && attempt(() => addressingOf(envelope))),
+      ...(envelope && observation === "raw" && attempt(() => payloadOf(envelope))),
       verdict: Object.freeze(verdictOf(verdict, observation)),
     });
 }

@@ -99,7 +99,8 @@ second reading of the XML.
   meanings apart. The peer chooses its own and no edition bounds them, so each is cut after 512 code
   units (implementation policy): longer than any that the SDK writes.
 - `payload` has what the session decoded, with `"raw"` only, since it holds what the text holds. The
-  event gets a frozen copy: a handler may change its request.
+  event gets a frozen copy: a handler may change its request. A channel gives JSON data; when it gives anything else, the
+  event has no `payload`, and the message is processed all the same.
 - Only SOAP has them. On OCPP-J the text is JSON, which a consumer parses at a low cost, and a copy
   would double the size of every event. Rejected for the same reason: the payload on both bindings.
 - An envelope that the codec refuses gives neither: its headers were not all checked.

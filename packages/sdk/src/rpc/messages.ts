@@ -67,7 +67,11 @@ export interface MessageEnvelope {
     readonly messageId?: string | undefined;
     readonly relatesTo?: string | undefined;
   };
-  /** The payload of a request or of a response, as it was decoded. The events get a copy. */
+  /**
+   * The payload of a request or of a response, as it was decoded: JSON data, that is null,
+   * booleans, finite numbers, strings, arrays and plain objects. The events get a copy.
+   * They have no `payload` when any part of it is something else, and nothing else changes.
+   */
   readonly payload?: unknown;
 }
 
