@@ -38,12 +38,14 @@ const samples: readonly {
       "refuse-result.ts",
       "handler-map.ts",
       "refuse-before-boot.ts",
+      "relaxed-validation.ts",
       "compatibility.ts",
       "event-stream.ts",
     ],
     run: async () => {
       await import("./samples/rpc.js");
       await import("./samples/offer-divergences.js");
+      await import("./samples/relaxed-validation.js");
       await import("./samples/compatibility.js");
       // These define functions, and call none.
       await import("./samples/session-wrapper.js");

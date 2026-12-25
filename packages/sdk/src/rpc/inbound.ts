@@ -49,6 +49,7 @@ interface MessageContext {
   readonly connection: ConnectionContext;
   readonly signal: AbortSignal;
   readonly receivedAt: string;
+  readonly failure?: Failure;
 }
 
 /** What the messages of a session are handled with. */
@@ -71,6 +72,8 @@ export interface Handling {
 }
 
 export type Handler = (payload: Payload, context: MessageContext) => unknown;
+/** As `Handler`, for a CALL whose payload is refused with the `failure` of the context. */
+export type InvalidCallHandler = (payload: unknown, context: MessageContext) => unknown;
 type Failure = ValidationFailure<ActionScope["version"]>;
 
 /** A CALL that was sent. */
@@ -105,6 +108,13 @@ interface Answer {
   readonly meta: unknown;
   /** The payload, or the details of an error, as the receiver reads it. */
   readonly payload: unknown;
+}
+
+/** What a CALL whose payload is refused is handled with. */
+interface InvalidRequest {
+  readonly handler: InvalidCallHandler;
+  /** Frozen. */
+  readonly failure: Failure;
 }
 
 const errorOutcome = (code: string) =>
@@ -166,11 +176,17 @@ export function check(
   return checked.ok ? undefined : checked.error;
 }
 
-/** What the response to a valid `request` is checked with. */
+/**
+ * What the response to `request` is checked with. Of an invalid request, the keys
+ * that are texts: without a vendor, the response is checked as the edition has it.
+ */
 export function responseContext(action: string, request: unknown): ValidationContext | undefined {
-  if (action !== "DataTransfer") return undefined;
-  const { vendorId, messageId } = request as { vendorId: string; messageId?: string };
-  return { dataTransfer: { vendorId, ...(messageId !== undefined && { messageId }) } };
+  if (action !== "DataTransfer" || !isObject(request)) return undefined;
+  const { vendorId, messageId } = request as { vendorId?: unknown; messageId?: unknown };
+  if (typeof vendorId !== "string") return undefined;
+  return {
+    dataTransfer: { vendorId, ...(typeof messageId === "string" && { messageId }) },
+  };
 }
 
 function invalidResponse(message: string, refusal?: string, failure?: Failure): Reading {
@@ -232,6 +248,7 @@ function tellRules(
 export function createInbound({
   scope,
   handlers,
+  invalidCall,
   encode,
   post,
   settle,
@@ -244,6 +261,8 @@ export function createInbound({
 }: {
   readonly scope: EngineScope;
   readonly handlers: ReadonlyMap<string, Handler>;
+  /** The handler of the CALLs whose payload is refused, if any. */
+  readonly invalidCall?: () => InvalidCallHandler | undefined;
   readonly encode: Channel["encode"];
   /** Hands a reply over, in its turn. `started` is that of `OutboundText`. */
   readonly post: (
@@ -341,10 +360,48 @@ export function createInbound({
 
   // Typed handlers only ever see an object payload: a CALL or SEND carrying
   // anything else is reported, and a CALL is answered with its payload code.
-  async function refusePayload(incoming: IncomingAction, code: string): Promise<void> {
+  // Only `onInvalidCall` takes another one.
+  function tellInvalid(incoming: IncomingAction, failure: Failure, delivered: boolean): void {
     const { kind, messageId, action } = incoming;
-    tell({ type: "invalid-payload", messageType: messageTypes[kind], messageId, action });
-    await refuse(incoming, code);
+    tell({
+      type: "invalid-payload",
+      messageType: messageTypes[kind],
+      messageId,
+      action,
+      failure: withoutPaths(failure),
+      delivered,
+    });
+  }
+
+  async function refusePayload(incoming: IncomingAction, failure: Failure): Promise<void> {
+    tellInvalid(incoming, failure, false);
+    await refuse(incoming, failure.code);
+  }
+
+  /** The failure of a payload that is no object, as the validator tells it. */
+  function notAnObject({ kind, action }: IncomingAction): Failure {
+    const diagnostic = {
+      instancePath: "",
+      keyword: "type",
+      category: "structure",
+      code: payloadCode,
+    } as const;
+    const failure = {
+      version,
+      action,
+      kind: kind === "call" ? "request" : "send",
+      code: payloadCode,
+      diagnostics: [diagnostic],
+    };
+    return failure as Failure;
+  }
+
+  /** What a CALL that is not admitted comes to when a listener had its id taken. */
+  function refusedAgain(message: ActionMessage): (() => Promise<void> | void) | undefined {
+    const { messageId, action } = message;
+    if (isCopy(message)) return () => emit({ type: "duplicate-call", messageId, action });
+    const refusal = refusalCode(message);
+    return refusal === undefined ? undefined : () => refuse(message, refusal);
   }
 
   /**
@@ -491,7 +548,7 @@ export function createInbound({
     const incoming = refusedPayload(message);
     const refusal = incoming && refusalCode(incoming);
     if (incoming && refusal !== undefined) await refuse(incoming, refusal);
-    else if (incoming) await refusePayload(incoming, payloadCode);
+    else if (incoming) await refusePayload(incoming, notAnObject(incoming));
     // A CALLRESULT whose id no CALL can have, unread or too long, owes a
     // CALLRESULTERROR on 2.1 (P2-21 FR.06), which settles no CALL; other reply
     // errors wait for their CALL.
@@ -540,15 +597,25 @@ export function createInbound({
   /** The only place that runs a handler, and at once when nothing is around it. */
   async function run(
     incoming: IncomingAction,
-    payload: Payload,
+    payload: unknown,
     entry: { readonly signal: AbortSignal; readonly active: boolean },
+    invalidRequest: InvalidRequest | undefined,
   ): Promise<Answer | undefined> {
     const { kind, messageId, action } = incoming;
     const { signal } = entry;
     const receivedAt = timestamp(clock);
     // The clock may have ended the message.
     if (!entry.active) return undefined;
-    const context = Object.freeze({ session, messageId, action, connection, signal, receivedAt });
+    const failure = invalidRequest?.failure;
+    const context = Object.freeze({
+      session,
+      messageId,
+      action,
+      connection,
+      signal,
+      receivedAt,
+      ...(failure && { failure }),
+    });
     // Before the handler, which may change its request.
     const request = responseContext(action, payload);
     /** The outcomes that were checked, with the text that was. */
@@ -559,14 +626,14 @@ export function createInbound({
       refused = deepFreeze(failure);
     };
     const report = (reason: "exception" | "response" | "middleware") => {
-      const failure = refused;
+      const why = refused;
       refused = undefined;
       emit({
         type: "handler-error",
         reason,
         messageId,
         action,
-        ...(failure !== undefined && { failure }),
+        ...(why !== undefined && { failure: why }),
       });
     };
 
@@ -575,11 +642,16 @@ export function createInbound({
       active: () => entry.active,
       async innermost() {
         let answered: InboundOutcome = callError("NotSupported");
-        const handler = handlers.get(action);
+        // Validated, unless the handler is that of the invalid ones.
+        const handler = invalidRequest?.handler ?? (handlers.get(action) as InvalidCallHandler);
         if (handler) {
           const given = await handler(payload, context);
           if (kind === "send") return handled;
           answered = isCallError(given) ? given : { kind: "response", payload: given as Payload };
+          // Left to the session, which refuses it as it would without this handler.
+          if (invalidRequest && given === undefined) {
+            answered = callError(invalidRequest.failure.code as CallError["code"]);
+          }
         }
         // Without middleware nothing else checks it, nor sees it afterwards.
         if (kind === "call" && middleware.length === 0 && entry.active) {
@@ -614,7 +686,16 @@ export function createInbound({
     );
   }
 
-  async function handle(incoming: IncomingAction, payload: Payload): Promise<void> {
+  /**
+   * Admits a message, then has `tellAll` tell what its events say of it: a listener that
+   * has another CALL received finds the id of this one taken, and its place too.
+   */
+  async function handle(
+    incoming: IncomingAction,
+    payload: unknown,
+    tellAll?: (admitted: boolean) => void,
+    invalidRequest?: InvalidRequest,
+  ): Promise<void> {
     const { kind, messageId, action } = incoming;
     const admission = inFlight.admit({
       ...(kind === "call" && {
@@ -629,6 +710,7 @@ export function createInbound({
           await refuse(incoming, "InternalError");
         }),
     });
+    tellAll?.(admission.kind === "admitted");
     if (admission.kind === "closed") return;
     if (admission.kind === "full") {
       const { bound } = admission;
@@ -644,7 +726,7 @@ export function createInbound({
     let answer: Answer | undefined;
     let due: boolean;
     try {
-      answer = await run(incoming, payload, entry);
+      answer = await run(incoming, payload, entry, invalidRequest);
     } finally {
       // Free again before the reply, which its receiver may answer at once.
       due = entry.settle();
@@ -659,34 +741,43 @@ export function createInbound({
     if (isCopy(message)) return emit({ type: "duplicate-call", messageId, action });
     const refusal = refusalCode(message);
     if (refusal !== undefined) return refuse(message, refusal);
-    // The channel accepts a null payload (J16 Table 4, P4 §4.1.5); handlers do not.
-    if (!isObject(payload)) return refusePayload(message, payloadCode);
     let failure: Failure | undefined;
-    try {
-      failure = check(offer, action, kind === "call" ? "request" : "send", payload, peer(role));
-    } catch {
-      tell({ type: "receive-error" });
-      return refuse(message, "InternalError");
+    // The channel accepts a null payload (J16 Table 4, P4 §4.1.5); handlers do not.
+    if (!isObject(payload)) failure = notAnObject(message);
+    else {
+      try {
+        failure = check(offer, action, kind === "call" ? "request" : "send", payload, peer(role));
+      } catch {
+        tell({ type: "receive-error" });
+        return refuse(message, "InternalError");
+      }
     }
     const reviewed =
-      failure && kind === "call"
+      failure && kind === "call" && isObject(payload)
         ? review(action, "request", payload as Payload, failure)
         : undefined;
-    if (reviewed) {
-      tellRules(tell, { messageType: 2, messageId, action }, reviewed.report);
-    }
     const accepted = reviewed?.accepted;
-    if (accepted) {
-      // A listener of the event may have had a CALL of the same id admitted.
-      if (isCopy(message)) return emit({ type: "duplicate-call", messageId, action });
-      const reused = refusalCode(message);
-      if (reused !== undefined) return refuse(message, reused);
-    } else if (failure) {
-      return refusePayload(message, failure.code);
+    // What still refuses the payload, once the rules ran.
+    const refused = accepted ? undefined : failure;
+    const taker = refused && kind === "call" ? invalidCall?.() : undefined;
+    const tellAll = (admitted: boolean): void => {
+      if (reviewed) tellRules(tell, { messageType: 2, messageId, action }, reviewed.report);
+      if (refused) tellInvalid(message, refused, admitted && taker !== undefined);
+    };
+    if (refused && !taker) {
+      tellAll(false);
+      return refuse(message, refused.code);
     }
+    const isSupported = () => taker !== undefined || middleware.length > 0 || handlers.has(action);
+    const invalidRequest = taker && refused && { handler: taker, failure: deepFreeze(refused) };
+    if (isSupported()) return handle(message, accepted ?? payload, tellAll, invalidRequest);
+    tellAll(false);
+    // A listener may have had a CALL of the same id admitted, or registered the handler.
+    const reused = refusedAgain(message);
+    if (reused !== undefined) return reused();
     // Recognized, and not supported: a known action is never NotImplemented.
-    if (middleware.length === 0 && !handlers.has(action)) return refuse(message, "NotSupported");
-    return handle(message, accepted ?? (payload as Payload));
+    if (!isSupported()) return refuse(message, "NotSupported");
+    return handle(message, accepted ?? payload);
   }
 
   async function receive(message: InboundMessage): Promise<void> {

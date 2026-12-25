@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { call, NotTransmittedError, onCall, onEvent, onSend, send } from "../src/index.js";
 import * as root from "../src/index.js";
 import * as wire from "../src/wire/index.js";
+import { refusedWith } from "./refused-payload.js";
 import { openPeer, reported } from "./session-peer.js";
 
 type Role = "station" | "csms";
@@ -81,7 +82,13 @@ describe("session frame decoding", () => {
       expect(received).toEqual([]);
       expect(station.written).toEqual([[4, "reset-1", code, "", {}]]);
       expect(station.invalid).toEqual([
-        { type: "invalid-payload", messageType: 2, messageId: "reset-1", action: "Reset" },
+        {
+          type: "invalid-payload",
+          messageType: 2,
+          messageId: "reset-1",
+          action: "Reset",
+          ...refusedWith(code),
+        },
       ]);
     },
   );
@@ -91,7 +98,13 @@ describe("session frame decoding", () => {
     await csms.receive([2, "boot-1", "BootNotification", null]);
     expect(csms.written).toEqual([[4, "boot-1", "FormationViolation", "", {}]]);
     expect(csms.invalid).toEqual([
-      { type: "invalid-payload", messageType: 2, messageId: "boot-1", action: "BootNotification" },
+      {
+        type: "invalid-payload",
+        messageType: 2,
+        messageId: "boot-1",
+        action: "BootNotification",
+        ...refusedWith("FormationViolation"),
+      },
     ]);
   });
 
@@ -143,7 +156,13 @@ describe("session frame decoding", () => {
       expect(received).toEqual([]);
       expect(station.written).toEqual([[4, "reset-1", code, "", {}]]);
       expect(station.invalid).toEqual([
-        { type: "invalid-payload", messageType: 2, messageId: "reset-1", action: "Reset" },
+        {
+          type: "invalid-payload",
+          messageType: 2,
+          messageId: "reset-1",
+          action: "Reset",
+          ...refusedWith(code),
+        },
       ]);
     },
   );
@@ -166,6 +185,7 @@ describe("session frame decoding", () => {
         messageType: 6,
         messageId: "send-1",
         action: "NotifyPeriodicEventStream",
+        ...refusedWith("ProtocolError"),
       },
     ]);
   });

@@ -18,6 +18,7 @@ import { offerInternals } from "../src/rpc/endpoint.js";
 import { defineAction } from "../src/validation/index.js";
 import { schemas as schemas16 } from "../src/validation/v16.js";
 import { schemas as schemas21 } from "../src/validation/v21.js";
+import { refusedWith } from "./refused-payload.js";
 import { offer16, offer21, openPeer, reported, untyped, unwrap } from "./session-peer.js";
 
 const object = (property: string, type: string) => ({
@@ -224,7 +225,13 @@ describe.each(["1.6", "2.1"] as const)("a vendor action on %s", (version) => {
     expect(received).toEqual([]);
     expect(station.written).toEqual([[4, "call-1", code, "", {}]]);
     expect(station.events).toEqual([
-      { type: "invalid-payload", messageType: 2, messageId: "call-1", action: "VendorPing" },
+      {
+        type: "invalid-payload",
+        messageType: 2,
+        messageId: "call-1",
+        action: "VendorPing",
+        ...refusedWith(code),
+      },
     ]);
   });
 

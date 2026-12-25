@@ -17,6 +17,7 @@ import {
   PROPERTY_TEST_TIMEOUT,
   propertySettings,
 } from "./property-settings.js";
+import { refusedWith } from "./refused-payload.js";
 import { openPeer, reported, untyped } from "./session-peer.js";
 
 type SessionVersion = "1.6" | "2.0.1" | "2.1";
@@ -242,7 +243,13 @@ describe.each(profiles)("payloads of a %s %s %s", (version, binding, role) => {
       expect(received).toEqual([]);
       expect(session.written).toEqual([[4, "call-1", code, "", {}]]);
       expect(session.events).toEqual([
-        { type: "invalid-payload", messageType: 2, messageId: "call-1", action: incoming.action },
+        {
+          type: "invalid-payload",
+          messageType: 2,
+          messageId: "call-1",
+          action: incoming.action,
+          ...refusedWith(code),
+        },
         { type: "outgoing", messageType: 4 },
       ]);
     }
@@ -487,7 +494,7 @@ describe("payloads of a 2.1 SEND", () => {
     expect(station.events).toEqual([]);
   });
 
-  it.each(cases)("are reported, unanswered, when they are invalid: %s", async (_, payload) => {
+  it.each(cases)("are reported, unanswered, when they are invalid: %s", async (code, payload) => {
     const csms = peer("2.1", "csms");
     const received: unknown[] = [];
     untyped(onSend, csms.session, action, (given: unknown) => void received.push(given));
@@ -495,7 +502,13 @@ describe("payloads of a 2.1 SEND", () => {
     expect(received).toEqual([]);
     expect(csms.written).toEqual([]);
     expect(csms.events).toEqual([
-      { type: "invalid-payload", messageType: 6, messageId: "send-1", action },
+      {
+        type: "invalid-payload",
+        messageType: 6,
+        messageId: "send-1",
+        action,
+        ...refusedWith(code),
+      },
     ]);
   });
 });

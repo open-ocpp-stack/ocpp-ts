@@ -110,10 +110,12 @@ errors throw ([ADR 0001](decisions/0001-functional-session-api.md)).
 | `createStation`, `createCsms` | The endpoint.                                                                                                                                      | For its `limits` and `deadlines`: `TypeError` if one is not an object, `RangeError` if a limit is not a safe integer from 0, or a deadline a number from 0 or `null`. For its `middleware` and `handlers`: `TypeError` ([limits](#limits)). | Not a promise                  |
 | `submit`                      | At once, the [operation](#states-of-an-operation) `{ messageId, state, outcome, cancel }`. `outcome` is a promise of a `Result` and never rejects. | `TypeError`: the session was not negotiated, a schema of its offer is malformed, or an option is not of its type. `RangeError`: a deadline. `Error`: `ids` gave 16 ids in a row that are used. What a port or the signal throws.            | Never                          |
 | `call`                        | The `outcome` of `submit`.                                                                                                                         | As `submit`, and at once: not through the promise.                                                                                                                                                                                          | Never                          |
+| `submitUnchecked`             | As `submit`, with the `failure` of the payload if it is [invalid](#relaxed-validation).                                                            | As `submit`.                                                                                                                                                                                                                                |
 | `send`                        | A promise of a `Result` with the receipt `{ messageId, taken: true }`.                                                                             | Never                                                                                                                                                                                                                                       | With what `submit` would throw |
 | `callResultError`             | The receipt of `send` with `replaced` ([refusing a valid response](#refusing-a-valid-response)).                                                   | Never                                                                                                                                                                                                                                       | As `send`                      |
 | `onCall`                      | A function that removes the handler.                                                                                                               | `TypeError`: not negotiated, the handler is not a function, or the peer may not send the action. `Error`: it already has a handler.                                                                                                         | Not a promise                  |
 | `onSend`                      | As `onCall`.                                                                                                                                       | As `onCall`.                                                                                                                                                                                                                                | Not a promise                  |
+| `onInvalidCall`               | As `onCall`.                                                                                                                                       | `TypeError`: not negotiated, or the handler is not a function. `Error`: the session already has one.                                                                                                                                        |
 | `onEvent`                     | A function that removes the listener.                                                                                                              | `TypeError`: not negotiated.                                                                                                                                                                                                                | Not a promise                  |
 | `events`                      | At once, a bounded [stream](#event-streams) of the events of an endpoint.                                                                          | `TypeError`: not an endpoint, or an option is not of its type. `RangeError`: the buffer or `bufferBytes`.                                                                                                                                   | Not a promise                  |
 
@@ -547,9 +549,13 @@ fails one is dropped:
 A CALL whose payload is an array or a scalar takes the same steps, though the codec
 refuses it: it is authorized first. The order is implementation policy.
 
+The events of steps 3 and 4 come once step 6 has decided: the id and the place of a CALL are taken before
+a listener runs, so another CALL that it has received changes nothing for the first one.
+
 Handlers run at once, in the order of arrival, and not one after the other: several
 can be running, up to the [bound](#limits). Each reply is written when its handler ends. A handler only gets a
-payload that its public type admits.
+payload that its public type admits: a CALL refused at steps 3 or 4 goes to the handler of
+[`onInvalidCall`](#relaxed-validation) if there is one, whose request is `unknown`.
 
 ### Answers
 
@@ -766,6 +772,8 @@ one message.
 
 - `session`: the session that received the message. The handler can call back on it.
 - `messageId` and `action`.
+- `failure`: only on a CALL that the handler of the [invalid ones](#relaxed-validation) gets, for
+  its middleware and that handler. A handler of `onCall` or `onSend` never sees it.
 - `connection`: `{ identity }`, the station of the connection, on both sides of it. It
   is frozen, and one object for all the messages of a connection. Its `identity` is what
   the transport gives: the memory transport authenticates nothing.
@@ -973,8 +981,8 @@ promise of an outcome:
 
 ### Placement
 
-Middleware runs after the authorization and the validation of the message and after the
-bound, and around the lookup of the handler. So:
+Middleware runs after the authorization and the validation of the message (or once the handler of
+the [invalid CALLs](#relaxed-validation) takes it) and after the bound, and around the lookup of the handler. So:
 
 - a message that is refused before step 7 never reaches it;
 - an action that the session may receive and that has no handler does reach it. The
@@ -1106,6 +1114,85 @@ Its limits:
   later. The station may have been accepted on a new connection since.
 - The status is recorded before the response is written: a write that fails leaves the
   station accepted here.
+
+## Relaxed validation
+
+A session refuses an invalid payload in both directions, and no option of an offer or an endpoint
+changes it. A simulator or a test peer needs more, to be driven by a product that is wrong, or to be
+wrong itself. Two functions relax one session, each in one direction
+([ADR 0023](decisions/0023-relaxed-validation-and-raw-frames.md)). A product needs neither.
+
+- `onInvalidCall(session, handler)` gives the handler the CALLs whose payload steps 3 and 4 refuse,
+  whatever their action: the ones that `onCall` never sees.
+- `submitUnchecked(session, action, request, options?)` sends a CALL whose payload the validator
+  refuses. The operation is that of `submit`, with `failure`, why the payload is invalid.
+
+```ts
+import {
+  connectMemory,
+  createCsms,
+  createStation,
+  defineOffer,
+  onCall,
+  onInvalidCall,
+  submitUnchecked,
+} from "@open-ocpp-stack/ocpp-ts";
+import { schemas } from "@open-ocpp-stack/ocpp-ts/validation/v16";
+
+const offers = [defineOffer({ version: "1.6", binding: "json", schemas })] as const;
+const connection = connectMemory(createStation({ offers }), createCsms({ offers }), {
+  identity: "CP-001",
+});
+if (!connection.ok) throw new Error(connection.error.kind);
+const { station, csms } = connection.value;
+
+// What a simulated station does of an invalid request.
+let mode: "handle" | "refuse" = "handle";
+const reset = () => ({ status: "Accepted" }) as const;
+onCall(station, "Reset", reset);
+onInvalidCall(station, (request, { action }) => {
+  // Left to the session, which refuses it as it does without this handler.
+  if (mode === "refuse" || action !== "Reset") return undefined;
+  return reset();
+});
+
+const sendInvalid = () => submitUnchecked(csms, "Reset", { type: "Sideways" });
+
+const handled = sendInvalid();
+// PropertyConstraintViolation /type
+console.log(handled.failure?.code, handled.failure?.diagnostics[0]?.instancePath);
+// {"ok":true,"value":{"status":"Accepted"}}
+console.log(JSON.stringify(await handled.outcome));
+
+mode = "refuse";
+const refused = await sendInvalid().outcome;
+// PropertyConstraintViolation
+console.log(!refused.ok && refused.error.kind === "remote" && refused.error.code);
+```
+
+Of the handler of the invalid CALLs:
+
+- There is one for each session, and a second registration throws an `Error`. It returns the
+  function that removes it.
+- Its `request` is `unknown`: `null`, or an object that breaks the schema. Its context has
+  `failure`, the validation failure with the paths of its diagnostics.
+- It gives a response, a [call error](#call-errors), or `undefined`, and then the peer gets the
+  code that it would get without the handler. A response is validated as any other: nothing sends an
+  invalid one.
+- The CALL goes on through steps 6 to 8 as a valid one does, middleware included, whose context has
+  `failure` too. One without a handler for its action reaches it all the same.
+- It does not get what is refused for another reason: an unknown action or a duplicate id, nor a
+  payload that is an array or a scalar, which the codec refuses. Nor a SEND, nor a CALL that the
+  [compatibility rules](#compatibility) make valid.
+
+The `invalid-payload` event comes first in every case, once the session has admitted the CALL or not.
+`delivered` is true when it has, for this handler: only a middleware that does not call `next`, or the
+end of the connection, then keeps the CALL from it. It is false without such a handler, and for a CALL
+refused for a [bound](#limits), whose `overload` event follows.
+
+Of `submitUnchecked`: the action must still be one that the session may send, and the payload one
+that the codec can write, a plain object or `null` on JSON. The response is validated, and an invalid
+one ends as `invalid-response`.
 
 ## Compatibility
 
@@ -1447,7 +1534,7 @@ New event types may be added in a minor release: a `switch` on `type` keeps a de
 | `message-queued`    | `messageType`, `messageId`                                                   | An outgoing message was taken into the queue of the session, before its write starts: a CALL, a SEND, or a reply (CALLRESULT, CALLERROR, CALLRESULTERROR). One refused before, by its encoding, its validation, a bound or the end of the session, has none: its `Result` tells why, and a bound of the queue gives `queue-full`.                                                                                   |
 | `frame`             | `direction`, `messageType`, `messageId`                                      | A message that the codec accepts was received, or a message was handed to the transport. Signed CALLs give none.                                                                                                                                                                                                                                                                                                    |
 | `refused-frame`     | `reason`, `messageType?`, `messageId?`                                       | The codec refused a text. `messageType` is absent when it cannot be read or is none of OCPP-J. `messageId` is as it was read, possibly empty, but an id beyond the 36 UTF-16 code units of a message id is cut to them and marked with `…`.                                                                                                                                                                         |
-| `invalid-payload`   | `messageType`, `messageId`, `action`                                         | The payload of a CALL or a SEND that passed steps 1 and 2 is not an object or is refused.                                                                                                                                                                                                                                                                                                                           |
+| `invalid-payload`   | `messageType`, `messageId`, `action`, `failure`, `delivered`                 | The payload of a CALL or a SEND that passed steps 1 and 2 is not an object or is refused. `failure` says why, as that of `compatibility`: no path. `delivered` is true when the CALL is admitted for the handler of the [invalid CALLs](#relaxed-validation).                                                                                                                                                       |
 | `invalid-response`  | `messageId`, `action`                                                        | A CALL in flight settled as `invalid-response`.                                                                                                                                                                                                                                                                                                                                                                     |
 | `compatibility`     | `messageType`, `messageId`, `action`, `mode`, `verdict`, `failure?`, `rules` | [Rules](#compatibility) ran on a message that strict validation refuses.                                                                                                                                                                                                                                                                                                                                            |
 | `call-result-error` | `messageId`, `action?`, `code`                                               | The peer sent a [CALLRESULTERROR](#received-callresulterror). `code` is one of 2.1, or `non-standard`.                                                                                                                                                                                                                                                                                                              |

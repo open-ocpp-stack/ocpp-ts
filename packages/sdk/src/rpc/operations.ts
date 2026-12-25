@@ -87,6 +87,12 @@ export interface Operation<T> {
   cancel(reason?: unknown): void;
 }
 
+/** An operation of `submitUnchecked`. */
+export interface UncheckedOperation<T> extends Operation<T> {
+  /** Why the validation refuses the request that was sent all the same. Absent when it is valid. */
+  readonly failure?: ValidationFailure<SessionVersion>;
+}
+
 export interface WriteReceipt {
   readonly messageId: string;
   /**

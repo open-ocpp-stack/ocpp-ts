@@ -830,9 +830,31 @@ it("a listener that has a request of the same id handled leaves another one refu
     peer.listener.message(JSON.stringify([2, "a-1", "BootNotification", nullBoot]));
   });
   await peer.receive("BootNotification", { ...nullBoot, chargePointModel: "Other" });
-  expect(requests).toEqual([boot]);
+  // The one that came first was admitted before the event.
+  expect(requests).toEqual([{ ...boot, chargePointModel: "Other" }]);
   expect(peer.written).toEqual([error("GenericError")]);
 });
+
+it.each([
+  ["another request", { ...nullBoot, chargePointModel: "Other" }, [error("GenericError")]],
+  ["the same request", nullBoot, []],
+])(
+  "a listener that registers the handler and has %s of the id handled has one handled",
+  async (_, request, written) => {
+    const peer = open(bootOffer("apply", iccid));
+    const requests: unknown[] = [];
+    let again = true;
+    onEvent(peer.session, "compatibility", () => {
+      if (!again) return;
+      again = false;
+      requests.push(peer.handle("BootNotification", () => new Promise(() => {})));
+      peer.listener.message(JSON.stringify([2, "a-1", "BootNotification", nullBoot]));
+    });
+    await peer.receive("BootNotification", request);
+    expect(requests).toEqual([[boot]]);
+    expect(peer.written).toEqual(written);
+  },
+);
 
 it("a listener that has the same request handled leaves its copy ignored", async () => {
   const peer = open(bootOffer("apply", iccid));
