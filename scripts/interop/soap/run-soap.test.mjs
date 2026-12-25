@@ -22,6 +22,7 @@ import {
   parseArguments,
   simulator12,
   simulator15,
+  simulator16,
   steveAccepted,
   steveAccepted12,
   steveAccepted15,
@@ -243,6 +244,7 @@ describe("cells", () => {
       "S-steve-12-callback": steveCallback12,
       "S-steve-16-unknown": steveUnknown,
       "S-steve-16-unknown-cxf": steveUnknownCxf,
+      "C-sim-16": simulator16,
       "C-sim-15": simulator15,
       "C-sim-12": simulator12,
       "C-cxf-16": cxfCsms,
@@ -920,6 +922,47 @@ const edited = (passing) => (change) => {
   return result;
 };
 
+describe("simulator16", () => {
+  const passing = committed("C-sim-16");
+  const edit = edited(passing);
+  it("accepts the committed evidence", () => {
+    expect(simulator16(passing)).toEqual([]);
+  });
+  it.each([
+    ["a request refused", (r) => r.refused.push({ action: "MeterValues", code: "x" })],
+    ["an answer off 200", (r) => (r.answers[0] = { status: 500, fault: { code: "Receiver" } })],
+    ["an answer missing", (r) => r.answers.pop()],
+    ["a response unrelated", (r) => (r.exchanges[2].relatesTo = "uuid:other")],
+    ["a response of another action", (r) => (r.exchanges[4].answerAction = "/HeartbeatResponse")],
+    ["the triggered Heartbeat missing", (r) => r.received.pop()],
+    ["a request and its answer missing", (r) => (r.answers.pop(), r.exchanges.pop())],
+    ["no wire exchange at all", (r) => ((r.answers = []), (r.exchanges = []))],
+    [
+      "two wire requests swapped",
+      (r) => ([r.exchanges[0], r.exchanges[1]] = [r.exchanges[1], r.exchanges[0]]),
+    ],
+    ["a wire request substituted", (r) => (r.exchanges[8].action = "/Heartbeat")],
+    [
+      "an answer with a Fault",
+      (r) => (r.answers[1] = { status: 200, fault: { code: "Receiver" } }),
+    ],
+    ["a request more", (r) => r.received.push("Heartbeat")],
+    ["an error of the simulator", (r) => r.simulator.push("[OCPP] SOAP Heartbeat failed")],
+    ["UnlockConnector refused", (r) => (r.sdkCalls[0] = { action: "UnlockConnector", ok: false })],
+    [
+      "GetCompositeSchedule answered",
+      (r) => (r.sdkCalls[10] = { action: "GetCompositeSchedule", ok: true, status: "Accepted" }),
+    ],
+    ["another status", (r) => (r.sdkCalls[8].status = "Rejected")],
+    ["a callback missing", (r) => r.sdkCalls.pop()],
+    ["an answer of the station unrelated", (r) => (r.callbacks[1].relatesTo = "urn:uuid:x")],
+    ["an answer of the station missing", (r) => r.callbacks.splice(2, 1)],
+    ["another answer action", (r) => (r.callbacks[0].answerAction = "/ResetResponse")],
+  ])("refuses %s", (_, change) => {
+    expect(simulator16(edit(change))).not.toEqual([]);
+  });
+});
+
 describe("simulator15", () => {
   const passing = committed("C-sim-15");
   const edit = edited(passing);
@@ -933,6 +976,17 @@ describe("simulator15", () => {
     ["a response unrelated", (r) => (r.exchanges[2].relatesTo = "uuid:other")],
     ["a response of another action", (r) => (r.exchanges[4].answerAction = "/HeartbeatResponse")],
     ["a request less", (r) => r.received.splice(8, 1)],
+    ["a request and its answer missing", (r) => (r.answers.pop(), r.exchanges.pop())],
+    ["no wire exchange at all", (r) => ((r.answers = []), (r.exchanges = []))],
+    [
+      "two wire requests swapped",
+      (r) => ([r.exchanges[0], r.exchanges[1]] = [r.exchanges[1], r.exchanges[0]]),
+    ],
+    ["a wire request substituted", (r) => (r.exchanges[8].action = "/Heartbeat")],
+    [
+      "an answer with a Fault",
+      (r) => (r.answers[1] = { status: 200, fault: { code: "Receiver" } }),
+    ],
     ["a request more", (r) => r.received.push("Heartbeat")],
     ["an error of the simulator", (r) => r.simulator.push("[OCPP] SOAP Heartbeat failed")],
     ["UnlockConnector answered", (r) => (r.sdkCalls[0] = { action: "UnlockConnector", ok: true })],
@@ -959,6 +1013,12 @@ describe("simulator12", () => {
       (r) => (r.exchanges[0].answerAction = "/BootNotificationResponse"),
     ],
     ["a request more", (r) => r.received.push("StatusNotification")],
+    ["no wire exchange at all", (r) => ((r.answers = []), (r.exchanges = []))],
+    [
+      "a wire request more",
+      (r) => (r.exchanges.push(r.exchanges[0]), r.answers.push(r.answers[0])),
+    ],
+    ["the wire request substituted", (r) => (r.exchanges[0].action = "/Heartbeat")],
     ["no refusal logged", (r) => (r.simulator = [])],
     ["another error logged", (r) => r.simulator.push("[OCPP] SOAP Heartbeat failed")],
     [

@@ -935,6 +935,19 @@ export const SIMULATOR_CALLBACKS = {
     ["GetLocalListVersion", {}],
     ["DataTransfer", { vendorId: "interop" }],
   ],
+  1.6: [
+    ["UnlockConnector", { connectorId: 1 }],
+    ["ChangeConfiguration", { key: "HeartbeatInterval", value: "300" }],
+    ["GetConfiguration", { key: ["HeartbeatInterval"] }],
+    ["ClearCache", {}],
+    ["ChangeAvailability", { connectorId: 1, type: "Operative" }],
+    ["RemoteStopTransaction", { transactionId: 42 }],
+    ["GetLocalListVersion", {}],
+    ["DataTransfer", { vendorId: "interop" }],
+    ["TriggerMessage", { requestedMessage: "Heartbeat" }],
+    ["ClearChargingProfile", {}],
+    ["GetCompositeSchedule", { connectorId: 1, duration: 60 }],
+  ],
 };
 
 /**
@@ -1048,7 +1061,7 @@ function runSimulator(scope, dir, version, csmsUrl, port) {
       "--cp-id",
       SIMULATOR_IDENTITY,
       "--ocpp-version",
-      `OCPP-${version}`,
+      version === "1.6" ? "OCPP-1.6S" : `OCPP-${version}`,
       "--ws-url",
       csmsUrl,
       "--soap-callback-url",
@@ -1124,7 +1137,7 @@ async function until(ready, ms, what) {
 }
 
 /**
- * C-sim-12 and C-sim-15: the simulator's OCPP-S station, its CLI as it runs,
+ * C-sim-12, C-sim-15 and C-sim-16: the simulator's OCPP-S station, its CLI as it runs,
  * calls the SDK's CSMS of `version`: its boot, then the transaction of
  * SIMULATOR_COMMANDS. The CSMS then calls it back with each of
  * SIMULATOR_CALLBACKS. What the SDK's CSMS received, how it answered, and the
@@ -1162,10 +1175,11 @@ const simulatorCell =
             received.push(action);
             return typeof response === "function" ? response() : response;
           });
+        // 1.6 renamed heartbeatInterval to interval.
         answer("BootNotification", () => ({
           status: "Accepted",
           currentTime: now(),
-          heartbeatInterval: 300,
+          ...(version === "1.6" ? { interval: 300 } : { heartbeatInterval: 300 }),
         }));
         answer("Heartbeat", () => ({ currentTime: now() }));
         answer("StatusNotification", {});
@@ -1217,6 +1231,16 @@ const simulatorCell =
     for (const [action, payload] of SIMULATOR_CALLBACKS[version]) {
       scope.open();
       sdkCalls.push(outcome(action, await call(session, action, payload)));
+    }
+    // The Heartbeat that TriggerMessage asks for comes after its answer. Its
+    // handler runs before serveSoap records the answer, so the wait is on the
+    // recorded exchange, not on `received`.
+    if (version === "1.6") {
+      await until(
+        () => exchanges.filter(({ action }) => action === "/Heartbeat").length > 1,
+        CELL_MS / 2,
+        "the triggered Heartbeat",
+      );
     }
     return {
       answers,
@@ -1717,6 +1741,37 @@ export const SIMULATOR_OUTCOMES_15 = [
   { action: "DataTransfer", ok: true, status: "UnknownVendorId" },
 ];
 
+/**
+ * The requests the SDK's CSMS handled from the simulator's 1.6 station: those of
+ * 1.5, then the Heartbeat that the CSMS's TriggerMessage asked for.
+ */
+export const SIMULATOR_RECEIVED_16 = [...SIMULATOR_RECEIVED_15, "Heartbeat"];
+
+/**
+ * What the SDK's CSMS gets back from the simulator's 1.6 station for each
+ * SIMULATOR_CALLBACKS: every answer accepted but GetCompositeSchedule's, whose
+ * `chargingSchedule` has no `chargingSchedulePeriod`, which the 1.6 WSDL
+ * requires at least once.
+ */
+export const SIMULATOR_OUTCOMES_16 = [
+  { action: "UnlockConnector", ok: true, status: "Unlocked" },
+  { action: "ChangeConfiguration", ok: true, status: "Accepted" },
+  { action: "GetConfiguration", ok: true },
+  { action: "ClearCache", ok: true, status: "Accepted" },
+  { action: "ChangeAvailability", ok: true, status: "Accepted" },
+  { action: "RemoteStopTransaction", ok: true, status: "Rejected" },
+  { action: "GetLocalListVersion", ok: true },
+  { action: "DataTransfer", ok: true, status: "UnknownVendorId" },
+  { action: "TriggerMessage", ok: true, status: "Accepted" },
+  { action: "ClearChargingProfile", ok: true, status: "Unknown" },
+  {
+    action: "GetCompositeSchedule",
+    ok: false,
+    kind: "invalid-response",
+    message: "The response was refused: invalid-body",
+  },
+];
+
 /** What the simulator logs when it refuses the SDK's 1.2 BootNotification answer. */
 export const SIMULATOR_BOOT_REFUSAL_12 =
   "[OCPP] SOAP BootNotification failed: SOAP Action must be /BootNotificationResponse";
@@ -1724,14 +1779,30 @@ export const SIMULATOR_BOOT_REFUSAL_12 =
 /** The canonical 1.2 response action of a CentralSystemService operation (#55). */
 const action12 = (operation) => `urn://Ocpp/Cs/2010/08/:CentralSystemService:${operation}Response`;
 
-/** Problems unless every exchange relates to its request and every request was valid. */
-function simulatorExchanges(result, answerAction) {
+/**
+ * Problems unless the wire exchanges are `expected`, in order, each once: every
+ * request valid, answered 200 without a Fault, and each answer related to its
+ * request with `answerAction`. The wire records are checked on their own, not
+ * only through `received`, which the handler fills before the answer is sent.
+ */
+function simulatorExchanges(result, answerAction, expected) {
   const problems = [];
   if (result.refused.length > 0)
     problems.push(`the CSMS refused ${JSON.stringify(result.refused)}`);
-  if (result.answers.length !== result.exchanges.length) problems.push("an exchange is missing");
+  problems.push(
+    ...sameActions(
+      "the wire requests",
+      result.exchanges.map(({ action }) => action),
+      expected.map((action) => `/${action}`),
+    ),
+  );
+  if (result.answers.length !== expected.length) {
+    problems.push(`${result.answers.length} answers, not ${expected.length}`);
+  }
   for (const answer of result.answers) {
-    if (answer.status !== 200) problems.push(`the CSMS answered ${JSON.stringify(answer)}`);
+    if (answer.status !== 200 || answer.fault !== undefined) {
+      problems.push(`the CSMS answered ${JSON.stringify(answer)}`);
+    }
   }
   for (const exchange of result.exchanges) {
     if (exchange.messageId === undefined || exchange.relatesTo !== exchange.messageId) {
@@ -1774,12 +1845,37 @@ function simulatorCallbacks(result, version, expected, answerAction) {
 }
 
 /**
+ * C-sim-16: every request of the simulator's 1.6 station valid and answered,
+ * in SIMULATOR_RECEIVED_16's order, with no error on its side; each callback
+ * as SIMULATOR_OUTCOMES_16 says, its GetCompositeSchedule answer refused.
+ */
+export function simulator16(result) {
+  const problems = simulatorExchanges(
+    result,
+    (operation) => `/${operation}Response`,
+    SIMULATOR_RECEIVED_16,
+  );
+  if (result.received.join(",") !== SIMULATOR_RECEIVED_16.join(",")) {
+    problems.push(`the CSMS handled ${result.received.join(",")}`);
+  }
+  if (result.simulator.length > 0) problems.push(`the simulator logged ${result.simulator}`);
+  problems.push(
+    ...simulatorCallbacks(result, "1.6", SIMULATOR_OUTCOMES_16, (action) => `${action}Response`),
+  );
+  return problems;
+}
+
+/**
  * C-sim-15: every request of the simulator's 1.5 station valid and answered,
  * in SIMULATOR_RECEIVED_15's order, with no error on its side; each callback
  * as SIMULATOR_OUTCOMES_15 says, its UnlockConnector answer refused.
  */
 export function simulator15(result) {
-  const problems = simulatorExchanges(result, (operation) => `/${operation}Response`);
+  const problems = simulatorExchanges(
+    result,
+    (operation) => `/${operation}Response`,
+    SIMULATOR_RECEIVED_15,
+  );
   if (result.received.join(",") !== SIMULATOR_RECEIVED_15.join(",")) {
     problems.push(`the CSMS handled ${result.received.join(",")}`);
   }
@@ -1797,7 +1893,7 @@ export function simulator15(result) {
  * refuses as `action-mismatch`.
  */
 export function simulator12(result) {
-  const problems = simulatorExchanges(result, action12);
+  const problems = simulatorExchanges(result, action12, ["BootNotification"]);
   if (result.received.join(",") !== "BootNotification") {
     problems.push(`the CSMS handled ${result.received.join(",")}`);
   }
@@ -1894,6 +1990,14 @@ export const cells = [
     sdkRole: "station",
     run: steveUnknownCxfCell,
     expect: steveUnknownCxf,
+  },
+  {
+    id: "C-sim-16",
+    of: "simulator",
+    peer: `ocpp-cp-simulator@${SIMULATOR_COMMIT.slice(0, 8)}`,
+    sdkRole: "csms",
+    run: simulatorCell("1.6"),
+    expect: simulator16,
   },
   {
     id: "C-sim-15",
