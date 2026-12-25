@@ -9,6 +9,7 @@ import { decodeSoap } from "../src/index.js";
 import { defineBindingOffer } from "@open-ocpp-stack/ocpp-ts/rpc/transport";
 import { defineSoapOffer, dialectOfOffers } from "../src/offer.js";
 import { createSoapCsms, createSoapStation } from "../src/transport.js";
+import type { SoapSessionOf } from "../src/transport.js";
 import type { SoapHttpRequest, SoapHttpResponse } from "../src/transport.js";
 import { dialect as dialect12 } from "../src/v12.js";
 import { dialect as dialect15 } from "../src/v15.js";
@@ -38,12 +39,12 @@ const asResponse = (answer: SoapHttpResponse) => ({
   }),
 });
 
-/** A station and a CSMS of `version`, each one's fetch the other's handler; every body seen. */
-type Of<V extends "1.2" | "1.5", R extends "station" | "csms"> = V extends "1.2"
-  ? Session<"1.2", "soap", R>
-  : Session<"1.5", "soap", R>;
+/**
+ * A station and a CSMS of `version`, each one's fetch the other's handler; every
+ * body seen. Generic in the version, and typed by it without an assertion (#372).
+ */
 function pair<const V extends "1.2" | "1.5">(version: V) {
-  type Csms = Of<V, "csms">;
+  type Csms = SoapSessionOf<V, "csms">;
   const time = createVirtualTime();
   const wire: string[] = [];
   let csmsHandle!: (request: SoapHttpRequest) => Promise<SoapHttpResponse>;
@@ -56,12 +57,9 @@ function pair<const V extends "1.2" | "1.5">(version: V) {
       wire.push(answer.body);
       return asResponse(answer);
     };
-  const sessions: unknown[] = [];
-  // One offer of the version asked, each spelt with its own literal.
-  const offers = () =>
-    version === "1.2"
-      ? ([defineSoapOffer({ version: "1.2" })] as const)
-      : ([defineSoapOffer({ version: "1.5" })] as const);
+  const sessions: Csms[] = [];
+  // One offer of the version asked: its sessions are those of V.
+  const offers = () => [defineSoapOffer({ version })] as const;
   const csms = createSoapCsms({
     offers: offers(),
     clock: time.clock,
@@ -72,16 +70,18 @@ function pair<const V extends "1.2" | "1.5">(version: V) {
     fetch: via(() => stationHandle),
     onSession: (session) => {
       sessions.push(session);
+      // A generic session does not narrow: its version does, once it is one of the two.
+      const known: SoapSessionOf<"1.2" | "1.5", "csms"> = session;
       const accepted = { status: "Accepted", currentTime: now, heartbeatInterval: 600 } as const;
       // The session's own version narrows it: each branch is typed by its version.
-      if (session.version === "1.2") {
-        onCall(session, "BootNotification", () => accepted);
-        onCall(session, "MeterValues", () => ({}));
-        onCall(session, "StopTransaction", () => ({}));
+      if (known.version === "1.2") {
+        onCall(known, "BootNotification", () => accepted);
+        onCall(known, "MeterValues", () => ({}));
+        onCall(known, "StopTransaction", () => ({}));
       } else {
-        onCall(session, "BootNotification", () => accepted);
-        onCall(session, "MeterValues", () => ({}));
-        onCall(session, "StopTransaction", () => ({}));
+        onCall(known, "BootNotification", () => accepted);
+        onCall(known, "MeterValues", () => ({}));
+        onCall(known, "StopTransaction", () => ({}));
       }
     },
   });
@@ -100,9 +100,8 @@ function pair<const V extends "1.2" | "1.5">(version: V) {
   return {
     time,
     csms,
-    // The member of the session union for V: the offer above is of V.
-    station: station.session as Of<"1.2" | "1.5", "station"> as Of<V, "station">,
-    sessions: sessions as Csms[],
+    station: station.session,
+    sessions,
     wire,
   };
 }
@@ -174,9 +173,11 @@ describe("one version per SOAP endpoint", () => {
   it("lasts three heartbeatInterval of a 1.2 or 1.5 BootNotification answer", async () => {
     for (const version of ["1.2", "1.5"] as const) {
       const { time, csms, station } = pair(version);
-      // Both versions boot with the same payload.
-      const booting = station as Session<"1.5", "soap", "station">;
-      await call(booting, "BootNotification", { chargePointVendor: "E", chargePointModel: "A" });
+      // Both versions boot with the same payload, each typed by its version.
+      const boot = { chargePointVendor: "E", chargePointModel: "A" };
+      await (station.version === "1.2"
+        ? call(station, "BootNotification", boot)
+        : call(station, "BootNotification", boot));
       expect(csms.sessions()).toEqual(["CP1"]);
       await time.advance(30 * 60_000 - 1);
       expect(csms.sessions()).toEqual(["CP1"]);
@@ -273,4 +274,83 @@ export function typed() {
     },
   });
   return [session, other];
+}
+
+/**
+ * The types of code generic in the version (#372): the offer of `V` gives the
+ * session of `V`, with no assertion, and not the session of another version.
+ */
+export function generic<const V extends "1.2" | "1.5" | "1.6">(version: V) {
+  const station = createSoapStation({
+    offers: [defineSoapOffer({ version })],
+    identity: "CP1",
+    csmsUrl: CSMS_URL,
+    authenticate: () => ({}),
+  });
+  const session: SoapSessionOf<V, "station"> = station.session;
+  // @ts-expect-error A station's session is no CSMS's.
+  const csmsSide: SoapSessionOf<V, "csms"> = station.session;
+  // @ts-expect-error The session of V is not that of 1.6 while V is generic.
+  const sixteen: Session<"1.6", "soap", "station"> = station.session;
+  const received: SoapSessionOf<V, "csms">[] = [];
+  createSoapCsms({
+    offers: [defineSoapOffer({ version })],
+    authenticate: () => ({}),
+    authorizeIdentity: () => true,
+    acceptCallback: () => true,
+    onSession: (csms) => {
+      received.push(csms);
+      // @ts-expect-error The CSMS is given a CSMS session, not a station's.
+      const stationSide: SoapSessionOf<V, "station"> = csms;
+      void stationSide;
+    },
+  });
+  return [session, csmsSide, sixteen, received];
+}
+
+/** Once the version is a literal, the session is that version's, as before. */
+export function resolved() {
+  const station = createSoapStation({
+    offers: [defineSoapOffer({ version: "1.5" })],
+    identity: "CP1",
+    csmsUrl: CSMS_URL,
+    authenticate: () => ({}),
+  });
+  const named: SoapSessionOf<"1.5", "station"> = station.session;
+  const spelled: Session<"1.5", "soap", "station"> = named;
+  // @ts-expect-error A 1.5 station's session is no 1.2 one.
+  const other: SoapSessionOf<"1.2", "station"> = station.session;
+  return [spelled, other];
+}
+
+/**
+ * A version resolved to a union gives the session of one of its versions, in
+ * both roles, and never that of a version outside it (#372).
+ */
+export function union(version: "1.2" | "1.5") {
+  const station = createSoapStation({
+    offers: [defineSoapOffer({ version })],
+    identity: "CP1",
+    csmsUrl: CSMS_URL,
+    authenticate: () => ({}),
+  });
+  const session: SoapSessionOf<"1.2" | "1.5", "station"> = station.session;
+  // @ts-expect-error The session of 1.2 or 1.5 is no 1.6 one.
+  const sixteen: Session<"1.6", "soap", "station"> = station.session;
+  // @ts-expect-error Nor is it a CSMS's.
+  const csmsSide: SoapSessionOf<"1.2" | "1.5", "csms"> = station.session;
+  const received: SoapSessionOf<"1.2" | "1.5", "csms">[] = [];
+  createSoapCsms({
+    offers: [defineSoapOffer({ version })],
+    authenticate: () => ({}),
+    authorizeIdentity: () => true,
+    acceptCallback: () => true,
+    onSession: (csms) => {
+      received.push(csms);
+      // @ts-expect-error The CSMS's session of 1.2 or 1.5 is no 1.6 one.
+      const other: Session<"1.6", "soap", "csms"> = csms;
+      void other;
+    },
+  });
+  return [session, sixteen, csmsSide, received];
 }

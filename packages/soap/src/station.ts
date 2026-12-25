@@ -2,12 +2,15 @@
 // are POSTed to the CSMS, and whose ChargePointService the host serves.
 import type { Scheduler } from "@open-ocpp-stack/ocpp-ts/rpc";
 import { createSoapEndpoint, openLogicalSession } from "@open-ocpp-stack/ocpp-ts/rpc/transport";
+import type { SoapOfferOf } from "@open-ocpp-stack/ocpp-ts/rpc/transport";
+import type { SoapVersion } from "./dialect.js";
 import { normalizeCallback } from "./callbacks.js";
 import { checkRequestMs, createSoapChannel } from "./channel.js";
 import type { SoapFetch } from "./channel.js";
 import { admit, plain } from "./http.js";
 import type { SoapHttpRequest, SoapHttpResponse } from "./http.js";
 import { dialectOfOffers } from "./offer.js";
+import type { SoapSessionOf, SoapVersionOf } from "./offer.js";
 
 type SoapOffers = Parameters<typeof createSoapEndpoint>[1]["offers"];
 type EndpointOptions<O extends SoapOffers> = Parameters<typeof createSoapEndpoint<"station", O>>[1];
@@ -67,6 +70,30 @@ export interface SoapStation<E> {
 }
 
 /**
+ * The options of a station of the offer of `V`, while `V` is generic: the
+ * {@link SoapStationOptions} of every version, with that one offer.
+ */
+interface SoapStationOptionsOf<V extends SoapVersion> extends Omit<
+  SoapStationOptions<SoapOffers>,
+  "offers"
+> {
+  readonly offers: readonly [SoapOfferOf<V>];
+}
+
+/** The options of a station of the offer `F`, whose version may be a union. */
+interface SoapStationOptionsOfOffer<F> extends Omit<SoapStationOptions<SoapOffers>, "offers"> {
+  readonly offers: readonly [F];
+}
+
+/** A station of the offer of `V`, while `V` is generic: its session is that of `V` (#372). */
+export interface SoapStationOf<V extends SoapVersion> extends Omit<
+  SoapStation<SoapStationEndpoint<SoapOffers>>,
+  "session"
+> {
+  readonly session: SoapSessionOf<V, "station">;
+}
+
+/**
  * Creates a station of OCPP-S, of the version of its one offer, its session open at once: no connection
  * backs it, so nothing is sent until a CALL is.
  *
@@ -77,7 +104,30 @@ export interface SoapStation<E> {
  */
 export function createSoapStation<const O extends SoapOffers>(
   options: SoapStationOptions<O>,
-): SoapStation<SoapStationEndpoint<O>> {
+): SoapStation<SoapStationEndpoint<O>>;
+/**
+ * The same, from the offer of a generic version `V`, as
+ * `defineSoapOffer({ version })` gives it: the session is that of `V`, for the
+ * code that is generic in the version (#372). Once `V` is a literal, the first
+ * signature applies.
+ */
+export function createSoapStation<V extends SoapVersion = never>(
+  options: SoapStationOptionsOf<V>,
+): SoapStationOf<V>;
+/**
+ * The same, from the offer of a version resolved to a union, such as
+ * `"1.2" | "1.5"`: the session is that of one of those versions, and of no
+ * other.
+ */
+export function createSoapStation<F extends SoapOfferOf<SoapVersion>>(
+  options: SoapStationOptionsOfOffer<F>,
+): SoapStationOf<SoapVersionOf<F>>;
+export function createSoapStation(
+  options:
+    | SoapStationOptions<SoapOffers>
+    | SoapStationOptionsOf<SoapVersion>
+    | SoapStationOptionsOfOffer<SoapOfferOf<SoapVersion>>,
+): SoapStation<SoapStationEndpoint<SoapOffers>> {
   const { identity, authenticate, soap = {} } = options;
   if (typeof identity !== "string" || identity === "") {
     throw new TypeError("A SOAP station needs its identity");
@@ -101,7 +151,8 @@ export function createSoapStation<const O extends SoapOffers>(
   if (soap.cxfFaults !== undefined && typeof soap.cxfFaults !== "boolean") {
     throw new TypeError("cxfFaults must be a boolean");
   }
-  const endpoint = createSoapEndpoint("station", options);
+  // One offer either way: a tuple of a union of offers is one of a union of tuples.
+  const endpoint = createSoapEndpoint("station", options as SoapStationOptions<SoapOffers>);
   const dialect = dialectOfOffers(options.offers);
   const headers = options.headers;
   const channel = createSoapChannel({
@@ -126,7 +177,7 @@ export function createSoapStation<const O extends SoapOffers>(
   let closed = false;
   return Object.freeze({
     endpoint,
-    session: session as SessionOf<SoapStationEndpoint<O>>,
+    session: session as SessionOf<SoapStationEndpoint<SoapOffers>>,
     async handle(request: SoapHttpRequest): Promise<SoapHttpResponse> {
       try {
         if (closed) return plain(503);

@@ -2,6 +2,7 @@
 // dialect, never by the OCPP-J schemas. One offer, of one version, per SOAP
 // endpoint (#55): the version of the offer is the endpoint's.
 import { defineBindingOffer } from "@open-ocpp-stack/ocpp-ts/rpc/transport";
+import type { Session } from "@open-ocpp-stack/ocpp-ts/rpc";
 import type { BindingOfferOptions, SoapOfferOf } from "@open-ocpp-stack/ocpp-ts/rpc/transport";
 import type { SoapDialect, SoapVersion } from "./dialect.js";
 import { diagnosticOf, validateSoapPayload } from "./validation.js";
@@ -17,6 +18,26 @@ const dialects: { readonly [V in SoapVersion]: SoapDialect<V> } = {
 
 /** The dialect of each offer `defineSoapOffer` created, and of no other object. */
 const offered = new WeakMap<object, SoapDialect>();
+
+/**
+ * The SOAP session of `V` in role `R`, spelled per version: what a station or
+ * a CSMS of the offer of `V` has, also while `V` is generic (#372).
+ */
+export type SoapSessionOf<V extends SoapVersion, R extends "station" | "csms"> = V extends "1.2"
+  ? Session<"1.2", "soap", R>
+  : V extends "1.5"
+    ? Session<"1.5", "soap", R>
+    : Session<"1.6", "soap", R>;
+
+/**
+ * The version of a SOAP offer `F`, a union for a union of offers: what a
+ * version resolved to a union, such as `"1.2" | "1.5"`, makes of
+ * `defineSoapOffer({ version })`.
+ */
+export type SoapVersionOf<F> =
+  | (F extends SoapOfferOf<"1.2"> ? "1.2" : never)
+  | (F extends SoapOfferOf<"1.5"> ? "1.5" : never)
+  | (F extends SoapOfferOf<"1.6"> ? "1.6" : never);
 
 export interface SoapOfferOptions<V extends SoapVersion = "1.6"> {
   /** The OCPP version of the offer: `"1.6"` by default. */
