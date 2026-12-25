@@ -143,6 +143,22 @@ describe("the messages of a SOAP endpoint", () => {
     });
   });
 
+  it("are followed by the end of a CALL whose exchange had no reply", async () => {
+    const lost = station(() => ({ status: 502, body: "down", type: "text/plain" }));
+    const unsent = station(() => {
+      throw new Error("no route");
+    });
+    for (const [{ session }, sent] of [
+      [lost, "unknown"],
+      [unsent, "no"],
+    ] as const) {
+      const ends: SessionEvent[] = [];
+      onEvent(session, "unanswered-call", (event) => void ends.push(event));
+      await call(session, "BootNotification", boot);
+      expect(ends).toMatchObject([{ action: "BootNotification", sent, reason: "transport" }]);
+    }
+  });
+
   it("are a request and what answers it, by the session or by the channel", async () => {
     const { session, handle, trace } = station(booted, "raw");
     onCall(session, "Reset", () => ({ status: "Accepted" }));

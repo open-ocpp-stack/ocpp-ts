@@ -239,6 +239,14 @@ interface Submitted {
   };
   settled?: { readonly result: Result<unknown, Failed>; readonly at: number };
 }
+/** What the events tell of the CALLs of one side: an id never written may be given again. */
+interface ToldCalls {
+  /** Their ids, in order. */
+  readonly queued: string[];
+  /** Their ids and reasons, in the order of the `unanswered-call` events. */
+  readonly unanswered: string[];
+}
+const toldCalls = (): ToldCalls => ({ queued: [], unanswered: [] });
 /** A CALL or a SEND whose handler ran. */
 interface Handled {
   /** The side whose handler it is. */
@@ -305,6 +313,7 @@ interface Connection {
     readonly messageId: string;
   }[];
   readonly sequence: Record<Role, number>;
+  readonly told: Readonly<Record<Role, ToldCalls>>;
 }
 
 /** The type, the id, the payload and the marker of a text that this file or a session wrote. */
@@ -787,12 +796,20 @@ export async function play(version: Edition, scenario: Scenario, seeds = { stati
       written: [],
       reportedOutgoing: [],
       sequence: { station: 0, csms: 0 },
+      told: { station: toldCalls(), csms: toldCalls() },
     };
     connections.push(connection);
     if (open().length > 1) met.add("connections at once");
     if (connections.length > open().length) met.add("a connection after another");
     for (const role of ["station", "csms"] as const) {
       const { sequence, reportedOutgoing, name } = connection;
+      const { queued, unanswered } = connection.told[role];
+      onEvent(sessions[role], "message-queued", ({ messageType, messageId }) => {
+        if (messageType === 2) queued.push(messageId);
+      });
+      onEvent(sessions[role], "unanswered-call", ({ messageId, sent, reason }) => {
+        unanswered.push(`${messageId} ${sent} ${reason}`);
+      });
       for (const type of eventTypes) {
         onEvent(sessions[role], type, (event) => {
           trace.push(`${now()} ${name} ${role} event ${JSON.stringify(event)}`);
@@ -1168,6 +1185,34 @@ export async function play(version: Edition, scenario: Scenario, seeds = { stati
     for (const role of ["station", "csms"] as const) {
       const of = (list: Connection["written"]) => list.filter(({ from }) => from === role);
       must(isDeepStrictEqual(of(written), of(reportedOutgoing)), "events of the texts", written);
+    }
+  }
+  // Each CALL taken into the queue that ended without a reply is told, once.
+  for (const connection of connections) {
+    for (const role of ["station", "csms"] as const) {
+      const { queued, unanswered } = connection.told[role];
+      const expected: string[] = [];
+      let taken = 0;
+      for (const one of submitted.values()) {
+        if (one.kind !== "call" || one.connection !== connection || one.side !== role) continue;
+        const { result } = one.settled!;
+        // Those refused before the queue have no `message-queued` event. The id of one
+        // without room may be given again.
+        if (queued[taken] !== one.messageId) continue;
+        if (!result.ok && result.error.kind === "queue-full") continue;
+        taken += 1;
+        if (result.ok || result.error.kind === "remote") continue;
+        const { kind, reason, deadline } = result.error;
+        const name = reason ?? (deadline === undefined ? kind : `${deadline}-deadline`);
+        expected.push(`${one.messageId} ${kind === "outcome-unknown" ? "unknown" : "no"} ${name}`);
+      }
+      must(taken === queued.length, "a queued CALL of", role, "that nothing submitted");
+      must(
+        isDeepStrictEqual([...unanswered].sort(), expected.sort()),
+        "ends",
+        unanswered,
+        expected,
+      );
     }
   }
   const outcomes = [...submitted.values()].map(({ settled }) => labelOf(settled!.result));

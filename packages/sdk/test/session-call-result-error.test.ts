@@ -115,6 +115,13 @@ describe.each(everywhere)("on $version, a $role", ({ version, role, answers }) =
     await x.receive(missing("1", response));
     expect(x.written.slice(2)).toEqual(expected("OccurrenceConstraintViolation"));
     expect(x.faults()).toEqual([
+      {
+        type: "unanswered-call",
+        messageId: "1",
+        action,
+        sent: "unknown",
+        reason: "response-deadline",
+      },
       { type: "late-response", messageType: 3, messageId: "1", action, reply: "late" },
     ]);
     expect(late.state).toBe("outcome-unknown");
@@ -199,7 +206,10 @@ describe.each(roles)("on 2.1, a %s", (role) => {
       await x.receive();
       canceled.cancel();
       await x.receive([3, "1", response]);
-      expect(x.faults()).toEqual([late("late")]);
+      expect(x.faults()).toEqual([
+        expect.objectContaining({ type: "unanswered-call" }),
+        late("late"),
+      ]);
     }
     expect(opened.map((x) => x.sent(5))).toEqual([[resultError("InternalError")], []]);
   });
@@ -297,12 +307,13 @@ describe.each(roles)("on 2.1, a %s", (role) => {
       "invalid-response",
       "outgoing 5",
       "outgoing 2",
+      "unanswered-call",
       "incoming 3",
       "late-response",
       "outgoing 5",
     ]);
     expect(x.all.map(({ sequence }) => sequence)).toEqual(
-      Array.from({ length: 12 }, (_, index) => index + 1),
+      Array.from({ length: 13 }, (_, index) => index + 1),
     );
   });
 

@@ -339,10 +339,11 @@ describe("the operations of an engine", () => {
     const { cancel, outcome } = engine.submit("Reset", soon);
     cancel();
     await expect(outcome).resolves.toMatchObject({ error: { kind: "outcome-unknown" } });
-    expect(events).toEqual([queued(2, "1")]);
+    const ended = { type: "unanswered-call", messageId: "1", action: "Reset" };
+    expect(events).toEqual([queued(2, "1"), { ...ended, sent: "unknown", reason: "canceled" }]);
     held.writes[0]!.resolve();
     await turn();
-    expect(events.slice(1)).toEqual([frame("outgoing", 2, "1")]);
+    expect(events.slice(2)).toEqual([frame("outgoing", 2, "1")]);
     await receive({ kind: "result", messageId: "1", payload: accepted });
   });
 

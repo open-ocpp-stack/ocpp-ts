@@ -220,6 +220,31 @@ type Occurrence =
       readonly action?: string;
       readonly reply: "late" | "duplicate" | "unmatched";
     }
+  /**
+   * A CALL that the session took into its queue ended without a reply: its operation
+   * ended for the same reason, whose cause is left out. Told once at most, and never
+   * of a CALL that got a reply, even an invalid one. A reply that comes afterwards is
+   * a `late-response`.
+   */
+  | {
+      readonly type: "unanswered-call";
+      readonly messageId: string;
+      readonly action: string;
+      /** `no`: the peer cannot have it. `unknown`: its write had started. */
+      readonly sent: "no" | "unknown";
+      /**
+       * `response-deadline` and `total-deadline`: no reply came in time. `transport`: the
+       * write failed, or the exchange of a SOAP request ended without its reply.
+       */
+      readonly reason:
+        | "queue-deadline"
+        | "write-deadline"
+        | "response-deadline"
+        | "total-deadline"
+        | "canceled"
+        | "closed"
+        | "transport";
+    }
   /** A CALL in flight was settled by a reply that the session refuses. */
   | { readonly type: "invalid-response"; readonly messageId: string; readonly action: string }
   /**

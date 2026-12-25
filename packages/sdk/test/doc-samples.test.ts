@@ -42,6 +42,7 @@ const samples: readonly {
       "unchecked-replies.ts",
       "raw-frames.ts",
       "compatibility.ts",
+      "unanswered-calls.ts",
       "observed-messages.ts",
       "event-stream.ts",
     ],
@@ -56,6 +57,7 @@ const samples: readonly {
       await import("./samples/handler-map.js");
       await import("./samples/raw-frames.js");
       await import("./samples/unchecked-replies.js");
+      await import("./samples/unanswered-calls.js");
       await import("./samples/event-stream.js");
     },
   },
