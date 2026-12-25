@@ -34,6 +34,8 @@ Benchmark the JSON Schema engine by hand after a build (not in CI):
 and the compatibility rules at their budget with `scripts/measure-compatibility.mjs [runs]`
 (5 by default, under Node and Bun), and the SOAP package's `xsd:anyURI` against the
 JDK's Xerces with `scripts/measure-anyuri.mjs [samples]` (a JDK on the PATH).
+Measure what the public types cost a consumer's compiler with
+`scripts/measure-types.mjs [runs]`: see [compile cost](docs/type-cost.md).
 
 Import boundaries are checked by `package:verify` only, not by `check` or `test`;
 check them alone with `mise exec -- node scripts/check-boundaries.mjs`.
