@@ -726,7 +726,7 @@ it("a CALL whose handling fails frees its id", async () => {
     ...ports,
   });
   for (const _ of [1, 2]) {
-    receive({ kind: "call", messageId: "a-1", action: "Reset", payload: resetOf("2.1") });
+    void receive({ kind: "call", messageId: "a-1", action: "Reset", payload: resetOf("2.1") });
     await turn();
   }
   expect([handled, posted]).toEqual([2, []]);
@@ -751,7 +751,7 @@ it("a reply that cannot be encoded is a receive error", async () => {
     emit: (occurrence) => events.push(occurrence),
     ...ports,
   });
-  receive({ kind: "call", messageId: "a-1", action: "Nothing", payload: {} });
+  void receive({ kind: "call", messageId: "a-1", action: "Nothing", payload: {} });
   await turn();
   expect(events.slice(1)).toEqual([{ type: "receive-error" }]);
 });

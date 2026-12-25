@@ -557,7 +557,7 @@ describe("a secret", () => {
       handling,
     });
     const payload = { type: "Immediate" };
-    inbound.receive({ kind: "call", messageId: "a-1", action: "Reset", payload });
+    void inbound.receive({ kind: "call", messageId: "a-1", action: "Reset", payload });
     inbound.abort(new Error(secret));
     await time.advance(30_000);
     expect(reasons).toEqual([new Error(secret)]);

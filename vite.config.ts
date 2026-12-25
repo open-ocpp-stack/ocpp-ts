@@ -31,7 +31,40 @@ const sdkSources = ["lab", "model", "rpc", "rpc/transport", "validation", "valid
 export default defineConfig({
   resolve: { alias: sdkSources },
   fmt: { ignorePatterns: [...pinnedSchemas, ...sdkEvidence] },
-  lint: { ignorePatterns: pinnedSchemas },
+  // The rules on promises read the types: a promise that nobody handles loses its
+  // failure.
+  lint: {
+    ignorePatterns: pinnedSchemas,
+    options: { typeAware: true },
+    rules: {
+      "typescript/await-thenable": "error",
+      "typescript/no-floating-promises": "error",
+      "typescript/no-misused-promises": "error",
+      // `typeAware` turns these on too, and the audit of M4.5 (#405) did not keep them.
+      "typescript/no-array-delete": "off",
+      "typescript/no-base-to-string": "off",
+      "typescript/no-duplicate-type-constituents": "off",
+      "typescript/no-implied-eval": "off",
+      "typescript/no-meaningless-void-operator": "off",
+      "typescript/no-misused-spread": "off",
+      "typescript/no-redundant-type-constituents": "off",
+      "typescript/no-useless-default-assignment": "off",
+      "typescript/require-array-sort-compare": "off",
+      "typescript/restrict-template-expressions": "off",
+      "typescript/unbound-method": "off",
+    },
+    // Tests give an async function where a synchronous one is expected, and await
+    // plain values, to show what the SDK does with them.
+    overrides: [
+      {
+        files: ["packages/*/test/**"],
+        rules: {
+          "typescript/await-thenable": "off",
+          "typescript/no-misused-promises": "off",
+        },
+      },
+    ],
+  },
   // Scratch copies of a test, whose relative imports do not resolve there.
   test: {
     exclude: [...configDefaults.exclude, "**/.context/**"],
