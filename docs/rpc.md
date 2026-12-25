@@ -112,10 +112,12 @@ errors throw ([ADR 0001](decisions/0001-functional-session-api.md)).
 | `call`                        | The `outcome` of `submit`.                                                                                                                         | As `submit`, and at once: not through the promise.                                                                                                                                                                                          | Never                          |
 | `submitUnchecked`             | As `submit`, with the `failure` of the payload if it is [invalid](#relaxed-validation).                                                            | As `submit`.                                                                                                                                                                                                                                |
 | `send`                        | A promise of a `Result` with the receipt `{ messageId, taken: true }`.                                                                             | Never                                                                                                                                                                                                                                       | With what `submit` would throw |
+| `sendRaw`                     | A promise of a `Result` with `{ taken: true }` ([raw frames](#raw-frames)).                                                                        | Never                                                                                                                                                                                                                                       |
 | `callResultError`             | The receipt of `send` with `replaced` ([refusing a valid response](#refusing-a-valid-response)).                                                   | Never                                                                                                                                                                                                                                       | As `send`                      |
 | `onCall`                      | A function that removes the handler.                                                                                                               | `TypeError`: not negotiated, the handler is not a function, or the peer may not send the action. `Error`: it already has a handler.                                                                                                         | Not a promise                  |
 | `onSend`                      | As `onCall`.                                                                                                                                       | As `onCall`.                                                                                                                                                                                                                                | Not a promise                  |
 | `onInvalidCall`               | As `onCall`.                                                                                                                                       | `TypeError`: not negotiated, or the handler is not a function. `Error`: the session already has one.                                                                                                                                        |
+| `claimFrames`                 | As `onCall`.                                                                                                                                       | `TypeError`: not negotiated, not a JSON session, or not given a function. `Error`: the session already has one.                                                                                                                             |
 | `onEvent`                     | A function that removes the listener.                                                                                                              | `TypeError`: not negotiated.                                                                                                                                                                                                                | Not a promise                  |
 | `events`                      | At once, a bounded [stream](#event-streams) of the events of an endpoint.                                                                          | `TypeError`: not an endpoint, or an option is not of its type. `RangeError`: the buffer or `bufferBytes`.                                                                                                                                   | Not a promise                  |
 
@@ -402,7 +404,7 @@ written, and not the CALL in flight.
 | `maxBytes`    | 1,048,576 | The bytes in UTF-8 of their texts, and those of any text alone. |
 
 - CALLs, SENDs and replies are counted apart, so no kind takes the room of another, and at most
-  three times the limits wait.
+  three times the limits wait, or four with [raw frames](#raw-frames).
 - A CALL or a SEND beyond them is refused at once, as `queue-full`, with a `queue-full`
   [event](#events). Nothing is kept of it.
 - A response or a [call error](#call-errors) that is larger than `maxBytes` is answered
@@ -1194,6 +1196,79 @@ Of `submitUnchecked`: the action must still be one that the session may send, an
 that the codec can write, a plain object or `null` on JSON. The response is validated, and an invalid
 one ends as `invalid-response`.
 
+## Raw frames
+
+A session of the JSON binding can also carry texts that are none of its messages, for a simulator
+that is wrong on purpose while its boot, its heartbeats and its transactions go on
+([ADR 0023](decisions/0023-relaxed-validation-and-raw-frames.md)). The [Lab](lab.md) is the tool of
+a test that needs no session beside them.
+
+- `sendRaw(session, text, options?)` writes any text, and resolves to a `Result` with
+  `{ taken: true }` as `send` does. It rejects as `send` does, and with a `TypeError` for what is
+  not a string or for a SOAP session.
+- `claimFrames(session, claim)` asks `claim` first of each frame received, given as `raw`, its text,
+  and `decoded`, what `decodeFrame` makes of it. On `true`, the session does nothing of the frame.
+
+```ts
+import { claimFrames, sendRaw } from "@open-ocpp-stack/ocpp-ts";
+import type { ReceivedFrame, Session } from "@open-ocpp-stack/ocpp-ts";
+
+/**
+ * Sends any CALL on the connection of a running session, and gives the first reply to
+ * it as it came, which the session then ignores. Undefined when none came in time.
+ */
+export async function exchangeRaw(
+  session: Session<"1.6", "json", "station">,
+  messageId: string,
+  text: string,
+  signal: AbortSignal,
+): Promise<ReceivedFrame | undefined> {
+  let release = () => {};
+  const reply = new Promise<ReceivedFrame | undefined>((resolve) => {
+    release = claimFrames(session, (frame) => {
+      const { decoded } = frame;
+      const id = decoded.ok ? decoded.frame[1] : decoded.diagnostic.messageId;
+      if (id !== messageId) return false;
+      resolve(frame);
+      return true;
+    });
+    signal.addEventListener("abort", () => resolve(undefined), { once: true });
+  });
+  try {
+    const sent = await sendRaw(session, text, { signal });
+    return sent.ok ? await reply : undefined;
+  } finally {
+    release();
+  }
+}
+```
+
+Of `sendRaw`:
+
+- The text waits its turn with the SENDs and the replies, ahead of the CALLs that wait, whatever
+  CALL is in flight: a peer that allows one CALL at a time sees two if the text is one. It has the
+  [bounds](#bounds) of the endpoint, counted apart. It is refused as `closed` once the connection
+  drains or has ended.
+- The session checks nothing, remembers no id and expects no reply. Choose the id of a raw CALL apart
+  from those of the session: its reply is otherwise a `late-response`, or settles a CALL of the
+  session.
+
+Of `claimFrames`:
+
+- There is one function for each session, and a second registration throws an `Error`. It returns the
+  function that removes it.
+- Only `true` claims, and at once: a promise, any other value or an exception leaves the frame to the
+  session. The function runs for every frame, on the stack of the session.
+- A claimed frame is neither answered, handled nor matched, and gives no `frame`, `refused-frame` nor
+  `late-response`. A claimed CALL is the application's to answer, with `sendRaw`. A claimed reply to a
+  CALL of the session leaves it in flight, until its deadline.
+- The frame is frozen, and `decoded` is a copy, frozen at every depth: nothing that `claim` does to it
+  changes what the session goes on with. The copy is made when `decoded` is first read, so a `claim` that
+  reads `raw` alone costs none, nor does a session without a `claim`.
+
+Either gives a `raw-frame` [event](#events), and a [`message-observed`](#observed-messages) one, with
+the text and the verdict `unchecked`, on an endpoint that observes its messages.
+
 ## Compatibility
 
 A session is strict by default: it refuses a payload that the schema of its action refuses. An
@@ -1535,6 +1610,7 @@ New event types may be added in a minor release: a `switch` on `type` keeps a de
 | `frame`             | `direction`, `messageType`, `messageId`                                               | A message that the codec accepts was received, or a message was handed to the transport. Signed CALLs give none.                                                                                                                                                                                                                                                                                                    |
 | `refused-frame`     | `reason`, `messageType?`, `messageId?`                                                | The codec refused a text. `messageType` is absent when it cannot be read or is none of OCPP-J. `messageId` is as it was read, possibly empty, but an id beyond the 36 UTF-16 code units of a message id is cut to them and marked with `…`.                                                                                                                                                                         |
 | `message-observed`  | `direction`, `messageType?`, `messageId?`, `action?`, `errorCode?`, `raw?`, `verdict` | The connection carried a message. Only on an endpoint that [observes](#observed-messages) its messages.                                                                                                                                                                                                                                                                                                             |
+| `raw-frame`         | `direction`, `messageType?`, `messageId?`                                             | A [raw frame](#raw-frames) was handed to the transport, or a frame received was claimed. The type and the id are as in `refused-frame`, there when the text has them.                                                                                                                                                                                                                                               |
 | `invalid-payload`   | `messageType`, `messageId`, `action`, `failure`, `delivered`                          | The payload of a CALL or a SEND that passed steps 1 and 2 is not an object or is refused. `failure` says why, as that of `compatibility`: no path. `delivered` is true when the CALL is admitted for the handler of the [invalid CALLs](#relaxed-validation).                                                                                                                                                       |
 | `invalid-response`  | `messageId`, `action`                                                                 | A CALL in flight settled as `invalid-response`.                                                                                                                                                                                                                                                                                                                                                                     |
 | `compatibility`     | `messageType`, `messageId`, `action`, `mode`, `verdict`, `failure?`, `rules`          | [Rules](#compatibility) ran on a message that strict validation refuses.                                                                                                                                                                                                                                                                                                                                            |
@@ -1654,7 +1730,7 @@ console.log(trace[1]);
 - `verdict.kind` is `valid`; `tolerated` when validation refuses the message and the session went on
   with it, for a [compatibility rule](#compatibility) or a [relaxed validation](#relaxed-validation);
   `refused`; or `unchecked` when the session gave no verdict: a copy of a CALL, a CALLRESULT or a
-  CALLRESULTERROR that matches nothing, a signed CALL.
+  CALLRESULTERROR that matches nothing, a signed CALL, a [raw frame](#raw-frames).
 - The verdict is that of the protocol and of the payload: may the peer send this message, and is its
   content valid. It does not tell whether the session admitted the message or handled it. A CALL that
   has no handler, that is refused for a [bound](#limits), or whose handler fails, is `valid`: its reply,

@@ -33,13 +33,15 @@ import type { HandlerContext, InvalidCallContext, Middleware } from "./handlers.
 import type { Handler, Handling, InvalidCallHandler } from "./inbound.js";
 import type { Observation } from "./observation.js";
 import { createJsonChannel } from "./json-channel.js";
-import type { Channel } from "./messages.js";
+import type { Channel, ReceivedFrame } from "./messages.js";
 import type {
   CallFailure,
   Operation,
   CallResultErrorFailure,
   CallResultErrorReceipt,
   SendFailure,
+  RawFailure,
+  RawReceipt,
   UncheckedOperation,
   WriteReceipt,
 } from "./operations.js";
@@ -454,6 +456,55 @@ export function onInvalidCall<const S extends NegotiatedSession>(
   // The context is that of this session, with a failure: see `receiveInvalid`.
   const untyped = handler as unknown as InvalidCallHandler;
   return engine.onInvalidCall((request, context) => untyped(request, context));
+}
+
+/** A session whose connection carries OCPP-J texts. */
+type JsonSession = NegotiatedSession & { readonly binding: "json" };
+
+/**
+ * Writes `text` on the connection of a session as it is: a truncated JSON, an unknown
+ * message type, any CALL. For a test peer or a simulator, never for a product, whose
+ * peer may close the connection for it.
+ *
+ * It waits its turn with the messages of the session, ahead of the CALLs that wait,
+ * within the same limits, counted apart. The session does not read it: it checks
+ * nothing, and correlates no reply to it. {@link claimFrames} takes that reply, which
+ * is a `late-response` otherwise. The id of a raw CALL is the application's to choose,
+ * apart from those of the session.
+ *
+ * Rejects as {@link send} does, and with a TypeError when `text` is not a string or the
+ * session is not a JSON one.
+ */
+export async function sendRaw(
+  session: JsonSession,
+  text: string,
+  options?: SendOptions,
+): Promise<Result<RawReceipt, RawFailure>> {
+  const engine = engineOf(session);
+  expect(typeof text === "string", "A raw frame must be a string");
+  return engine.sendRaw(text, options);
+}
+
+/**
+ * Has `claim` asked first of each frame that a session receives. When it returns `true`,
+ * and nothing else, a promise included, the frame is its own: the session neither
+ * answers nor handles it, matches it with no CALL, and tells it as `raw-frame` alone.
+ * Every other frame, and one on which `claim` throws, goes on as without it.
+ *
+ * `claim` runs for every frame, on the stack of the session: keep it short. A claimed
+ * reply to a CALL of the session leaves that CALL waiting until its deadline.
+ *
+ * @returns Removes this function, and no other.
+ * @throws TypeError when the session was not negotiated, is not a JSON one or `claim` is
+ * not a function, and an Error when the session has such a function.
+ */
+export function claimFrames(
+  session: JsonSession,
+  claim: (frame: ReceivedFrame) => boolean,
+): () => void {
+  const engine = engineOf(session);
+  expect(typeof claim === "function", "What claims the frames must be a function");
+  return engine.claimFrames((frame) => claim(frame));
 }
 
 /** Whether no method of `value` is inherited from a class. */

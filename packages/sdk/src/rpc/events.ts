@@ -127,6 +127,18 @@ type Occurrence =
       readonly raw?: string;
       readonly verdict: MessageVerdict;
     }
+  /**
+   * A text outside of the session: one that `sendRaw` had the transport take, or one
+   * received that the function of `claimFrames` took. The session did nothing else of
+   * it. Its type and its id are there when the text has them.
+   */
+  | {
+      readonly type: "raw-frame";
+      readonly direction: "incoming" | "outgoing";
+      readonly messageType?: OcppFrame[0];
+      /** Cut as that of a `refused-frame`. */
+      readonly messageId?: string;
+    }
   | {
       readonly type: "handler-error";
       /**

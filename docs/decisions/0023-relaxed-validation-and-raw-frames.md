@@ -53,7 +53,17 @@ Chosen option: 1.
 The three modes are then: the handler answers without looking, it reports the failure and answers, or
 it returns `undefined`. `enforce` is also a session without the handler.
 
-The raw frames of #427 come in a change of their own, on the same line.
+The raw frames follow the same line, on a JSON session:
+
+- `sendRaw(session, text)` writes a text in its turn, through the queue and within its bounds. The
+  session neither reads it nor expects a reply.
+- `claimFrames(session, claim)` asks the application first of each frame received, with its text and
+  a frozen copy of its one decoding, made when it is read. A claimed frame is out of the session: no answer, no correlation, no
+  `late-response`.
+- Both are told as `raw-frame`.
+
+The correlation of a raw CALL stays with the application, which alone knows what its text means. The
+session does not guess it: a raw text may repeat an id, hold none, or be a reply.
 
 ### Consequences
 
@@ -62,6 +72,10 @@ The raw frames of #427 come in a change of their own, on the same line.
 - Good, because admission, middleware, deadlines and duplicate detection apply unchanged.
 - Bad, because an application that wants one function for valid and invalid requests registers it
   twice, and types its request itself in the second place.
+- Bad, because a claim runs for each frame, and one that is wrong takes frames that the session
+  waits for: a CALL whose reply is claimed ends at its deadline.
+- Bad, because a raw CALL does not count as the one in flight: a peer can see two, which is what the
+  test of a peer may want.
 - Neutral, because the invalid response of a handler still cannot be sent. No scenario of the
   simulator asks for it, and the raw write covers it.
 - Neutral, because `HandlerContext` has an optional `failure`, which only middleware can see there.
@@ -88,6 +102,10 @@ The raw frames of #427 come in a change of their own, on the same line.
 ## Confirmation
 
 - `session-invalid-calls.test.ts` and `session-invalid-calls.types.ts`.
+- `session-raw-frames.test.ts` and `session-raw-frames.types.ts`.
+- `websocket-raw-frames.test.ts`: a raw exchange beside ordinary CALLs over a real socket, from each role on
+  1.6, 2.0.1 and 2.1.
 - `rpc-inbound.test.ts`, `session-validation.test.ts` and `session-frames.test.ts`: the strict
   answers, unchanged.
-- `doc-samples.test.ts`: the sample of [relaxed validation](../rpc.md#relaxed-validation).
+- `doc-samples.test.ts`: the samples of [relaxed validation](../rpc.md#relaxed-validation) and
+  [raw frames](../rpc.md#raw-frames).

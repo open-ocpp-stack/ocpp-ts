@@ -5,18 +5,27 @@ import { boundId, versionRules } from "../wire/frames.js";
 import type { Payload } from "../wire/index.js";
 import { peer, refusalOf } from "./actions.js";
 import type { ActionScope, EngineScope } from "./actions.js";
-import { createEvents, messageTypes } from "./events.js";
+import { createEvents, messageTypes, observe as observeWith } from "./events.js";
 import type { SessionEvents } from "./events.js";
 import type { History } from "./history.js";
 import { check, createInbound, responseContext } from "./inbound.js";
 import type { Handler, Handling, InvalidCallHandler, PendingCall } from "./inbound.js";
-import type { Channel, EncodedMessage, MessageHead, OutboundMessage } from "./messages.js";
+import type {
+  Channel,
+  EncodedMessage,
+  MessageHead,
+  OutboundMessage,
+  ReceivedFrame,
+  TextHead,
+} from "./messages.js";
 import { createObserver } from "./observation.js";
 import type { Observation } from "./observation.js";
 import type {
   Operation,
   CallResultErrorFailure,
   CallResultErrorReceipt,
+  RawFailure,
+  RawReceipt,
   ReplyFailure,
   SendFailure,
   UncheckedOperation,
@@ -99,6 +108,18 @@ export interface Engine {
    * @throws Error when there is one.
    */
   onInvalidCall(handler: InvalidCallHandler): () => void;
+  /**
+   * Writes a text of the application in its turn, without a look at it. Rejects as
+   * {@link Engine.send} does, with a TypeError on a binding that writes no such text.
+   */
+  sendRaw(raw: string, options?: SendOptions): Promise<Result<RawReceipt, RawFailure>>;
+  /**
+   * Asks `claim` first of each frame received: `true` alone takes it from the session.
+   *
+   * @returns Removes it, and no other.
+   * @throws TypeError on a binding without frames, and an Error when there is one.
+   */
+  claimFrames(claim: (frame: ReceivedFrame) => unknown): () => void;
   readonly onEvent: SessionEvents["on"];
   /**
    * Takes no more CALL nor SEND of the application, which fail as after the
@@ -176,6 +197,7 @@ export function createEngine({
   const { role, offer } = scope;
   const handlers = new Map<string, Handler>();
   let invalidCall: InvalidCallHandler | undefined;
+  let claim: ((frame: ReceivedFrame) => unknown) | undefined;
   const events = createEvents(clock, offer.capture);
   if (sink !== undefined) events.sink(sink);
   const observe = createObserver(observation, events.emit);
@@ -204,6 +226,30 @@ export function createEngine({
       { direction, kind, messageId, action, code, raw },
       failure ? { kind: "tolerated", failure } : { kind: "valid" },
     );
+  };
+
+  /** Tells of a text that is none of the session. */
+  const tellRaw = (direction: "incoming" | "outgoing", raw: string, head: TextHead): void => {
+    const { kind, messageId } = head;
+    events.emit({
+      type: "raw-frame",
+      direction,
+      ...(kind !== undefined && { messageType: messageTypes[kind] }),
+      ...(messageId !== undefined && { messageId: boundId(messageId) }),
+    });
+    observe?.({ ...head, direction, raw }, { kind: "unchecked" });
+  };
+
+  /** Whether the application takes `frame`. What its function throws takes nothing. */
+  const isClaimed = (frame: ReceivedFrame, head: TextHead): boolean => {
+    // The channel still brings what the end left.
+    if (ended || claim === undefined) return false;
+    const asked = claim;
+    let answer: unknown;
+    observeWith(() => (answer = asked(frame)), undefined);
+    if (answer !== true) return false;
+    tellRaw("incoming", frame.raw, head);
+    return true;
   };
 
   const queued =
@@ -375,6 +421,10 @@ export function createEngine({
     lost(messageId, cause) {
       if (!ended) outbound.lose(messageId, cause);
     },
+    // Read by the channel for each frame: none is asked about without a claim.
+    get claim() {
+      return claim && isClaimed;
+    },
     aside:
       observe &&
       (({ verdict, ...message }) => {
@@ -435,6 +485,29 @@ export function createEngine({
       return posted.ok
         ? { ok: true, value: { messageId: id, taken: true, replaced: !fits } }
         : posted;
+    },
+    async sendRaw(raw, given) {
+      const options = resolveSendOptions(given, deadlines);
+      const { describe } = channel;
+      if (describe === undefined) throw new TypeError("Expected a session of the JSON binding");
+      const { outcome } = outbound.post({
+        ...options,
+        raw,
+        isRaw: true,
+        written: () => tellRaw("outgoing", raw, describe(raw)),
+      });
+      const posted = await track(outcome);
+      return posted.ok ? { ok: true, value: { taken: true } } : posted;
+    },
+    claimFrames(given) {
+      if (channel.describe === undefined) {
+        throw new TypeError("Expected a session of the JSON binding");
+      }
+      if (claim !== undefined) throw new Error("The frames are already claimed");
+      claim = given;
+      return () => {
+        if (claim === given) claim = undefined;
+      };
     },
     onInvalidCall(handler) {
       if (invalidCall !== undefined) {

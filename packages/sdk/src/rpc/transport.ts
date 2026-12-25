@@ -25,7 +25,9 @@ export type {
   InboundMessage,
   MessageHead,
   OutboundMessage,
+  ReceivedFrame,
   RefusedMessage,
+  TextHead,
 } from "./messages.js";
 export type { Initiator } from "./events.js";
 
