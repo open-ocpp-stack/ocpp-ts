@@ -12,7 +12,6 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -735,42 +734,50 @@ function exchangeOverWebSocket(directory, runtime, executable, env, wsArchive) {
 }
 
 /**
- * Compiles the type tests of the SDK against the declarations of `installed`,
- * the unpacked package, instead of the sources: what the declarations lose, such
- * as the type of a private member, fails here and nowhere else.
+ * Compiles the type tests of the SDK in `consumer`, where the package is
+ * installed: what the declarations lose, such as the type of a private member,
+ * fails here and nowhere else. An import of a source file becomes one of the
+ * public entry point that it is, or of the installed file when it is internal.
  */
-function verifyTypeTests(directory, installed) {
+function verifyTypeTests(consumer) {
+  const publicNames = new Map([...entryPoints].map(([key, path]) => [path, name + key.slice(1)]));
   const tests = join(sdk, "test");
-  const copied = join(directory, "test");
-  mkdirSync(copied, { recursive: true });
-  writeFileSync(join(directory, "package.json"), '{ "private": true, "type": "module" }\n');
-  // `ws`, which the adapters are typed against.
-  symlinkSync(join(sdk, "node_modules"), join(directory, "node_modules"));
-  symlinkSync(installed, join(directory, "installed"));
-  // The helpers that a test imports join the set while it is read.
-  const files = new Set(readdirSync(tests).filter((file) => file.endsWith(".types.ts")));
-  assert(files.size > 0, "Expected the type tests of the SDK");
+  // Every test and helper is copied: only what a type test imports is compiled.
+  const files = readdirSync(tests, { recursive: true }).filter((file) => file.endsWith(".ts"));
+  assert(
+    files.some((file) => file.endsWith(".types.ts")),
+    "Expected the type tests of the SDK",
+  );
   for (const file of files) {
     const source = readFileSync(join(tests, file), "utf8");
-    for (const [, helper] of source.matchAll(/from "\.\/([\w./-]+)\.js"/g)) {
-      files.add(helper + ".ts");
-    }
-    writeFileSync(join(copied, file), source.replaceAll('"../src/', '"../installed/dist/'));
+    const copy = join(consumer, "type-tests", file);
+    mkdirSync(dirname(copy), { recursive: true });
+    writeFileSync(
+      copy,
+      source.replaceAll(
+        /"((?:\.\.\/)+)src\/([\w./-]+)\.js"/g,
+        (_, up, path) =>
+          `"${publicNames.get(path) ?? `${up}node_modules/${name}/dist/${path}.js`}"`,
+      ),
+    );
   }
   const { compilerOptions } = JSON.parse(readFileSync(join(root, "tsconfig.json"), "utf8"));
   writeFileSync(
-    join(directory, "tsconfig.json"),
+    join(consumer, "type-tests", "tsconfig.json"),
     JSON.stringify({
       compilerOptions: {
         ...compilerOptions,
         noEmit: true,
-        paths: {},
+        // The types of Node.js and `ws` are the only ones from the workspace.
+        paths: { ws: [join(sdk, "node_modules", "@types", "ws", "index.d.mts")] },
         typeRoots: [join(root, "node_modules", "@types")],
       },
-      include: ["test/*.types.ts"],
+      include: ["**/*.types.ts"],
     }),
   );
-  for (const compiler of [tsc, tsc6]) run(process.execPath, [compiler, "-p", "."], directory);
+  for (const compiler of [tsc, tsc6]) {
+    run(process.execPath, [compiler, "-p", "type-tests"], consumer);
+  }
 }
 
 function verifyConsumer(directory, archive, runtime, node = process.execPath, wsArchive) {
@@ -1098,10 +1105,7 @@ try {
   );
   const wsArchive = packWs(scratch);
   verifyConsumer(join(scratch, "node-consumer"), archive, "node", process.execPath, wsArchive);
-  verifyTypeTests(
-    join(scratch, "type-tests"),
-    join(scratch, "node-consumer", "node_modules", name),
-  );
+  verifyTypeTests(join(scratch, "node-consumer"));
   for (const version of process.argv.slice(2)) {
     assert.match(version, /^\d+\.\d+\.\d+$/, "Expected an exact Node.js version");
     const node = join(run("mise", ["where", "node@" + version]), "bin", "node");

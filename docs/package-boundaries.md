@@ -201,8 +201,10 @@ these must name only what the entry points export, and no declaration may elide 
 type to `any`, which TypeScript does without an error.
 
 The type tests of the SDK, `packages/sdk/test/*.types.ts`, which `check` compiles
-against the sources, are compiled once more against the declarations of the packed
-artifact, with both compilers. A declaration can lose what its source has: the type
+against the sources, are compiled once more in the Node.js consumer, against the
+installed artifact and with both compilers. They import the public entry points, and
+the installed files for what is internal. Only the types of Node.js and `ws` come from
+the workspace. A declaration can lose what its source has: the type
 of a `private` member is dropped, so a type-only brand is a `protected` one.
 
 Each project loads the five schema sets of `/validation` into a validator, one
