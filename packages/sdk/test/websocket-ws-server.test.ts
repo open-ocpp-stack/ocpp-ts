@@ -257,14 +257,15 @@ describe("the ws server adapter", () => {
     // Opcode 3 is reserved: ws errs, then closes with 1002.
     socket.write(Buffer.from([0x83, 0x80, 0, 0, 0, 0]));
     await until(() => told.at(-1)?.type === "connection-closed");
-    expect(seen).toStrictEqual(["error"]);
+    // The adapter tells the code ws closed with; the end is this side's (#285).
+    expect(seen).toStrictEqual(["error:1002"]);
     expect(told.map(({ type }) => type)).toStrictEqual([
       "connection-opened",
       "session-opened",
       "session-ended",
       "connection-closed",
     ]);
-    expect(told[3]).toMatchObject({ code: 1006, clean: false, initiator: "network" });
+    expect(told[3]).toMatchObject({ code: 1002, clean: false, initiator: "local" });
     expect(received.slice(0, 4)).toStrictEqual([0x88, 0x02, 0x03, 0xea]);
   });
 

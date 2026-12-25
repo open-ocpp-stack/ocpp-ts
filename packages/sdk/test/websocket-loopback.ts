@@ -242,9 +242,11 @@ function spied(socket: Socket, seen: string[]): void {
       },
       binary: () => next.binary(),
       close: (code, clean) => next.close(code, clean),
-      error: () => {
-        seen.push("error");
-        next.error();
+      // The code a runtime gives with a failed connection is passed on: a spy
+      // that dropped it would change what the bridge ends with.
+      error: (closing) => {
+        seen.push(closing === undefined ? "error" : `error:${closing}`);
+        next.error(closing);
       },
       pong: () => {
         seen.push("pong");
