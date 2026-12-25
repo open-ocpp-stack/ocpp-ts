@@ -162,7 +162,9 @@ describe("defineSoapOffer", () => {
     expect(defineSoapOffer({ version: "1.6" }).version).toBe("1.6");
     expect(defineSoapOffer<"1.2">({ version: "1.2" }).version).toBe("1.2");
     expect(defineSoapOffer<"1.5">({ version: "1.5" }).version).toBe("1.5");
-    expect(offerTypes()).toHaveLength(7);
+    expect(defineSoapOffer<"1.6">().version).toBe("1.6");
+    expect(defineSoapOffer<"1.6">({}).version).toBe("1.6");
+    expect(offerTypes()).toHaveLength(9);
   });
 });
 
@@ -170,6 +172,8 @@ describe("defineSoapOffer", () => {
 function offerTypes() {
   const defaulted: SoapOfferOf<"1.6"> = defineSoapOffer();
   const empty: SoapOfferOf<"1.6"> = defineSoapOffer({});
+  const named16: SoapOfferOf<"1.6"> = defineSoapOffer<"1.6">();
+  const empty16: SoapOfferOf<"1.6"> = defineSoapOffer<"1.6">({});
   const named: SoapOfferOf<"1.2"> = defineSoapOffer<"1.2">({ version: "1.2" });
   // @ts-expect-error A 1.2 offer is given its version: without it, it would be 1.6.
   const unnamed = () => defineSoapOffer<"1.2">();
@@ -179,7 +183,7 @@ function offerTypes() {
   const other = () => defineSoapOffer<"1.2">({ version: "1.6" });
   // @ts-expect-error A defaulted offer is no 1.2 one.
   const wrong: SoapOfferOf<"1.2"> = defineSoapOffer();
-  return [defaulted, empty, named, unnamed, emptied, other, wrong];
+  return [defaulted, empty, named16, empty16, named, unnamed, emptied, other, wrong];
 }
 
 describe("a SOAP CSMS session", () => {
