@@ -32,7 +32,16 @@ export {
 } from "./session.js";
 export { events } from "./event-stream.js";
 export type { EventStream, EventStreamOptions } from "./event-stream.js";
-export type { NegotiatedSession, Session, SessionBrand } from "./session.js";
+export type {
+  CallArguments,
+  CallHandlers,
+  CallResult,
+  NegotiatedSession,
+  OutgoingAction,
+  Session,
+  SessionBrand,
+} from "./session.js";
+export type { VendorAction, VendorActions } from "./actions.js";
 export type {
   CallFailure,
   Operation,

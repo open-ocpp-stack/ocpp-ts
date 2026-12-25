@@ -79,8 +79,12 @@ export type OneAction<A, All> =
 
 type Single<A, T> = true extends HasUnion<A> ? never : T;
 
-/** A vendor action as a session types it: its payload types are invariant. */
-interface VendorAction<Name extends string, Req, Res> {
+/**
+ * A vendor action as a session types it: its payload types are invariant. Public,
+ * with {@link VendorActions}, so that declarations can spell an inferred offer,
+ * endpoint or session.
+ */
+export interface VendorAction<Name extends string, Req, Res> {
   readonly action: Name;
   readonly payloads: (payloads: { request: Req; response: Res }) => {
     request: Req;

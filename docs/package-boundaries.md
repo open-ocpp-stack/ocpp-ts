@@ -195,8 +195,9 @@ BootNotification response, DataTransfer in 1.2, a SEND payload, a SEND frame and
 a CALLRESULTERROR frame in 2.0.1, `send` on a 1.6 and on a 2.0.1 session, and
 the assignment of a property of a wire observation. Each project emits its declarations, with both compilers. One file
 exports, without writing their types, functions that spread or return a session
-event or read its compatibility rules, a compatibility profile, an offer, endpoints,
-the sessions of `connectMemory` and the options of an offer and of an endpoint:
+event or read its compatibility rules, a compatibility profile, an offer, with vendor
+actions or not, endpoints, the sessions of `connectMemory`, functions around `call` and
+`onCalls`, and the options of an offer and of an endpoint:
 these must name only what the entry points export, and no declaration may elide a
 type to `any`, which TypeScript does without an error.
 

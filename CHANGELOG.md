@@ -7,6 +7,14 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+### Added
+
+- Types to write functions around a session ([#401](https://github.com/open-ocpp-stack/ocpp-ts/issues/401)): `/rpc` exports `OutgoingAction<S>` and `CallArguments<S, A>`, for a function that wraps `call` or `submit`, `CallResult<S, A>`, what `call` resolves to, and `CallHandlers<S>`, for a map of handlers written away from `onCalls`. The error on a session of several versions, bindings or roles now says to narrow it, where it only said that it was not assignable to `never`. See [RPC](docs/rpc.md#functions-around-a-session).
+
+### Fixed
+
+- A consumer that emits declarations can export an offer, an endpoint or a session with vendor actions without writing its type ([#404](https://github.com/open-ocpp-stack/ocpp-ts/issues/404)): `/rpc` exports `VendorAction` and `VendorActions`, which the inferred types name. The compiler refused it with TS2742, TS2883 or TS4023.
+
 ## [0.0.1-alpha.4] - 2026-12-25
 
 ### Added

@@ -33,8 +33,10 @@ const samples: readonly {
     doc: "docs/rpc.md",
     fixtures: [
       "rpc.ts",
+      "session-wrapper.ts",
       "offer-divergences.ts",
       "refuse-result.ts",
+      "handler-map.ts",
       "refuse-before-boot.ts",
       "compatibility.ts",
       "event-stream.ts",
