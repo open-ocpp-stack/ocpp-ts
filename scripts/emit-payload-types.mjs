@@ -20,7 +20,6 @@ const validationOnly = [
   "minimum",
   "maximum",
   "multipleOf",
-  "minItems",
   "maxItems",
   "format",
   "additionalItems",
@@ -34,7 +33,10 @@ const structural = [
   "additionalProperties",
   "enum",
   "items",
+  "minItems",
 ];
+/** The type of a list of `minItems` 1, declared where a type uses it. */
+const nonEmptyList = "NonEmpty";
 const keywords = new Set([...annotations, ...validationOnly, ...structural]);
 const projectionStripped = new Set(annotations);
 const identifier = /^[A-Za-z_$][\w$]*$/;
@@ -122,6 +124,9 @@ function typeOf(schema, location, definitions) {
         fail(location, "Expected array items to be a single schema");
       }
       const item = typeOf(schema.items, at(location, "items"), definitions);
+      const { minItems = 0 } = schema;
+      if (minItems === 1) return `${nonEmptyList}<${item}>`;
+      if (minItems !== 0) fail(location, `Unsupported minItems ${JSON.stringify(minItems)}`);
       // Only an inline enum yields a union, which needs parentheses here.
       return `readonly ${schema.items.enum === undefined ? item : `(${item})`}[]`;
     }
@@ -230,10 +235,14 @@ export function emitPayloadTypes(entries, callActions = [], sendActions) {
   }
   const maps = callActions.length > 0 ? callMaps(callActions, declarations) : [];
   if (sendActions !== undefined) maps.push(sendMap(sendActions, declarations));
+  if (declarations.has(nonEmptyList)) throw new Error(`${nonEmptyList} is a schema type`);
+  const helpers = [...declarations.values()].some((line) => line.includes(`${nonEmptyList}<`))
+    ? [`/** A list of \`minItems\` 1. */\ntype ${nonEmptyList}<T> = readonly [T, ...T[]];`]
+    : [];
   return [...declarations.keys()]
     .sort(compare)
     .map((name) => declarations.get(name))
-    .concat(maps)
+    .concat(maps, helpers)
     .join("\n\n")
     .concat("\n");
 }

@@ -16,6 +16,7 @@
 // prints its timeline all the same, with `cleanup` and no
 // `connection-closed` before it.
 
+import type { SendPayloadOf } from "../src/model/index.js";
 import { createCsms, createStation, onCall, onEvent, send } from "../src/index.js";
 import type { Endpoint, Offers } from "../src/index.js";
 import { bunServerAdapter } from "../src/transports/websocket/adapters/bun-server.js";
@@ -129,11 +130,14 @@ async function behindStalledStation(
 }
 
 /** About 25 KB of UTF-8 per SEND: the values within their 2500 characters. */
-const stream = {
+const stream: SendPayloadOf<"2.1", "NotifyPeriodicEventStream"> = {
   id: 0,
   pending: 0,
   basetime: "2026-01-01T00:00:00Z",
-  data: Array.from({ length: 10 }, (_, t) => ({ t, v: "x".repeat(2500) })),
+  data: [
+    { t: 0, v: "x".repeat(2500) },
+    ...Array.from({ length: 9 }, (_, t) => ({ t: t + 1, v: "x".repeat(2500) })),
+  ],
 };
 
 async function stalledCsms(): Promise<{ taken: number; refused: string | undefined }> {

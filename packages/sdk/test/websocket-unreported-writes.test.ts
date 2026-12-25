@@ -6,6 +6,7 @@
 // (`handshakeTimeoutMs`) ends the connection as abandoned. What the kernel
 // buffers take differs between systems: the test asserts the events, never a
 // byte count.
+import type { SendPayloadOf } from "../src/model/index.js";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { createStation, onEvent, send } from "../src/index.js";
@@ -21,11 +22,14 @@ afterEach(closeAll);
 /** The bound: 64 KiB. */
 const bound = 64 * 1024;
 /** About 25 KB of UTF-8 per SEND, under the bound: the values within their 2500 characters. */
-const stream = {
+const stream: SendPayloadOf<"2.1", "NotifyPeriodicEventStream"> = {
   id: 0,
   pending: 0,
   basetime: "2026-01-01T00:00:00Z",
-  data: Array.from({ length: 10 }, (_, t) => ({ t, v: "x".repeat(2500) })),
+  data: [
+    { t: 0, v: "x".repeat(2500) },
+    ...Array.from({ length: 9 }, (_, t) => ({ t: t + 1, v: "x".repeat(2500) })),
+  ],
 };
 const size = stream.data.length * 2500;
 /** Well past what the loopback kernel buffers take, on macOS as on Linux. */

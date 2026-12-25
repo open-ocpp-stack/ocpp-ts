@@ -183,6 +183,7 @@ export type SendPayloadOf<V extends Version, A extends SendAction<V, ActionRole>
 /** Deeply frozen catalog of JSON actions per version, with CALL and SEND directions. */
 export const actionCatalog: ActionCatalog = deepFreeze(generatedActionCatalog);
 
+export { type Draft, isNonEmpty, type NonEmpty } from "./draft.js";
 export {
   type FeatureProfile16,
   featureProfileOf16,

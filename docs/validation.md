@@ -60,12 +60,63 @@ checked at run time only, by the validator and by a session on every payload:
 
 - lengths (`maxLength`), numeric bounds and `multipleOf`;
 - formats such as `date-time` and `uri`: they are `string`;
-- the number of items: a list that needs one is a plain `readonly` array;
+- the number of items, beyond the first one: a list whose schema has `minItems` 1 is a
+  [non-empty tuple](#building-a-payload), and nothing says a `maxItems`;
 - integers: they are `number`.
 
 A payload that compiles can still be refused. TypeScript also lets a variable with
 properties of its own pass where a type has none of them; the validator refuses these where
 the schema is closed.
+
+### Building a payload
+
+The payload types are deeply `readonly`: a payload is not changed once it is given or
+received. `/model` has three helpers to build one step by step, without a cast:
+
+- `Draft<T>` is `T`, writable at every depth. A complete draft is assignable to `T`.
+- `NonEmpty<T>` is `readonly [T, ...T[]]`, the type of a list that needs an item, on OCPP-J as
+  on [OCPP-S](soap.md#payload-types). In a draft, it is created with its first item, then takes `push`.
+- `isNonEmpty(items)` narrows a list whose length the compiler does not know, such as the
+  result of `map` or `filter`. What to do of an empty one, often to leave an optional list
+  out, is the application's choice.
+
+```ts
+import { isNonEmpty } from "@open-ocpp-stack/ocpp-ts/model";
+import type { Draft, RequestOf } from "@open-ocpp-stack/ocpp-ts/model";
+
+type TransactionEvent = RequestOf<"2.0.1", "TransactionEvent">;
+
+export function transactionUpdate(powers: readonly number[], charging: boolean): TransactionEvent {
+  const timestamp = "2026-01-01T00:00:00Z";
+  const event: Draft<TransactionEvent> = {
+    eventType: "Updated",
+    timestamp,
+    triggerReason: "MeterValuePeriodic",
+    seqNo: 1,
+    transactionInfo: { transactionId: "tx-1" },
+  };
+  if (charging) event.transactionInfo.chargingState = "Charging";
+
+  // `map` gives a list that may be empty; `sampledValue` needs an item.
+  const sampledValue = powers.map((value) => ({ value }));
+  if (isNonEmpty(sampledValue)) {
+    event.meterValue = [{ timestamp, sampledValue }];
+    event.meterValue.push({ timestamp, sampledValue: [{ value: 0 }] });
+  }
+  return event;
+}
+
+// 2 meter values
+console.log(transactionUpdate([7200, 7400], true).meterValue?.length, "meter values");
+```
+
+A payload without properties, such as the request of `Heartbeat` on 1.6, is `{ readonly [key:
+string]: never }`: a closed object that admits none. `{}` and a `Record<string, never>` are
+assignable to it. An `interface Empty {}` of the application is not, since a value of that
+type may hold any property: use the type of the action, `RequestOf<"1.6", "Heartbeat">`.
+
+A list written in a variable without a type, `const data = [reading]`, is inferred as an
+array that may be empty. Give the variable its type, or write the list in place.
 
 ## Error codes
 

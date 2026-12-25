@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { onEvent, onSend, send, submit } from "../src/index.js";
 import type { CallOptions, Deadlines, Role } from "../src/index.js";
 import { createVirtualTime } from "../src/testing/index.js";
+import type { SendPayloadOf } from "../src/model/index.js";
 import type { VirtualTime } from "../src/testing/index.js";
 import { connect, deferred, editions, peerOf, watchRejections } from "./rpc-integration-pair.js";
 import type { Deferred, Edition, Settings } from "./rpc-integration-pair.js";
@@ -26,7 +27,12 @@ const none: Deadlines = { queueMs: null, writeMs: null, responseMs: null, totalM
 const request = (data: string) => ({ vendorId: "Scheduling", data });
 const response = (data: string) => ({ status: "Accepted", data: `re ${data}` });
 const replied = (data: string) => ({ ok: true, value: response(data) });
-const stream = { id: 0, pending: 0, basetime: "2026-01-01T00:00:00Z", data: [{ t: 0, v: "1" }] };
+const stream: SendPayloadOf<"2.1", "NotifyPeriodicEventStream"> = {
+  id: 0,
+  pending: 0,
+  basetime: "2026-01-01T00:00:00Z",
+  data: [{ t: 0, v: "1" }],
+};
 const failed = (error: object) => ({ ok: false, error });
 const unknown = (reason: string, rest: object = {}) =>
   failed({ kind: "outcome-unknown", reason, ...rest });

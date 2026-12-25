@@ -153,9 +153,9 @@ function shapeOf(target, service, type, schema, rootSchema, base, path, name, de
       }
     }
     // A required list has an item at least in XSD (minOccurs 1); JSON says so
-    // with minItems, which its types do not carry.
-    const nonEmpty = list && !optional;
-    if (nonEmpty) changed = true;
+    // with minItems, which its types carry too.
+    const nonEmpty = list && (!optional || resolved.minItems === 1);
+    if (nonEmpty && resolved.minItems !== 1) changed = true;
     if (!changed) continue;
     const value = !list
       ? itemType

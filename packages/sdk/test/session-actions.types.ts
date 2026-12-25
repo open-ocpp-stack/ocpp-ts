@@ -306,7 +306,12 @@ export type ProfilesDiffer = [
   Expect<Equal<Equal<v201.TransactionEventRequest, v21.TransactionEventRequest>, false>>,
 ];
 
-const stream = { id: 0, pending: 0, basetime: "2026-01-01T00:00:00Z", data: [{ t: 0, v: "1" }] };
+const stream: SendPayloadOf<"2.1", "NotifyPeriodicEventStream"> = {
+  id: 0,
+  pending: 0,
+  basetime: "2026-01-01T00:00:00Z",
+  data: [{ t: 0, v: "1" }],
+};
 const boot16 = { chargePointVendor: "Example", chargePointModel: "A" };
 const boot2 = {
   chargingStation: { model: "A", vendorName: "Example" },

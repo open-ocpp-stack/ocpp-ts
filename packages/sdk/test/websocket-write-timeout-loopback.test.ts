@@ -4,6 +4,7 @@
 // the write still pending at writeTimeoutMs ends the connection with a `limit`
 // event. What the kernel buffers take differs between systems: the tests
 // assert the events and the bytes `ws` holds, never a count of texts.
+import type { SendPayloadOf } from "../src/model/index.js";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import WebSocket from "ws";
@@ -149,11 +150,14 @@ describe("a station through wsClient, against a CSMS that never reads", () => {
     }
     const buffered = (): number => sockets[0]?.bufferedAmount ?? 0;
     /** About 25 KB of UTF-8 per SEND: the values within their 2500 characters. */
-    const stream = {
+    const stream: SendPayloadOf<"2.1", "NotifyPeriodicEventStream"> = {
       id: 0,
       pending: 0,
       basetime: "2026-01-01T00:00:00Z",
-      data: Array.from({ length: 10 }, (_, t) => ({ t, v: "x".repeat(2500) })),
+      data: [
+        { t: 0, v: "x".repeat(2500) },
+        ...Array.from({ length: 9 }, (_, t) => ({ t: t + 1, v: "x".repeat(2500) })),
+      ],
     };
     const size = JSON.stringify([
       6,

@@ -78,13 +78,30 @@ test("marks properties outside required as optional", () => {
   assert.doesNotMatch(output, /undefined/);
 });
 
+test("maps a list of minItems 1 to a non-empty tuple", () => {
+  const output = emit([
+    "Tags",
+    root({ tags: { type: "array", minItems: 1, items: { type: "string", enum: ["a", "b"] } } }),
+  ]);
+  assert.match(output, /readonly tags\?: NonEmpty<"a" \| "b">;/);
+  assert.match(output, /type NonEmpty<T> = readonly \[T, \.\.\.T\[\]\];/);
+  assert.throws(
+    () => emit(["Tags", root({ tags: { type: "array", minItems: 2, items: { type: "string" } } })]),
+    /Unsupported minItems 2 at .*#\/properties\/tags/,
+  );
+  assert.throws(
+    () => emit(["NonEmpty", root({ tags: { type: "array", items: { type: "string" } } })]),
+    /NonEmpty is a schema type/,
+  );
+});
+
 test("maps nested arrays of inline objects and enums to readonly arrays", () => {
   const output = emit([
     "Meter",
     root({
       values: {
         type: "array",
-        minItems: 1,
+        maxItems: 4,
         items: root(
           {
             phase: { type: "string", enum: ["L1", "L2"] },
@@ -99,6 +116,7 @@ test("maps nested arrays of inline objects and enums to readonly arrays", () => 
     output,
     /readonly values\?: readonly \{ readonly phase: "L1" \| "L2"; readonly flags\?: readonly boolean\[\]; \}\[\];/,
   );
+  assert.doesNotMatch(output, /NonEmpty/);
   const enums = emit([
     "Tags",
     root({ tags: { type: "array", items: { type: "string", enum: ["a", "b"] } } }),

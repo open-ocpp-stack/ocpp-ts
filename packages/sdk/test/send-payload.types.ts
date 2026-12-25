@@ -29,7 +29,7 @@ export const streamWrongBasetime: SendPayloadOf<"2.1", "NotifyPeriodicEventStrea
   pending: 0,
   // @ts-expect-error basetime is a date-time string
   basetime: 0,
-  data: [],
+  data: [{ t: 0, v: "1" }],
 };
 
 // @ts-expect-error BootNotification is a CALL, not a SEND

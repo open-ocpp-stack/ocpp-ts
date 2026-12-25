@@ -48,10 +48,10 @@ export type AbsolutePriceScheduleType = {
   readonly priceAlgorithm: string;
   readonly minimumCost?: RationalNumberType;
   readonly maximumCost?: RationalNumberType;
-  readonly priceRuleStacks: readonly PriceRuleStackType[];
-  readonly taxRules?: readonly TaxRuleType[];
+  readonly priceRuleStacks: NonEmpty<PriceRuleStackType>;
+  readonly taxRules?: NonEmpty<TaxRuleType>;
   readonly overstayRuleList?: OverstayRuleListType;
-  readonly additionalSelectedServices?: readonly AdditionalSelectedServicesType[];
+  readonly additionalSelectedServices?: NonEmpty<AdditionalSelectedServicesType>;
   readonly customData?: CustomDataType;
 };
 
@@ -121,14 +121,14 @@ export type AuthorizeCertificateStatusEnumType =
 export type AuthorizeRequest = {
   readonly idToken: IdTokenType;
   readonly certificate?: string;
-  readonly iso15118CertificateHashData?: readonly OCSPRequestDataType[];
+  readonly iso15118CertificateHashData?: NonEmpty<OCSPRequestDataType>;
   readonly customData?: CustomDataType;
 };
 
 export type AuthorizeResponse = {
   readonly idTokenInfo: IdTokenInfoType;
   readonly certificateStatus?: AuthorizeCertificateStatusEnumType;
-  readonly allowedEnergyTransfer?: readonly EnergyTransferModeEnumType[];
+  readonly allowedEnergyTransfer?: NonEmpty<EnergyTransferModeEnumType>;
   readonly tariff?: TariffType;
   readonly customData?: CustomDataType;
 };
@@ -146,7 +146,7 @@ export type BatteryDataType = {
 export type BatterySwapEventEnumType = "BatteryIn" | "BatteryOut" | "BatteryOutTimeout";
 
 export type BatterySwapRequest = {
-  readonly batteryData: readonly BatteryDataType[];
+  readonly batteryData: NonEmpty<BatteryDataType>;
   readonly eventType: BatterySwapEventEnumType;
   readonly idToken: IdTokenType;
   readonly requestId: number;
@@ -200,7 +200,7 @@ export type CertificateActionEnumType = "Install" | "Update";
 export type CertificateHashDataChainType = {
   readonly certificateHashData: CertificateHashDataType;
   readonly certificateType: GetCertificateIdUseEnumType;
-  readonly childCertificateHashData?: readonly CertificateHashDataType[];
+  readonly childCertificateHashData?: NonEmpty<CertificateHashDataType>;
   readonly customData?: CustomDataType;
 };
 
@@ -237,7 +237,7 @@ export type CertificateStatusEnumType = "Good" | "Revoked" | "Unknown" | "Failed
 export type CertificateStatusRequestInfoType = {
   readonly certificateHashData: CertificateHashDataType;
   readonly source: CertificateStatusSourceEnumType;
-  readonly urls: readonly string[];
+  readonly urls: NonEmpty<string>;
   readonly customData?: CustomDataType;
 };
 
@@ -291,7 +291,7 @@ export type ChargingNeedsType = {
   readonly requestedEnergyTransfer: EnergyTransferModeEnumType;
   readonly dcChargingParameters?: DCChargingParametersType;
   readonly v2xChargingParameters?: V2XChargingParametersType;
-  readonly availableEnergyTransfer?: readonly EnergyTransferModeEnumType[];
+  readonly availableEnergyTransfer?: NonEmpty<EnergyTransferModeEnumType>;
   readonly controlMode?: ControlModeEnumType;
   readonly mobilityNeedsMode?: MobilityNeedsModeEnumType;
   readonly departureTime?: string;
@@ -299,7 +299,7 @@ export type ChargingNeedsType = {
 };
 
 export type ChargingPeriodType = {
-  readonly dimensions?: readonly CostDimensionType[];
+  readonly dimensions?: NonEmpty<CostDimensionType>;
   readonly tariffId?: string;
   readonly startPeriod: string;
   readonly customData?: CustomDataType;
@@ -308,8 +308,8 @@ export type ChargingPeriodType = {
 export type ChargingProfileCriterionType = {
   readonly chargingProfilePurpose?: ChargingProfilePurposeEnumType;
   readonly stackLevel?: number;
-  readonly chargingProfileId?: readonly number[];
-  readonly chargingLimitSource?: readonly string[];
+  readonly chargingProfileId?: NonEmpty<number>;
+  readonly chargingLimitSource?: NonEmpty<string>;
   readonly customData?: CustomDataType;
 };
 
@@ -335,7 +335,7 @@ export type ChargingProfileType = {
   readonly validTo?: string;
   readonly transactionId?: string;
   readonly maxOfflineDuration?: number;
-  readonly chargingSchedule: readonly ChargingScheduleType[];
+  readonly chargingSchedule: NonEmpty<ChargingScheduleType>;
   readonly invalidAfterOfflineDuration?: boolean;
   readonly dynUpdateInterval?: number;
   readonly dynUpdateTime?: string;
@@ -365,8 +365,8 @@ export type ChargingSchedulePeriodType = {
   readonly evseSleep?: boolean;
   readonly v2xBaseline?: number;
   readonly operationMode?: OperationModeEnumType;
-  readonly v2xFreqWattCurve?: readonly V2XFreqWattPointType[];
-  readonly v2xSignalWattCurve?: readonly V2XSignalWattPointType[];
+  readonly v2xFreqWattCurve?: NonEmpty<V2XFreqWattPointType>;
+  readonly v2xSignalWattCurve?: NonEmpty<V2XSignalWattPointType>;
   readonly customData?: CustomDataType;
 };
 
@@ -381,7 +381,7 @@ export type ChargingScheduleType = {
   readonly signatureId?: number;
   readonly digestValue?: string;
   readonly useLocalTime?: boolean;
-  readonly chargingSchedulePeriod: readonly ChargingSchedulePeriodType[];
+  readonly chargingSchedulePeriod: NonEmpty<ChargingSchedulePeriodType>;
   readonly randomizedDelay?: number;
   readonly salesTariff?: SalesTariffType;
   readonly absolutePriceSchedule?: AbsolutePriceScheduleType;
@@ -490,13 +490,13 @@ export type ClearMonitoringResultType = {
 export type ClearMonitoringStatusEnumType = "Accepted" | "Rejected" | "NotFound";
 
 export type ClearTariffsRequest = {
-  readonly tariffIds?: readonly string[];
+  readonly tariffIds?: NonEmpty<string>;
   readonly evseId?: number;
   readonly customData?: CustomDataType;
 };
 
 export type ClearTariffsResponse = {
-  readonly clearTariffsResult: readonly ClearTariffsResultType[];
+  readonly clearTariffsResult: NonEmpty<ClearTariffsResultType>;
   readonly customData?: CustomDataType;
 };
 
@@ -508,12 +508,12 @@ export type ClearTariffsResultType = {
 };
 
 export type ClearVariableMonitoringRequest = {
-  readonly id: readonly number[];
+  readonly id: NonEmpty<number>;
   readonly customData?: CustomDataType;
 };
 
 export type ClearVariableMonitoringResponse = {
-  readonly clearMonitoringResult: readonly ClearMonitoringResultType[];
+  readonly clearMonitoringResult: NonEmpty<ClearMonitoringResultType>;
   readonly customData?: CustomDataType;
 };
 
@@ -556,7 +556,7 @@ export type CompositeScheduleType = {
   readonly duration: number;
   readonly scheduleStart: string;
   readonly chargingRateUnit: ChargingRateUnitEnumType;
-  readonly chargingSchedulePeriod: readonly ChargingSchedulePeriodType[];
+  readonly chargingSchedulePeriod: NonEmpty<ChargingSchedulePeriodType>;
   readonly customData?: CustomDataType;
 };
 
@@ -576,14 +576,14 @@ export type ConstantStreamDataType = {
 
 export type ConsumptionCostType = {
   readonly startValue: number;
-  readonly cost: readonly CostType[];
+  readonly cost: NonEmpty<CostType>;
   readonly customData?: CustomDataType;
 };
 
 export type ControlModeEnumType = "ScheduledControl" | "DynamicControl";
 
 export type CostDetailsType = {
-  readonly chargingPeriods?: readonly ChargingPeriodType[];
+  readonly chargingPeriods?: NonEmpty<ChargingPeriodType>;
   readonly totalCost: TotalCostType;
   readonly totalUsage: TotalUsageType;
   readonly failureToCalculate?: boolean;
@@ -664,7 +664,7 @@ export type DCChargingParametersType = {
 };
 
 export type DERChargingParametersType = {
-  readonly evSupportedDERControl?: readonly DERControlEnumType[];
+  readonly evSupportedDERControl?: NonEmpty<DERControlEnumType>;
   readonly evOverExcitedMaxDischargePower?: number;
   readonly evOverExcitedPowerFactor?: number;
   readonly evUnderExcitedMaxDischargePower?: number;
@@ -697,7 +697,7 @@ export type DERChargingParametersType = {
   readonly evInverterSerialNumber?: string;
   readonly evInverterSwVersion?: string;
   readonly evInverterHwVersion?: string;
-  readonly evIslandingDetectionMethod?: readonly IslandingDetectionEnumType[];
+  readonly evIslandingDetectionMethod?: NonEmpty<IslandingDetectionEnumType>;
   readonly evIslandingTripTime?: number;
   readonly evMaximumLevel1DCInjection?: number;
   readonly evDurationLevel1DCInjection?: number;
@@ -750,7 +750,7 @@ export type DERCurvePointsType = {
 };
 
 export type DERCurveType = {
-  readonly curveData: readonly DERCurvePointsType[];
+  readonly curveData: NonEmpty<DERCurvePointsType>;
   readonly hysteresis?: HysteresisType;
   readonly priority: number;
   readonly reactivePowerParams?: ReactivePowerParamsType;
@@ -833,14 +833,14 @@ export type DisplayMessageStatusEnumType =
 
 export type EVAbsolutePriceScheduleEntryType = {
   readonly duration: number;
-  readonly evPriceRule: readonly EVPriceRuleType[];
+  readonly evPriceRule: NonEmpty<EVPriceRuleType>;
   readonly customData?: CustomDataType;
 };
 
 export type EVAbsolutePriceScheduleType = {
   readonly timeAnchor: string;
   readonly currency: string;
-  readonly evAbsolutePriceScheduleEntries: readonly EVAbsolutePriceScheduleEntryType[];
+  readonly evAbsolutePriceScheduleEntries: NonEmpty<EVAbsolutePriceScheduleEntryType>;
   readonly priceAlgorithm: string;
   readonly customData?: CustomDataType;
 };
@@ -858,7 +858,7 @@ export type EVPowerScheduleEntryType = {
 };
 
 export type EVPowerScheduleType = {
-  readonly evPowerScheduleEntries: readonly EVPowerScheduleEntryType[];
+  readonly evPowerScheduleEntries: NonEmpty<EVPowerScheduleEntryType>;
   readonly timeAnchor: string;
   readonly customData?: CustomDataType;
 };
@@ -1037,7 +1037,7 @@ export type Get15118EVCertificateRequest = {
   readonly action: CertificateActionEnumType;
   readonly exiRequest: string;
   readonly maximumContractCertificateChains?: number;
-  readonly prioritizedEMAIDs?: readonly string[];
+  readonly prioritizedEMAIDs?: NonEmpty<string>;
   readonly customData?: CustomDataType;
 };
 
@@ -1062,12 +1062,12 @@ export type GetBaseReportResponse = {
 };
 
 export type GetCertificateChainStatusRequest = {
-  readonly certificateStatusRequests: readonly CertificateStatusRequestInfoType[];
+  readonly certificateStatusRequests: NonEmpty<CertificateStatusRequestInfoType>;
   readonly customData?: CustomDataType;
 };
 
 export type GetCertificateChainStatusResponse = {
-  readonly certificateStatus: readonly CertificateStatusType[];
+  readonly certificateStatus: NonEmpty<CertificateStatusType>;
   readonly customData?: CustomDataType;
 };
 
@@ -1137,7 +1137,7 @@ export type GetDERControlResponse = {
 };
 
 export type GetDisplayMessagesRequest = {
-  readonly id?: readonly number[];
+  readonly id?: NonEmpty<number>;
   readonly requestId: number;
   readonly priority?: MessagePriorityEnumType;
   readonly state?: MessageStateEnumType;
@@ -1153,14 +1153,14 @@ export type GetDisplayMessagesResponse = {
 export type GetDisplayMessagesStatusEnumType = "Accepted" | "Unknown";
 
 export type GetInstalledCertificateIdsRequest = {
-  readonly certificateType?: readonly GetCertificateIdUseEnumType[];
+  readonly certificateType?: NonEmpty<GetCertificateIdUseEnumType>;
   readonly customData?: CustomDataType;
 };
 
 export type GetInstalledCertificateIdsResponse = {
   readonly status: GetInstalledCertificateStatusEnumType;
   readonly statusInfo?: StatusInfoType;
-  readonly certificateHashDataChain?: readonly CertificateHashDataChainType[];
+  readonly certificateHashDataChain?: NonEmpty<CertificateHashDataChainType>;
   readonly customData?: CustomDataType;
 };
 
@@ -1192,9 +1192,9 @@ export type GetLogResponse = {
 };
 
 export type GetMonitoringReportRequest = {
-  readonly componentVariable?: readonly ComponentVariableType[];
+  readonly componentVariable?: NonEmpty<ComponentVariableType>;
   readonly requestId: number;
-  readonly monitoringCriteria?: readonly MonitoringCriterionEnumType[];
+  readonly monitoringCriteria?: NonEmpty<MonitoringCriterionEnumType>;
   readonly customData?: CustomDataType;
 };
 
@@ -1209,14 +1209,14 @@ export type GetPeriodicEventStreamRequest = {
 };
 
 export type GetPeriodicEventStreamResponse = {
-  readonly constantStreamData?: readonly ConstantStreamDataType[];
+  readonly constantStreamData?: NonEmpty<ConstantStreamDataType>;
   readonly customData?: CustomDataType;
 };
 
 export type GetReportRequest = {
-  readonly componentVariable?: readonly ComponentVariableType[];
+  readonly componentVariable?: NonEmpty<ComponentVariableType>;
   readonly requestId: number;
-  readonly componentCriteria?: readonly ComponentCriterionEnumType[];
+  readonly componentCriteria?: NonEmpty<ComponentCriterionEnumType>;
   readonly customData?: CustomDataType;
 };
 
@@ -1234,7 +1234,7 @@ export type GetTariffsRequest = {
 export type GetTariffsResponse = {
   readonly status: TariffGetStatusEnumType;
   readonly statusInfo?: StatusInfoType;
-  readonly tariffAssignments?: readonly TariffAssignmentType[];
+  readonly tariffAssignments?: NonEmpty<TariffAssignmentType>;
   readonly customData?: CustomDataType;
 };
 
@@ -1274,12 +1274,12 @@ export type GetVariableStatusEnumType =
   | "NotSupportedAttributeType";
 
 export type GetVariablesRequest = {
-  readonly getVariableData: readonly GetVariableDataType[];
+  readonly getVariableData: NonEmpty<GetVariableDataType>;
   readonly customData?: CustomDataType;
 };
 
 export type GetVariablesResponse = {
-  readonly getVariableResult: readonly GetVariableResultType[];
+  readonly getVariableResult: NonEmpty<GetVariableResultType>;
   readonly customData?: CustomDataType;
 };
 
@@ -1335,13 +1335,13 @@ export type IdTokenInfoType = {
   readonly groupIdToken?: IdTokenType;
   readonly language1?: string;
   readonly language2?: string;
-  readonly evseId?: readonly number[];
+  readonly evseId?: NonEmpty<number>;
   readonly personalMessage?: MessageContentType;
   readonly customData?: CustomDataType;
 };
 
 export type IdTokenType = {
-  readonly additionalInfo?: readonly AdditionalInfoType[];
+  readonly additionalInfo?: NonEmpty<AdditionalInfoType>;
   readonly idToken: string;
   readonly type: string;
   readonly customData?: CustomDataType;
@@ -1510,7 +1510,7 @@ export type MessageInfoType = {
   readonly endDateTime?: string;
   readonly transactionId?: string;
   readonly message: MessageContentType;
-  readonly messageExtra?: readonly MessageContentType[];
+  readonly messageExtra?: NonEmpty<MessageContentType>;
   readonly customData?: CustomDataType;
 };
 
@@ -1540,14 +1540,14 @@ export type MessageTriggerEnumType =
   | "CustomTrigger";
 
 export type MeterValueType = {
-  readonly sampledValue: readonly SampledValueType[];
+  readonly sampledValue: NonEmpty<SampledValueType>;
   readonly timestamp: string;
   readonly customData?: CustomDataType;
 };
 
 export type MeterValuesRequest = {
   readonly evseId: number;
-  readonly meterValue: readonly MeterValueType[];
+  readonly meterValue: NonEmpty<MeterValueType>;
   readonly customData?: CustomDataType;
 };
 
@@ -1582,7 +1582,7 @@ export type MonitoringCriterionEnumType =
 export type MonitoringDataType = {
   readonly component: ComponentType;
   readonly variable: VariableType;
-  readonly variableMonitoring: readonly VariableMonitoringType[];
+  readonly variableMonitoring: NonEmpty<VariableMonitoringType>;
   readonly customData?: CustomDataType;
 };
 
@@ -1604,7 +1604,7 @@ export type NetworkConnectionProfileType = {
 
 export type NotifyAllowedEnergyTransferRequest = {
   readonly transactionId: string;
-  readonly allowedEnergyTransfer: readonly EnergyTransferModeEnumType[];
+  readonly allowedEnergyTransfer: NonEmpty<EnergyTransferModeEnumType>;
   readonly customData?: CustomDataType;
 };
 
@@ -1617,7 +1617,7 @@ export type NotifyAllowedEnergyTransferResponse = {
 export type NotifyAllowedEnergyTransferStatusEnumType = "Accepted" | "Rejected";
 
 export type NotifyChargingLimitRequest = {
-  readonly chargingSchedule?: readonly ChargingScheduleType[];
+  readonly chargingSchedule?: NonEmpty<ChargingScheduleType>;
   readonly evseId?: number;
   readonly chargingLimit: ChargingLimitType;
   readonly customData?: CustomDataType;
@@ -1657,7 +1657,7 @@ export type NotifyDERStartStopRequest = {
   readonly controlId: string;
   readonly started: boolean;
   readonly timestamp: string;
-  readonly supersededIds?: readonly string[];
+  readonly supersededIds?: NonEmpty<string>;
   readonly customData?: CustomDataType;
 };
 
@@ -1666,7 +1666,7 @@ export type NotifyDERStartStopResponse = {
 };
 
 export type NotifyDisplayMessagesRequest = {
-  readonly messageInfo?: readonly MessageInfoType[];
+  readonly messageInfo?: NonEmpty<MessageInfoType>;
   readonly requestId: number;
   readonly tbc?: boolean;
   readonly customData?: CustomDataType;
@@ -1715,7 +1715,7 @@ export type NotifyEventRequest = {
   readonly generatedAt: string;
   readonly tbc?: boolean;
   readonly seqNo: number;
-  readonly eventData: readonly EventDataType[];
+  readonly eventData: NonEmpty<EventDataType>;
   readonly customData?: CustomDataType;
 };
 
@@ -1724,7 +1724,7 @@ export type NotifyEventResponse = {
 };
 
 export type NotifyMonitoringReportRequest = {
-  readonly monitor?: readonly MonitoringDataType[];
+  readonly monitor?: NonEmpty<MonitoringDataType>;
   readonly requestId: number;
   readonly tbc?: boolean;
   readonly seqNo: number;
@@ -1737,7 +1737,7 @@ export type NotifyMonitoringReportResponse = {
 };
 
 export type NotifyPeriodicEventStream = {
-  readonly data: readonly StreamDataElementType[];
+  readonly data: NonEmpty<StreamDataElementType>;
   readonly id: number;
   readonly pending: number;
   readonly basetime: string;
@@ -1757,7 +1757,7 @@ export type NotifyPriorityChargingResponse = {
 export type NotifyReportRequest = {
   readonly requestId: number;
   readonly generatedAt: string;
-  readonly reportData?: readonly ReportDataType[];
+  readonly reportData?: NonEmpty<ReportDataType>;
   readonly tbc?: boolean;
   readonly seqNo: number;
   readonly customData?: CustomDataType;
@@ -1846,7 +1846,7 @@ export type OperationalStatusEnumType = "Inoperative" | "Operative";
 
 export type OverstayRuleListType = {
   readonly overstayPowerThreshold?: RationalNumberType;
-  readonly overstayRule: readonly OverstayRuleType[];
+  readonly overstayRule: NonEmpty<OverstayRuleType>;
   readonly overstayTimeThreshold?: number;
   readonly customData?: CustomDataType;
 };
@@ -1890,7 +1890,7 @@ export type PriceLevelScheduleEntryType = {
 };
 
 export type PriceLevelScheduleType = {
-  readonly priceLevelScheduleEntries: readonly PriceLevelScheduleEntryType[];
+  readonly priceLevelScheduleEntries: NonEmpty<PriceLevelScheduleEntryType>;
   readonly timeAnchor: string;
   readonly priceScheduleId: number;
   readonly priceScheduleDescription?: string;
@@ -1900,7 +1900,7 @@ export type PriceLevelScheduleType = {
 
 export type PriceRuleStackType = {
   readonly duration: number;
-  readonly priceRule: readonly PriceRuleType[];
+  readonly priceRule: NonEmpty<PriceRuleType>;
   readonly customData?: CustomDataType;
 };
 
@@ -1917,7 +1917,7 @@ export type PriceRuleType = {
 export type PriceType = {
   readonly exclTax?: number;
   readonly inclTax?: number;
-  readonly taxRates?: readonly TaxRateType[];
+  readonly taxRates?: NonEmpty<TaxRateType>;
   readonly customData?: CustomDataType;
 };
 
@@ -1952,7 +1952,7 @@ export type PublishFirmwareStatusEnumType =
 
 export type PublishFirmwareStatusNotificationRequest = {
   readonly status: PublishFirmwareStatusEnumType;
-  readonly location?: readonly string[];
+  readonly location?: NonEmpty<string>;
   readonly requestId?: number;
   readonly statusInfo?: StatusInfoType;
   readonly customData?: CustomDataType;
@@ -2034,7 +2034,7 @@ export type ReportBaseEnumType = "ConfigurationInventory" | "FullInventory" | "S
 export type ReportChargingProfilesRequest = {
   readonly requestId: number;
   readonly chargingLimitSource: string;
-  readonly chargingProfile: readonly ChargingProfileType[];
+  readonly chargingProfile: NonEmpty<ChargingProfileType>;
   readonly tbc?: boolean;
   readonly evseId: number;
   readonly customData?: CustomDataType;
@@ -2045,14 +2045,14 @@ export type ReportChargingProfilesResponse = {
 };
 
 export type ReportDERControlRequest = {
-  readonly curve?: readonly DERCurveGetType[];
-  readonly enterService?: readonly EnterServiceGetType[];
-  readonly fixedPFAbsorb?: readonly FixedPFGetType[];
-  readonly fixedPFInject?: readonly FixedPFGetType[];
-  readonly fixedVar?: readonly FixedVarGetType[];
-  readonly freqDroop?: readonly FreqDroopGetType[];
-  readonly gradient?: readonly GradientGetType[];
-  readonly limitMaxDischarge?: readonly LimitMaxDischargeGetType[];
+  readonly curve?: NonEmpty<DERCurveGetType>;
+  readonly enterService?: NonEmpty<EnterServiceGetType>;
+  readonly fixedPFAbsorb?: NonEmpty<FixedPFGetType>;
+  readonly fixedPFInject?: NonEmpty<FixedPFGetType>;
+  readonly fixedVar?: NonEmpty<FixedVarGetType>;
+  readonly freqDroop?: NonEmpty<FreqDroopGetType>;
+  readonly gradient?: NonEmpty<GradientGetType>;
+  readonly limitMaxDischarge?: NonEmpty<LimitMaxDischargeGetType>;
   readonly requestId: number;
   readonly tbc?: boolean;
   readonly customData?: CustomDataType;
@@ -2065,7 +2065,7 @@ export type ReportDERControlResponse = {
 export type ReportDataType = {
   readonly component: ComponentType;
   readonly variable: VariableType;
-  readonly variableAttribute: readonly VariableAttributeType[];
+  readonly variableAttribute: NonEmpty<VariableAttributeType>;
   readonly variableCharacteristics?: VariableCharacteristicsType;
   readonly customData?: CustomDataType;
 };
@@ -2165,7 +2165,7 @@ export type ResetStatusEnumType = "Accepted" | "Rejected" | "Scheduled";
 export type SalesTariffEntryType = {
   readonly relativeTimeInterval: RelativeTimeIntervalType;
   readonly ePriceLevel?: number;
-  readonly consumptionCost?: readonly ConsumptionCostType[];
+  readonly consumptionCost?: NonEmpty<ConsumptionCostType>;
   readonly customData?: CustomDataType;
 };
 
@@ -2173,7 +2173,7 @@ export type SalesTariffType = {
   readonly id: number;
   readonly salesTariffDescription?: string;
   readonly numEPriceLevels?: number;
-  readonly salesTariffEntry: readonly SalesTariffEntryType[];
+  readonly salesTariffEntry: NonEmpty<SalesTariffEntryType>;
   readonly customData?: CustomDataType;
 };
 
@@ -2200,7 +2200,7 @@ export type SecurityEventNotificationResponse = {
 };
 
 export type SendLocalListRequest = {
-  readonly localAuthorizationList?: readonly AuthorizationData[];
+  readonly localAuthorizationList?: NonEmpty<AuthorizationData>;
   readonly versionNumber: number;
   readonly updateType: UpdateEnumType;
   readonly customData?: CustomDataType;
@@ -2244,7 +2244,7 @@ export type SetDERControlRequest = {
 export type SetDERControlResponse = {
   readonly status: DERControlStatusEnumType;
   readonly statusInfo?: StatusInfoType;
-  readonly supersededIds?: readonly string[];
+  readonly supersededIds?: NonEmpty<string>;
   readonly customData?: CustomDataType;
 };
 
@@ -2347,12 +2347,12 @@ export type SetVariableDataType = {
 };
 
 export type SetVariableMonitoringRequest = {
-  readonly setMonitoringData: readonly SetMonitoringDataType[];
+  readonly setMonitoringData: NonEmpty<SetMonitoringDataType>;
   readonly customData?: CustomDataType;
 };
 
 export type SetVariableMonitoringResponse = {
-  readonly setMonitoringResult: readonly SetMonitoringResultType[];
+  readonly setMonitoringResult: NonEmpty<SetMonitoringResultType>;
   readonly customData?: CustomDataType;
 };
 
@@ -2374,12 +2374,12 @@ export type SetVariableStatusEnumType =
   | "RebootRequired";
 
 export type SetVariablesRequest = {
-  readonly setVariableData: readonly SetVariableDataType[];
+  readonly setVariableData: NonEmpty<SetVariableDataType>;
   readonly customData?: CustomDataType;
 };
 
 export type SetVariablesResponse = {
-  readonly setVariableResult: readonly SetVariableResultType[];
+  readonly setVariableResult: NonEmpty<SetVariableResultType>;
   readonly customData?: CustomDataType;
 };
 
@@ -2433,8 +2433,8 @@ export type TariffAssignmentType = {
   readonly tariffId: string;
   readonly tariffKind: TariffKindEnumType;
   readonly validFrom?: string;
-  readonly evseIds?: readonly number[];
-  readonly idTokens?: readonly string[];
+  readonly evseIds?: NonEmpty<number>;
+  readonly idTokens?: NonEmpty<string>;
   readonly customData?: CustomDataType;
 };
 
@@ -2451,7 +2451,7 @@ export type TariffClearStatusEnumType = "Accepted" | "Rejected" | "NoTariff";
 export type TariffConditionsFixedType = {
   readonly startTimeOfDay?: string;
   readonly endTimeOfDay?: string;
-  readonly dayOfWeek?: readonly DayOfWeekEnumType[];
+  readonly dayOfWeek?: NonEmpty<DayOfWeekEnumType>;
   readonly validFromDate?: string;
   readonly validToDate?: string;
   readonly evseKind?: EvseKindEnumType;
@@ -2463,7 +2463,7 @@ export type TariffConditionsFixedType = {
 export type TariffConditionsType = {
   readonly startTimeOfDay?: string;
   readonly endTimeOfDay?: string;
-  readonly dayOfWeek?: readonly DayOfWeekEnumType[];
+  readonly dayOfWeek?: NonEmpty<DayOfWeekEnumType>;
   readonly validFromDate?: string;
   readonly validToDate?: string;
   readonly evseKind?: EvseKindEnumType;
@@ -2491,8 +2491,8 @@ export type TariffEnergyPriceType = {
 };
 
 export type TariffEnergyType = {
-  readonly prices: readonly TariffEnergyPriceType[];
-  readonly taxRates?: readonly TaxRateType[];
+  readonly prices: NonEmpty<TariffEnergyPriceType>;
+  readonly taxRates?: NonEmpty<TaxRateType>;
   readonly customData?: CustomDataType;
 };
 
@@ -2503,8 +2503,8 @@ export type TariffFixedPriceType = {
 };
 
 export type TariffFixedType = {
-  readonly prices: readonly TariffFixedPriceType[];
-  readonly taxRates?: readonly TaxRateType[];
+  readonly prices: NonEmpty<TariffFixedPriceType>;
+  readonly taxRates?: NonEmpty<TaxRateType>;
   readonly customData?: CustomDataType;
 };
 
@@ -2526,14 +2526,14 @@ export type TariffTimePriceType = {
 };
 
 export type TariffTimeType = {
-  readonly prices: readonly TariffTimePriceType[];
-  readonly taxRates?: readonly TaxRateType[];
+  readonly prices: NonEmpty<TariffTimePriceType>;
+  readonly taxRates?: NonEmpty<TaxRateType>;
   readonly customData?: CustomDataType;
 };
 
 export type TariffType = {
   readonly tariffId: string;
-  readonly description?: readonly MessageContentType[];
+  readonly description?: NonEmpty<MessageContentType>;
   readonly currency: string;
   readonly energy?: TariffEnergyType;
   readonly validFrom?: string;
@@ -2598,7 +2598,7 @@ export type TransactionEventEnumType = "Ended" | "Started" | "Updated";
 export type TransactionEventRequest = {
   readonly costDetails?: CostDetailsType;
   readonly eventType: TransactionEventEnumType;
-  readonly meterValue?: readonly MeterValueType[];
+  readonly meterValue?: NonEmpty<MeterValueType>;
   readonly timestamp: string;
   readonly triggerReason: TriggerReasonEnumType;
   readonly seqNo: number;
@@ -2620,7 +2620,7 @@ export type TransactionEventResponse = {
   readonly idTokenInfo?: IdTokenInfoType;
   readonly transactionLimit?: TransactionLimitType;
   readonly updatedPersonalMessage?: MessageContentType;
-  readonly updatedPersonalMessageExtra?: readonly MessageContentType[];
+  readonly updatedPersonalMessageExtra?: NonEmpty<MessageContentType>;
   readonly customData?: CustomDataType;
 };
 
@@ -3082,3 +3082,6 @@ export interface CallResponses {
 export interface SendPayloads {
   NotifyPeriodicEventStream: NotifyPeriodicEventStream;
 }
+
+/** A list of `minItems` 1. */
+type NonEmpty<T> = readonly [T, ...T[]];
