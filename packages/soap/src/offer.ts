@@ -56,7 +56,18 @@ export interface SoapOfferOptions<V extends SoapVersion = "1.6"> {
  * with a SOAP dialect, the options hold anything but a version and a
  * DataTransfer registry, or what `defineOffer` refuses of them.
  */
-export function defineSoapOffer<const V extends SoapVersion = "1.6">(
+export function defineSoapOffer<V extends "1.6" = "1.6">(
+  options?: SoapOfferOptions<V>,
+): SoapOfferOf<"1.6">;
+/**
+ * The same, for the version `options` names: required here, so that a type
+ * argument naming 1.2 or 1.5 cannot stand for an offer that is 1.6 (#391). A
+ * type argument naming 1.6 needs no version, since the default is 1.6.
+ */
+export function defineSoapOffer<const V extends SoapVersion>(
+  options: SoapOfferOptions<V> & { readonly version: V },
+): SoapOfferOf<V>;
+export function defineSoapOffer<V extends SoapVersion>(
   options: SoapOfferOptions<V> = {},
 ): SoapOfferOf<V> {
   if (typeof options !== "object" || options === null) {
