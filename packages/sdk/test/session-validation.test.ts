@@ -166,8 +166,14 @@ const invalidResponse = (version: SessionVersion, action: string, code: string) 
 });
 
 const transportFailure = { ok: false, error: { kind: "transport", cause: expect.any(TypeError) } };
-const handlerError = (action: string) => [
-  { type: "handler-error", reason: "response", messageId: "call-1", action },
+const handlerError = (action: string, failure?: object) => [
+  {
+    type: "handler-error",
+    reason: "response",
+    messageId: "call-1",
+    action,
+    ...(failure && { failure }),
+  },
   { type: "outgoing", messageType: 4 },
 ];
 const internalError = [[4, "call-1", "InternalError", "", {}]];
@@ -242,13 +248,14 @@ describe.each(profiles)("payloads of a %s %s %s", (version, binding, role) => {
     }
   });
 
-  it("refuse an outgoing response, without its details", async () => {
-    for (const [response] of invalid(version, incoming.response)) {
+  it("refuse an outgoing response, and tell why to the application only", async () => {
+    for (const [response, code] of invalid(version, incoming.response)) {
       const session = open();
       session.handle(incoming.action, async () => response);
       await session.receive([2, "call-1", incoming.action, incoming.request]);
       expect(session.written).toEqual(internalError);
-      expect(session.events).toEqual(handlerError(incoming.action));
+      const { failure } = invalidResponse(version, incoming.action, code).error;
+      expect(session.events).toEqual(handlerError(incoming.action, failure));
     }
   });
 

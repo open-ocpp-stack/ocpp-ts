@@ -230,13 +230,22 @@ describe.each(["1.6", "2.1"] as const)("a vendor action on %s", (version) => {
 
   it.each([...responses, [1, undefined], [null, undefined]] as const)(
     "refuses the outgoing response %j",
-    async (response) => {
+    async (response, code) => {
       const station = peer(version, "station");
       station.handle("VendorPing", async () => response);
       await station.receive([2, "call-1", "VendorPing", { at }]);
       expect(station.written).toEqual([[4, "call-1", "InternalError", "", {}]]);
       expect(station.events).toEqual([
-        { type: "handler-error", reason: "response", messageId: "call-1", action: "VendorPing" },
+        {
+          type: "handler-error",
+          reason: "response",
+          messageId: "call-1",
+          action: "VendorPing",
+          // Absent for what is no object, which has no code.
+          ...(code !== undefined && {
+            failure: expect.objectContaining({ version, action: "VendorPing", code }),
+          }),
+        },
       ]);
     },
   );

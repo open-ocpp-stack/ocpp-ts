@@ -106,7 +106,12 @@ describe.each(cases)("on $version, a $to", ({ version, to, action, request, resp
     expect(await outcome).toEqual(remote("InternalError"));
     expect(receiver.sent()).toEqual([error("InternalError", messageId)]);
     const reason = how.startsWith("gives") ? "response" : "exception";
-    expect(receiver.faults()).toEqual([{ type: "handler-error", reason, messageId, action }]);
+    const failure = how === "gives an invalid response" && {
+      failure: expect.objectContaining({ version, action, kind: "response" }),
+    };
+    expect(receiver.faults()).toEqual([
+      { type: "handler-error", reason, messageId, action, ...failure },
+    ]);
     expect(sender.faults()).toEqual([]);
   });
 

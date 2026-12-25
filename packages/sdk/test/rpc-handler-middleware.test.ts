@@ -4,7 +4,15 @@ import type { HandlerContext, InboundOutcome, Middleware } from "../src/index.js
 import { offerInternals } from "../src/rpc/endpoint.js";
 import { defineDataTransfer } from "../src/validation/index.js";
 import { schemas as schemas21 } from "../src/validation/v21.js";
-import { error, fault, openHandlers, sides, stream, streamed } from "./handler-peer.js";
+import {
+  error,
+  fault,
+  invalid as refused,
+  openHandlers,
+  sides,
+  stream,
+  streamed,
+} from "./handler-peer.js";
 import { deferred, watchRejections } from "./rpc-integration-pair.js";
 
 watchRejections();
@@ -177,13 +185,15 @@ describe.each(sides)("middleware on %s at a %s", (version, role) => {
         },
       }),
     ],
-  ])("gets the CALL InternalError with %s", async (_, layer) => {
+  ])("gets the CALL InternalError with %s", async (what, layer) => {
     const { receive, frame, handle, written, raws, response, faults, action } = open(layer);
     handle(() => response);
     await receive(frame());
     expect(written()).toEqual([error("InternalError")]);
     expect(raws.join()).not.toContain(secret);
-    expect(faults).toEqual([fault("middleware", action)]);
+    const expected = what === "an invalid response" ? refused : fault;
+    expect(faults).toEqual([expected("middleware", action)]);
+    expect(JSON.stringify(faults)).not.toContain(secret);
   });
 
   it("is checked afresh with an outcome of another message", async () => {
@@ -213,6 +223,7 @@ describe.each(sides)("middleware on %s at a %s", (version, role) => {
     ["gives an invalid response", "response", () => ({ wrong: secret })],
     ["gives a forged call error", "response", () => ({ ...callError("SecurityError") })],
   ])("sees InternalError when the handler %s, and may replace it", async (_, reason, handler) => {
+    const expected = reason === "response" ? refused : fault;
     let replaced = false;
     const seen: InboundOutcome[] = [];
     const { receive, frame, handle, written, raws, response, faults, action } = open(
@@ -228,7 +239,7 @@ describe.each(sides)("middleware on %s at a %s", (version, role) => {
     await receive(frame());
     expect(written()).toEqual([error("InternalError"), [3, "a-1", response]]);
     expect(raws.join()).not.toContain(secret);
-    expect(faults).toEqual([fault(reason, action), fault(reason, action)]);
+    expect(faults).toEqual([expected(reason, action), expected(reason, action)]);
     const [first] = seen;
     if (first?.kind !== "call-error") throw new Error("Unexpected");
     expect([first.code, first.description, first.details]).toEqual(["InternalError", "", {}]);
@@ -369,7 +380,7 @@ describe("a DataTransfer response under middleware", () => {
         [3, "a-1", { status, data: valid }],
         error("InternalError", "a-2"),
       ]);
-      expect(faults).toEqual([fault("response", "DataTransfer", "a-2")]);
+      expect(faults).toEqual([refused("response", "DataTransfer", "a-2")]);
     },
   );
 });

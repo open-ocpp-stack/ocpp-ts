@@ -84,6 +84,14 @@ type Occurrence =
       readonly reason: "exception" | "response" | "middleware" | "deadline";
       readonly messageId: string;
       readonly action: string;
+      /**
+       * Why the validation refuses the response that the handler or the middleware
+       * gave, frozen. It has the paths of its diagnostics: they locate the error in
+       * what the application gave, not in a payload of the peer. Absent when
+       * something else is wrong: an exception, no object, a call error of another
+       * edition, a text that is too large or cannot be encoded.
+       */
+      readonly failure?: SessionFailure;
     }
   | {
       readonly type: "invalid-payload";
