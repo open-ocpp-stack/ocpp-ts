@@ -88,6 +88,11 @@ import TriggerMessageResponse from "../../../schemas/v16/TriggerMessageResponse.
 import UnlockConnectorResponse from "../../../schemas/v16/UnlockConnectorResponse.json" with { type: "json" };
 import UpdateFirmwareResponse from "../../../schemas/v16/UpdateFirmwareResponse.json" with { type: "json" };
 
+/*!
+ * OCPP 1.6 JSON schemas, published by the Open Charge Alliance (https://openchargealliance.org).
+ * Security Whitepaper schemas: copyright 2026 Open Charge Alliance, CC BY-ND 4.0 (https://creativecommons.org/licenses/by-nd/4.0/).
+ * Attribution and terms: schemas/NOTICE.md and provenance/NOTICE.md of the npm package @open-ocpp-stack/ocpp-ts.
+ */
 export const schemas: VersionSchemas<"1.6"> = {
   version: "1.6",
   request: {

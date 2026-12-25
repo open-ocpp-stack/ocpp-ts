@@ -95,3 +95,8 @@ lists the choices made.
 Original code is licensed under Apache-2.0. See the bundled
 [provenance notice](provenance/NOTICE.md) for the attribution of the OCPP
 sources.
+
+An application that bundles the package ships neither the license nor the notices
+unless it copies them: `LICENSE`, `provenance/NOTICE.md` and, with the schemas of a
+version, `schemas/NOTICE.md` or `derived-schemas/NOTICE.md`. See "Bundled applications" in
+`docs/package-boundaries.md` of the repository.

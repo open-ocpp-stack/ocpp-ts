@@ -136,6 +136,10 @@ import UnlockConnectorResponse from "../../../schemas/v201/UnlockConnectorRespon
 import UnpublishFirmwareResponse from "../../../schemas/v201/UnpublishFirmwareResponse.json" with { type: "json" };
 import UpdateFirmwareResponse from "../../../schemas/v201/UpdateFirmwareResponse.json" with { type: "json" };
 
+/*!
+ * OCPP 2.0.1 JSON schemas, published by the Open Charge Alliance (https://openchargealliance.org).
+ * Attribution and terms: schemas/NOTICE.md and provenance/NOTICE.md of the npm package @open-ocpp-stack/ocpp-ts.
+ */
 export const schemas: VersionSchemas<"2.0.1"> = {
   version: "2.0.1",
   request: {

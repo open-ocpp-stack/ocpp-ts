@@ -189,6 +189,11 @@ import UsePriorityChargingResponse from "../../../schemas/v21/UsePriorityChargin
 import VatNumberValidationResponse from "../../../schemas/v21/VatNumberValidationResponse.json" with { type: "json" };
 import NotifyPeriodicEventStreamSend from "../../../schemas/v21/NotifyPeriodicEventStream.json" with { type: "json" };
 
+/*!
+ * OCPP 2.1 JSON schemas, published by the Open Charge Alliance (https://openchargealliance.org).
+ * Copyright Open Charge Alliance, CC BY-ND 4.0 (https://creativecommons.org/licenses/by-nd/4.0/).
+ * Attribution and terms: schemas/NOTICE.md and provenance/NOTICE.md of the npm package @open-ocpp-stack/ocpp-ts.
+ */
 export const schemas: VersionSchemas<"2.1"> = {
   version: "2.1",
   request: {
