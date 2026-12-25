@@ -86,6 +86,26 @@ M0 `inspectWire` prototype and its `Frame` and `WireInspection` types were
 removed. Passive observation of frames, built on `decodeFrame`, is described
 in [wire inspection](wire-inspection.md).
 
+### The version of a subprotocol
+
+The codec, the inspector and the validator take a `version`; a consumer with its own
+WebSocket stack has the subprotocol the handshake negotiated. `/wire` has the table
+of the [WebSocket transport](websocket.md), in both directions, and loads no transport:
+
+```ts
+import { subprotocolOf, versionOfSubprotocol } from "@open-ocpp-stack/ocpp-ts/wire";
+
+const version = versionOfSubprotocol(socket.protocol); // "2.0.1" for "ocpp2.0.1"
+if (version !== undefined) decodeFrame(text, { version });
+
+subprotocolOf("1.6"); // "ocpp1.6"
+```
+
+`versionOfSubprotocol` gives `undefined` for every other token: `ocpp2.0`, which this
+SDK does not support, an unknown one, and an empty or absent one. A connection that
+negotiated none has no version, and nothing here guesses one. The match is exact, case
+included, and on one token, not on a `Sec-WebSocket-Protocol` list.
+
 ## Frames per version
 
 | Type | Frame                  | Shape                                              | 1.6 | 2.0.1 | 2.1 | Source                |

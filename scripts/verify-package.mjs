@@ -1078,6 +1078,7 @@ try {
     "wire/decode",
     "wire/encode",
     "wire/inspect",
+    "wire/subprotocol",
     "model/deep-freeze",
     "model/feature-profiles",
     "model/generated/actions",
