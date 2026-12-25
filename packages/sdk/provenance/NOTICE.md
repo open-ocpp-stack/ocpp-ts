@@ -80,7 +80,7 @@ The schema files carry no per-file license statement.
 
 ## OCPP 2.0.1 Edition 4
 
-Open Charge Alliance, edition copyright 2010–2025 and September 2026 errata
+Open Charge Alliance, edition copyright 2010–2025 and November 2026 errata
 copyright 2010–2026. The edition archive includes the March 2020 Part 3 JSON
 schemas. The official readme records that the Part 3 schemas were unchanged
 when the other parts moved to Edition 4.
@@ -93,7 +93,7 @@ license statement.
 
 ## OCPP 2.1 Edition 2
 
-Open Charge Alliance, edition copyright 2010–2025 and September 2026 errata
+Open Charge Alliance, edition copyright 2010–2025 and November 2026 errata
 copyright 2010–2026. The official archive includes the January 2025 Part 3 JSON
 schemas. The official readme records that the Part 3 schemas were unchanged
 when the other parts moved to Edition 2.

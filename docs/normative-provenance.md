@@ -13,27 +13,26 @@ bundles the specification, OCPP-J specification and Part 3 JSON schemas are
 byte-identical to the earlier ones. Every archive carries the 2026-11 errata in
 place of 2026-09, which the OCA no longer distributes.
 
-Two revisions are therefore recorded for each 2.x errata, and they are not the
+The SDK was first studied against 2026-09, then
+[reviewed against 2026-11](#review-of-the-2026-11-errata): every E201 and E21
+citation of the code, the tests and the documentation refers to 2026-11.
+
+An errata entry of the manifest holds one or two revisions, and they are not the
 same claim:
 
-- `revision` (2026-11) is the downloaded source the audit verifies by SHA-256.
-  It says what the OCA publishes, nothing about the SDK.
-- `reviewedRevision` (2026-09) is the revision the SDK was studied and
-  implemented against. Every errata section the code, the tests and the
-  documentation cite (E201 and E21 in the [codec](ocpp-j-codec.md), §4.1 and
-  §4.2 of the 2.0.1 errata, §4.1 and §4.3 of the 2.1 errata) refers to it.
-
-Nothing here claims conformance to 2026-11. Checking it against the SDK, then
-dropping `reviewedRevision` or recording the differences, is
-[#344](https://github.com/open-ocpp-stack/ocpp-ts/issues/344).
+- `revision` is the downloaded source the audit verifies by SHA-256. It says
+  what the OCA publishes, nothing about the SDK.
+- `reviewedRevision` is present only while the SDK has not been reviewed against
+  `revision` yet, and names the older one it was studied against. No entry has
+  one today.
 
 | OCPP edition    | JSON schema snapshot      | Errata in the manifest                    | SOAP inventory                              |
 | --------------- | ------------------------- | ----------------------------------------- | ------------------------------------------- |
 | 1.2             | —                         | —                                         | CentralSystem and ChargePoint service WSDLs |
 | 1.5             | —                         | —                                         | CentralSystem and ChargePoint service WSDLs |
 | 1.6 Edition 2   | 2025-04 archive snapshot  | General and JSON 2025-04, SOAP 2019-12-04 | CentralSystem and ChargePoint service WSDLs |
-| 2.0.1 Edition 4 | 2020-03-31 Part 3 archive | 2026-11 pin, 2026-09 reviewed (#344)      | —                                           |
-| 2.1 Edition 2   | 2025-01-23 Part 3 archive | 2026-11 pin, 2026-09 reviewed (#344)      | —                                           |
+| 2.0.1 Edition 4 | 2020-03-31 Part 3 archive | 2026-11                                   | —                                           |
+| 2.1 Edition 2   | 2025-01-23 Part 3 archive | 2026-11                                   | —                                           |
 
 The 1.2 and 1.5 releases pin a specification and two WSDLs. The pinned archives
 of these versions hold no JSON schema, OCPP-J specification or errata. Their
@@ -63,9 +62,51 @@ whitepaper covers OCPP 1.6-J only and publishes no WSDL, so the 1.6 SOAP
 inventory keeps its 28 actions. The Edition 4 schemas are byte-identical to the Edition 3 ones.
 
 The two 2.x edition readmes retain the earlier Part 3 schema snapshots. The
-2026-09 2.x errata, which the manifest pinned before 2026-11, describe corrections to requirements and test cases without
-changes to the message schemas. The 1.6 JSON 2025-04 errata accompanied updated
+2.x errata describe corrections to requirements and test cases without changes
+to the message schemas. The 1.6 JSON 2025-04 errata accompanied updated
 JSON schema files in the 1.6 archive.
+
+## Review of the 2026-11 errata
+
+Done on 2026-12-25 for
+[#344](https://github.com/open-ocpp-stack/ocpp-ts/issues/344), on the pinned
+PDFs. The OCA marks the entries that a revision adds with its date in their
+title: 4 entries of the 2.0.1 errata and 24 of the 2.1 errata read "(2026-11)".
+None changes the SDK:
+
+- **OCPP-J (Part 4).** No new entry, on either edition. §4 holds the entries of
+  2026-02, on unknown message types, `MessageTypeNotSupported` and the removal
+  of §4.4, and on 2.1 a corrected NotifyPeriodicEventStream example. The errata
+  say nothing on duplicated CALLs or the reuse of message ids.
+- **Schemas (Part 3).** No entry, on either edition.
+- **Part 2.** The new entries are about certificate renewal and contract
+  validation (A03, C07), charging schedules (K15, and on 2.1 K01, K16 to K18 and
+  Q06), and on 2.1 tariffs (I07, I09), DER control (R01 to R05 and its data
+  types) and the `valuesList` of measurand variables. They bind the application
+  of the station or of the CSMS. The SDK carries these messages, checks them
+  against the unchanged schemas, and implements none of these use cases. No
+  requirement that the repository cites is among them.
+- **Part 6.** Test cases only: descriptions, a configuration variable and the
+  curves of TC_R_108_CS.
+
+| Citation                         | In 2026-11                             |
+| -------------------------------- | -------------------------------------- |
+| E201 §4.1, §4.2, §4.3            | same section, dated 2026-02            |
+| E21 §4.1, §4.3                   | same section, dated 2026-02            |
+| E201 §2.3, E21 §2.3 (A00.FR.308) | same section, dated 2026-02            |
+| E21 §6.2.35 (TC_I_107_CS)        | now §6.2.37, dated 2026-02, same quote |
+
+- **Limit.** The 2026-09 PDFs can no longer be downloaded, so the two revisions
+  were not compared word by word. An older entry changed or removed without a new
+  date would go unseen, except in the cited sections, which were read again.
+- **Stricter than the schema.** E21 §2.47, of 2026-06, says that
+  `pctMaxDischargePower` of `LimitMaxDischargeType` "should be treated as a
+  required field". The 2.1 schema keeps it optional, and so does the validator:
+  [#398](https://github.com/open-ocpp-stack/ocpp-ts/issues/398) tracks this gap.
+- **No conformance claim.** The review shows that these errata require no change to
+  the SDK and that its citations hold. It does not establish conformance to
+  them, which is for the M6 conformance matrix
+  ([#38](https://github.com/open-ocpp-stack/ocpp-ts/issues/38)) to state.
 
 ## Manifest shape
 
