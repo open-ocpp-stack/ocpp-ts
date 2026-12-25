@@ -549,6 +549,9 @@ fails one is dropped:
 A CALL whose payload is an array or a scalar takes the same steps, though the codec
 refuses it: it is authorized first. The order is implementation policy.
 
+The events of steps 3 and 4 come once step 6 has decided: the id and the place of a CALL are taken before
+a listener runs, so another CALL that it has received changes nothing for the first one.
+
 Handlers run at once, in the order of arrival, and not one after the other: several
 can be running, up to the [bound](#limits). Each reply is written when its handler ends. A handler only gets a
 payload that its public type admits: a CALL refused at steps 3 or 4 goes to the handler of
@@ -1182,8 +1185,10 @@ Of the handler of the invalid CALLs:
   payload that is an array or a scalar, which the codec refuses. Nor a SEND, nor a CALL that the
   [compatibility rules](#compatibility) make valid.
 
-The `invalid-payload` event comes first in every case, with `delivered` true when the handler gets
-the CALL.
+The `invalid-payload` event comes first in every case, once the session has admitted the CALL or not.
+`delivered` is true when it has, for this handler: only a middleware that does not call `next`, or the
+end of the connection, then keeps the CALL from it. It is false without such a handler, and for a CALL
+refused for a [bound](#limits), whose `overload` event follows.
 
 Of `submitUnchecked`: the action must still be one that the session may send, and the payload one
 that the codec can write, a plain object or `null` on JSON. The response is validated, and an invalid
@@ -1529,7 +1534,7 @@ New event types may be added in a minor release: a `switch` on `type` keeps a de
 | `message-queued`    | `messageType`, `messageId`                                                   | An outgoing message was taken into the queue of the session, before its write starts: a CALL, a SEND, or a reply (CALLRESULT, CALLERROR, CALLRESULTERROR). One refused before, by its encoding, its validation, a bound or the end of the session, has none: its `Result` tells why, and a bound of the queue gives `queue-full`.                                                                                   |
 | `frame`             | `direction`, `messageType`, `messageId`                                      | A message that the codec accepts was received, or a message was handed to the transport. Signed CALLs give none.                                                                                                                                                                                                                                                                                                    |
 | `refused-frame`     | `reason`, `messageType?`, `messageId?`                                       | The codec refused a text. `messageType` is absent when it cannot be read or is none of OCPP-J. `messageId` is as it was read, possibly empty, but an id beyond the 36 UTF-16 code units of a message id is cut to them and marked with `…`.                                                                                                                                                                         |
-| `invalid-payload`   | `messageType`, `messageId`, `action`, `failure`, `delivered`                 | The payload of a CALL or a SEND that passed steps 1 and 2 is not an object or is refused. `failure` says why, as that of `compatibility`: no path. `delivered` is true when the handler of the [invalid CALLs](#relaxed-validation) gets it.                                                                                                                                                                        |
+| `invalid-payload`   | `messageType`, `messageId`, `action`, `failure`, `delivered`                 | The payload of a CALL or a SEND that passed steps 1 and 2 is not an object or is refused. `failure` says why, as that of `compatibility`: no path. `delivered` is true when the CALL is admitted for the handler of the [invalid CALLs](#relaxed-validation).                                                                                                                                                       |
 | `invalid-response`  | `messageId`, `action`                                                        | A CALL in flight settled as `invalid-response`.                                                                                                                                                                                                                                                                                                                                                                     |
 | `compatibility`     | `messageType`, `messageId`, `action`, `mode`, `verdict`, `failure?`, `rules` | [Rules](#compatibility) ran on a message that strict validation refuses.                                                                                                                                                                                                                                                                                                                                            |
 | `call-result-error` | `messageId`, `action?`, `code`                                               | The peer sent a [CALLRESULTERROR](#received-callresulterror). `code` is one of 2.1, or `non-standard`.                                                                                                                                                                                                                                                                                                              |

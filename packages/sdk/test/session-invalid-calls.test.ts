@@ -3,7 +3,13 @@
 // and session-validation check the strict refusals.
 import { describe, expect, it } from "vite-plus/test";
 import { callError, onCall, onEvent, onInvalidCall, submitUnchecked } from "../src/index.js";
-import type { InvalidCallContext, Middleware, Role, SessionEvent } from "../src/index.js";
+import type {
+  HandlerLimits,
+  InvalidCallContext,
+  Middleware,
+  Role,
+  SessionEvent,
+} from "../src/index.js";
 import { deferred } from "./rpc-integration-pair.js";
 import { refusedWith } from "./refused-payload.js";
 import { openPeer, reported, untyped } from "./session-peer.js";
@@ -15,14 +21,19 @@ const structure = (version: Version) =>
   version === "1.6" ? "FormationViolation" : "ProtocolError";
 const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-function open(version: Version, role: Role = "station", middleware: readonly Middleware[] = []) {
+function open(
+  version: Version,
+  role: Role = "station",
+  middleware: readonly Middleware[] = [],
+  handlers: HandlerLimits = {},
+) {
   const written: unknown[] = [];
   const events: SessionEvent[] = [];
   const { session, listener } = openPeer(
     version,
     role,
     async (raw) => void written.push(JSON.parse(raw)),
-    { middleware },
+    { middleware, handlers },
   );
   for (const type of ["invalid-payload", "handler-error", "duplicate-call", "overload"] as const) {
     onEvent(session, type, (event) => void events.push(event));
@@ -188,14 +199,14 @@ describe("the handler of the invalid CALLs", () => {
     expect(() => untyped(onInvalidCall, {}, () => undefined)).toThrow(TypeError);
   });
 
-  it("gets no CALL whose id a listener of the event had taken", async () => {
+  it("gets the first CALL of an id, whatever a listener of its event has received", async () => {
     const station = open("1.6");
     const seen: unknown[] = [];
     onInvalidCall(station.session, (request) => {
       seen.push(request);
       return new Promise(() => {});
     });
-    // The first event has another CALL of the id received, before the first is admitted.
+    // The first event has another CALL of the id received, once the first is admitted.
     let nested: Promise<void> | undefined;
     const other = [2, "a-1", "Reset", { type: "Other" }];
     onEvent(station.session, "invalid-payload", () => {
@@ -203,8 +214,27 @@ describe("the handler of the invalid CALLs", () => {
     });
     await station.receive([2, "a-1", "Reset", invalid]);
     await nested;
-    expect(seen).toEqual([{ type: "Other" }]);
+    expect(seen).toEqual([invalid]);
     expect(station.written).toEqual([[4, "a-1", "GenericError", "", {}]]);
+  });
+
+  it("is told as delivered only once the CALL is admitted", async () => {
+    const limits = { maxInFlight: 1 };
+    const station = open("1.6", "station", [], limits);
+    const seen: unknown[] = [];
+    onInvalidCall(station.session, (request) => {
+      seen.push(request);
+      return new Promise(() => {});
+    });
+    await station.receive([2, "a-1", "Reset", invalid]);
+    await station.receive([2, "a-2", "Reset", invalid]);
+    expect(seen).toHaveLength(1);
+    expect(station.told()).toMatchObject([
+      { type: "invalid-payload", messageId: "a-1", delivered: true },
+      { type: "invalid-payload", messageId: "a-2", delivered: false },
+      { type: "overload", messageId: "a-2", bound: "in-flight" },
+    ]);
+    expect(station.written).toEqual([[4, "a-2", "GenericError", "", {}]]);
   });
 
   it("runs inside the middleware, which the context tells of the failure", async () => {

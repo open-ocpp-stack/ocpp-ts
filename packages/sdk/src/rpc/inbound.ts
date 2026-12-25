@@ -396,21 +396,7 @@ export function createInbound({
     return failure as Failure;
   }
 
-  /**
-   * Hands a CALL whose payload is refused with `failure` to the handler of the
-   * application that takes them, or refuses it.
-   */
-  async function receiveInvalid(message: ActionMessage, failure: Failure): Promise<void> {
-    const handler = message.kind === "call" ? invalidCall?.() : undefined;
-    if (!handler) return refusePayload(message, failure);
-    tellInvalid(message, failure, true);
-    // A listener of the event may have had a CALL of the same id admitted.
-    const reused = refusedAgain(message);
-    if (reused !== undefined) return reused();
-    return handle(message, message.payload, { handler, failure: deepFreeze(failure) });
-  }
-
-  /** What a CALL admitted before an event comes to when a listener had its id taken. */
+  /** What a CALL that is not admitted comes to when a listener had its id taken. */
   function refusedAgain(message: ActionMessage): (() => Promise<void> | void) | undefined {
     const { messageId, action } = message;
     if (isCopy(message)) return () => emit({ type: "duplicate-call", messageId, action });
@@ -700,9 +686,14 @@ export function createInbound({
     );
   }
 
+  /**
+   * Admits a message, then has `tellAll` tell what its events say of it: a listener that
+   * has another CALL received finds the id of this one taken, and its place too.
+   */
   async function handle(
     incoming: IncomingAction,
     payload: unknown,
+    tellAll?: (admitted: boolean) => void,
     invalidRequest?: InvalidRequest,
   ): Promise<void> {
     const { kind, messageId, action } = incoming;
@@ -719,6 +710,7 @@ export function createInbound({
           await refuse(incoming, "InternalError");
         }),
     });
+    tellAll?.(admission.kind === "admitted");
     if (admission.kind === "closed") return;
     if (admission.kind === "full") {
       const { bound } = admission;
@@ -749,33 +741,43 @@ export function createInbound({
     if (isCopy(message)) return emit({ type: "duplicate-call", messageId, action });
     const refusal = refusalCode(message);
     if (refusal !== undefined) return refuse(message, refusal);
-    // The channel accepts a null payload (J16 Table 4, P4 §4.1.5); handlers do not.
-    if (!isObject(payload)) return receiveInvalid(message, notAnObject(message));
     let failure: Failure | undefined;
-    try {
-      failure = check(offer, action, kind === "call" ? "request" : "send", payload, peer(role));
-    } catch {
-      tell({ type: "receive-error" });
-      return refuse(message, "InternalError");
+    // The channel accepts a null payload (J16 Table 4, P4 §4.1.5); handlers do not.
+    if (!isObject(payload)) failure = notAnObject(message);
+    else {
+      try {
+        failure = check(offer, action, kind === "call" ? "request" : "send", payload, peer(role));
+      } catch {
+        tell({ type: "receive-error" });
+        return refuse(message, "InternalError");
+      }
     }
     const reviewed =
-      failure && kind === "call"
+      failure && kind === "call" && isObject(payload)
         ? review(action, "request", payload as Payload, failure)
         : undefined;
-    if (reviewed) {
-      tellRules(tell, { messageType: 2, messageId, action }, reviewed.report);
-    }
     const accepted = reviewed?.accepted;
-    if (accepted) {
-      // A listener of the event may have had a CALL of the same id admitted.
-      const reused = refusedAgain(message);
-      if (reused !== undefined) return reused();
-    } else if (failure) {
-      return receiveInvalid(message, failure);
+    // What still refuses the payload, once the rules ran.
+    const refused = accepted ? undefined : failure;
+    const taker = refused && kind === "call" ? invalidCall?.() : undefined;
+    const tellAll = (admitted: boolean): void => {
+      if (reviewed) tellRules(tell, { messageType: 2, messageId, action }, reviewed.report);
+      if (refused) tellInvalid(message, refused, admitted && taker !== undefined);
+    };
+    if (refused && !taker) {
+      tellAll(false);
+      return refuse(message, refused.code);
     }
+    const isSupported = () => taker !== undefined || middleware.length > 0 || handlers.has(action);
+    const invalidRequest = taker && refused && { handler: taker, failure: deepFreeze(refused) };
+    if (isSupported()) return handle(message, accepted ?? payload, tellAll, invalidRequest);
+    tellAll(false);
+    // A listener may have had a CALL of the same id admitted, or registered the handler.
+    const reused = refusedAgain(message);
+    if (reused !== undefined) return reused();
     // Recognized, and not supported: a known action is never NotImplemented.
-    if (middleware.length === 0 && !handlers.has(action)) return refuse(message, "NotSupported");
-    return handle(message, accepted ?? (payload as Payload));
+    if (!isSupported()) return refuse(message, "NotSupported");
+    return handle(message, accepted ?? payload);
   }
 
   async function receive(message: InboundMessage): Promise<void> {

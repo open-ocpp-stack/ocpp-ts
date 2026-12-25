@@ -102,8 +102,10 @@ type Occurrence =
       /** Why, without the paths of its diagnostics, which the peer's keys make. */
       readonly failure: ToldFailure;
       /**
-       * Whether the handler of `onInvalidCall` takes the CALL. It may still refuse it.
-       * `false` for one that the session refuses by itself, and for a SEND.
+       * Whether the CALL is admitted for the handler of `onInvalidCall`: its id and its
+       * place are taken, and the handler comes next, inside the middleware. That, or
+       * the end of the connection, may still keep the CALL from it. `false` for one
+       * that the session refuses by itself, for an overload included, and for a SEND.
        */
       readonly delivered: boolean;
     }

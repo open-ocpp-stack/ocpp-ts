@@ -47,7 +47,8 @@ Chosen option: 1.
 - `submitUnchecked(session, action, request)` takes an `unknown` request, and gives the failure of
   the validation on the operation.
 - Responses are checked in both directions as before.
-- `invalid-payload` tells the failure, without the paths, and whether the CALL was delivered.
+- `invalid-payload` tells the failure, without the paths, and whether the CALL was
+  admitted for the handler (`delivered`), once that is decided.
 
 The three modes are then: the handler answers without looking, it reports the failure and answers, or
 it returns `undefined`. `enforce` is also a session without the handler.
