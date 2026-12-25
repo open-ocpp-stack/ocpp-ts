@@ -40,8 +40,9 @@ its registration asks for it on OCPP 1.6, and the CustomData
 - `validate` and `safeParse` never throw for JSON data, that is any value
   `JSON.parse` can return. A payload built in code with a throwing getter or a
   `Proxy` can still throw while it is read.
-- A `null` payload is invalid, though OCPP-J allows it on the wire for an empty one: a
-  schema describes an object. Its category is `structure`, like that of any payload that is
+- A `null` payload is refused by a policy of the SDK, strict validation, and not by a rule of OCPP.
+  J16 §4.2.1 and §4.2.2, and P4 §4.1.5, allow both `null` and `{}` for a message without a payload
+  and only recommend `{}`; the schemas, which the validators apply, describe an object. Its category is `structure`, like that of any payload that is
   not an object, and its code that of a [session](rpc.md#answers): `FormationViolation` on
   1.6, `ProtocolError` on 2.x. A [passive observer](wire-inspection.md#validating-the-payloads)
   validates `payload ?? {}`.

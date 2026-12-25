@@ -529,9 +529,9 @@ fails one is dropped:
    CALL is ignored, and another CALL is refused;
 2. the session may receive its action (`authorizeAction`, with the registries of the
    offer);
-3. its payload is a JSON object. The codec also accepts `null`, which J16 Table 4 and
-   P4 §4.1.5 mention as a JSON notation for no payload: the session refuses it
-   (implementation policy);
+3. its payload is a JSON object. J16 §4.2.1 and §4.2.2, and P4 §4.1.5, allow `null` as well
+   when there is no payload, and only recommend `{}`; the codec accepts it. That the session refuses
+   it is the strict validation policy of the SDK, not a requirement of OCPP;
 4. its payload is valid, or the rules of the offer make it so
    ([compatibility](#compatibility), never for a SEND);
 5. it has a handler. When the endpoint has [middleware](#middleware), the handler is looked up
