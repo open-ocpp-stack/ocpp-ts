@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { Rolldown } from "vite-plus/pack";
 import { publint } from "publint";
 import { formatMessage } from "publint/utils";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -985,6 +986,60 @@ function verifyConsumer(directory, archive, runtime, node = process.execPath, ws
   );
 }
 
+// An application that ships its bundle alone, as a container image does (#420).
+const bundledApplication = `
+import { createHash } from "node:crypto";
+import { createValidator } from "@open-ocpp-stack/ocpp-ts/validation";
+import { schemas as v16 } from "@open-ocpp-stack/ocpp-ts/validation/v16";
+import { schemas as v201 } from "@open-ocpp-stack/ocpp-ts/validation/v201";
+
+const digest = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const heartbeat = createValidator({ version: "1.6", schemas: v16 }).safeParse("Heartbeat", "response", {});
+console.log(JSON.stringify([
+  digest(v16),
+  digest(v201),
+  heartbeat.ok ? [] : heartbeat.error.diagnostics.map(({ missingProperty }) => missingProperty),
+]));
+`;
+/** What a minified bundle keeps: the comment of each schema set it holds. */
+const keptNotices = [
+  "OCPP 1.6 JSON schemas, published by the Open Charge Alliance",
+  "OCPP 2.0.1 JSON schemas, published by the Open Charge Alliance",
+  "https://creativecommons.org/licenses/by-nd/4.0/",
+  "schemas/NOTICE.md and provenance/NOTICE.md of the npm package @open-ocpp-stack/ocpp-ts",
+];
+
+/**
+ * Bundles an application of `consumer` with each bundler, minified, and runs the bundle
+ * away from the package: it holds schemas equal by value to those of the package, in
+ * order, and their notices.
+ */
+async function verifyBundles(consumer, output) {
+  const source = join(consumer, "bundled-application.mjs");
+  writeFileSync(source, bundledApplication);
+  mkdirSync(output);
+  const expected = run(process.execPath, [source], consumer);
+  assert.deepEqual(JSON.parse(expected)[2], ["currentTime"]);
+
+  const rolldown = join(output, "rolldown.cjs");
+  const bundle = await Rolldown.rolldown({ input: source, platform: "node" });
+  await bundle.write({ file: rolldown, format: "cjs", minify: true });
+  await bundle.close();
+  const bun = join(output, "bun.cjs");
+  run(
+    "bun",
+    ["build", source, "--target=node", "--format=cjs", "--minify", "--outfile=" + bun],
+    consumer,
+  );
+
+  for (const file of [rolldown, bun]) {
+    assert.equal(run(process.execPath, [file], output), expected, file);
+    const text = readFileSync(file, "utf8");
+    for (const notice of keptNotices) assert(text.includes(notice), file + " lost: " + notice);
+  }
+  console.log(JSON.stringify({ bundles: readdirSync(output), notices: keptNotices.length }));
+}
+
 checkBoundaries();
 run(process.execPath, ["scripts/provenance.mjs", "--check"]);
 run(process.execPath, [tsc, "-p", "packages/sdk/tsconfig.build.json"]);
@@ -1145,6 +1200,7 @@ try {
   const wsArchive = packWs(scratch);
   verifyConsumer(join(scratch, "node-consumer"), archive, "node", process.execPath, wsArchive);
   verifyTypeTests(join(scratch, "node-consumer"));
+  await verifyBundles(join(scratch, "node-consumer"), join(scratch, "bundles"));
   for (const version of process.argv.slice(2)) {
     assert.match(version, /^\d+\.\d+\.\d+$/, "Expected an exact Node.js version");
     const node = join(run("mise", ["where", "node@" + version]), "bin", "node");

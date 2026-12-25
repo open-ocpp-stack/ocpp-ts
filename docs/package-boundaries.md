@@ -73,6 +73,50 @@ boundary check of the package verifier enforces it: every version has one
 schema directory, and a version without that rule fails. `/validation` loads no
 schema: its validator receives one version's set. The internal JSON Schema
 engine ships in `dist/json-schema/` without an export.
+
+## Bundled applications
+
+An application that depends on the package and installs it has its license, its notices
+and the schema files as published. One that ships a bundle, or a container image that holds
+only its own output, has none of them unless it copies them: the schemas become object
+literals in its code. What it redistributes then, by what it imports:
+
+| Import                               | To carry, from the package                                                              |
+| ------------------------------------ | --------------------------------------------------------------------------------------- |
+| Any entry point                      | `LICENSE` (Apache-2.0, section 4) and `provenance/NOTICE.md`                            |
+| `/validation/v16`, `/v201` or `/v21` | the same, and `schemas/NOTICE.md`, the attribution of the Open Charge Alliance schemas  |
+| `/validation/v12` or `/v15`          | the same, and `derived-schemas/NOTICE.md`, whose redistribution limits apply to the app |
+
+Two ways to carry them:
+
+- **Copy the files** beside the bundle, for example in a Dockerfile:
+
+  ```dockerfile
+  COPY node_modules/@open-ocpp-stack/ocpp-ts/LICENSE licenses/ocpp-ts/
+  COPY node_modules/@open-ocpp-stack/ocpp-ts/provenance/NOTICE.md licenses/ocpp-ts/provenance/
+  COPY node_modules/@open-ocpp-stack/ocpp-ts/schemas/NOTICE.md licenses/ocpp-ts/schemas/
+  ```
+
+- **Keep the package external**, so that the bundle imports it and `node_modules` ships with
+  the application. This also keeps the schema files byte for byte.
+
+As a safety net, each schema set carries a `/*! … */` comment that names the publisher of
+its schemas and points at these files. This is no guarantee: whether a comment stays
+depends on the bundler, its version, options and plugins, so check your own output.
+`package:verify` checks two configurations on every run, below. In a trial on 2026-12-25,
+with default options, Rolldown 1.6.0, esbuild 0.28.2 and Bun 1.4.5 kept it, minified or not,
+as did Rollup 5.2.1 followed by terser 5.51.4; webpack 5.114.4 moved it to a `.LICENSE.txt`
+file beside the bundle, which must ship too. The comment replaces neither the license nor the
+notices. `package:verify` bundles an application with
+Rolldown and Bun, minified, runs the output away from the package, and checks the comments
+and that the schemas are equal by value to the published ones.
+
+Whether an object literal equal by value to a published schema is still that schema unmodified,
+in the sense of CC BY-ND 4.0, is a question for the Open Charge Alliance. The project has no
+answer to it yet ([#420](https://github.com/open-ocpp-stack/ocpp-ts/issues/420)): until then,
+an application that wants no doubt keeps the package external. This section is no legal
+advice.
+
 [Validation](validation.md) describes the checks, their order and the error
 codes per version.
 

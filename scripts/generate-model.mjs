@@ -123,6 +123,34 @@ function buildCatalog(version, { types }, { rules }) {
   );
 }
 
+// What the `/*!` comment of each schema set says of its schemas: most bundlers keep such
+// a comment by default in an application whose bundle has no file of the package left (#420). It
+// points at the notices, and states no term that they do not.
+const ofOca = (version) =>
+  `OCPP ${version} JSON schemas, published by the Open Charge Alliance (https://openchargealliance.org).`;
+const byNd = "CC BY-ND 4.0 (https://creativecommons.org/licenses/by-nd/4.0/)";
+const ofWsdls = (version, copyright) =>
+  `JSON schemas derived from the OCPP ${version} WSDLs, copyright ${copyright}, by the Open OCPP Stack project. They are not Open Charge Alliance schemas.`;
+const schemaCredits = {
+  1.2: [ofWsdls("1.2", "Logica 2010")],
+  1.5: [ofWsdls("1.5", "e-laad.nl")],
+  1.6: [ofOca("1.6"), `Security Whitepaper schemas: copyright 2026 Open Charge Alliance, ${byNd}.`],
+  "2.0.1": [ofOca("2.0.1")],
+  2.1: [ofOca("2.1"), `Copyright Open Charge Alliance, ${byNd}.`],
+};
+
+function emitLegalComment({ version, derived = false }) {
+  const credits = schemaCredits[version];
+  assert(credits, `No credits for the schemas of OCPP ${version}`);
+  const directory = derived ? "derived-schemas" : "schemas";
+  return [
+    "/*!",
+    ...credits.map((line) => ` * ${line}`),
+    ` * Attribution and terms: ${directory}/NOTICE.md and provenance/NOTICE.md of the npm package @open-ocpp-stack/ocpp-ts.`,
+    " */",
+  ];
+}
+
 // The actions of the JSON catalog that the SOAP binding of `version` does not have. The
 // catalog describes both bindings but for these, so any other difference is refused.
 function buildJsonOnlyActions(version, jsonCatalog, soapCatalog) {
@@ -137,7 +165,8 @@ function buildJsonOnlyActions(version, jsonCatalog, soapCatalog) {
 // One static JSON import per schema, keyed by catalog action: a CALL action
 // names its request and response roots, a SEND action its own root. A version
 // without divergence rules has no such key.
-function emitSchemaSet(version, entries, callActions, sendActions, rules) {
+function emitSchemaSet(target, entries, callActions, sendActions, rules) {
+  const { version } = target;
   const byType = new Map(entries.map((entry) => [entry.typeName, entry]));
   const imports = [];
   const map = (actions, typeName, suffix) =>
@@ -158,6 +187,8 @@ function emitSchemaSet(version, entries, callActions, sendActions, rules) {
     'import type { VersionSchemas } from "../schemas.js";',
     ...imports,
     "",
+    // Beside the value, not at the top: it goes with the schemas that the bundle keeps.
+    ...emitLegalComment(target),
     `export const schemas: VersionSchemas<${JSON.stringify(version)}> = {`,
     `  version: ${JSON.stringify(version)},`,
     "  request: {",
@@ -450,7 +481,7 @@ async function emitVersionModules(directory, catalog, releases) {
         .filter(({ version }) => version === target.version)
         .map(({ version: _version, ...rule }) => rule);
       const schemaSet = headed(
-        emitSchemaSet(target.version, entries, callActions, sendActions, rules),
+        emitSchemaSet(target, entries, callActions, sendActions, rules),
         rules.length > 0 ? [`// specificationDivergencesSha256: ${fingerprint(divergences)}`] : [],
       );
       return [

@@ -59,6 +59,10 @@ import StopTransactionResponse from "../../../derived-schemas/v15/StopTransactio
 import UnlockConnectorResponse from "../../../derived-schemas/v15/UnlockConnectorResponse.json" with { type: "json" };
 import UpdateFirmwareResponse from "../../../derived-schemas/v15/UpdateFirmwareResponse.json" with { type: "json" };
 
+/*!
+ * JSON schemas derived from the OCPP 1.5 WSDLs, copyright e-laad.nl, by the Open OCPP Stack project. They are not Open Charge Alliance schemas.
+ * Attribution and terms: derived-schemas/NOTICE.md and provenance/NOTICE.md of the npm package @open-ocpp-stack/ocpp-ts.
+ */
 export const schemas: VersionSchemas<"1.5"> = {
   version: "1.5",
   request: {
