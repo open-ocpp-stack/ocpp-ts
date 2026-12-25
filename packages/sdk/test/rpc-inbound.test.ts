@@ -425,6 +425,42 @@ describe.each(editions)("incoming messages on %s", (version) => {
     expect(written).toEqual([1, 2].map(() => [3, "a-1", accepted]));
   });
 
+  // ADR 0021: a copy is ignored while the handler runs, not until the peer has its reply.
+  it("handle a copy again while the reply to the first one waits to be written", async () => {
+    const written: unknown[] = [];
+    const releases: (() => void)[] = [];
+    const { receive, faults, handle } = open(version, "station", {
+      write: (raw) => {
+        written.push(JSON.parse(raw));
+        return new Promise((resolve) => releases.push(resolve));
+      },
+    });
+    let handled = 0;
+    handle(() => {
+      handled += 1;
+      return accepted;
+    });
+    // The write of another reply holds the turn: that of a-1 is queued, not written.
+    await receive([2, "a-0", "Reset", resetOf(version)]);
+    await receive(reset(version));
+    expect([handled, written]).toEqual([2, [[3, "a-0", accepted]]]);
+    await receive(reset(version));
+    expect([handled, written]).toEqual([3, [[3, "a-0", accepted]]]);
+    releases[0]!();
+    await turn();
+    // Now the transport has it, and has not taken it yet.
+    expect(written.slice(1)).toEqual([[3, "a-1", accepted]]);
+    await receive(reset(version));
+    expect(handled).toBe(4);
+    for (const index of [1, 2, 3]) {
+      releases[index]!();
+      await turn();
+    }
+    // Each has its own reply, with the same id.
+    expect(written.slice(1)).toEqual([1, 2, 3].map(() => [3, "a-1", accepted]));
+    expect(faults()).toEqual([]);
+  });
+
   it("are authorized before their payload is validated", async () => {
     const station = open(version);
     await station.receive([2, "a-1", "BootNotification", { status: 1 }]);

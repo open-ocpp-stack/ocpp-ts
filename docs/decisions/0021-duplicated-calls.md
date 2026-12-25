@@ -44,9 +44,9 @@ P4-201 and P4-21 unless said otherwise.
 ## Decision Drivers
 
 - A CALL that succeeds should not be reported as failed to its sender.
-- One reply per CALL id: the sender's correlation does not change, and a valid CALLERROR with the
+- The sender's correlation does not change: a valid CALLERROR with the
   id still ends its CALL.
-- A handler never runs twice at once for one id.
+- Two handlers never run for one id before the deadline of the first.
 - No content of the peer is lost without an event.
 - Bounded memory, and no cost for a CALL that is not repeated.
 
@@ -61,13 +61,13 @@ P4-201 and P4-21 unless said otherwise.
 
 Chosen option: 1, decided by the owner on 2026-12-25.
 
-| Situation                                                | Behavior                                                                        |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| Same id, action and payload as a CALL being handled      | Ignored, with a `duplicate-call` event. The reply to the first CALL answers it. |
-| Same id, another action or payload                       | `GenericError`, as before. No second handler.                                   |
-| Same id as a CALL already answered, or past its deadline | Handled again, as before.                                                       |
-| Same id on another session                               | Independent, as before.                                                         |
-| Duplicate CALLRESULT or CALLERROR                        | A `late-response` event, as before.                                             |
+| Situation                                                                                             | Behavior                                                                        |
+| ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Same id, action and payload as a CALL being handled                                                   | Ignored, with a `duplicate-call` event. The reply to the first CALL answers it. |
+| Same id, another action or payload                                                                    | `GenericError`, as before. No second handler.                                   |
+| Same id as a CALL whose handler has ended, even if its reply is not written yet, or past its deadline | Handled again, as before.                                                       |
+| Same id on another session                                                                            | Independent, as before.                                                         |
+| Duplicate CALLRESULT or CALLERROR                                                                     | A `late-response` event, as before.                                             |
 
 - **Same payload** is a structural comparison of the JSON values as they arrived, whatever the
   order of the properties. The first text is read again only when a second CALL has its id, so
@@ -81,6 +81,24 @@ Chosen option: 1, decided by the owner on 2026-12-25.
   `MessageID` in progress is still refused with a Fault
   ([ADR 0019](0019-soap-transport-and-callbacks.md)).
 
+### What is not guaranteed
+
+The scope is the handler, not the exchange. The id is free as soon as the handler has ended, before
+its reply is written ([ADR 0011](0011-rpc-engine-on-decoded-messages.md)). So:
+
+- a copy that arrives while that reply is queued or being written runs the handler again, although
+  the peer has received nothing yet;
+- one id can then have several replies: two CALLRESULTs in that case, or a `GenericError` and a
+  CALLRESULT when another CALL took the id of one being handled. The sender's call settles with the
+  first, and the others settle nothing.
+
+This record promises neither one reply per id nor one run of the handler per id. It promises that
+an identical copy, received while the handler runs, neither starts a second one nor is answered
+apart.
+
+That a retry is a valid request, so that FR.03 does not call for a CALLERROR, is this project's
+reading of the texts. It is no OCA certification result, and no OCA answer supports it.
+
 ### Consequences
 
 - Good, because a duplicated CALL, or one retried while its handler runs, settles with the reply of
@@ -93,7 +111,11 @@ Chosen option: 1, decided by the owner on 2026-12-25.
   connection ends.
 - Bad, because a peer or a test tool that reads FR.03 as covering a retry expects a CALLERROR and
   gets none. None is known.
-- Bad, because a copy that comes after the reply still runs the handler again: applications keep
+- Bad, because each copy costs the parsing of two texts and their comparison, and the text of a CALL
+  is kept while it is handled. A flood of copies is for the inbound rate limits
+  ([#207](https://github.com/open-ocpp-stack/ocpp-ts/issues/207)) and the resource tests
+  ([#39](https://github.com/open-ocpp-stack/ocpp-ts/issues/39)), not for this record.
+- Bad, because a copy that comes once the handler has ended still runs it again: applications keep
   their own idempotence.
 
 ## Pros and Cons of the Options
@@ -120,7 +142,8 @@ It can be added later without changing what this record decides.
 ## Confirmation
 
 - `rpc-inbound.test.ts`, on 1.6, 2.0.1 and 2.1: a copy, a copy with its properties in another order,
-  another action, another payload, a changed request, a copy after the reply.
+  another action, another payload, a changed request, a copy after the reply, and a copy while the
+  reply is queued or being written.
 - `faults-websocket.test.ts`: a CALL duplicated by the network over WebSocket.
 - `connect-memory-link.test.ts`: the same in both roles over the memory link.
 - `session-properties.test.ts`: random scenarios, in which each ignored copy has a CALL being handled.

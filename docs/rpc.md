@@ -698,7 +698,7 @@ uses of a CALLERROR (§4.2.3). What follows is implementation policy.
 | -------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | that of a CALL being handled, with the same action and payload | Ignores it, with a `duplicate-call` event. The reply to the first answers both. |
 | that of a CALL being handled, with another action or payload   | Answers `GenericError`. No second handler runs.                                 |
-| that of a CALL already answered                                | Handles it again: the handler may run twice.                                    |
+| that of a CALL whose handler has ended                         | Handles it again: the handler may run twice.                                    |
 | that of a CALL of another session                              | Handles it: sessions share nothing here.                                        |
 
 - The payloads are compared as they arrived, as JSON values: the order of the properties of an
@@ -707,7 +707,8 @@ uses of a CALLERROR (§4.2.3). What follows is implementation policy.
   of the codec instead: `FormationViolation` on 1.6, `RpcFrameworkError` on 2.0.1 and 2.1. One
   whose payload is no JSON object is never a copy.
 - The id is free again just before the reply to the first CALL is handed to the transport, or at
-  its [deadline](#limits). No reply is kept to be sent again. A peer that retries after the reply
+  its [deadline](#limits). A copy that comes while that reply is queued or being written is handled
+  again, and has a reply of its own. No reply is kept to be sent again. A peer that retries after the reply
   was lost has its CALL handled again: a handler that must not act twice has to recognize it,
   by what the payload identifies (a transaction, a sequence number) or by the `messageId` of its
   context.
