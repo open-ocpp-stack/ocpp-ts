@@ -33,8 +33,10 @@ const samples: readonly {
     doc: "docs/rpc.md",
     fixtures: [
       "rpc.ts",
+      "session-wrapper.ts",
       "offer-divergences.ts",
       "refuse-result.ts",
+      "handler-map.ts",
       "refuse-before-boot.ts",
       "compatibility.ts",
       "event-stream.ts",
@@ -43,7 +45,9 @@ const samples: readonly {
       await import("./samples/rpc.js");
       await import("./samples/offer-divergences.js");
       await import("./samples/compatibility.js");
-      // Defines a reader, and reads nothing.
+      // These define functions, and call none.
+      await import("./samples/session-wrapper.js");
+      await import("./samples/handler-map.js");
       await import("./samples/event-stream.js");
     },
   },

@@ -84,7 +84,9 @@ export type Session<
 
 export type NegotiatedSession = Session<Version, Binding, Role>;
 
-type Narrowed<S extends NegotiatedSession> = true extends HasUnion<S> ? never : S;
+// The text is what the compiler shows for a session of several versions, roles or bindings.
+type Narrowed<S extends NegotiatedSession> =
+  true extends HasUnion<S> ? "Narrow this session to one version, binding and role first" : S;
 
 /** The vendor actions that `S` carries, on JSON only. */
 type VendorOf<S> = S extends SessionBrand<infer Vendor> & { readonly binding: "json" }
@@ -93,8 +95,8 @@ type VendorOf<S> = S extends SessionBrand<infer Vendor> & { readonly binding: "j
 
 // The routes of a vendor action are not literal types: both directions take it,
 // and `authorizeAction` refuses the wrong one.
-/** The CALL actions that session `S` sends. */
-type OutgoingCall<S extends NegotiatedSession> =
+/** The CALL actions that session `S` sends, those of {@link call}. */
+export type OutgoingAction<S extends NegotiatedSession> =
   | SentAction<S["version"], S["binding"], S["role"], "CALL">
   | VendorName<VendorOf<S>>;
 /** The CALL actions that session `S` receives. */
@@ -104,8 +106,31 @@ type IncomingCall<S extends NegotiatedSession> =
 /** The only SEND actions: those of a 2.1 station over JSON. */
 type StreamAction = SentAction<"2.1", "json", "station", "SEND">;
 
-/** Handlers of CALLs that session `S` receives. */
-type CallHandlers<S extends NegotiatedSession> = {
+/**
+ * What {@link call} takes after its session, for a function that wraps it:
+ *
+ * ```ts
+ * const request = <const A extends OutgoingAction<S>>(...args: CallArguments<S, A>) =>
+ *   call<S, A>(session, ...args);
+ * ```
+ */
+export type CallArguments<S extends NegotiatedSession, A extends OutgoingAction<S>> = [
+  action: A & OneAction<A, OutgoingAction<S>>,
+  request: CallRequest<S["version"], A, VendorOf<S>, S["binding"]>,
+  options?: CallOptions,
+];
+
+/** What {@link call} resolves to, for the action `A` of session `S`. */
+export type CallResult<S extends NegotiatedSession, A extends OutgoingAction<S>> = Result<
+  CallResponse<S["version"], A, VendorOf<S>, S["binding"]>,
+  CallFailure
+>;
+
+/**
+ * Handlers of CALLs that session `S` receives, those of {@link onCalls}. With
+ * `satisfies`, a map written on its own keeps the types of its handlers.
+ */
+export type CallHandlers<S extends NegotiatedSession> = {
   readonly [A in IncomingCall<S>]?: CallHandler<
     S["version"],
     A,
@@ -277,9 +302,12 @@ export function drainSession(session: NegotiatedSession): Promise<void> {
  * malformed or an option is not of its type, and RangeError when a deadline is
  * not a number from 0, or null. Nothing is sent then.
  */
-export function submit<const S extends NegotiatedSession, const A extends OutgoingCall<NoInfer<S>>>(
+export function submit<
+  const S extends NegotiatedSession,
+  const A extends OutgoingAction<NoInfer<S>>,
+>(
   session: S & Narrowed<S>,
-  action: A & OneAction<A, OutgoingCall<NoInfer<S>>>,
+  action: A & OneAction<A, OutgoingAction<NoInfer<S>>>,
   request: NoInfer<CallRequest<S["version"], A, VendorOf<S>, S["binding"]>>,
   options?: CallOptions,
 ): Operation<CallResponse<S["version"], A, VendorOf<S>, S["binding"]>> {
@@ -290,12 +318,12 @@ export function submit<const S extends NegotiatedSession, const A extends Outgoi
 }
 
 /** The outcome of {@link submit}, which throws the same errors. */
-export function call<const S extends NegotiatedSession, const A extends OutgoingCall<NoInfer<S>>>(
+export function call<const S extends NegotiatedSession, const A extends OutgoingAction<NoInfer<S>>>(
   session: S & Narrowed<S>,
-  action: A & OneAction<A, OutgoingCall<NoInfer<S>>>,
+  action: A & OneAction<A, OutgoingAction<NoInfer<S>>>,
   request: NoInfer<CallRequest<S["version"], A, VendorOf<S>, S["binding"]>>,
   options?: CallOptions,
-): Promise<Result<CallResponse<S["version"], A, VendorOf<S>, S["binding"]>, CallFailure>> {
+): Promise<CallResult<S, A>> {
   return submit<S, A>(session, action, request, options).outcome;
 }
 

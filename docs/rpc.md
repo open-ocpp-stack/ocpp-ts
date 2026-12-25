@@ -130,6 +130,40 @@ errors throw ([ADR 0001](decisions/0001-functional-session-api.md)).
 - There is one handler per action. Removing a handler twice does nothing more.
 - The functions that `onCall`, `onSend` and `onEvent` return never throw.
 
+### Functions around a session
+
+These types, exported by `/rpc`, name what the functions take:
+
+| Type                  | Meaning                                                              |
+| --------------------- | -------------------------------------------------------------------- |
+| `OutgoingAction<S>`   | The CALL actions that a session `S` may send.                        |
+| `CallArguments<S, A>` | What `call` and `submit` take after the session, for the action `A`. |
+| `CallResult<S, A>`    | What `call` resolves to, for the action `A`.                         |
+| `CallHandlers<S>`     | The map that `onCalls` takes.                                        |
+
+A function that wraps `call` keeps the request and the response of each action:
+
+```ts
+import { call } from "@open-ocpp-stack/ocpp-ts/rpc";
+import type { CallArguments, OutgoingAction, Session } from "@open-ocpp-stack/ocpp-ts/rpc";
+
+type Station = Session<"1.6", "json", "station">;
+
+export const requestOf =
+  (session: Station) =>
+  <const A extends OutgoingAction<Station>>(...args: CallArguments<Station, A>) =>
+    call<Station, A>(session, ...args);
+```
+
+In a package that emits declarations, write the return type of a function that returns the
+operation of `submit`: `ReturnType<typeof submit<Station, A>>`. The compiler cannot name it.
+TypeScript 5.7 cannot name the arrow function above either: write it as a `function`
+declaration that takes the session first, or use 5.8.
+
+A session of several versions, bindings or roles is refused by `call`, `submit`, `onCall`
+and `onCalls`: narrow it first, on `session.version` for instance. The payloads of two
+versions could be mixed otherwise.
+
 ### Failure kinds
 
 | `error.kind`         | Of             | Meaning                                                                                                                                                                                                                                                                                             | The peer may have it |
@@ -779,6 +813,17 @@ a class compiles and is refused: its methods are not its own keys.
 
 There is one handler per action, and no way to add one for several sessions: register on
 each session.
+
+A map written on its own, away from `onCalls`, takes `satisfies CallHandlers<S>`: its
+requests are inferred, and its responses keep their literal types.
+
+```ts
+import type { CallHandlers, Session } from "@open-ocpp-stack/ocpp-ts/rpc";
+
+export const handlers = {
+  Reset: ({ type }) => ({ status: type === "Hard" ? "Accepted" : "Rejected" }),
+} satisfies CallHandlers<Session<"1.6", "json", "station">>;
+```
 
 ### Limits
 
