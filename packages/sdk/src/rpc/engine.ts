@@ -145,7 +145,7 @@ type Prepared =
   | { readonly ok: false; readonly error: SendFailure };
 
 /** What an observation tells of a text besides its message. */
-interface ObservedText {
+interface ObservedText extends Pick<EncodedMessage, "envelope"> {
   readonly action: string | undefined;
   /** Whether it was sent although the session finds it invalid. */
   readonly tolerated?: boolean | undefined;
@@ -242,10 +242,10 @@ export function createEngine({
       messageType: messageTypes[kind],
       messageId: boundId(messageId),
     });
-    const { action, tolerated, failure } = observed;
+    const { action, envelope, tolerated, failure } = observed;
     const code = "code" in message ? message.code : undefined;
     observe?.(
-      { direction, kind, messageId, action, code, raw },
+      { direction, kind, messageId, action, code, raw, envelope },
       tolerated ? { kind: "tolerated", failure } : { kind: "valid" },
     );
   };
@@ -343,7 +343,7 @@ export function createEngine({
   /** Writes a message that waits for no reply, in its turn. */
   function post(
     message: OutboundMessage,
-    { raw, meta, unchecked }: EncodedReply,
+    { raw, meta, envelope, unchecked }: EncodedReply,
     /** That of the CALL that a reply answers, when it is known. */
     action: string | undefined,
     options?: Pick<OutboundText, "signal" | "writeMs" | "started">,
@@ -355,7 +355,7 @@ export function createEngine({
       ...(message.kind === "send" && { messageId: message.messageId }),
       queued: queued(message),
       refused: refused(message),
-      written: written(message, raw, { action, ...unchecked }),
+      written: written(message, raw, { action, envelope, ...unchecked }),
     });
     return track(outcome);
   }
@@ -372,7 +372,7 @@ export function createEngine({
     }
     const prepared = prepare(message, unchecked);
     if (!prepared.ok) return refusedOperation(messageId, prepared.error, unchecked);
-    const { raw, payload, meta } = prepared.value;
+    const { raw, payload, meta, envelope } = prepared.value;
     const { failure } = prepared;
     const tellQueued = queued(message);
     let isQueued = false;
@@ -392,7 +392,12 @@ export function createEngine({
         events.emit({ type: "unanswered-call", messageId, action, ...endOf(given) });
       },
       refused: refused(message),
-      written: written(message, raw, { action, tolerated: failure !== undefined, failure }),
+      written: written(message, raw, {
+        action,
+        envelope,
+        tolerated: failure !== undefined,
+        failure,
+      }),
     });
     if (!failure) return operation;
     const { outcome, cancel } = operation;

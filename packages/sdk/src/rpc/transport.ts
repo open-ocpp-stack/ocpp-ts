@@ -23,6 +23,7 @@ export type {
   ChannelListener,
   EncodedMessage,
   InboundMessage,
+  MessageEnvelope,
   MessageHead,
   OutboundMessage,
   ReceivedFrame,

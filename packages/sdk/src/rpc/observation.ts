@@ -5,16 +5,19 @@ import type { ValidationFailure } from "../validation/index.js";
 import { boundId, boundText } from "../wire/frames.js";
 import type { DiagnosticReason } from "../wire/index.js";
 import { messageTypes } from "./events.js";
-import type { MessageVerdict, SessionEvents } from "./events.js";
-import type { OutboundMessage } from "./messages.js";
+import type { MessageVerdict, SessionEvent, SessionEvents } from "./events.js";
+import type { MessageEnvelope, OutboundMessage } from "./messages.js";
 
 /** What the `message-observed` events of an endpoint hold. */
 export type Observation = "metadata" | "raw";
 
+type MessageObserved = Extract<SessionEvent, { type: "message-observed" }>;
 type Failure = ValidationFailure<ProtocolProfile["version"]>;
 
 /** The longest action or error code of the peer that an event holds, in UTF-16 code units. */
 const MAX_NAME_LENGTH = 64;
+/** The same of an id of WS-Addressing: a URI, which no edition bounds. */
+const MAX_URI_LENGTH = 512;
 
 /** A message, by what is known of it. */
 interface ObservedMessage {
@@ -27,6 +30,8 @@ interface ObservedMessage {
   readonly code?: string | undefined;
   /** The text the connection carried. */
   readonly raw?: string | undefined;
+  /** What the binding read of that text. */
+  readonly envelope?: MessageEnvelope | undefined;
 }
 
 /** A verdict, with the paths of its failure. */
@@ -77,13 +82,32 @@ function verdictOf(verdict: ObservedVerdict, observation: Observation): MessageV
   };
 }
 
+/** The fields of an envelope: its ids, bounded, and with `"raw"` a copy of its payload. */
+function envelopeOf(
+  { addressing, payload }: MessageEnvelope,
+  observation: Observation,
+): Pick<MessageObserved, "addressing" | "payload"> {
+  const { messageId, relatesTo } = addressing ?? {};
+  return {
+    ...(addressing && {
+      addressing: Object.freeze({
+        ...(messageId !== undefined && { messageId: boundText(messageId, MAX_URI_LENGTH) }),
+        ...(relatesTo !== undefined && { relatesTo: boundText(relatesTo, MAX_URI_LENGTH) }),
+      }),
+    }),
+    // A copy: the handler of a request may change its own.
+    ...(observation === "raw" &&
+      payload !== undefined && { payload: deepFreeze(structuredClone(payload)) }),
+  };
+}
+
 /** Undefined for an endpoint that observes nothing: its sessions then do no work for it. */
 export function createObserver(
   observation: Observation | undefined,
   emit: SessionEvents["emit"],
 ): Observer | undefined {
   if (observation === undefined) return undefined;
-  return ({ direction, kind, messageId, action, code, raw }, verdict) =>
+  return ({ direction, kind, messageId, action, code, raw, envelope }, verdict) =>
     emit({
       type: "message-observed",
       direction,
@@ -92,6 +116,7 @@ export function createObserver(
       ...(action !== undefined && { action: boundText(action, MAX_NAME_LENGTH) }),
       ...(code !== undefined && { errorCode: boundText(code, MAX_NAME_LENGTH) }),
       ...(observation === "raw" && raw !== undefined && { raw }),
+      ...(envelope && envelopeOf(envelope, observation)),
       verdict: Object.freeze(verdictOf(verdict, observation)),
     });
 }

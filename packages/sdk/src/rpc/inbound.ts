@@ -20,6 +20,7 @@ import type {
   Channel,
   EncodedMessage,
   InboundMessage,
+  MessageEnvelope,
   OutboundMessage,
   RefusedMessage,
 } from "./messages.js";
@@ -110,8 +111,9 @@ type AnswerMessage = Extract<ReplyMessage, { kind: "result" | "error" }>;
 interface Answer {
   readonly message: AnswerMessage;
   readonly raw: string;
-  /** As `EncodedMessage.meta`. */
+  /** As those of `EncodedMessage`. */
   readonly meta: unknown;
+  readonly envelope: MessageEnvelope | undefined;
   /** The payload, or the details of an error, as the receiver reads it. */
   readonly payload: unknown;
   /** Of an unchecked reply. */
@@ -127,7 +129,8 @@ interface Unchecked {
 }
 
 /** A reply ready to be written. */
-export type EncodedReply = Pick<EncodedMessage, "raw" | "meta"> & Pick<Answer, "unchecked">;
+export type EncodedReply = Pick<EncodedMessage, "raw" | "meta" | "envelope"> &
+  Pick<Answer, "unchecked">;
 
 /** What a CALL whose payload is refused is handled with. */
 interface InvalidRequest {
@@ -213,13 +216,15 @@ export function responseContext(action: string, request: unknown): ValidationCon
   };
 }
 
+/** What the observer alone is told of a message received. */
+type ObservedText = Pick<InboundMessage, "raw" | "envelope">;
+
 /** What is told of a reply received, refused by the codec for `reason` if there is one. */
-interface ReceivedReply {
+interface ReceivedReply extends ObservedText {
   readonly kind: "result" | "error";
   /** That of an error. */
   readonly code?: string | undefined;
   readonly reason?: RefusedMessage["reason"];
-  readonly raw?: string | undefined;
 }
 
 /** The verdict on a reply. `reading` is absent when it was not read: it settles nothing. */
@@ -525,10 +530,10 @@ export function createInbound({
     messageId: string,
     read: (pending: PendingCall) => Reading,
   ): Promise<void> {
-    const { kind, code, raw } = message;
+    const { kind, code, raw, envelope } = message;
     const seen = (action: string | undefined, reading: Reading | undefined): void =>
       observe?.(
-        { direction: "incoming", kind, messageId, action, code, raw },
+        { direction: "incoming", kind, messageId, action, code, raw, envelope },
         verdictOf(message, reading),
       );
     let settled: { readonly action: string; readonly reading: Reading } | undefined;
@@ -584,10 +589,8 @@ export function createInbound({
     await reply({ ...error, description: "", details: {} }, answered);
   }
 
-  async function receiveRefused(
-    message: RefusedMessage & { readonly raw?: string | undefined },
-  ): Promise<void> {
-    const { reason, refused, messageId, due, longError, raw } = message;
+  async function receiveRefused(message: RefusedMessage & ObservedText): Promise<void> {
+    const { reason, refused, messageId, due, longError, raw, envelope } = message;
     emit({
       type: "refused-frame",
       reason,
@@ -597,14 +600,14 @@ export function createInbound({
     // A reply whose id no CALL can have is a refused frame, and no more.
     const isReply = refused === "result" || refused === "error";
     if (isReply && messageId !== undefined && reason !== "invalid-message-id") {
-      const reply = { kind: refused, code: longError?.code, reason, raw };
+      const reply = { kind: refused, code: longError?.code, reason, raw, envelope };
       return receiveReply(reply, messageId, ({ action }) => readRefused(message, action));
     }
     const incoming = refusedPayload(message);
     const refusal = incoming && refusalCode(incoming);
     const failure = incoming && refusal === undefined ? notAnObject(incoming) : undefined;
     observe?.(
-      { direction: "incoming", kind: refused, messageId, action: incoming?.action, raw },
+      { direction: "incoming", kind: refused, messageId, action: incoming?.action, raw, envelope },
       { kind: "refused", reason, code: refusal ?? failure?.code ?? due?.code, failure },
     );
     if (incoming && refusal !== undefined) await refuse(incoming, refusal);
@@ -640,7 +643,7 @@ export function createInbound({
       const strict = encode(message);
       const encoded = strict.ok || !isUnchecked ? strict : encode(message, true);
       if (!encoded.ok) return undefined;
-      const { raw, payload, meta } = encoded.value;
+      const { raw, payload, meta, envelope } = encoded.value;
       if (!fits(raw)) return undefined;
       const failure =
         message.kind === "result"
@@ -648,13 +651,13 @@ export function createInbound({
           : undefined;
       if (isUnchecked) {
         const unchecked = { tolerated: !strict.ok || failure !== undefined, failure };
-        return { message, raw, payload, meta, unchecked };
+        return { message, raw, payload, meta, envelope, unchecked };
       }
       if (failure) {
         invalid(failure);
         return undefined;
       }
-      return { message, raw, payload, meta };
+      return { message, raw, payload, meta, envelope };
     } catch {
       // What cannot be checked is not sent.
       return undefined;
@@ -807,10 +810,10 @@ export function createInbound({
     else await refuse(incoming, "InternalError");
   }
 
-  async function receiveAction(message: ActionMessage, raw: string | undefined): Promise<void> {
-    const { kind, messageId, action, payload } = message;
+  async function receiveAction(message: ActionMessage & ObservedText): Promise<void> {
+    const { kind, messageId, action, payload, raw, envelope } = message;
     const seen = (verdict: ObservedVerdict): void =>
-      observe?.({ direction: "incoming", kind, messageId, action, raw }, verdict);
+      observe?.({ direction: "incoming", kind, messageId, action, raw, envelope }, verdict);
     if (isCopy(message)) {
       seen({ kind: "unchecked" });
       return emit({ type: "duplicate-call", messageId, action });
@@ -865,18 +868,20 @@ export function createInbound({
 
   async function receive(message: InboundMessage): Promise<void> {
     if (message.kind === "refused") return receiveRefused(message);
-    const { kind, messageId, raw } = message;
+    const { kind, messageId, raw, envelope } = message;
     emit({ type: "frame", direction: "incoming", messageType: messageTypes[kind], messageId });
-    if (kind === "call" || kind === "send") return receiveAction(message, raw);
+    if (kind === "call" || kind === "send") return receiveAction(message);
     if (kind === "result") {
-      return receiveReply({ kind, raw }, messageId, (pending) =>
+      return receiveReply({ kind, raw, envelope }, messageId, (pending) =>
         readResult(pending, message.payload),
       );
     }
     const { code, description, details } = message;
     if (kind === "error") {
       const error = { kind: "remote", code, description, details } as const;
-      return receiveReply({ kind, code, raw }, messageId, () => ({ result: { ok: false, error } }));
+      return receiveReply({ kind, code, raw, envelope }, messageId, () => ({
+        result: { ok: false, error },
+      }));
     }
     const action = results.get(messageId);
     observe?.(
