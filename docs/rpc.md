@@ -491,7 +491,8 @@ A reply that matches no CALL in flight settles nothing: a
 The steps of a CALL, in order. The first that fails decides of the answer. A SEND that
 fails one is dropped:
 
-1. its id is not that of a CALL being handled;
+1. its id is not that of a CALL being handled ([duplicate ids](#duplicate-ids)): a copy of that
+   CALL is ignored, and another CALL is refused;
 2. the session may receive its action (`authorizeAction`, with the registries of the
    offer);
 3. its payload is a JSON object. The codec also accepts `null`, which J16 Table 4 and
@@ -525,7 +526,7 @@ payload that its public type admits.
 | CALLRESULT without a usable id                                                                              | none                           | none                           | CALLRESULTERROR `RpcFrameworkError`, id `"-1"`  | 2.0.1: P4-201 §4.2.3, "the system is allowed to drop the message"; FR.03 names requests only. 2.1: P2-21 FR.06, "SHALL respond with a RPC Framework: CALLRESULTERROR"; the id `"-1"` is an SDK interpretation, since P4-21 §4.2.3 defines it for a CALLERROR and §4.1.4 asks for the id of the CALLRESULT ([ADR 0005](decisions/0005-versioned-ocpp-j-codec.md)). 1.6: implementation policy. |
 | Message type number that the edition does not define                                                        | none                           | none                           | none                                            | J16 §4.1.3: "When a server receives a message with a Message Type Number not in this list, it SHALL ignore the message payload". P4 §4.1.3 says so of "a system", and E201 §4.1 and E21 §4.1 add that the intention was to ignore the entire message. A type that is not an integer: implementation policy.                                                                                   |
 | CALL with a wrong number of elements, or with a malformed action                                            | `FormationViolation`           | `RpcFrameworkError`            | `RpcFrameworkError`                             | 2.x: P2-201 and P2-21 FR.03, "SHALL respond with a RPC Framework: CALLERROR"; code by its description in P4 §4.3. 1.6: implementation policy.                                                                                                                                                                                                                                                 |
-| CALL whose id is that of a CALL being handled                                                               | `GenericError`                 | `GenericError`                 | `GenericError`                                  | J16, P4-201 and P4-21 §4.2.3 list it among the uses of a CALLERROR, with no code and no modal verb. The code is implementation policy.                                                                                                                                                                                                                                                        |
+| Another CALL whose id is that of a CALL being handled, not a [copy](#duplicate-ids) of it                   | `GenericError`                 | `GenericError`                 | `GenericError`                                  | J16, P4-201 and P4-21 §4.2.3 list it among the uses of a CALLERROR, with no code and no modal verb. The code is implementation policy.                                                                                                                                                                                                                                                        |
 | CALL of an unknown action                                                                                   | `NotImplemented`               | `NotImplemented`               | `NotImplemented`                                | J16 Table 7 and P4 §4.3: "Requested Action is not known by receiver". P4 §4.1.7: a message is valid only if its action is known, and otherwise "the server SHALL respond with a CALLERROR".                                                                                                                                                                                                   |
 | CALL of a known action that the session may not receive                                                     | `NotSupported`                 | `NotSupported`                 | `NotSupported`                                  | Implementation policy, from "Requested Action is recognized but not supported by the receiver" (J16 Table 7, P4 §4.3).                                                                                                                                                                                                                                                                        |
 | CALL whose payload is not an object                                                                         | `FormationViolation`           | `ProtocolError`                | `ProtocolError`                                 | J16 Table 7, "syntactically incorrect or not conform the PDU structure for Action". P4 §4.3, "not conform the PDU structure". `null`: implementation policy.                                                                                                                                                                                                                                  |
@@ -689,16 +690,33 @@ CALLRESULTERROR.
 
 ### Duplicate ids
 
-A CALL whose id is that of a CALL being handled is answered `GenericError` and does not
-reach its handler, whatever the name of its action and its payload. If the codec refuses
-its number of elements or its action, it gets the code of the codec instead:
-`FormationViolation` on 1.6, `RpcFrameworkError` on 2.0.1 and 2.1. The id is free again
-just before the reply to the first CALL is handed to the transport, or at its [deadline](#limits). A later CALL with that
-id is handled again. A SEND takes no id.
+[ADR 0021](decisions/0021-duplicated-calls.md) records why. All three editions let a retried
+message keep its id (J16E §3.1, P4 §4.1.4), and list an id "being handled already" among the
+uses of a CALLERROR (§4.2.3). What follows is implementation policy.
 
-The CALLERROR carries the id of the first CALL. A peer whose transport duplicated a CALL
-therefore sees its call settle with `GenericError` while the handler still runs. The
-CALLRESULT that follows is a `duplicate`.
+| A CALL whose id is                                             | What the session does                                                           |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| that of a CALL being handled, with the same action and payload | Ignores it, with a `duplicate-call` event. The reply to the first answers both. |
+| that of a CALL being handled, with another action or payload   | Answers `GenericError`. No second handler runs.                                 |
+| that of a CALL whose handler has ended                         | Handles it again: the handler may run twice.                                    |
+| that of a CALL of another session                              | Handles it: sessions share nothing here.                                        |
+
+- The payloads are compared as they arrived, as JSON values: the order of the properties of an
+  object does not count, nor does what a handler or a compatibility rule changed.
+- If the codec refuses the number of elements or the action of the second CALL, it gets the code
+  of the codec instead: `FormationViolation` on 1.6, `RpcFrameworkError` on 2.0.1 and 2.1. One
+  whose payload is no JSON object is never a copy.
+- The id is free again just before the reply to the first CALL is handed to the transport, or at
+  its [deadline](#limits). A copy that comes while that reply is queued or being written is handled
+  again, and has a reply of its own. No reply is kept to be sent again. A peer that retries after the reply
+  was lost has its CALL handled again: a handler that must not act twice has to recognize it,
+  by what the payload identifies (a transaction, a sequence number) or by the `messageId` of its
+  context.
+- The CALLERROR of another CALL with the id carries the id of the first one, whose sender sees
+  its call settle with `GenericError` while the handler still runs. The CALLRESULT that follows is
+  a `duplicate`.
+- A SEND takes no id. Over SOAP, each request has its own HTTP exchange, which owes its own
+  answer: a `MessageID` in progress is refused with a Fault ([SOAP](soap.md)), and none is ignored.
 
 ## Handlers
 
@@ -1387,6 +1405,7 @@ New event types may be added in a minor release: a `switch` on `type` keeps a de
 | `compatibility`     | `messageType`, `messageId`, `action`, `mode`, `verdict`, `failure?`, `rules` | [Rules](#compatibility) ran on a message that strict validation refuses.                                                                                                                                                                                                                                                                                                                                            |
 | `call-result-error` | `messageId`, `action?`, `code`                                               | The peer sent a [CALLRESULTERROR](#received-callresulterror). `code` is one of 2.1, or `non-standard`.                                                                                                                                                                                                                                                                                                              |
 | `handler-error`     | `messageId`, `action`, `reason`                                              | A message was admitted and not handled as it should be. `reason` says why, as below.                                                                                                                                                                                                                                                                                                                                |
+| `duplicate-call`    | `messageId`, `action`                                                        | A copy of a CALL being handled was ignored: same id, action and payload ([duplicate ids](#duplicate-ids)).                                                                                                                                                                                                                                                                                                          |
 | `late-response`     | `messageType`, `messageId`, `action?`, `reply`                               | A CALLRESULT or a CALLERROR settles nothing: `late`, `duplicate` or `unmatched`, which has no `action`. Refused ones with a usable id too.                                                                                                                                                                                                                                                                          |
 | `overload`          | `messageType`, `messageId`, `action`, `bound`                                | A CALL or a SEND was refused for a [bound](#limits): `bound` is `in-flight` for the messages being handled, `overdue` for the handlers past their deadline that have not ended.                                                                                                                                                                                                                                     |
 | `queue-full`        | `messageType`, `messageId`, `action?`, `bound`                               | An outgoing message was refused for a [bound of the queue](#bounds): a CALL or a SEND, whose operation ends as `queue-full`, or a reply, which the peer never gets. `bound` is `bytes` or `messages`. `action` is absent for a reply. No `message-queued` event comes before it.                                                                                                                                    |

@@ -45,6 +45,7 @@ const expected = [
   "connections at once",
   "an id taken by the other connection",
   "a CALL submitted by a listener",
+  "a copy of a CALL being handled",
   "overload",
   ...["in-flight", "overdue", "orphaned-per-identity", "orphaned"].map(
     (bound) => `overload ${bound}`,
@@ -183,8 +184,8 @@ const retained: Readonly<Record<string, Retained>> = {
   },
   "a CALL and its reply that arrive twice": {
     does: (x) => [[x.repeat, x.submit()], [x.repeatReply, x.answer], [x.submit()], [x.answer]],
-    outcomes: ["remote", "success"],
-    met: ["a reply that is duplicate"],
+    outcomes: ["success", "success"],
+    met: ["a copy of a CALL being handled", "a reply that is duplicate"],
   },
   "a lost CALL, and a CALL whose write is refused": {
     does: (x) => [

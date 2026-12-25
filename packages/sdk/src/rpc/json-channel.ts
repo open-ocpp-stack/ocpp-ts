@@ -27,14 +27,17 @@ function frameOf(message: OutboundMessage): readonly unknown[] {
 }
 
 /** Undefined for a signed CALL. */
-function messageOf(frame: OcppFrame): InboundMessage | undefined {
+function messageOf(frame: OcppFrame, raw: string): InboundMessage | undefined {
   const [type, messageId] = frame;
   switch (type) {
     case 2:
     case 6: {
       if (frame.length === signedCallArity) return undefined;
       const [, , action, payload] = frame;
-      return { kind: type === 2 ? "call" : "send", messageId, action, payload };
+      if (type === 6) return { kind: "send", messageId, action, payload };
+      // Read again only for a copy of the CALL (ADR 0021): nothing is kept but the text.
+      const reread = () => (JSON.parse(raw) as readonly unknown[])[3];
+      return { kind: "call", messageId, action, payload, reread };
     }
     case 3:
       return { kind: "result", messageId, payload: frame[2] };
@@ -125,7 +128,7 @@ export function createJsonChannel(transport: Transport, version: Version): Chann
         message(raw) {
           const decoded = decodeFrame(raw, { version });
           const message = decoded.ok
-            ? messageOf(decoded.frame)
+            ? messageOf(decoded.frame, raw)
             : refusedMessageOf(decoded, version);
           if (message) listener.message(message);
         },

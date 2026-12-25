@@ -32,6 +32,8 @@ function open(version: Version) {
   return { channel, listener, written, received, closed };
 }
 
+const reread: () => unknown = expect.any(Function);
+
 /** What a channel makes of one text. */
 function receive(version: Version, frame: unknown): readonly InboundMessage[] {
   const { listener, received } = open(version);
@@ -45,12 +47,12 @@ describe("JSON channel, incoming", () => {
       [
         "CALL",
         [2, "a-1", "Reset", { type: "Soft" }],
-        { kind: "call", messageId: "a-1", action: "Reset", payload: { type: "Soft" } },
+        { kind: "call", messageId: "a-1", action: "Reset", payload: { type: "Soft" }, reread },
       ],
       [
         "CALL without a payload",
         [2, "a-1", "Reset", null],
-        { kind: "call", messageId: "a-1", action: "Reset", payload: null },
+        { kind: "call", messageId: "a-1", action: "Reset", payload: null, reread },
       ],
       [
         "CALLRESULT",
@@ -76,6 +78,13 @@ describe("JSON channel, incoming", () => {
     ])("gives a %s", (_, frame, message) => {
       expect(receive(version, frame)).toEqual([message]);
     });
+  });
+
+  it("reads the payload of a CALL again as it arrived", () => {
+    const [message] = receive("2.1", [2, "a-1", "Reset", { type: "Immediate" }]);
+    if (message?.kind !== "call") throw new Error("Expected a CALL");
+    Object.assign(message.payload as object, { type: "changed" });
+    expect(message.reread?.()).toEqual({ type: "Immediate" });
   });
 
   it("gives a CALLRESULTERROR on 2.1", () => {

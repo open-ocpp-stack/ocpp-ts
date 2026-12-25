@@ -525,18 +525,19 @@ describe("a duplicate frame", () => {
     [{ ok: true, value: { status: "Accepted" } }],
   ];
 
-  // Implementation policy: a CALL whose id is being handled is refused.
-  it("settles a call with the refusal of the copy of its CALL that is still handled", async () => {
+  // ADR 0021: the reply to the first CALL answers its copy too.
+  it("settles a call with the reply to its CALL when a copy comes while it is handled", async () => {
     const { outcomes, replies, handled, next } = await duplicatedCalls();
-    const refusal = { kind: "remote", code: "GenericError", description: "", details: {} };
-    const refused = [{ ok: false, error: refusal }];
-    expect(outcomes).toEqual([refused, refused]);
-    // The handler's own reply comes second, and settles nothing.
-    expect(replies).toEqual({ station: [4, 3], csms: [4, 3] });
+    const settled = [
+      [{ ok: true, value: accepted(60) }],
+      [{ ok: true, value: { status: "Accepted" } }],
+    ];
+    expect(outcomes).toEqual(settled);
+    expect(replies).toEqual({ station: [3], csms: [3] });
     expect(handled.toSorted()).toEqual(["csms A", "station Reset"]);
 
     expect(await next()).toEqual(afterwards);
-    expect(outcomes).toEqual([refused, refused]);
+    expect(outcomes).toEqual(settled);
     expect(handled.slice(2).toSorted()).toEqual(["csms B", "station Reset"]);
   });
 

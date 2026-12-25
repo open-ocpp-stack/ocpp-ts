@@ -85,7 +85,8 @@ functional API only".
   J16, P4-201 and P4-21 §4.2.3 list this case among the uses of a CALLERROR and give no
   code. The code is implementation policy. If the codec refuses the number of elements or
   the action of the second CALL, it gets the code of the codec. The id is free again just
-  before the reply is handed to the transport.
+  before the reply is handed to the transport. Since
+  [ADR 0021](0021-duplicated-calls.md) an identical copy is ignored instead.
 - **Refused frames**: the session sends what the codec reports as due, the 2.1
   CALLRESULTERROR included when the CALLRESULT is refused by its envelope. A refused
   CALLRESULT or CALLERROR settles the CALL in flight with its id as `invalid-response`.

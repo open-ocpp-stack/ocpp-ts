@@ -62,7 +62,10 @@ describe.each(sides)("middleware on %s at a %s", (version, role) => {
     }
     expect(ran).toBe(0);
     await receive(frame());
+    // A copy, then another CALL with its id.
     await receive(frame());
+    expect([ran, raws.length]).toEqual([1, 5]);
+    await receive([2, "a-1", "Nothing", {}]);
     expect([ran, raws.length]).toEqual([1, 6]);
   });
 
@@ -259,7 +262,7 @@ describe.each(sides)("middleware on %s at a %s", (version, role) => {
     });
     handle(() => run.promise);
     await receive(frame());
-    await receive(frame());
+    await receive([2, "a-1", "Nothing", {}]);
     expect(written()).toEqual([error("GenericError")]);
     run.resolve(response);
     await time.advance(0);

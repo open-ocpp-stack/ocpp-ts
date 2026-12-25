@@ -820,7 +820,7 @@ describe("what a handler gets", () => {
   });
 });
 
-it("a listener that has a request of the same id handled leaves the first one refused", async () => {
+it("a listener that has a request of the same id handled leaves another one refused", async () => {
   const peer = open(bootOffer("apply", iccid));
   const requests = peer.handle("BootNotification", () => new Promise(() => {}));
   let again = true;
@@ -829,9 +829,26 @@ it("a listener that has a request of the same id handled leaves the first one re
     again = false;
     peer.listener.message(JSON.stringify([2, "a-1", "BootNotification", nullBoot]));
   });
-  await peer.receive("BootNotification", nullBoot);
+  await peer.receive("BootNotification", { ...nullBoot, chargePointModel: "Other" });
   expect(requests).toEqual([boot]);
   expect(peer.written).toEqual([error("GenericError")]);
+});
+
+it("a listener that has the same request handled leaves its copy ignored", async () => {
+  const peer = open(bootOffer("apply", iccid));
+  const requests = peer.handle("BootNotification", () => new Promise(() => {}));
+  const copies: unknown[] = [];
+  onEvent(peer.session, "duplicate-call", ({ messageId }) => copies.push(messageId));
+  let again = true;
+  onEvent(peer.session, "compatibility", () => {
+    if (!again) return;
+    again = false;
+    peer.listener.message(JSON.stringify([2, "a-1", "BootNotification", nullBoot]));
+  });
+  await peer.receive("BootNotification", nullBoot);
+  expect(requests).toEqual([boot]);
+  expect(copies).toEqual(["a-1"]);
+  expect(peer.written).toEqual([]);
 });
 
 it("a listener that ends the connection leaves the request unhandled", async () => {

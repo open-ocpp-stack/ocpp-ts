@@ -155,6 +155,11 @@ type Occurrence =
        */
       readonly code: RpcErrorCode<"2.1"> | "non-standard";
     }
+  /**
+   * A copy of a CALL that is being handled was received: the same id, action and
+   * payload. It is ignored: the reply to the first one answers it too.
+   */
+  | { readonly type: "duplicate-call"; readonly messageId: string; readonly action: string }
   /** A message was refused for a bound of the handlers. */
   | {
       readonly type: "overload";

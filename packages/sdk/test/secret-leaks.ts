@@ -18,6 +18,7 @@ export const EVERY_EVENT_TYPE = [
   "handler-error",
   "invalid-payload",
   "compatibility",
+  "duplicate-call",
   "late-response",
   "invalid-response",
   "call-result-error",
