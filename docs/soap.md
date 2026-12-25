@@ -346,7 +346,10 @@ checked by `validateSoapPayload`, through the offer (see [Offers](#offers)).
 `defineSoapOffer({ version?, extensions? })`, from `/transport`, builds the offer of
 `createSoapCsms` and `createSoapStation`
 ([ADR 0020](decisions/0020-binding-aware-payload-contracts.md)): `version` is `"1.2"`,
-`"1.5"` or `"1.6"`, 1.6 by default. A session of that offer
+`"1.5"` or `"1.6"`, 1.6 by default. A type argument does not change that
+default: `defineSoapOffer<"1.2">({ version: "1.2" })` compiles, and
+`defineSoapOffer<"1.2">()` does not, since it would be a 1.6 offer typed as a 1.2 one
+(#391). A session of that offer
 checks every payload with `validateSoapPayload` on the pinned dialect of its version, in the four
 paths of the engine, and never with the OCPP-J JSON schemas: a `MeterValues` request
 without `meterValue` is accepted, the unit `Celcius` and an empty required list are

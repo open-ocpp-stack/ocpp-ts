@@ -220,6 +220,8 @@ try {
       'export function sessionOf<V extends SoapVersion>(version: V): SoapSessionOf<V, "station"> {',
       "  return stationOf(version).session;",
       "}",
+      "// @ts-expect-error A 1.2 offer is given its version (#391).",
+      'export const unnamed = () => defineSoapOffer<"1.2">();',
       'export function csmsOf<V extends SoapVersion>(version: V, opened: (session: SoapSessionOf<V, "csms">) => void) {',
       "  return createSoapCsms({ ...csms, offers: [defineSoapOffer({ version })], onSession: opened });",
       "}",

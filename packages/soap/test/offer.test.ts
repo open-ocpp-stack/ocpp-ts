@@ -1,6 +1,7 @@
 // The offer of an OCPP-S session (ADR 0020): its payloads checked by the WSDL in
 // both directions, never by the OCPP-J schemas, on a CSMS and a station.
 import { defineSoapOffer } from "../src/offer.js";
+import type { SoapOfferOf } from "@open-ocpp-stack/ocpp-ts/rpc/transport";
 import { describe, expect, it } from "vite-plus/test";
 import { call, onCall } from "@open-ocpp-stack/ocpp-ts/rpc";
 import { defineDataTransfer } from "@open-ocpp-stack/ocpp-ts/validation";
@@ -154,7 +155,32 @@ describe("defineSoapOffer", () => {
   ])("refuses %s", (_, options, message) => {
     expect(() => defineSoapOffer(options as never)).toThrow(new TypeError(message));
   });
+
+  it("is of the version its type names, which it is given whenever that is not 1.6 (#391)", () => {
+    expect(defineSoapOffer().version).toBe("1.6");
+    expect(defineSoapOffer({}).version).toBe("1.6");
+    expect(defineSoapOffer({ version: "1.6" }).version).toBe("1.6");
+    expect(defineSoapOffer<"1.2">({ version: "1.2" }).version).toBe("1.2");
+    expect(defineSoapOffer<"1.5">({ version: "1.5" }).version).toBe("1.5");
+    expect(offerTypes()).toHaveLength(7);
+  });
 });
+
+/** The type of each offer is that of the version it is created with (#391). */
+function offerTypes() {
+  const defaulted: SoapOfferOf<"1.6"> = defineSoapOffer();
+  const empty: SoapOfferOf<"1.6"> = defineSoapOffer({});
+  const named: SoapOfferOf<"1.2"> = defineSoapOffer<"1.2">({ version: "1.2" });
+  // @ts-expect-error A 1.2 offer is given its version: without it, it would be 1.6.
+  const unnamed = () => defineSoapOffer<"1.2">();
+  // @ts-expect-error Nor is an empty object enough.
+  const emptied = () => defineSoapOffer<"1.5">({});
+  // @ts-expect-error The version given is the version the type names.
+  const other = () => defineSoapOffer<"1.2">({ version: "1.6" });
+  // @ts-expect-error A defaulted offer is no 1.2 one.
+  const wrong: SoapOfferOf<"1.2"> = defineSoapOffer();
+  return [defaulted, empty, named, unnamed, emptied, other, wrong];
+}
 
 describe("a SOAP CSMS session", () => {
   it("accepts a MeterValues.req without meterValue, which OCPP-S allows and OCPP-J does not", async () => {
