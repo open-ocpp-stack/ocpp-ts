@@ -22,6 +22,7 @@ import type {
   SendFailure,
   SendPayloadOf,
   Session,
+  UncheckedReply,
   SessionOf,
   WriteReceipt,
 } from "../src/index.js";
@@ -222,7 +223,8 @@ type HandlerOf<S extends NegotiatedSession, A extends string, Req, Res> = (
 ) =>
   | Res
   | CallError<RpcErrorCode<S["version"]>>
-  | Promise<Res | CallError<RpcErrorCode<S["version"]>>>;
+  | UncheckedReply
+  | Promise<Res | CallError<RpcErrorCode<S["version"]>> | UncheckedReply>;
 export type OperationTypes = [
   Expect<Equal<Parameters<typeof call<typeof station16J, "Authorize">>[2], v16.AuthorizeRequest>>,
   Expect<

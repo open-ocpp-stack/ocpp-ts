@@ -39,6 +39,7 @@ const samples: readonly {
       "handler-map.ts",
       "refuse-before-boot.ts",
       "relaxed-validation.ts",
+      "unchecked-replies.ts",
       "raw-frames.ts",
       "compatibility.ts",
       "observed-messages.ts",
@@ -54,6 +55,7 @@ const samples: readonly {
       await import("./samples/session-wrapper.js");
       await import("./samples/handler-map.js");
       await import("./samples/raw-frames.js");
+      await import("./samples/unchecked-replies.js");
       await import("./samples/event-stream.js");
     },
   },

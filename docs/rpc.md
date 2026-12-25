@@ -1121,13 +1121,15 @@ Its limits:
 
 A session refuses an invalid payload in both directions, and no option of an offer or an endpoint
 changes it. A simulator or a test peer needs more, to be driven by a product that is wrong, or to be
-wrong itself. Two functions relax one session, each in one direction
-([ADR 0023](decisions/0023-relaxed-validation-and-raw-frames.md)). A product needs neither.
+wrong itself. These functions relax one session, one message at a time
+([ADR 0023](decisions/0023-relaxed-validation-and-raw-frames.md)). A product needs none.
 
 - `onInvalidCall(session, handler)` gives the handler the CALLs whose payload steps 3 and 4 refuse,
   whatever their action: the ones that `onCall` never sees.
 - `submitUnchecked(session, action, request, options?)` sends a CALL whose payload the validator
   refuses. The operation is that of `submit`, with `failure`, why the payload is invalid.
+- `uncheckedResponse(payload)` and `uncheckedCallError(code, description?, details?)` give a reply
+  that a handler returns, or a middleware, to have it sent whether it is valid or not.
 
 ```ts
 import {
@@ -1179,8 +1181,8 @@ Of the handler of the invalid CALLs:
 - Its `request` is `unknown`: `null`, or an object that breaks the schema. Its context has
   `failure`, the validation failure with the paths of its diagnostics.
 - It gives a response, a [call error](#call-errors), or `undefined`, and then the peer gets the
-  code that it would get without the handler. A response is validated as any other: nothing sends an
-  invalid one.
+  code that it would get without the handler. A response is validated as any other, unless
+  `uncheckedResponse` gives it.
 - The CALL goes on through steps 6 to 8 as a valid one does, middleware included, whose context has
   `failure` too. One without a handler for its action reaches it all the same.
 - It does not get what is refused for another reason: an unknown action or a duplicate id, nor a
@@ -1193,8 +1195,43 @@ end of the connection, then keeps the CALL from it. It is false without such a h
 refused for a [bound](#limits), whose `overload` event follows.
 
 Of `submitUnchecked`: the action must still be one that the session may send, and the payload one
-that the codec can write, a plain object or `null` on JSON. The response is validated, and an invalid
-one ends as `invalid-response`.
+that the binding can carry: a plain object or `null` on JSON, the elements of the WSDL on SOAP. A
+payload that it cannot carry is not sent: the outcome is `transport` on JSON, and `invalid-payload` on
+SOAP, whose failure the operation has too. The response is validated, and an invalid one ends as
+`invalid-response`.
+
+```ts
+import { onCall, uncheckedCallError, uncheckedResponse } from "@open-ocpp-stack/ocpp-ts";
+import type { Session } from "@open-ocpp-stack/ocpp-ts";
+
+/** What a scenario has the station answer a Reset with. */
+export type Answer = { response: unknown } | { errorCode: string } | undefined;
+
+export function answerResets(station: Session<"1.6", "json", "station">, next: () => Answer) {
+  return onCall(station, "Reset", () => {
+    const answer = next();
+    // Checked, as every other response.
+    if (answer === undefined) return { status: "Accepted" };
+    return "response" in answer
+      ? uncheckedResponse(answer.response)
+      : uncheckedCallError(answer.errorCode);
+  });
+}
+```
+
+Of the replies that are not checked:
+
+- The type of a handler still refuses an invalid response, and `callError` a code of another edition:
+  only what these two functions gave is sent as it is, and a copy of it is not.
+- The code and the description may be any text, of any length. The details are a JSON object.
+- The binding must still carry the reply: a CALLRESULT of an array, a scalar or `null` on JSON, or an
+  element that the WSDL has not on SOAP, is answered `InternalError`, with a `handler-error` event, as
+  is a text larger than [`maxBytes`](#bounds). On SOAP, the code is the reason of the Fault, and the
+  description and the details are not sent.
+- They pass through the [middleware](#middleware) as outcomes of the kinds `unchecked-response` and
+  `unchecked-call-error`, and keep the action of their CALL. [`message-observed`](#observed-messages)
+  says `tolerated` for one that the session would have refused. No other event tells it.
+- For a text that is no reply of OCPP-J at all, see [raw frames](#raw-frames).
 
 ## Raw frames
 

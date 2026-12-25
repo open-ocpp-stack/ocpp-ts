@@ -16,6 +16,7 @@ import type {
   Role,
   RpcErrorCode,
   Session,
+  UncheckedReply,
 } from "../src/index.js";
 import type { CallHandler, Peer, SentAction } from "../src/rpc/actions.js";
 import type { HandlerContext as RpcHandlerContext } from "../src/rpc/index.js";
@@ -128,7 +129,8 @@ type Signatures<V extends Edition> = {
       ) =>
         | ResponseOf<V, A>
         | CallError<RpcErrorCode<V>>
-        | Promise<ResponseOf<V, A> | CallError<RpcErrorCode<V>>>
+        | UncheckedReply
+        | Promise<ResponseOf<V, A> | CallError<RpcErrorCode<V>> | UncheckedReply>
     >;
   };
 };

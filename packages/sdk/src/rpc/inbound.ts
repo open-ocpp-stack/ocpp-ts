@@ -29,6 +29,8 @@ import type { Outbound } from "./outbound.js";
 import type { Clock, Scheduler } from "./ports.js";
 import { isCallError, callError } from "./call-error.js";
 import type { CallError } from "./call-error.js";
+import { isUncheckedReply, uncheckedCallError, uncheckedResponse } from "./unchecked-reply.js";
+import type { UncheckedReply } from "./unchecked-reply.js";
 
 /** What is known of the peer on a connection. Frozen. */
 export interface ConnectionContext {
@@ -40,6 +42,8 @@ export interface ConnectionContext {
 export type InboundOutcome =
   | { readonly kind: "response"; readonly payload: Payload }
   | CallError
+  /** What `uncheckedResponse` or `uncheckedCallError` gave. */
+  | UncheckedReply
   /** A SEND was handled. */
   | { readonly kind: "none" };
 
@@ -110,7 +114,20 @@ interface Answer {
   readonly meta: unknown;
   /** The payload, or the details of an error, as the receiver reads it. */
   readonly payload: unknown;
+  /** Of an unchecked reply. */
+  readonly unchecked?: Unchecked | undefined;
 }
+
+/** What an unchecked reply comes to. */
+interface Unchecked {
+  /** Whether the session would have refused it. */
+  readonly tolerated: boolean;
+  /** Why the validation refuses its payload. */
+  readonly failure?: Failure | undefined;
+}
+
+/** A reply ready to be written. */
+export type EncodedReply = Pick<EncodedMessage, "raw" | "meta"> & Pick<Answer, "unchecked">;
 
 /** What a CALL whose payload is refused is handled with. */
 interface InvalidRequest {
@@ -128,19 +145,24 @@ const handled = Object.freeze({ kind: "none" } as const);
 
 /** May throw: `outcome` is what an application gave. */
 function replyTo(messageId: string, outcome: InboundOutcome): AnswerMessage | undefined {
-  if (isCallError(outcome)) {
+  if (isCallError(outcome) || (isUncheckedReply(outcome) && "code" in outcome)) {
     const { code, description, details } = outcome;
-    return { kind: "error", messageId, code, description, details };
+    return { kind: "error", messageId, code, description, details: details as Payload };
   }
   const { kind, payload } = outcome as Extract<InboundOutcome, { kind: "response" }>;
-  return kind === "response" && isObject(payload)
+  return (kind === "response" || isUncheckedReply(outcome)) && isObject(payload)
     ? { kind: "result", messageId, payload }
     : undefined;
 }
 
 /** The outcome that `answer` is, which no one can change. */
-function outcomeOf({ message, payload }: Answer): InboundOutcome {
+function outcomeOf({ message, payload, unchecked }: Answer): InboundOutcome {
   const given = deepFreeze(payload) as Payload;
+  if (unchecked) {
+    return message.kind === "result"
+      ? uncheckedResponse(given)
+      : uncheckedCallError(message.code, message.description, given);
+  }
   return message.kind === "result"
     ? Object.freeze({ kind: "response", payload: given })
     : callError(message.code as CallError["code"], message.description, given);
@@ -277,7 +299,7 @@ export function createInbound({
   /** Hands a reply over, in its turn. `started` is that of `OutboundText`. */
   readonly post: (
     message: ReplyMessage,
-    encoded: Pick<EncodedMessage, "raw" | "meta">,
+    encoded: EncodedReply,
     /** Of the message it answers, when it is known. */
     action: string | undefined,
     started?: () => void,
@@ -330,7 +352,7 @@ export function createInbound({
   /** Not after the end. A reply handed over before it still tells its failure. */
   async function write(
     message: ReplyMessage,
-    encoded: Pick<EncodedMessage, "raw" | "meta">,
+    encoded: EncodedReply,
     action: string | undefined,
     started?: () => void,
   ): Promise<void> {
@@ -600,8 +622,9 @@ export function createInbound({
 
   /**
    * What a CALL is answered with for `outcome`. Undefined when it is neither a
-   * call error that its edition admits nor a valid response, or does not fit.
-   * `invalid` is told why the validation refuses the response.
+   * call error that its edition admits, a valid response nor an unchecked reply that
+   * the binding can carry, or does not fit. `invalid` is told why the validation
+   * refuses the response.
    */
   function read(
     { messageId, action }: IncomingAction,
@@ -613,7 +636,9 @@ export function createInbound({
       // In the try too: reading what an application gave may throw (a revoked proxy).
       const message = replyTo(messageId, outcome);
       if (!message) return undefined;
-      const encoded = encode(message);
+      const isUnchecked = isUncheckedReply(outcome);
+      const strict = encode(message);
+      const encoded = strict.ok || !isUnchecked ? strict : encode(message, true);
       if (!encoded.ok) return undefined;
       const { raw, payload, meta } = encoded.value;
       if (!fits(raw)) return undefined;
@@ -621,6 +646,10 @@ export function createInbound({
         message.kind === "result"
           ? check(offer, action, "response", payload, peer(role), context)
           : undefined;
+      if (isUnchecked) {
+        const unchecked = { tolerated: !strict.ok || failure !== undefined, failure };
+        return { message, raw, payload, meta, unchecked };
+      }
       if (failure) {
         invalid(failure);
         return undefined;
@@ -685,7 +714,10 @@ export function createInbound({
         if (handler) {
           const given = await handler(payload, context);
           if (kind === "send") return handled;
-          answered = isCallError(given) ? given : { kind: "response", payload: given as Payload };
+          answered =
+            isCallError(given) || isUncheckedReply(given)
+              ? given
+              : { kind: "response", payload: given as Payload };
           // Left to the session, which refuses it as it would without this handler.
           if (invalidRequest && given === undefined) {
             answered = callError(invalidRequest.failure.code as CallError["code"]);

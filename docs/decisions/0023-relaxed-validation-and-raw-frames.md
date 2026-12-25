@@ -33,7 +33,7 @@ How does a session let a test peer be wrong, and stay strict for everyone else?
 ## Considered Options
 
 1. **Functions of a session**: a handler apart for the invalid CALLs, a sending function apart for
-   the unchecked ones, a raw write and a claim on what is received.
+   the unchecked ones, a reply that says that it is unchecked, a raw write and a claim on what is received.
 2. **A mode of the offer or the endpoint**: `validation: "off" | "warn" | "enforce"`.
 3. **A lenient validator**, given to the offer in place of the bundled schemas.
 4. **The socket itself**, handed to the application beside the session.
@@ -46,7 +46,10 @@ Chosen option: 1.
   that validation refuses. `undefined` leaves the CALL to the session, which refuses it as before.
 - `submitUnchecked(session, action, request)` takes an `unknown` request, and gives the failure of
   the validation on the operation.
-- Responses are checked in both directions as before.
+- `uncheckedResponse(payload)` and `uncheckedCallError(code, …)` give a reply that a handler returns to
+  have it sent as it is. Without them, a response is checked as before, in both directions. The first
+  trial of the simulator needed it: its scenarios override a response with any payload or code, which
+  the raw frames could only do outside the middleware and without the action of the CALL.
 - `invalid-payload` tells the failure, without the paths, and whether the CALL was
   admitted for the handler (`delivered`), once that is decided.
 
@@ -76,8 +79,8 @@ session does not guess it: a raw text may repeat an id, hold none, or be a reply
   waits for: a CALL whose reply is claimed ends at its deadline.
 - Bad, because a raw CALL does not count as the one in flight: a peer can see two, which is what the
   test of a peer may want.
-- Neutral, because the invalid response of a handler still cannot be sent. No scenario of the
-  simulator asks for it, and the raw write covers it.
+- Bad, because the type of every handler of a CALL admits an unchecked reply. Only a named function
+  gives one, which a review sees.
 - Neutral, because `HandlerContext` has an optional `failure`, which only middleware can see there.
 
 ## Pros and Cons of the Options
@@ -102,6 +105,7 @@ session does not guess it: a raw text may repeat an id, hold none, or be a reply
 ## Confirmation
 
 - `session-invalid-calls.test.ts` and `session-invalid-calls.types.ts`.
+- `session-unchecked-replies.test.ts` and `session-unchecked-replies.types.ts`.
 - `session-raw-frames.test.ts` and `session-raw-frames.types.ts`.
 - `websocket-raw-frames.test.ts`: a raw exchange beside ordinary CALLs over a real socket, from each role on
   1.6, 2.0.1 and 2.1.

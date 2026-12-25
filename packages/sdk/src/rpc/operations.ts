@@ -89,7 +89,11 @@ export interface Operation<T> {
 
 /** An operation of `submitUnchecked`. */
 export interface UncheckedOperation<T> extends Operation<T> {
-  /** Why the validation refuses the request that was sent all the same. Absent when it is valid. */
+  /**
+   * Why the request is invalid, absent when it is valid. It is sent all the same,
+   * unless the binding cannot carry it: the outcome is then `invalid-payload`, with
+   * the same failure.
+   */
   readonly failure?: ValidationFailure<SessionVersion>;
 }
 

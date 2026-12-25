@@ -62,7 +62,9 @@ finds that exchange. The byte bounds of the session (the outbound queue, the eve
 streams) count the UTF-8 bytes of the text `encode` gives, whatever the binding.
 
 `encode` runs before the payload is checked and before the message waits its turn:
-a channel creates no network resource there.
+a channel creates no network resource there. With `unchecked`, for a reply that the handler gave
+[unchecked](rpc.md#relaxed-validation), it writes an error whose code or description the edition does
+not admit; a channel whose errors carry any code ignores it.
 
 `encode` may attach `meta` to what it returns: opaque to the engine, which hands it
 back as `head.meta` in the `write` of that same encoding, CALL, result or error. A

@@ -9,7 +9,13 @@ import { createEvents, messageTypes, observe as observeWith } from "./events.js"
 import type { SessionEvents } from "./events.js";
 import type { History } from "./history.js";
 import { check, createInbound, responseContext } from "./inbound.js";
-import type { Handler, Handling, InvalidCallHandler, PendingCall } from "./inbound.js";
+import type {
+  EncodedReply,
+  Handler,
+  Handling,
+  InvalidCallHandler,
+  PendingCall,
+} from "./inbound.js";
 import type {
   Channel,
   EncodedMessage,
@@ -21,7 +27,6 @@ import type {
 import { createObserver } from "./observation.js";
 import type { Observation } from "./observation.js";
 import type {
-  Operation,
   CallResultErrorFailure,
   CallResultErrorReceipt,
   RawFailure,
@@ -141,6 +146,8 @@ type Prepared =
 /** What an observation tells of a text besides its message. */
 interface ObservedText {
   readonly action: string | undefined;
+  /** Whether it was sent although the session finds it invalid. */
+  readonly tolerated?: boolean | undefined;
   /** Why its payload is invalid, when that did not refuse it. */
   readonly failure?: ValidationFailure<ActionScope["version"]> | undefined;
 }
@@ -149,8 +156,13 @@ interface ObservedText {
 const replacement = { code: "InternalError", description: "", details: {} } as const;
 
 /** An operation that never reached the scheduler. */
-function refusedOperation(messageId: string, error: SendFailure): Operation<Payload> {
+function refusedOperation(
+  messageId: string,
+  error: SendFailure,
+  unchecked = false,
+): UncheckedOperation<Payload> {
   return Object.freeze({
+    ...(unchecked && error.kind === "invalid-payload" && { failure: error.failure }),
     messageId,
     state: "failed",
     outcome: Promise.resolve({ ok: false, error } as const),
@@ -220,11 +232,11 @@ export function createEngine({
       messageType: messageTypes[kind],
       messageId: boundId(messageId),
     });
-    const { action, failure } = observed;
+    const { action, tolerated, failure } = observed;
     const code = "code" in message ? message.code : undefined;
     observe?.(
       { direction, kind, messageId, action, code, raw },
-      failure ? { kind: "tolerated", failure } : { kind: "valid" },
+      tolerated ? { kind: "tolerated", failure } : { kind: "valid" },
     );
   };
 
@@ -321,7 +333,7 @@ export function createEngine({
   /** Writes a message that waits for no reply, in its turn. */
   function post(
     message: OutboundMessage,
-    { raw, meta }: Pick<EncodedMessage, "raw" | "meta">,
+    { raw, meta, unchecked }: EncodedReply,
     /** That of the CALL that a reply answers, when it is known. */
     action: string | undefined,
     options?: Pick<OutboundText, "signal" | "writeMs" | "started">,
@@ -333,7 +345,7 @@ export function createEngine({
       ...(message.kind === "send" && { messageId: message.messageId }),
       queued: queued(message),
       refused: refused(message),
-      written: written(message, raw, { action }),
+      written: written(message, raw, { action, ...unchecked }),
     });
     return track(outcome);
   }
@@ -349,7 +361,7 @@ export function createEngine({
       return refusedOperation(messageId, { kind: "unsupported-action" });
     }
     const prepared = prepare(message, unchecked);
-    if (!prepared.ok) return refusedOperation(messageId, prepared.error);
+    if (!prepared.ok) return refusedOperation(messageId, prepared.error, unchecked);
     const { raw, payload, meta } = prepared.value;
     const { failure } = prepared;
     const operation = outbound.submit({
@@ -360,7 +372,7 @@ export function createEngine({
       context: { action, context: responseContext(action, payload) },
       queued: queued(message),
       refused: refused(message),
-      written: written(message, raw, { action, failure }),
+      written: written(message, raw, { action, tolerated: failure !== undefined, failure }),
     });
     if (!failure) return operation;
     const { outcome, cancel } = operation;
@@ -396,7 +408,7 @@ export function createEngine({
     scope,
     handlers,
     invalidCall: () => invalidCall,
-    encode: (message) => channel.encode(message),
+    encode: (message, unchecked) => channel.encode(message, unchecked),
     post(message, encoded, action, started) {
       try {
         return post(message, encoded, action, { started });

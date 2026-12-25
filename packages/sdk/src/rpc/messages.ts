@@ -149,8 +149,11 @@ export interface ChannelListener {
 
 /** Carries the messages of one connection. */
 export interface Channel {
-  /** Reads each value of the message once. Never throws: gives the cause. */
-  encode(message: OutboundMessage): Result<EncodedMessage, unknown>;
+  /**
+   * Never throws: gives the cause. `unchecked`: writes an error that the edition does
+   * not admit, for its code or its description, when the binding can carry it.
+   */
+  encode(message: OutboundMessage, unchecked?: boolean): Result<EncodedMessage, unknown>;
   /** As `Transport.write`; `head` names the message `raw` encodes. */
   write(raw: string, head?: MessageHead): Promise<void>;
   /** Sets the listener of the connection. */
