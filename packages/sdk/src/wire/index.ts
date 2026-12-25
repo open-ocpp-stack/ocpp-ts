@@ -32,3 +32,5 @@ export type {
   WireObservationMetadata,
 } from "./inspect.js";
 export { createWireInspector } from "./inspect.js";
+export type { Subprotocol } from "./subprotocol.js";
+export { subprotocolOf, versionOfSubprotocol } from "./subprotocol.js";
