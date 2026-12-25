@@ -1,5 +1,5 @@
 ---
-status: "proposed"
+status: "accepted"
 date: 2026-12-25
 decision-makers: Julien Herr
 ---
@@ -59,7 +59,7 @@ P4-201 and P4-21 unless said otherwise.
 
 ## Decision Outcome
 
-Proposed option: 1.
+Chosen option: 1, decided by the owner on 2026-12-25.
 
 | Situation                                                | Behavior                                                                        |
 | -------------------------------------------------------- | ------------------------------------------------------------------------------- |
