@@ -133,7 +133,9 @@ empty frame is not.
 `size` is always the length of the whole input, truncated or not, and in every
 capture mode. It is counted without allocating an encoded copy, by
 `Buffer.byteLength` where the runtime has it, as Node, Bun and Deno do, and by a scan of
-the text elsewhere. Both give the same number, lone surrogates included.
+the text elsewhere. Both give the same number, lone surrogates included. The choice
+is made once, when the inspector is created: a polyfill of `Buffer` counts if it is loaded
+before, and must count as `TextEncoder` does.
 
 The text is never parsed into a new string, re-encoded or normalised.
 Whitespace, key order, duplicate keys, unicode escapes, a lone surrogate, a
