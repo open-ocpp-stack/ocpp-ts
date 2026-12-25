@@ -39,13 +39,29 @@ function resultRefusal(
   return { kind: "call-result-error", messageId, code: rules[code] };
 }
 
+/** Response owed for a refused CALL or CALLRESULT whose id is read; other types are ignored. */
+function owedFor(
+  rules: Rules,
+  type: number,
+  messageId: string,
+  code: "wrapperCode" | "payloadCode",
+): AnyDue {
+  if (type === 2) return callError(messageId, rules[code]);
+  if (type === 3) return resultRefusal(rules, messageId, code);
+  return ignore;
+}
+
 /** Rows 1-2: the frame could not be read at all (P4 §4.2.3 "-1" rule; not specified on 1.6). */
 function unreadable(rules: Rules): AnyDue {
   return rules.unreadable ? callError(unreadableId, rules.unreadable.code) : ignore;
 }
 
-/** Row 5: the message id cannot be read, so the answer, if any, carries "-1". */
-function unreadableMessageId(rules: Rules, type: number): AnyDue {
+/**
+ * Row 5: an id that cannot be read is answered, if at all, with "-1". One that is
+ * only too long is read: its answer carries it, as "the exact same id" does (P4 §4.1.4).
+ */
+function refusedMessageId(rules: Rules, type: number, id: unknown): AnyDue {
+  if (isNonEmptyString(id)) return owedFor(rules, type, id, "wrapperCode");
   if (!rules.unreadable?.messageTypes.includes(type)) return ignore;
   if (type !== 3) return unreadable(rules);
   return { kind: "call-result-error", messageId: unreadableId, code: rules.unreadable.code };
@@ -107,20 +123,16 @@ function decode(raw: string, version: Version): DecodeResult<Version> {
       `Message type ${type} is not defined in OCPP ${version}`,
     );
   }
-  // Row 5: unreadable id (P4 §4.2.3, §4.3, P2-21 FR.06; empty or too long: not specified).
+  // Row 5: unreadable id (P4 §4.2.3, §4.3, P2-21 FR.06; empty: not specified), or
+  // one too long, which J16 and P4 §4.2.3 name among the uses of a CALLERROR.
   if (!isNonEmptyString(id) || id.length > maxMessageIdLength) {
     return fail(
       "invalid-message-id",
       `Message id is not a string of 1 to ${maxMessageIdLength} characters`,
-      unreadableMessageId(rules, type),
+      refusedMessageId(rules, type, id),
     );
   }
-  // Response owed for a refused CALL or CALLRESULT; other types are ignored.
-  const owed = (code: "wrapperCode" | "payloadCode"): AnyDue => {
-    if (type === 2) return callError(id, rules[code]);
-    if (type === 3) return resultRefusal(rules, id, code);
-    return ignore;
-  };
+  const owed = (code: "wrapperCode" | "payloadCode") => owedFor(rules, type, id, code);
   // Row 6: wrong element count; a 5-element CALL is signed where the version allows it.
   const signed = type === 2 && rules.signedCall && frame.length === signedCallArity;
   if (frame.length !== arity[type] && !signed) {

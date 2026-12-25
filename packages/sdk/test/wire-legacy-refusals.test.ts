@@ -130,7 +130,9 @@ describe("OCPP 1.2 and 1.5 message ids", () => {
     ] as const;
 
   it.each(onBoth(framesOf(id37)))("%s %s refuses 37 characters", (version, kind, frame) => {
-    expect(encodeRefusal(version, frame)).toBe("invalid-message-id");
+    // A CALLERROR is written with it: the answer to such a CALL.
+    if (kind === "CALLERROR") expect(encodeFrame(frame, { version }).ok).toBe(true);
+    else expect(encodeRefusal(version, frame)).toBe("invalid-message-id");
     if (kind === "CALL") return;
     const result = decodeFrame(JSON.stringify(frame), { version });
     expect(result).toMatchObject({

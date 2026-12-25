@@ -26,11 +26,8 @@ const everywhere: readonly Case[] = [
   ["CALL id of 37 characters (§4.1.4)", [2, tooLongId, "Heartbeat", {}], "invalid-message-id"],
   ["CALL numeric id (§4.1.4)", [2, 1, "Heartbeat", {}], "invalid-message-id"],
   ["CALLRESULT empty id (§4.1.4)", [3, "", {}], "invalid-message-id"],
-  [
-    "CALLERROR id of 37 characters (§4.1.4)",
-    [4, tooLongId, "GenericError", "", {}],
-    "invalid-message-id",
-  ],
+  ["CALLERROR empty id (§4.1.4)", [4, "", "GenericError", "", {}], "invalid-message-id"],
+  ["CALLRESULT id of 37 characters (§4.1.4)", [3, tooLongId, {}], "invalid-message-id"],
   ["CALL empty action", [2, "1", "", {}], "invalid-action"],
   ["CALL numeric action", [2, "1", 7, {}], "invalid-action"],
   ["CALL array payload", [2, "1", "Heartbeat", []], "invalid-payload"],
@@ -139,6 +136,31 @@ const common: readonly (readonly [label: string, frame: unknown])[] = [
   ["CALLERROR", [4, "162376037", "NotSupported", "SendLocalList.req not implemented", {}]],
   ["CALLERROR with GenericError", [4, "1", "GenericError", "", { field: "x" }]],
 ];
+
+// The answer owed to a CALL or a CALLRESULT whose id is too long carries it (#430).
+describe("encodeFrame of the answer to an over-long id", () => {
+  it.each(
+    versions.flatMap((version) =>
+      (version === "2.1" ? [2, 3] : [2]).map((type) => [version, type] as const),
+    ),
+  )("writes on %s what is owed to a type %i, which no one answers", (version, type) => {
+    const raw = JSON.stringify(type === 2 ? [2, tooLongId, "Heartbeat", {}] : [3, tooLongId, {}]);
+    const refused = decodeFrame(raw, { version });
+    if (refused.ok || refused.diagnostic.response.kind === "ignore") {
+      throw new Error("expected a refusal with an answer");
+    }
+    const { kind, messageId, code } = refused.diagnostic.response;
+    expect(messageId).toBe(tooLongId);
+    const answer = [kind === "call-error" ? 4 : 5, messageId, code, "", {}];
+    const encoded = encodeFrame(answer as never, { version });
+    if (!encoded.ok) throw new Error(encoded.message);
+    expect(JSON.parse(encoded.raw)).toEqual(answer);
+    expect(decodeFrame(encoded.raw, { version })).toMatchObject({
+      ok: false,
+      diagnostic: { reason: "invalid-message-id", response: { kind: "ignore" } },
+    });
+  });
+});
 
 type Accepted = readonly [version: Version, label: string, frame: unknown];
 

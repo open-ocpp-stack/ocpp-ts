@@ -146,7 +146,8 @@ const fault = (keyword: keyof typeof faults, instancePath: string, missingProper
   instancePath,
   keyword,
   ...(missingProperty !== undefined && { missingProperty }),
-  ...faults[keyword],
+  // A payload that is no object at all is not the PDU structure.
+  ...faults[keyword === "type" && instancePath === "" ? "additionalProperties" : keyword],
 });
 
 const validate = (

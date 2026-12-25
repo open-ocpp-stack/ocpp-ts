@@ -1,6 +1,7 @@
-// A CALLRESULT whose message id cannot be read, replayed over real WebSocket
+// A CALLRESULT whose message id cannot be read, or is too long, replayed over real WebSocket
 // sockets on the loopback (#112): 1.6 and 2.0.1 drop it (P4-201 §4.2.3, "is
-// allowed to drop"), 2.1 answers each with a CALLRESULTERROR "-1" (P2-21 FR.06).
+// allowed to drop"), 2.1 answers each with a CALLRESULTERROR (P2-21 FR.06), "-1", or
+// the id itself when it is only too long (#430).
 // Such a reply settles no CALL, and an error frame is never answered.
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
@@ -13,6 +14,8 @@ import { untyped } from "./session-peer.js";
 
 afterEach(closeAll);
 
+const longId = "r".repeat(37);
+
 /** The CALLRESULTs whose id is missing, empty, not a string, or over 36 characters. */
 const unreadableIds = [
   ["missing", "[3]"],
@@ -20,13 +23,15 @@ const unreadableIds = [
   ["a number", "[3,7,{}]"],
   ["null", "[3,null,{}]"],
   ["an object", "[3,{},{}]"],
-  ["37 characters long", `[3,"${"r".repeat(37)}",{}]`],
+  ["37 characters long", `[3,"${longId}",{}]`],
 ] as const;
 
-/** What `version` owes for `count` such CALLRESULTs: a CALLRESULTERROR "-1" each on 2.1. */
-const owed = (version: Version, count: number): string[] =>
+/** What `version` owes for such CALLRESULTs: a CALLRESULTERROR each on 2.1. */
+const owed = (version: Version, frames: readonly string[]): string[] =>
   version === "2.1"
-    ? Array.from({ length: count }, () => JSON.stringify([5, "-1", "RpcFrameworkError", "", {}]))
+    ? frames.map((frame) =>
+        JSON.stringify([5, frame.includes(longId) ? longId : "-1", "RpcFrameworkError", "", {}]),
+      )
     : [];
 
 /** The code of a CALL whose envelope is wrong (rows 6 and 7 of the decoder table). */
@@ -47,14 +52,14 @@ describe.each(sides)("an SDK %s", (_name, open) => {
       "answers a CALLRESULT whose id is %s as its edition owes",
       async (_, frame) => {
         const peer = await open(version);
-        expect(await replay(peer, [frame])).toStrictEqual(owed(version, 1));
+        expect(await replay(peer, [frame])).toStrictEqual(owed(version, [frame]));
       },
     );
 
     it("answers each of 20 such CALLRESULTs once on 2.1, and none elsewhere", async () => {
       const peer = await open(version);
       const frames = Array.from({ length: 20 }, (_, index) => unreadableIds[index % 6]![1]);
-      expect(await replay(peer, frames)).toStrictEqual(owed(version, 20));
+      expect(await replay(peer, frames)).toStrictEqual(owed(version, frames));
     });
 
     it("never answers the error frames its peer echoes, so two peers cannot loop", async () => {
@@ -68,8 +73,13 @@ describe.each(sides)("an SDK %s", (_name, open) => {
         return echoes;
       });
       // A CALL with a wrong action owes a CALLERROR on every edition.
-      const frames = ["[3,7,{}]", '[2,"l1","",{}]', '[3,"",{}]'];
-      const answers = [owed(version, 1), callError("l1", wrapperCode(version)), owed(version, 1)];
+      const frames = ["[3,7,{}]", '[2,"l1","",{}]', '[3,"",{}]', `[2,"${longId}","Reset",{}]`];
+      const answers = [
+        owed(version, [frames[0]!]),
+        callError("l1", wrapperCode(version)),
+        owed(version, [frames[2]!]),
+        callError(longId, wrapperCode(version)),
+      ];
       expect(await replay(peer, frames)).toStrictEqual(answers.flat());
       // Each round bounds the echoes of the one before with its sentinel.
       for (let round = 1; round <= 5; round += 1) {
@@ -88,7 +98,7 @@ describe.each(sides)("an SDK %s", (_name, open) => {
       const operation = untyped(submit, peer.session, action, {}) as Operation<unknown>;
       const id = await sentCall(peer);
       const frames = unreadableIds.map(([, frame]) => frame);
-      expect(await replay(peer, frames)).toStrictEqual(owed(version, frames.length));
+      expect(await replay(peer, frames)).toStrictEqual(owed(version, frames));
       expect(operation.state).toBe("awaiting-response");
       peer.send(JSON.stringify([3, id, response]));
       await expect(operation.outcome).resolves.toEqual({ ok: true, value: response });

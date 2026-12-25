@@ -248,3 +248,28 @@ settles no CALL), `session-call-result-error.test.ts` (no CALL is given the
 id `"-1"`), `websocket-malformed-frames.test.ts` and
 `websocket-unreadable-id.test.ts` (real sockets, both roles, per edition, with
 no error loop and a pending CALL left to its own reply).
+
+## Amendment 2026-12-25: an id that is too long is answered with itself (#430)
+
+Until this amendment, a message id over 36 characters was treated as one that cannot be
+read: ignored on 1.6, answered `"-1"` on 2.x. The sender could not tell which of its CALLs
+was refused, or, on 1.6, that one was. Row 5b of the
+[decoder decisions](../ocpp-j-codec.md#decoder-decisions) now shows:
+
+- **The frame is still refused**, as `invalid-message-id`: 36 characters is the limit of J16
+  and P4 §4.1.4, and no handler sees the CALL.
+- **A CALL is answered with a CALLERROR that carries its id**, `FormationViolation` on 1.6,
+  1.5 and 1.2, `RpcFrameworkError` on 2.x, the codes of a wrong element count. J16 and P4
+  §4.2.3 list "unique identifier too long" among the uses of a CALLERROR, and the id of the
+  answer is "the exact same id" as the CALL's. `"-1"` is for an id that "cannot be read".
+- **A 2.1 CALLRESULT is answered with a CALLRESULTERROR that carries its id** (P2-21 FR.06,
+  P4-21 §4.1.4). A CALLRESULT of 1.6 or 2.0.1 is still dropped.
+
+`encodeFrame` therefore accepts an id over 36 characters in the error frames, 4 and 5, and in
+no other. `decodeFrame` refuses such a frame, and never answers it, so two endpoints
+cannot loop. A sender that made the long id reads it back, or drops it, by its own rules.
+
+Truncating the id was rejected: it could be that of another CALL. Accepting the long id was
+too: the SDK would then hand a handler a message the standard forbids, and its own answers
+would break the limit in every frame. Among the implementations read, ocpp-go echoes the id,
+CitrineOS and SteVe do not check the length, and libocpp of EVerest answers `"-1"`.

@@ -20,6 +20,8 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 
 ### Changed
 
+- A message id over 36 characters is answered with that id ([#430](https://github.com/open-ocpp-stack/ocpp-ts/issues/430)), so that its sender can tell which CALL was refused: CALLERROR `FormationViolation` on 1.6 (and 1.2 and 1.5), which was silent, and `RpcFrameworkError` on 2.x, which carried `"-1"`; a CALLRESULT of 2.1 likewise with a CALLRESULTERROR. The frame is still refused, and an id that cannot be read is still answered `"-1"`. `encodeFrame` accepts such an id in the error frames, 4 and 5, only. See [OCPP-J codec](docs/ocpp-j-codec.md#decoder-decisions).
+- A payload that is `null`, an array or a scalar has the code of a session in the validator too ([#429](https://github.com/open-ocpp-stack/ocpp-ts/issues/429)): `FormationViolation` on 1.6, `ProtocolError` on 2.x, category `structure`, where `validate` gave `TypeConstraintViolation`. Every mapping that the standard leaves open now has its reason, beside what four implementations do. See [validation](docs/validation.md#why-these-codes).
 - The wire inspector costs little more than the decoding on Node and Bun ([#416](https://github.com/open-ocpp-stack/ocpp-ts/issues/416)): 1.0 to 1.1 times `decodeFrame` on an 8 KB frame, where it cost 2.0 to 2.5 times. The runtime counts the bytes of `size`; the scan stays for browsers and for a text to cut. The observations are the same. See [wire inspection](docs/wire-inspection.md#cost).
 
 ### Fixed

@@ -28,7 +28,10 @@ type EngineKeyword =
   | "maxDepth"
   | "maxIssues";
 
-/** Category of each engine keyword. */
+/**
+ * Category of each engine keyword. A `type` failure of the payload itself, `null`
+ * included, is a `structure` one: the validator decides it by its path (#429).
+ */
 export const keywordCategories = deepFreeze({
   additionalProperties: "structure",
   required: "occurrence",
@@ -75,6 +78,7 @@ const legacyCategoryCodes = {
  *   by the standard: GenericError ("any other error") and NotImplemented
  *   ("action not known by receiver") are this SDK's choice, as are the
  *   occurrence, type and value rows' keyword assignment.
+ *   `docs/validation.md`, "Why these codes", gives the reason of each.
  */
 export const categoryCodes = deepFreeze({
   "1.2": legacyCategoryCodes,

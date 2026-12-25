@@ -114,7 +114,11 @@ function check(atypical: Atypical, version: Version, valid: boolean) {
   expect(reread(), "a value is read again").toBe(false);
   if (encoded.ok) {
     const decoded = decodeFrame(encoded.raw, { version });
-    if (!isDeepStrictEqual(decoded, { ok: true, raw: encoded.raw, frame: projection })) {
+    // An error frame may carry the over-long id it answers, which no decoder takes (#430).
+    const [type, id] = projection as readonly unknown[];
+    if ((type === 4 || type === 5) && typeof id === "string" && id.length > 36) {
+      expect(decoded).toMatchObject({ ok: false, diagnostic: { reason: "invalid-message-id" } });
+    } else if (!isDeepStrictEqual(decoded, { ok: true, raw: encoded.raw, frame: projection })) {
       throw new Error(`Expected ${fc.stringify(projection)}, got ${fc.stringify(decoded)}`);
     }
   } else {

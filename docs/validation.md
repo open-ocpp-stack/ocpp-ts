@@ -40,8 +40,11 @@ its registration asks for it on OCPP 1.6, and the CustomData
 - `validate` and `safeParse` never throw for JSON data, that is any value
   `JSON.parse` can return. A payload built in code with a throwing getter or a
   `Proxy` can still throw while it is read.
-- A `null` payload is invalid, though OCPP-J allows it on the wire for an empty one: a
-  schema describes an object. A [passive observer](wire-inspection.md#validating-the-payloads)
+- A `null` payload is refused by a policy of the SDK, strict validation, and not by a rule of OCPP.
+  J16 §4.2.1 and §4.2.2, and P4 §4.1.5, allow both `null` and `{}` for a message without a payload
+  and only recommend `{}`; the schemas, which the validators apply, describe an object. Its category is `structure`, like that of any payload that is
+  not an object, and its code that of a [session](rpc.md#answers): `FormationViolation` on
+  1.6, `ProtocolError` on 2.x. A [passive observer](wire-inspection.md#validating-the-payloads)
   validates `payload ?? {}`.
 - `failure.code` is the code of the first diagnostic.
 - On OCPP 1.2 and 1.5, a success of `validate` or `safeParse` may also carry
@@ -70,7 +73,8 @@ Sources: J16 = OCPP-J 1.6 §4.2.3 Table 7; P4-201 = OCPP 2.0.1 Part 4 §4.3
 Table 8; P4-21 = OCPP 2.1 Part 4 §4.3 Table 9. The standard defines the codes
 and a one-line meaning each; it never maps a schema keyword or an
 authorization failure to a code. « Not specified » marks a mapping that is
-this SDK's choice, read from the code's meaning.
+this SDK's choice, read from the code's meaning; each has its reason
+[below](#why-these-codes).
 
 OCPP 1.2 and 1.5 have the error codes of 1.6, by the choice of
 [ADR 0008](decisions/0008-derived-json-binding-for-ocpp-12-and-15.md#frames): no
@@ -79,9 +83,9 @@ below applies to them.
 
 | Category                | Engine keywords                                         | 1.6                            | 2.0.1 and 2.1                   | Mapping                                                |
 | ----------------------- | ------------------------------------------------------- | ------------------------------ | ------------------------------- | ------------------------------------------------------ |
-| `structure`             | `additionalProperties`                                  | `FormationViolation`           | `ProtocolError`                 | the tables' wording, « not conform the PDU structure » |
+| `structure`             | `additionalProperties`, `type` of the payload itself    | `FormationViolation`           | `ProtocolError`                 | the tables' wording, « not conform the PDU structure » |
 | `occurrence`            | `required`, `minItems`, `maxItems`                      | `OccurenceConstraintViolation` | `OccurrenceConstraintViolation` | not specified                                          |
-| `type`                  | `type`, `format`                                        | `TypeConstraintViolation`      | `TypeConstraintViolation`       | not specified                                          |
+| `type`                  | `type` of a field, `format`                             | `TypeConstraintViolation`      | `TypeConstraintViolation`       | not specified                                          |
 | `value`                 | `enum`, `maxLength`, `minimum`, `maximum`, `multipleOf` | `PropertyConstraintViolation`  | `PropertyConstraintViolation`   | not specified                                          |
 | `limit`                 | `maxDepth`, `maxIssues` (engine bounds)                 | `GenericError`                 | `GenericError`                  | not specified                                          |
 | `unknown-action`        | no schema / not in the catalog                          | `NotImplemented`               | `NotImplemented`                | not specified (« not known by receiver »)              |
@@ -107,6 +111,37 @@ below applies to them.
   response, which OCPP 1.6 core §4.3 says SHALL not be present.
 - The tables are data in `packages/sdk/src/validation/codes.ts`, one row per
   version.
+
+### Why these codes
+
+No text settles these mappings, and the tests of the certification do not either: OCPP
+2.0.1 and 2.1 Part 6 name none of the codes of the validator. Implementations do not agree
+(read on 2026-12-25, SteVe `853e413`, CitrineOS `4fd7599`, mobilityhouse/ocpp `636562e`,
+ocpp-rpc `9a8ef4a`):
+
+| What is wrong         | SteVe                         | CitrineOS                                             | mobilityhouse/ocpp        | ocpp-rpc                       |
+| --------------------- | ----------------------------- | ----------------------------------------------------- | ------------------------- | ------------------------------ |
+| Missing property      | `PropertyConstraintViolation` | `FormationViolation` on 1.6, `FormatViolation` on 2.x | `ProtocolError`           | `OccurenceConstraintViolation` |
+| Additional property   | accepted                      | the same                                              | `FormatViolation`         | `PropertyConstraintViolation`  |
+| Wrong type of a field | `PropertyConstraintViolation` | the same                                              | `TypeConstraintViolation` | `TypeConstraintViolation`      |
+| Text too long         | `PropertyConstraintViolation` | the same                                              | `TypeConstraintViolation` | `FormatViolation`              |
+
+A peer therefore cannot rely on the exact code, and neither should an application. The SDK
+follows the one-line meanings of the tables:
+
+| Mapping                                                   | Reason                                                                                                                                                                                                                     |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `additionalProperties` → `structure`                      | The PDU has no such field: « not conform the PDU structure » is `FormationViolation` in J16 and `ProtocolError` in P4. `FormatViolation` of 2.x is « syntactically incorrect », and the JSON is correct.                   |
+| `type` of the payload → `structure`                       | A payload that is `null`, an array or a scalar has no field at all to be of a wrong type. The code is that of the codec for an array or a scalar (row 8 of its [decisions](ocpp-j-codec.md#decoder-decisions)).            |
+| `required` → `occurrence`                                 | A required field has the cardinality 1..1 in Part 2, and occurs zero times: « at least one of the fields violates occurrence constraints ».                                                                                |
+| `minItems`, `maxItems` → `occurrence`                     | They are the cardinality of a list, such as 1..\*. P2-201 B06.FR.16, B08.FR.17 and N06.FR.06 give this code for a list with more elements than the station allows.                                                         |
+| `type` of a field → `type`                                | The table's own example: « "somestring": 12 ».                                                                                                                                                                             |
+| `format` → `type`                                         | The only formats are `date-time` and `uri`: `dateTime` is a primitive data type of OCPP, so a text that is no date breaks a data type, not a range of values.                                                              |
+| `enum` → `value`                                          | « at least one field contains an invalid value ». The 1.6 errata sheet asks for `PropertyConstraintViolation` when `chargingRateUnit` is neither `A` nor `W` (§3.24, and §3.38 for any enumeration of a charging profile). |
+| `maxLength`, `minimum`, `maximum`, `multipleOf` → `value` | The field has its data type, and a value outside what its description allows. `TypeConstraintViolation` would also be read from `CiString20Type`, a type with a length; the SDK keeps one code for every bound of a value. |
+| `limit` → `GenericError`                                  | The engine stopped before the verdict: the payload is not known to break a rule, and no code says so. « Any other error not covered by the more specific error codes ».                                                    |
+| `unknown-action` → `NotImplemented`                       | « Requested Action is not known by receiver ».                                                                                                                                                                             |
+| The three others → `NotSupported`                         | « Requested Action is recognized but not supported by the receiver »: the action exists, and this receiver does not take it on this binding, in this frame or from this role.                                              |
 
 ## Malformed messages
 

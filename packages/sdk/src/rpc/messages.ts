@@ -50,8 +50,9 @@ export interface RefusedMessage {
   readonly longError?: Omit<ErrorMessage<"error">, "kind" | "messageId">;
   /**
    * The reply that the peer is owed. Nothing is owed without it. A CALLRESULTERROR
-   * is owed only for the reply to a CALL, which the binding cannot tell, or, with
-   * id "-1", for a CALLRESULT whose id cannot be read (`invalid-message-id`).
+   * is owed only for the reply to a CALL, which the binding cannot tell, or for a
+   * CALLRESULT that no CALL can have (`invalid-message-id`): with id "-1" when its
+   * own cannot be read, or with its own when that is only too long.
    */
   readonly due?: Pick<ErrorMessage<"error" | "result-error">, "kind" | "messageId" | "code">;
 }

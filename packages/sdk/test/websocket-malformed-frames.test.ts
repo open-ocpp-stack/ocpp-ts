@@ -168,20 +168,24 @@ describe.each(sides)("an SDK %s", (_name, open) => {
     'answers a CALLRESULT whose id cannot be read with "-1" on 2.1 and ignores it on 1.6 and 2.0.1 (%s)',
     async (version) => {
       const peer = await open(version);
-      const frames = ["[3,7,{}]", '[3,"",{}]', `[3,"${"r".repeat(37)}",{}]`];
+      const frames = ["[3,7,{}]", '[3,"",{}]'];
       expect(await replay(peer, frames)).toStrictEqual(unreadableResult(version, frames.length));
     },
   );
 
-  it.each(versions)("treats an id over 36 characters as unreadable (%s)", async (version) => {
-    const peer = await open(version);
-    const longest = "i".repeat(36);
-    const frames = [`[2,"${"i".repeat(37)}","",{}]`, `[2,"${longest}","",{}]`];
-    expect(await replay(peer, frames)).toStrictEqual([
-      ...unreadable(version, 1),
-      callError(longest, wrapperCode(version)),
-    ]);
-  });
+  it.each(versions)(
+    "answers a CALL whose id is over 36 characters with that id (%s)",
+    async (version) => {
+      const peer = await open(version);
+      const longest = "i".repeat(36);
+      const tooLong = "i".repeat(37);
+      const frames = [`[2,"${tooLong}","Heartbeat",{}]`, `[2,"${longest}","",{}]`];
+      expect(await replay(peer, frames)).toStrictEqual([
+        callError(tooLong, wrapperCode(version)),
+        callError(longest, wrapperCode(version)),
+      ]);
+    },
+  );
 
   it.each(versions)(
     "keeps the session open after each refusal: a valid CALL is still answered (%s)",

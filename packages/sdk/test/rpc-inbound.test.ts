@@ -138,7 +138,7 @@ describe.each(editions)("incoming messages on %s", (version) => {
       "a long id",
       [2, longId, "Reset", {}],
       { reason: "invalid-message-id", messageType: 2, messageId: cutId },
-      unreadable,
+      [error(wrapperCode, longId)],
     ],
     [
       "a CALLRESULT without an id",
@@ -150,7 +150,7 @@ describe.each(editions)("incoming messages on %s", (version) => {
       "a CALLRESULT with a long id",
       [3, longId, accepted],
       { reason: "invalid-message-id", messageType: 3, messageId: cutId },
-      unreadableResult,
+      version === "2.1" ? [[5, longId, "RpcFrameworkError", "", {}]] : [],
     ],
     [
       "a short CALL",

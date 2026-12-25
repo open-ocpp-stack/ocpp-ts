@@ -529,9 +529,9 @@ fails one is dropped:
    CALL is ignored, and another CALL is refused;
 2. the session may receive its action (`authorizeAction`, with the registries of the
    offer);
-3. its payload is a JSON object. The codec also accepts `null`, which J16 Table 4 and
-   P4 §4.1.5 mention as a JSON notation for no payload: the session refuses it
-   (implementation policy);
+3. its payload is a JSON object. J16 §4.2.1 and §4.2.2, and P4 §4.1.5, allow `null` as well
+   when there is no payload, and only recommend `{}`; the codec accepts it. That the session refuses
+   it is the strict validation policy of the SDK, not a requirement of OCPP;
 4. its payload is valid, or the rules of the offer make it so
    ([compatibility](#compatibility), never for a SEND);
 5. it has a handler. When the endpoint has [middleware](#middleware), the handler is looked up
@@ -558,6 +558,8 @@ payload that its public type admits.
 | Text that is not JSON, or a CALL without a usable id                                                        | none                           | `RpcFrameworkError`, id `"-1"` | as 2.0.1                                        | P4 §4.2.3: "When also the MessageId cannot be read, the CALLERROR SHALL contain "-1" as MessageId". The code is that of P4 §4.3 for "MessageId could not be read". 1.6: implementation policy.                                                                                                                                                                                                |
 | JSON that is not an array                                                                                   | none                           | `RpcFrameworkError`, id `"-1"` | as 2.0.1                                        | Implementation policy.                                                                                                                                                                                                                                                                                                                                                                        |
 | CALLRESULT without a usable id                                                                              | none                           | none                           | CALLRESULTERROR `RpcFrameworkError`, id `"-1"`  | 2.0.1: P4-201 §4.2.3, "the system is allowed to drop the message"; FR.03 names requests only. 2.1: P2-21 FR.06, "SHALL respond with a RPC Framework: CALLRESULTERROR"; the id `"-1"` is an SDK interpretation, since P4-21 §4.2.3 defines it for a CALLERROR and §4.1.4 asks for the id of the CALLRESULT ([ADR 0005](decisions/0005-versioned-ocpp-j-codec.md)). 1.6: implementation policy. |
+| CALL whose id is over 36 characters                                                                         | `FormationViolation`, that id  | `RpcFrameworkError`, that id   | as 2.0.1                                        | J16 and P4 §4.2.3 list "unique identifier too long" among the uses of a CALLERROR. The id can be read, so the answer carries it and the sender can correlate it. The code is implementation policy.                                                                                                                                                                                           |
+| CALLRESULT whose id is over 36 characters                                                                   | none                           | none                           | CALLRESULTERROR `RpcFrameworkError`, that id    | As the row above for 1.6 and 2.0.1. 2.1: P2-21 FR.06, and P4-21 §4.1.4, "MUST be equal to that of the CALLRESULT message".                                                                                                                                                                                                                                                                    |
 | Message type number that the edition does not define                                                        | none                           | none                           | none                                            | J16 §4.1.3: "When a server receives a message with a Message Type Number not in this list, it SHALL ignore the message payload". P4 §4.1.3 says so of "a system", and E201 §4.1 and E21 §4.1 add that the intention was to ignore the entire message. A type that is not an integer: implementation policy.                                                                                   |
 | CALL with a wrong number of elements, or with a malformed action                                            | `FormationViolation`           | `RpcFrameworkError`            | `RpcFrameworkError`                             | 2.x: P2-201 and P2-21 FR.03, "SHALL respond with a RPC Framework: CALLERROR"; code by its description in P4 §4.3. 1.6: implementation policy.                                                                                                                                                                                                                                                 |
 | Another CALL whose id is that of a CALL being handled, not a [copy](#duplicate-ids) of it                   | `GenericError`                 | `GenericError`                 | `GenericError`                                  | J16, P4-201 and P4-21 §4.2.3 list it among the uses of a CALLERROR, with no code and no modal verb. The code is implementation policy.                                                                                                                                                                                                                                                        |
@@ -1474,7 +1476,7 @@ New event types may be added in a minor release: a `switch` on `type` keeps a de
   of `call-result-error` is a code of 2.1 or `non-standard`, never another string of the peer.
   The payloads of `compatibility`, and the code as sent, the description and the details of
   `call-result-error`, go to the [capture](#captured-content) only.
-- The peer's id of a `refused-frame` is cut after the 36 UTF-16 code units of a message id
+- The peer's id of a `refused-frame`, and of the answer the session gives it, is cut after the 36 UTF-16 code units of a message id
   (J16 §4.1.4, P4 §4.1.4), then marked with `…`, one code unit beyond them: an id too long has
   37, or 36 when a surrogate pair across the cut is left out whole. Every other `messageId` was read by the codec
   within that limit, or is the session's own. The `action` of `handler-error`,
@@ -1659,7 +1661,7 @@ export async function watch(): Promise<number> {
 - An event carries no payload: a diagnostic keeps only its `keyword`, `category`, `code` and
   `rule`, and what the peer sent goes only to the `capture` of an offer, right after the
   event, which the stream does not hold. Most strings a peer chooses are bounded before any
-  event, as [events](#events) says: the message id of a `refused-frame` has 37 UTF-16 code
+  event, as [events](#events) says: the message id of a `refused-frame`, or of its answer, has 37 UTF-16 code
   units at most, every other message id 36 (J16 §4.1.4, P4 §4.1.4), and the identity of a
   2.0.1 or 2.1 station 48 characters (J201 §3.1.1, J21 §3.1.1).
 - Some strings have no length limit in the SDK by default, and only `bufferBytes` bounds what
