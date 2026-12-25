@@ -95,7 +95,7 @@ record.
     the listener. A station gets each of its sessions, reconnections included, through the
     `onSession` of `connectWebSocket` (#438), before the session reads a frame: a station
     that missed its handlers there would refuse the CALLs of its CSMS, so what `onSession`
-    throws closes the connection and the connector.
+    throws closes the connection and the connector, and drops the frames already received.
 
   `ws` and `@types/ws` are development dependencies only. `scripts/check-boundaries.mjs`
   decides where a `node:*` import is allowed, and is extended, never bypassed.

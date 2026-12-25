@@ -66,8 +66,8 @@ export interface Opening {
  * 1011, and no connection was told. What the opening of its session throws,
  * once `connection-opened` was told: the session is ended, and the connection
  * closed with 1011, which `connection-closed` ends. What `onSession` throws, and a
- * TypeError when it gives a promise, whose end no frame waits for: the connection is
- * closed with 1011.
+ * TypeError when it gives a promise or another thenable, whose end no frame waits for: the
+ * connection is closed with 1011, and its session is given none of the frames received.
  */
 export function openConnection(
   endpoint: EndpointInternals,
@@ -228,12 +228,14 @@ export function openConnection(
   if (onSession !== undefined && machine.state === "open") {
     try {
       const given = onSession(session, Object.freeze({ connectionId, identity }));
-      if (given instanceof Promise) {
+      if (typeof (given as PromiseLike<unknown> | null | undefined)?.then === "function") {
         // What it rejects with has nowhere to go: the TypeError tells enough.
-        given.catch(() => {});
+        Promise.resolve(given).catch(() => {});
         throw new TypeError("The onSession of a connection must not be asynchronous");
       }
     } catch (error) {
+      // The frames that came with the handshake would reach the handlers it registered.
+      bridged.discard();
       connection.close(1011);
       throw error;
     }

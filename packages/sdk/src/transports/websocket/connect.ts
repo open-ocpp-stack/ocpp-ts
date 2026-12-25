@@ -53,7 +53,8 @@ export interface ConnectWebSocketOptions<
    * reconnections, and with what the events carry of its connection. It comes after the
    * `session-opened` and before the session reads a frame: its handlers are registered
    * here. It must not be asynchronous. What it throws, or a `TypeError` when it returns a
-   * promise, closes the connection with 1011 and the connector for good:
+   * promise or another thenable, closes the connection with 1011 and the connector for
+   * good, and the session reads none of the frames already received:
    * `connectWebSocket` rejects with it on the first connection, and `close(connection)`
    * on a later one.
    */

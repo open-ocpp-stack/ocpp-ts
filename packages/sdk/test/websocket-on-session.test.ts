@@ -1,5 +1,8 @@
 // The `onSession` of a station (#438): each session it opens, reconnections included, has
 // its handlers before it reads a frame.
+import { createServer } from "node:http";
+import { runInNewContext } from "node:vm";
+
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import WebSocket, { WebSocketServer } from "ws";
@@ -74,6 +77,48 @@ describe("over a real socket, whose CSMS speaks first", () => {
   });
 });
 
+describe("over a real socket, whose onSession throws", () => {
+  it.each([
+    ["wsClient", () => wsClient(WebSocket)] as const,
+    ["globalClient", () => globalClient()] as const,
+  ])("with %s, no CALL that came first is handled", async (_, client) => {
+    const received: string[] = [];
+    const codes: number[] = [];
+    const peer = new WebSocketServer({ noServer: true });
+    const server = createServer();
+    later(() => new Promise<void>((resolve) => server.close(() => resolve())));
+    later(() => peer.clients.forEach((socket) => socket.terminate()));
+    server.on("upgrade", (request, tcp, head) => {
+      // The CALL in the segment of the handshake: the earliest that it can come.
+      tcp.cork();
+      peer.handleUpgrade(request, tcp, head, (socket) => {
+        socket.on("message", (data) => received.push(String(data)));
+        socket.on("close", (code) => codes.push(code));
+        socket.send(JSON.stringify([2, "a", "Reset", { type: "Soft" }]));
+      });
+      tcp.uncork();
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as { port: number };
+    let handled = 0;
+    const connecting = connectWebSocket(createStation({ offers: [offer16] }), {
+      url: `ws://127.0.0.1:${port}`,
+      identity: "CP1",
+      client: client(),
+      onSession(session) {
+        onCall(session, "Reset", () => {
+          handled += 1;
+          return { status: "Accepted" };
+        });
+        throw new Error("no");
+      },
+    });
+    await expect(connecting).rejects.toThrow(new Error("no"));
+    await until(() => codes.length === 1, 5000);
+    expect({ handled, received }).toEqual({ handled: 0, received: [] });
+  });
+});
+
 describe("onSession", () => {
   it("comes after session-opened, with the session of the handle", async () => {
     const order: unknown[] = [];
@@ -122,29 +167,73 @@ describe("onSession", () => {
       () => Promise.reject(new Error("lost")),
       new TypeError("The onSession of a connection must not be asynchronous"),
     ],
+    [
+      "gives the promise of another realm",
+      (): unknown => runInNewContext('Promise.reject(new Error("lost"))'),
+      new TypeError("The onSession of a connection must not be asynchronous"),
+    ],
+    [
+      "gives a thenable",
+      () => ({ then: (_: unknown, reject: (error: Error) => void) => reject(new Error("lost")) }),
+      new TypeError("The onSession of a connection must not be asynchronous"),
+    ],
+    [
+      "gives a thenable that throws",
+      () => ({
+        then() {
+          throw new Error("lost");
+        },
+      }),
+      new TypeError("The onSession of a connection must not be asynchronous"),
+    ],
   ])("that %s closes the connection and the connector", async (_, fail, error) => {
+    // The CSMS sent a CALL with its answer to each handshake.
+    const calls = ['[2,"a","Reset",{"type":"Soft"}]'];
+    let handled = 0;
+    const handle = (session: unknown) =>
+      untyped(onCall, session, "Reset", () => {
+        handled += 1;
+        return accepted;
+      });
+
     // On the first connection.
-    const first = reconnectingConnector({ onSession: fail });
+    const first = reconnectingConnector({
+      first: calls,
+      onSession(session) {
+        handle(session);
+        return fail();
+      },
+    });
     const connecting = first.connect();
     const refused = first.open(0);
     await expect(connecting).rejects.toThrow(error);
     await first.flush();
     expect(refused.closes).toEqual([1011]);
     expect(first.scheduled()).toEqual([]);
+    expect(handled).toBe(0);
     // Its identity is free.
     void first.connect().catch(() => {});
     expect(first.opened).toHaveLength(2);
 
     // On a reconnection.
     let sessions = 0;
-    const onSession = () => ((sessions += 1) > 1 ? fail() : undefined);
-    const { time, connection, socket, open, flush, told } = await connectedConnector({ onSession });
+    const { time, connection, socket, open, flush, told } = await connectedConnector({
+      first: calls,
+      onSession(session) {
+        handle(session);
+        return (sessions += 1) > 1 ? fail() : undefined;
+      },
+    });
+    await flush();
+    // That of the connection whose `onSession` returned.
+    expect(handled).toBe(1);
     socket.ends(1006, false);
     await flush();
     await time.advance(1000);
     const next = open(1);
     await flush();
     expect(next.closes).toEqual([1011]);
+    expect(handled).toBe(1);
     expect(connection.state).toBe("closed");
     expect(told.at(-1)).toMatchObject({ type: "connection-closed", code: 1011 });
     await expect(close(connection)).rejects.toThrow(error);

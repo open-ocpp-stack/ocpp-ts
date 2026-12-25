@@ -38,8 +38,11 @@ export function fakeClient() {
   return { client, opened };
 }
 
-/** A socket the server opened with `protocol`; its peer answers a close, or ends it. */
-export function clientSocket(protocol = "ocpp1.6") {
+/**
+ * A socket the server opened with `protocol`, whose peer sent `first` with its answer to
+ * the handshake; the peer answers a close, or ends it.
+ */
+export function clientSocket(protocol = "ocpp1.6", first: readonly string[] = []) {
   let peer: SocketListener | undefined;
   const closes: number[] = [];
   const socket: ClientSocket = {
@@ -50,7 +53,10 @@ export function clientSocket(protocol = "ocpp1.6") {
       closes.push(code);
       queueMicrotask(() => peer?.close(code, true));
     },
-    listen: (listener) => void (peer = listener),
+    listen(listener) {
+      peer = listener;
+      for (const text of first) listener.text(text);
+    },
   };
   return { socket, closes, ends: (code: number, clean: boolean) => peer?.close(code, clean) };
 }
@@ -162,6 +168,8 @@ export function reconnectingConnector(
       session: unknown,
       connection: { readonly connectionId: string },
     ) => unknown;
+    /** What the peer sends on each connection with its answer to the handshake. */
+    readonly first?: readonly string[];
   } = {},
 ) {
   const time = createVirtualTime();
@@ -185,7 +193,7 @@ export function reconnectingConnector(
     });
   /** Opens the handshake `index` with a new socket. */
   const open = (index: number) => {
-    const made = clientSocket();
+    const made = clientSocket(undefined, options.first);
     opened[index]?.done({ kind: "open", socket: made.socket });
     return made;
   };

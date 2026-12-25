@@ -177,7 +177,11 @@ export function bridgeSocket(
      */
     readonly closeBoundMs?: number;
   },
-): Transport & { close(code?: number): void } {
+): Transport & {
+  close(code?: number): void;
+  /** Drops the texts received that the listener was not given: it is only told the end. */
+  discard(): void;
+} {
   const { scheduler } = options;
   const limits = { ...defaults, ...options.limits };
   const frames: string[] = [];
@@ -387,5 +391,6 @@ export function bridgeSocket(
       for (let calls = frames.length + (end ? 1 : 0); calls > 0; calls -= 1) wake();
     },
     close: (code: number = codes.local) => closeBy("local", code),
+    discard: () => void frames.splice(0),
   });
 }

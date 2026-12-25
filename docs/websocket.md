@@ -147,7 +147,8 @@ if (connected.ok) {
   ```
 
   It must not be asynchronous, since no frame waits for it: start a call from it with `void`. When it throws, or returns a
-  promise, the connection closes with 1011 and the connector for good: `connectWebSocket` rejects with the
+  promise or another thenable, the connection closes with 1011 and the connector for good, and no frame
+  already received reaches the handlers it registered: `connectWebSocket` rejects with the
   error on the first connection, and `close(connection)` on a later one. It is not called when an event
   listener closed the connection from its opening events.
 
