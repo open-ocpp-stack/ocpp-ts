@@ -4,7 +4,7 @@ import type { Server } from "node:http";
 
 import WebSocket, { WebSocketServer } from "ws";
 
-import { createCsms, createStation } from "../src/index.js";
+import { createCsms, createStation, onCall } from "../src/index.js";
 import type { HandshakeFailure, Result } from "../src/index.js";
 import { globalClient } from "../src/transports/websocket/adapters/global-client.js";
 import { wsClient } from "../src/transports/websocket/adapters/ws-client.js";
@@ -52,6 +52,19 @@ export type Failures = Expect<
 export type States = Expect<
   Equal<ConnectorState, "connecting" | "connected" | "reconnect-wait" | "closed">
 >;
+// Each session of the station, typed by its offers.
+void connectWebSocket(station, {
+  url: "wss://csms.example/ocpp",
+  identity: "CP1",
+  onSession(session) {
+    type Given = typeof session;
+    const same: Expect<Equal<Given, Connection["session"]>> = true;
+    void same;
+    if (session.version === "1.6") onCall(session, "Reset", () => ({ status: "Accepted" }));
+    // @ts-expect-error A station does not receive a Heartbeat.
+    if (session.version === "1.6") onCall(session, "Heartbeat", () => ({}));
+  },
+});
 declare const connection: Connection;
 export type Versions = Expect<Equal<Connection["session"]["version"], "2.1" | "1.6">>;
 export type Id = Expect<Equal<Connection["connectionId"], string>>;

@@ -92,7 +92,10 @@ record.
     `session-opened`: a read-only `connectionId`, `identity` and `session`, from which it
     may call a station that has sent nothing yet. What `onConnection` throws or rejects
     with is ignored, as for an event listener: it cannot end the connection, the others or
-    the listener.
+    the listener. A station gets each of its sessions, reconnections included, through the
+    `onSession` of `connectWebSocket` (#438), before the session reads a frame: a station
+    that missed its handlers there would refuse the CALLs of its CSMS, so what `onSession`
+    throws closes the connection and the connector, and drops the frames already received.
 
   `ws` and `@types/ws` are development dependencies only. `scripts/check-boundaries.mjs`
   decides where a `node:*` import is allowed, and is extended, never bypassed.

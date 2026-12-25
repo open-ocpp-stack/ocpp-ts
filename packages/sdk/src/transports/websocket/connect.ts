@@ -19,6 +19,7 @@ import type { ClientAdapter } from "./core/client.js";
 import { encodeIdentity } from "./core/identity.js";
 import { checkDelay, checkSocketLimits } from "./core/limits.js";
 import { subprotocolsOf } from "./core/subprotocol.js";
+import type { OnSession } from "./open.js";
 import { planSecurity } from "./security.js";
 import type { WebSocketConfigurationError, WebSocketSecurity } from "./security.js";
 
@@ -29,7 +30,9 @@ export interface WebSocketClientLimits extends SocketLimits {
 }
 
 /** What `connectWebSocket` takes besides its station. */
-export interface ConnectWebSocketOptions {
+export interface ConnectWebSocketOptions<
+  S extends Endpoint<"station", Offers> = Endpoint<"station", Offers>,
+> {
   /** The URL of the CSMS, to which the identity is appended. */
   readonly url: string;
   readonly identity: string;
@@ -45,6 +48,20 @@ export interface ConnectWebSocketOptions {
    * milliseconds, before each attempt (see `retryBackOff`).
    */
   readonly reconnect?: { readonly backoff: (attempt: number) => number };
+  /**
+   * Called with each session, that of the first connection and those of its
+   * reconnections, and with what the events carry of its connection. It comes after the
+   * `session-opened` and before the session reads a frame: its handlers are registered
+   * here. It must not be asynchronous. What it throws, or a `TypeError` when it returns a
+   * promise or another thenable, closes the connection with 1011 and the connector for
+   * good, and the session reads none of the frames already received:
+   * `connectWebSocket` rejects with it on the first connection, and `close(connection)`
+   * on a later one.
+   */
+  readonly onSession?: (
+    session: SessionOf<S>,
+    connection: { readonly connectionId: string; readonly identity: string },
+  ) => void;
   /** The security profile: 0 by default. */
   readonly security?: WebSocketSecurity;
 }
@@ -149,7 +166,7 @@ function urlOf(url: string, segment: string): string {
  * A backoff that throws, or gives a delay that is not a finite number of at
  * least 0, is a programmer error: the connector closes, frees the identity,
  * and `close(connection)` rejects with what it threw, or a `TypeError`. So
- * does an ids port that throws while a reconnection opens.
+ * does an ids port or an `onSession` that throws while a reconnection opens.
  *
  * @throws TypeError when `station` was not created by `createStation`, `url` is
  * not a `ws:` or `wss:` URL, or `compatibility` is malformed, as that of
@@ -157,11 +174,11 @@ function urlOf(url: string, segment: string): string {
  * or a limit is invalid: `maxFrameBytes` or `maxBufferedBytes` not an
  * integer from 1 to 2^31 - 1, `pingIntervalMs` or `pongTimeoutMs` not a finite number from 0,
  * `handshakeTimeoutMs` or `writeTimeoutMs` not one above 0, or the backoff of
- * `reconnect` is not a function.
+ * `reconnect`, or `onSession`, is not a function.
  */
 export function connectWebSocket<const S extends Endpoint<"station", Offers>>(
   station: S,
-  options: ConnectWebSocketOptions,
+  options: ConnectWebSocketOptions<S>,
 ): Promise<Result<WebSocketConnection<S>, ConnectFailure>> {
   const endpoint = endpointInternals(station, "station");
   const protocols = subprotocolsOf(endpoint.offers.map(({ version }) => version));
@@ -186,6 +203,10 @@ export function connectWebSocket<const S extends Endpoint<"station", Offers>>(
   if (reconnect !== undefined && typeof reconnect.backoff !== "function") {
     throw new TypeError("The backoff of a reconnection is a function of the attempt");
   }
+  const { onSession } = options;
+  if (onSession !== undefined && typeof onSession !== "function") {
+    throw new TypeError("The onSession of a connection must be a function");
+  }
   const versions = offers.map(({ version }) => version);
   const plan = planSecurity(options.security, { url, identity, versions, client });
   if (!plan.ok) return Promise.resolve(plan);
@@ -206,6 +227,8 @@ export function connectWebSocket<const S extends Endpoint<"station", Offers>>(
       signal: attemptSignal,
       past,
       opening,
+      // Each session is one of the offers of the station.
+      onSession: onSession as OnSession | undefined,
     });
   // The handle of the connector is that of its type.
   return connectStation(station, identity, attempt, {

@@ -10,7 +10,7 @@ import type { SocketLimits } from "./core/bridge.js";
 import type { ClientAdapter, ClientOpenOptions, ClientOutcome } from "./core/client.js";
 import { checkSelected } from "./core/subprotocol.js";
 import { openConnection } from "./open.js";
-import type { OpenConnection, Opening } from "./open.js";
+import type { OnSession, OpenConnection, Opening } from "./open.js";
 import { openOptions } from "./security.js";
 import type { SecurityPlan, WebSocketConfigurationError } from "./security.js";
 
@@ -36,6 +36,8 @@ export interface Attempt {
   readonly past?: ReadonlySet<string> | undefined;
   /** Told of the connection before its events (see `openConnection`). */
   readonly opening?: Opening | undefined;
+  /** Called with the session of the connection, before its first frame. */
+  readonly onSession?: OnSession | undefined;
 }
 
 /**
@@ -45,7 +47,7 @@ export interface Attempt {
  * timeout: one that fails resolves its `WebSocketConfigurationError`.
  *
  * Rejects with what the ids of the endpoint, or the opening of the session,
- * throw (see `openConnection`).
+ * or `onSession`, throw (see `openConnection`).
  */
 export function attemptConnection(
   endpoint: EndpointInternals,
@@ -63,6 +65,7 @@ export function attemptConnection(
     signal,
     past,
     opening,
+    onSession,
   } = attempt;
   if (signal?.aborted) return Promise.resolve({ ok: false, error: { kind: "aborted" } });
   return new Promise((resolve, reject) => {
@@ -106,10 +109,11 @@ export function attemptConnection(
               closeBoundMs: handshakeTimeoutMs,
               past,
               opening,
+              onSession,
             });
           } catch (error) {
-            // The ids of the endpoint failed, or the session failed to open
-            // and was ended (#253): either way the socket was closed with 1011.
+            // The ids of the endpoint failed, the session failed to open and
+            // was ended (#253), or `onSession` failed: in each case the socket was closed with 1011.
             return reject(error);
           }
           return resolve({ ok: true, value: opened });
