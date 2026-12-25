@@ -5,6 +5,9 @@ The package includes versioned payload types, strict payload validation, an
 OCPP-J codec with passive inspection, a functional session API and an in-memory
 transport.
 
+TypeScript 5.7 or later, with `strict` and NodeNext or Bundler resolution, reads its
+declarations ([details](https://github.com/open-ocpp-stack/ocpp-ts/blob/main/docs/package-boundaries.md#supported-typescript-versions)).
+
 ```ts
 import {
   call,

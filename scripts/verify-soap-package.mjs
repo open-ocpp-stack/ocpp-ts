@@ -25,6 +25,12 @@ const soap = join(root, "packages", "soap");
 const require = createRequire(import.meta.url);
 const typescript = require.resolve("typescript/package.json");
 const tsc = join(dirname(typescript), require(typescript).bin.tsc);
+const compilers = {
+  typescript7: tsc,
+  typescript6: require.resolve("@typescript/typescript6/bin/tsc6"),
+  // The oldest that the packages support.
+  typescript57: require.resolve("typescript-5.7/bin/tsc"),
+};
 const manifest = JSON.parse(readFileSync(join(soap, "package.json"), "utf8"));
 
 const run = (binary, arguments_, cwd = root) => {
@@ -265,30 +271,39 @@ try {
       "}",
     ].join("\n"),
   );
-  run(
-    process.execPath,
-    [
-      tsc,
-      "--strict",
-      "--module",
-      "nodenext",
-      "--moduleResolution",
-      "nodenext",
-      "--target",
-      "es2024",
-      "--lib",
-      "es2024,dom",
-      "--declaration",
-      "--outDir",
-      "out",
-      "types.ts",
-    ],
-    consumer,
-  );
-  assert.match(
-    readFileSync(join(consumer, "out", "types.d.ts"), "utf8"),
-    /stationOf<V extends SoapVersion>\(version: V\): import\("@open-ocpp-stack\/ocpp-ts-soap\/transport"\)\.SoapStationOf<V>;/,
-  );
+  for (const [compiler, path] of Object.entries(compilers)) {
+    for (const [module, moduleResolution] of [
+      ["NodeNext", "NodeNext"],
+      ["ESNext", "Bundler"],
+    ]) {
+      const out = `${compiler}-${moduleResolution}`;
+      run(
+        process.execPath,
+        [
+          path,
+          "--strict",
+          "--module",
+          module,
+          "--moduleResolution",
+          moduleResolution,
+          "--target",
+          "es2024",
+          "--lib",
+          "es2024,dom",
+          "--declaration",
+          "--outDir",
+          out,
+          "types.ts",
+        ],
+        consumer,
+      );
+      assert.match(
+        readFileSync(join(consumer, out, "types.d.ts"), "utf8"),
+        /stationOf<V extends SoapVersion>\(version: V\): import\("@open-ocpp-stack\/ocpp-ts-soap\/transport"\)\.SoapStationOf<V>;/,
+        out,
+      );
+    }
+  }
   const tree = JSON.parse(run("npm", ["ls", "--all", "--json"], consumer));
   assert.deepEqual(Object.keys(tree.dependencies).sort(), [
     "@open-ocpp-stack/ocpp-ts",
