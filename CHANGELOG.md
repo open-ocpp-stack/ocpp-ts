@@ -7,6 +7,8 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+## [0.0.1-alpha.4] - 2026-12-25
+
 ### Added
 
 - The SOAP endpoints keep the session type of a generic version ([#372](https://github.com/open-ocpp-stack/ocpp-ts/issues/372)): `createSoapStation` and `createSoapCsms`, given the offer `defineSoapOffer({ version })` of a generic `V`, type the station's `session` and the argument of `onSession` as `SoapSessionOf<V, R>`, exported by `/transport`, the type a literal version gives. A version resolved to a union gives the session of one of its versions, never 1.6's; `SoapStationOf` and `SoapVersionOf` are exported for wrappers that return the station. See [SOAP codec](docs/soap.md#one-version-per-endpoint).
@@ -36,7 +38,7 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 
 - **Breaking for types:** `SoapPrimitive` gains `"anyURI"`, the type the generated 1.6 dialect now gives `GetDiagnostics.req` and `UpdateFirmware.req` `location`, which was `"string"` ([#349](https://github.com/open-ocpp-stack/ocpp-ts/issues/349)). A `switch` on a field's `type` needs a branch for it.
 - **Breaking for types:** a `SoapService` of the SOAP package has a `portType`, the WSDL port type of the service (`CentralSystemService`, `ChargePointService`), so a hand-written dialect needs it. The SOAP transport can read the Faults of an Apache CXF peer such as SteVe, refused by default ([#341](https://github.com/open-ocpp-stack/ocpp-ts/issues/341), [ADR 0019](docs/decisions/0019-soap-transport-and-callbacks.md#amendment-apache-cxf-faults-2026-12-14) amended): with `soap: { cxfFaults: true }`, a Fault correlated to a CALL and addressed with CXF's default fault action for that operation with SteVe's fault name `SoapFault`, which `cxfFaultAction` gives, ends it as `remote`, `Sender` on 500 included, with `details.deviations` naming what was tolerated; `decodeSoap` takes `faultActions`. See [SOAP codec](docs/soap.md#faults-of-an-apache-cxf-peer).
-- The SDK is no longer private: from the next prerelease, `@open-ocpp-stack/ocpp-ts` is on npm under the `next` dist-tag, never `latest` ([#338](https://github.com/open-ocpp-stack/ocpp-ts/issues/338)). On a `v0.0.1-alpha.N` tag of a commit on `main`, the `release.yml` workflow stages the tarball that `package:verify` checked, through trusted publishing, and a maintainer approves it on npm with 2FA; the tarball and its digests are kept as the run's artifact. The first version on npm is `0.0.1-alpha.4`, published by hand from a tarball that a manual run built, and its tag checks that npm serves those bytes; the earlier alpha tags are refused. `@open-ocpp-stack/ocpp-ts-soap` stays private. The stable release remains [#41](https://github.com/open-ocpp-stack/ocpp-ts/issues/41).
+- The SDK is no longer private: from this prerelease, the first on npm, `@open-ocpp-stack/ocpp-ts` is on npm under the `next` dist-tag, never `latest` ([#338](https://github.com/open-ocpp-stack/ocpp-ts/issues/338)). On a `v0.0.1-alpha.N` tag of a commit on `main`, the `release.yml` workflow stages the tarball that `package:verify` checked, through trusted publishing, and a maintainer approves it on npm with 2FA; the tarball and its digests are kept as the run's artifact. The first version on npm is `0.0.1-alpha.4`, published by hand from a tarball that a manual run built, and its tag checks that npm serves those bytes; the earlier alpha tags are refused. `@open-ocpp-stack/ocpp-ts-soap` stays private. The stable release remains [#41](https://github.com/open-ocpp-stack/ocpp-ts/issues/41).
 - **Breaking for types:** the `specificationDivergences` option of `createValidator` takes a level only when every version its `version` may be has specification divergences, as the option of `defineOffer` already did. A version typed as `"1.5" | "1.6"`, such as one read from a configuration, no longer compiles with a level, where it threw a `TypeError` at creation once the version was 1.6. `"1.2" | "1.5"` still takes one.
 
 ### Fixed
@@ -228,7 +230,8 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 - An in-memory transport and an external example that exchanges OCPP 1.6J BootNotification.
 - OCA provenance and capability data covering OCPP 1.6 JSON and SOAP, 2.0.1 JSON, and 2.1 JSON.
 
-[Unreleased]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.3...main
+[Unreleased]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.4...main
+[0.0.1-alpha.4]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.3...v0.0.1-alpha.4
 [0.0.1-alpha.3]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.2...v0.0.1-alpha.3
 [0.0.1-alpha.2]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.1...v0.0.1-alpha.2
 [0.0.1-alpha.1]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.0...v0.0.1-alpha.1
