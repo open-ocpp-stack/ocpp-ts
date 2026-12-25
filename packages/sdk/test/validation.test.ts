@@ -248,12 +248,53 @@ describe("diagnostics", () => {
       expect(diagnostic).toEqual({
         instancePath: diagnostic?.instancePath,
         keyword,
+        ...(keyword === "required" && { missingProperty: "a" }),
         category,
         code: categoryCodes["2.0.1"][category],
       });
       emitted.add(keyword);
     }
     expect([...emitted].sort()).toEqual(Object.keys(keywordCategories).sort());
+  });
+
+  it("tells two missing properties of one object apart", () => {
+    const validator = createValidator({ version: "1.6", schemas: v16 });
+    const { diagnostics } = failureOf(validator.validate("BootNotification", "request", {}));
+    expect(
+      diagnostics.map(({ instancePath, missingProperty }) => [instancePath, missingProperty]),
+    ).toEqual([
+      ["", "chargePointVendor"],
+      ["", "chargePointModel"],
+    ]);
+  });
+
+  it("names a missing property as the schema spells it, below the path of its object", () => {
+    const { diagnostics } = failureOf(
+      probe({ properties: { list: { items: { required: ["a/b~c", "toString"] } } } }).validate(
+        "Authorize",
+        "request",
+        { list: [{}] },
+      ),
+    );
+    expect(
+      diagnostics.map(({ instancePath, missingProperty }) => [instancePath, missingProperty]),
+    ).toEqual([
+      ["/list/0", "a/b~c"],
+      ["/list/0", "toString"],
+    ]);
+  });
+
+  it("does not name a property too many, which the peer chose", () => {
+    const validator = createValidator({ version: "1.6", schemas: v16 });
+    const payload = { idTag: "ABC", [SECRET]: 1, other: 2 };
+    const { diagnostics } = failureOf(validator.validate("Authorize", "request", payload));
+    const extra = {
+      instancePath: "",
+      keyword: "additionalProperties",
+      category: "structure",
+      code: "FormationViolation",
+    };
+    expect(diagnostics).toStrictEqual([extra, extra]);
   });
 
   it("takes the failure code from the first diagnostic", () => {

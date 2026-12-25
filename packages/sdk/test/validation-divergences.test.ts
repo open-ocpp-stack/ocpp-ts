@@ -113,7 +113,15 @@ describe("the specificationDivergences option", () => {
           action: "DataTransfer",
           kind: "request",
           code,
-          diagnostics: [{ instancePath: "", keyword: "required", category: "occurrence", code }],
+          diagnostics: [
+            {
+              instancePath: "",
+              keyword: "required",
+              missingProperty: "vendorId",
+              category: "occurrence",
+              code,
+            },
+          ],
         },
       });
     });
@@ -445,6 +453,7 @@ describe("failures of the other layers", () => {
             {
               instancePath: "",
               keyword: "required",
+              missingProperty: "value",
               category: "occurrence",
               code: "OccurenceConstraintViolation",
             },
@@ -484,6 +493,7 @@ describe("failures of the other layers", () => {
   const missing = {
     instancePath: "",
     keyword: "required",
+    missingProperty: "data",
     category: "occurrence",
     code: "OccurenceConstraintViolation",
   };

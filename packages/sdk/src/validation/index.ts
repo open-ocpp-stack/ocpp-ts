@@ -161,6 +161,12 @@ export interface ValidationDiagnostic<V extends Version> {
    * carries `data`.
    */
   readonly keyword: string;
+  /**
+   * Of a `required` diagnostic: the property that the object at `instancePath`
+   * lacks, a name that the schema gives. Absent for any other keyword. A property
+   * too many (`additionalProperties`) is not named: the peer chooses that name.
+   */
+  readonly missingProperty?: string;
   readonly category: DiagnosticCategory;
   readonly code: ValidationErrorCode<V>;
 }
@@ -400,7 +406,7 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
           : categoryOf(keyword);
 
   // The property an issue names, for the compatibility rules: the peer chooses
-  // an extra one, so the diagnostic does not carry it.
+  // an extra one, so the diagnostic carries a missing one only.
   const properties = new WeakMap<object, string>();
 
   // Field by field: the engine's params may carry payload values.
@@ -415,6 +421,7 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
     const found = {
       instancePath,
       keyword,
+      ...(keyword === "required" && property !== undefined && { missingProperty: property }),
       category,
       code: codes[category],
       ...(rule !== undefined && { rule: rule.id }),

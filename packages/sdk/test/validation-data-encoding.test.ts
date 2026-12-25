@@ -116,6 +116,7 @@ describe("dataEncoding json on OCPP 1.6", () => {
       {
         instancePath: "/data",
         keyword: "required",
+        missingProperty: "level",
         category: "occurrence",
         code: "OccurenceConstraintViolation",
       },

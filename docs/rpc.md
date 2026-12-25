@@ -1316,7 +1316,7 @@ deeply frozen.
 | `action`      | That of the CALL, also for a reply.                                                                                                                                                                                                                                                                                                                                                                                       |
 | `mode`        | `audit` or `apply`.                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `verdict`     | `accepted` when what the rules make of the message is valid, else `refused`. In `audit` it is what `apply` would do. It says nothing of the handler: an accepted CALL can still be refused, above the [bound](#limits) for example. `too-many-matches` when the rules would change more than 256 objects: none is applied. `over-budget` when the rules times the values of the payload are more than 300,000: none runs. |
-| `failure`     | Why strict validation refuses it, each diagnostic with only its `keyword`, `category`, `code` and `rule`: no `instancePath`. Absent for a CALLERROR.                                                                                                                                                                                                                                                                      |
+| `failure`     | Why strict validation refuses it, each diagnostic with only its `keyword`, `category`, `code` and `rule`: no `instancePath` nor `missingProperty`. Absent for a CALLERROR.                                                                                                                                                                                                                                                |
 | `rules`       | Empty for `too-many-matches` and `over-budget`. Else one entry for each rule that ran, in order: `profile`, `rule` and its `status`: `applied`, `would-apply`, `skipped` or `rejected`. For the first two, `matches` counts the objects that it changed or would change. For `skipped`, `reason` is `no-match`. For `rejected`, it is `signed-data` or `target-exists`.                                                   |
 
 The event carries no payload. The [capture](#captured-content) of the offer gets the payload as
@@ -1465,8 +1465,8 @@ New event types may be added in a minor release: a `switch` on `type` keeps a de
   the application gave, to find the mistake: a misspelled property compiles in many handlers.
   Each diagnostic has its `instancePath`, unlike those of `compatibility`, since it locates
   the error in what the application gave, and no value. For `required` and
-  `additionalProperties`, it is the path of the object, and the property is not named. The
-  peer only gets `InternalError`. Without a `failure`, the handler gave no object, a call
+  `additionalProperties`, it is the path of the object: `missingProperty` names the property
+  of the first, and that of the second is not named. The peer only gets `InternalError`. Without a `failure`, the handler gave no object, a call
   error of another edition, or what is too large or cannot be encoded.
 - A `receive-error` is also for a scheduler that does not take the deadline of a handler.
 - No event carries a payload, the description or the details of the peer, the cause of a
