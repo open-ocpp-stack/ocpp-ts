@@ -18,6 +18,13 @@ interface InFlightEntry {
   settle(): boolean;
 }
 
+/** What a CALL in flight asked for, to tell a copy of it from another CALL. */
+interface HeldRequest {
+  readonly action: string;
+  /** As `reread` of a received CALL. */
+  readonly reread?: (() => unknown) | undefined;
+}
+
 type Admission =
   | { readonly kind: "admitted"; readonly entry: InFlightEntry }
   /**
@@ -38,11 +45,15 @@ interface InFlight {
   admit(message: {
     /** The id of a CALL, which must not be that of a CALL in flight. */
     readonly callId?: string;
+    /** What that CALL asks for. */
+    readonly request?: HeldRequest;
     /** Called at the deadline, once the signal is aborted. Must not throw. */
     readonly expired: () => void;
   }): Admission;
   /** Whether a CALL in flight has this id. */
   hasCall(messageId: string): boolean;
+  /** The `request` of the CALL in flight that has this id. */
+  requestOf(messageId: string): HeldRequest | undefined;
   /**
    * Ends every message in flight, without a word, and admits none afterwards.
    * The handlers that have not ended, overdue ones included, are orphaned then.
@@ -94,7 +105,7 @@ export function createInFlight({
   readonly orphans?: Orphans | undefined;
 }): InFlight {
   const messages = new Set<Held>();
-  const calls = new Set<string>();
+  const calls = new Map<string, HeldRequest | undefined>();
   /** Past their deadline, until their handler ends: JavaScript cannot stop it. */
   const overdue = new Set<Held>();
   let closed = false;
@@ -103,7 +114,7 @@ export function createInFlight({
     get size() {
       return messages.size;
     },
-    admit({ callId, expired }) {
+    admit({ callId, request, expired }) {
       if (closed) return { kind: "closed" };
       if (messages.size >= maxInFlight) return { kind: "full", bound: "in-flight" };
       if (overdue.size >= maxOverdue) return { kind: "full", bound: "overdue" };
@@ -136,7 +147,7 @@ export function createInFlight({
       };
       // Before the deadline is scheduled, which may have a message admitted.
       messages.add(held);
-      if (callId !== undefined) calls.add(callId);
+      if (callId !== undefined) calls.set(callId, request);
       try {
         if (deadlineMs !== null && deadlineMs !== Infinity) {
           held.cancel = scheduler.schedule(deadlineMs, expire);
@@ -163,6 +174,7 @@ export function createInFlight({
       return { kind: closed ? "closed" : "failed" };
     },
     hasCall: (messageId) => calls.has(messageId),
+    requestOf: (messageId) => calls.get(messageId),
     abortAll(cause) {
       closed = true;
       const ended = [...messages];

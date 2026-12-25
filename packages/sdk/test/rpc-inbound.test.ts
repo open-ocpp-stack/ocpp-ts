@@ -29,6 +29,7 @@ afterEach(async () => {
 
 const types = [
   "call-result-error",
+  "duplicate-call",
   "frame",
   "handler-error",
   "invalid-payload",
@@ -299,17 +300,18 @@ describe.each(editions)("incoming messages on %s", (version) => {
   });
 
   it("refuse the id of a CALL that is being handled, and free it once answered", async () => {
-    const { written, handle, receive } = open(version);
+    const { written, handle, receive, faults } = open(version);
     const pending: ((value: unknown) => void)[] = [];
     handle(() => new Promise((resolve) => pending.push(resolve)));
     await receive(reset(version));
-    await receive(reset(version));
     // Before its authorization and its payload.
-    await receive([2, "a-1", "Nothing", {}]);
+    await receive([2, "a-1", "Nothing", resetOf(version)]);
+    await receive([2, "a-1", "Reset", { type: "Other" }]);
     await receive([2, "a-1", "Reset", []]);
     await receive(reset(version, "a-2"));
     expect(pending).toHaveLength(2);
     expect(written).toEqual([1, 2, 3].map(() => error("GenericError")));
+    expect(faults().map(({ type }) => type)).toEqual(["refused-frame"]);
     pending[0]!(accepted);
     await turn();
     expect(written[3]).toEqual([3, "a-1", accepted]);
@@ -317,6 +319,35 @@ describe.each(editions)("incoming messages on %s", (version) => {
     pending[2]!(accepted);
     await turn();
     expect(written.slice(4)).toEqual([[3, "a-1", accepted]]);
+  });
+
+  it("ignore a copy of a CALL that is being handled, whatever the order of its properties", async () => {
+    const { written, handle, receive, faults } = open(version, "csms");
+    const requests: Record<string, unknown>[] = [];
+    let answer!: (value: unknown) => void;
+    handle((request) => {
+      requests.push({ ...(request as object) });
+      // What a handler does to its request does not change what the copy is compared with.
+      Object.assign(request, { vendorId: "changed" });
+      return new Promise((resolve) => (answer = resolve));
+    }, "DataTransfer");
+    const data = '"data":"d","vendorId":"v"';
+    await receive('[2,"a-1","DataTransfer",{"vendorId":"v","data":"d"}]');
+    await receive('[2,"a-1","DataTransfer",{"vendorId":"v","data":"d"}]');
+    await receive(`[ 2, "a-1", "DataTransfer", {${data}} ]`);
+    expect(requests).toEqual([{ vendorId: "v", data: "d" }]);
+    expect(written).toEqual([]);
+    const copy = { type: "duplicate-call", messageId: "a-1", action: "DataTransfer" };
+    expect(faults()).toEqual([copy, copy]);
+    // What the handler made of its request is another CALL.
+    await receive([2, "a-1", "DataTransfer", { vendorId: "changed", data: "d" }]);
+    expect(written).toEqual([error("GenericError")]);
+    answer(accepted);
+    await turn();
+    // One reply for all of them, and the id is free: a later copy is handled again.
+    expect(written.slice(1)).toEqual([[3, "a-1", accepted]]);
+    await receive('[2,"a-1","DataTransfer",{"vendorId":"v","data":"d"}]');
+    expect(requests).toHaveLength(2);
   });
 
   it("get the code of the codec when it refuses a CALL whose id is being handled", async () => {
@@ -333,7 +364,7 @@ describe.each(editions)("incoming messages on %s", (version) => {
     for (const frame of malformed) await receive(frame);
     expect(written).toEqual(malformed.map(() => error(wrapperCode)));
     // The id is still that of the first CALL, which gets its own answer.
-    await receive(reset(version));
+    await receive([2, "a-1", "ClearCache", {}]);
     answer(accepted);
     await turn();
     expect(written.slice(malformed.length)).toEqual([error("GenericError"), [3, "a-1", accepted]]);
@@ -347,7 +378,7 @@ describe.each(editions)("incoming messages on %s", (version) => {
     await receive([3, id, accepted]);
     await receive([4, id, "InternalError", "", {}]);
     await receive([2, id, "Heartbeat", {}]);
-    await receive([2, id, "Heartbeat", {}]);
+    await receive([2, id, "Authorize", {}]);
     expect(pending).toHaveLength(1);
     expect(written.slice(1)).toEqual([error("GenericError", id)]);
     const response = { currentTime: "2026-01-01T00:00:00Z" };
@@ -661,4 +692,32 @@ it("a reply that cannot be encoded is a receive error", async () => {
   receive({ kind: "call", messageId: "a-1", action: "Nothing", payload: {} });
   await turn();
   expect(events.slice(1)).toEqual([{ type: "receive-error" }]);
+});
+
+it("a CALL whose channel cannot read it again has no copy: its id is refused", async () => {
+  const posted: unknown[] = [];
+  const { receive } = createInbound({
+    scope: {
+      version: "2.1",
+      binding: "json",
+      role: "station",
+      offer: offerInternals(offer21) as never,
+    },
+    handlers: new Map([["Reset", () => new Promise(() => {})]]),
+    encode: () => ({ ok: true, value: { raw: "", payload: {} } }),
+    post: async (message) => {
+      posted.push(message);
+      return { ok: true, value: undefined };
+    },
+    settle: () => ({ kind: "unmatched" }),
+    fits: () => true,
+    ended: () => false,
+    emit: () => {},
+    ...ports,
+  });
+  for (const _ of [1, 2]) {
+    void receive({ kind: "call", messageId: "a-1", action: "Reset", payload: resetOf("2.1") });
+  }
+  await turn();
+  expect(posted).toMatchObject([{ kind: "error", messageId: "a-1", code: "GenericError" }]);
 });

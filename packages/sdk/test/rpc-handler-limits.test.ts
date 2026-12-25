@@ -82,7 +82,7 @@ describe.each(sides)("the deadline of a handler on %s at a %s", (version, role) 
     end(runs[0]!, response);
     await time.advance(0);
     expect(written()).toHaveLength(1);
-    await receive(frame());
+    await receive([2, "a-1", "Nothing", {}]);
     expect(written().slice(1)).toEqual([error("GenericError")]);
     runs[1]!.resolve(response);
     await time.advance(0);
@@ -195,7 +195,7 @@ it("SENDs and CALLs share the bound, and no id", async () => {
   runs[0]!.resolve(undefined);
   await time.advance(0);
   // The end of the SEND has not freed the id of the CALL.
-  await receive(frame());
+  await receive([2, "a-1", "Nothing", {}]);
   expect(written().slice(1)).toEqual([error("GenericError")]);
 });
 
@@ -355,7 +355,7 @@ describe("a faulty scheduler", () => {
     const opened = held(...side, {
       scheduler: {
         schedule: (delayMs) => {
-          if (delayMs === deadlineMs && deliveries++ === 0) opened.give(opened.frame());
+          if (delayMs === deadlineMs && deliveries++ === 0) opened.give([2, "a-1", "Nothing", {}]);
           return () => {};
         },
       },

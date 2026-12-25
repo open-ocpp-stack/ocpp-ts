@@ -959,6 +959,7 @@ try {
     "rpc/orphans",
     "rpc/outbound",
     "rpc/ports",
+    "rpc/same-json",
     "rpc/session",
     "testing/faults",
     "testing/seeded-ids",

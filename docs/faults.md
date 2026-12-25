@@ -108,10 +108,9 @@ no OCA certification.
 
 [`faults-websocket.test.ts`](../packages/sdk/test/faults-websocket.test.ts) puts
 nominal sessions under the plan. One of its rows records a behaviour worth
-knowing: a CALL the network duplicates reuses an id still in use, so the CSMS
-answers the copy with a `GenericError` CALLERROR before its handler's
-CALLRESULT, and that CALLERROR settles the station's call. The handler runs
-once.
+knowing: a CALL the network duplicates while its handler runs is ignored, with a
+`duplicate-call` event, and the one CALLRESULT settles the station's call
+([duplicate ids](rpc.md#duplicate-ids)). The handler runs once.
 
 ### Over OCPP-S
 

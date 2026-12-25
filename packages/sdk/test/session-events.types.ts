@@ -17,6 +17,7 @@ export type Types = Expect<
     SessionEvent["type"],
     | "call-result-error"
     | "compatibility"
+    | "duplicate-call"
     | "frame"
     | "handler-error"
     | "invalid-payload"

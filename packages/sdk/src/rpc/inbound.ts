@@ -12,6 +12,7 @@ import { messageTypes, timestamp } from "./events.js";
 import type { SessionEvents } from "./events.js";
 import { createHistory } from "./history.js";
 import { createInFlight } from "./in-flight.js";
+import { sameJson } from "./same-json.js";
 import type { Orphans } from "./orphans.js";
 import type {
   Channel,
@@ -91,7 +92,7 @@ interface Reading {
 }
 
 type ActionMessage = Extract<OutboundMessage, { kind: "call" | "send" }>;
-type IncomingAction = Pick<ActionMessage, "kind" | "messageId" | "action">;
+type IncomingAction = Pick<ActionMessage, "kind" | "messageId" | "action" | "reread">;
 type ReplyMessage = Exclude<OutboundMessage, ActionMessage>;
 
 type AnswerMessage = Extract<ReplyMessage, { kind: "result" | "error" }>;
@@ -320,6 +321,17 @@ export function createInbound({
     // assigned to it: GenericError is an implementation policy.
     if (kind === "call" && inFlight.hasCall(messageId)) return "GenericError";
     return refusalOf(scope, kind, action, peer(role));
+  }
+
+  /**
+   * Whether this is a copy of a CALL being handled (ADR 0021): the same action, and
+   * the same payload as it arrived. The reply to the first one answers it too.
+   */
+  function isCopy({ kind, messageId, action, payload }: ActionMessage): boolean {
+    const first = kind === "call" ? inFlight.requestOf(messageId) : undefined;
+    return (
+      first?.reread !== undefined && first.action === action && sameJson(first.reread(), payload)
+    );
   }
 
   /** Answers a refused CALL; a refused SEND is dropped. */
@@ -586,7 +598,10 @@ export function createInbound({
   async function handle(incoming: IncomingAction, payload: Payload): Promise<void> {
     const { kind, messageId, action } = incoming;
     const admission = inFlight.admit({
-      ...(kind === "call" && { callId: messageId }),
+      ...(kind === "call" && {
+        callId: messageId,
+        request: { action, reread: incoming.reread },
+      }),
       expired: () =>
         void start(async () => {
           // What ends the connection may run the deadlines that it cancels.
@@ -622,6 +637,7 @@ export function createInbound({
 
   async function receiveAction(message: ActionMessage): Promise<void> {
     const { kind, messageId, action, payload } = message;
+    if (isCopy(message)) return emit({ type: "duplicate-call", messageId, action });
     const refusal = refusalCode(message);
     if (refusal !== undefined) return refuse(message, refusal);
     // The channel accepts a null payload (J16 Table 4, P4 §4.1.5); handlers do not.
@@ -643,6 +659,7 @@ export function createInbound({
     const accepted = reviewed?.accepted;
     if (accepted) {
       // A listener of the event may have had a CALL of the same id admitted.
+      if (isCopy(message)) return emit({ type: "duplicate-call", messageId, action });
       const reused = refusalCode(message);
       if (reused !== undefined) return refuse(message, reused);
     } else if (failure) {

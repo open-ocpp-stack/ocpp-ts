@@ -7,6 +7,11 @@ interface ActionMessage<Kind extends "call" | "send"> {
   readonly messageId: string;
   readonly action: string;
   readonly payload: unknown;
+  /**
+   * Of a received CALL: reads its payload again, as it arrived, whatever its
+   * handler did to `payload`. A channel whose exchanges never share an id has none.
+   */
+  readonly reread?: () => unknown;
 }
 
 interface ResultMessage {

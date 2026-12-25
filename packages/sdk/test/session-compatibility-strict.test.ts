@@ -227,6 +227,7 @@ function traffic(version: Edition, role: Role): readonly Step[] {
   }
   step("id in flight", async (peer) => {
     await peer.receive(2, "reused", "DataTransfer", { vendorId: "slow" });
+    await peer.receive(2, "reused", "DataTransfer", { vendorId: "slow" });
     await peer.receive(2, "reused", "DataTransfer", { vendorId: "v", messageID: "m" });
     await peer.release();
   });

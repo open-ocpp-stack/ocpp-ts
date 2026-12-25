@@ -125,6 +125,7 @@ export function watchUncaught(): () => Promise<unknown[]> {
 export const eventTypes = [
   "call-result-error",
   "compatibility",
+  "duplicate-call",
   "frame",
   "handler-error",
   "invalid-payload",

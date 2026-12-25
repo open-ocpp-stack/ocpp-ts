@@ -263,6 +263,8 @@ interface Arriving {
   readonly messageId: string;
   bound?: Bound;
   handled?: Handled;
+  /** The session ignored it: a copy of a CALL that it is handling. */
+  copied?: boolean;
   /** The session refuses it at once: whether its connection was still open then. */
   readonly open: boolean;
   replied: boolean;
@@ -502,9 +504,15 @@ export async function play(version: Edition, scenario: Scenario, seeds = { stati
     const given = arriving;
     arriving = undefined;
     if (given === undefined || given.handled !== undefined) return;
+    if (given.copied) return;
     refusals.push(given);
-    if (given.bound !== undefined) return;
-    const { connection, side: by, messageId } = given;
+    // The scenario only repeats a text as it is: nothing takes the id of another CALL.
+    must(given.bound !== undefined, "refused for nothing:", given.type, given.messageId);
+  }
+
+  /** The session ignored a copy: its first CALL must still be running, and owes the one reply. */
+  function ignored(connection: Connection, by: Role, messageId: string): void {
+    must(isArriving(connection, by, messageId), "a copy of nothing that arrived:", messageId);
     const twin = handledBy(connection, by).some(
       (one) =>
         one.type === 2 &&
@@ -512,7 +520,9 @@ export async function play(version: Edition, scenario: Scenario, seeds = { stati
         one.expired === undefined &&
         holds(one, "upper"),
     );
-    must(given.type === 2 && twin, "refused for nothing:", given.type, messageId);
+    must(arriving!.type === 2 && twin, "ignored for nothing:", arriving!.type, messageId);
+    arriving!.copied = true;
+    met.add("a copy of a CALL being handled");
   }
 
   function isArriving(connection: Connection, by: Role, messageId: string): boolean {
@@ -791,6 +801,9 @@ export async function play(version: Edition, scenario: Scenario, seeds = { stati
           if (event.type === "late-response") met.add(`a reply that is ${event.reply}`);
           if (event.type === "frame" && event.direction === "incoming") {
             observe(() => arrive(connection, role, event.messageType, event.messageId));
+          }
+          if (event.type === "duplicate-call") {
+            observe(() => ignored(connection, role, event.messageId));
           }
           if (event.type === "overload") observe(() => overloaded(connection, role, event));
           if (event.type === "handler-error" && event.reason === "deadline") {

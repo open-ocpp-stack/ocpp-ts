@@ -14,7 +14,7 @@ import { wsClient } from "../src/transports/websocket/adapters/ws-client.js";
 import { close } from "../src/transports/websocket/close.js";
 import { connectWebSocket } from "../src/transports/websocket/connect.js";
 import { listenWebSocket } from "../src/transports/websocket/listen.js";
-import { closeAll, later, loopback, until } from "./websocket-loopback.js";
+import { closeAll, later, loopback } from "./websocket-loopback.js";
 import { offer16, untyped, unwrap } from "./session-peer.js";
 
 afterEach(closeAll);
@@ -171,7 +171,7 @@ describe("a CSMS under test, behind a faulty server", () => {
     expect(connections.size).toBe(2);
   });
 
-  it("runs the handler once for a duplicated CALL, and answers the copy first", async () => {
+  it("runs the handler once for a duplicated CALL, and answers both with one reply", async () => {
     const csms = await csmsUnderTest(({ direction, text }) =>
       direction === "received" && text.startsWith("[2,")
         ? { kind: "duplicate" }
@@ -179,13 +179,15 @@ describe("a CSMS under test, behind a faulty server", () => {
     );
     const station = await stationUnderTest(csms.url, "CP1");
     const result = await untyped(call, station.session, "Heartbeat", {});
-    await until(() => deliveries(csms.trace, "sent").length >= 2);
-    // Observed: the copy reuses an id still in use, so the CSMS answers it with
-    // a CALLERROR at once, before the handler's CALLRESULT, and that CALLERROR
-    // settles the station's call. The handler runs once.
-    expect(csms.handled).toEqual(["Heartbeat"]);
+    // Until ADR 0021 the copy was refused with a CALLERROR of the same id, which
+    // settled the station's call before the handler's CALLRESULT.
+    expect(result).toEqual({ ok: true, value: heartbeat });
+    // The replies are written in order: one to a copy would come before the next.
+    expect(await untyped(call, station.session, "Heartbeat", {})).toMatchObject({ ok: true });
+    expect(csms.handled).toEqual(["Heartbeat", "Heartbeat"]);
+    const received = deliveries(csms.trace, "received").filter((text) => text.startsWith("[2,"));
+    expect(received).toHaveLength(4);
     const sent = deliveries(csms.trace, "sent").map((text) => JSON.parse(text)[0]);
-    expect(sent).toEqual([4, 3]);
-    expect(result).toMatchObject({ ok: false, error: { kind: "remote", code: "GenericError" } });
+    expect(sent).toEqual([3, 3]);
   });
 });
