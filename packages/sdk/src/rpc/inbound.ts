@@ -304,7 +304,7 @@ export function createInbound({
     const written = await post(message, encoded, started);
     if (written.ok) return;
     const { kind, messageId } = message;
-    emit({ type: "write-failure", messageType: messageTypes[kind], messageId });
+    emit({ type: "write-failure", messageType: messageTypes[kind], messageId: boundId(messageId) });
   }
 
   /** Rejects when the reply cannot be encoded. Makes none after the end. */
@@ -492,8 +492,9 @@ export function createInbound({
     const refusal = incoming && refusalCode(incoming);
     if (incoming && refusal !== undefined) await refuse(incoming, refusal);
     else if (incoming) await refusePayload(incoming, payloadCode);
-    // Its id unread, a CALLRESULT owes the CALLRESULTERROR "-1" of 2.1 (P2-21
-    // FR.06), which settles no CALL; other reply errors wait for their CALL.
+    // A CALLRESULT whose id no CALL can have, unread or too long, owes a
+    // CALLRESULTERROR on 2.1 (P2-21 FR.06), which settles no CALL; other reply
+    // errors wait for their CALL.
     else if (
       due?.kind === "error" ||
       (due?.kind === "result-error" && reason === "invalid-message-id")

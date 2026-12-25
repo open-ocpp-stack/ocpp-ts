@@ -88,11 +88,11 @@ const legacy: readonly Row<LegacyVersion>[] = [
     ignore,
   ],
   [
-    "5 CALL id over 36 characters (J16 §4.1.4)",
+    "5 CALL id over 36 characters (J16 §4.2.3, code not specified)",
     `[2,"${tooLongId}","Heartbeat",{}]`,
     "invalid-message-id",
     { messageType: 2, messageId: tooLongId },
-    ignore,
+    { kind: "call-error", messageId: tooLongId, code: "FormationViolation" },
   ],
   [
     "5 CALLRESULT id not a string (not specified)",
@@ -287,11 +287,11 @@ const modern: readonly Row<ModernVersion>[] = [
     unreadableAnswer,
   ],
   [
-    "5 CALL id over 36 characters (P4 §4.1.4, not specified)",
+    "5 CALL id over 36 characters (P4 §4.2.3)",
     `[2,"${tooLongId}","Heartbeat",{}]`,
     "invalid-message-id",
     { messageType: 2, messageId: tooLongId },
-    unreadableAnswer,
+    { kind: "call-error", messageId: tooLongId, code: "RpcFrameworkError" },
   ],
   [
     "5 CALLERROR id not a string (never answered, not specified)",
@@ -537,7 +537,7 @@ const v21: readonly Row<"2.1">[] = [
     `[3,"${tooLongId}",{}]`,
     "invalid-message-id",
     { messageType: 3, messageId: tooLongId },
-    resultError("-1", "RpcFrameworkError"),
+    resultError(tooLongId, "RpcFrameworkError"),
   ],
   [
     "5 CALLRESULTERROR id not a string (never answered)",

@@ -167,6 +167,8 @@ const wrongSignedAction = fc.oneof(
 );
 const wrongObject = fc.oneof(fc.constant(null), nonObject);
 
+const isText = (value: unknown) => typeof value === "string" && value !== "";
+
 /** Element counts of the decision table, row 6. */
 function lengthsOf(type: unknown, version: Version): readonly number[] {
   if (type === 2) return isLegacy(version) ? [4] : [4, 5];
@@ -289,7 +291,14 @@ describe("malformed frames", () => {
     it.each(on)(`refuse ${title} on OCPP %s`, async (version) => {
       const property = fc.property(faults(version), layout, (frame, style) => {
         assertRefused(jsonText(frame, style), version, reason, frame);
-        expect(encode(frame, version)).toStrictEqual({
+        const encoded = encode(frame, version);
+        // The one asymmetry of the ids: an error frame may answer an over-long one (#430).
+        const [type, id] = frame;
+        if (reason === "invalid-message-id" && (type === 4 || type === 5) && isText(id)) {
+          expect(encoded.ok).toBe(true);
+          return;
+        }
+        expect(encoded).toStrictEqual({
           ok: false,
           reason: encodeReason(reason, frame, version),
           message: expect.any(String),

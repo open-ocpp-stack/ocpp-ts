@@ -1,7 +1,7 @@
 // Assembles what one session is made of, whatever its binding and its actions.
 import { deepFreeze } from "../model/deep-freeze.js";
 import type { Result } from "../model/index.js";
-import { versionRules } from "../wire/frames.js";
+import { boundId, versionRules } from "../wire/frames.js";
 import type { Payload } from "../wire/index.js";
 import { peer, refusalOf } from "./actions.js";
 import type { EngineScope } from "./actions.js";
@@ -158,20 +158,24 @@ export function createEngine({
         type: "frame",
         direction: "outgoing",
         messageType: messageTypes[kind],
-        messageId,
+        messageId: boundId(messageId),
       });
 
   const queued =
     ({ kind, messageId }: OutboundMessage) =>
     () =>
-      events.emit({ type: "message-queued", messageType: messageTypes[kind], messageId });
+      events.emit({
+        type: "message-queued",
+        messageType: messageTypes[kind],
+        messageId: boundId(messageId),
+      });
 
   /** The action of a reply is the peer's: the event of its refusal has none. */
   const refused = (message: OutboundMessage) => (bound: "messages" | "bytes") =>
     events.emit({
       type: "queue-full",
       messageType: messageTypes[message.kind],
-      messageId: message.messageId,
+      messageId: boundId(message.messageId),
       ...("action" in message && { action: message.action }),
       bound,
     });

@@ -394,16 +394,20 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
     Record<DiagnosticCategory, ValidationErrorCode<V>>
   >;
 
-  const categorize = (keyword: string): DiagnosticCategory =>
+  const categorize = (keyword: string, instancePath: string): DiagnosticCategory =>
     keyword === "action"
       ? "unknown-action"
-      : // Implementation policy: a frame whose `data` is no JSON text is itself valid JSON.
-        keyword === "dataEncoding"
-        ? "value"
-        : // A data a 1.6 UnknownVendorId DataTransfer response must not carry.
-          keyword === "not"
-          ? "occurrence"
-          : categoryOf(keyword);
+      : // A payload that is no object at all is not the PDU structure: the code is that
+        // of `decodeFrame` for an array or a scalar, and of a session for `null`.
+        keyword === "type" && instancePath === ""
+        ? "structure"
+        : // Implementation policy: a frame whose `data` is no JSON text is itself valid JSON.
+          keyword === "dataEncoding"
+          ? "value"
+          : // A data a 1.6 UnknownVendorId DataTransfer response must not carry.
+            keyword === "not"
+            ? "occurrence"
+            : categoryOf(keyword);
 
   // The property an issue names, for the compatibility rules: the peer chooses
   // an extra one, so the diagnostic carries a missing one only.
@@ -417,7 +421,7 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
     property,
     category: given,
   }: Issue): ValidationDiagnostic<V> & DivergenceDiagnostic => {
-    const category = given ?? categorize(keyword);
+    const category = given ?? categorize(keyword, instancePath);
     const found = {
       instancePath,
       keyword,
@@ -432,7 +436,7 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
 
   const warning = ({ instancePath, keyword, rule }: BrokenRule): SpecificationDivergenceWarning => {
     const { document, section } = rule.source;
-    const category = categorize(keyword);
+    const category = categorize(keyword, instancePath);
     return {
       rule: rule.id,
       instancePath,

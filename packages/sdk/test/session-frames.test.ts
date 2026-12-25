@@ -216,7 +216,11 @@ describe("session frame decoding", () => {
 
   it.each([
     ["an empty message id", [2, "", "Reset", { type: "Soft" }], []],
-    ["a message id over 36 characters", [2, "x".repeat(37), "Reset", { type: "Soft" }], []],
+    [
+      "a message id over 36 characters",
+      [2, "x".repeat(37), "Reset", { type: "Soft" }],
+      [[4, "x".repeat(37), "FormationViolation", "", {}]],
+    ],
     [
       "an empty action",
       [2, "a-1", "", { type: "Soft" }],

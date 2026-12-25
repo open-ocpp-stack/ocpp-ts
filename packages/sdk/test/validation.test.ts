@@ -218,7 +218,7 @@ describe("diagnostics", () => {
     unknown,
     ValidatorOptions<"2.0.1">["limits"]?,
   ])[] = [
-    ["type", { type: "string" }, 1],
+    ["type", { properties: { a: { type: "string" } } }, { a: 1 }],
     ["enum", { enum: ["a"] }, "b"],
     ["required", { type: "object", required: ["a"] }, {}],
     ["additionalProperties", { properties: {}, additionalProperties: false }, { x: 1 }],
@@ -255,6 +255,27 @@ describe("diagnostics", () => {
       emitted.add(keyword);
     }
     expect([...emitted].sort()).toEqual(Object.keys(keywordCategories).sort());
+  });
+
+  // The code a session, or the codec, answers these payloads with (#429).
+  it.each([
+    ["1.6", v16, "FormationViolation"],
+    ["2.0.1", v201, "ProtocolError"],
+    ["2.1", v21, "ProtocolError"],
+  ] as const)("reports a %s payload that is no object as a structure", (version, set, code) => {
+    const validator = createValidator({ version, schemas: set as never });
+    for (const payload of [null, [], "text", 42, true]) {
+      for (const kind of ["request", "response"] as const) {
+        const failure = failureOf(validator.validate("Heartbeat", kind, payload));
+        expect(failure.code).toBe(code);
+        expect(failure.diagnostics[0]).toEqual({
+          instancePath: "",
+          keyword: "type",
+          category: "structure",
+          code,
+        });
+      }
+    }
   });
 
   it("tells two missing properties of one object apart", () => {

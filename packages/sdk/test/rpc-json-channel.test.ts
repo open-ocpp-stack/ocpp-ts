@@ -154,7 +154,12 @@ describe("JSON channel, refused frames", () => {
       [
         "a CALL with a long id",
         [2, longId, "Reset", {}],
-        { reason: "invalid-message-id", refused: "call", messageId: longId, ...unreadable },
+        {
+          reason: "invalid-message-id",
+          refused: "call",
+          messageId: longId,
+          due: { kind: "error", messageId: longId, code: wrapperCode },
+        },
       ],
       [
         "a CALLRESULT without a readable id",
@@ -164,7 +169,14 @@ describe("JSON channel, refused frames", () => {
       [
         "a CALLRESULT with a long id",
         [3, longId, {}],
-        { reason: "invalid-message-id", refused: "result", messageId: longId, ...unreadableResult },
+        {
+          reason: "invalid-message-id",
+          refused: "result",
+          messageId: longId,
+          ...(version === "2.1" && {
+            due: { kind: "result-error", messageId: longId, code: wrapperCode },
+          }),
+        },
       ],
       [
         "a CALLERROR with an empty id",

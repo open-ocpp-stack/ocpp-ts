@@ -40,6 +40,10 @@ function refuse(reason: EncodeReason, message: string): Refusal {
  * cannot be read, or that nests past the limit of the runtime's
  * `JSON.stringify`, is refused without a pointer.
  *
+ * The id of a CALLERROR or CALLRESULTERROR may be over 36 characters, so that
+ * the answer `decodeFrame` owes to such an id can be written. The peer's id is
+ * echoed as it came; no other frame may carry one.
+ *
  * Never throws for a bad frame; throws `TypeError` only for an unknown
  * version.
  */
@@ -277,10 +281,15 @@ function check(frame: readonly unknown[], length: number, version: Version): Ref
       `Message type ${type} expects ${arity[type]} elements, got ${length}`,
     );
   }
-  if (!isNonEmptyString(id) || id.length > maxMessageIdLength) {
+  // An error frame carries the id of the message it answers, too long as it may be:
+  // `decodeFrame` owes that answer.
+  const answersId = type === 4 || type === 5;
+  if (!isNonEmptyString(id) || (id.length > maxMessageIdLength && !answersId)) {
     return refuse(
       "invalid-message-id",
-      `Message id is not a string of 1 to ${maxMessageIdLength} characters`,
+      answersId
+        ? "Message id is not a non-empty string"
+        : `Message id is not a string of 1 to ${maxMessageIdLength} characters`,
     );
   }
   const violation = bodyViolation(frame, type, signed);

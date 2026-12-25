@@ -529,7 +529,8 @@ is a choice of this project.
   `1.2-remote-start-transaction-request-connector-id`.
 - **Frames and codes.** Envelope, message types, error codes and responses to
   refused frames are those of OCPP-J 1.6, anchored on J16 §3.1.2.
-- **Message id.** A non-empty string of at most 36 characters (J16 §4.1.4). The
+- **Message id.** A non-empty string of at most 36 characters (J16 §4.1.4). A CALL with a
+  longer one is answered `FormationViolation` with its id, as on 1.6. The
   informative [GIR specification](https://www.gir.fr/ocppjs/ocpp_srpc_spec.shtml)
   limits it to `[0-9A-Za-z]`, up to 36. The codec does not restrict the
   characters.

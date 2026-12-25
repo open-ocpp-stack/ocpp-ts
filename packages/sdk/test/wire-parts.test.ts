@@ -56,8 +56,8 @@ const readable: readonly Case[] = [
     "message id over 36 characters",
     `[2,"${longId}","Heartbeat",{}]`,
     { messageType: 2, messageId: longId, action: "Heartbeat", payload: {} },
-    ["invalid-message-id", ignore],
-    ["invalid-message-id", { kind: "call-error", messageId: "-1", code: "RpcFrameworkError" }],
+    ["invalid-message-id", { kind: "call-error", messageId: longId, code: "FormationViolation" }],
+    ["invalid-message-id", { kind: "call-error", messageId: longId, code: "RpcFrameworkError" }],
   ],
   [
     "empty message id",
