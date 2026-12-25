@@ -18,6 +18,9 @@ WebSocket adapter contract (`transports/websocket/core/`). What those reach in
 turn never includes `rpc/endpoint`, `rpc/session`, a schema set or a nominal
 transport, and no other module reaches `lab/`.
 
+To send a wrong text from a session that goes on beside it, use the
+[raw frames](rpc.md#raw-frames) of the session.
+
 ## Connecting
 
 ```ts

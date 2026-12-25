@@ -1,0 +1,261 @@
+// Any text on the connection of a nominal session, and the frames that the application
+// takes from it (#427, ADR 0023).
+import { describe, expect, it } from "vite-plus/test";
+import {
+  call,
+  claimFrames,
+  connectMemory,
+  createCsms,
+  createStation,
+  defineOffer,
+  onCall,
+  onEvent,
+  sendRaw,
+} from "../src/index.js";
+import type { ReceivedFrame, SessionEvent } from "../src/index.js";
+import { drainSession } from "../src/rpc/session.js";
+import { schemas } from "../src/validation/v16.js";
+import { exchangeRaw } from "./samples/raw-frames.js";
+import { deferred } from "./rpc-integration-pair.js";
+import { boot, openPeer, reported, untyped } from "./session-peer.js";
+
+const accepted = { status: "Accepted" };
+const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
+const taken = { ok: true, value: { taken: true } };
+
+function open(options: Parameters<typeof openPeer>[3] = {}, write?: () => Promise<void>) {
+  const written: string[] = [];
+  const events: SessionEvent[] = [];
+  const { session, listener } = openPeer(
+    "1.6",
+    "station",
+    async (raw) => {
+      written.push(raw);
+      await write?.();
+    },
+    options as object,
+  );
+  for (const type of [
+    "frame",
+    "raw-frame",
+    "refused-frame",
+    "message-queued",
+    "message-observed",
+    "late-response",
+    "queue-full",
+    "duplicate-call",
+  ] as const) {
+    onEvent(session, type, (event) => void events.push(event));
+  }
+  return {
+    session,
+    listener,
+    written,
+    told: () => events.splice(0).map(reported),
+    receive: async (frame: unknown) => {
+      listener.message(typeof frame === "string" ? frame : JSON.stringify(frame));
+      await turn();
+    },
+  };
+}
+
+describe("sendRaw", () => {
+  it.each([
+    ["a truncated JSON", '[2,"x","Heartb', {}],
+    ["an unknown message type", '[9,"x"]', { messageId: "x" }],
+    ["a text that is no array", '{"a":1}', {}],
+    ["an empty text", "", {}],
+    ["a CALL", '[2,"x","Nope",[]]', { messageType: 2, messageId: "x" }],
+    [
+      "an id too long",
+      `[3,"${"i".repeat(40)}",{}]`,
+      { messageType: 3, messageId: `${"i".repeat(36)}…` },
+    ],
+  ])("writes %s as it is, and tells it", async (_, text, head) => {
+    const { session, written, told } = open();
+    await expect(sendRaw(session, text)).resolves.toEqual(taken);
+    expect(written).toEqual([text]);
+    expect(told()).toEqual([{ type: "raw-frame", direction: "outgoing", ...head }]);
+  });
+
+  it("waits its turn, ahead of the CALLs that wait", async () => {
+    const { session, written } = open();
+    const first = call(session, "Heartbeat", {});
+    const second = call(session, "BootNotification", boot);
+    const raw = sendRaw(session, "raw");
+    await raw;
+    expect(written).toEqual(['[2,"1","Heartbeat",{}]', "raw"]);
+    void [first, second];
+  });
+
+  it("has bounds of its own, and a signal", async () => {
+    const gate = deferred();
+    const limits = { maxMessages: 1, maxBytes: 100 };
+    const { session, told, receive, written } = open(
+      { limits },
+      () => gate.promise as Promise<void>,
+    );
+    onCall(session, "Reset", () => accepted as never);
+    const first = sendRaw(session, "1");
+    const controller = new AbortController();
+    const second = sendRaw(session, "2", { signal: controller.signal });
+    await expect(sendRaw(session, "3")).resolves.toEqual({
+      ok: false,
+      error: { kind: "queue-full" },
+    });
+    await expect(sendRaw(session, "x".repeat(101))).resolves.toMatchObject({
+      error: { kind: "queue-full" },
+    });
+    // The reply to the peer still has its place.
+    await receive([2, "a", "Reset", { type: "Soft" }]);
+    controller.abort("enough");
+    await expect(second).resolves.toEqual({
+      ok: false,
+      error: { kind: "canceled", cause: "enough" },
+    });
+    gate.resolve(undefined);
+    await expect(first).resolves.toEqual(taken);
+    await turn();
+    expect(written).toEqual(["1", '[3,"a",{"status":"Accepted"}]']);
+    expect(told().map(({ type }) => type)).not.toContain("queue-full");
+  });
+
+  it("writes nothing while the session drains, nor after its end", async () => {
+    const { session, listener, written } = open();
+    const drained = drainSession(session);
+    await expect(sendRaw(session, "x")).resolves.toMatchObject({ error: { kind: "closed" } });
+    await drained;
+    listener.closed("over");
+    await expect(sendRaw(session, "x")).resolves.toEqual({
+      ok: false,
+      error: { kind: "closed", cause: "over" },
+    });
+    expect(written).toEqual([]);
+  });
+
+  it("refuses what is not a string, and what is no JSON session", async () => {
+    const { session } = open();
+    await expect(untyped(sendRaw, session, { a: 1 })).rejects.toThrow(TypeError);
+    await expect(untyped(sendRaw, {}, "x")).rejects.toThrow(TypeError);
+  });
+});
+
+describe("claimFrames", () => {
+  it("takes a frame from the session, whatever it is, and leaves the others", async () => {
+    const { session, receive, told, written } = open({ observation: "raw" });
+    onCall(session, "Reset", () => accepted as never);
+    const seen: ReceivedFrame[] = [];
+    const release = claimFrames(session, (frame) => {
+      seen.push(frame);
+      return frame.raw.includes("mine");
+    });
+    const mine = [
+      '[3,"mine",{}]',
+      '[2,"mine","Reset",{"type":"Soft"}]',
+      "mine, no JSON",
+      '[9,"mine"]',
+    ];
+    for (const raw of mine) await receive(raw);
+    expect(written).toEqual([]);
+    const raw = { type: "raw-frame", direction: "incoming" };
+    const observed = {
+      type: "message-observed",
+      direction: "incoming",
+      verdict: { kind: "unchecked" },
+    };
+    expect(told()).toEqual([
+      { ...raw, messageType: 3, messageId: "mine" },
+      { ...observed, messageType: 3, messageId: "mine", raw: mine[0] },
+      { ...raw, messageType: 2, messageId: "mine" },
+      { ...observed, messageType: 2, messageId: "mine", action: "Reset", raw: mine[1] },
+      raw,
+      { ...observed, raw: mine[2] },
+      { ...raw, messageId: "mine" },
+      { ...observed, messageId: "mine", raw: mine[3] },
+    ]);
+    expect(seen[0]!.decoded).toEqual({ ok: true, raw: mine[0], frame: [3, "mine", {}] });
+    expect(seen[2]!.decoded).toMatchObject({ ok: false, diagnostic: { reason: "invalid-json" } });
+
+    await receive([2, "b", "Reset", { type: "Soft" }]);
+    expect(written).toEqual(['[3,"b",{"status":"Accepted"}]']);
+    expect(seen).toHaveLength(5);
+    release();
+    told();
+    await receive([3, "mine", {}]);
+    expect(seen).toHaveLength(5);
+    expect(told()).toMatchObject([
+      { type: "frame" },
+      { type: "message-observed", verdict: { kind: "unchecked" } },
+      { type: "late-response", reply: "unmatched" },
+    ]);
+  });
+
+  it.each([
+    ["a promise of true", async () => true],
+    ["another value", () => 1],
+    ["a rejection", async () => Promise.reject(new Error("no"))],
+    [
+      "an exception",
+      () => {
+        throw new Error("no");
+      },
+    ],
+  ])("takes nothing on %s", async (_, claim) => {
+    const { session, receive, told } = open();
+    untyped(claimFrames, session, claim);
+    await receive([3, "x", {}]);
+    expect(told()).toMatchObject([{ type: "frame" }, { type: "late-response" }]);
+  });
+
+  it("is one function at a time, and none after the end", async () => {
+    const { session, listener, receive } = open();
+    const seen: unknown[] = [];
+    const claim = (frame: ReceivedFrame) => {
+      seen.push(frame);
+      return true;
+    };
+    const first = claimFrames(session, claim);
+    expect(() => claimFrames(session, claim)).toThrow("already claimed");
+    first();
+    const second = claimFrames(session, claim);
+    // Removes its own registration, not that of the same function made later.
+    first();
+    expect(() => claimFrames(session, claim)).toThrow("already claimed");
+    listener.closed();
+    await receive([3, "x", {}]);
+    expect(seen).toEqual([]);
+    second();
+    expect(() => untyped(claimFrames, session, "no")).toThrow(TypeError);
+    expect(() => untyped(claimFrames, {}, () => true)).toThrow(TypeError);
+  });
+});
+
+describe("a raw exchange beside a nominal session", () => {
+  it("has its reply, and the session goes on", async () => {
+    const offers = [defineOffer({ version: "1.6", binding: "json", schemas })] as const;
+    const stations = createStation({ offers });
+    const connected = connectMemory(stations, createCsms({ offers }), { identity: "CP-1" });
+    if (!connected.ok) throw new Error(connected.error.kind);
+    const { station, csms } = connected.value;
+    onCall(csms, "Heartbeat", () => ({ currentTime: "2026-01-01T00:00:00Z" }));
+    const late: unknown[] = [];
+    onEvent(stations, "late-response", (event) => void late.push(event));
+    const raw: string[] = [];
+    onEvent(stations, "raw-frame", ({ direction }) => void raw.push(direction));
+
+    const { signal } = new AbortController();
+    const text = '[2,"mine","Heartbeat",{"extra":1}]';
+    const [reply, nominal] = await Promise.all([
+      exchangeRaw(station, "mine", text, signal),
+      call(station, "Heartbeat", {}),
+    ]);
+    expect(reply?.decoded).toMatchObject({
+      ok: true,
+      frame: [4, "mine", expect.any(String), "", {}],
+    });
+    expect(nominal).toMatchObject({ ok: true });
+    expect(late).toEqual([]);
+    expect(raw.sort()).toEqual(["incoming", "outgoing"]);
+    await expect(call(station, "Heartbeat", {})).resolves.toMatchObject({ ok: true });
+  });
+});

@@ -78,6 +78,11 @@ the engine does not see, one that the channel drops, or answers by itself, and t
 `verdict` is `valid`, `refused` or `unchecked`. On other endpoints `aside` is undefined, and `raw`
 has no use.
 
+A channel that writes any text of the application, as the OCPP-J one does, has `describe(raw)`, which
+tells the kind, the id and the action that the text claims, and asks `listener.claim`, when it is
+defined, before it gives a frame: [raw frames](rpc.md#raw-frames). A channel without `describe`, as
+the SOAP one, refuses both with a `TypeError`.
+
 ### Message ids and exchanges
 
 The `messageId` of a channel's messages is the engine's correlation key, which a

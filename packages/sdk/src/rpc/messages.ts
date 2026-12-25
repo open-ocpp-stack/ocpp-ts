@@ -1,6 +1,6 @@
 // The messages of a session and their channel, whatever the binding that carries them.
-import type { Result } from "../model/index.js";
-import type { DiagnosticReason, Payload } from "../wire/index.js";
+import type { Result, Version } from "../model/index.js";
+import type { DecodeResult, DiagnosticReason, Payload } from "../wire/index.js";
 
 interface ActionMessage<Kind extends "call" | "send"> {
   readonly kind: Kind;
@@ -105,7 +105,28 @@ export interface EncodedMessage {
   readonly meta?: unknown;
 }
 
+/** What a text says of itself, unchecked: each is there when the text has it. */
+export interface TextHead {
+  readonly kind?: OutboundMessage["kind"];
+  readonly messageId?: string;
+  readonly action?: string;
+  /** That of an error. */
+  readonly code?: string;
+}
+
+/** A text received on a session, before the session does anything of it. */
+export interface ReceivedFrame {
+  readonly raw: string;
+  /** What `decodeFrame` makes of it, for the version of the session. Not to be changed. */
+  readonly decoded: DecodeResult<Version>;
+}
+
 export interface ChannelListener {
+  /**
+   * Whether the application takes a frame for itself: the channel then does nothing
+   * else of it. For a channel that has `describe`. Undefined when nothing takes any.
+   */
+  readonly claim?: ((frame: ReceivedFrame, head: TextHead) => boolean) | undefined;
   message(message: InboundMessage): void;
   closed(cause?: unknown): void;
   /**
@@ -137,4 +158,9 @@ export interface Channel {
    * Never for a CALL that had its reply. What it throws is ignored.
    */
   abandon?(messageId: string): void;
+  /**
+   * What a text of the application says of itself: only a channel that writes any text,
+   * without a `head`, has it. Never throws.
+   */
+  describe?(raw: string): TextHead;
 }

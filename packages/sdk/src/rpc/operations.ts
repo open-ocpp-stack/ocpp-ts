@@ -103,6 +103,15 @@ export interface WriteReceipt {
   readonly taken: true;
 }
 
+/** What `sendRaw` wrote: a text has no id of its own. */
+export interface RawReceipt {
+  /** As that of {@link WriteReceipt}. */
+  readonly taken: true;
+}
+
+/** Why `sendRaw` wrote no text, or may not have. */
+export type RawFailure = OutboundFailure;
+
 /** What `callResultError` wrote: `replaced` when InternalError took the place of the error given. */
 export interface CallResultErrorReceipt extends WriteReceipt {
   readonly replaced: boolean;

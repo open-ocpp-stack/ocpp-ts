@@ -39,6 +39,7 @@ const samples: readonly {
       "handler-map.ts",
       "refuse-before-boot.ts",
       "relaxed-validation.ts",
+      "raw-frames.ts",
       "compatibility.ts",
       "observed-messages.ts",
       "event-stream.ts",
@@ -52,6 +53,7 @@ const samples: readonly {
       // These define functions, and call none.
       await import("./samples/session-wrapper.js");
       await import("./samples/handler-map.js");
+      await import("./samples/raw-frames.js");
       await import("./samples/event-stream.js");
     },
   },

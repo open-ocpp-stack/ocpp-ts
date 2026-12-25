@@ -2,7 +2,7 @@
 // requests of the CSMS its ChargePointService answers.
 import { defineSoapOffer } from "../src/offer.js";
 import { describe, expect, it } from "vite-plus/test";
-import { call, onCall } from "@open-ocpp-stack/ocpp-ts/rpc";
+import { call, claimFrames, onCall, sendRaw } from "@open-ocpp-stack/ocpp-ts/rpc";
 import { createVirtualTime } from "../../sdk/src/testing/index.js";
 import type { SoapFetch, SoapFetchInit } from "../src/channel.js";
 import {
@@ -120,6 +120,13 @@ describe("a SOAP station", () => {
     expect((await handle(resetRequest("CP1", "Basic other"))).status).toBe(401);
     // Another station's request is refused by the channel.
     expect((await handle(resetRequest("CP2"))).status).toBe(400);
+  });
+
+  it("has no frame to write or to claim", async () => {
+    const { session, sent } = station();
+    await expect(sendRaw(session as never, "<x/>")).rejects.toThrow(TypeError);
+    expect(() => claimFrames(session as never, () => true)).toThrow(TypeError);
+    expect(sent).toEqual([]);
   });
 
   it("answers 503 once closed, and its CALLs fail", async () => {

@@ -27,6 +27,7 @@ export type Types = Expect<
     | "message-queued"
     | "overload"
     | "queue-full"
+    | "raw-frame"
     | "receive-error"
     | "refused-frame"
     | "write-failure"

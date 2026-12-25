@@ -91,6 +91,8 @@ export interface OutboundText {
    * tells the bounds that apply to it.
    */
   readonly messageId?: string | undefined;
+  /** For a text of the application, which is no message of the session: it has bounds of its own. */
+  readonly isRaw?: boolean;
   /**
    * Called once the text is taken into the queue, before its write starts: never
    * for one refused or after the end. What it throws is ignored.
@@ -225,7 +227,7 @@ type UnknownFailure = Extract<OutboundFailure, { kind: "outcome-unknown" }>;
 
 /** The jobs of one kind that wait, counted apart from those of another kind. */
 interface Backlog {
-  /** The order of writing. The SENDs and the replies share one. */
+  /** The order of writing. All but the CALLs share one. */
   readonly lane: Set<Job>;
   messages: number;
   bytes: number;
@@ -399,6 +401,7 @@ export function createOutbound<Context, Value, Failure>(
   const calls: Backlog = { lane: new Set(), messages: 0, bytes: 0 };
   const sends: Backlog = { lane: direct, messages: 0, bytes: 0 };
   const replies: Backlog = { lane: direct, messages: 0, bytes: 0 };
+  const raws: Backlog = { lane: direct, messages: 0, bytes: 0 };
   // The jobs whose operation has not ended, and their ids.
   const live = new Set<Job>();
   const liveIds = new Set<string>();
@@ -723,7 +726,8 @@ export function createOutbound<Context, Value, Failure>(
     post(message: OutboundText) {
       const writeMs = resolveDeadline(message.writeMs, defaults.writeMs);
       checkUnused(message.messageId);
-      const backlog = message.messageId === undefined ? replies : sends;
+      const others = message.isRaw === true ? raws : replies;
+      const backlog = message.messageId === undefined ? others : sends;
       const remember = (id: string) => history.record(id, "send");
       const created = createOperation<void, never>(message, backlog, remember, {
         started() {

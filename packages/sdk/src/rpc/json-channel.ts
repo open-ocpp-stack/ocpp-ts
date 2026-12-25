@@ -1,10 +1,16 @@
 // The OCPP-J side of a session: the only file of `rpc` that knows its frames.
 import type { Version } from "../model/index.js";
 import { isObject, signedCallArity, versionRules } from "../wire/frames.js";
-import { decodeFrame, encodeFrame } from "../wire/index.js";
+import { decodeFrame, encodeFrame, readFrameParts } from "../wire/index.js";
 import type { DecodeResult, EncodableFrame, OcppFrame, Payload } from "../wire/index.js";
 import { messageTypes } from "./events.js";
-import type { Channel, InboundMessage, OutboundMessage, RefusedMessage } from "./messages.js";
+import type {
+  Channel,
+  InboundMessage,
+  OutboundMessage,
+  RefusedMessage,
+  TextHead,
+} from "./messages.js";
 import type { Transport } from "./ports.js";
 
 type Kind = OutboundMessage["kind"];
@@ -24,6 +30,18 @@ function frameOf(message: OutboundMessage): readonly unknown[] {
     default:
       return [...head, message.code, message.description, message.details];
   }
+}
+
+/** What a parsed text says of itself, whatever else it is. */
+function headOf(value: unknown): TextHead {
+  const { messageType, messageId, action, errorCode } = readFrameParts(value);
+  const kind = messageType === undefined ? undefined : kinds.get(messageType);
+  return {
+    ...(kind !== undefined && { kind }),
+    ...(messageId !== undefined && { messageId }),
+    ...(action !== undefined && { action }),
+    ...(errorCode !== undefined && { code: errorCode }),
+  };
 }
 
 /** Undefined for a signed CALL. */
@@ -123,10 +141,22 @@ export function createJsonChannel(transport: Transport, version: Version): Chann
       }
     },
     write: (raw) => transport.write(raw),
+    describe(raw) {
+      try {
+        return headOf(JSON.parse(raw));
+      } catch {
+        return {};
+      }
+    },
     subscribe(listener) {
       transport.subscribe({
         message(raw) {
           const decoded = decodeFrame(raw, { version });
+          const { claim } = listener;
+          if (claim) {
+            const head = headOf(decoded.ok ? decoded.frame : decoded.value);
+            if (claim({ raw, decoded }, head)) return;
+          }
           const message = decoded.ok
             ? messageOf(decoded.frame, raw)
             : refusedMessageOf(decoded, version);

@@ -23,6 +23,7 @@ export { callError } from "./call-error.js";
 export type { CallError } from "./call-error.js";
 export {
   call,
+  claimFrames,
   onCall,
   onCalls,
   onEvent,
@@ -30,6 +31,7 @@ export {
   onSend,
   callResultError,
   send,
+  sendRaw,
   submit,
   submitUnchecked,
 } from "./session.js";
@@ -51,6 +53,8 @@ export type {
   OperationState,
   CallResultErrorFailure,
   CallResultErrorReceipt,
+  RawFailure,
+  RawReceipt,
   SendFailure,
   UncheckedOperation,
   WriteReceipt,
@@ -63,6 +67,7 @@ export type {
   MessageVerdict,
   SessionEvent,
 } from "./events.js";
+export type { ReceivedFrame } from "./messages.js";
 export type { HandshakeFailure } from "./handshake.js";
 export { NotTransmittedError } from "./ports.js";
 export type { Clock, IdGenerator, Scheduler, Transport, TransportListener } from "./ports.js";
