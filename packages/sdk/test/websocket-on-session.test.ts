@@ -7,7 +7,8 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import WebSocket, { WebSocketServer } from "ws";
 
-import { claimFrames, createStation, onCall, onEvent, onInvalidCall } from "../src/index.js";
+import { createStation, onCall, onEvent } from "../src/index.js";
+import { claimFrames, onInvalidCall } from "../src/rpc/testing.js";
 import { endpointInternals } from "../src/rpc/endpoint.js";
 import { globalClient } from "../src/transports/websocket/adapters/global-client.js";
 import { wsClient } from "../src/transports/websocket/adapters/ws-client.js";

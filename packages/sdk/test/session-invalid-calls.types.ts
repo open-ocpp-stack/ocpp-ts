@@ -1,6 +1,8 @@
 // Compiled, never run: what the relaxed validation of a session types (#426, ADR 0023).
-import { onEvent, onInvalidCall, submit, submitUnchecked } from "../src/index.js";
-import type { HandlerContext, InvalidCallContext, Session } from "../src/index.js";
+import { onEvent, submit } from "../src/index.js";
+import { onInvalidCall, submitUnchecked } from "../src/rpc/testing.js";
+import type { HandlerContext, Session } from "../src/index.js";
+import type { InvalidCallContext } from "../src/rpc/testing.js";
 
 declare const station16: Session<"1.6", "json", "station">;
 declare const csms16: Session<"1.6", "json", "csms">;

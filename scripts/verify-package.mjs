@@ -685,6 +685,7 @@ const entryPoints = new Map([
   ["./model/v201", "model/v201"],
   ["./model/v21", "model/v21"],
   ["./rpc", "rpc/index"],
+  ["./rpc/testing", "rpc/testing"],
   ["./rpc/transport", "rpc/transport"],
   ["./testing", "testing/index"],
   ["./wire", "wire/index"],

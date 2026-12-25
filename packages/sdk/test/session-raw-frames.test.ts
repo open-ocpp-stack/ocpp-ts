@@ -3,16 +3,16 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
   call,
-  claimFrames,
   connectMemory,
   createCsms,
   createStation,
   defineOffer,
   onCall,
   onEvent,
-  sendRaw,
 } from "../src/index.js";
-import type { ReceivedFrame, SessionEvent } from "../src/index.js";
+import { claimFrames, sendRaw } from "../src/rpc/testing.js";
+import type { SessionEvent } from "../src/index.js";
+import type { ReceivedFrame } from "../src/rpc/testing.js";
 import { drainSession } from "../src/rpc/session.js";
 import { schemas } from "../src/validation/v16.js";
 import { exchangeRaw } from "./samples/raw-frames.js";

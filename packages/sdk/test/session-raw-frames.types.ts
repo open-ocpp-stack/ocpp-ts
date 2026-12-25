@@ -1,6 +1,7 @@
 // Compiled, never run: what raw frames type (#427, ADR 0023).
-import { claimFrames, sendRaw } from "../src/index.js";
-import type { ReceivedFrame, Session } from "../src/index.js";
+import { claimFrames, sendRaw } from "../src/rpc/testing.js";
+import type { Session } from "../src/index.js";
+import type { ReceivedFrame } from "../src/rpc/testing.js";
 
 declare const station: Session<"1.6", "json", "station">;
 declare const anyVersion: Session<"1.6", "json", "csms"> | Session<"2.1", "json", "csms">;

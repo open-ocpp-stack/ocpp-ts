@@ -1,12 +1,6 @@
-import {
-  connectMemory,
-  createCsms,
-  createStation,
-  defineOffer,
-  onCall,
-  onInvalidCall,
-  submitUnchecked,
-} from "../../src/index.js";
+import { createCsms, createStation, defineOffer, onCall } from "../../src/index.js";
+import { onInvalidCall, submitUnchecked } from "../../src/rpc/testing.js";
+import { connectMemory } from "../../src/transports/memory.js";
 import { schemas } from "../../src/validation/v16.js";
 
 const offers = [defineOffer({ version: "1.6", binding: "json", schemas })] as const;

@@ -22,10 +22,10 @@ import type {
   SendFailure,
   SendPayloadOf,
   Session,
-  UncheckedReply,
   SessionOf,
   WriteReceipt,
 } from "../src/index.js";
+import type { UncheckedReply } from "../src/rpc/testing.js";
 import type { CallRequest, CallResponse, SendPayload, SentAction } from "../src/rpc/actions.js";
 import type * as v12 from "../src/model/v12.js";
 import type * as v15 from "../src/model/v15.js";

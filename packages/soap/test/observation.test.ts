@@ -1,14 +1,12 @@
 // The messages that a SOAP endpoint observes (#428, ADR 0024): the envelopes of its
 // session, the Faults that its channel writes by itself included.
 import { describe, expect, it } from "vite-plus/test";
+import { call, onCall, onEvent } from "@open-ocpp-stack/ocpp-ts/rpc";
 import {
-  call,
-  onCall,
-  onEvent,
   submitUnchecked,
   uncheckedCallError,
   uncheckedResponse,
-} from "@open-ocpp-stack/ocpp-ts/rpc";
+} from "@open-ocpp-stack/ocpp-ts/rpc/testing";
 import type { SessionEvent } from "@open-ocpp-stack/ocpp-ts/rpc";
 import { createVirtualTime } from "../../sdk/src/testing/index.js";
 import type { SoapFetch } from "../src/channel.js";

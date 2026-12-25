@@ -101,6 +101,12 @@ export function checkGraph(graph, entries) {
       (path) => layer(path) !== "testing",
       (path) => layer(path) === "testing",
     ],
+    // Invalid and raw messages on a session (ADR 0023): no nominal module offers them.
+    [
+      "SDK outside the RPC testing entry point",
+      (path) => path !== "rpc/testing.ts",
+      (path) => path === "rpc/testing.ts",
+    ],
     ["Toolkit", (path) => layer(path) === "toolkit", (path) => names(path).includes("viewer")],
     // The engine stays extractable: no other SDK layer, no node:* module, no package.
     [

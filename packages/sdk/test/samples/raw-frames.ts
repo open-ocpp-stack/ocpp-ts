@@ -1,5 +1,6 @@
-import { claimFrames, sendRaw } from "../../src/index.js";
-import type { ReceivedFrame, Session } from "../../src/index.js";
+import { claimFrames, sendRaw } from "../../src/rpc/testing.js";
+import type { Session } from "../../src/index.js";
+import type { ReceivedFrame } from "../../src/rpc/testing.js";
 
 /**
  * Sends any CALL on the connection of a running session, and gives the first reply to

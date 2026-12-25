@@ -1,4 +1,5 @@
-import { onCall, uncheckedCallError, uncheckedResponse } from "../../src/index.js";
+import { onCall } from "../../src/index.js";
+import { uncheckedCallError, uncheckedResponse } from "../../src/rpc/testing.js";
 import type { Session } from "../../src/index.js";
 
 /** What a scenario has the station answer a Reset with. */
