@@ -66,7 +66,7 @@ export type AuthorizeRequest = {
   readonly customData?: CustomDataType;
   readonly idToken: IdTokenType;
   readonly certificate?: string;
-  readonly iso15118CertificateHashData?: readonly OCSPRequestDataType[];
+  readonly iso15118CertificateHashData?: NonEmpty<OCSPRequestDataType>;
 };
 
 export type AuthorizeResponse = {
@@ -119,7 +119,7 @@ export type CertificateHashDataChainType = {
   readonly customData?: CustomDataType;
   readonly certificateHashData: CertificateHashDataType;
   readonly certificateType: GetCertificateIdUseEnumType;
-  readonly childCertificateHashData?: readonly CertificateHashDataType[];
+  readonly childCertificateHashData?: NonEmpty<CertificateHashDataType>;
 };
 
 export type CertificateHashDataType = {
@@ -180,8 +180,8 @@ export type ChargingProfileCriterionType = {
   readonly customData?: CustomDataType;
   readonly chargingProfilePurpose?: ChargingProfilePurposeEnumType;
   readonly stackLevel?: number;
-  readonly chargingProfileId?: readonly number[];
-  readonly chargingLimitSource?: readonly ChargingLimitSourceEnumType[];
+  readonly chargingProfileId?: NonEmpty<number>;
+  readonly chargingLimitSource?: NonEmpty<ChargingLimitSourceEnumType>;
 };
 
 export type ChargingProfileKindEnumType = "Absolute" | "Recurring" | "Relative";
@@ -203,7 +203,7 @@ export type ChargingProfileType = {
   readonly recurrencyKind?: RecurrencyKindEnumType;
   readonly validFrom?: string;
   readonly validTo?: string;
-  readonly chargingSchedule: readonly ChargingScheduleType[];
+  readonly chargingSchedule: NonEmpty<ChargingScheduleType>;
   readonly transactionId?: string;
 };
 
@@ -223,7 +223,7 @@ export type ChargingScheduleType = {
   readonly startSchedule?: string;
   readonly duration?: number;
   readonly chargingRateUnit: ChargingRateUnitEnumType;
-  readonly chargingSchedulePeriod: readonly ChargingSchedulePeriodType[];
+  readonly chargingSchedulePeriod: NonEmpty<ChargingSchedulePeriodType>;
   readonly minChargingRate?: number;
   readonly salesTariff?: SalesTariffType;
 };
@@ -301,12 +301,12 @@ export type ClearMonitoringStatusEnumType = "Accepted" | "Rejected" | "NotFound"
 
 export type ClearVariableMonitoringRequest = {
   readonly customData?: CustomDataType;
-  readonly id: readonly number[];
+  readonly id: NonEmpty<number>;
 };
 
 export type ClearVariableMonitoringResponse = {
   readonly customData?: CustomDataType;
-  readonly clearMonitoringResult: readonly ClearMonitoringResultType[];
+  readonly clearMonitoringResult: NonEmpty<ClearMonitoringResultType>;
 };
 
 export type ClearedChargingLimitRequest = {
@@ -336,7 +336,7 @@ export type ComponentVariableType = {
 
 export type CompositeScheduleType = {
   readonly customData?: CustomDataType;
-  readonly chargingSchedulePeriod: readonly ChargingSchedulePeriodType[];
+  readonly chargingSchedulePeriod: NonEmpty<ChargingSchedulePeriodType>;
   readonly evseId: number;
   readonly duration: number;
   readonly scheduleStart: string;
@@ -377,7 +377,7 @@ export type ConnectorStatusEnumType =
 export type ConsumptionCostType = {
   readonly customData?: CustomDataType;
   readonly startValue: number;
-  readonly cost: readonly CostType[];
+  readonly cost: NonEmpty<CostType>;
 };
 
 export type CostKindEnumType =
@@ -646,7 +646,7 @@ export type GetCompositeScheduleResponse = {
 
 export type GetDisplayMessagesRequest = {
   readonly customData?: CustomDataType;
-  readonly id?: readonly number[];
+  readonly id?: NonEmpty<number>;
   readonly requestId: number;
   readonly priority?: MessagePriorityEnumType;
   readonly state?: MessageStateEnumType;
@@ -662,14 +662,14 @@ export type GetDisplayMessagesStatusEnumType = "Accepted" | "Unknown";
 
 export type GetInstalledCertificateIdsRequest = {
   readonly customData?: CustomDataType;
-  readonly certificateType?: readonly GetCertificateIdUseEnumType[];
+  readonly certificateType?: NonEmpty<GetCertificateIdUseEnumType>;
 };
 
 export type GetInstalledCertificateIdsResponse = {
   readonly customData?: CustomDataType;
   readonly status: GetInstalledCertificateStatusEnumType;
   readonly statusInfo?: StatusInfoType;
-  readonly certificateHashDataChain?: readonly CertificateHashDataChainType[];
+  readonly certificateHashDataChain?: NonEmpty<CertificateHashDataChainType>;
 };
 
 export type GetInstalledCertificateStatusEnumType = "Accepted" | "NotFound";
@@ -701,9 +701,9 @@ export type GetLogResponse = {
 
 export type GetMonitoringReportRequest = {
   readonly customData?: CustomDataType;
-  readonly componentVariable?: readonly ComponentVariableType[];
+  readonly componentVariable?: NonEmpty<ComponentVariableType>;
   readonly requestId: number;
-  readonly monitoringCriteria?: readonly MonitoringCriterionEnumType[];
+  readonly monitoringCriteria?: NonEmpty<MonitoringCriterionEnumType>;
 };
 
 export type GetMonitoringReportResponse = {
@@ -714,9 +714,9 @@ export type GetMonitoringReportResponse = {
 
 export type GetReportRequest = {
   readonly customData?: CustomDataType;
-  readonly componentVariable?: readonly ComponentVariableType[];
+  readonly componentVariable?: NonEmpty<ComponentVariableType>;
   readonly requestId: number;
-  readonly componentCriteria?: readonly ComponentCriterionEnumType[];
+  readonly componentCriteria?: NonEmpty<ComponentCriterionEnumType>;
 };
 
 export type GetReportResponse = {
@@ -762,12 +762,12 @@ export type GetVariableStatusEnumType =
 
 export type GetVariablesRequest = {
   readonly customData?: CustomDataType;
-  readonly getVariableData: readonly GetVariableDataType[];
+  readonly getVariableData: NonEmpty<GetVariableDataType>;
 };
 
 export type GetVariablesResponse = {
   readonly customData?: CustomDataType;
-  readonly getVariableResult: readonly GetVariableResultType[];
+  readonly getVariableResult: NonEmpty<GetVariableResultType>;
 };
 
 export type HashAlgorithmEnumType = "SHA256" | "SHA384" | "SHA512";
@@ -797,7 +797,7 @@ export type IdTokenInfoType = {
   readonly cacheExpiryDateTime?: string;
   readonly chargingPriority?: number;
   readonly language1?: string;
-  readonly evseId?: readonly number[];
+  readonly evseId?: NonEmpty<number>;
   readonly groupIdToken?: IdTokenType;
   readonly language2?: string;
   readonly personalMessage?: MessageContentType;
@@ -805,7 +805,7 @@ export type IdTokenInfoType = {
 
 export type IdTokenType = {
   readonly customData?: CustomDataType;
-  readonly additionalInfo?: readonly AdditionalInfoType[];
+  readonly additionalInfo?: NonEmpty<AdditionalInfoType>;
   readonly idToken: string;
   readonly type: IdTokenEnumType;
 };
@@ -922,14 +922,14 @@ export type MessageTriggerEnumType =
 
 export type MeterValueType = {
   readonly customData?: CustomDataType;
-  readonly sampledValue: readonly SampledValueType[];
+  readonly sampledValue: NonEmpty<SampledValueType>;
   readonly timestamp: string;
 };
 
 export type MeterValuesRequest = {
   readonly customData?: CustomDataType;
   readonly evseId: number;
-  readonly meterValue: readonly MeterValueType[];
+  readonly meterValue: NonEmpty<MeterValueType>;
 };
 
 export type MeterValuesResponse = {
@@ -960,7 +960,7 @@ export type MonitoringDataType = {
   readonly customData?: CustomDataType;
   readonly component: ComponentType;
   readonly variable: VariableType;
-  readonly variableMonitoring: readonly VariableMonitoringType[];
+  readonly variableMonitoring: NonEmpty<VariableMonitoringType>;
 };
 
 export type MutabilityEnumType = "ReadOnly" | "WriteOnly" | "ReadWrite";
@@ -979,7 +979,7 @@ export type NetworkConnectionProfileType = {
 
 export type NotifyChargingLimitRequest = {
   readonly customData?: CustomDataType;
-  readonly chargingSchedule?: readonly ChargingScheduleType[];
+  readonly chargingSchedule?: NonEmpty<ChargingScheduleType>;
   readonly evseId?: number;
   readonly chargingLimit: ChargingLimitType;
 };
@@ -1003,7 +1003,7 @@ export type NotifyCustomerInformationResponse = {
 
 export type NotifyDisplayMessagesRequest = {
   readonly customData?: CustomDataType;
-  readonly messageInfo?: readonly MessageInfoType[];
+  readonly messageInfo?: NonEmpty<MessageInfoType>;
   readonly requestId: number;
   readonly tbc?: boolean;
 };
@@ -1045,7 +1045,7 @@ export type NotifyEventRequest = {
   readonly generatedAt: string;
   readonly tbc?: boolean;
   readonly seqNo: number;
-  readonly eventData: readonly EventDataType[];
+  readonly eventData: NonEmpty<EventDataType>;
 };
 
 export type NotifyEventResponse = {
@@ -1054,7 +1054,7 @@ export type NotifyEventResponse = {
 
 export type NotifyMonitoringReportRequest = {
   readonly customData?: CustomDataType;
-  readonly monitor?: readonly MonitoringDataType[];
+  readonly monitor?: NonEmpty<MonitoringDataType>;
   readonly requestId: number;
   readonly tbc?: boolean;
   readonly seqNo: number;
@@ -1069,7 +1069,7 @@ export type NotifyReportRequest = {
   readonly customData?: CustomDataType;
   readonly requestId: number;
   readonly generatedAt: string;
-  readonly reportData?: readonly ReportDataType[];
+  readonly reportData?: NonEmpty<ReportDataType>;
   readonly tbc?: boolean;
   readonly seqNo: number;
 };
@@ -1145,7 +1145,7 @@ export type PublishFirmwareStatusEnumType =
 export type PublishFirmwareStatusNotificationRequest = {
   readonly customData?: CustomDataType;
   readonly status: PublishFirmwareStatusEnumType;
-  readonly location?: readonly string[];
+  readonly location?: NonEmpty<string>;
   readonly requestId?: number;
 };
 
@@ -1200,7 +1200,7 @@ export type ReportChargingProfilesRequest = {
   readonly customData?: CustomDataType;
   readonly requestId: number;
   readonly chargingLimitSource: ChargingLimitSourceEnumType;
-  readonly chargingProfile: readonly ChargingProfileType[];
+  readonly chargingProfile: NonEmpty<ChargingProfileType>;
   readonly tbc?: boolean;
   readonly evseId: number;
 };
@@ -1213,7 +1213,7 @@ export type ReportDataType = {
   readonly customData?: CustomDataType;
   readonly component: ComponentType;
   readonly variable: VariableType;
-  readonly variableAttribute: readonly VariableAttributeType[];
+  readonly variableAttribute: NonEmpty<VariableAttributeType>;
   readonly variableCharacteristics?: VariableCharacteristicsType;
 };
 
@@ -1301,7 +1301,7 @@ export type SalesTariffEntryType = {
   readonly customData?: CustomDataType;
   readonly relativeTimeInterval: RelativeTimeIntervalType;
   readonly ePriceLevel?: number;
-  readonly consumptionCost?: readonly ConsumptionCostType[];
+  readonly consumptionCost?: NonEmpty<ConsumptionCostType>;
 };
 
 export type SalesTariffType = {
@@ -1309,7 +1309,7 @@ export type SalesTariffType = {
   readonly id: number;
   readonly salesTariffDescription?: string;
   readonly numEPriceLevels?: number;
-  readonly salesTariffEntry: readonly SalesTariffEntryType[];
+  readonly salesTariffEntry: NonEmpty<SalesTariffEntryType>;
 };
 
 export type SampledValueType = {
@@ -1336,7 +1336,7 @@ export type SecurityEventNotificationResponse = {
 
 export type SendLocalListRequest = {
   readonly customData?: CustomDataType;
-  readonly localAuthorizationList?: readonly AuthorizationData[];
+  readonly localAuthorizationList?: NonEmpty<AuthorizationData>;
   readonly versionNumber: number;
   readonly updateType: UpdateEnumType;
 };
@@ -1448,12 +1448,12 @@ export type SetVariableDataType = {
 
 export type SetVariableMonitoringRequest = {
   readonly customData?: CustomDataType;
-  readonly setMonitoringData: readonly SetMonitoringDataType[];
+  readonly setMonitoringData: NonEmpty<SetMonitoringDataType>;
 };
 
 export type SetVariableMonitoringResponse = {
   readonly customData?: CustomDataType;
-  readonly setMonitoringResult: readonly SetMonitoringResultType[];
+  readonly setMonitoringResult: NonEmpty<SetMonitoringResultType>;
 };
 
 export type SetVariableResultType = {
@@ -1475,12 +1475,12 @@ export type SetVariableStatusEnumType =
 
 export type SetVariablesRequest = {
   readonly customData?: CustomDataType;
-  readonly setVariableData: readonly SetVariableDataType[];
+  readonly setVariableData: NonEmpty<SetVariableDataType>;
 };
 
 export type SetVariablesResponse = {
   readonly customData?: CustomDataType;
-  readonly setVariableResult: readonly SetVariableResultType[];
+  readonly setVariableResult: NonEmpty<SetVariableResultType>;
 };
 
 export type SignCertificateRequest = {
@@ -1526,7 +1526,7 @@ export type TransactionEventEnumType = "Ended" | "Started" | "Updated";
 export type TransactionEventRequest = {
   readonly customData?: CustomDataType;
   readonly eventType: TransactionEventEnumType;
-  readonly meterValue?: readonly MeterValueType[];
+  readonly meterValue?: NonEmpty<MeterValueType>;
   readonly timestamp: string;
   readonly triggerReason: TriggerReasonEnumType;
   readonly seqNo: number;
@@ -1843,3 +1843,6 @@ export interface CallResponses {
 }
 
 export type SendPayloads = Record<never, never>;
+
+/** A list of `minItems` 1. */
+type NonEmpty<T> = readonly [T, ...T[]];

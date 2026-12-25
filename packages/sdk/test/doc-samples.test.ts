@@ -53,8 +53,9 @@ const samples: readonly {
   },
   {
     doc: "docs/validation.md",
-    fixtures: ["specification-divergences.ts", "data-transfer-json.ts"],
+    fixtures: ["build-payload.ts", "specification-divergences.ts", "data-transfer-json.ts"],
     run: async () => {
+      await import("./samples/build-payload.js");
       await import("./samples/specification-divergences.js");
       await import("./samples/data-transfer-json.js");
     },

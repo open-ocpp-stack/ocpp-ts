@@ -74,12 +74,19 @@ the packed package.
 About 12,000 payloads were derived from the schemas of 1.2 to 2.1: a valid one, then one
 change at a time. Each was compiled against the generated type and given to the validator.
 
-| Observation                                                                | Evidence                                                                                     | Outcome                                                             |
-| -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| Required, unknown, null and misplaced properties, primitives, enumerations | The types and the validator agree on every rule of structure. No generator defect was found. | **Keep**                                                            |
-| Lengths, formats, bounds, `multipleOf`, item counts                        | The types accept them, the validator refuses them. This is intentional.                      | **Fix**: [documented](../validation.md#what-the-types-do-not-check) |
-| Arrays with `minItems`                                                     | A non-empty tuple type refuses the result of `.map()`.                                       | **Reject**: they stay `readonly T[]`                                |
-| Generation, provenance and `$ref` reuse                                    | `check` regenerates and compares every output.                                               | **Keep**                                                            |
+| Observation                                                                | Evidence                                                                                     | Outcome                                                                                                                                                 |
+| -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Required, unknown, null and misplaced properties, primitives, enumerations | The types and the validator agree on every rule of structure. No generator defect was found. | **Keep**                                                                                                                                                |
+| Lengths, formats, bounds, `multipleOf`, item counts                        | The types accept them, the validator refuses them. This is intentional.                      | **Fix**: [documented](../validation.md#what-the-types-do-not-check)                                                                                     |
+| Arrays with `minItems`                                                     | A non-empty tuple type refuses the result of `.map()`.                                       | **Reject**, then reversed by [#431](https://github.com/open-ocpp-stack/ocpp-ts/issues/431): `NonEmpty<T>`, with `isNonEmpty` for the result of `.map()` |
+| Generation, provenance and `$ref` reuse                                    | `check` regenerates and compares every output.                                               | **Keep**                                                                                                                                                |
+
+The first consumer reversed one of these decisions. Checking 386 types of OCPP CP Simulator
+against the models ([#431](https://github.com/open-ocpp-stack/ocpp-ts/issues/431)) showed that
+it types `minItems` 1 as a non-empty tuple, as the OCPP-S types of the SDK do since
+[#348](https://github.com/open-ocpp-stack/ocpp-ts/issues/348). An empty list is refused at
+run time in both; the types now say so on both bindings. The objection above is answered by a
+type guard, not by a cast: [building a payload](../validation.md#building-a-payload).
 
 ## Vendor extensions (#403, #147)
 

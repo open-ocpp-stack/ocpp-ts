@@ -234,7 +234,7 @@ export type GetInstalledCertificateIdsRequest = {
 };
 
 export type GetInstalledCertificateIdsResponse = {
-  readonly certificateHashData?: readonly CertificateHashDataType[];
+  readonly certificateHashData?: NonEmpty<CertificateHashDataType>;
   readonly status: GetInstalledCertificateStatusEnumType;
 };
 
@@ -819,3 +819,6 @@ export interface CallResponses {
 }
 
 export type SendPayloads = Record<never, never>;
+
+/** A list of `minItems` 1. */
+type NonEmpty<T> = readonly [T, ...T[]];

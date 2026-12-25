@@ -196,7 +196,8 @@ it already gives. The JSON channel never returns one, so OCPP-J is unchanged.
   unbounded list as a readonly non-empty tuple `readonly [T, ...T[]]`, the unit without
   `Celcius`. What it cannot say (32-bit integers, `xsd:dateTime`, `anyURI`, `maxLength`,
   `fractionDigits`) stays with the check, as the OCPP-J types leave `format` and
-  `maxLength` to their validator. The OCPP-J types do not move.
+  `maxLength` to their validator. The OCPP-J types do not move: since #431, their lists of
+  `minItems` 1 are such tuples too.
 - SOAP data contracts are acceptable in the model; SOAP or XML implementation code and
   dependencies are not. AGENTS.md, ADR 0017 and `docs/package-boundaries.md` say so
   ([amendment](0017-optional-soap-package-and-xml-policy.md#amendment-generated-soap-payload-types-2026-12-14)),

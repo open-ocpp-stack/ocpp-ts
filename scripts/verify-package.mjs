@@ -246,8 +246,9 @@ const declarationTypes = [
   "export const listenTo = (socket: Socket, listener: SocketListener) => socket.listen(listener);",
   // SEND is new in OCPP 2.1: send compiles on a 2.1 session only.
   'import { send } from "@open-ocpp-stack/ocpp-ts/rpc";',
+  'import type { SendPayloadOf } from "@open-ocpp-stack/ocpp-ts/model";',
   'import type { Session } from "@open-ocpp-stack/ocpp-ts/rpc";',
-  'const stream = { id: 0, pending: 0, basetime: "2026-01-01T00:00:00Z", data: [{ t: 0, v: "1" }] };',
+  'const stream: SendPayloadOf<"2.1", "NotifyPeriodicEventStream"> = { id: 0, pending: 0, basetime: "2026-01-01T00:00:00Z", data: [{ t: 0, v: "1" }] };',
   'export async function sendOn21(session: Session<"2.1", "json", "station">): Promise<boolean> {',
   '  return (await send(session, "NotifyPeriodicEventStream", stream)).ok;',
   "}",
@@ -1136,6 +1137,7 @@ try {
     "wire/parts",
     "wire/subprotocol",
     "model/deep-freeze",
+    "model/draft",
     "model/feature-profiles",
     "model/generated/actions",
     "model/generated/bindings",
