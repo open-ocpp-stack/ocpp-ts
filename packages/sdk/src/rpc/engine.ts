@@ -11,6 +11,8 @@ import type { History } from "./history.js";
 import { check, createInbound, responseContext } from "./inbound.js";
 import type { Handler, Handling, InvalidCallHandler, PendingCall } from "./inbound.js";
 import type { Channel, EncodedMessage, MessageHead, OutboundMessage } from "./messages.js";
+import { createObserver } from "./observation.js";
+import type { Observation } from "./observation.js";
 import type {
   Operation,
   CallResultErrorFailure,
@@ -115,6 +117,13 @@ type Prepared =
     }
   | { readonly ok: false; readonly error: SendFailure };
 
+/** What an observation tells of a text besides its message. */
+interface ObservedText {
+  readonly action: string | undefined;
+  /** Why its payload is invalid, when that did not refuse it. */
+  readonly failure?: ValidationFailure<ActionScope["version"]> | undefined;
+}
+
 /** What replaces an error that cannot be encoded or does not fit, as for a handler. */
 const replacement = { code: "InternalError", description: "", details: {} } as const;
 
@@ -140,6 +149,7 @@ export function createEngine({
   limits,
   deadlines,
   handling,
+  observation,
   sink,
 }: {
   readonly scope: EngineScope;
@@ -155,6 +165,8 @@ export function createEngine({
   /** The defaults of the CALLs, and of the writes. */
   readonly deadlines: ResolvedDeadlines;
   readonly handling: Handling;
+  /** Undefined tells no `message-observed`. */
+  readonly observation?: Observation | undefined;
   /**
    * Gets every event first, as {@link SessionEvents.sink} does: set before the
    * channel is subscribed, it also gets those of a frame read at once.
@@ -166,6 +178,7 @@ export function createEngine({
   let invalidCall: InvalidCallHandler | undefined;
   const events = createEvents(clock, offer.capture);
   if (sink !== undefined) events.sink(sink);
+  const observe = createObserver(observation, events.emit);
   const outbound = createOutbound<PendingCall, Payload, ReplyFailure>({
     write: (raw, head) => channel.write(raw, head),
     scheduler,
@@ -176,15 +189,22 @@ export function createEngine({
     abandoned: (messageId) => channel.abandon?.(messageId),
   });
 
-  const written =
-    ({ kind, messageId }: OutboundMessage) =>
-    () =>
-      events.emit({
-        type: "frame",
-        direction: "outgoing",
-        messageType: messageTypes[kind],
-        messageId: boundId(messageId),
-      });
+  const written = (message: OutboundMessage, raw: string, observed: ObservedText) => () => {
+    const { kind, messageId } = message;
+    const direction = "outgoing";
+    events.emit({
+      type: "frame",
+      direction,
+      messageType: messageTypes[kind],
+      messageId: boundId(messageId),
+    });
+    const { action, failure } = observed;
+    const code = "code" in message ? message.code : undefined;
+    observe?.(
+      { direction, kind, messageId, action, code, raw },
+      failure ? { kind: "tolerated", failure } : { kind: "valid" },
+    );
+  };
 
   const queued =
     ({ kind, messageId }: OutboundMessage) =>
@@ -256,6 +276,8 @@ export function createEngine({
   function post(
     message: OutboundMessage,
     { raw, meta }: Pick<EncodedMessage, "raw" | "meta">,
+    /** That of the CALL that a reply answers, when it is known. */
+    action: string | undefined,
     options?: Pick<OutboundText, "signal" | "writeMs" | "started">,
   ) {
     const { outcome } = outbound.post({
@@ -265,7 +287,7 @@ export function createEngine({
       ...(message.kind === "send" && { messageId: message.messageId }),
       queued: queued(message),
       refused: refused(message),
-      written: written(message),
+      written: written(message, raw, { action }),
     });
     return track(outcome);
   }
@@ -283,6 +305,7 @@ export function createEngine({
     const prepared = prepare(message, unchecked);
     if (!prepared.ok) return refusedOperation(messageId, prepared.error);
     const { raw, payload, meta } = prepared.value;
+    const { failure } = prepared;
     const operation = outbound.submit({
       ...options,
       messageId,
@@ -291,9 +314,8 @@ export function createEngine({
       context: { action, context: responseContext(action, payload) },
       queued: queued(message),
       refused: refused(message),
-      written: written(message),
+      written: written(message, raw, { action, failure }),
     });
-    const { failure } = prepared;
     if (!failure) return operation;
     const { outcome, cancel } = operation;
     return Object.freeze({
@@ -329,9 +351,9 @@ export function createEngine({
     handlers,
     invalidCall: () => invalidCall,
     encode: (message) => channel.encode(message),
-    post(message, encoded, started) {
+    post(message, encoded, action, started) {
       try {
-        return post(message, encoded, { started });
+        return post(message, encoded, action, { started });
       } catch (cause) {
         // A scheduler that throws. No caller can be told, unlike that of a SEND.
         return Promise.resolve({ ok: false, error: { kind: "transport", cause } });
@@ -340,6 +362,7 @@ export function createEngine({
     settle: (messageId, read) => outbound.receive(messageId, read),
     fits: (raw) => outbound.fits(raw),
     emit: (occurrence, content) => events.emit(occurrence, content),
+    observe,
     ended: () => ended,
     clock,
     scheduler,
@@ -352,6 +375,11 @@ export function createEngine({
     lost(messageId, cause) {
       if (!ended) outbound.lose(messageId, cause);
     },
+    aside:
+      observe &&
+      (({ verdict, ...message }) => {
+        if (!ended) observe(message, { kind: verdict });
+      }),
     closed(cause) {
       if (ended) return;
       ended = true;
@@ -385,7 +413,7 @@ export function createEngine({
       const message = { kind: "send", messageId, action, payload } as const;
       const prepared = prepare(message);
       if (!prepared.ok) return prepared;
-      const posted = await post(message, prepared.value, options);
+      const posted = await post(message, prepared.value, action, options);
       return posted.ok ? { ok: true, value: { messageId, taken: true } } : posted;
     },
     async callResultError(messageId, code, description, details) {
@@ -393,7 +421,8 @@ export function createEngine({
         return { ok: false, error: { kind: "unsupported-version" } };
       }
       // Before anything that waits: a second call finds it claimed.
-      if (!inbound.claimResult(messageId)) return { ok: false, error: { kind: "not-correlated" } };
+      const action = inbound.claimResult(messageId);
+      if (action === undefined) return { ok: false, error: { kind: "not-correlated" } };
       const id = messageId as string;
       const given = { kind: "result-error", messageId: id, code, description, details };
       const encoded = channel.encode(given as OutboundMessage);
@@ -401,8 +430,8 @@ export function createEngine({
       const fallback = { kind: "result-error", messageId: id, ...replacement } as const;
       const sent = fits ? encoded : channel.encode(fallback);
       if (!sent.ok) return { ok: false, error: { kind: "transport", cause: sent.error } };
-      // Only its kind and its id are read: those of both.
-      const posted = await post(fallback, sent.value);
+      // Its kind and its id are those of both.
+      const posted = await post(fits ? (given as OutboundMessage) : fallback, sent.value, action);
       return posted.ok
         ? { ok: true, value: { messageId: id, taken: true, replaced: !fits } }
         : posted;

@@ -94,6 +94,7 @@ export function openPeer<
     readonly deadlines?: Deadlines;
     /** Called with what the session subscribes, before `subscribe` returns. */
     readonly onSubscribe?: (listener: TransportListener) => void;
+    readonly observation?: "metadata" | "raw";
     readonly middleware?: readonly Middleware[];
     readonly handlers?: HandlerLimits;
     /** Default: its own. */
@@ -125,6 +126,7 @@ export function openPeer<
     deadlines: resolveDeadlines(options.deadlines),
     history: options.history ?? createHistory(),
     identity: "station",
+    observation: options.observation,
     transport: {
       write,
       subscribe: (subscribed) => {

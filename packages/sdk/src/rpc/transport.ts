@@ -18,6 +18,7 @@ export { NotTransmittedError, PayloadRefusedError, systemScheduler } from "./por
 export { discardBody, readBoundedBody } from "../transports/http-body.js";
 export type { BodyRead } from "../transports/http-body.js";
 export type {
+  AsideMessage,
   Channel,
   ChannelListener,
   EncodedMessage,
@@ -80,6 +81,7 @@ export function openLogicalSession<const E extends Endpoint<Role, SoapOffers>>(
     scheduler: internals.scheduler,
     ids: internals.ids,
     limits: internals.limits,
+    observation: internals.observation,
     deadlines: internals.deadlines,
     history,
     ended: release,

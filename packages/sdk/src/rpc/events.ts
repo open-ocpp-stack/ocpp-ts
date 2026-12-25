@@ -50,6 +50,34 @@ type ToldFailure = Omit<SessionFailure, "diagnostics"> & {
 };
 
 /**
+ * The verdict on a message, as `message-observed` tells it: that of the protocol, on
+ * whether the peer may send it, and that of the validation of its payload. It says
+ * nothing of its admission or of its handling: a CALL without a handler, or refused
+ * for a bound, is `valid`.
+ *
+ * - `valid`: neither refuses it.
+ * - `tolerated`: validation refuses it, and something accepts it all the same: a
+ *   compatibility rule, the handler of `onInvalidCall` or `submitUnchecked`.
+ * - `refused`: by the codec, with its `reason`, or by the session. `code` is the OCPP
+ *   error code of the refusal, sent when the peer is owed an answer.
+ * - `unchecked`: the session gave no verdict, as for the copy of a CALL or a reply
+ *   that settles nothing.
+ *
+ * A `failure` has the paths of its diagnostics only on an endpoint whose
+ * `observation` is `"raw"`: the keys of the peer's payload make them.
+ */
+export type MessageVerdict =
+  | { readonly kind: "valid" }
+  | { readonly kind: "tolerated"; readonly failure?: ToldFailure | SessionFailure }
+  | {
+      readonly kind: "refused";
+      readonly reason?: DiagnosticReason;
+      readonly code?: string;
+      readonly failure?: ToldFailure | SessionFailure;
+    }
+  | { readonly kind: "unchecked" };
+
+/**
  * What happened, before its event is numbered and dated.
  *
  * An `action` is kept as it was read: the peer's action of a `handler-error`,
@@ -74,6 +102,30 @@ type Occurrence =
       readonly direction: "incoming" | "outgoing";
       readonly messageType: OcppFrame[0];
       readonly messageId: string;
+    }
+  /**
+   * A message that the connection carried, with the verdict of the session: only on an
+   * endpoint whose `observation` option asks for it. Told of an incoming message once
+   * its verdict is known, and a CALL admitted or not, before its handler; and of an outgoing one once the
+   * transport took the text.
+   */
+  | {
+      readonly type: "message-observed";
+      readonly direction: "incoming" | "outgoing";
+      /** Absent when it cannot be read. */
+      readonly messageType?: OcppFrame[0];
+      /** Absent when it cannot be read. Cut as that of a `refused-frame`. */
+      readonly messageId?: string;
+      /**
+       * Of a CALL or a SEND, or of the CALL that a reply answers. Absent when it is not
+       * known. It may be any string of the peer, cut after 64 UTF-16 code units.
+       */
+      readonly action?: string;
+      /** The code of an error. It may be any string of the peer, cut as `action`. */
+      readonly errorCode?: string;
+      /** The text, whole, when `observation` is `"raw"`. */
+      readonly raw?: string;
+      readonly verdict: MessageVerdict;
     }
   | {
       readonly type: "handler-error";

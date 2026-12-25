@@ -70,6 +70,14 @@ channel uses it to carry what its write needs (the destination it encoded for, t
 status of a reply) and to refuse a text it did not encode, without a cache keyed by
 the text.
 
+### The texts of a message
+
+For an endpoint that [observes its messages](rpc.md#observed-messages), the listener has `aside`,
+and the channel then gives it the texts: `raw` on each message, and `aside(message)` for a text that
+the engine does not see, one that the channel drops, or answers by itself, and that answer. Its
+`verdict` is `valid`, `refused` or `unchecked`. On other endpoints `aside` is undefined, and `raw`
+has no use.
+
 ### Message ids and exchanges
 
 The `messageId` of a channel's messages is the engine's correlation key, which a

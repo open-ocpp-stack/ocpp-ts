@@ -11,6 +11,7 @@ import {
   systemScheduler,
 } from "@open-ocpp-stack/ocpp-ts/rpc/transport";
 import type {
+  AsideMessage,
   Channel,
   ChannelListener,
   EncodedMessage,
@@ -130,9 +131,10 @@ export interface SoapChannel {
    * Takes a request that was authenticated, decoded and authorized for this
    * session's identity, and resolves with its HTTP answer: the engine's reply,
    * or a Receiver Fault once aborted, past `requestMs` or at the end. Never
-   * rejects, and always resolves.
+   * rejects, and always resolves. `raw` is its text, for an endpoint that
+   * observes its messages.
    */
-  request(message: SoapRequest, signal?: AbortSignal): Promise<SoapAnswer>;
+  request(message: SoapRequest, signal?: AbortSignal, raw?: string): Promise<SoapAnswer>;
   /**
    * Ends the session's channel: every CALL's exchange is aborted, every request
    * waiting for its reply is answered with a Receiver Fault, then the engine is
@@ -384,14 +386,39 @@ export function createSoapChannel(options: SoapChannelOptions): SoapChannel {
   let listener: ChannelListener | undefined;
   let closed = false;
 
-  const tell = (message: InboundMessage): void => {
-    if (!closed) listener?.message(message);
+  /** `raw`: the text of the message, given to a listener that has a use for it. */
+  const tell = (message: InboundMessage, raw: string | undefined): void => {
+    if (!closed) listener?.message(listener.aside ? { ...message, raw } : message);
   };
   const lose = (messageId: string, cause: unknown): void => {
     if (!closed) listener?.lost(messageId, cause);
   };
-  const refuseReply = (messageId: string, message: string): void =>
-    tell({ kind: "refused", reason: "invalid-payload", message, refused: "result", messageId });
+  const refuseReply = (messageId: string, message: string, raw: string): void =>
+    tell(
+      {
+        kind: "refused",
+        reason: "invalid-payload",
+        message,
+        refused: "result",
+        messageId,
+      },
+      raw,
+    );
+  /** Tells of a text the engine does not see: it ignores what comes after its end. */
+  const aside = (message: AsideMessage): void => listener?.aside?.(message);
+  /** The same of a Fault that this channel answers with by itself. */
+  const asideFault = (
+    { body, status }: SoapAnswer,
+    given: Pick<AsideMessage, "action" | "messageId">,
+  ): void =>
+    aside({
+      ...given,
+      direction: "outgoing",
+      kind: "error",
+      code: status === 400 ? "Sender" : "Receiver",
+      raw: body,
+      verdict: "valid",
+    });
 
   /** A Fault this side answers with, never naming what the peer sent. */
   function fault(
@@ -517,22 +544,28 @@ export function createSoapChannel(options: SoapChannelOptions): SoapChannel {
       ...(options.limits && { limits: options.limits }),
       ...(cxfAction !== undefined && { faultActions: [cxfAction] }),
     });
-    if (!read.ok) return refuseReply(messageId, `The response was refused: ${read.error.reason}`);
+    if (!read.ok)
+      return refuseReply(messageId, `The response was refused: ${read.error.reason}`, text);
     const reply = read.value;
-    if (reply.kind === "request") return refuseReply(messageId, "The response is a request");
+    if (reply.kind === "request") return refuseReply(messageId, "The response is a request", text);
     const { relatesTo, action } = reply.addressing;
     if (relatesTo !== exchange.meta.soapId) {
-      return refuseReply(messageId, "The RelatesTo of the response is not the request's MessageID");
+      return refuseReply(
+        messageId,
+        "The RelatesTo of the response is not the request's MessageID",
+        text,
+      );
     }
-    if (action === undefined) return refuseReply(messageId, "The Fault has no Action");
+    if (action === undefined) return refuseReply(messageId, "The Fault has no Action", text);
     const typed = checkSoapContentType(contentType, action);
-    if (typed !== undefined) return refuseReply(messageId, typed);
+    if (typed !== undefined) return refuseReply(messageId, typed, text);
     if (reply.kind === "response") {
       if (reply.action !== exchange.meta.action) {
-        return refuseReply(messageId, "The response is not that of the request's action");
+        return refuseReply(messageId, "The response is not that of the request's action", text);
       }
-      if (status !== 200) return refuseReply(messageId, "A response is not carried with HTTP 200");
-      return tell({ kind: "result", messageId, payload: reply.payload });
+      if (status !== 200)
+        return refuseReply(messageId, "A response is not carried with HTTP 200", text);
+      return tell({ kind: "result", messageId, payload: reply.payload }, text);
     }
     const { code, subcodes, reasons } = reply.fault;
     const deviations: string[] = [];
@@ -542,18 +575,25 @@ export function createSoapChannel(options: SoapChannelOptions): SoapChannel {
     if (deviations.length > 0 && code === "Sender" && status === 500) {
       deviations.push("sender-on-500");
     } else if (status !== statusOf(code)) {
-      return refuseReply(messageId, `A ${code} Fault is not carried with HTTP ${statusOf(code)}`);
+      return refuseReply(
+        messageId,
+        `A ${code} Fault is not carried with HTTP ${statusOf(code)}`,
+        text,
+      );
     }
-    tell({
-      kind: "error",
-      messageId,
-      code,
-      description: reasons[0]!.text,
-      details: {
-        subcodes: subcodes.map(({ namespace, local }) => ({ namespace, local })),
-        ...(deviations.length > 0 && { deviations }),
+    tell(
+      {
+        kind: "error",
+        messageId,
+        code,
+        description: reasons[0]!.text,
+        details: {
+          subcodes: subcodes.map(({ namespace, local }) => ({ namespace, local })),
+          ...(deviations.length > 0 && { deviations }),
+        },
       },
-    });
+      text,
+    );
   }
 
   /** The option's verdict; one that throws proves nothing: outcome unknown. */
@@ -671,31 +711,35 @@ export function createSoapChannel(options: SoapChannelOptions): SoapChannel {
 
   return {
     channel,
-    request(message, signal) {
+    request(message, signal, raw) {
       const { messageId, replyTo, faultTo } = message.addressing;
+      const { action } = message;
+      const refuse = (reason: string, subcodes?: readonly SoapQName[]): Promise<SoapAnswer> => {
+        const answer = fault("Sender", reason, messageId, subcodes);
+        // Without an id: no exchange has one for the engine.
+        aside({ direction: "incoming", kind: "call", action, raw, verdict: "refused" });
+        asideFault(answer, { action });
+        return Promise.resolve(answer);
+      };
       if (closed) return Promise.resolve(fault("Receiver", "The session ended", messageId));
       if (message.chargeBoxIdentity !== identity) {
-        return Promise.resolve(fault("Sender", "The request is for another station", messageId));
+        return refuse("The request is for another station");
       }
       // Asynchronous replies are not supported.
       if (
         [replyTo, faultTo].some((address) => address !== undefined && address !== WSA_ANONYMOUS)
       ) {
-        return Promise.resolve(
-          fault("Sender", "Only the anonymous address is supported", messageId, [
-            INVALID_ADDRESSING,
-            wsaCode("OnlyAnonymousAddressSupported"),
-          ]),
-        );
+        return refuse("Only the anonymous address is supported", [
+          INVALID_ADDRESSING,
+          wsaCode("OnlyAnonymousAddressSupported"),
+        ]);
       }
       // Each HTTP exchange keeps its reply: a MessageID in progress is not taken twice.
       if (inProgress.has(messageId)) {
-        return Promise.resolve(
-          fault("Sender", "A request with this MessageID is in progress", messageId, [
-            INVALID_ADDRESSING,
-            wsaCode("DuplicateMessageID"),
-          ]),
-        );
+        return refuse("A request with this MessageID is in progress", [
+          INVALID_ADDRESSING,
+          wsaCode("DuplicateMessageID"),
+        ]);
       }
       if (signal?.aborted) return Promise.resolve(fault("Receiver", "Aborted", messageId));
       // Opaque, and of this channel alone: the engine never sees a MessageID, so
@@ -704,9 +748,14 @@ export function createSoapChannel(options: SoapChannelOptions): SoapChannel {
       const exchangeId = `soap-${exchangeCount}`;
       return new Promise<SoapAnswer>((resolve) => {
         let cancelTimer = (): void => {};
-        const onAbort = (): void => entry.finish(fault("Receiver", "Aborted", messageId));
+        const giveUp = (reason: string): void => {
+          const answer = fault("Receiver", reason, messageId);
+          asideFault(answer, { action, messageId: exchangeId });
+          entry.finish(answer);
+        };
+        const onAbort = (): void => giveUp("Aborted");
         const entry: Pending = {
-          action: message.action,
+          action,
           messageId,
           finish(answer) {
             if (pending.get(exchangeId) !== entry) return;
@@ -721,15 +770,8 @@ export function createSoapChannel(options: SoapChannelOptions): SoapChannel {
         inProgress.add(messageId);
         signal?.addEventListener("abort", onAbort, { once: true });
         // Whatever the engine does with it: a reply it cannot encode or queue is never written.
-        cancelTimer = scheduler.schedule(requestMs, () =>
-          entry.finish(fault("Receiver", "No reply in time", messageId)),
-        );
-        tell({
-          kind: "call",
-          messageId: exchangeId,
-          action: message.action,
-          payload: message.payload,
-        });
+        cancelTimer = scheduler.schedule(requestMs, () => giveUp("No reply in time"));
+        tell({ kind: "call", messageId: exchangeId, action, payload: message.payload }, raw);
       });
     },
     close(cause) {

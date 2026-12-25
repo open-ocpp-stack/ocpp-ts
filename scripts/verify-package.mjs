@@ -1095,6 +1095,7 @@ try {
     "rpc/json-channel",
     "rpc/messages",
     "rpc/middleware",
+    "rpc/observation",
     "rpc/operations",
     "rpc/orphans",
     "rpc/outbound",

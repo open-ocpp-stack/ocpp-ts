@@ -92,7 +92,7 @@ type SoapRequest = Extract<SoapMessage, { kind: "request" }>;
 /**
  * The first two steps of a request (ADR 0019, D4): HTTP authentication before
  * any of the body is read, then the bounded read and the decoding. The
- * principal and the request, or the answer that refuses it.
+ * principal, the request and its text, or the answer that refuses it.
  */
 export async function admit(
   request: SoapHttpRequest,
@@ -105,7 +105,10 @@ export async function admit(
     /** The headers of a 401: the host's challenge. */
     readonly unauthorized?: Readonly<Record<string, string>> | undefined;
   },
-): Promise<SoapHttpResponse | { readonly principal: unknown; readonly message: SoapRequest }> {
+): Promise<
+  | SoapHttpResponse
+  | { readonly principal: unknown; readonly message: SoapRequest; readonly raw: string }
+> {
   if (request.method !== "POST") return plain(405, { allow: "POST" });
   let principal: unknown;
   try {
@@ -173,5 +176,5 @@ export async function admit(
       subcodes: [wsaCode("InvalidAddressingHeader"), wsaCode("OnlyAnonymousAddressSupported")],
     });
   }
-  return { principal, message };
+  return { principal, message, raw: text };
 }

@@ -57,7 +57,28 @@ export interface RefusedMessage {
   readonly due?: Pick<ErrorMessage<"error" | "result-error">, "kind" | "messageId" | "code">;
 }
 
-export type InboundMessage = OutboundMessage | RefusedMessage;
+/**
+ * `raw`: the text that carried it, for the endpoints that observe their messages.
+ * Omitted, their events have none.
+ */
+export type InboundMessage = (OutboundMessage | RefusedMessage) & {
+  readonly raw?: string | undefined;
+};
+
+/**
+ * A text that the connection carried and that the engine does not see: one that the
+ * channel handles, answers or drops by itself.
+ */
+export interface AsideMessage {
+  readonly direction: "incoming" | "outgoing";
+  readonly kind?: OutboundMessage["kind"];
+  readonly messageId?: string;
+  readonly action?: string;
+  /** That of an error. */
+  readonly code?: string;
+  readonly raw?: string | undefined;
+  readonly verdict: "valid" | "refused" | "unchecked";
+}
 
 /**
  * What a write carries besides its text: the kind and the id of the message,
@@ -95,6 +116,11 @@ export interface ChannelListener {
    * for any other id.
    */
   lost(messageId: string, cause: unknown): void;
+  /**
+   * Tells of a text that this listener is not given, for the endpoints that observe
+   * their messages. Undefined on the others, and on an engine that has no use for it.
+   */
+  readonly aside?: ((message: AsideMessage) => void) | undefined;
 }
 
 /** Carries the messages of one connection. */
