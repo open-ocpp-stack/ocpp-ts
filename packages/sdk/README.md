@@ -98,5 +98,8 @@ sources.
 
 An application that bundles the package ships neither the license nor the notices
 unless it copies them: `LICENSE`, `provenance/NOTICE.md` and, with the schemas of a
-version, `schemas/NOTICE.md` or `derived-schemas/NOTICE.md`. See "Bundled applications" in
-`docs/package-boundaries.md` of the repository.
+version, `schemas/NOTICE.md` (1.6, 2.0.1, 2.1) or `derived-schemas/NOTICE.md` (1.2, 1.5).
+Copy these files from `node_modules/@open-ocpp-stack/ocpp-ts/` beside the bundle, or keep the
+package external and ship `node_modules`, which also keeps the schema files as published.
+The comment that each schema set leaves in a bundle does not replace them. More in
+[Bundled applications](https://github.com/open-ocpp-stack/ocpp-ts/blob/main/docs/package-boundaries.md#bundled-applications).

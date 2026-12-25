@@ -101,10 +101,13 @@ Two ways to carry them:
   the application. This also keeps the schema files byte for byte.
 
 As a safety net, each schema set carries a `/*! … */` comment that names the publisher of
-its schemas and points at these files. Rolldown, Rollup, esbuild, Bun, webpack and terser
-keep it by default, minified or not; webpack puts it in a `.LICENSE.txt` file beside the
-bundle, which must ship too. The comment replaces neither the license nor the notices, and
-a bundler told to drop legal comments drops it. `package:verify` bundles an application with
+its schemas and points at these files. This is no guarantee: whether a comment stays
+depends on the bundler, its version, options and plugins, so check your own output.
+`package:verify` checks two configurations on every run, below. In a trial on 2026-12-25,
+with default options, Rolldown 1.6.0, esbuild 0.28.2 and Bun 1.4.5 kept it, minified or not,
+as did Rollup 5.2.1 followed by terser 5.51.4; webpack 5.114.4 moved it to a `.LICENSE.txt`
+file beside the bundle, which must ship too. The comment replaces neither the license nor the
+notices. `package:verify` bundles an application with
 Rolldown and Bun, minified, runs the output away from the package, and checks the comments
 and that the schemas are equal by value to the published ones.
 

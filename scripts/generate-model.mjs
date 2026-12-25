@@ -123,8 +123,8 @@ function buildCatalog(version, { types }, { rules }) {
   );
 }
 
-// What the `/*!` comment of each schema set says of its schemas: bundlers keep such a
-// comment in an application whose bundle has no file of the package left (#420). It
+// What the `/*!` comment of each schema set says of its schemas: most bundlers keep such
+// a comment by default in an application whose bundle has no file of the package left (#420). It
 // points at the notices, and states no term that they do not.
 const ofOca = (version) =>
   `OCPP ${version} JSON schemas, published by the Open Charge Alliance (https://openchargealliance.org).`;
