@@ -390,7 +390,8 @@ export interface ExtensionIssue {
   readonly keyword: string;
   /**
    * The property a `required` issue misses or an `additionalProperties` one has
-   * too many. Internal: the peer chooses the second, and no diagnostic shows it.
+   * too many. The diagnostic has the first as `missingProperty`; the peer chooses
+   * the second, and no diagnostic shows it.
    */
   readonly property?: string;
   /** Given by a binding check; else the category of `keyword`. */

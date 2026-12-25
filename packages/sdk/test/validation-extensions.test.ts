@@ -275,11 +275,12 @@ describe("DataTransfer registry", () => {
           {
             instancePath: "",
             keyword: "required",
+            missingProperty: "data",
             category: "occurrence",
             code: occurrence[version],
           },
         ]);
-        // Internal only: the compatibility rules learn which property is missing.
+        // The compatibility rules read it by the lookup.
         expect(withNamedProperties(lookup, failureOf(request).diagnostics)).toEqual([
           expect.objectContaining({ keyword: "required", property: "data" }),
         ]);
@@ -497,6 +498,7 @@ describe("DataTransfer registry", () => {
           {
             instancePath: "",
             keyword: "required",
+            missingProperty: "data",
             category: "occurrence",
             code: "OccurenceConstraintViolation",
           },
@@ -949,14 +951,15 @@ describe("registry independence", () => {
     expect(Object.isFrozen(validatorOf("2.0.1", { dataTransfer: [transfer] }))).toBe(true);
   });
 
-  it("names the missing and the extra property internally, never in a diagnostic", () => {
+  it("names the missing property in its diagnostic, and the extra one internally only", () => {
     const [validator, lookup] = lookingUp("2.0.1", {});
     const { diagnostics } = failureOf(validator.validate("Reset", "request", { kind: "Hard" }));
     // Own keys, symbols and non-enumerables included.
     expect(diagnostics.map((found) => Reflect.ownKeys(found))).toEqual([
-      ["instancePath", "keyword", "category", "code"],
+      ["instancePath", "keyword", "missingProperty", "category", "code"],
       ["instancePath", "keyword", "category", "code"],
     ]);
+    expect(diagnostics.map(({ missingProperty }) => missingProperty)).toEqual(["type", undefined]);
     expect(
       withNamedProperties(lookup, diagnostics).map(({ keyword, property }) => [keyword, property]),
     ).toEqual([

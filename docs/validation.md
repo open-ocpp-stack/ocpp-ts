@@ -211,7 +211,14 @@ v1.0, so do not rely on these verdicts.
   (see [Specification divergences](#specification-divergences)).
 - A diagnostic carries the JSON Pointer, the keyword, the category and the
   code, and on OCPP 1.2 and 1.5 the `rule` of a divergence that blocks, never a
-  value of the payload. `ValidationError`'s message names the
+  value of the payload. That of `required` also carries `missingProperty`, the name
+  of the property that the object at its pointer lacks: two missing properties give
+  two different diagnostics. The name comes from the schema, normative or registered.
+- A diagnostic of `additionalProperties` points at the object that has a property too
+  many and does not name it, on purpose: the peer chooses that name, which can hold
+  anything, at any length. Two of them on one object are the same. An application
+  that may show the name reads the payload it validated.
+- `ValidationError`'s message names the
   version, action, kind, diagnostic count and the first code and pointer only.
 - A pointer is not free of payload content. The engine's pointers name only
   schema property names and array indices, but the CustomData walk, and any

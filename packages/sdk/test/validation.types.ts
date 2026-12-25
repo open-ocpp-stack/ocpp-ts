@@ -184,3 +184,16 @@ export const failure16: ValidationFailure<"1.6"> = {} as ValidationFailure<"1.5"
 export const wrongFailure: ValidationFailure<"2.0.1"> = {} as ValidationFailure<"1.6">;
 // @ts-expect-error the failure is read-only
 failure.code = "GenericError";
+
+// The name of a missing property comes from the schema: a string, for no other keyword.
+declare const boot16: ReturnType<Validator<"1.6">["validate"]>;
+if (!boot16.ok) {
+  for (const diagnostic of boot16.error.diagnostics) {
+    const missing: string | undefined = diagnostic.missingProperty;
+    // @ts-expect-error only a required diagnostic has one
+    const named: string = diagnostic.missingProperty;
+    // @ts-expect-error the peer chooses the name of a property too many
+    const extra: unknown = diagnostic.additionalProperty;
+    void [extra, missing, named];
+  }
+}

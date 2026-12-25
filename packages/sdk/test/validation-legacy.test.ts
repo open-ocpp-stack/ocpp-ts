@@ -142,9 +142,10 @@ const faults = {
   maxLength: { category: "value", code: "PropertyConstraintViolation" },
   action: { category: "unknown-action", code: "NotImplemented" },
 } as const;
-const fault = (keyword: keyof typeof faults, instancePath: string) => ({
+const fault = (keyword: keyof typeof faults, instancePath: string, missingProperty?: string) => ({
   instancePath,
   keyword,
+  ...(missingProperty !== undefined && { missingProperty }),
   ...faults[keyword],
 });
 
@@ -253,7 +254,7 @@ describe("OCPP 1.2 and 1.5 refusals", () => {
       for (const key of Object.keys(value as object)) {
         const payload = changed(entry.payload, pointer, without(key));
         expect(diagnosticsOf(entry.version, entry, payload), `${pointer}/${key}`).toEqual(
-          required?.includes(key) ? [fault("required", pointer)] : undefined,
+          required?.includes(key) ? [fault("required", pointer, key)] : undefined,
         );
       }
     }
@@ -343,7 +344,7 @@ describe("OCPP 1.2 and 1.5 refusals", () => {
         action: "Authorize",
         kind: "request",
         code: "OccurenceConstraintViolation",
-        diagnostics: [fault("required", "")],
+        diagnostics: [fault("required", "", "idTag")],
       };
       const validator = validators[version];
       expect(validator.safeParse("Authorize", "request", {})).toEqual({
@@ -370,7 +371,9 @@ describe("OCPP 1.2 and 1.5 names and shapes of other versions", () => {
     expect(diagnosticsOf("1.2", boot, renamed)).toEqual([unknown]);
     const both = diagnosticsOf("1.5", boot, renamed);
     expect(both).toHaveLength(2);
-    expect(both).toEqual(expect.arrayContaining([fault("required", ""), unknown]));
+    expect(both).toEqual(
+      expect.arrayContaining([fault("required", "", "heartbeatInterval"), unknown]),
+    );
     for (const version of versions) {
       expect(diagnosticsOf(version, boot, { ...renamed, heartbeatInterval: 300 })).toEqual([
         unknown,
@@ -388,7 +391,7 @@ describe("OCPP 1.2 and 1.5 names and shapes of other versions", () => {
     expect(diagnostics).toHaveLength(2);
     expect(diagnostics).toEqual(
       expect.arrayContaining([
-        fault("required", "/values/0"),
+        fault("required", "/values/0", "value"),
         fault("additionalProperties", "/values/0"),
       ]),
     );
