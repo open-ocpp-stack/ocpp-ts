@@ -78,8 +78,8 @@ interface OutboundCall<Context> extends CallOptions {
   readonly refused?: OutboundText["refused"];
   readonly written?: (() => void) | undefined;
   /**
-   * Called once the operation has ended without a reply, for one that `queue-full`
-   * ends too. What it throws is ignored.
+   * Called as the operation ends without a reply, before `abandoned` and for one
+   * that `queue-full` ends too. What it throws is ignored.
    */
   readonly unanswered?: ((failure: OutboundFailure) => void) | undefined;
   /** What reading the reply takes. The history keeps it from the start of the write. */
@@ -567,16 +567,20 @@ export function createOutbound<Context, Value, Failure>(
       state: OperationState,
       result: Result<T, E | OutboundFailure>,
       answered = false,
+      tell?: () => void,
     ): void => {
       dequeue(job);
       job.state = state;
       live.delete(job);
-      disarm(job, "queue", "write", "total");
-      ignoreErrors(() => signal?.removeEventListener("abort", abort));
       if (messageId !== undefined) {
         liveIds.delete(messageId);
         if (used) record(messageId, answered);
       }
+      // Before the scheduler and the transport hear of it: either may end the
+      // connection at once, and the end of a CALL is told before that of its session.
+      ignoreErrors(tell);
+      disarm(job, "queue", "write", "total");
+      ignoreErrors(() => signal?.removeEventListener("abort", abort));
       resolve(result);
       if (used && !answered && on.ended) ignoreErrors(on.ended);
     };
@@ -601,9 +605,13 @@ export function createOutbound<Context, Value, Failure>(
       },
       unconfirmed: () => on.written(),
       fail(error) {
-        end(failedState(error), { ok: false, error });
         const { unanswered } = on;
-        if (unanswered) ignoreErrors(() => unanswered(error));
+        end(
+          failedState(error),
+          { ok: false, error },
+          false,
+          unanswered && (() => unanswered(error)),
+        );
       },
     };
     const abort = (): void => stop(job, "canceled", signal?.reason);
