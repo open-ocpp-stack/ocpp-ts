@@ -27,6 +27,8 @@ const require = createRequire(import.meta.url);
 const typescript = require.resolve("typescript/package.json");
 const tsc = join(dirname(typescript), require(typescript).bin.tsc);
 const tsc6 = require.resolve("@typescript/typescript6/bin/tsc6");
+// The oldest TypeScript that the packages support, without `skipLibCheck`.
+const tscFloor = require.resolve("typescript-5.7/bin/tsc");
 const name = "@open-ocpp-stack/ocpp-ts";
 const { version } = JSON.parse(readFileSync(join(sdk, "package.json"), "utf8"));
 const provenance = ["capabilities.json", "NOTICE.md", "sources.json"];
@@ -880,6 +882,7 @@ function verifyConsumer(directory, archive, runtime, node = process.execPath, ws
       compilerOptions: {
         strict: true,
         module: "NodeNext",
+        target: "ES2024",
         verbatimModuleSyntax: true,
         types: [],
         declaration: true,
@@ -901,15 +904,21 @@ function verifyConsumer(directory, archive, runtime, node = process.execPath, ws
     directory,
     env,
   );
+  run(
+    node,
+    [tscFloor, "-p", ".", "--emitDeclarationOnly", "--outDir", "declarations57"],
+    directory,
+    env,
+  );
   // A type that a declaration cannot name is elided to `any` without an error.
-  for (const output of ["compiled", "declarations6"]) {
+  for (const output of ["compiled", "declarations6", "declarations57"]) {
     for (const file of readdirSync(join(directory, output))) {
       if (!file.endsWith(".d.ts")) continue;
       const declarations = readFileSync(join(directory, output, file), "utf8");
       assert(!declarations.includes("/*elided*/"), output + "/" + file + " elides a type");
     }
   }
-  for (const compiler of [tsc, tsc6]) {
+  for (const compiler of [tsc, tsc6, tscFloor]) {
     run(
       node,
       [compiler, "-p", ".", "--module", "ESNext", "--moduleResolution", "Bundler", "--noEmit"],

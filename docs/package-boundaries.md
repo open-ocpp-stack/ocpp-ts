@@ -169,6 +169,8 @@ run time (an allowlist: only the channel, the endpoints and their HTTP module, a
 reader it shares with the Lab, `transports/http-body.ts`; every other import of the SDK
 is a type), and
 runs an exchange, the channel, and a station calling a CSMS through `/transport`, from a clean Node.js consumer with both tarballs.
+It compiles a strict consumer of both packages with each supported TypeScript, with
+NodeNext and with Bundler resolution, and reads the declarations that each emits.
 
 ## Verification
 
@@ -186,14 +188,14 @@ a bundler if future deliverables require bundling.
 The package verifier builds and packs one artifact. publint validates its
 metadata and Are the Types Wrong? checks the ESM resolution profile. Each
 external project compiles the public imports with NodeNext and Bundler
-resolution, under TypeScript 7 and TypeScript 6, and runs
+resolution, under TypeScript 7, 6 and 5.7, and runs
 [the BootNotification example](../examples/boot-notification.ts).
 It also compiles payload types imported from the type-only version entry points,
 whose JavaScript modules are empty, and the types of `/wire`, whose frames take
 a generated payload as it is. It expects compile errors too: `interval` in a 1.5
 BootNotification response, DataTransfer in 1.2, a SEND payload, a SEND frame and
 a CALLRESULTERROR frame in 2.0.1, `send` on a 1.6 and on a 2.0.1 session, and
-the assignment of a property of a wire observation. Each project emits its declarations, with both compilers. One file
+the assignment of a property of a wire observation. Each project emits its declarations, with the three compilers. One file
 exports, without writing their types, functions that spread or return a session
 event or read its compatibility rules, a compatibility profile, an offer, with vendor
 actions or not, endpoints, the sessions of `connectMemory`, functions around `call` and
@@ -207,6 +209,22 @@ installed artifact and with both compilers. They import the public entry points,
 the installed files for what is internal. Only the types of Node.js and `ws` come from
 the workspace. A declaration can lose what its source has: the type
 of a `private` member is dropped, so a type-only brand is a `protected` one.
+
+### Supported TypeScript versions
+
+A consumer needs TypeScript 5.7 or later, `strict`, a `target` of ES2022 or later, and
+NodeNext or Bundler resolution. This is checked for ESM projects only, without
+`skipLibCheck`, with these exact versions: 7.1.2, 6.0.3 and 5.7.3.
+
+| TypeScript    | Result                                                                               |
+| ------------- | ------------------------------------------------------------------------------------ |
+| 7, 6, 5.7     | Checked by `package:verify`.                                                         |
+| 5.8, 5.9      | Compiled once by hand, on 2026-12-25, without error.                                 |
+| 5.4 to 5.6    | Not supported. Compiles with `skipLibCheck` only: `Uint8Array` is generic since 5.7. |
+| 5.3 and older | Does not compile: the types use `NoInfer`, which came with 5.4.                      |
+
+The declarations use types of the web platform, such as `AbortSignal` and `Response`: the
+project has the `DOM` library or `@types/node`.
 
 Each project loads the five schema sets of `/validation` into a validator, one
 set per process. Their JSON imports must print no runtime warning. Every run
