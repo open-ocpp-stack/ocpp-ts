@@ -200,6 +200,11 @@ the sessions of `connectMemory` and the options of an offer and of an endpoint:
 these must name only what the entry points export, and no declaration may elide a
 type to `any`, which TypeScript does without an error.
 
+The type tests of the SDK, `packages/sdk/test/*.types.ts`, which `check` compiles
+against the sources, are compiled once more against the declarations of the packed
+artifact, with both compilers. A declaration can lose what its source has: the type
+of a `private` member is dropped, so a type-only brand is a `protected` one.
+
 Each project loads the five schema sets of `/validation` into a validator, one
 set per process. Their JSON imports must print no runtime warning. Every run
 checks the action count of its version, a payload it accepts and one it refuses,

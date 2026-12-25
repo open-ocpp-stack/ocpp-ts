@@ -42,8 +42,8 @@ type OfferVersion = JsonProfile["version"];
 export declare class OfferBrand<V extends OfferVersion, B extends Binding, Vendor> {
   readonly version: V;
   readonly binding: B;
-  // oxlint-disable-next-line no-unused-private-class-members -- a type-only brand
-  private readonly brand: (vendor: Vendor) => void;
+  // Not `private`: declarations drop the type of a private member, and the brand with it.
+  protected readonly brand: (vendor: Vendor) => void;
 }
 
 /**
@@ -80,8 +80,8 @@ export type SoapOffers =
  */
 export declare class EndpointBrand<R extends Role, O> {
   readonly role: R;
-  // oxlint-disable-next-line no-unused-private-class-members -- a type-only brand
-  private readonly brand: O;
+  // Not `private`: declarations drop the type of a private member, and the brand with it.
+  protected readonly brand: O;
 }
 
 /**

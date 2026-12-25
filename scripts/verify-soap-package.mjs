@@ -212,10 +212,12 @@ try {
   // The declarations of the packed packages, from a strict TypeScript consumer
   // that emits its own (#372): a wrapper generic in the version names the
   // station it returns, and a version resolved to a union gives the session of
-  // one of its versions, never 1.6's. An unused @ts-expect-error fails too.
+  // one of its versions, never 1.6's; the session of a literal one is called.
+  // An unused @ts-expect-error fails too.
   writeFileSync(
     join(consumer, "types.ts"),
     [
+      'import { call } from "@open-ocpp-stack/ocpp-ts/rpc";',
       'import type { Session } from "@open-ocpp-stack/ocpp-ts/rpc";',
       'import type { SoapVersion } from "@open-ocpp-stack/ocpp-ts-soap";',
       'import { createSoapCsms, createSoapStation, defineSoapOffer } from "@open-ocpp-stack/ocpp-ts-soap/transport";',
@@ -229,6 +231,13 @@ try {
       'export function sessionOf<V extends SoapVersion>(version: V): SoapSessionOf<V, "station"> {',
       "  return stationOf(version).session;",
       "}",
+      // The session of a literal version is that version's (#400).
+      "export const beat = async () => {",
+      '  const { session } = createSoapStation({ ...station, offers: [defineSoapOffer({ version: "1.6" })] });',
+      '  const exact: Session<"1.6", "soap", "station"> = session;',
+      '  const answered = await call(exact, "Heartbeat", {});',
+      '  return answered.ok ? answered.value.currentTime : (await call(session, "Heartbeat", {})).ok;',
+      "};",
       "// @ts-expect-error A 1.2 offer is given its version (#391).",
       'export const unnamed = () => defineSoapOffer<"1.2">();',
       'export const named16: SoapOfferOf<"1.6"> = defineSoapOffer<"1.6">();',

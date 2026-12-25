@@ -53,8 +53,8 @@ type SessionVersion = ProtocolProfile["version"];
  * inferred session. A type only: it has no value.
  */
 export declare class SessionBrand<Vendor> {
-  // oxlint-disable-next-line no-unused-private-class-members -- a type-only brand
-  private readonly brand: (vendor: Vendor) => void;
+  // Not `private`: declarations drop the type of a private member, and the brand with it.
+  protected readonly brand: (vendor: Vendor) => void;
 }
 
 type SessionFor<P extends ProtocolProfile, R extends Role, Vendor> = P extends ProtocolProfile
