@@ -285,3 +285,11 @@ const capturing = defineOffer({ ...capturedOffer, capture });
 export type Captured = Expect<Equal<typeof capturing, Offer<"2.1">>>;
 // @ts-expect-error A capture is a function.
 defineOffer({ ...capturedOffer, capture: true });
+onEvent(session, "handler-error", ({ failure }) => {
+  // @ts-expect-error Absent when the validator refused nothing.
+  void failure.code;
+  const path: string | undefined = failure?.diagnostics[0]?.instancePath;
+  void path;
+  // @ts-expect-error A failure holds no value.
+  void failure?.payload;
+});

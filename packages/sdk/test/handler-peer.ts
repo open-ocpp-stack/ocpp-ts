@@ -1,4 +1,5 @@
 // A session whose handlers are under test, on a virtual time.
+import { expect } from "vite-plus/test";
 import { onCall, onEvent, onSend } from "../src/index.js";
 import type {
   Clock,
@@ -26,6 +27,11 @@ export const error = (code: string, id = "a-1", description = "", details = {}) 
   [4, id, code, description, details] as const;
 export const fault = (reason: string, action: string, messageId = "a-1") =>
   ({ type: "handler-error", reason, messageId, action }) as const;
+/** The same for an object that the validator refuses as a response, with its failure. */
+export const invalid = (reason: string, action: string, messageId = "a-1") => ({
+  ...fault(reason, action, messageId),
+  failure: expect.objectContaining({ action, kind: "response" }),
+});
 
 type Next = () => Promise<InboundOutcome>;
 

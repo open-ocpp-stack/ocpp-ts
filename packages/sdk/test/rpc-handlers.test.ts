@@ -9,6 +9,7 @@ import {
   editions,
   error,
   fault,
+  invalid,
   openHandlers,
   sides,
   stream,
@@ -149,11 +150,14 @@ describe.each(sides)("a CALL rejected by its handler on %s at a %s", (version, r
     ],
     ["a forged call error", () => ({ ...callError("SecurityError", secret) })],
     ["a proxy of a call error", () => new Proxy(callError("SecurityError", secret), {})],
-  ])("gets InternalError, empty, for %s", async (_, handler) => {
+  ])("gets InternalError, empty, for %s", async (what, handler) => {
     const { written, raws, faults, action } = await answer(handler);
     expect(written()).toEqual([error("InternalError")]);
     expect(raws.join()).not.toContain(secret);
-    expect(faults).toEqual([fault("response", action)]);
+    // Neither is a call error of this SDK, so each is checked as a response.
+    const checked = what === "a forged call error" || what === "a proxy of a call error";
+    expect(faults).toEqual([(checked ? invalid : fault)("response", action)]);
+    expect(JSON.stringify(faults)).not.toContain(secret);
   });
 
   it.each<[string, () => unknown]>([
@@ -235,12 +239,14 @@ describe.each(editions)("a CALL whose response is empty on %s", (version) => {
     ["a call error of another edition", anyCallError(foreign[version], secret)],
     ["a number", 1],
     ["a date", new Date(0)],
-  ])("gets InternalError, and never an empty response, for %s", async (_, value) => {
+  ])("gets InternalError, and never an empty response, for %s", async (what, value) => {
     for (const given of [value, Promise.resolve(value)]) {
       const { written, raws, faults } = await answer(given);
       expect(written()).toEqual([error("InternalError")]);
       expect(raws.join()).not.toContain(secret);
-      expect(faults).toEqual([fault("response", "StatusNotification")]);
+      const checked = /(copy|clone|assigned)/.test(what);
+      expect(faults).toEqual([(checked ? invalid : fault)("response", "StatusNotification")]);
+      expect(JSON.stringify(faults)).not.toContain(secret);
     }
   });
 });

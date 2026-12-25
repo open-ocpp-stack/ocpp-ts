@@ -10,6 +10,7 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 ### Added
 
 - Types to write functions around a session ([#401](https://github.com/open-ocpp-stack/ocpp-ts/issues/401)): `/rpc` exports `OutgoingAction<S>` and `CallArguments<S, A>`, for a function that wraps `call` or `submit`, `CallResult<S, A>`, what `call` resolves to, and `CallHandlers<S>`, for a map of handlers written away from `onCalls`. The error on a session of several versions, bindings or roles now says to narrow it, where it only said that it was not assignable to `never`. See [RPC](docs/rpc.md#functions-around-a-session).
+- The `handler-error` event tells why a response is refused ([#401](https://github.com/open-ocpp-stack/ocpp-ts/issues/401)): `failure` is the failure of the validator, with the path of each diagnostic, when the response of a handler or of a middleware is invalid. The peer still gets `InternalError` without details, and the event holds no value of the response. See [RPC](docs/rpc.md#events).
 
 ### Fixed
 

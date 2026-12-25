@@ -94,7 +94,25 @@ describe.each(sides)("authorization and validation on %s at a %s", (version, rol
     handle(() => response);
     await receive(frame());
     expect(written()).toEqual([error("InternalError")]);
-    expect(faults).toEqual([fault("middleware", action)]);
+    const failure = expect.objectContaining({ version, action, kind: "response" });
+    expect(faults).toEqual([{ ...fault("middleware", action), failure }]);
+  });
+
+  it("tell why the response of a handler is refused once, not for a layer that throws after", async () => {
+    const throwing: Layer = async (_, next) => {
+      await next();
+      throw new Error("secret");
+    };
+    const { receive, frame, handle, faults, action } = openHandlers(version, role, {
+      middleware: [throwing],
+    });
+    handle(() => ({ wrong: 1 }));
+    await receive(frame());
+    const failure = expect.objectContaining({ version, action, kind: "response" });
+    expect(faults).toEqual([
+      { ...fault("response", action), failure },
+      fault("middleware", action),
+    ]);
   });
 });
 

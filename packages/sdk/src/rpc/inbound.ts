@@ -505,11 +505,13 @@ export function createInbound({
   /**
    * What a CALL is answered with for `outcome`. Undefined when it is neither a
    * call error that its edition admits nor a valid response, or does not fit.
+   * `invalid` is told why the validation refuses the response.
    */
   function read(
     { messageId, action }: IncomingAction,
     outcome: InboundOutcome,
     context: ValidationContext | undefined,
+    invalid: (failure: Failure) => void,
   ): Answer | undefined {
     try {
       // In the try too: reading what an application gave may throw (a revoked proxy).
@@ -519,10 +521,12 @@ export function createInbound({
       if (!encoded.ok) return undefined;
       const { raw, payload, meta } = encoded.value;
       if (!fits(raw)) return undefined;
-      if (
-        message.kind === "result" &&
-        check(offer, action, "response", payload, peer(role), context)
-      ) {
+      const failure =
+        message.kind === "result"
+          ? check(offer, action, "response", payload, peer(role), context)
+          : undefined;
+      if (failure) {
+        invalid(failure);
         return undefined;
       }
       return { message, raw, payload, meta };
@@ -548,8 +552,22 @@ export function createInbound({
     const request = responseContext(action, payload);
     /** The outcomes that were checked, with the text that was. */
     const answers = new Map<InboundOutcome, Answer>();
-    const report = (reason: "exception" | "response" | "middleware") =>
-      emit({ type: "handler-error", reason, messageId, action });
+    // Of the outcome refused last, until it is reported: a step that throws has none.
+    let refused: Failure | undefined;
+    const invalid = (failure: Failure) => {
+      refused = deepFreeze(failure);
+    };
+    const report = (reason: "exception" | "response" | "middleware") => {
+      const failure = refused;
+      refused = undefined;
+      emit({
+        type: "handler-error",
+        reason,
+        messageId,
+        action,
+        ...(failure !== undefined && { failure }),
+      });
+    };
 
     const outcome = await compose<MessageContext, InboundOutcome>(middleware, {
       context,
@@ -564,7 +582,7 @@ export function createInbound({
         }
         // Without middleware nothing else checks it, nor sees it afterwards.
         if (kind === "call" && middleware.length === 0 && entry.active) {
-          const answer = read(incoming, answered, request);
+          const answer = read(incoming, answered, request, invalid);
           if (answer) answers.set(answered, answer);
           // Reading it may have ended the message.
           else if (entry.active) report("response");
@@ -573,7 +591,7 @@ export function createInbound({
       },
       check(given) {
         if (kind === "send") return isCallError(given) ? given : handled;
-        const answer = read(incoming, given as InboundOutcome, request);
+        const answer = read(incoming, given as InboundOutcome, request, invalid);
         if (!answer) return undefined;
         const checked = outcomeOf(answer);
         answers.set(checked, answer);

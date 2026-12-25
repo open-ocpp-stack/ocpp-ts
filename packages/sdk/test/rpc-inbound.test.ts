@@ -508,8 +508,34 @@ describe.each(editions)("incoming messages on %s", (version) => {
     await receive(reset(version));
     expect(written).toEqual([1, 2].map(() => error("InternalError")));
     const reason = how.startsWith("gives") ? "response" : "exception";
-    const fault = { type: "handler-error", reason, messageId: "a-1", action: "Reset" };
+    const fault = {
+      type: "handler-error",
+      reason,
+      messageId: "a-1",
+      action: "Reset",
+      // Its paths, and never a value.
+      ...(how === "gives an invalid response" && {
+        failure: {
+          version,
+          action: "Reset",
+          kind: "response",
+          code: expect.any(String),
+          diagnostics: [
+            {
+              instancePath: "/status",
+              keyword: "enum",
+              category: "value",
+              code: expect.any(String),
+            },
+          ],
+        },
+      }),
+    };
     expect(faults()).toEqual([fault, fault]);
+    expect(JSON.stringify(faults())).not.toContain("secret");
+    expect(faults().every((event) => !("failure" in event) || Object.isFrozen(event.failure))).toBe(
+      true,
+    );
   });
 
   it.each<[string, () => Promise<void>]>([
