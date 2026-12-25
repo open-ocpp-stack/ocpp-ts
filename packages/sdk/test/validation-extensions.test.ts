@@ -81,6 +81,23 @@ const heartbeatPlus = defineAction({
 });
 
 describe("registered actions", () => {
+  it("are typed by their declaration, which nothing compares with the schema (#403)", () => {
+    const mistyped = defineAction<"Mistyped", { level: number }, object>({
+      action: "Mistyped",
+      request: objectSchema({ level: { type: "string" } }),
+      response: objectSchema({}),
+      routes: [{ sender: "csms", receiver: "station" }],
+    });
+    const validator = createValidator({
+      version: "1.6",
+      schemas: v16,
+      extensions: { actions: [mistyped] },
+    });
+    const level: number = validator.parse("Mistyped", "request", { level: "high" }).level;
+    expect(level).toBe("high");
+    expect(validator.validate("Mistyped", "request", { level: 1 }).ok).toBe(false);
+  });
+
   for (const version of versions) {
     describe(version, () => {
       const codes = categoryCodes[version];

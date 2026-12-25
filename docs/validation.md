@@ -46,6 +46,21 @@ its registration asks for it on OCPP 1.6, and the CustomData
 - On OCPP 1.6, a success of `validate` or `safeParse` for a DataTransfer may also
   carry `decodedData` (see [JSON in the `data` of OCPP 1.6](#json-in-the-data-of-ocpp-16)).
 
+### What the types do not check
+
+The generated types describe the structure of a payload: its properties, which are
+required, their primitives and enumerations. They do not describe values. These rules are
+checked at run time only, by the validator and by a session on every payload:
+
+- lengths (`maxLength`), numeric bounds and `multipleOf`;
+- formats such as `date-time` and `uri`: they are `string`;
+- the number of items: a list that needs one is a plain `readonly` array;
+- integers: they are `number`.
+
+A payload that compiles can still be refused. TypeScript also lets a variable with
+properties of its own pass where a type has none of them; the validator refuses these where
+the schema is closed.
+
 ## Error codes
 
 Sources: J16 = OCPP-J 1.6 §4.2.3 Table 7; P4-201 = OCPP 2.0.1 Part 4 §4.3
@@ -410,6 +425,17 @@ session learns or negotiates that ([vendor extensions](rpc.md#vendor-extensions)
   the engine: a deeper object yields a `maxDepth` diagnostic (GenericError).
   The walk stops, running no further CustomData schema, once the shared
   `maxIssues` budget is spent.
+
+### The types of an extension are a declaration
+
+The payload types given to `defineAction<Name, Req, Res>` are yours, and nothing compares
+them with the JSON schemas of the same registration. The schema decides what is accepted;
+the type is what the compiler then believes. If the schema says `string` where the type
+says `number`, the program compiles and a handler receives a string.
+
+Keep the two together, and test each registration with a payload its type accepts and one
+it does not. A schema library that derives both from one definition works too, if it gives
+a draft-04 or draft-06 schema with the supported keywords.
 
 ### JSON in the `data` of OCPP 1.6
 
