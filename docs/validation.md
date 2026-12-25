@@ -110,6 +110,11 @@ export function transactionUpdate(powers: readonly number[], charging: boolean):
 console.log(transactionUpdate([7200, 7400], true).meterValue?.length, "meter values");
 ```
 
+These types help the construction, and are no lasting guarantee. A `Draft` of a non-empty list can still
+be emptied by `pop()` or `splice()`, with no compile error, and what `isNonEmpty` has checked holds
+only until the list changes. The validation at run time is what checks a payload: a session
+validates each one that it sends, and `validate` one that goes elsewhere.
+
 A payload without properties, such as the request of `Heartbeat` on 1.6, is `{ readonly [key:
 string]: never }`: a closed object that admits none. `{}` and a `Record<string, never>` are
 assignable to it. An `interface Empty {}` of the application is not, since a value of that
