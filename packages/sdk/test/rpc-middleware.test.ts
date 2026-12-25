@@ -365,7 +365,7 @@ describe("next", () => {
   it("gives a promise whose faults stay in the layer", async () => {
     const { run, reports } = open([
       async (_, next) => {
-        Object.defineProperty(next(), "constructor", { get: failing });
+        void Object.defineProperty(next(), "constructor", { get: failing });
         return response({ by: "layer" });
       },
     ]);

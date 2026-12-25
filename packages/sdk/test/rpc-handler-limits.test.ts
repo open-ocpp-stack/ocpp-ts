@@ -507,9 +507,9 @@ describe("abort", () => {
 
   it("ends the messages in flight without a word, and handles none afterwards", async () => {
     const { time, events, posted, runs, give, abort } = open();
-    for (const id of ["a-1", "a-2", "a-3"]) give(id);
+    for (const id of ["a-1", "a-2", "a-3"]) void give(id);
     abort("gone");
-    give("a-4");
+    void give("a-4");
     runs[0]!.resolve({ status: "Accepted" });
     runs[1]!.reject(new Error("late"));
     runs[2]!.resolve([]);
@@ -521,14 +521,14 @@ describe("abort", () => {
 
   it("by the clock that dates a message leaves it without a handler", async () => {
     const { time, events, posted, runs, give } = open((abort) => abort());
-    give("a-1");
+    void give("a-1");
     await time.advance(0);
     expect([runs, posted, events]).toEqual([[], [], ["frame"]]);
   });
 
   it.each(["Accepted", "invalid"])("while a response is read: nothing (%s)", async (status) => {
     const { time, events, posted, runs, give, abort } = open();
-    give("a-1");
+    void give("a-1");
     let reads = 0;
     runs[0]!.resolve({
       get status() {

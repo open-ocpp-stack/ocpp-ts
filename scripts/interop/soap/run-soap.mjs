@@ -299,7 +299,7 @@ function runPeer(scope, classpath, main, args) {
         reject(failure(`did not reach ${what} within ${ms} ms`));
       }, ms);
       timer.unref();
-      exited.then((done) => {
+      void exited.then((done) => {
         if (!watchers.delete(watcher)) return;
         clearTimeout(timer);
         reject(failure(`exited (${JSON.stringify(done)}) before ${what}`));
