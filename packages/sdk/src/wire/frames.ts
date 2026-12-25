@@ -229,12 +229,13 @@ export const unreadableMessageId = "-1";
 export const ACTION_NAME_LIMIT = 64;
 
 /**
- * A string read from the peer as it is reported: cut after `limit` code units,
- * then marked with `…`, one more code unit beyond them. A surrogate pair across
- * the cut is left out whole, so the cut never leaves a lone high surrogate. A
- * string within the limit, empty included, is kept as it was.
+ * A string read from the peer as it is reported: cut after `limit` UTF-16 code
+ * units, a positive integer, then marked with `…`, one more code unit beyond them.
+ * A surrogate pair across the cut is left out whole, so the cut never leaves a lone
+ * high surrogate. A string within the limit, empty included, is kept as it was. The
+ * inspector bounds its metadata with it, a message id after 36 and a name after 64.
  */
-export const boundText = (text: string, limit: number) =>
+export const boundText = (text: string, limit: number): string =>
   text.length <= limit ? text : `${cutText(text, limit)}…`;
 
 /**
@@ -380,7 +381,16 @@ export type FrameDiagnostic<V extends Version> = {
 
 export type DecodeResult<V extends Version> =
   | { readonly ok: true; readonly raw: string; readonly frame: FrameFor<V> }
-  | { readonly ok: false; readonly raw: string; readonly diagnostic: FrameDiagnostic<V> };
+  | {
+      readonly ok: false;
+      readonly raw: string;
+      readonly diagnostic: FrameDiagnostic<V>;
+      /**
+       * The JSON value of `raw`, unchecked, for `readFrameParts`: a refused frame is
+       * parsed once. Absent when `raw` is not JSON (`invalid-json`).
+       */
+      readonly value?: unknown;
+    };
 
 /** The encoder receives a value, not text: a non-array is `unknown-message-type`. */
 export type EncodeReason = Exclude<DiagnosticReason, "invalid-json" | "not-an-array">;

@@ -65,12 +65,12 @@ type Refusal = Extract<DecodeResult<Version>, { ok: false }>;
 
 /** Undefined for a signed CALL. */
 function refusedMessageOf(
-  { raw, diagnostic }: Refusal,
+  { diagnostic, value }: Refusal,
   version: Version,
 ): InboundMessage | undefined {
   const { reason, message, messageType, messageId, response } = diagnostic;
   // Without a message type, the frame may not even be an array.
-  const frame: readonly unknown[] = messageType === undefined ? [] : JSON.parse(raw);
+  const frame = messageType === undefined ? [] : (value as readonly unknown[]);
   const refused = messageType === undefined ? undefined : kinds.get(messageType);
   // A malformed signed CALL (P4 §7.1): its action is that of a signed message.
   const { signedCall } = versionRules[version];

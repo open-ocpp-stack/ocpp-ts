@@ -1,5 +1,7 @@
 import { createWireInspector } from "../src/index.js";
 import type {
+  FrameFor,
+  Version,
   WireCapture,
   WireContext,
   WireDirection,
@@ -14,7 +16,7 @@ declare const raw: string;
 
 const directions: WireDirection[] = ["station-to-csms", "csms-to-station"];
 const encodings: WireEncoding[] = ["text", "binary", "lossy-binary"];
-const captures: WireCapture[] = ["metadata", "raw"];
+const captures: WireCapture[] = ["metadata", "raw", "decoded"];
 
 const options: WireInspectorOptions = {
   capture: "raw",
@@ -67,5 +69,22 @@ observation.raw = "";
 observation.metadata.messageId = "a1";
 // @ts-expect-error metadata carries no payload
 const payload: unknown = observation.metadata.payload;
+
+const { decoded } = observation;
+if (decoded !== undefined) {
+  if (decoded.ok) {
+    const frame: FrameFor<Version> = decoded.frame;
+    void frame;
+    // @ts-expect-error only a refusal has the unchecked value
+    void decoded.value;
+  } else {
+    const value: unknown = decoded.value;
+    void value;
+    // @ts-expect-error a refused frame is not a frame
+    void decoded.frame;
+  }
+}
+// @ts-expect-error decoded is absent from the other captures
+void observation.decoded.ok;
 
 void [captures, directions, encodings, notAPromise, notAString, nothing, payload, syncObserver];

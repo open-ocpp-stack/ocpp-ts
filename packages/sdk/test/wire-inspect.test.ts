@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
-import { createWireInspector } from "../src/index.js";
+import { createWireInspector, decodeFrame } from "../src/index.js";
 import type { Version, WireContext, WireInspectorOptions, WireObservation } from "../src/index.js";
 import { legacy, versions } from "./wire-versions.js";
 
@@ -466,5 +466,33 @@ describe("createWireInspector containment", () => {
     const { inspector, errors } = collect();
     expect(() => inspector.observe("[]", null as unknown as WireContext)).not.toThrow();
     expect(errors).toHaveLength(1);
+  });
+});
+
+describe("createWireInspector decoded capture", () => {
+  it.each([
+    ["an accepted frame", '[2,"a1","Heartbeat",{"x":1}]'],
+    ["a null payload", '[2,"a1","Heartbeat",null]'],
+    ["a refused frame, with its value", '[4,"a1","GenericError","boom"]'],
+    ["a text that is not JSON", '[2,"a1","Heart'],
+  ])("hands over the result of the codec for %s", (_label, raw) => {
+    const observation = observeOne(raw, context, { capture: "decoded", maxRawLength: 1 });
+    expect(observation.decoded).toStrictEqual(decodeFrame(raw, { version: context.version }));
+    expect(observation.metadata).toStrictEqual(observeOne(raw).metadata);
+    expect(observation.size).toBe(utf8Length(raw));
+    expect(observation.truncated).toBe(false);
+    expect("raw" in observation).toBe(false);
+  });
+
+  it.each(["metadata", "raw"] as const)("is not that of %s", (capture) => {
+    expect("decoded" in observeOne('[3,"a1",{}]', context, { capture })).toBe(false);
+  });
+
+  it("has nothing to hand over for an unknown version", () => {
+    const { inspector, observations, errors } = collect({ capture: "decoded" });
+    inspector.observe('[3,"a1",{}]', { ...context, version: "2.2" as Version });
+    expect(errors).toHaveLength(1);
+    expect(observations).toHaveLength(1);
+    expect("decoded" in observations[0]!).toBe(false);
   });
 });

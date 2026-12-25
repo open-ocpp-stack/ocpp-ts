@@ -105,7 +105,11 @@ function assertRefused(
   frame: Elements = [],
 ): void {
   const [type, id] = frame;
-  expect(decodeFrame(raw, { version })).toStrictEqual({
+  const result = decodeFrame(raw, { version });
+  const { value, ...refusal } = { value: undefined, ...result };
+  assertSame("value" in result, reason !== "invalid-json");
+  if ("value" in result) assertSame(value, JSON.parse(raw));
+  expect(refusal).toStrictEqual({
     ok: false,
     raw,
     diagnostic: {

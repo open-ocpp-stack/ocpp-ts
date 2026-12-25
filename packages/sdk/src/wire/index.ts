@@ -18,9 +18,11 @@ export type {
   SendFrame,
   SignedCallFrame,
 } from "./frames.js";
-export { isRpcErrorCode, rpcErrorCodes } from "./frames.js";
+export { boundText, isRpcErrorCode, rpcErrorCodes } from "./frames.js";
 export { decodeFrame } from "./decode.js";
 export { encodeFrame } from "./encode.js";
+export type { FrameParts } from "./parts.js";
+export { readFrameParts } from "./parts.js";
 export type {
   WireCapture,
   WireContext,

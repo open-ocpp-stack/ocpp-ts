@@ -31,3 +31,4 @@ recommends. A decision that is replaced is not edited away: its status becomes
 | [0019](0019-soap-transport-and-callbacks.md)                      | accepted                                    | OCPP 1.6 SOAP transport and callbacks                               |
 | [0020](0020-binding-aware-payload-contracts.md)                   | accepted                                    | Binding-aware payload contracts                                     |
 | [0021](0021-duplicated-calls.md)                                  | accepted                                    | Ignore the copy of a CALL being handled                             |
+| [0022](0022-what-a-passive-consumer-reads.md)                     | proposed                                    | What a passive consumer reads of a frame                            |

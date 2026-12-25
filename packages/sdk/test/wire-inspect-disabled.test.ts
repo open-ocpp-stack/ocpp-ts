@@ -75,4 +75,14 @@ describe("a disabled wire inspector", () => {
     expect(now).toHaveBeenCalledTimes(frames.length);
     expect(onObservation).toHaveBeenCalledTimes(frames.length);
   });
+
+  it("decodes exactly once per observe when it hands the result over", () => {
+    const onObservation = vi.fn<NonNullable<WireInspectorOptions["onObservation"]>>();
+    const inspector = createWireInspector({ capture: "decoded", onObservation });
+
+    for (const raw of frames) inspector.observe(raw, context);
+
+    expect(onObservation.mock.calls.map(([{ decoded }]) => decoded?.raw)).toEqual(frames);
+    expect(decodes.count).toBe(frames.length);
+  });
 });

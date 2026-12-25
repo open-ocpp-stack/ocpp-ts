@@ -67,6 +67,8 @@ export function decodeFrame<V extends Version>(
 
 function decode(raw: string, version: Version): DecodeResult<Version> {
   const rules: Rules = versionRules[version];
+  // Undefined until the text is read as JSON, which never gives `undefined`.
+  let value: unknown;
   const refuse = (
     reason: DiagnosticReason,
     message: string,
@@ -74,10 +76,9 @@ function decode(raw: string, version: Version): DecodeResult<Version> {
     evidence: { messageType?: number; messageId?: string } = {},
   ): DecodeResult<Version> => {
     const diagnostic: FrameDiagnostic<Version> = { reason, message, ...evidence, response };
-    return { ok: false, raw, diagnostic };
+    return { ok: false, raw, diagnostic, ...(value !== undefined && { value }) };
   };
 
-  let value: unknown;
   try {
     value = JSON.parse(raw);
   } catch {

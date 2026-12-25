@@ -40,6 +40,9 @@ its registration asks for it on OCPP 1.6, and the CustomData
 - `validate` and `safeParse` never throw for JSON data, that is any value
   `JSON.parse` can return. A payload built in code with a throwing getter or a
   `Proxy` can still throw while it is read.
+- A `null` payload is invalid, though OCPP-J allows it on the wire for an empty one: a
+  schema describes an object. A [passive observer](wire-inspection.md#validating-the-payloads)
+  validates `payload ?? {}`.
 - `failure.code` is the code of the first diagnostic.
 - On OCPP 1.2 and 1.5, a success of `validate` or `safeParse` may also carry
   `warnings` (see [Specification divergences](#specification-divergences)).
