@@ -85,7 +85,7 @@ All of it is 2.1. The modal verbs conflict.
 - **Codes shown.** The diagram of P4-21 §4.2.5 has "e.g. FormatViolation" for the
   CALLRESULTERROR, and for the CALLERROR too. In the error handling of P2-21 I08, a station that
   fails to parse a tariff "will respond with an RPC Framework CALLRESULTERROR(FormatViolation or
-  InternalError)". On the test case of that situation, E21 §6.2.35 says: "It is allowed that
+  InternalError)". On the test case of that situation, E21 §6.2.37 says: "It is allowed that
   Charging Station sends a CALLRESULTERROR".
 - **SEND.** P4-21 §4.2.4: "The sender MAY send a SEND message at any time", and the receiver
   "SHALL NOT respond to a SEND message with a CALLRESULT or CALLERROR message". A note of §4.1.1
@@ -320,7 +320,7 @@ Limits left to other issues:
 ## More Information
 
 The editions are abbreviated as in the [OCPP-J codec](../ocpp-j-codec.md) page. I08 and N15 are
-use cases of P2-21, and E21 §6.2.35 is an erratum to the test case TC_I_107_CS of Part 6.
+use cases of P2-21, and E21 §6.2.37 (§6.2.35 before the 2026-11 errata) is an erratum to the test case TC_I_107_CS of Part 6.
 [ADR 0005](0005-versioned-ocpp-j-codec.md) decides what the codec refuses and what is due. This
 record takes over the limits that ADR 0011 and ADR 0012 left to #21. It replaces the answer that
 ADR 0011 gave to every CALLRESULT refused by its envelope.

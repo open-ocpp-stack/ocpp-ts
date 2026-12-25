@@ -763,11 +763,11 @@ async function errataOf(version) {
   return { manifest, errata };
 }
 
-test("pins the 2.x errata 2026-11 and records 2026-09 as the reviewed revision", async () => {
+test("pins the 2.x errata 2026-11 as the revision the SDK was reviewed against", async () => {
   for (const version of ["2.0.1", "2.1"]) {
     const { errata } = await errataOf(version);
     assert.equal(errata.revision, "2026-11");
-    assert.equal(errata.reviewedRevision, "2026-09");
+    assert.ok(!Object.hasOwn(errata, "reviewedRevision"));
   }
 });
 

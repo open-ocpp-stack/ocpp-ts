@@ -25,9 +25,9 @@ Section references use these abbreviations for the pinned OCA documents (see
 | J16          | OCPP-J 1.6 specification                                 |
 | J16E         | OCPP-J 1.6 errata sheet                                  |
 | P4-201       | OCPP 2.0.1 Edition 4, Part 4 (OCPP-J)                    |
-| E201         | OCPP 2.0.1 Edition 4 errata, 2026-09                     |
+| E201         | OCPP 2.0.1 Edition 4 errata, 2026-11                     |
 | P4-21        | OCPP 2.1 Edition 2, Part 4 (OCPP-J)                      |
-| E21          | OCPP 2.1 Edition 2 errata, 2026-09                       |
+| E21          | OCPP 2.1 Edition 2 errata, 2026-11                       |
 | P2-201       | OCPP 2.0.1 Edition 4, Part 2 (specification)             |
 | P2-21        | OCPP 2.1 Edition 2, Part 2 (specification)               |
 | P4           | P4-201 and P4-21, when both say the same at that section |
