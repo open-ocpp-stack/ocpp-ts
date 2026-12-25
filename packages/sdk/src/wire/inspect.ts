@@ -43,7 +43,7 @@ export type WireObservation = {
   readonly connection?: Readonly<Record<string, unknown>>;
   /** UTF-8 byte length of the whole observed text. */
   readonly size: number;
-  /** True iff `raw` holds fewer bytes than `size`; always false in metadata mode. */
+  /** True iff `raw` holds fewer bytes than `size`; always false in metadata and decoded modes. */
   readonly truncated: boolean;
   readonly metadata: WireObservationMetadata;
   /** Raw capture only: the input itself, or a prefix of at most `maxRawLength` UTF-8 bytes. */
@@ -178,6 +178,9 @@ type Measured = { readonly size: number; readonly end: number };
  * {@link scan} within `limit`, or the byte counter of Node, Bun and Deno where there
  * is one: it gives the same size for a fraction of the cost (#416), and the scan then
  * runs only for a text to cut.
+ *
+ * The counter is read once, when the inspector is created, on purpose: a `Buffer` that a
+ * polyfill or an instrumentation installs, replaces or removes later changes nothing for it.
  */
 function createMeasure(limit: number): (text: string) => Measured {
   const { Buffer: native } = globalThis as {

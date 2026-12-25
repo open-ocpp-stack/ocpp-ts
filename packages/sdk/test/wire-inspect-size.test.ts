@@ -53,6 +53,14 @@ describe("the size of an observation", () => {
     }
   });
 
+  it("keeps the byte counter found when the inspector was created", () => {
+    const sizes: number[] = [];
+    const inspector = createWireInspector({ onObservation: ({ size }) => void sizes.push(size) });
+    vi.stubGlobal("Buffer", { byteLength: () => -1 });
+    inspector.observe('[3,"é",{}]', { direction: "station-to-csms", version: "2.1" });
+    expect(sizes).toEqual([11]);
+  });
+
   it("comes from the byte counter of the runtime where there is one", () => {
     const byteLength = vi.spyOn(Buffer, "byteLength");
     observe('[3,"a1",{}]', {});
