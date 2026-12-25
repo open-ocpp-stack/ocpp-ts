@@ -16,7 +16,7 @@ import { admit, faultAnswer, plain } from "./http.js";
 import type { SoapHttpRequest, SoapHttpResponse } from "./http.js";
 import { dialectOfOffers } from "./offer.js";
 import type { SoapDialect, SoapVersion } from "./dialect.js";
-import type { SoapSessionOf } from "./offer.js";
+import type { SoapSessionOf, SoapVersionOf } from "./offer.js";
 
 type EndpointOptions<O extends SoapOffers> = Parameters<typeof createSoapEndpoint<"csms", O>>[1];
 type SoapOffers = Parameters<typeof createSoapEndpoint>[1]["offers"];
@@ -165,6 +165,18 @@ interface SoapCsmsOptionsOf<V extends SoapVersion> extends Omit<
   ) => void | PromiseLike<void>;
 }
 
+/** The options of a CSMS of the offer `F`, whose version may be a union. */
+interface SoapCsmsOptionsOfOffer<F> extends Omit<
+  SoapCsmsOptions<SoapOffers>,
+  "offers" | "onSession"
+> {
+  readonly offers: readonly [F];
+  readonly onSession?: (
+    session: SoapSessionOf<SoapVersionOf<F>, "csms">,
+    identity: string,
+  ) => void | PromiseLike<void>;
+}
+
 /**
  * Creates a CSMS of OCPP-S, of the version of its one offer. Each request goes through five steps, and is
  * answered at the first that refuses it: authentication, decoding, identity
@@ -183,11 +195,22 @@ export function createSoapCsms<const O extends SoapOffers>(
  * `V`, for the code that is generic in the version (#372). Once `V` is a
  * literal, the first signature applies.
  */
-export function createSoapCsms<V extends SoapVersion>(
+export function createSoapCsms<V extends SoapVersion = never>(
   options: SoapCsmsOptionsOf<V>,
 ): SoapCsms<SoapCsmsEndpoint<SoapOffers>>;
+/**
+ * The same, from the offer of a version resolved to a union, such as
+ * `"1.2" | "1.5"`: `onSession` is given the session of one of those versions,
+ * and of no other.
+ */
+export function createSoapCsms<F extends SoapOfferOf<SoapVersion>>(
+  options: SoapCsmsOptionsOfOffer<F>,
+): SoapCsms<SoapCsmsEndpoint<SoapOffers>>;
 export function createSoapCsms(
-  options: SoapCsmsOptions<SoapOffers> | SoapCsmsOptionsOf<SoapVersion>,
+  options:
+    | SoapCsmsOptions<SoapOffers>
+    | SoapCsmsOptionsOf<SoapVersion>
+    | SoapCsmsOptionsOfOffer<SoapOfferOf<SoapVersion>>,
 ): SoapCsms<SoapCsmsEndpoint<SoapOffers>> {
   const { authenticate, authorizeIdentity, acceptCallback, soap = {} } = options;
   for (const [name, value] of [

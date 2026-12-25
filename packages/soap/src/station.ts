@@ -10,7 +10,7 @@ import type { SoapFetch } from "./channel.js";
 import { admit, plain } from "./http.js";
 import type { SoapHttpRequest, SoapHttpResponse } from "./http.js";
 import { dialectOfOffers } from "./offer.js";
-import type { SoapSessionOf } from "./offer.js";
+import type { SoapSessionOf, SoapVersionOf } from "./offer.js";
 
 type SoapOffers = Parameters<typeof createSoapEndpoint>[1]["offers"];
 type EndpointOptions<O extends SoapOffers> = Parameters<typeof createSoapEndpoint<"station", O>>[1];
@@ -80,8 +80,13 @@ interface SoapStationOptionsOf<V extends SoapVersion> extends Omit<
   readonly offers: readonly [SoapOfferOf<V>];
 }
 
+/** The options of a station of the offer `F`, whose version may be a union. */
+interface SoapStationOptionsOfOffer<F> extends Omit<SoapStationOptions<SoapOffers>, "offers"> {
+  readonly offers: readonly [F];
+}
+
 /** A station of the offer of `V`, while `V` is generic: its session is that of `V` (#372). */
-interface SoapStationOf<V extends SoapVersion> extends Omit<
+export interface SoapStationOf<V extends SoapVersion> extends Omit<
   SoapStation<SoapStationEndpoint<SoapOffers>>,
   "session"
 > {
@@ -106,11 +111,22 @@ export function createSoapStation<const O extends SoapOffers>(
  * code that is generic in the version (#372). Once `V` is a literal, the first
  * signature applies.
  */
-export function createSoapStation<V extends SoapVersion>(
+export function createSoapStation<V extends SoapVersion = never>(
   options: SoapStationOptionsOf<V>,
 ): SoapStationOf<V>;
+/**
+ * The same, from the offer of a version resolved to a union, such as
+ * `"1.2" | "1.5"`: the session is that of one of those versions, and of no
+ * other.
+ */
+export function createSoapStation<F extends SoapOfferOf<SoapVersion>>(
+  options: SoapStationOptionsOfOffer<F>,
+): SoapStationOf<SoapVersionOf<F>>;
 export function createSoapStation(
-  options: SoapStationOptions<SoapOffers> | SoapStationOptionsOf<SoapVersion>,
+  options:
+    | SoapStationOptions<SoapOffers>
+    | SoapStationOptionsOf<SoapVersion>
+    | SoapStationOptionsOfOffer<SoapOfferOf<SoapVersion>>,
 ): SoapStation<SoapStationEndpoint<SoapOffers>> {
   const { identity, authenticate, soap = {} } = options;
   if (typeof identity !== "string" || identity === "") {

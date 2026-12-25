@@ -201,6 +201,72 @@ try {
     request: "Heartbeat",
     response: { currentTime: "2026-01-01T00:00:00Z" },
   });
+  // The declarations of the packed packages, from a strict TypeScript consumer
+  // that emits its own (#372): a wrapper generic in the version names the
+  // station it returns, and a version resolved to a union gives the session of
+  // one of its versions, never 1.6's. An unused @ts-expect-error fails too.
+  writeFileSync(
+    join(consumer, "types.ts"),
+    [
+      'import type { Session } from "@open-ocpp-stack/ocpp-ts/rpc";',
+      'import type { SoapVersion } from "@open-ocpp-stack/ocpp-ts-soap";',
+      'import { createSoapCsms, createSoapStation, defineSoapOffer } from "@open-ocpp-stack/ocpp-ts-soap/transport";',
+      'import type { SoapSessionOf } from "@open-ocpp-stack/ocpp-ts-soap/transport";',
+      'const station = { identity: "CP1", csmsUrl: "https://csms.example/ocpp", authenticate: () => ({}) };',
+      "const csms = { authenticate: () => ({}), authorizeIdentity: () => true, acceptCallback: () => false };",
+      "export function stationOf<V extends SoapVersion>(version: V) {",
+      "  return createSoapStation({ ...station, offers: [defineSoapOffer({ version })] });",
+      "}",
+      'export function sessionOf<V extends SoapVersion>(version: V): SoapSessionOf<V, "station"> {',
+      "  return stationOf(version).session;",
+      "}",
+      'export function csmsOf<V extends SoapVersion>(version: V, opened: (session: SoapSessionOf<V, "csms">) => void) {',
+      "  return createSoapCsms({ ...csms, offers: [defineSoapOffer({ version })], onSession: opened });",
+      "}",
+      'export function union(version: "1.2" | "1.5") {',
+      "  const created = createSoapStation({ ...station, offers: [defineSoapOffer({ version })] });",
+      '  const known: SoapSessionOf<"1.2" | "1.5", "station"> = created.session;',
+      "  // @ts-expect-error The session of 1.2 or 1.5 is no 1.6 one.",
+      '  const sixteen: Session<"1.6", "soap", "station"> = created.session;',
+      "  createSoapCsms({",
+      "    ...csms,",
+      "    offers: [defineSoapOffer({ version })],",
+      "    onSession: (session) => {",
+      '      const ours: SoapSessionOf<"1.2" | "1.5", "csms"> = session;',
+      "      // @ts-expect-error The CSMS's session of 1.2 or 1.5 is no 1.6 one.",
+      '      const other: Session<"1.6", "soap", "csms"> = session;',
+      "      void ours;",
+      "      void other;",
+      "    },",
+      "  });",
+      "  return { created, known, sixteen };",
+      "}",
+    ].join("\n"),
+  );
+  run(
+    process.execPath,
+    [
+      tsc,
+      "--strict",
+      "--module",
+      "nodenext",
+      "--moduleResolution",
+      "nodenext",
+      "--target",
+      "es2024",
+      "--lib",
+      "es2024,dom",
+      "--declaration",
+      "--outDir",
+      "out",
+      "types.ts",
+    ],
+    consumer,
+  );
+  assert.match(
+    readFileSync(join(consumer, "out", "types.d.ts"), "utf8"),
+    /stationOf<V extends SoapVersion>\(version: V\): import\("@open-ocpp-stack\/ocpp-ts-soap\/transport"\)\.SoapStationOf<V>;/,
+  );
   const tree = JSON.parse(run("npm", ["ls", "--all", "--json"], consumer));
   assert.deepEqual(Object.keys(tree.dependencies).sort(), [
     "@open-ocpp-stack/ocpp-ts",

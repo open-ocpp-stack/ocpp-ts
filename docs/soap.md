@@ -408,7 +408,10 @@ keeps that type: an endpoint created from `defineSoapOffer({ version })`, with
 `version` of a generic `V`, has the session `SoapSessionOf<V, R>` (the station's
 `session`, the argument of the CSMS's `onSession`), the same type a literal
 version gives, so it needs no assertion (#372). A generic session does not narrow
-on its `version`; widen it to `SoapSessionOf<"1.2" | "1.5", R>` first, which does.
+on its `version`; widen it to `SoapSessionOf<"1.2" | "1.5", R>` first, which does. A version
+resolved to a union, such as `"1.2" | "1.5"`, gives the session of one of
+those versions and never that of 1.6. A wrapper that returns the whole station
+is typed `SoapStationOf<V>`, which `/transport` exports with `SoapVersionOf`.
 
 ```ts
 import type { SoapSessionOf } from "@open-ocpp-stack/ocpp-ts-soap/transport";

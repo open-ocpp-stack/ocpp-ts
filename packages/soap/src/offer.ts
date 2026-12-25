@@ -29,6 +29,16 @@ export type SoapSessionOf<V extends SoapVersion, R extends "station" | "csms"> =
     ? Session<"1.5", "soap", R>
     : Session<"1.6", "soap", R>;
 
+/**
+ * The version of a SOAP offer `F`, a union for a union of offers: what a
+ * version resolved to a union, such as `"1.2" | "1.5"`, makes of
+ * `defineSoapOffer({ version })`.
+ */
+export type SoapVersionOf<F> =
+  | (F extends SoapOfferOf<"1.2"> ? "1.2" : never)
+  | (F extends SoapOfferOf<"1.5"> ? "1.5" : never)
+  | (F extends SoapOfferOf<"1.6"> ? "1.6" : never);
+
 export interface SoapOfferOptions<V extends SoapVersion = "1.6"> {
   /** The OCPP version of the offer: `"1.6"` by default. */
   readonly version?: V;

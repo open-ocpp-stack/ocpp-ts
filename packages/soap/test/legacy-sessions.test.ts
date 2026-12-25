@@ -322,3 +322,35 @@ export function resolved() {
   const other: SoapSessionOf<"1.2", "station"> = station.session;
   return [spelled, other];
 }
+
+/**
+ * A version resolved to a union gives the session of one of its versions, in
+ * both roles, and never that of a version outside it (#372).
+ */
+export function union(version: "1.2" | "1.5") {
+  const station = createSoapStation({
+    offers: [defineSoapOffer({ version })],
+    identity: "CP1",
+    csmsUrl: CSMS_URL,
+    authenticate: () => ({}),
+  });
+  const session: SoapSessionOf<"1.2" | "1.5", "station"> = station.session;
+  // @ts-expect-error The session of 1.2 or 1.5 is no 1.6 one.
+  const sixteen: Session<"1.6", "soap", "station"> = station.session;
+  // @ts-expect-error Nor is it a CSMS's.
+  const csmsSide: SoapSessionOf<"1.2" | "1.5", "csms"> = station.session;
+  const received: SoapSessionOf<"1.2" | "1.5", "csms">[] = [];
+  createSoapCsms({
+    offers: [defineSoapOffer({ version })],
+    authenticate: () => ({}),
+    authorizeIdentity: () => true,
+    acceptCallback: () => true,
+    onSession: (csms) => {
+      received.push(csms);
+      // @ts-expect-error The CSMS's session of 1.2 or 1.5 is no 1.6 one.
+      const other: Session<"1.6", "soap", "csms"> = csms;
+      void other;
+    },
+  });
+  return [session, sixteen, csmsSide, received];
+}
