@@ -1732,6 +1732,8 @@ outcome what a metric or a trace needs, and leaves its cause out:
 | `unknown` | `write-deadline`, `response-deadline`, `total-deadline`, `canceled`, `closed`, `transport` | `outcome-unknown`, that reason |
 
 - `sent` is `no` when the peer cannot have the CALL, and `unknown` once its write had started.
+  The transport had taken the whole text when an outgoing `frame` of the same `messageId` came
+  before, which a `response-deadline` always has: that is still no proof that the peer read it.
 - It comes as the operation ends: before the `Result` reaches the application, before the
   `frame` of the next CALL, and before the `session-ended` of the endpoint.
 - A reply that comes afterwards is a `late-response`, as before.
