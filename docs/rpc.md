@@ -1124,8 +1124,10 @@ Its limits:
 A session refuses an invalid payload in both directions, and no option of an offer or an endpoint
 changes it. A simulator or a test peer needs more, to be driven by a product that is wrong, or to be
 wrong itself. These functions relax one session, one message at a time
-([ADR 0023](decisions/0023-relaxed-validation-and-raw-frames.md)). A product needs none, so
-they have an entry point apart, `/rpc/testing`, which shares the engine of `/rpc`.
+([ADR 0023](decisions/0023-relaxed-validation-and-raw-frames.md)). A charging station
+or a CSMS needs none, so they have an entry point apart, `/rpc/testing`, which shares the engine of
+`/rpc`. Its name tells what they are for, not how stable they are: a simulator that ships may depend on
+it as on any other entry point.
 
 - `onInvalidCall(session, handler)` gives the handler the CALLs whose payload steps 3 and 4 refuse,
   whatever their action: the ones that `onCall` never sees.
