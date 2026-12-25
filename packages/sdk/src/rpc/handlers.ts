@@ -1,5 +1,7 @@
 // What an application knows of a received message, and what it gives back.
+import type { ProtocolProfile } from "../model/index.js";
 import { expect } from "../validation/extensions.js";
+import type { ValidationFailure } from "../validation/index.js";
 import { isObject } from "../wire/frames.js";
 import type { ConnectionContext, InboundOutcome } from "./inbound.js";
 import type { NegotiatedSession } from "./session.js";
@@ -25,11 +27,26 @@ export interface HandlerContext<
   readonly signal: AbortSignal;
   /** Time of the message by the clock of the endpoint, in ISO 8601 and UTC. */
   readonly receivedAt: string;
+  /**
+   * Why the validation refuses the request, paths included, for a CALL that the
+   * handler of `onInvalidCall` takes. Absent from every other one, whose request is
+   * valid: only a middleware sees it here.
+   */
+  readonly failure?: ValidationFailure<ProtocolProfile["version"]>;
+}
+
+/** What the handler of `onInvalidCall` knows of the CALL it handles. Frozen. */
+export interface InvalidCallContext<
+  S extends NegotiatedSession = NegotiatedSession,
+> extends HandlerContext<S> {
+  /** Why the validation refuses the request, paths included. */
+  readonly failure: ValidationFailure<ProtocolProfile["version"]>;
 }
 
 /**
  * Runs around the handler of each received CALL and SEND, once the session has
- * authorized and validated it. `next` runs what is inside, at most once; without
+ * authorized and validated it, or once the handler of `onInvalidCall` takes it, which
+ * its context tells with `failure`. `next` runs what is inside, at most once; without
  * it the handler does not run. Either way the outcome is checked as that of a
  * handler, and that of a SEND is dropped.
  *

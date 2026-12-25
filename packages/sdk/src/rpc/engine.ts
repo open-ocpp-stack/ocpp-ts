@@ -4,12 +4,12 @@ import type { Result } from "../model/index.js";
 import { boundId, versionRules } from "../wire/frames.js";
 import type { Payload } from "../wire/index.js";
 import { peer, refusalOf } from "./actions.js";
-import type { EngineScope } from "./actions.js";
+import type { ActionScope, EngineScope } from "./actions.js";
 import { createEvents, messageTypes } from "./events.js";
 import type { SessionEvents } from "./events.js";
 import type { History } from "./history.js";
 import { check, createInbound, responseContext } from "./inbound.js";
-import type { Handler, Handling, PendingCall } from "./inbound.js";
+import type { Handler, Handling, InvalidCallHandler, PendingCall } from "./inbound.js";
 import type { Channel, EncodedMessage, MessageHead, OutboundMessage } from "./messages.js";
 import type {
   Operation,
@@ -17,6 +17,7 @@ import type {
   CallResultErrorReceipt,
   ReplyFailure,
   SendFailure,
+  UncheckedOperation,
   WriteReceipt,
 } from "./operations.js";
 import { createOutbound, resolveCallOptions, resolveSendOptions } from "./outbound.js";
@@ -54,8 +55,15 @@ export interface Engine {
    * @throws TypeError when a schema of the offer is malformed, and an Error when
    * the generator repeats the ids of the history. Also what a port throws. On an
    * invalid option, as `resolveCallOptions` does, before anything else.
+   *
+   * @param unchecked Sends an invalid payload too, and tells its failure.
    */
-  submit(action: string, payload: unknown, options?: CallOptions): Operation<Payload>;
+  submit(
+    action: string,
+    payload: unknown,
+    options?: CallOptions,
+    unchecked?: boolean,
+  ): UncheckedOperation<Payload>;
   /** Sends a SEND. Rejects as {@link Engine.submit} throws. */
   send(
     action: string,
@@ -82,6 +90,13 @@ export interface Engine {
    * one has a handler.
    */
   register(frame: ActionMessage["kind"], entries: readonly HandlerEntry[]): () => void;
+  /**
+   * Gives the CALLs whose payload is refused to `handler`, one at a time.
+   *
+   * @returns Removes it, and no other.
+   * @throws Error when there is one.
+   */
+  onInvalidCall(handler: InvalidCallHandler): () => void;
   readonly onEvent: SessionEvents["on"];
   /**
    * Takes no more CALL nor SEND of the application, which fail as after the
@@ -90,6 +105,15 @@ export interface Engine {
    */
   drain(): Promise<void>;
 }
+
+/** A message ready to be written, with why its payload is invalid when that is not refused. */
+type Prepared =
+  | {
+      readonly ok: true;
+      readonly value: EncodedMessage;
+      readonly failure?: ValidationFailure<ActionScope["version"]>;
+    }
+  | { readonly ok: false; readonly error: SendFailure };
 
 /** What replaces an error that cannot be encoded or does not fit, as for a handler. */
 const replacement = { code: "InternalError", description: "", details: {} } as const;
@@ -139,6 +163,7 @@ export function createEngine({
 }): Engine {
   const { role, offer } = scope;
   const handlers = new Map<string, Handler>();
+  let invalidCall: InvalidCallHandler | undefined;
   const events = createEvents(clock, offer.capture);
   if (sink !== undefined) events.sink(sink);
   const outbound = createOutbound<PendingCall, Payload, ReplyFailure>({
@@ -182,9 +207,10 @@ export function createEngine({
 
   /**
    * Encodes a CALL or a SEND, then checks the text: what the caller's object
-   * returns to another read, or later, does not change the message.
+   * returns to another read, or later, does not change the message. `unchecked`:
+   * an invalid payload is told, and not refused; one that cannot be encoded is.
    */
-  function prepare(message: ActionMessage): Result<EncodedMessage, SendFailure> {
+  function prepare(message: ActionMessage, unchecked = false): Prepared {
     const encoded = channel.encode(message);
     const kind = message.kind === "call" ? "request" : "send";
     if (!encoded.ok) {
@@ -194,6 +220,7 @@ export function createEngine({
         : { ok: false, error: { kind: "transport", cause: encoded.error } };
     }
     const failure = check(offer, message.action, kind, encoded.value.payload, role);
+    if (failure && unchecked) return { ...encoded, failure: deepFreeze(failure) };
     return failure ? { ok: false, error: { kind: "invalid-payload", failure } } : encoded;
   }
 
@@ -247,15 +274,16 @@ export function createEngine({
   function exchange(
     message: ActionMessage & { readonly kind: "call" },
     options: CallOptions,
-  ): Operation<Payload> {
+    unchecked: boolean,
+  ): UncheckedOperation<Payload> {
     const { messageId, action } = message;
     if (refusalOf(scope, "call", action, role) !== undefined) {
       return refusedOperation(messageId, { kind: "unsupported-action" });
     }
-    const prepared = prepare(message);
+    const prepared = prepare(message, unchecked);
     if (!prepared.ok) return refusedOperation(messageId, prepared.error);
     const { raw, payload, meta } = prepared.value;
-    return outbound.submit({
+    const operation = outbound.submit({
       ...options,
       messageId,
       raw,
@@ -264,6 +292,18 @@ export function createEngine({
       queued: queued(message),
       refused: refused(message),
       written: written(message),
+    });
+    const { failure } = prepared;
+    if (!failure) return operation;
+    const { outcome, cancel } = operation;
+    return Object.freeze({
+      messageId,
+      get state() {
+        return operation.state;
+      },
+      outcome,
+      cancel,
+      failure,
     });
   }
 
@@ -287,6 +327,7 @@ export function createEngine({
   const inbound = createInbound({
     scope,
     handlers,
+    invalidCall: () => invalidCall,
     encode: (message) => channel.encode(message),
     post(message, encoded, started) {
       try {
@@ -323,12 +364,13 @@ export function createEngine({
   });
 
   return {
-    submit(action, payload, given) {
+    submit(action, payload, given, unchecked = false) {
       // First: what throws takes no id.
       const options = resolveCallOptions(given, deadlines);
       const operation = exchange(
         { kind: "call", messageId: outbound.nextId(), action, payload },
         options,
+        unchecked,
       );
       void track(operation.outcome);
       return operation;
@@ -364,6 +406,15 @@ export function createEngine({
       return posted.ok
         ? { ok: true, value: { messageId: id, taken: true, replaced: !fits } }
         : posted;
+    },
+    onInvalidCall(handler) {
+      if (invalidCall !== undefined) {
+        throw new Error("A handler of the invalid CALLs is already registered");
+      }
+      invalidCall = handler;
+      return () => {
+        if (invalidCall === handler) invalidCall = undefined;
+      };
     },
     register(frame, entries) {
       if (entries.some(([action]) => refusalOf(scope, frame, action, peer(role)) !== undefined)) {

@@ -29,8 +29,8 @@ import { endpointEventsOf } from "./endpoint.js";
 import type { Endpoint, Offers, SoapOffers } from "./endpoint.js";
 import type { EndpointEvents } from "./endpoint-events.js";
 import type { EndpointEvent, Initiator, SessionEvent } from "./events.js";
-import type { HandlerContext, Middleware } from "./handlers.js";
-import type { Handler, Handling } from "./inbound.js";
+import type { HandlerContext, InvalidCallContext, Middleware } from "./handlers.js";
+import type { Handler, Handling, InvalidCallHandler } from "./inbound.js";
 import { createJsonChannel } from "./json-channel.js";
 import type { Channel } from "./messages.js";
 import type {
@@ -39,6 +39,7 @@ import type {
   CallResultErrorFailure,
   CallResultErrorReceipt,
   SendFailure,
+  UncheckedOperation,
   WriteReceipt,
 } from "./operations.js";
 import type { Orphans } from "./orphans.js";
@@ -317,6 +318,28 @@ export function submit<
   return operation as Operation<CallResponse<S["version"], A, VendorOf<S>, S["binding"]>>;
 }
 
+/**
+ * Sends a CALL as {@link submit} does, whether its request is valid or not: for a
+ * test peer or a simulator, never for a product, whose peer must refuse it. The
+ * failure of the validation, if any, is the `failure` of the operation. The action
+ * must still be one of the session, and the request one that the binding can carry:
+ * a plain object or `null` on JSON. The response is checked as that of any CALL.
+ *
+ * @throws As {@link submit} does. Nothing is sent then.
+ */
+export function submitUnchecked<
+  const S extends NegotiatedSession,
+  const A extends OutgoingAction<NoInfer<S>>,
+>(
+  session: S & Narrowed<S>,
+  action: A & OneAction<A, OutgoingAction<NoInfer<S>>>,
+  request: unknown,
+  options?: CallOptions,
+): UncheckedOperation<CallResponse<S["version"], A, VendorOf<S>, S["binding"]>> {
+  const operation: unknown = engineOf(session).submit(action, request, options, true);
+  return operation as UncheckedOperation<CallResponse<S["version"], A, VendorOf<S>, S["binding"]>>;
+}
+
 /** The outcome of {@link submit}, which throws the same errors. */
 export function call<const S extends NegotiatedSession, const A extends OutgoingAction<NoInfer<S>>>(
   session: S & Narrowed<S>,
@@ -398,6 +421,35 @@ export function onCall<const S extends NegotiatedSession, const A extends Incomi
   handler: NoInfer<CallHandler<S["version"], A, VendorOf<S>, HandlerContext<S, A>, S["binding"]>>,
 ): () => void {
   return engineOf(session).register("call", [entry(action, handler)]);
+}
+
+/**
+ * Registers the handler of the CALLs that validation refuses, of every action the
+ * peer may call. Without it, and by default, the session refuses them itself.
+ *
+ * `request` is what the peer sent, of any shape: `null`, or an object that breaks
+ * the schema as `context.failure` says. The handler gives a response, which is
+ * checked as any other, a call error, or `undefined` to leave the CALL to the
+ * session, which refuses it as it does without this handler. A handler of
+ * {@link onCall} never gets such a request.
+ *
+ * It gets no CALL that the codec refuses, a payload that is an array or a scalar
+ * included, that the session refuses for its action or its id, or that the
+ * compatibility rules of the offer make valid; and no SEND.
+ *
+ * @returns Removes this handler, and no other.
+ * @throws TypeError when the session was not negotiated or the handler is not a
+ * function, and an Error when the session has such a handler.
+ */
+export function onInvalidCall<const S extends NegotiatedSession>(
+  session: S,
+  handler: (request: unknown, context: InvalidCallContext<S>) => unknown,
+): () => void {
+  const engine = engineOf(session);
+  expect(typeof handler === "function", "The handler of the invalid calls must be a function");
+  // The context is that of this session, with a failure: see `receiveInvalid`.
+  const untyped = handler as unknown as InvalidCallHandler;
+  return engine.onInvalidCall((request, context) => untyped(request, context));
 }
 
 /** Whether no method of `value` is inherited from a class. */

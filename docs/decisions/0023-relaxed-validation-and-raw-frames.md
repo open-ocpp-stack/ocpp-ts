@@ -1,0 +1,92 @@
+---
+status: "proposed"
+date: 2026-12-25
+decision-makers: Julien Herr
+---
+
+# Relaxed validation and raw frames on a nominal session
+
+## Context and Problem Statement
+
+A session is strict: it refuses an invalid payload in both directions, and writes only what its codec
+makes. That is right for a product. A simulator is also a peer that is wrong on purpose, or that
+stays up in front of a product that is wrong. Its integration of the SDK
+([M5](https://github.com/open-ocpp-stack/ocpp-ts/milestone/6)) found two gaps:
+
+- [#426](https://github.com/open-ocpp-stack/ocpp-ts/issues/426): its operators choose between
+  ignoring, reporting and refusing the invalid messages. A session only refuses.
+- [#427](https://github.com/open-ocpp-stack/ocpp-ts/issues/427): its expert mode writes any text on
+  the connection, a truncated JSON or an unknown message type, and reads the reply itself. The
+  [Lab](../lab.md) does this on a connection of its own, without the session, its boot and its
+  heartbeats.
+
+How does a session let a test peer be wrong, and stay strict for everyone else?
+
+## Decision Drivers
+
+- A handler of `onCall` never gets a value that its type excludes. The types of the SDK mean
+  something only while this holds.
+- Strictness is the default, and no configuration away: relaxing is a call that a review sees.
+- The engine still correlates, bounds, orders and answers. Nobody writes a second one beside it.
+- One mechanism for the three modes of the simulator, chosen for each message and not at the start.
+
+## Considered Options
+
+1. **Functions of a session**: a handler apart for the invalid CALLs, a sending function apart for
+   the unchecked ones, a raw write and a claim on what is received.
+2. **A mode of the offer or the endpoint**: `validation: "off" | "warn" | "enforce"`.
+3. **A lenient validator**, given to the offer in place of the bundled schemas.
+4. **The socket itself**, handed to the application beside the session.
+
+## Decision Outcome
+
+Chosen option: 1.
+
+- `onInvalidCall(session, handler)` receives, as `unknown` and with the validation failure, the CALLs
+  that validation refuses. `undefined` leaves the CALL to the session, which refuses it as before.
+- `submitUnchecked(session, action, request)` takes an `unknown` request, and gives the failure of
+  the validation on the operation.
+- Responses are checked in both directions as before.
+- `invalid-payload` tells the failure, without the paths, and whether the CALL was delivered.
+
+The three modes are then: the handler answers without looking, it reports the failure and answers, or
+it returns `undefined`. `enforce` is also a session without the handler.
+
+The raw frames of #427 come in a change of their own, on the same line.
+
+### Consequences
+
+- Good, because the type of every handler and response stays true.
+- Good, because the opt-in is by session: one endpoint can serve a strict and a relaxed one.
+- Good, because admission, middleware, deadlines and duplicate detection apply unchanged.
+- Bad, because an application that wants one function for valid and invalid requests registers it
+  twice, and types its request itself in the second place.
+- Neutral, because the invalid response of a handler still cannot be sent. No scenario of the
+  simulator asks for it, and the raw write covers it.
+- Neutral, because `HandlerContext` has an optional `failure`, which only middleware can see there.
+
+## Pros and Cons of the Options
+
+### A mode of the offer or the endpoint
+
+- Good, because it is one word in a configuration.
+- Bad, because the handlers of `onCall` would get anything under their precise type, or every
+  handler would have to be typed `unknown` as soon as the mode exists.
+- Bad, because it is fixed for a session, and a setting left on reaches production unseen.
+
+### A lenient validator
+
+- Good, because it needs nothing new.
+- Bad, for the same reason of types, and because no event tells what was wrong.
+
+### The socket itself
+
+- Bad, because a text written beside the queue breaks the order, the bounds and the drain, and a
+  reply read twice is answered twice.
+
+## Confirmation
+
+- `session-invalid-calls.test.ts` and `session-invalid-calls.types.ts`.
+- `rpc-inbound.test.ts`, `session-validation.test.ts` and `session-frames.test.ts`: the strict
+  answers, unchanged.
+- `doc-samples.test.ts`: the sample of [relaxed validation](../rpc.md#relaxed-validation).

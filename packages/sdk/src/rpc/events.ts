@@ -93,11 +93,19 @@ type Occurrence =
        */
       readonly failure?: SessionFailure;
     }
+  /** The payload of a CALL or a SEND that the session admits is refused by validation. */
   | {
       readonly type: "invalid-payload";
       readonly messageType: 2 | 6;
       readonly messageId: string;
       readonly action: string;
+      /** Why, without the paths of its diagnostics, which the peer's keys make. */
+      readonly failure: ToldFailure;
+      /**
+       * Whether the handler of `onInvalidCall` takes the CALL. It may still refuse it.
+       * `false` for one that the session refuses by itself, and for a SEND.
+       */
+      readonly delivered: boolean;
     }
   /**
    * Compatibility rules ran on a message that strict validation refuses. What it

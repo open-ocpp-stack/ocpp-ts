@@ -16,6 +16,7 @@ export type {
   HandlerContext,
   HandlerLimits,
   InboundOutcome,
+  InvalidCallContext,
   Middleware,
 } from "./handlers.js";
 export { callError } from "./call-error.js";
@@ -25,10 +26,12 @@ export {
   onCall,
   onCalls,
   onEvent,
+  onInvalidCall,
   onSend,
   callResultError,
   send,
   submit,
+  submitUnchecked,
 } from "./session.js";
 export { events } from "./event-stream.js";
 export type { EventStream, EventStreamOptions } from "./event-stream.js";
@@ -49,6 +52,7 @@ export type {
   CallResultErrorFailure,
   CallResultErrorReceipt,
   SendFailure,
+  UncheckedOperation,
   WriteReceipt,
 } from "./operations.js";
 export type { CallOptions, Deadlines, QueueLimits, SendOptions } from "./outbound.js";
