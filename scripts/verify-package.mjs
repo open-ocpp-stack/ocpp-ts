@@ -733,6 +733,53 @@ function exchangeOverWebSocket(directory, runtime, executable, env, wsArchive) {
   };
 }
 
+/**
+ * Compiles the type tests of the SDK in `consumer`, where the package is
+ * installed: what the declarations lose, such as the type of a private member,
+ * fails here and nowhere else. An import of a source file becomes one of the
+ * public entry point that it is, or of the installed file when it is internal.
+ */
+function verifyTypeTests(consumer) {
+  const publicNames = new Map([...entryPoints].map(([key, path]) => [path, name + key.slice(1)]));
+  const tests = join(sdk, "test");
+  // Every test and helper is copied: only what a type test imports is compiled.
+  const files = readdirSync(tests, { recursive: true }).filter((file) => file.endsWith(".ts"));
+  assert(
+    files.some((file) => file.endsWith(".types.ts")),
+    "Expected the type tests of the SDK",
+  );
+  for (const file of files) {
+    const source = readFileSync(join(tests, file), "utf8");
+    const copy = join(consumer, "type-tests", file);
+    mkdirSync(dirname(copy), { recursive: true });
+    writeFileSync(
+      copy,
+      source.replaceAll(
+        /"((?:\.\.\/)+)src\/([\w./-]+)\.js"/g,
+        (_, up, path) =>
+          `"${publicNames.get(path) ?? `${up}node_modules/${name}/dist/${path}.js`}"`,
+      ),
+    );
+  }
+  const { compilerOptions } = JSON.parse(readFileSync(join(root, "tsconfig.json"), "utf8"));
+  writeFileSync(
+    join(consumer, "type-tests", "tsconfig.json"),
+    JSON.stringify({
+      compilerOptions: {
+        ...compilerOptions,
+        noEmit: true,
+        // The types of Node.js and `ws` are the only ones from the workspace.
+        paths: { ws: [join(sdk, "node_modules", "@types", "ws", "index.d.mts")] },
+        typeRoots: [join(root, "node_modules", "@types")],
+      },
+      include: ["**/*.types.ts"],
+    }),
+  );
+  for (const compiler of [tsc, tsc6]) {
+    run(process.execPath, [compiler, "-p", "type-tests"], consumer);
+  }
+}
+
 function verifyConsumer(directory, archive, runtime, node = process.execPath, wsArchive) {
   const env = { ...process.env, PATH: [dirname(node), process.env.PATH].join(delimiter) };
   mkdirSync(directory);
@@ -1058,6 +1105,7 @@ try {
   );
   const wsArchive = packWs(scratch);
   verifyConsumer(join(scratch, "node-consumer"), archive, "node", process.execPath, wsArchive);
+  verifyTypeTests(join(scratch, "node-consumer"));
   for (const version of process.argv.slice(2)) {
     assert.match(version, /^\d+\.\d+\.\d+$/, "Expected an exact Node.js version");
     const node = join(run("mise", ["where", "node@" + version]), "bin", "node");
