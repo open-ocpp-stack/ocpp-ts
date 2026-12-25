@@ -40,6 +40,7 @@ const samples: readonly {
       "refuse-before-boot.ts",
       "relaxed-validation.ts",
       "compatibility.ts",
+      "observed-messages.ts",
       "event-stream.ts",
     ],
     run: async () => {
@@ -47,6 +48,7 @@ const samples: readonly {
       await import("./samples/offer-divergences.js");
       await import("./samples/relaxed-validation.js");
       await import("./samples/compatibility.js");
+      await import("./samples/observed-messages.js");
       // These define functions, and call none.
       await import("./samples/session-wrapper.js");
       await import("./samples/handler-map.js");

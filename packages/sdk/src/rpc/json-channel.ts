@@ -130,7 +130,16 @@ export function createJsonChannel(transport: Transport, version: Version): Chann
           const message = decoded.ok
             ? messageOf(decoded.frame, raw)
             : refusedMessageOf(decoded, version);
-          if (message) listener.message(message);
+          // The engine has a use for the text only when it observes its messages.
+          if (message) return listener.message(listener.aside ? { ...message, raw } : message);
+          const messageId = decoded.ok ? decoded.frame[1] : decoded.diagnostic.messageId;
+          listener.aside?.({
+            direction: "incoming",
+            kind: "call",
+            ...(messageId !== undefined && { messageId }),
+            raw,
+            verdict: "unchecked",
+          });
         },
         closed: (cause) => listener.closed(cause),
       });

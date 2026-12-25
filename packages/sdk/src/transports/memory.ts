@@ -152,8 +152,18 @@ export function connectMemory<const S extends Station, const C extends Csms>(
     return by === role ? "local" : "peer";
   };
   const open = (role: Role) => {
-    const { clock, scheduler, ids, limits, deadlines, historyOf, orphansOf, middleware, handlers } =
-      endpoints[role];
+    const {
+      clock,
+      scheduler,
+      ids,
+      limits,
+      deadlines,
+      historyOf,
+      orphansOf,
+      middleware,
+      handlers,
+      observation,
+    } = endpoints[role];
     // As over WebSocket: the CSMS keys the identity as its listener would, the
     // station keeps it as given.
     const key =
@@ -173,6 +183,7 @@ export function connectMemory<const S extends Station, const C extends Csms>(
       middleware,
       handlers,
       orphans: orphansOf(key),
+      observation,
       identity,
       transport: link[role],
       endpoint: {

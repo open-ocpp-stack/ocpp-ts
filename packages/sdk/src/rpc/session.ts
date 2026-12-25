@@ -31,6 +31,7 @@ import type { EndpointEvents } from "./endpoint-events.js";
 import type { EndpointEvent, Initiator, SessionEvent } from "./events.js";
 import type { HandlerContext, InvalidCallContext, Middleware } from "./handlers.js";
 import type { Handler, Handling, InvalidCallHandler } from "./inbound.js";
+import type { Observation } from "./observation.js";
 import { createJsonChannel } from "./json-channel.js";
 import type { Channel } from "./messages.js";
 import type {
@@ -176,6 +177,8 @@ export function openSession<V extends SessionVersion, B extends BindingFor<V>, R
     readonly scheduler: Scheduler;
     readonly middleware: readonly Middleware[];
     readonly handlers: Handling["limits"];
+    /** Default: no message is observed. */
+    readonly observation?: Observation | undefined;
     /** Default: the handlers that outlive the session are not counted. */
     readonly orphans?: Orphans;
     readonly ids: IdGenerator;
@@ -258,6 +261,7 @@ export function openSession<V extends SessionVersion, B extends BindingFor<V>, R
       ended,
       limits,
       deadlines,
+      observation: options.observation,
       handling: {
         session,
         connection: Object.freeze({ identity }),

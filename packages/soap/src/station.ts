@@ -189,7 +189,7 @@ export function createSoapStation(
           unauthorized: options.unauthorizedHeaders,
         });
         if (!("message" in admitted)) return admitted;
-        const answer = await channel.request(admitted.message, request.signal);
+        const answer = await channel.request(admitted.message, request.signal, admitted.raw);
         return {
           status: answer.status,
           headers: { "content-type": answer.contentType },

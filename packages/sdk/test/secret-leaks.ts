@@ -14,6 +14,7 @@ export const EVERY_EVENT_TYPE = [
   "session-opened",
   "session-ended",
   "message-queued",
+  "message-observed",
   "frame",
   "handler-error",
   "invalid-payload",

@@ -13,6 +13,8 @@ import type { SessionEvents } from "./events.js";
 import { createHistory } from "./history.js";
 import { createInFlight } from "./in-flight.js";
 import { sameJson } from "./same-json.js";
+import { withoutPaths } from "./observation.js";
+import type { ObservedVerdict, Observer } from "./observation.js";
 import type { Orphans } from "./orphans.js";
 import type {
   Channel,
@@ -189,6 +191,30 @@ export function responseContext(action: string, request: unknown): ValidationCon
   };
 }
 
+/** What is told of a reply received, refused by the codec for `reason` if there is one. */
+interface ReceivedReply {
+  readonly kind: "result" | "error";
+  /** That of an error. */
+  readonly code?: string | undefined;
+  readonly reason?: RefusedMessage["reason"];
+  readonly raw?: string | undefined;
+}
+
+/** The verdict on a reply. `reading` is absent when it was not read: it settles nothing. */
+function verdictOf({ kind, reason }: ReceivedReply, reading: Reading | undefined): ObservedVerdict {
+  if (!reading) {
+    if (reason !== undefined) return { kind: "refused", reason };
+    // The codec checks all that an error has.
+    return { kind: kind === "error" ? "valid" : "unchecked" };
+  }
+  const { result, refusal, report } = reading;
+  if (!result.ok && result.error.kind === "invalid-response") {
+    const { failure } = result.error;
+    return { kind: "refused", reason, code: refusal ?? failure?.code, failure };
+  }
+  return report ? { kind: "tolerated", failure: report.failure } : { kind: "valid" };
+}
+
 function invalidResponse(message: string, refusal?: string, failure?: Failure): Reading {
   const error = { kind: "invalid-response", message, ...(failure && { failure }) } as const;
   return { result: { ok: false, error }, refusal };
@@ -204,23 +230,6 @@ function refusedPayload({
   return refused === "call" || refused === "send"
     ? { kind: refused, messageId, action }
     : undefined;
-}
-
-/**
- * A failure without the paths of its diagnostics. Every producer of a diagnostic
- * builds its path from the keys of the payload, open objects included: no segment
- * can be kept on the word of the schema alone. Each diagnostic keeps the fields
- * it names and no other, so that a field added later goes to no event unseen.
- */
-function withoutPaths({ diagnostics, ...failure }: Failure) {
-  return deepFreeze({
-    ...failure,
-    diagnostics: diagnostics.map((diagnostic) => {
-      const { keyword, category, code } = diagnostic;
-      const rule = "rule" in diagnostic ? diagnostic.rule : undefined;
-      return { keyword, category, code, ...(rule !== undefined && { rule }) };
-    }),
-  });
 }
 
 /**
@@ -254,6 +263,7 @@ export function createInbound({
   settle,
   fits,
   emit,
+  observe,
   ended,
   clock,
   scheduler,
@@ -268,6 +278,8 @@ export function createInbound({
   readonly post: (
     message: ReplyMessage,
     encoded: Pick<EncodedMessage, "raw" | "meta">,
+    /** Of the message it answers, when it is known. */
+    action: string | undefined,
     started?: () => void,
   ) => Promise<Result<void, unknown>>;
   /** As `Outbound.receive`. */
@@ -275,6 +287,8 @@ export function createInbound({
   /** As `Outbound.fits`. */
   readonly fits: (raw: string) => boolean;
   readonly emit: SessionEvents["emit"];
+  /** Undefined when the endpoint observes no message. */
+  readonly observe?: Observer | undefined;
   /** Whether the connection has ended, which `abort` may be yet to follow. */
   readonly ended: () => boolean;
   readonly clock: Clock;
@@ -289,10 +303,10 @@ export function createInbound({
   /** Ends the messages in flight, without a word, and handles none afterwards. */
   readonly abort: (cause?: unknown) => void;
   /**
-   * Whether `messageId` is that of a CALL of this connection whose CALLRESULT gave
-   * the caller its value, and not yet claimed. Claims it: true once at most.
+   * The action of the CALL `messageId`, if it is one of this connection whose
+   * CALLRESULT gave the caller its value, not yet claimed. Claims it: once at most.
    */
-  readonly claimResult: (messageId: unknown) => boolean;
+  readonly claimResult: (messageId: unknown) => string | undefined;
 } {
   const { version, offer, role } = scope;
   const { session, connection, middleware, limits, orphans } = handling;
@@ -300,8 +314,8 @@ export function createInbound({
   const inFlight = createInFlight({ scheduler, ...limits, orphans });
   /** The actions of the CALLRESULTs given to the peer, by the ids of its CALLs. */
   const results = createHistory<string>();
-  /** The ids of the CALLs settled with a value that the application has not refused. */
-  const values = createHistory<true>();
+  /** The actions of the CALLs settled with a value that the application has not refused. */
+  const values = createHistory<string>();
 
   /** For a message that the end may have given up unseen: one that is not in flight. */
   const tell: typeof emit = (occurrence, content) => {
@@ -317,21 +331,22 @@ export function createInbound({
   async function write(
     message: ReplyMessage,
     encoded: Pick<EncodedMessage, "raw" | "meta">,
+    action: string | undefined,
     started?: () => void,
   ): Promise<void> {
     if (ended()) return;
-    const written = await post(message, encoded, started);
+    const written = await post(message, encoded, action, started);
     if (written.ok) return;
     const { kind, messageId } = message;
     emit({ type: "write-failure", messageType: messageTypes[kind], messageId: boundId(messageId) });
   }
 
   /** Rejects when the reply cannot be encoded. Makes none after the end. */
-  async function reply(message: ReplyMessage): Promise<void> {
+  async function reply(message: ReplyMessage, action?: string): Promise<void> {
     if (ended()) return;
     const encoded = encode(message);
     if (!encoded.ok) throw encoded.error;
-    await write(message, encoded.value);
+    await write(message, encoded.value, action);
   }
 
   /** The code that refuses an incoming action before its payload. Not async: it delays no handler. */
@@ -354,8 +369,8 @@ export function createInbound({
   }
 
   /** Answers a refused CALL; a refused SEND is dropped. */
-  async function refuse({ kind, messageId }: IncomingAction, code: string): Promise<void> {
-    if (kind === "call") await reply({ ...errorOutcome(code), messageId });
+  async function refuse({ kind, messageId, action }: IncomingAction, code: string): Promise<void> {
+    if (kind === "call") await reply({ ...errorOutcome(code), messageId }, action);
   }
 
   // Typed handlers only ever see an object payload: a CALL or SEND carrying
@@ -484,10 +499,16 @@ export function createInbound({
    * the others, which the receiver is "allowed" to (P4-21 §4.2.3).
    */
   async function receiveReply(
-    kind: "result" | "error",
+    message: ReceivedReply,
     messageId: string,
     read: (pending: PendingCall) => Reading,
   ): Promise<void> {
+    const { kind, code, raw } = message;
+    const seen = (action: string | undefined, reading: Reading | undefined): void =>
+      observe?.(
+        { direction: "incoming", kind, messageId, action, code, raw },
+        verdictOf(message, reading),
+      );
     let settled: { readonly action: string; readonly reading: Reading } | undefined;
     const match = settle(messageId, (pending) => {
       const reading = read(pending);
@@ -495,7 +516,14 @@ export function createInbound({
       return reading.result;
     });
     let refusal: string | undefined;
+    let answered: string | undefined;
     if (match.kind !== "settled") {
+      // An error is never answered, nor a reply to no CALL of this connection.
+      const late =
+        kind === "result" && callResultError && match.kind === "late"
+          ? read(match.context)
+          : undefined;
+      seen(match.kind === "unmatched" ? undefined : match.context.action, late);
       // A listener of its `frame` or `refused-frame` event may have ended the connection.
       if (ended()) return;
       emit({
@@ -505,20 +533,21 @@ export function createInbound({
         ...(match.kind !== "unmatched" && { action: match.context.action }),
         reply: match.kind,
       });
-      // An error is never answered, nor a reply to no CALL of this connection.
-      if (kind === "result" && callResultError && match.kind === "late") {
-        const reading = read(match.context);
+      if (late && match.kind !== "unmatched") {
         const { action } = match.context;
-        if (reading.report) {
-          tellRules(tell, { messageType: 3, messageId, action }, reading.report);
+        answered = action;
+        if (late.report) {
+          tellRules(tell, { messageType: 3, messageId, action }, late.report);
         }
-        ({ refusal } = reading);
+        ({ refusal } = late);
       }
     } else if (settled) {
       const { action, reading } = settled;
       const { result, report } = reading;
       // Before any listener, which may refuse it at once.
-      if (result.ok) values.record(messageId, true);
+      if (result.ok) values.record(messageId, action);
+      answered = action;
+      seen(action, reading);
       if (report) {
         tellRules(tell, { messageType: messageTypes[kind], messageId, action }, report);
       }
@@ -529,11 +558,14 @@ export function createInbound({
       ({ refusal } = reading);
     }
     if (refusal === undefined || !callResultError) return;
-    await reply({ kind: "result-error", messageId, code: refusal, description: "", details: {} });
+    const error = { kind: "result-error", messageId, code: refusal } as const;
+    await reply({ ...error, description: "", details: {} }, answered);
   }
 
-  async function receiveRefused(message: RefusedMessage): Promise<void> {
-    const { reason, refused, messageId, due } = message;
+  async function receiveRefused(
+    message: RefusedMessage & { readonly raw?: string | undefined },
+  ): Promise<void> {
+    const { reason, refused, messageId, due, longError, raw } = message;
     emit({
       type: "refused-frame",
       reason,
@@ -543,12 +575,18 @@ export function createInbound({
     // A reply whose id no CALL can have is a refused frame, and no more.
     const isReply = refused === "result" || refused === "error";
     if (isReply && messageId !== undefined && reason !== "invalid-message-id") {
-      return receiveReply(refused, messageId, ({ action }) => readRefused(message, action));
+      const reply = { kind: refused, code: longError?.code, reason, raw };
+      return receiveReply(reply, messageId, ({ action }) => readRefused(message, action));
     }
     const incoming = refusedPayload(message);
     const refusal = incoming && refusalCode(incoming);
+    const failure = incoming && refusal === undefined ? notAnObject(incoming) : undefined;
+    observe?.(
+      { direction: "incoming", kind: refused, messageId, action: incoming?.action, raw },
+      { kind: "refused", reason, code: refusal ?? failure?.code ?? due?.code, failure },
+    );
     if (incoming && refusal !== undefined) await refuse(incoming, refusal);
-    else if (incoming) await refusePayload(incoming, notAnObject(incoming));
+    else if (incoming && failure) await refusePayload(incoming, failure);
     // A CALLRESULT whose id no CALL can have, unread or too long, owes a
     // CALLRESULTERROR on 2.1 (P2-21 FR.06), which settles no CALL; other reply
     // errors wait for their CALL.
@@ -682,6 +720,7 @@ export function createInbound({
     return write(
       answer.message,
       answer,
+      action,
       recorded ? () => results.record(messageId, action) : undefined,
     );
   }
@@ -736,11 +775,19 @@ export function createInbound({
     else await refuse(incoming, "InternalError");
   }
 
-  async function receiveAction(message: ActionMessage): Promise<void> {
+  async function receiveAction(message: ActionMessage, raw: string | undefined): Promise<void> {
     const { kind, messageId, action, payload } = message;
-    if (isCopy(message)) return emit({ type: "duplicate-call", messageId, action });
+    const seen = (verdict: ObservedVerdict): void =>
+      observe?.({ direction: "incoming", kind, messageId, action, raw }, verdict);
+    if (isCopy(message)) {
+      seen({ kind: "unchecked" });
+      return emit({ type: "duplicate-call", messageId, action });
+    }
     const refusal = refusalCode(message);
-    if (refusal !== undefined) return refuse(message, refusal);
+    if (refusal !== undefined) {
+      seen({ kind: "refused", code: refusal });
+      return refuse(message, refusal);
+    }
     let failure: Failure | undefined;
     // The channel accepts a null payload (J16 Table 4, P4 §4.1.5); handlers do not.
     if (!isObject(payload)) failure = notAnObject(message);
@@ -748,6 +795,7 @@ export function createInbound({
       try {
         failure = check(offer, action, kind === "call" ? "request" : "send", payload, peer(role));
       } catch {
+        seen({ kind: "refused", code: "InternalError" });
         tell({ type: "receive-error" });
         return refuse(message, "InternalError");
       }
@@ -761,6 +809,9 @@ export function createInbound({
     const refused = accepted ? undefined : failure;
     const taker = refused && kind === "call" ? invalidCall?.() : undefined;
     const tellAll = (admitted: boolean): void => {
+      if (!failure) seen({ kind: "valid" });
+      else if (accepted || taker) seen({ kind: "tolerated", failure });
+      else seen({ kind: "refused", code: failure.code, failure });
       if (reviewed) tellRules(tell, { messageType: 2, messageId, action }, reviewed.report);
       if (refused) tellInvalid(message, refused, admitted && taker !== undefined);
     };
@@ -782,18 +833,24 @@ export function createInbound({
 
   async function receive(message: InboundMessage): Promise<void> {
     if (message.kind === "refused") return receiveRefused(message);
-    const { kind, messageId } = message;
+    const { kind, messageId, raw } = message;
     emit({ type: "frame", direction: "incoming", messageType: messageTypes[kind], messageId });
-    if (kind === "call" || kind === "send") return receiveAction(message);
+    if (kind === "call" || kind === "send") return receiveAction(message, raw);
     if (kind === "result") {
-      return receiveReply(kind, messageId, (pending) => readResult(pending, message.payload));
+      return receiveReply({ kind, raw }, messageId, (pending) =>
+        readResult(pending, message.payload),
+      );
     }
     const { code, description, details } = message;
     if (kind === "error") {
       const error = { kind: "remote", code, description, details } as const;
-      return receiveReply(kind, messageId, () => ({ result: { ok: false, error } }));
+      return receiveReply({ kind, code, raw }, messageId, () => ({ result: { ok: false, error } }));
     }
     const action = results.get(messageId);
+    observe?.(
+      { direction: "incoming", kind, messageId, action, code, raw },
+      { kind: action === undefined ? "unchecked" : "valid" },
+    );
     // The code is the peer's string: the event keeps only one that the edition defines.
     // Only 2.1 has a CALLRESULTERROR (`versionRules`): no other edition reaches here.
     const told = version === "2.1" && isRpcErrorCode(version, code) ? code : "non-standard";
@@ -814,10 +871,10 @@ export function createInbound({
     abort: (cause) => inFlight.abortAll(cause),
     claimResult(messageId) {
       const id = messageId as string;
-      if (!values.has(id)) return false;
+      const action = values.get(id);
       // Forgotten, not recorded again: that would make it the newest.
-      values.delete(id);
-      return true;
+      if (action !== undefined) values.delete(id);
+      return action;
     },
   };
 }

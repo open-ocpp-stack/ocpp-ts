@@ -22,6 +22,7 @@ import type { EndpointEvents } from "./endpoint-events.js";
 import type { CapturedContent } from "./events.js";
 import type { CallHistory } from "./engine.js";
 import { limitsOf, middlewareOf } from "./handlers.js";
+import type { Observation } from "./observation.js";
 import type { HandlerLimits, Middleware } from "./handlers.js";
 import { createHistory } from "./history.js";
 import { createOrphans } from "./orphans.js";
@@ -170,6 +171,12 @@ interface EndpointOptions<O extends Offers | SoapOffers> {
   readonly middleware?: readonly Middleware[];
   /** Copied. */
   readonly handlers?: HandlerLimits;
+  /**
+   * Tells every message that a connection carries as a `message-observed` event:
+   * with its metadata and the verdict of the session, or with its whole text too.
+   * `"raw"` puts payloads in events, personal data included. Default: no such event.
+   */
+  readonly observation?: "metadata" | "raw";
 }
 
 /** What an endpoint holds. */
@@ -184,6 +191,7 @@ export interface EndpointInternals {
   readonly deadlines: ResolvedDeadlines;
   readonly middleware: readonly Middleware[];
   readonly handlers: ReturnType<typeof limitsOf>;
+  readonly observation: Observation | undefined;
   /**
    * The ids that the endpoint gave on its connections of one station identity,
    * successive or overlapping, for a new connection: `release` tells, once, that
@@ -517,6 +525,7 @@ function createEndpoint<R extends Role, O extends Offers | SoapOffers>(
     deadlines,
     middleware,
     handlers,
+    observation,
   } = options;
   expect(Array.isArray(offered), "The offers of an endpoint must be a list");
   const internals = Array.from(offered, offerInternals);
@@ -539,6 +548,10 @@ function createEndpoint<R extends Role, O extends Offers | SoapOffers>(
       `The ${name} of an endpoint must have ${ports[name].join(" and ")}`,
     );
   }
+  expect(
+    observation === undefined || observation === "metadata" || observation === "raw",
+    'The observation of an endpoint must be "metadata" or "raw"',
+  );
   const handling = { middleware: middlewareOf(middleware), handlers: limitsOf(handlers) };
   const orphansOf = createOrphans(handling.handlers);
   const endpoint = Object.freeze({ role });
@@ -547,6 +560,7 @@ function createEndpoint<R extends Role, O extends Offers | SoapOffers>(
     offers: Object.freeze(internals),
     ...given,
     ...handling,
+    observation,
     limits: resolveLimits(limits),
     deadlines: resolveDeadlines(deadlines),
     historyOf: createHistories(),

@@ -158,7 +158,17 @@ export function openConnection(
   });
   transport = bridged;
   if (early !== undefined) bridged.close(early.code);
-  const { clock, scheduler, ids, deadlines, historyOf, orphansOf, middleware, handlers } = endpoint;
+  const {
+    clock,
+    scheduler,
+    ids,
+    deadlines,
+    historyOf,
+    orphansOf,
+    middleware,
+    handlers,
+    observation,
+  } = endpoint;
   const { history, release } = historyOf(key);
   try {
     openSession({
@@ -179,6 +189,7 @@ export function openConnection(
       middleware,
       handlers,
       orphans: orphansOf(key),
+      observation,
       identity,
       transport: bridged,
       // Known before the session is told its end.

@@ -408,7 +408,7 @@ export function createSoapCsms(
       unauthorized: options.unauthorizedHeaders,
     });
     if (!("message" in admitted)) return admitted;
-    const { principal, message } = admitted;
+    const { principal, message, raw } = admitted;
     const relatesTo = message.addressing.messageId;
     // 3. Identity authorization: the principal may act for that station.
     const identity = message.chargeBoxIdentity;
@@ -447,7 +447,7 @@ export function createSoapCsms(
       if (gone()) return faultAnswer("Receiver", "Aborted", { relatesTo });
       return faultAnswer("Receiver", "The session could not be initialized", { relatesTo });
     }
-    const answer = await station.soap.request(message, request.signal);
+    const answer = await station.soap.request(message, request.signal, raw);
     if (stations.get(identity) === station) {
       if (message.action === "BootNotification" && answer.status === 200) {
         station.idleMs = idleAfterBoot(dialect, answer.body, minIdleMs);

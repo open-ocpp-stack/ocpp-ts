@@ -551,6 +551,7 @@ it("the engine reaches no session, no binding and nothing of its consumers", () 
       "inbound",
       "messages",
       "middleware",
+      "observation",
       "operations",
       "orphans",
       "outbound",
