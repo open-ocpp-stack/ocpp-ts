@@ -117,10 +117,12 @@ result, and gives what it finds at the places of the message type, for any versi
 | `errorCode`, `errorDescription`, `errorDetails` | CALLERROR, CALLRESULTERROR | a string for the first two, any JSON value for the last    |
 
 It gives no verdict and invents nothing: a numeric id is absent, not converted. Elements
-past the last place are not read, and an unknown message type has its type and id only. A
+past the last place are not read, nor reported, and an unknown message type has its type and id only. A
 CALL whose element 2 is an object and whose element 3 is a string is read as a
 [signed one](#signed-messages). The strings are those of the peer, of any length:
-`boundText(text, limit)` cuts them as the inspector does. A receiver never uses this
+`boundText(text, limit)` cuts them as the inspector does. A consumer whose output must
+match the text exactly, as an Open OCPP Trace record matches its `raw`, checks the type of
+element 0 and the number of elements on the value itself. A receiver never uses this
 reader to accept a frame that `decodeFrame` refuses.
 
 ### The version of a subprotocol

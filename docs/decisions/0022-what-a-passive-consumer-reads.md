@@ -59,7 +59,10 @@ Verdicts and due responses do not change.
 ### Consequences
 
 - Good, because a relay checks envelope, direction and payload on one parsing.
-- Good, because an archive describes a refused frame without a parser of its own.
+- Good, because a log or a viewer describes a refused frame without a parser of its own.
+- Bad, because the parts do not say that a type was written as text or that elements were left
+  out: a trace archive, whose record must match the text, still checks the value itself. A signal
+  for it belongs to the trace export ([#37](https://github.com/open-ocpp-stack/ocpp-ts/issues/37)).
 - Neutral, because a refusal keeps the parsed value alive as long as its result, beside its text.
 - Bad, because a relay still writes its correlation, some twenty lines of the sample.
 - Bad, because `decoded` exposes payloads to an observer that asked for it, personal data included:

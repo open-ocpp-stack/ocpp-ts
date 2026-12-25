@@ -359,7 +359,10 @@ Trace SDK: the mapping and the export are tracked by #37.
   value: these observations cannot be written as v1.1 records.
 - A frame the codec refuses may still be one that Trace represents, such as a CALLERROR
   without details or an id over 36 characters: in decoded capture, a mapper reads it
-  with `readFrameParts(decoded.value)`.
+  with `readFrameParts(decoded.value)`. The parts say what was read, not that they are
+  the whole frame: a type written as text (`"3"`) reads as the integer, and elements in
+  excess are left out. A mapper that writes `raw`, which must decode to the record's
+  fields, first checks the type and the length of `decoded.value`.
 - An undecodable frame (`invalid-json`, `not-an-array`,
   `unknown-message-type`, or a refused frame whose diagnostic read no type)
   and an observation made with an unsupported runtime version cannot satisfy
