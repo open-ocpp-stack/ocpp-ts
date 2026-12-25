@@ -25,7 +25,7 @@ import { framingFaults, validFramings } from "./lower-layer/framing-faults.js";
 import type { Direction, FramingCase } from "./lower-layer/framing-faults.js";
 import { rawClient, rawServer } from "./lower-layer/raw-peer.js";
 import type { RawConnection } from "./lower-layer/raw-peer.js";
-import { closeAll, later, loopback, until } from "./websocket-loopback.js";
+import { closeAll, later, loopback, spyClient, spyServer, until } from "./websocket-loopback.js";
 import { offer16, untyped, unwrap } from "./session-peer.js";
 
 afterEach(closeAll);
@@ -42,6 +42,12 @@ interface Side {
   readonly told: string[];
   /** How many times the handler of `call` ran. */
   readonly handled: () => number;
+  /** Starts a close of this side. */
+  readonly closeLocally: () => void;
+  /** The code of the close this side starts: 1001 for a listener, 1000 for a connection. */
+  readonly localCode: number;
+  /** What the runtime's socket told its listener, error codes included. */
+  readonly seen: string[];
 }
 
 const summary = (event: EndpointEvent): string => {
@@ -76,12 +82,19 @@ async function csms(): Promise<Side> {
     ],
   });
   const told = record(endpoint);
+  const seen: string[] = [];
   const { server, url } = await loopback();
-  const listener = listenWebSocket(endpoint, { server, limits: { pingIntervalMs: 0 } });
+  const listener = listenWebSocket(endpoint, {
+    server: spyServer(server, seen),
+    limits: { pingIntervalMs: 0 },
+  });
   later(() => close(listener));
   const raw = await rawClient(`${url}/ocpp/CP1`, "ocpp1.6");
   later(() => raw.destroy());
   return {
+    closeLocally: () => void close(listener),
+    localCode: 1001,
+    seen,
     raw,
     call: '[2,"\u00e91","Heartbeat",{}]',
     answer: `[3,"\u00e91",${JSON.stringify(heartbeat)}]`,
@@ -96,12 +109,13 @@ async function station(): Promise<Side> {
   later(() => server.close());
   const endpoint = createStation({ offers: [offer16] });
   const told = record(endpoint);
+  const seen: string[] = [];
   const accepted = server.accepted();
   const connection = unwrap(
     await connectWebSocket(endpoint, {
       url: `${server.url}/ocpp`,
       identity: "CP1",
-      client: wsClient(WebSocket),
+      client: spyClient(wsClient(WebSocket), seen),
       limits: { pingIntervalMs: 0 },
     }),
   );
@@ -115,6 +129,9 @@ async function station(): Promise<Side> {
   // First: the raw CSMS answers no close, so the station's close waits for its end.
   later(() => raw.destroy());
   return {
+    closeLocally: () => void close(connection),
+    localCode: 1000,
+    seen,
     raw,
     call: '[2,"\u00e91","ClearCache",{}]',
     answer: '[3,"\u00e91",{"status":"Accepted"}]',
@@ -175,6 +192,36 @@ describe.each(sides)("an SDK %s", (_name, open, direction) => {
       expect(written(side.raw)).toStrictEqual({ texts: [side.answer], closes: [] });
       expect(side.handled()).toBe(1);
       expect(side.told).toStrictEqual([]);
+    },
+  );
+
+  // A framing fault the runtime meets once this side has sent its close frame
+  // may not end the connection a second time, nor with its own code: the end is
+  // the close this side started, told once, and no second close frame is sent.
+  it.each(framingFaults.map((c) => [c.name, c] as const))(
+    "keeps its own close when a framing fault follows it: %s",
+    async (_case, fault: FramingCase) => {
+      if (fault.verdict.kind !== "fail") throw new Error("A fault fails");
+      const side = await open();
+      side.closeLocally();
+      await until(() => written(side.raw).closes.length > 0);
+      const code = side.localCode;
+      expect(written(side.raw).closes).toStrictEqual([code]);
+      side.raw.write(fault.bytes(direction, side.call));
+      // The runtime reports the fault before the peer goes: a row that destroyed
+      // the peer first would pass without the fault ever being read.
+      const reported = fault.verdict.code === 1009 ? "oversized" : `error:${fault.verdict.code}`;
+      await until(() => side.seen.includes(reported), 2000);
+      side.raw.destroy();
+      await until(() => side.told.some((line) => line.startsWith("connection-closed")));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(side.told).toStrictEqual([
+        "session-ended local",
+        `connection-closed ${code} not-clean local`,
+      ]);
+      expect(written(side.raw)).toStrictEqual({ texts: [], closes: [code] });
+      expect(side.seen.filter((line) => line === reported)).toStrictEqual([reported]);
+      expect(side.handled()).toBe(0);
     },
   );
 
