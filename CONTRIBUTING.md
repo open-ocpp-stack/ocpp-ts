@@ -105,8 +105,7 @@ private repository: this artifact is the record of what was released.
 
 A pushed tag builds and verifies its commit, and sends nothing to npm, unless the
 repository variable `NPM_RELEASES` is `enabled`. The variable is absent today.
-Set it during the bootstrap below, and not before the OCA has clarified the
-redistribution of the schemas (owner's decision):
+Set it during the bootstrap below:
 
 ```sh
 gh variable set NPM_RELEASES --body enabled
@@ -144,8 +143,10 @@ workflow built, and the trusted publisher is added only with the next release:
 No version is on npm yet. `0.0.1-alpha.1` to `.4` are GitHub tags only and never
 go to npm: `check-release-tag.mjs` refuses them, the manual run included.
 `0.0.1-alpha.5` is the earliest eligible version, not necessarily the first one
-published. Nothing is published before the OCA has clarified the redistribution
-of the schemas (owner's decision).
+published. It waits for a CI run on the released commit. An answer of the OCA on
+the redistribution of the schemas is no longer a condition (owner's decision,
+2026-12-26). The [notice](packages/sdk/provenance/NOTICE.md#redistribution) states
+the known terms and what the project has not cleared.
 
 1. Merge the release pull request of the first version. Do not tag it yet.
 2. Run the workflow by hand on `main` (`gh workflow run release.yml --ref main`).
