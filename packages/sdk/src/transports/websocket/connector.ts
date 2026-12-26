@@ -8,6 +8,7 @@ import type { Scheduler } from "../../rpc/ports.js";
 import { closable, shutdown } from "./close.js";
 import type { ConnectFailure, ConnectorState } from "./connect.js";
 import type { OpenConnection, Opening } from "./open.js";
+import { pinged } from "./ping-interval.js";
 import type { WebSocketConfigurationError } from "./security.js";
 import { stateMachine, transitions } from "./states.js";
 import type { StateMachine } from "./states.js";
@@ -80,6 +81,8 @@ export function connectStation(
     readonly reconnect?: Reconnection;
     /** That of the drain of `close` and of the waits of a reconnection. */
     readonly scheduler: Scheduler;
+    /** Sets the interval of the pings of the connections still to open. */
+    readonly pingInterval: (ms: number) => void;
   },
 ): Promise<Result<ConnectorHandle, ConnectFailure>> {
   let held = connectors.get(station);
@@ -212,6 +215,11 @@ export function connectStation(
         get session() {
           return session;
         },
+      });
+      pinged(handle, (ms) => {
+        options.pingInterval(ms);
+        // An ended one ignores it.
+        current.setPingInterval(ms);
       });
       closable(handle, async (drain) => {
         closing = true;

@@ -641,6 +641,7 @@ describe("the shutdown of a connection whose drain fails", () => {
       state: "open",
       session: undefined,
       close: (code) => void codes.push(code),
+      setPingInterval: () => {},
       drain,
       ended: Promise.resolve({ code: 1000, clean: true, initiator: "local" }),
     };

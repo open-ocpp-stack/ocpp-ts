@@ -1118,6 +1118,7 @@ try {
     "transports/websocket/connector",
     "transports/websocket/listen",
     "transports/websocket/open",
+    "transports/websocket/ping-interval",
     "transports/websocket/security",
     "transports/websocket/states",
     "transports/websocket/adapters/bun-server",

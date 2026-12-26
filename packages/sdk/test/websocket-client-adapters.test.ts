@@ -174,6 +174,50 @@ describe("the compression of the globalClient adapter", () => {
   });
 });
 
+describe("the pings of the globalClient adapter", () => {
+  /** A WHATWG `WebSocket` that opens at once. */
+  class Plain extends EventTarget {
+    readonly readyState = 1;
+    readonly bufferedAmount = 0;
+    readonly protocol = "ocpp1.6";
+    binaryType = "blob";
+    constructor() {
+      super();
+      setTimeout(() => this.dispatchEvent(new Event("open")), 0);
+    }
+    send(): void {}
+    close(): void {}
+  }
+  /** As that of Bun: a pong answers each ping, and `terminate` tells the end. */
+  class OfBun extends Plain {
+    ping = () => void this.dispatchEvent(new Event("pong"));
+    terminate = () =>
+      void this.dispatchEvent(Object.assign(new Event("close"), { code: 1006, wasClean: false }));
+  }
+  const stub = (globals: Record<string, unknown>): void => {
+    for (const [name, value] of Object.entries(globals)) vi.stubGlobal(name, value);
+    later(() => void vi.unstubAllGlobals());
+  };
+
+  it("are those of the WebSocket of Bun, which is terminated too", async () => {
+    stub({ Bun: {}, WebSocket: OfBun });
+    const { socket, told } = await opened(globalClient(), "ws://127.0.0.1");
+    socket.ping?.();
+    socket.terminate?.();
+    expect(told).toStrictEqual(["pong", "close:1006:false"]);
+  });
+
+  it.each([
+    ["another runtime", { Bun: undefined, WebSocket: OfBun }],
+    ["another class under Bun", { Bun: {}, WebSocket: Plain }],
+  ])("are absent on %s", async (_, globals) => {
+    stub(globals);
+    const { socket } = await opened(globalClient(), "ws://127.0.0.1");
+    expect(socket.ping).toBeUndefined();
+    expect(socket.terminate).toBeUndefined();
+  });
+});
+
 describe("why the ws client adapter could not connect", () => {
   /** A port of the loopback that no one listens to: the one that a server just left. */
   async function freePort(): Promise<number> {

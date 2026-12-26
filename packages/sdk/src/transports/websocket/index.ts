@@ -14,6 +14,7 @@ export { wsClient } from "./adapters/ws-client.js";
 export type { WsClientClass } from "./adapters/ws-client.js";
 export { wsServerAdapter } from "./adapters/ws-server.js";
 export type { WsHttpServer, WsServerClass } from "./adapters/ws-server.js";
+export { setPingInterval } from "./ping-interval.js";
 export { retryBackOff } from "./backoff.js";
 export type { RetryBackOffOptions } from "./backoff.js";
 export { close } from "./close.js";
