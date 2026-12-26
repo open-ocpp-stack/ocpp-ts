@@ -276,6 +276,43 @@ describe("a Lab connection", () => {
     expect(steps).toEqual(["start a", "end a", "start answer", "end answer"]);
   });
 
+  it("settles a wait with the frame that came, whatever its listener does then", async () => {
+    // One adapter closes at once, the other has the next frame at once.
+    const reactions: ((peer: ReturnType<ReturnType<typeof rawSocket>["peer"]>) => void)[] = [
+      (peer) => peer.close(1000, true),
+      (peer) => peer.text("b"),
+    ];
+    for (const react of reactions) {
+      const { socket, peer } = rawSocket();
+      const told: (string | undefined)[] = [];
+      const { connection } = lab(socket, 100, {
+        onFrame: ({ text }) => {
+          told.push(text);
+          if (text === "a") react(peer());
+        },
+      });
+      const next = connection.next({ timeoutMs: 10, after: 0 });
+      const silence = connection.expectSilence({ timeoutMs: 10, after: 0 });
+      peer().text("a");
+      expect(await next).toMatchObject({ ok: true, value: { sequence: 1, text: "a" } });
+      expect(await silence).toMatchObject({
+        ok: false,
+        error: { kind: "frame", frame: { sequence: 1 } },
+      });
+      expect(told[0]).toBe("a");
+    }
+  });
+
+  it("tells the frames in order when a predicate sends", () => {
+    const { socket, peer } = rawSocket();
+    const told: unknown[] = [];
+    const { connection } = lab(socket, 100, { onFrame: ({ text }) => void told.push(text) });
+    const match = () => connection.sendText("from the predicate").ok;
+    void connection.next({ timeoutMs: 10, match });
+    peer().text("a");
+    expect(told).toEqual(["a", "from the predicate"]);
+  });
+
   it("gives a pending wait only a frame that matches", async () => {
     const { socket, peer } = rawSocket();
     const { connection } = lab(socket);

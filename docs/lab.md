@@ -152,8 +152,10 @@ const result = await connectLab({
 `onConnection`. A station may get a frame before `connectLab` resolves. The
 listener only observes: what it throws, or a rejection of the promise that it
 returns, goes nowhere and changes neither the waits nor the socket. A frame that
-it sends is told once it has returned. It is told before the waits of the same
-frame resolve. `closed` tells the end of the connection.
+it sends is told once it has returned. The waits in flight take a frame before the
+listener is told of it: what it sends or closes then cannot change their outcome,
+and the code that awaits them runs after it. `closed` tells the end of the
+connection.
 
 ## Capture bounds
 

@@ -146,7 +146,7 @@ export interface Capture<F extends LabEntry, E> {
 export function createCapture<F extends LabEntry, E>(
   ports: { readonly clock: Clock; readonly scheduler: Scheduler },
   limits: LabCaptureLimits | undefined,
-  /** Given each entry once, in the order of the sequences, before any wait. */
+  /** Given each entry once, in the order of the sequences, after the waits. */
   listener?: (entry: F) => unknown,
 ): Capture<F, E> {
   const { maxFrames, maxBytes } = checkCaptureLimits(limits);
@@ -163,19 +163,40 @@ export function createCapture<F extends LabEntry, E>(
   let cursor = 0;
   let ended: { readonly ended: E } | undefined;
   const waiters = new Set<Waiter<F>>();
-  // What is recorded while the listener runs waits for it to return: it gets
-  // the entries in order, and is never entered again.
+  // The listener may send, close or have an entry received at once. It runs after
+  // the waits, whose outcome it cannot change then. What is recorded while it runs,
+  // or while a predicate does, waits: it gets the entries in order, and is never
+  // entered again.
   const untold: F[] = [];
-  let telling = false;
-  const tellAll = (entry: F) => {
-    if (listener === undefined) return;
+  let busy = false;
+  const thenTell = (entry: F, dispatch: () => void) => {
+    if (listener === undefined) return dispatch();
     untold.push(entry);
-    if (telling) return;
-    telling = true;
-    for (let next = untold.shift(); next !== undefined; next = untold.shift()) {
-      void tell(listener, next);
+    if (busy) return dispatch();
+    busy = true;
+    try {
+      dispatch();
+    } finally {
+      for (let next = untold.shift(); next !== undefined; next = untold.shift()) {
+        void tell(listener, next);
+      }
+      busy = false;
     }
-    telling = false;
+  };
+  /** Gives a received entry to the waits in flight. */
+  const dispatch = (entry: F) => {
+    for (const waiter of waiters) {
+      if (entry.sequence <= waiter.after) continue;
+      let matched: boolean;
+      try {
+        matched = waiter.match(entry);
+      } catch (error) {
+        // The caller's predicate: its error is that wait's, never the exchange's.
+        waiter.fail(error);
+        continue;
+      }
+      if (matched) waiter.settle(entry);
+    }
   };
 
   const lose = (entry: F) => {
@@ -213,21 +234,9 @@ export function createCapture<F extends LabEntry, E>(
       sizes.push(bytes);
       keptBytes += bytes;
     }
-    tellAll(entry);
-    if (entry.direction === "received") {
-      for (const waiter of waiters) {
-        if (entry.sequence <= waiter.after) continue;
-        let matched: boolean;
-        try {
-          matched = waiter.match(entry);
-        } catch (error) {
-          // The caller's predicate: its error is that wait's, never the exchange's.
-          waiter.fail(error);
-          continue;
-        }
-        if (matched) waiter.settle(entry);
-      }
-    }
+    thenTell(entry, () => {
+      if (entry.direction === "received") dispatch(entry);
+    });
     return entry;
   };
 
