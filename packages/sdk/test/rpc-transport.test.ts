@@ -21,6 +21,7 @@ import type {
   ChannelListener,
   Initiator,
   LogicalEnd,
+  MessageEnvelope,
   MessageHead,
   OutboundMessage,
 } from "../src/rpc/transport.js";
@@ -37,6 +38,7 @@ const soap16 = bindingOffer16();
 function fakeChannel(
   abandon?: (messageId: string) => void,
   meta?: (message: OutboundMessage) => unknown,
+  envelope?: () => MessageEnvelope,
 ) {
   const writes: { readonly raw: string; readonly head: MessageHead | undefined }[] = [];
   const abandoned: string[] = [];
@@ -48,7 +50,11 @@ function fakeChannel(
     },
     encode(message: OutboundMessage) {
       const payload: unknown = "payload" in message ? message.payload : message.details;
-      const value = { raw: JSON.stringify(message), payload };
+      const value = {
+        raw: JSON.stringify(message),
+        payload,
+        ...(envelope && { envelope: envelope() }),
+      };
       return { ok: true, value: meta ? { ...value, meta: meta(message) } : value };
     },
     write(raw, head) {
@@ -72,6 +78,8 @@ function open<const R extends "station" | "csms">(
     disarming?: () => void;
     deadlines?: { responseMs: number };
     meta?: (message: OutboundMessage) => unknown;
+    observation?: "metadata" | "raw";
+    envelope?: () => MessageEnvelope;
   } = {},
 ) {
   const time = createVirtualTime();
@@ -89,6 +97,7 @@ function open<const R extends "station" | "csms">(
     },
     ids: countingIds(),
     ...(options.deadlines && { deadlines: options.deadlines }),
+    ...(options.observation && { observation: options.observation }),
   });
   const events: EndpointEvent[] = [];
   for (const type of [
@@ -99,7 +108,7 @@ function open<const R extends "station" | "csms">(
   ] as const) {
     onEvent(endpoint, type, (event) => void events.push(event));
   }
-  const fake = fakeChannel(options.abandon, options.meta);
+  const fake = fakeChannel(options.abandon, options.meta, options.envelope);
   const opened = openLogicalSession(endpoint, role, {
     identity: "CP1",
     channel: fake.channel,
@@ -396,5 +405,97 @@ describe("the exchange of a CALL", () => {
       `unanswered-call ${first.messageId}`,
       `late-response ${first.messageId}`,
     ]);
+  });
+});
+
+describe("the envelope that a channel gives", () => {
+  const cycle: Record<string, unknown> = {};
+  cycle["self"] = cycle;
+  class Payload {
+    readonly own = 1;
+  }
+
+  /** The events of an exchange each way, whose envelopes are all `envelope`. */
+  async function exchanged(envelope: MessageEnvelope, observation: "metadata" | "raw" = "raw") {
+    const { session, endpoint, peer, writes, time } = open("station", {
+      observation,
+      envelope: () => envelope,
+    });
+    const seen: EndpointEvent[] = [];
+    onEvent(endpoint, "message-observed", (event) => void seen.push(event));
+    onCall(session, "Reset", () => ({ status: "Accepted" }));
+    const reset = { kind: "call", messageId: "m1", action: "Reset" } as const;
+    peer().message({ ...reset, payload: { type: "Soft" }, raw: "request", envelope });
+    await time.advance(0);
+    expect(writes.at(-1)?.head).toEqual({ kind: "result", messageId: "m1" });
+    const outcome = call(session, "BootNotification", boot);
+    await time.advance(0);
+    const { messageId } = writes.at(-1)!.head!;
+    peer().message({ kind: "result", messageId, payload: accepted, raw: "response", envelope });
+    // The protocol goes on, whatever the envelope holds.
+    await expect(outcome).resolves.toEqual({ ok: true, value: accepted });
+    expect(seen).toHaveLength(4);
+    return seen;
+  }
+
+  it.each<[string, unknown]>([
+    ["a function", () => {}],
+    ["a typed array", new Uint8Array(1)],
+    ["a bigint", { value: 1n }],
+    ["a Map", new Map()],
+    ["a number that is not finite", [Number.NaN]],
+    ["an instance of a class", new Payload()],
+    ["a hole", Array.from({ length: 1 })],
+    ["a cycle", cycle],
+    [
+      "a getter that throws",
+      {
+        get value() {
+          throw new Error("getter");
+        },
+      },
+    ],
+  ])("changes nothing with %s in its payload, which is left out", async (_, payload) => {
+    const addressing = { messageId: "urn:a", relatesTo: "urn:b" };
+    for (const event of await exchanged({ addressing, payload })) {
+      expect(event).toMatchObject({
+        addressing,
+        raw: expect.any(String),
+        verdict: { kind: "valid" },
+      });
+      expect(event).not.toHaveProperty("payload");
+    }
+  });
+
+  it("changes nothing with ids that are no strings, or that throw", async () => {
+    const payload = { value: [null, true, 1, "a", { left: undefined }] };
+    const copy = { value: [null, true, 1, "a", {}] };
+    const wrong = { messageId: 5, relatesTo: "urn:b" } as never;
+    for (const event of await exchanged({ addressing: wrong, payload })) {
+      expect(event).toMatchObject({ addressing: { relatesTo: "urn:b" }, payload: copy });
+      expect(event).not.toHaveProperty("addressing.messageId");
+    }
+    const throwing = {
+      payload,
+      get addressing(): never {
+        throw new Error("getter");
+      },
+    };
+    for (const event of await exchanged(throwing)) {
+      expect(event).toMatchObject({ payload: copy });
+      expect(event).not.toHaveProperty("addressing");
+    }
+  });
+
+  it("gives no payload to the metadata, which does not read it", async () => {
+    const envelope = {
+      addressing: { messageId: "urn:a" },
+      get payload(): never {
+        throw new Error("read");
+      },
+    };
+    for (const event of await exchanged(envelope, "metadata")) {
+      expect(event).toMatchObject({ addressing: { messageId: "urn:a" } });
+    }
   });
 });

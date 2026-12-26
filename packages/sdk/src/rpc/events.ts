@@ -126,6 +126,22 @@ type Occurrence =
       readonly errorCode?: string;
       /** The text, whole, when `observation` is `"raw"`. */
       readonly raw?: string;
+      /**
+       * The WS-Addressing `MessageID` and `RelatesTo` of a SOAP message, each there when
+       * the envelope has it: `messageId` is that of the exchange. They may be any string
+       * of the peer, cut after 512 UTF-16 code units and marked with `…`. Absent on
+       * OCPP-J, and of an envelope that the codec refuses.
+       */
+      readonly addressing?: {
+        readonly messageId?: string;
+        readonly relatesTo?: string;
+      };
+      /**
+       * The payload of a SOAP request or response, decoded, when `observation` is `"raw"`:
+       * a copy, frozen at every depth. Absent on OCPP-J, whose `raw` is the JSON of it, of
+       * a Fault, and of an envelope that the codec refuses.
+       */
+      readonly payload?: unknown;
       readonly verdict: MessageVerdict;
     }
   /**

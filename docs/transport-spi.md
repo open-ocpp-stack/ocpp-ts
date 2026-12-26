@@ -78,7 +78,12 @@ For an endpoint that [observes its messages](rpc.md#observed-messages), the list
 and the channel then gives it the texts: `raw` on each message, and `aside(message)` for a text that
 the engine does not see, one that the channel drops, or answers by itself, and that answer. Its
 `verdict` is `valid`, `refused` or `unchecked`. On other endpoints `aside` is undefined, and `raw`
-has no use.
+has no use. A binding whose texts cost too much to be read twice also gives `envelope`, on these and on
+what `encode` returns: the `addressing` ids of the message, whole, and its decoded `payload`. The event
+[bounds the first and copies the second](rpc.md#observed-messages). The OCPP-J channel gives none.
+The `payload` is JSON data: null, booleans, finite numbers, strings, arrays and plain objects. When any
+part of it is something else (a `Map`, a typed array, a `bigint`, a cycle), or reading it throws, the event
+has no `payload`, and neither its other fields nor the message change.
 
 A channel that writes any text of the application, as the OCPP-J one does, has `describe(raw)`, which
 tells the kind, the id and the action that the text claims, and asks `listener.claim`, when it is

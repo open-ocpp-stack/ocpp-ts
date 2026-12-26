@@ -58,11 +58,30 @@ export interface RefusedMessage {
 }
 
 /**
- * `raw`: the text that carried it, for the endpoints that observe their messages.
- * Omitted, their events have none.
+ * What the envelope of a message holds, for the endpoints that observe their messages:
+ * of a binding whose text costs too much to be decoded a second time.
+ */
+export interface MessageEnvelope {
+  /** Its ids for WS-Addressing, unbounded: `messageId` of the message is that of the session. */
+  readonly addressing?: {
+    readonly messageId?: string | undefined;
+    readonly relatesTo?: string | undefined;
+  };
+  /**
+   * The payload of a request or of a response, as it was decoded: JSON data, that is null,
+   * booleans, finite numbers, strings, arrays and plain objects. The events get a copy.
+   * They have no `payload` when any part of it is something else, and nothing else changes.
+   */
+  readonly payload?: unknown;
+}
+
+/**
+ * `raw`: the text that carried it, for the endpoints that observe their messages, and
+ * `envelope` what the binding read of it. Omitted, their events have none.
  */
 export type InboundMessage = (OutboundMessage | RefusedMessage) & {
   readonly raw?: string | undefined;
+  readonly envelope?: MessageEnvelope | undefined;
 };
 
 /**
@@ -77,6 +96,7 @@ export interface AsideMessage {
   /** That of an error. */
   readonly code?: string;
   readonly raw?: string | undefined;
+  readonly envelope?: MessageEnvelope | undefined;
   readonly verdict: "valid" | "refused" | "unchecked";
 }
 
@@ -103,6 +123,8 @@ export interface EncodedMessage {
    * what it encoded. Omitted, the head has none.
    */
   readonly meta?: unknown;
+  /** As that of an `InboundMessage`. */
+  readonly envelope?: MessageEnvelope | undefined;
 }
 
 /** What a text says of itself, unchecked: each is there when the text has it. */

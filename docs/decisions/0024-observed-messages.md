@@ -58,7 +58,8 @@ CALL for a reply), the code of an error, the text with `"raw"`, and the verdict:
   has no default that does it.
 - Bad, because `frame` and `message-observed` tell the same message twice to a listener of both.
 - Neutral, because a SOAP message is told under the id of its exchange, as every other event: the
-  `MessageID` is in the text.
+  `MessageID` is in the text, and in a field of its own since the
+  [amendment](#amendment-the-ids-and-the-payload-of-a-soap-message-2026-12-25).
 
 ## Pros and Cons of the Options
 
@@ -84,5 +85,22 @@ CALL for a reply), the code of an error, the text with `"raw"`, and the verdict:
 - `message-observed.test.ts`: each verdict on 1.6, 2.0.1 and 2.1, the number of JSON parsings with and
   without the option, and no text or path in the metadata.
 - `observation.test.ts` of the SOAP package: the same on envelopes, both roles, and the Faults of the
-  channel.
+  channel, their ids and their payload.
 - `doc-samples.test.ts`: the sample of [observed messages](../rpc.md#observed-messages).
+
+## Amendment: the ids and the payload of a SOAP message (2026-12-25)
+
+The simulator ([#441](https://github.com/open-ocpp-stack/ocpp-ts/issues/441)) found that a record made
+from the event did not match its envelope nor the logs of the peer, and that its payload cost a
+second reading of the XML.
+
+- `addressing` has the `MessageID` and the `RelatesTo` of the envelope, with `"metadata"` too: they
+  are ids, as `messageId`, which stays that of the exchange. An object of their own keeps the two
+  meanings apart. The peer chooses its own and no edition bounds them, so each is cut after 512 code
+  units (implementation policy): longer than any that the SDK writes.
+- `payload` has what the session decoded, with `"raw"` only, since it holds what the text holds. The
+  event gets a frozen copy: a handler may change its request. A channel gives JSON data; when it gives anything else, the
+  event has no `payload`, and the message is processed all the same.
+- Only SOAP has them. On OCPP-J the text is JSON, which a consumer parses at a low cost, and a copy
+  would double the size of every event. Rejected for the same reason: the payload on both bindings.
+- An envelope that the codec refuses gives neither: its headers were not all checked.

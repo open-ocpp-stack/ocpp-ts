@@ -30,6 +30,16 @@ const told = ({ type, sequence, at, ...rest }: Observed) => {
   return rest;
 };
 const textOf = (written: { ok: boolean; value?: string }): string => written.value!;
+/** The ids that an envelope written by the SDK holds, read again from its text. */
+const idsOf = (raw: string | undefined, role: "station" | "csms") => {
+  const read = decodeSoap(dialect, raw!, { role });
+  if (!read.ok) throw new Error(read.error.reason);
+  const { messageId, relatesTo } = read.value.addressing as {
+    readonly messageId?: string;
+    readonly relatesTo?: string;
+  };
+  return { ...(messageId && { messageId }), ...(relatesTo && { relatesTo }) };
+};
 const bodyOf = (text: string) => new Blob([text]).stream() as ReadableStream<Uint8Array>;
 
 function requestOf(options: { identity?: string; messageId?: string; signal?: AbortSignal } = {}): {
@@ -105,8 +115,22 @@ describe("the messages of a SOAP endpoint", () => {
     await call(session, "BootNotification", boot);
     const of = { ...base, action: "BootNotification", ...valid };
     expect(trace()).toEqual([
-      { ...of, direction: "outgoing", messageType: 2, raw: sent[0] },
-      { ...of, direction: "incoming", messageType: 3, raw: replies[0] },
+      {
+        ...of,
+        direction: "outgoing",
+        messageType: 2,
+        raw: sent[0],
+        addressing: idsOf(sent[0], "csms"),
+        payload: boot,
+      },
+      {
+        ...of,
+        direction: "incoming",
+        messageType: 3,
+        raw: replies[0],
+        addressing: { relatesTo: idsOf(sent[0], "csms").messageId },
+        payload: accepted,
+      },
     ]);
   });
 
@@ -119,6 +143,8 @@ describe("the messages of a SOAP endpoint", () => {
       messageType: 3,
       action: "BootNotification",
       raw: other.replies[0],
+      addressing: { relatesTo: "urn:other" },
+      payload: accepted,
       verdict: { kind: "refused", reason: "invalid-payload" },
     });
 
@@ -164,9 +190,26 @@ describe("the messages of a SOAP endpoint", () => {
     onCall(session, "Reset", () => ({ status: "Accepted" }));
     const nominal = requestOf();
     const answer = await handle(nominal.request);
+    const addressing = { messageId: expect.stringMatching(/^urn:uuid:/), relatesTo: "urn:a" };
     expect(trace()).toEqual([
-      { ...base, direction: "incoming", messageType: 2, raw: nominal.raw, ...valid },
-      { ...base, direction: "outgoing", messageType: 3, raw: answer.body, ...valid },
+      {
+        ...base,
+        direction: "incoming",
+        messageType: 2,
+        raw: nominal.raw,
+        addressing: { messageId: "urn:a" },
+        payload: { type: "Soft" },
+        ...valid,
+      },
+      {
+        ...base,
+        direction: "outgoing",
+        messageType: 3,
+        raw: answer.body,
+        addressing,
+        payload: { status: "Accepted" },
+        ...valid,
+      },
     ]);
 
     const other = requestOf({ identity: "CP2" });
@@ -177,6 +220,8 @@ describe("the messages of a SOAP endpoint", () => {
         messageType: 2,
         action: "Reset",
         raw: other.raw,
+        addressing: { messageId: "urn:a" },
+        payload: { type: "Soft" },
         verdict: { kind: "refused" },
       },
       {
@@ -185,6 +230,7 @@ describe("the messages of a SOAP endpoint", () => {
         action: "Reset",
         errorCode: "Sender",
         raw: refused.body,
+        addressing: idsOf(refused.body, "csms"),
         ...valid,
       },
     ]);
@@ -241,7 +287,8 @@ describe("the messages of a SOAP endpoint", () => {
     while (trace().length === 0) await new Promise<void>((resolve) => setImmediate(resolve));
     controller.abort();
     const fault = { direction: "outgoing", messageType: 4, errorCode: "Receiver", ...valid };
-    expect(trace()).toEqual([{ ...base, ...fault, raw: (await answer).body }]);
+    const { body } = await answer;
+    expect(trace()).toEqual([{ ...base, ...fault, raw: body, addressing: idsOf(body, "csms") }]);
   });
 
   it("have no envelope in the metadata, and are not told by default", async () => {
@@ -250,12 +297,50 @@ describe("the messages of a SOAP endpoint", () => {
     await observed.handle(requestOf({ identity: "CP2" }).request);
     const seen = observed.trace();
     expect(seen).toHaveLength(4);
-    expect(seen.some((event) => "raw" in event)).toBe(false);
+    expect(seen.some((event) => "raw" in event || "payload" in event)).toBe(false);
+    // The ids are metadata.
+    expect(seen.map(({ addressing }) => addressing)).toEqual([
+      { messageId: expect.any(String) },
+      { relatesTo: expect.any(String) },
+      { messageId: "urn:a" },
+      { messageId: expect.any(String), relatesTo: "urn:a" },
+    ]);
 
     const silent = station(booted);
     await call(silent.session, "BootNotification", boot);
     await silent.handle(requestOf({ identity: "CP2" }).request);
     expect(silent.trace()).toEqual([]);
+  });
+
+  it("hold copies of the payloads, and the peer's ids cut beyond 512 characters", async () => {
+    const { session, handle } = station(booted, "raw");
+    const seen: Observed[] = [];
+    onEvent(session, "message-observed", (event) => void seen.push(event));
+    onCall(session, "Reset", (request) => {
+      (request as { type: string }).type = "Hard";
+      return { status: "Accepted" };
+    });
+    const messageId = `urn:${"x".repeat(509)}`;
+    const answer = await handle(requestOf({ messageId }).request);
+    const cut = `${messageId.slice(0, 512)}…`;
+    expect(seen).toMatchObject([
+      { addressing: { messageId: cut }, payload: { type: "Soft" } },
+      { addressing: { relatesTo: cut } },
+    ]);
+    for (const { addressing, payload } of seen) {
+      expect([addressing, payload].every(Object.isFrozen)).toBe(true);
+    }
+    // The answer has the whole id.
+    expect(idsOf(answer.body, "csms").relatesTo).toBe(messageId);
+  });
+
+  it("have no ids nor payload when the codec refuses the envelope", async () => {
+    const { session, trace } = station(() => ({ ...booted("urn:x"), body: "<not-soap/>" }), "raw");
+    await call(session, "BootNotification", boot);
+    const [, reply] = trace();
+    expect(reply).toMatchObject({ raw: "<not-soap/>", verdict: { kind: "refused" } });
+    expect(reply).not.toHaveProperty("addressing");
+    expect(reply).not.toHaveProperty("payload");
   });
 
   it("are told by a CSMS too", async () => {
@@ -287,8 +372,8 @@ describe("the messages of a SOAP endpoint", () => {
       body: bodyOf(raw),
     });
     expect(seen).toMatchObject([
-      { direction: "incoming", raw },
-      { direction: "outgoing", raw: answer.body },
+      { direction: "incoming", raw, addressing: { messageId: "urn:a" }, payload: {} },
+      { direction: "outgoing", raw: answer.body, addressing: { relatesTo: "urn:a" } },
     ]);
     csms.close();
   });

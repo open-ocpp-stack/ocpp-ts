@@ -5,16 +5,19 @@ import type { ValidationFailure } from "../validation/index.js";
 import { boundId, boundText } from "../wire/frames.js";
 import type { DiagnosticReason } from "../wire/index.js";
 import { messageTypes } from "./events.js";
-import type { MessageVerdict, SessionEvents } from "./events.js";
-import type { OutboundMessage } from "./messages.js";
+import type { MessageVerdict, SessionEvent, SessionEvents } from "./events.js";
+import type { MessageEnvelope, OutboundMessage } from "./messages.js";
 
 /** What the `message-observed` events of an endpoint hold. */
 export type Observation = "metadata" | "raw";
 
+type MessageObserved = Extract<SessionEvent, { type: "message-observed" }>;
 type Failure = ValidationFailure<ProtocolProfile["version"]>;
 
 /** The longest action or error code of the peer that an event holds, in UTF-16 code units. */
 const MAX_NAME_LENGTH = 64;
+/** The same of an id of WS-Addressing: a URI, which no edition bounds. */
+const MAX_URI_LENGTH = 512;
 
 /** A message, by what is known of it. */
 interface ObservedMessage {
@@ -27,6 +30,8 @@ interface ObservedMessage {
   readonly code?: string | undefined;
   /** The text the connection carried. */
   readonly raw?: string | undefined;
+  /** What the binding read of that text. */
+  readonly envelope?: MessageEnvelope | undefined;
 }
 
 /** A verdict, with the paths of its failure. */
@@ -77,13 +82,53 @@ function verdictOf(verdict: ObservedVerdict, observation: Observation): MessageV
   };
 }
 
+/** A frozen copy of JSON data. Throws on anything else, a cycle included. */
+function jsonCopy(value: unknown): unknown {
+  if (value === null || typeof value === "string" || typeof value === "boolean") return value;
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (Array.isArray(value)) return Object.freeze(Array.from(value, jsonCopy));
+  if (typeof value !== "object") throw new TypeError("Not JSON data");
+  const prototype: unknown = Object.getPrototypeOf(value);
+  // The prototype of a plain object, of any realm, has none.
+  if (prototype !== null && Object.getPrototypeOf(prototype) !== null) {
+    throw new TypeError("Not a plain object");
+  }
+  const members = Object.entries(value).filter(([, member]) => member !== undefined);
+  return Object.freeze(Object.fromEntries(members.map(([key, item]) => [key, jsonCopy(item)])));
+}
+
+/** What `read` gives, or nothing when it throws: a channel may be of another package. */
+function attempt<T>(read: () => T): T | undefined {
+  try {
+    return read();
+  } catch {
+    return undefined;
+  }
+}
+
+/** The ids of an envelope, bounded. One that is no string is left out. */
+function addressingOf({ addressing }: MessageEnvelope): Pick<MessageObserved, "addressing"> {
+  if (!addressing) return {};
+  const { messageId, relatesTo } = addressing;
+  return {
+    addressing: Object.freeze({
+      ...(typeof messageId === "string" && { messageId: boundText(messageId, MAX_URI_LENGTH) }),
+      ...(typeof relatesTo === "string" && { relatesTo: boundText(relatesTo, MAX_URI_LENGTH) }),
+    }),
+  };
+}
+
+/** A copy: the handler of a request may change its own. */
+const payloadOf = ({ payload }: MessageEnvelope): Pick<MessageObserved, "payload"> =>
+  payload === undefined ? {} : { payload: jsonCopy(payload) };
+
 /** Undefined for an endpoint that observes nothing: its sessions then do no work for it. */
 export function createObserver(
   observation: Observation | undefined,
   emit: SessionEvents["emit"],
 ): Observer | undefined {
   if (observation === undefined) return undefined;
-  return ({ direction, kind, messageId, action, code, raw }, verdict) =>
+  return ({ direction, kind, messageId, action, code, raw, envelope }, verdict) =>
     emit({
       type: "message-observed",
       direction,
@@ -92,6 +137,8 @@ export function createObserver(
       ...(action !== undefined && { action: boundText(action, MAX_NAME_LENGTH) }),
       ...(code !== undefined && { errorCode: boundText(code, MAX_NAME_LENGTH) }),
       ...(observation === "raw" && raw !== undefined && { raw }),
+      ...(envelope && attempt(() => addressingOf(envelope))),
+      ...(envelope && observation === "raw" && attempt(() => payloadOf(envelope))),
       verdict: Object.freeze(verdictOf(verdict, observation)),
     });
 }
