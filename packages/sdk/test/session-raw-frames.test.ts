@@ -11,6 +11,7 @@ import {
   onEvent,
 } from "../src/index.js";
 import { claimFrames, sendRaw } from "../src/rpc/testing.js";
+import { createMemoryLink } from "../src/transports/memory.js";
 import type { SessionEvent } from "../src/index.js";
 import type { ReceivedFrame } from "../src/rpc/testing.js";
 import { drainSession } from "../src/rpc/session.js";
@@ -310,16 +311,40 @@ describe("a raw exchange beside a nominal session", () => {
     const { signal } = new AbortController();
     const text = '[2,"mine","Heartbeat",{"extra":1}]';
     const [reply, nominal] = await Promise.all([
-      exchangeRaw(station, "mine", text, signal),
+      exchangeRaw(stations, station, "mine", text, signal),
       call(station, "Heartbeat", {}),
     ]);
-    expect(reply?.decoded).toMatchObject({
-      ok: true,
-      frame: [4, "mine", expect.any(String), "", {}],
+    expect(reply).toMatchObject({
+      kind: "reply",
+      frame: { decoded: { ok: true, frame: [4, "mine", expect.any(String), "", {}] } },
     });
     expect(nominal).toMatchObject({ ok: true });
     expect(late).toEqual([]);
     expect(raw.sort()).toEqual(["incoming", "outgoing"]);
     await expect(call(station, "Heartbeat", {})).resolves.toMatchObject({ ok: true });
+  });
+
+  it("tells the end of the connection from a silence", async () => {
+    const offers = [defineOffer({ version: "1.6", binding: "json", schemas })] as const;
+    const link = createMemoryLink();
+    const stations = createStation({ offers });
+    const connected = connectMemory(stations, createCsms({ offers }), { link });
+    if (!connected.ok) throw new Error(connected.error.kind);
+    const { station } = connected.value;
+    // No one answers a type that no edition defines.
+    const ignored = (signal: AbortSignal) =>
+      exchangeRaw(stations, station, "mine", '[9,"mine"]', signal);
+    const silence = new AbortController();
+    const silent = ignored(silence.signal);
+    await turn();
+    silence.abort();
+    expect(await silent).toEqual({ kind: "aborted" });
+
+    const { signal } = new AbortController();
+    const cut = ignored(signal);
+    await turn();
+    link.disconnect();
+    expect(await cut).toEqual({ kind: "closed" });
+    expect(await ignored(signal)).toEqual({ kind: "closed" });
   });
 });

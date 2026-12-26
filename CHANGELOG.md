@@ -14,6 +14,10 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 - Why a connection failed ([#450](https://github.com/open-ocpp-stack/ocpp-ts/issues/450)): the `network` failure of `connectWebSocket` and of `connectLab` has a `reason`, `refused`, `name-not-resolved`, `unreachable` or `reset`, when the adapter knows it. `wsClient` reads it from the error code of the runtime, on Node and Bun; `globalClient` has none. No message nor address of the runtime is kept, as before. `/rpc` and `/transports/websocket` export `NetworkFailureReason`. See [WebSocket](docs/websocket.md#failures).
 - The reply to an id of any type in the Lab ([#451](https://github.com/open-ocpp-stack/ocpp-ts/issues/451)): `awaitReply` takes any id that `sendCall` takes, a number or `null` included, and compares it as JSON, where it took a string only and timed out. It rejects `undefined` with a `TypeError`. See [Lab](docs/lab.md#receiving-and-matching).
 
+### Changed
+
+- The documentation says when to use the Lab and when to use the raw frames of a session ([#452](https://github.com/open-ocpp-stack/ocpp-ts/issues/452)), and its sample of a raw exchange tells the end of the connection from a silence. See [Lab](docs/lab.md#the-lab-or-a-session) and [RPC](docs/rpc.md#raw-frames).
+
 ## [0.0.1-alpha.5] - 2026-12-26
 
 ### Added

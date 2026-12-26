@@ -19,8 +19,30 @@ WebSocket adapter contract (`transports/websocket/core/`). What those reach in
 turn never includes `rpc/endpoint`, `rpc/session`, a schema set or a nominal
 transport, and no other module reaches `lab/`.
 
-To send a wrong text from a session that goes on beside it, use the
-[raw frames](rpc.md#raw-frames) of the session.
+## The Lab or a session
+
+A test that sends something wrong can use the Lab, or a nominal session with the
+functions of `/rpc/testing`. What decides is what must go on beside the wrong
+message:
+
+| The test                                                                        | Use                                                                    |
+| ------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Sends anything, and needs no station around it but its boot                     | the Lab                                                                |
+| Has to tell a reply, a silence, a close and a lost frame apart                  | the Lab: each is an outcome of its own                                 |
+| Has to choose the subprotocol, the identity or the answer to the upgrade freely | the Lab                                                                |
+| Sends a known action with an invalid payload, while a station works             | [`submitUnchecked`](rpc.md#relaxed-validation), with its outcome       |
+| Answers a CALL wrongly, while a station works                                   | [`uncheckedResponse`, `uncheckedCallError`](rpc.md#relaxed-validation) |
+| Sends an unknown action or a malformed frame, while a station works             | [`sendRaw` and `claimFrames`](rpc.md#raw-frames)                       |
+
+On the Lab, the test is the whole peer: it sends the BootNotification, and
+answers the CALLs that the other side sends, which otherwise wait until their
+deadline and may hold up what the test looks at. On a session all of that goes
+on by itself, but a raw text has no outcome: the test says which frame answers
+it, and watches the end of the connection, as the
+[sample](rpc.md#raw-frames) does.
+
+The two can be combined: a nominal station for the scenario, and a Lab
+connection with another identity for the wrong frames.
 
 ## Connecting
 
