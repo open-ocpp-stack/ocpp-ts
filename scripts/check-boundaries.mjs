@@ -51,6 +51,7 @@ const labMayImport = (path) =>
   path.startsWith("transports/websocket/core/") ||
   path === "transports/http-body.ts" ||
   path === "rpc/ports.ts" ||
+  path === "rpc/same-json.ts" ||
   path === "rpc/handshake.ts";
 
 // What `/testing` imports directly is an allowlist too (#33, ADR 0018): the

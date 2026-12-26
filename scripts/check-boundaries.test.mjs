@@ -86,7 +86,7 @@ for (const [start, target, entries, expected] of [
 test("allows the Lab to reach a socket, the ports and the model", () => {
   checkGraph(
     new Map([
-      ["lab/index.ts", ["lab/connection.ts", "rpc/ports.ts", "model/index.ts"]],
+      ["lab/index.ts", ["lab/connection.ts", "rpc/ports.ts", "rpc/same-json.ts", "model/index.ts"]],
       ["lab/connection.ts", ["transports/websocket/core/socket.ts", "transports/http-body.ts"]],
     ]),
     [],

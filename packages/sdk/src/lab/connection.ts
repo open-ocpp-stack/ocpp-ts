@@ -4,6 +4,7 @@
 import { deepFreeze } from "../model/deep-freeze.js";
 import type { Result } from "../model/index.js";
 import type { Clock, IdGenerator, Scheduler } from "../rpc/ports.js";
+import { sameJson } from "../rpc/same-json.js";
 import type { Socket } from "../transports/websocket/core/socket.js";
 import { createCapture } from "./capture.js";
 import type {
@@ -29,7 +30,7 @@ export type LabWaitOptions = CaptureWaitOptions<LabFrame>;
 export interface LabMessage {
   /** The first member, whatever it is. */
   readonly messageType: unknown;
-  /** The second member, when it is a string. */
+  /** The second member, when it is a string. `value[1]` is the id of any type. */
   readonly messageId?: string;
   /** The third member of a CALL (2) or a SEND (6), when it is a string. */
   readonly action?: string;
@@ -122,10 +123,14 @@ export interface LabConnection {
   next(options: LabWaitOptions): Promise<Result<LabFrame, LabWaitFailure>>;
   /**
    * The first received CALLRESULT (3), CALLERROR (4) or CALLRESULTERROR (5) whose
-   * id is `messageId`, whatever else it holds: the Lab correlates by id only.
+   * id is `messageId`, whatever else it holds: the Lab correlates by id only. The
+   * id may be of any type, and is compared as the JSON value that `sendCall` sends for
+   * it: `7` is not `"7"`. `message.value[1]` of the frame sent is that value, whatever
+   * becomes of the object it was made from. Rejects with a `TypeError` for `undefined`,
+   * which `sendCall` sends as `null`: await `null` for that.
    */
   awaitReply(
-    messageId: string,
+    messageId: unknown,
     options: Omit<LabWaitOptions, "match">,
   ): Promise<Result<LabFrame, LabWaitFailure>>;
   /**
@@ -216,6 +221,11 @@ export function labConnection(
 
   // A member JSON cannot carry (a BigInt, a cycle) throws: the caller's error.
   const stringify = (value: readonly unknown[]): string => JSON.stringify(value);
+  /**
+   * An id as the peer reads it: `NaN` is `null`, for example. It has the index that it
+   * has in a frame, which a `toJSON` is given.
+   */
+  const asSent = (id: unknown): unknown => (JSON.parse(stringify([3, id])) as unknown[])[1];
 
   const failure = (end: LabWaitEnd<LabClosed>): LabWaitFailure =>
     end.kind === "ended" ? { kind: "closed", ...end.ended } : end;
@@ -251,14 +261,20 @@ export function labConnection(
     frames: capture.held,
     lost: capture.lost,
     next,
-    awaitReply: (messageId, options) =>
-      next({
+    async awaitReply(messageId, options) {
+      // `message.messageId` of a CALL sent with another id than a string, usually:
+      // sent as `null`, it would take the reply of a peer that could not read the id.
+      if (messageId === undefined) throw new TypeError("awaitReply needs the id of a message");
+      const id = asSent(messageId);
+      return next({
         ...options,
         match: ({ message }) =>
           message !== undefined &&
-          message.messageId === messageId &&
-          (message.messageType === 3 || message.messageType === 4 || message.messageType === 5),
-      }),
+          (message.messageType === 3 || message.messageType === 4 || message.messageType === 5) &&
+          message.value.length > 1 &&
+          sameJson(message.value[1], id),
+      });
+    },
     async expectSilence(options) {
       const outcome = await capture.silence(options);
       if (outcome.ok) return outcome;
