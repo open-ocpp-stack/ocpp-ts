@@ -1,10 +1,15 @@
 {
   "name": "@open-ocpp-stack/ocpp-ts-soap",
   "version": "0.0.1-alpha.5",
-  "private": true,
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/open-ocpp-stack/ocpp-ts.git",
+    "directory": "packages/soap"
+  },
   "files": [
-    "dist"
+    "dist",
+    "NOTICE.md"
   ],
   "type": "module",
   "sideEffects": false,
@@ -29,6 +34,10 @@
       "types": "./dist/transport.d.ts",
       "import": "./dist/transport.js"
     }
+  },
+  "publishConfig": {
+    "access": "public",
+    "tag": "next"
   },
   "dependencies": {
     "fast-xml-parser": "5.12.1"
