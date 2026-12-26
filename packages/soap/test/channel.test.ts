@@ -1046,6 +1046,36 @@ describe("a request the channel is handed", () => {
   });
 
   it.each([
+    ["PropertyConstraintViolation", "unknown connectorId 9", 400, "Sender"],
+    ["PropertyConstraintViolation", `<connectorId> & "9" > ']]>' é`, 400, "Sender"],
+    ["InternalError", "the connector is locked", 500, "Receiver"],
+  ] as const)(
+    "tells the caller of an SDK station the %s: %s",
+    async (code, text, status, faultCode) => {
+      const { soap, session } = csms();
+      onCall(session, "StatusNotification", () => callError(code, text, {}));
+      const peer = station();
+      const statuses: number[] = [];
+      peer.answers.push(async ({ request }) => {
+        const answer = await soap.request(request);
+        statuses.push(answer.status);
+        return response(answer.status, answer.body, answer.contentType);
+      });
+      const payload = { connectorId: 9, errorCode: "NoError", status: "Available" } as const;
+      expect(await call(peer.session, "StatusNotification", payload)).toEqual({
+        ok: false,
+        error: {
+          kind: "remote",
+          code: faultCode,
+          description: `${code}: ${text}`,
+          details: { subcodes: [] },
+        },
+      });
+      expect(statuses).toEqual([status]);
+    },
+  );
+
+  it.each([
     ["has no description", () => callError("InternalError")],
     ["has one that XML cannot carry", () => callError("InternalError", "bell \u0007")],
     [

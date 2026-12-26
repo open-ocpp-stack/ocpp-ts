@@ -107,6 +107,18 @@ const booted = (relatesTo: string) => ({
     }),
   ),
 });
+const metered = (relatesTo: string) => ({
+  status: 200,
+  type: soapContentType(dialect.services.csms.operations.MeterValues!.response.action),
+  body: textOf(
+    encodeSoapResponse(dialect, {
+      requester: "station",
+      action: "MeterValues",
+      payload: {},
+      addressing: { relatesTo },
+    }),
+  ),
+});
 const valid = { verdict: { kind: "valid" } };
 const base = { messageId: expect.any(String), action: "Reset" };
 
@@ -281,18 +293,15 @@ describe("the messages of a SOAP endpoint", () => {
   });
 
   it("are the messages that lack only what the WSDL requires", async () => {
-    const { session, handle, sent } = station(booted, "raw");
+    const replies = [metered, booted];
+    const { session, handle, sent } = station((id) => replies.shift()!(id), "raw");
     const timestamp = "2026-01-01T00:00:00Z";
-    const meterValues = (values: object[]) => ({ connectorId: 1, meterValue: values });
-    const empty = submitUnchecked(
-      session,
-      "MeterValues",
-      meterValues([{ timestamp, sampledValue: [] }]),
-    );
+    const unsampled = { connectorId: 1, meterValue: [{ timestamp, sampledValue: [] }] };
+    const empty = submitUnchecked(session, "MeterValues", unsampled);
     expect(empty.failure?.diagnostics).toMatchObject([
       { instancePath: "/meterValue/0/sampledValue", keyword: "minOccurs" },
     ]);
-    await empty.outcome;
+    await expect(empty.outcome).resolves.toEqual({ ok: true, value: {} });
     const absent = submitUnchecked(session, "BootNotification", { chargePointModel: "A" });
     expect(absent.failure?.diagnostics).toMatchObject([
       { instancePath: "/chargePointVendor", keyword: "minOccurs" },
@@ -309,10 +318,59 @@ describe("the messages of a SOAP endpoint", () => {
     expect(answer.status).toBe(200);
     expect(answer.body).not.toContain("status");
 
-    // The strict functions still refuse it, and nothing is sent.
+    // The strict functions refuse each: to read what was sent, to write it, and to call.
+    const paths = ["/meterValue/0/sampledValue", "/chargePointVendor", "/status"];
+    const read = [sent[0]!, sent[1]!, answer.body!].map((raw) =>
+      decodeSoap(dialect, raw, { role: "csms" }),
+    );
+    expect(read).toMatchObject(
+      paths.map((path) => ({ ok: false, error: { reason: "invalid-body", path } })),
+    );
+    const addressing = { messageId: "urn:a", to: "https://csms.example/ocpp" };
+    const from = { sender: "station", chargeBoxIdentity: "CP1", addressing } as const;
+    const written = [
+      encodeSoapRequest(dialect, { ...from, action: "MeterValues", payload: unsampled as never }),
+      encodeSoapRequest(dialect, {
+        ...from,
+        action: "BootNotification",
+        payload: { chargePointModel: "A" } as never,
+      }),
+      encodeSoapResponse(dialect, {
+        requester: "csms",
+        action: "Reset",
+        payload: {} as never,
+        addressing: { relatesTo: "urn:a" },
+      }),
+    ];
+    const error = { reason: "invalid-payload", constraint: "minOccurs" };
+    expect(written).toMatchObject(paths.map((path) => ({ ok: false, error: { ...error, path } })));
     const strict = await call(session, "BootNotification", { chargePointModel: "A" } as never);
     expect(strict).toMatchObject({ ok: false, error: { kind: "invalid-payload" } });
     expect(sent).toHaveLength(2);
+  });
+
+  // `chargePointVendor` is missing from each.
+  it.each([
+    ["a value of another type", { chargePointModel: 1 }],
+    ["an element that the WSDL has not", { chargePointModel: "A", other: 1 }],
+    ["a text that XML cannot carry", { chargePointModel: "bell \u0007" }],
+  ])("are not those that lack an element and have %s", async (_, payload) => {
+    const { session, sent, trace } = station(booted, "raw");
+    const refused = submitUnchecked(session, "BootNotification", payload);
+    await expect(refused.outcome).resolves.toEqual({
+      ok: false,
+      error: { kind: "invalid-payload", failure: refused.failure },
+    });
+    expect(sent).toEqual([]);
+    expect(trace()).toEqual([]);
+  });
+
+  it("are not a reply that lacks an element and has one that the WSDL has not", async () => {
+    const { session, handle } = station(booted, "raw");
+    onCall(session, "Reset", () => uncheckedResponse({ other: 1 }));
+    const answer = await handle(requestOf().request);
+    expect(answer.status).toBe(500);
+    expect(answer.body).toContain("InternalError");
   });
 
   it("never lack a text, whose absence XML cannot tell from an empty one", () => {

@@ -176,7 +176,12 @@ export interface SoapResponseOptions<
 export interface SoapFaultOptions {
   readonly code: SoapFaultCode;
   readonly subcodes?: readonly SoapQName[];
-  /** The `Reason/Text`. Never put a value the peer sent in it. */
+  /**
+   * The `Reason/Text`, which the peer reads and may log: what the application
+   * chose to tell it, as the description of a `callError`. Never put a secret in
+   * it, nor what the peer sent or an error says without having chosen it. The
+   * diagnostics of the SDK never go in it: its own Faults have constant reasons.
+   */
   readonly reason: string;
   /** Default `en`. */
   readonly lang?: string;

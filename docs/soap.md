@@ -205,8 +205,9 @@ uses, and refuses what it would otherwise have to get wrong:
 Fault (`Sender`, `Receiver`, `MustUnderstand`, `VersionMismatch`,
 `DataEncodingUnknown`), with nested subcodes and, when it answers a request,
 `RelatesTo` and the WS-Addressing fault action. A sparse list of subcodes is
-refused as `invalid-text`, as a hole of a payload list is. Never put a value of the peer's
-message in `reason`. A decoded Fault gives its code, subcodes, reason texts and
+refused as `invalid-text`, as a hole of a payload list is. The peer reads
+`reason`, and may log it: give it a text that the application chose, never a secret, nor
+what a message or an error says as it is. The diagnostics of the SDK never go in it. A decoded Fault gives its code, subcodes, reason texts and
 whether it had a `Detail`, which is not read. `action` is `WSA_FAULT_ACTION` by
 default, `WSA_ADDRESSING_FAULT_ACTION` for a WS-Addressing fault; `problemAction`
 writes the `wsa:ProblemAction` detail of a `wsa:ActionNotSupported` fault
