@@ -173,7 +173,8 @@ export interface ChannelListener {
 export interface Channel {
   /**
    * Never throws: gives the cause. `unchecked`: writes an error that the edition does
-   * not admit, for its code or its description, when the binding can carry it.
+   * not admit, for its code or its description, or a payload that its schema refuses,
+   * when the binding can carry it.
    */
   encode(message: OutboundMessage, unchecked?: boolean): Result<EncodedMessage, unknown>;
   /** As `Transport.write`; `head` names the message `raw` encodes. */

@@ -103,6 +103,20 @@ does. It does not: the documentation has the function to copy, which a test runs
 
 To revisit when a second consumer writes the same function.
 
+## Amendment: what an envelope can lack (2026-12-26)
+
+The migration audit of the simulator
+([#461](https://github.com/open-ocpp-stack/ocpp-ts/issues/461)) found that `submitUnchecked` refused
+on SOAP a `meterValue` with no `sampledValue`, which its firmware quirks send.
+
+- On SOAP, an unchecked request or response is sent when it lacks an element that the WSDL requires,
+  or has an empty list for one. XML writes both alike: the element is not there. The `failure` says
+  `minOccurs`, as the strict refusal does.
+- The rest is still refused before anything is sent: an element that the WSDL has not, a value of
+  another type, a text that XML cannot carry, and an absent text content, which XML cannot tell from
+  an empty one.
+- `encodeSoapRequest`, `encodeSoapResponse` and `decodeSoap` stay strict, and take no option for it.
+
 ## Pros and Cons of the Options
 
 ### A mode of the offer or the endpoint
