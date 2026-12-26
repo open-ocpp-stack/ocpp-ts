@@ -43,5 +43,16 @@ export type HandshakeFailure =
    * one: implementation policy, as no edition says what to do (ADR 0016).
    */
   | { readonly kind: "duplicate-identity" }
-  /** The connection failed: no detail of the runtime is kept. */
-  | { readonly kind: "network" };
+  /**
+   * The connection failed: nothing of what the runtime says is kept. `reason` is
+   * there on the station side when the client adapter knows it.
+   */
+  | { readonly kind: "network"; readonly reason?: NetworkFailureReason };
+
+/**
+ * Why no connection was made, of a closed list: the server refused it (`refused`),
+ * its host name was not resolved (`name-not-resolved`), there is no way to it or it
+ * did not answer (`unreachable`), or the connection was cut during the handshake
+ * (`reset`).
+ */
+export type NetworkFailureReason = "refused" | "name-not-resolved" | "unreachable" | "reset";

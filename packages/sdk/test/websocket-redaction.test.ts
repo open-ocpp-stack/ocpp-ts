@@ -272,7 +272,7 @@ describe("the secrets of a run over ws, at profiles 0 and 1", () => {
         "csms:auth-refused",
         "csms:tls:protocol",
         "station:http-status",
-        "station:network",
+        "station:network:reset",
       ]);
       expect(into.items.filter((item) => item instanceof Error).length).toBe(0);
       expect(expectNoSecret(into.items, SECRETS)).toBeGreaterThanOrEqual(120);
@@ -322,7 +322,7 @@ describe("the secrets of a run over TLS, at profiles 2 and 3", () => {
         "csms:tls:certificate",
         "csms:tls:identity-mismatch",
         "station:http-status",
-        "station:network",
+        "station:network:reset",
         "station:tls:certificate",
       ]);
       expect(expectNoSecret(into.items, SECRETS)).toBeGreaterThanOrEqual(90);

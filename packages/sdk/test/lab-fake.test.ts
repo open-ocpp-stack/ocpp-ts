@@ -111,6 +111,7 @@ describe("connectLab", () => {
     [{ kind: "upgraded", selected: "x" } as const, { kind: "subprotocol", selected: "x" }],
     [{ kind: "upgraded", selected: undefined } as const, { kind: "subprotocol" }],
     [{ kind: "network" } as const, { kind: "network" }],
+    [{ kind: "network", reason: "reset" } as const, { kind: "network", reason: "reset" }],
   ])("resolves %o as %o", async (outcome, error) => {
     const { client, opened } = fakeClient();
     const pending = connectLab({ url, client, protocols: [] });

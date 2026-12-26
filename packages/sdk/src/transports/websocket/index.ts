@@ -68,4 +68,4 @@ export type {
   WebSocketListener,
   WebSocketListenerLimits,
 } from "./listen.js";
-export type { HandshakeFailure } from "../../rpc/handshake.js";
+export type { HandshakeFailure, NetworkFailureReason } from "../../rpc/handshake.js";

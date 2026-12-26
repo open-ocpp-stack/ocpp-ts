@@ -208,7 +208,7 @@ describe("a profile 3 listener over TLS", () => {
     ["an expired client certificate of the trusted CA", "profile3Expired"],
   ])("drops a station with %s, before authorize and any session", async (_case, run) => {
     const { csms, result } = await runs[run]();
-    expect(result).toStrictEqual({ ok: false, error: { kind: "network" } });
+    expect(result).toStrictEqual({ ok: false, error: { kind: "network", reason: "reset" } });
     expect(csms.told).toMatchObject([
       { type: "handshake-rejected", failure: { kind: "tls", reason: "certificate" } },
     ]);
@@ -220,7 +220,7 @@ describe("a profile 3 listener over TLS", () => {
 
   it("drops a valid certificate of another station, whose CN is not the serial number authorize gives", async () => {
     const { csms, result } = await runs.profile3OtherStation();
-    expect(result).toStrictEqual({ ok: false, error: { kind: "network" } });
+    expect(result).toStrictEqual({ ok: false, error: { kind: "network", reason: "reset" } });
     expect(csms.asked).toMatchObject([
       { identity: "AL1001", peerCertificate: { subjectCN: CLIENT_SERIAL, verified: true } },
     ]);

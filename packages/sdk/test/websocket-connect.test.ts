@@ -186,6 +186,12 @@ describe("connectWebSocket", () => {
       { kind: "http-status", status: 401 },
     ],
     [{ kind: "network" }, { kind: "network" }],
+    [
+      { kind: "network", reason: "refused" },
+      { kind: "network", reason: "refused" },
+    ],
+    // What an adapter says beyond its contract is not kept.
+    [{ kind: "network", reason: "connect ECONNREFUSED 10.0.0.1" as never }, { kind: "network" }],
     [{ kind: "upgraded", selected: undefined }, { kind: "subprotocol-absent" }],
     [
       { kind: "upgraded", selected: "ocpp2.1" },

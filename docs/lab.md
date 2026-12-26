@@ -50,7 +50,8 @@ if (sent.ok) {
 - A handshake that fails resolves `http-status`, `tls`, `timeout`, `aborted`
   or `network`, and `subprotocol` when the server answered the upgrade and the
   runtime refused its selection itself, as `ws` does a token not offered or a
-  missing one: `selected` is the token, absent for none. A malformed option
+  missing one: `selected` is the token, absent for none. `network` has the same
+  [`reason`](websocket.md#failures) as for a station. A malformed option
   throws a `TypeError` before any I/O.
 
 ## Listening

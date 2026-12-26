@@ -419,7 +419,7 @@ describe("Lab options", () => {
     for (const answer of answers) {
       const csms = await labCsms(answer);
       const result = await connectLab({ url: csms.url, client, protocols: [] });
-      expect(result).toEqual({ ok: false, error: { kind: "network" } });
+      expect(result).toEqual({ ok: false, error: { kind: "network", reason: "reset" } });
       expect(csms.accepted).toEqual([]);
     }
   });

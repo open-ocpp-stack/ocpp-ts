@@ -61,6 +61,6 @@ export type {
   MessageVerdict,
   SessionEvent,
 } from "./events.js";
-export type { HandshakeFailure } from "./handshake.js";
+export type { HandshakeFailure, NetworkFailureReason } from "./handshake.js";
 export { NotTransmittedError } from "./ports.js";
 export type { Clock, IdGenerator, Scheduler, Transport, TransportListener } from "./ports.js";
