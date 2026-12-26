@@ -5,12 +5,15 @@ and its opt-in OCPP-S codec in `packages/soap` ([SOAP codec](docs/soap.md)).
 The SDK supports Node.js 22.13+ within 22.x, Node.js 24.x and 26.x, and Bun
 1.5.0. The workspace and CI pin Node.js 26.15.1 for builds and tooling.
 
-M4 (SOAP and Lab) is complete in the GitHub prerelease
+The latest GitHub prerelease is
+[`v0.0.1-alpha.5`](https://github.com/open-ocpp-stack/ocpp-ts/releases/tag/v0.0.1-alpha.5):
+the TypeScript API work of M4.5, and what the first M5 prototypes lacked.
+M4 (SOAP and Lab) is complete in
 [`v0.0.1-alpha.4`](https://github.com/open-ocpp-stack/ocpp-ts/releases/tag/v0.0.1-alpha.4),
 as M3 (WebSocket and observability) was in
 [`v0.0.1-alpha.3`](https://github.com/open-ocpp-stack/ocpp-ts/releases/tag/v0.0.1-alpha.3).
-Neither has an npm publication or attached artifact. Later prereleases are
-published to npm under the `next` dist-tag (`npm install @open-ocpp-stack/ocpp-ts@next`);
+None has an npm publication or attached artifact. Later prereleases go to npm,
+under the `next` dist-tag, once the owner enables it;
 see [publishing a prerelease](CONTRIBUTING.md#publishing-a-prerelease). See the [runtime and interoperability matrix](docs/interop/README.md#supported-runtime-and-interoperability-matrix)
 for tested exchanges and limitations, and the [M4 handoff](ROADMAP.md#m4-execution-handoff)
 for the next SOAP and Lab work. No OCA certification is claimed.
