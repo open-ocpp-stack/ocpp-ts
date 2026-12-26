@@ -308,6 +308,7 @@ describe.each(everywhere)("on $version, a $role", ({ version, role, answers }) =
     await x.receive([3, "1", received], [3, "1", received]);
     const reported = answers && mode !== "strict";
     expect(x.types()).toEqual([
+      "unanswered-call",
       "late-response",
       ...(reported ? ["compatibility"] : []),
       "late-response",
@@ -315,7 +316,11 @@ describe.each(everywhere)("on $version, a $role", ({ version, role, answers }) =
     const notFrames = x
       .others()
       .filter(({ type }) => type !== "frame" && type !== "message-queued");
-    expect(notFrames).toEqual([late(action), late(action, "duplicate")]);
+    expect(notFrames).toEqual([
+      expect.objectContaining({ type: "unanswered-call", reason: "canceled" }),
+      late(action),
+      late(action, "duplicate"),
+    ]);
     expect(x.events().map((event) => [event.messageType, event.action, event.verdict])).toEqual(
       reported ? [[3, action, "accepted"]] : [],
     );
@@ -347,7 +352,11 @@ describe.each(everywhere)("on $version, a $role", ({ version, role, answers }) =
     await x.receive();
     cancel = () => operation.cancel();
     await x.receive([3, "1", received]);
-    expect(x.types()).toEqual(answers ? ["late-response", "compatibility"] : ["late-response"]);
+    expect(x.types()).toEqual([
+      "unanswered-call",
+      "late-response",
+      ...(answers ? ["compatibility"] : []),
+    ]);
     expect(operation.state).toBe("outcome-unknown");
   });
 });
@@ -367,7 +376,7 @@ describe.each(roles)("on 2.1, a %s", (role) => {
       await canceled(x);
       await x.receive([3, "1", { [key]: null }]);
       expect(x.sent(5)).toEqual([[5, "1", "TypeConstraintViolation", "", {}]]);
-      expect(x.types()).toEqual(["late-response", "compatibility"]);
+      expect(x.types()).toEqual(["unanswered-call", "late-response", "compatibility"]);
       expect(x.events()[0]?.verdict).toBe("refused");
     },
   );
@@ -377,7 +386,7 @@ describe.each(roles)("on 2.1, a %s", (role) => {
     await canceled(x);
     onEvent(x.session, "late-response", () => x.listener.closed());
     await x.receive([3, "1", received]);
-    expect(x.types()).toEqual(["late-response"]);
+    expect(x.types()).toEqual(["unanswered-call", "late-response"]);
     expect(x.sent(5)).toEqual([]);
   });
 
@@ -396,7 +405,8 @@ describe.each(roles)("on 2.1, a %s", (role) => {
     await x.receive([3, "1", received]);
     // The write of the next CALL ends it before the reply is reported: it still settles.
     await expect(outcome).resolves.toMatchObject({ error: { kind: "invalid-response" } });
-    expect(x.types()).toEqual([]);
+    // Nothing of the reply: the event is that of the next CALL.
+    expect(x.types()).toEqual(["unanswered-call"]);
     expect(x.sent(5)).toEqual([]);
     expect(next.state).toBe("outcome-unknown");
   });
@@ -771,6 +781,7 @@ describe.each(modern)(
         messageId: "1",
       };
       expect(x.faults()).toEqual([
+        expect.objectContaining({ type: "unanswered-call", reason: "canceled" }),
         refused,
         late(action, "late", 4),
         refused,

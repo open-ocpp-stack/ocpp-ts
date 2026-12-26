@@ -138,9 +138,10 @@ export const eventTypes = [
   "write-failure",
 ] as const satisfies readonly SessionEvent["type"][];
 
-/** Every type of event a session tells: `eventTypes` and `message-queued`. */
+/** Every type of event a session tells, but those of an option: `eventTypes` and two of its CALLs. */
 export const sessionEventTypes = [
   ...eventTypes,
+  "unanswered-call",
   "message-queued",
 ] as const satisfies readonly SessionEvent["type"][];
 

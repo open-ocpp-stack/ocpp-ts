@@ -6,7 +6,7 @@ import type { Payload } from "../wire/index.js";
 import { peer, refusalOf } from "./actions.js";
 import type { ActionScope, EngineScope } from "./actions.js";
 import { createEvents, messageTypes, observe as observeWith } from "./events.js";
-import type { SessionEvents } from "./events.js";
+import type { SessionEvent, SessionEvents } from "./events.js";
 import type { History } from "./history.js";
 import { check, createInbound, responseContext } from "./inbound.js";
 import type {
@@ -29,6 +29,7 @@ import type { Observation } from "./observation.js";
 import type {
   CallResultErrorFailure,
   CallResultErrorReceipt,
+  OutboundFailure,
   RawFailure,
   RawReceipt,
   ReplyFailure,
@@ -154,6 +155,15 @@ interface ObservedText {
 
 /** What replaces an error that cannot be encoded or does not fit, as for a handler. */
 const replacement = { code: "InternalError", description: "", details: {} } as const;
+
+/** What an event tells of a CALL that ended without its reply: never the cause. */
+function endOf(
+  failure: Exclude<OutboundFailure, { kind: "queue-full" }>,
+): Pick<Extract<SessionEvent, { type: "unanswered-call" }>, "sent" | "reason"> {
+  if (failure.kind === "outcome-unknown") return { sent: "unknown", reason: failure.reason };
+  if (failure.kind === "deadline") return { sent: "no", reason: `${failure.deadline}-deadline` };
+  return { sent: "no", reason: failure.kind };
+}
 
 /** An operation that never reached the scheduler. */
 function refusedOperation(
@@ -364,13 +374,23 @@ export function createEngine({
     if (!prepared.ok) return refusedOperation(messageId, prepared.error, unchecked);
     const { raw, payload, meta } = prepared.value;
     const { failure } = prepared;
+    const tellQueued = queued(message);
+    let isQueued = false;
     const operation = outbound.submit({
       ...options,
       messageId,
       raw,
       head: headOf(message, meta),
       context: { action, context: responseContext(action, payload) },
-      queued: queued(message),
+      queued() {
+        isQueued = true;
+        tellQueued();
+      },
+      // One refused before the queue has no `message-queued` either.
+      unanswered(given) {
+        if (!isQueued || given.kind === "queue-full") return;
+        events.emit({ type: "unanswered-call", messageId, action, ...endOf(given) });
+      },
       refused: refused(message),
       written: written(message, raw, { action, tolerated: failure !== undefined, failure }),
     });

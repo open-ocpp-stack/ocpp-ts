@@ -1656,6 +1656,7 @@ New event types may be added in a minor release: a `switch` on `type` keeps a de
 | `handler-error`     | `messageId`, `action`, `reason`, `failure` or none                                    | A message was admitted and not handled as it should be. `reason` says why, as below.                                                                                                                                                                                                                                                                                                                                |
 | `duplicate-call`    | `messageId`, `action`                                                                 | A copy of a CALL being handled was ignored: same id, action and payload ([duplicate ids](#duplicate-ids)).                                                                                                                                                                                                                                                                                                          |
 | `late-response`     | `messageType`, `messageId`, `action?`, `reply`                                        | A CALLRESULT or a CALLERROR settles nothing: `late`, `duplicate` or `unmatched`, which has no `action`. Refused ones with a usable id too.                                                                                                                                                                                                                                                                          |
+| `unanswered-call`   | `messageId`, `action`, `sent`, `reason`                                               | A CALL that had its `message-queued` event ended [without a reply](#calls-without-a-reply), once at most.                                                                                                                                                                                                                                                                                                           |
 | `overload`          | `messageType`, `messageId`, `action`, `bound`                                         | A CALL or a SEND was refused for a [bound](#limits): `bound` is `in-flight` for the messages being handled, `overdue` for the handlers past their deadline that have not ended.                                                                                                                                                                                                                                     |
 | `queue-full`        | `messageType`, `messageId`, `action?`, `bound`                                        | An outgoing message was refused for a [bound of the queue](#bounds): a CALL or a SEND, whose operation ends as `queue-full`, or a reply, which the peer never gets. `bound` is `bytes` or `messages`. `action` is absent for a reply. No `message-queued` event comes before it.                                                                                                                                    |
 | `write-failure`     | `messageType`, `messageId`                                                            | A reply, CALLRESULTERROR included, was not handed over, or perhaps not: refused by the transport, no room, a deadline, a scheduler that throws, or the end of the connection before it was written. It is not tried again. After a write that had started, the peer may be left without it, and an outgoing `frame` event may still follow if the write ends late. Replies only: a CALL or a SEND has its `Result`. |
@@ -1703,10 +1704,10 @@ New event types may be added in a minor release: a `switch` on `type` keeps a de
   still hold it unsent, within `maxBufferedBytes` when it reports `bufferedAmount`, see the
   [WebSocket limits](websocket.md#limits)); for a CALL, the incoming
   `frame` of its reply, with `invalid-response` or `late-response` when the reply settles
-  nothing or is refused; and its business outcome, which is the `Result` of the operation and
-  never an event. `message-queued` always comes before the outgoing `frame` of the same
+  nothing or is refused, or `unanswered-call` when none came in time; and its business
+  outcome, which is the `Result` of the operation and never an event. `message-queued` always comes before the outgoing `frame` of the same
   message; a message ended while it waits (canceled, a deadline, the end of the connection)
-  has `message-queued` and no outgoing `frame`.
+  has `message-queued` and no outgoing `frame`, and a CALL its `unanswered-call`.
 - A listener that throws or rejects changes nothing: the other listeners and the protocol
   go on, and no rejection is left unhandled. Listeners run synchronously on the stack of the
   session, so a slow one delays it, and a slow synchronous one blocks the event loop of the
@@ -1717,6 +1718,40 @@ New event types may be added in a minor release: a `switch` on `type` keeps a de
   and are not entered again. One that calls from every `message-queued` still stops when the
   [outgoing queue](#bounds) refuses the message. Each event goes to the listeners there were
   when it was emitted.
+
+### Calls without a reply
+
+A CALL that the session took into its queue ends in one of two ways, for the events: a reply
+settles it, even one that it refuses, or it gives one `unanswered-call`. The event says of the
+outcome what a metric or a trace needs, and leaves its cause out:
+
+| `sent`    | `reason`                                                                                   | The outcome                    |
+| --------- | ------------------------------------------------------------------------------------------ | ------------------------------ |
+| `no`      | `queue-deadline`, `total-deadline`                                                         | `deadline`, `queue` or `total` |
+| `no`      | `canceled`, `closed`, `transport`                                                          | The same name                  |
+| `unknown` | `write-deadline`, `response-deadline`, `total-deadline`, `canceled`, `closed`, `transport` | `outcome-unknown`, that reason |
+
+- `sent` is `no` when the peer cannot have the CALL, and `unknown` once its write had started.
+  The transport had taken the whole text when an outgoing `frame` of the same `messageId` came
+  before, which a `response-deadline` always has: that is still no proof that the peer read it.
+- It comes as the operation ends: before the `Result` reaches the application, before the
+  `frame` of the next CALL, and before the `session-ended` of the endpoint.
+- A reply that comes afterwards is a `late-response`, as before.
+- A CALL refused before the queue has none, as it has no `message-queued`: `queue-full`, an
+  invalid payload, a session that has ended, a signal already aborted. Nor has a SEND, which
+  waits for no reply.
+- The timeouts by action, on the endpoint, are the events whose `reason` ends with `-deadline`:
+
+```ts
+import { createCsms, defineOffer, onEvent } from "@open-ocpp-stack/ocpp-ts";
+import { schemas } from "@open-ocpp-stack/ocpp-ts/validation/v16";
+
+const csms = createCsms({ offers: [defineOffer({ version: "1.6", binding: "json", schemas })] });
+const timeouts = new Map<string, number>();
+onEvent(csms, "unanswered-call", ({ action, reason }) => {
+  if (reason.endsWith("-deadline")) timeouts.set(action, (timeouts.get(action) ?? 0) + 1);
+});
+```
 
 ### Observed messages
 

@@ -22,6 +22,7 @@ export const EVERY_EVENT_TYPE = [
   "compatibility",
   "duplicate-call",
   "late-response",
+  "unanswered-call",
   "invalid-response",
   "call-result-error",
   "overload",

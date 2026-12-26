@@ -77,6 +77,11 @@ interface OutboundCall<Context> extends CallOptions {
   readonly queued?: (() => void) | undefined;
   readonly refused?: OutboundText["refused"];
   readonly written?: (() => void) | undefined;
+  /**
+   * Called as the operation ends without a reply, before `abandoned` and for one
+   * that `queue-full` ends too. What it throws is ignored.
+   */
+  readonly unanswered?: ((failure: OutboundFailure) => void) | undefined;
   /** What reading the reply takes. The history keeps it from the start of the write. */
   readonly context: Context;
 }
@@ -546,7 +551,10 @@ export function createOutbound<Context, Value, Failure>(
     message: Pick<OutboundText, "raw" | "head" | "messageId" | "signal" | "written">,
     backlog: Backlog,
     record: (messageId: string, answered: boolean) => void,
-    on: Pick<Job, "started" | "written"> & { readonly ended?: (() => void) | undefined },
+    on: Pick<Job, "started" | "written"> & {
+      readonly ended?: (() => void) | undefined;
+      readonly unanswered?: ((failure: OutboundFailure) => void) | undefined;
+    },
   ) {
     const { raw, messageId, signal, written } = message;
     let resolve: (result: Result<T, E | OutboundFailure>) => void;
@@ -559,16 +567,20 @@ export function createOutbound<Context, Value, Failure>(
       state: OperationState,
       result: Result<T, E | OutboundFailure>,
       answered = false,
+      tell?: () => void,
     ): void => {
       dequeue(job);
       job.state = state;
       live.delete(job);
-      disarm(job, "queue", "write", "total");
-      ignoreErrors(() => signal?.removeEventListener("abort", abort));
       if (messageId !== undefined) {
         liveIds.delete(messageId);
         if (used) record(messageId, answered);
       }
+      // Before the scheduler and the transport hear of it: either may end the
+      // connection at once, and the end of a CALL is told before that of its session.
+      ignoreErrors(tell);
+      disarm(job, "queue", "write", "total");
+      ignoreErrors(() => signal?.removeEventListener("abort", abort));
       resolve(result);
       if (used && !answered && on.ended) ignoreErrors(on.ended);
     };
@@ -592,7 +604,15 @@ export function createOutbound<Context, Value, Failure>(
         on.written();
       },
       unconfirmed: () => on.written(),
-      fail: (error) => end(failedState(error), { ok: false, error }),
+      fail(error) {
+        const { unanswered } = on;
+        end(
+          failedState(error),
+          { ok: false, error },
+          false,
+          unanswered && (() => unanswered(error)),
+        );
+      },
     };
     const abort = (): void => stop(job, "canceled", signal?.reason);
     const operation: OutboundOperation<T, E> = Object.freeze({
@@ -696,6 +716,7 @@ export function createOutbound<Context, Value, Failure>(
             }
           },
           ended: abandoned && (() => abandoned(messageId)),
+          unanswered: call.unanswered,
         },
       );
       const { job, end, operation } = created;

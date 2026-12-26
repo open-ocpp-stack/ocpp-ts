@@ -21,6 +21,9 @@ import { closeAll, later, until } from "./websocket-loopback.js";
 afterEach(closeAll);
 
 const accepted = { status: "Accepted" };
+/** What is no promise, and that `await` calls all the same. */
+const thenable = (then: (resolve: unknown, reject: (error: Error) => void) => void): object =>
+  new Proxy({}, { get: (_, key) => (key === "then" ? then : undefined) });
 
 describe("over a real socket, whose CSMS speaks first", () => {
   it.each(
@@ -175,16 +178,15 @@ describe("onSession", () => {
     ],
     [
       "gives a thenable",
-      () => ({ then: (_: unknown, reject: (error: Error) => void) => reject(new Error("lost")) }),
+      () => thenable((_, reject) => reject(new Error("lost"))),
       new TypeError("The onSession of a connection must not be asynchronous"),
     ],
     [
       "gives a thenable that throws",
-      () => ({
-        then() {
+      () =>
+        thenable(() => {
           throw new Error("lost");
-        },
-      }),
+        }),
       new TypeError("The onSession of a connection must not be asynchronous"),
     ],
   ])("that %s closes the connection and the connector", async (_, fail, error) => {

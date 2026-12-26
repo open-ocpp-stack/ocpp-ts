@@ -30,6 +30,7 @@ export type Types = Expect<
     | "raw-frame"
     | "receive-error"
     | "refused-frame"
+    | "unanswered-call"
     | "write-failure"
   >
 >;

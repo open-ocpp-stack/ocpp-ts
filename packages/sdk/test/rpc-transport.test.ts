@@ -8,6 +8,7 @@ import {
   events as streamEvents,
   onCall,
   onEvent,
+  submit,
 } from "../src/index.js";
 import type { EndpointEvent } from "../src/index.js";
 import {
@@ -67,6 +68,8 @@ function open<const R extends "station" | "csms">(
     reason?: LogicalEnd;
     by?: Initiator;
     abandon?: (messageId: string) => void;
+    /** Runs while the timer of a delay is canceled. */
+    disarming?: () => void;
     deadlines?: { responseMs: number };
     meta?: (message: OutboundMessage) => unknown;
   } = {},
@@ -75,7 +78,15 @@ function open<const R extends "station" | "csms">(
   const endpoint = createSoapEndpoint(role, {
     offers: [soap16],
     clock: time.clock,
-    scheduler: time.scheduler,
+    scheduler: {
+      schedule(delayMs, task) {
+        const cancel = time.scheduler.schedule(delayMs, task);
+        return () => {
+          cancel();
+          options.disarming?.();
+        };
+      },
+    },
     ids: countingIds(),
     ...(options.deadlines && { deadlines: options.deadlines }),
   });
@@ -320,5 +331,70 @@ describe("the exchange of a CALL", () => {
       error: { kind: "outcome-unknown", reason: "response-deadline" },
     });
     expect(abandoned).toEqual([id]);
+  });
+
+  // #440: the end of the session came first when the channel closed within `abandon`.
+  describe.each(["abandon", "disarming"] as const)("closed by its transport in %s", (step) => {
+    it.each(["canceled", "response-deadline"] as const)(
+      "is told once, before the end of the session: %s",
+      async (reason) => {
+        let close = () => {};
+        const opened = open("station", {
+          deadlines: { responseMs: 1_000 },
+          [step]: () => close(),
+        });
+        const { session, endpoint, peer, writes, time } = opened;
+        const told: string[] = [];
+        for (const type of ["unanswered-call", "session-ended", "late-response"] as const) {
+          onEvent(endpoint, type, (event) => {
+            if (event.type !== "unanswered-call") return void told.push(event.type);
+            told.push(`${event.messageId} ${event.sent} ${event.reason}`);
+          });
+        }
+        const operations = [1, 2, 3].map(() => submit(session, "Heartbeat", {}));
+        const [first, second, third] = operations.map(({ messageId }) => messageId);
+        await time.advance(0);
+        close = () => peer().closed("cut");
+        if (reason === "canceled") operations[0]!.cancel();
+        else await time.advance(1_000);
+        expect(told).toEqual([
+          `${first} unknown ${reason}`,
+          `${second} no closed`,
+          `${third} no closed`,
+          "session-ended",
+        ]);
+        await expect(operations[0]!.outcome).resolves.toMatchObject({ error: { reason } });
+        expect(writes).toHaveLength(1);
+        peer().message({ kind: "result", messageId: first!, payload: {} });
+        await time.advance(60_000);
+        expect(told).toHaveLength(4);
+      },
+    );
+  });
+
+  it("lost within abandon is told once, and lets the next CALL go before its late reply", async () => {
+    let lose: (messageId: string) => void = () => {};
+    const { session, endpoint, peer, writes, time } = open("station", {
+      abandon: (messageId) => lose(messageId),
+    });
+    lose = (messageId) => peer().lost(messageId, new Error("released"));
+    const told: string[] = [];
+    for (const type of ["unanswered-call", "late-response"] as const) {
+      onEvent(endpoint, type, ({ type, messageId }) => void told.push(`${type} ${messageId}`));
+    }
+    const first = submit(session, "Heartbeat", {});
+    const second = submit(session, "Heartbeat", {});
+    await time.advance(0);
+    first.cancel();
+    await time.advance(0);
+    expect(writes.map(({ head }) => head?.messageId)).toEqual([first.messageId, second.messageId]);
+    const payload = { currentTime: "2026-12-12T00:00:00Z" };
+    peer().message({ kind: "result", messageId: first.messageId, payload });
+    peer().message({ kind: "result", messageId: second.messageId, payload });
+    await expect(second.outcome).resolves.toEqual({ ok: true, value: payload });
+    expect(told).toEqual([
+      `unanswered-call ${first.messageId}`,
+      `late-response ${first.messageId}`,
+    ]);
   });
 });
