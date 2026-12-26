@@ -542,6 +542,7 @@ it("the engine reaches no session, no binding and nothing of its consumers", () 
   expect(inLayer("rpc").sort()).toEqual(
     [
       "actions",
+      "after-reply",
       "call-error",
       "compatibility",
       "engine",

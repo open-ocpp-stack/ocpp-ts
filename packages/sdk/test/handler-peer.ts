@@ -96,6 +96,8 @@ export function openHandlers(
       listener.message(JSON.stringify(frame));
       await time.advance(0);
     },
+    /** Ends the connection, on the stack of the caller. */
+    disconnect: () => listener.closed(),
     frame: (id = "a-1") => [2, id, action, request] as const,
     handle: (handler: (request: never, context: never) => unknown, name: string = action) =>
       untyped(onCall, session, name, handler) as () => void,

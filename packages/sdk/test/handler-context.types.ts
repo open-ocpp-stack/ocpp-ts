@@ -42,7 +42,14 @@ export type Contexts = [
   Expect<
     Equal<
       keyof HandlerContext,
-      "session" | "messageId" | "action" | "connection" | "signal" | "receivedAt" | "failure"
+      | "session"
+      | "messageId"
+      | "action"
+      | "connection"
+      | "signal"
+      | "receivedAt"
+      | "failure"
+      | "afterReply"
     >
   >,
   Expect<Equal<HandlerContext["session"], NegotiatedSession>>,

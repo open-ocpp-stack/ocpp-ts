@@ -1080,6 +1080,7 @@ try {
     "lab/http",
     "lab/listen",
     "rpc/actions",
+    "rpc/after-reply",
     "rpc/call-error",
     "rpc/compatibility",
     "rpc/endpoint",

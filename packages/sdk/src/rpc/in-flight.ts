@@ -49,6 +49,12 @@ interface InFlight {
     readonly request?: HeldRequest;
     /** Called at the deadline, once the signal is aborted. Must not throw. */
     readonly expired: () => void;
+    /**
+     * Called at once when the registry ends with the message in flight, or in the
+     * abort at its deadline: `expired` is not called then. Told here and not by the
+     * signal, whose listeners the application can order and stop. Must not throw.
+     */
+    readonly dropped?: () => void;
   }): Admission;
   /** Whether a CALL in flight has this id. */
   hasCall(messageId: string): boolean;
@@ -63,6 +69,7 @@ interface InFlight {
 
 interface Held {
   readonly controller: AbortController;
+  readonly dropped: (() => void) | undefined;
   cancel?: () => void;
   /** The count of its handler by its station identity, until it ends. */
   readonly count: HeldHandler | undefined;
@@ -114,14 +121,14 @@ export function createInFlight({
     get size() {
       return messages.size;
     },
-    admit({ callId, request, expired }) {
+    admit({ callId, request, expired, dropped }) {
       if (closed) return { kind: "closed" };
       if (messages.size >= maxInFlight) return { kind: "full", bound: "in-flight" };
       if (overdue.size >= maxOverdue) return { kind: "full", bound: "overdue" };
       // The handlers of this registry that have not ended: its own bounds hold them.
       const orphaned = orphans?.full(messages.size + overdue.size);
       if (orphaned !== undefined) return { kind: "full", bound: orphaned };
-      const held: Held = { controller: new AbortController(), count: orphans?.hold() };
+      const held: Held = { controller: new AbortController(), dropped, count: orphans?.hold() };
       const { signal } = held.controller;
       const free = (): boolean => {
         if (!messages.delete(held)) return false;
@@ -143,7 +150,8 @@ export function createInFlight({
         overdue.add(held);
         abort(held, new DOMException("The message was not handled in time", "TimeoutError"));
         // A listener of the signal may have ended the registry.
-        if (!closed) expired();
+        if (closed) dropped?.();
+        else expired();
       };
       // Before the deadline is scheduled, which may have a message admitted.
       messages.add(held);
@@ -183,6 +191,7 @@ export function createInFlight({
       messages.clear();
       overdue.clear();
       calls.clear();
+      for (const held of ended) held.dropped?.();
       for (const held of ended) cancelDeadline(held);
       for (const held of ended) abort(held, cause);
     },

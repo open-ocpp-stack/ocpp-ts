@@ -123,6 +123,26 @@ describe("a SOAP station", () => {
     expect((await handle(resetRequest("CP2"))).status).toBe(400);
   });
 
+  it("sends after its reply what a handler gives to afterReply", async () => {
+    const { session, handle, sent } = station();
+    const steps: string[] = [];
+    onCall(session, "Reset", (_, { afterReply }) => {
+      afterReply(async ({ kind }) => {
+        steps.push(kind);
+        const outcome = await call(session, "BootNotification", {
+          chargePointVendor: "Example",
+          chargePointModel: "A",
+        });
+        steps.push(`boot ${outcome.ok}`);
+      });
+      return { status: "Accepted" };
+    });
+    const answered = handle(resetRequest());
+    expect((await answered).status).toBe(200);
+    await expect.poll(() => steps).toEqual(["result", "boot true"]);
+    expect(sent).toHaveLength(1);
+  });
+
   it("has no frame to write or to claim", async () => {
     const { session, sent } = station();
     await expect(sendRaw(session as never, "<x/>")).rejects.toThrow(TypeError);

@@ -3,9 +3,11 @@ import type { ProtocolProfile } from "../model/index.js";
 import { expect } from "../validation/extensions.js";
 import type { ValidationFailure } from "../validation/index.js";
 import { isObject } from "../wire/frames.js";
+import type { AfterReplyTask } from "./after-reply.js";
 import type { ConnectionContext, InboundOutcome } from "./inbound.js";
 import type { NegotiatedSession } from "./session.js";
 
+export type { AfterReplyTask, ReplyOutcome } from "./after-reply.js";
 export type { ConnectionContext, InboundOutcome } from "./inbound.js";
 
 /** What a handler knows of the CALL or SEND it handles. Frozen. */
@@ -27,6 +29,17 @@ export interface HandlerContext<
   readonly signal: AbortSignal;
   /** Time of the message by the clock of the endpoint, in ISO 8601 and UTC. */
   readonly receivedAt: string;
+  /**
+   * Runs `task` once the reply to the message has been handed over to the
+   * transport, to send what must come after it: a `call` made in the handler
+   * itself goes before the reply. The task always runs, once, with what became of
+   * the reply: check it, for the session may have answered an error instead, or
+   * the connection may have ended. Tasks start in the order they were given; one
+   * given after the reply starts soon. They are outside the limits and the
+   * deadline of the handlers. One that throws or rejects gives a `handler-error`
+   * event, `after-reply`.
+   */
+  readonly afterReply: (task: AfterReplyTask) => void;
   /**
    * Why the validation refuses the request, paths included, for a CALL that the
    * handler of `onInvalidCall` takes. Absent from every other one, whose request is

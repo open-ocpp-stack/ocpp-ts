@@ -161,8 +161,9 @@ type Occurrence =
       /**
        * `exception`: the handler threw or rejected. `response`: what it gave is
        * refused. `middleware`: either, of a middleware. `deadline`: none ended in time.
+       * `after-reply`: a task of `afterReply` threw or rejected.
        */
-      readonly reason: "exception" | "response" | "middleware" | "deadline";
+      readonly reason: "exception" | "response" | "middleware" | "deadline" | "after-reply";
       readonly messageId: string;
       readonly action: string;
       /**
