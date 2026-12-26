@@ -43,6 +43,7 @@ describe.each(sides)("the context of a handler on %s at a %s", (version, role) =
     const [first, second] = contexts as [HandlerContext, HandlerContext];
     expect(Reflect.ownKeys(first).sort()).toEqual([
       "action",
+      "afterReply",
       "connection",
       "messageId",
       "receivedAt",

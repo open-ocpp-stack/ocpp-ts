@@ -4,6 +4,8 @@ import type { Result, Role } from "../model/index.js";
 import type { PayloadKind, ValidationContext, ValidationFailure } from "../validation/index.js";
 import { boundId, isObject, isRpcErrorCode, versionRules } from "../wire/frames.js";
 import type { Payload } from "../wire/index.js";
+import { createAfterReply } from "./after-reply.js";
+import type { AfterReplyTask, ReplyOutcome } from "./after-reply.js";
 import { peer, refusalOf } from "./actions.js";
 import type { ActionScope, EngineScope, OfferInternals } from "./actions.js";
 import { isBeyondLimits } from "./compatibility.js";
@@ -56,6 +58,7 @@ interface MessageContext {
   readonly connection: ConnectionContext;
   readonly signal: AbortSignal;
   readonly receivedAt: string;
+  readonly afterReply: (task: AfterReplyTask) => void;
   readonly failure?: Failure;
 }
 
@@ -144,6 +147,7 @@ const errorOutcome = (code: string) =>
 
 /** The outcome of what threw or was refused. Every middleware may hold it. */
 const failed = callError("InternalError", "", Object.freeze({}));
+const lost: ReplyOutcome = Object.freeze({ kind: "failed" });
 const handled = Object.freeze({ kind: "none" } as const);
 
 /** May throw: `outcome` is what an application gave. */
@@ -354,26 +358,31 @@ export function createInbound({
     return task().catch(() => tell({ type: "receive-error" }));
   }
 
-  /** Not after the end. A reply handed over before it still tells its failure. */
+  /**
+   * Not after the end. A reply handed over before it still tells its failure.
+   *
+   * @returns Whether the transport has taken it.
+   */
   async function write(
     message: ReplyMessage,
     encoded: EncodedReply,
     action: string | undefined,
     started?: () => void,
-  ): Promise<void> {
-    if (ended()) return;
+  ): Promise<boolean> {
+    if (ended()) return false;
     const written = await post(message, encoded, action, started);
-    if (written.ok) return;
+    if (written.ok) return true;
     const { kind, messageId } = message;
     emit({ type: "write-failure", messageType: messageTypes[kind], messageId: boundId(messageId) });
+    return false;
   }
 
-  /** Rejects when the reply cannot be encoded. Makes none after the end. */
-  async function reply(message: ReplyMessage, action?: string): Promise<void> {
-    if (ended()) return;
+  /** As `write`. Rejects when the reply cannot be encoded. Makes none after the end. */
+  async function reply(message: ReplyMessage, action?: string): Promise<boolean> {
+    if (ended()) return false;
     const encoded = encode(message);
     if (!encoded.ok) throw encoded.error;
-    await write(message, encoded.value, action);
+    return write(message, encoded.value, action);
   }
 
   /** The code that refuses an incoming action before its payload. Not async: it delays no handler. */
@@ -664,11 +673,21 @@ export function createInbound({
     }
   }
 
+  /** Answers `InternalError` to a CALL that was admitted, as its `afterReply` tells it. */
+  async function fail({ kind, messageId, action }: IncomingAction): Promise<ReplyOutcome> {
+    if (kind === "send") return handled;
+    const code = "InternalError";
+    return (await reply({ ...errorOutcome(code), messageId }, action))
+      ? { kind: "error", code }
+      : lost;
+  }
+
   /** The only place that runs a handler, and at once when nothing is around it. */
   async function run(
     incoming: IncomingAction,
     payload: unknown,
     entry: { readonly signal: AbortSignal; readonly active: boolean },
+    afterReply: (task: AfterReplyTask) => void,
     invalidRequest: InvalidRequest | undefined,
   ): Promise<Answer | undefined> {
     const { kind, messageId, action } = incoming;
@@ -684,6 +703,7 @@ export function createInbound({
       connection,
       signal,
       receivedAt,
+      afterReply,
       ...(failure && { failure }),
     });
     // Before the handler, which may change its request.
@@ -750,14 +770,20 @@ export function createInbound({
   }
 
   /** The peer may refuse a CALLRESULT from the start of its write. */
-  function give(answer: Answer, { messageId, action }: IncomingAction): Promise<void> {
-    const recorded = callResultError && answer.message.kind === "result";
-    return write(
-      answer.message,
+  async function give(
+    answer: Answer,
+    { messageId, action }: IncomingAction,
+  ): Promise<ReplyOutcome> {
+    const { message } = answer;
+    const recorded = callResultError && message.kind === "result";
+    const taken = await write(
+      message,
       answer,
       action,
       recorded ? () => results.record(messageId, action) : undefined,
     );
+    if (!taken) return lost;
+    return message.kind === "result" ? { kind: "result" } : { kind: "error", code: message.code };
   }
 
   /**
@@ -771,6 +797,17 @@ export function createInbound({
     invalidRequest?: InvalidRequest,
   ): Promise<void> {
     const { kind, messageId, action } = incoming;
+    const after = createAfterReply(() =>
+      emit({ type: "handler-error", reason: "after-reply", messageId, action }),
+    );
+    /** Answers, then has the tasks run, whatever comes of the reply. */
+    const answered = async (outcome: Promise<ReplyOutcome>): Promise<void> => {
+      try {
+        after.settle(await outcome);
+      } finally {
+        after.settle(lost);
+      }
+    };
     const admission = inFlight.admit({
       ...(kind === "call" && {
         callId: messageId,
@@ -779,9 +816,9 @@ export function createInbound({
       expired: () =>
         void start(async () => {
           // What ends the connection may run the deadlines that it cancels.
-          if (ended()) return;
+          if (ended()) return after.settle(lost);
           emit({ type: "handler-error", reason: "deadline", messageId, action });
-          await refuse(incoming, "InternalError");
+          await answered(fail(incoming));
         }),
     });
     tellAll?.(admission.kind === "admitted");
@@ -797,17 +834,30 @@ export function createInbound({
       return refuse(incoming, "InternalError");
     }
     const { entry } = admission;
+    const { signal } = entry;
+    let watched = false;
+    const afterReply = (task: AfterReplyTask): void => {
+      after.add(task);
+      if (watched) return;
+      watched = true;
+      // A message that the end of the connection gives up has no reply. The deadline
+      // aborts the signal too, and answers.
+      const end = (): void => {
+        if (ended()) after.settle(lost);
+      };
+      if (signal.aborted) end();
+      else signal.addEventListener("abort", end, { once: true });
+    };
     let answer: Answer | undefined;
     let due: boolean;
     try {
-      answer = await run(incoming, payload, entry, invalidRequest);
+      answer = await run(incoming, payload, entry, afterReply, invalidRequest);
     } finally {
       // Free again before the reply, which its receiver may answer at once.
       due = entry.settle();
     }
     if (!due) return;
-    if (answer) await give(answer, incoming);
-    else await refuse(incoming, "InternalError");
+    await answered(answer ? give(answer, incoming) : fail(incoming));
   }
 
   async function receiveAction(message: ActionMessage & ObservedText): Promise<void> {

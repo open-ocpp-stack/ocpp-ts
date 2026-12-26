@@ -789,6 +789,7 @@ one message.
   which can end the process.
 - `receivedAt`: the time of the message, in ISO 8601 and UTC, by the same rule as the
   `at` of an [event](#events). It is read once the message is admitted.
+- `afterReply(task)`: runs `task` [after the reply](#after-the-reply).
 
 ### Call errors
 
@@ -814,6 +815,53 @@ description is empty and the details are `{}` by default.
   `InternalError`.
 - Nothing of an exception travels: not its message, not its cause. Only what
   `callError` is given does, so give it nothing that the peer must not read.
+
+### After the reply
+
+A `call` or a `send` made in a handler goes on the wire before the reply of that handler, which
+does not exist yet. A handler that awaits it even answers after its result. To send something
+that must come after the reply, give it to `afterReply`:
+
+```ts
+import { call, onCall } from "@open-ocpp-stack/ocpp-ts";
+import type { Session } from "@open-ocpp-stack/ocpp-ts";
+
+type Station = Session<"1.6", "json", "station">;
+
+/** Answers a remote start, then reports the connector. */
+export function takeRemoteStarts(station: Station, canStart: (idTag: string) => boolean) {
+  return onCall(station, "RemoteStartTransaction", ({ idTag, connectorId = 1 }, { afterReply }) => {
+    if (!canStart(idTag)) return { status: "Rejected" };
+    afterReply(async (reply) => {
+      // The CSMS was told of an error, or perhaps of nothing: it expects no transaction.
+      if (reply.kind !== "result") return;
+      const status = { connectorId, errorCode: "NoError", status: "Preparing" } as const;
+      await call(station, "StatusNotification", status);
+    });
+    return { status: "Accepted" };
+  });
+}
+```
+
+- A task runs once the reply has been handed over to the transport: what it sends is queued
+  behind it. On OCPP-S the reply and the next request are two HTTP exchanges, so the peer may
+  still read them in the other order.
+- Each task runs once, whatever happens, with what became of the reply:
+
+  | `kind`   | Meaning                                                                                                                                                                            |
+  | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `result` | A CALLRESULT was handed over.                                                                                                                                                      |
+  | `error`  | A CALLERROR was, with its `code`: that of the handler or of a middleware, or `InternalError` for a response that the session refuses, an exception or the [deadline](#limits).     |
+  | `none`   | The message is a SEND, which has no reply. Its handler has ended, or passed its deadline.                                                                                          |
+  | `failed` | No reply is known to have left: the connection ended, or the write failed, which a `write-failure` event tells. As with that event, the peer may have it when a write had started. |
+
+- Tasks start in the order they were given, and none waits for the one before. A task given once
+  the reply has left, by a handler that goes on, starts soon after, with the same outcome.
+- They are outside the [limits](#limits) and the deadline of the handlers, and the signal of the
+  context does not tell their end.
+- A task that throws or rejects gives a `handler-error` event with the reason `after-reply`, and
+  stops no other one.
+- A middleware has the same `afterReply`.
 
 ### Several handlers at once
 
@@ -1663,9 +1711,10 @@ New event types may be added in a minor release: a `switch` on `type` keeps a de
 | `receive-error`     | none                                                                                                             | An incoming message could not be processed: the validator threw, or a reply could not be encoded.                                                                                                                                                                                                                                                                                                                   |
 
 - The `reason` of a `handler-error` is `exception` when the handler threw or rejected,
-  `response` when what it gave is refused, `middleware` for either of a middleware, and
-  `deadline` when none of them ended in time. A message can give several: one for each step
-  that fails.
+  `response` when what it gave is refused, `middleware` for either of a middleware,
+  `deadline` when none of them ended in time, and `after-reply` when a task of
+  [`afterReply`](#after-the-reply) threw or rejected. A message can give several: one for each
+  step that fails.
 - The `failure` of a `handler-error` is there when the validator refuses the response that
   the application gave, to find the mistake: a misspelled property compiles in many handlers.
   Each diagnostic has its `instancePath`, unlike those of `compatibility`, since it locates

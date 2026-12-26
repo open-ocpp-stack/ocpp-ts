@@ -303,6 +303,26 @@ resulting behavior.
 - Good, because some frameworks use them.
 - Bad, because they need classes, metadata or a compiler option, for what a function does.
 
+## Amendment: what runs after the reply (2026-12-26)
+
+The Open OCPP TCK ([#449](https://github.com/open-ocpp-stack/ocpp-ts/issues/449)) has a station that
+accepts a remote start, then sends a StatusNotification and a StartTransaction. What a handler sends
+goes before its own reply, and the only way out was to look for the reply in the `frame` events,
+which waits for ever when none is written.
+
+- The context has `afterReply(task)`. A task runs once the transport has taken the reply, and always
+  runs: with the kind of the reply, or `failed` when there is none. A task that would only run on
+  success could not release what the handler had reserved.
+- The outcome tells a CALLERROR from a CALLRESULT: the session replaces a response that it refuses
+  by `InternalError`, and a transaction must not start then.
+- Tasks are outside the bounds and the deadline of the handlers: the message has its answer, and a
+  slot held until a transaction starts would refuse the next CALLs. What they send has the bounds of
+  the outgoing queue.
+
+Rejected: a promise in the context, `context.replied`, which a handler that awaits it before it
+answers never leaves; a function returned beside the response, which changes what every handler
+returns; an event, which correlates by id what the handler has at hand.
+
 ## More Information
 
 The editions are abbreviated as in the [OCPP-J codec](../ocpp-j-codec.md) page.

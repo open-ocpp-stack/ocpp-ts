@@ -12,11 +12,13 @@ export type {
   SoapOffers,
 } from "./endpoint.js";
 export type {
+  AfterReplyTask,
   ConnectionContext,
   HandlerContext,
   HandlerLimits,
   InboundOutcome,
   Middleware,
+  ReplyOutcome,
 } from "./handlers.js";
 export { callError } from "./call-error.js";
 export type { CallError } from "./call-error.js";
