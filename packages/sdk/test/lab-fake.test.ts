@@ -354,6 +354,21 @@ describe("a Lab connection", () => {
     expect(await missing).toBe("timeout");
   });
 
+  it("compares an id that serializes itself as it was sent", async () => {
+    const { socket, peer } = rawSocket();
+    const { connection } = lab(socket);
+    // `JSON.stringify` gives the index of the member: 1 in a frame.
+    const id = { toJSON: (key: string) => `id ${key}` };
+    const sent = connection.sendCall("Heartbeat", {}, { messageId: id });
+    const value = sent.ok ? sent.value.message.value[1] : undefined;
+    expect(value).toBe("id 1");
+    peer().text(JSON.stringify([3, value, {}]));
+    for (const awaited of [id, value]) {
+      const reply = await connection.awaitReply(awaited, { timeoutMs: 10, after: 0 });
+      expect(reply).toMatchObject({ ok: true, value: { text: '[3,"id 1",{}]' } });
+    }
+  });
+
   it("takes neither the lack of an id nor what JSON cannot carry for one", async () => {
     const { connection } = lab(rawSocket().socket);
     const sent = connection.sendCall("Heartbeat", {}, { messageId: 7 });

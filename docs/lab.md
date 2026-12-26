@@ -38,7 +38,7 @@ if (!result.ok) throw new Error(result.error.kind);
 const lab = result.value;
 const sent = lab.sendCall("BootNotification", { chargePointVendor: 7 });
 if (sent.ok) {
-  const reply = await lab.awaitReply(sent.value.message.messageId!, { timeoutMs: 5000 });
+  const reply = await lab.awaitReply(sent.value.message.value[1], { timeoutMs: 5000 });
 }
 ```
 
@@ -117,9 +117,11 @@ The Lab never assumes nominal correlation. A test states what it waits for:
   `after` defaults to the last frame a wait returned. That cursor is shared,
   so give `after` to waits run concurrently.
 - `awaitReply(messageId, { timeoutMs })` matches a CALLRESULT, CALLERROR or
-  CALLRESULTERROR by id only, whatever else it holds. The id may be anything
-  that `sendCall` takes, and is compared as JSON: `7` is not `"7"`. A frame has
-  `message.messageId` for a string only, and `message.value[1]` for any id. A
+  CALLRESULTERROR by id only, whatever else it holds. The id may be of any
+  type, and is compared as JSON: `7` is not `"7"`. Pass `message.value[1]` of the
+  frame that `sendCall` returns: it is the id as it was sent, of any type, where
+  `message.messageId` is there for a string only. `undefined` is refused, though
+  `sendCall` sends it, as `null`: wait for `null` then. A
   peer that refuses an id may answer with another one: SteVe 3.15.0 answers a
   number with `null`, CitrineOS 2.0.0 with `"-1"`. Wait for these too with
   `next`, or `awaitReply(null, …)`.

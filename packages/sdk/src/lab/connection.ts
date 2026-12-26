@@ -124,8 +124,10 @@ export interface LabConnection {
   /**
    * The first received CALLRESULT (3), CALLERROR (4) or CALLRESULTERROR (5) whose
    * id is `messageId`, whatever else it holds: the Lab correlates by id only. The
-   * id is any that `sendCall` takes, compared as the JSON value that it is sent as:
-   * `7` is not `"7"`. Rejects with a `TypeError` for `undefined`, which is no id.
+   * id may be of any type, and is compared as the JSON value that `sendCall` sends for
+   * it: `7` is not `"7"`. `message.value[1]` of the frame sent is that value, whatever
+   * becomes of the object it was made from. Rejects with a `TypeError` for `undefined`,
+   * which `sendCall` sends as `null`: await `null` for that.
    */
   awaitReply(
     messageId: unknown,
@@ -219,8 +221,11 @@ export function labConnection(
 
   // A member JSON cannot carry (a BigInt, a cycle) throws: the caller's error.
   const stringify = (value: readonly unknown[]): string => JSON.stringify(value);
-  /** An id as the peer reads it: `NaN` is `null`, for example. */
-  const asSent = (id: unknown): unknown => (JSON.parse(stringify([id])) as unknown[])[0];
+  /**
+   * An id as the peer reads it: `NaN` is `null`, for example. It has the index that it
+   * has in a frame, which a `toJSON` is given.
+   */
+  const asSent = (id: unknown): unknown => (JSON.parse(stringify([3, id])) as unknown[])[1];
 
   const failure = (end: LabWaitEnd<LabClosed>): LabWaitFailure =>
     end.kind === "ended" ? { kind: "closed", ...end.ended } : end;
