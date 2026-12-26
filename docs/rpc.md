@@ -1286,7 +1286,8 @@ Of the replies that are not checked:
 A session of the JSON binding can also carry texts that are none of its messages, for a simulator
 that is wrong on purpose while its boot, its heartbeats and its transactions go on
 ([ADR 0023](decisions/0023-relaxed-validation-and-raw-frames.md)). The [Lab](lab.md) is the tool of
-a test that needs no session beside them. The two functions below are in `/rpc/testing` too.
+a test that needs no session beside them: [which one to use](lab.md#the-lab-or-a-session). The two
+functions below are in `/rpc/testing` too.
 
 - `sendRaw(session, text, options?)` writes any text, and resolves to a `Result` with
   `{ taken: true }` as `send` does. It rejects as `send` does, and with a `TypeError` for what is
@@ -1295,39 +1296,82 @@ a test that needs no session beside them. The two functions below are in `/rpc/t
   and `decoded`, what `decodeFrame` makes of it. On `true`, the session does nothing of the frame.
 
 ```ts
+import { onEvent } from "@open-ocpp-stack/ocpp-ts";
 import { claimFrames, sendRaw } from "@open-ocpp-stack/ocpp-ts/rpc/testing";
-import type { Session } from "@open-ocpp-stack/ocpp-ts";
-import type { ReceivedFrame } from "@open-ocpp-stack/ocpp-ts/rpc/testing";
+import type { Endpoint, Offers, Session } from "@open-ocpp-stack/ocpp-ts";
+import type { RawFailure, ReceivedFrame } from "@open-ocpp-stack/ocpp-ts/rpc/testing";
+
+/** What came of a raw exchange. An end of the connection is no silence of the peer. */
+export type RawOutcome =
+  | { readonly kind: "reply"; readonly frame: ReceivedFrame }
+  | { readonly kind: "aborted" | "closed" }
+  | { readonly kind: "send-failed"; readonly error: RawFailure };
+
+/** Whether a frame is a CALLRESULT or a CALLERROR, malformed or not, with this id. */
+function isReplyTo(messageId: string, { decoded }: ReceivedFrame): boolean {
+  const [type, id] = decoded.ok
+    ? decoded.frame
+    : [decoded.diagnostic.messageType, decoded.diagnostic.messageId];
+  return (type === 3 || type === 4) && id === messageId;
+}
 
 /**
  * Sends any CALL on the connection of a running session, and gives the first reply to
- * it as it came, which the session then ignores. Undefined when none came in time.
+ * it as it came, which the session then ignores. The station has this connection only.
  */
 export async function exchangeRaw(
+  station: Endpoint<"station", Offers>,
   session: Session<"1.6", "json", "station">,
   messageId: string,
   text: string,
   signal: AbortSignal,
-): Promise<ReceivedFrame | undefined> {
-  let release = () => {};
-  const reply = new Promise<ReceivedFrame | undefined>((resolve) => {
-    release = claimFrames(session, (frame) => {
-      const { decoded } = frame;
-      const id = decoded.ok ? decoded.frame[1] : decoded.diagnostic.messageId;
-      if (id !== messageId) return false;
-      resolve(frame);
-      return true;
-    });
-    signal.addEventListener("abort", () => resolve(undefined), { once: true });
+): Promise<RawOutcome> {
+  let settled = false;
+  let settle!: (outcome: RawOutcome) => void;
+  const outcome = new Promise<RawOutcome>((resolve) => {
+    settle = (value) => {
+      settled = true;
+      resolve(value);
+    };
   });
+  const abort = () => settle({ kind: "aborted" });
+  const release = claimFrames(session, (frame) => {
+    // The CALLs of the peer have ids of their own, which may be the same.
+    if (settled || !isReplyTo(messageId, frame)) return false;
+    settle({ kind: "reply", frame });
+    return true;
+  });
+  const unsubscribe = onEvent(station, "session-ended", () => settle({ kind: "closed" }));
+  signal.addEventListener("abort", abort);
   try {
     const sent = await sendRaw(session, text, { signal });
-    return sent.ok ? await reply : undefined;
+    if (sent.ok) return await outcome;
+    const { error } = sent;
+    const why = error.kind === "outcome-unknown" ? error.reason : error.kind;
+    if (why === "canceled") return { kind: "aborted" };
+    return why === "closed" ? { kind: "closed" } : { kind: "send-failed", error };
   } finally {
+    signal.removeEventListener("abort", abort);
+    unsubscribe();
     release();
   }
 }
 ```
+
+The SDK has no such helper of its own: which frame answers a text that is no valid CALL, and what ends
+the wait, is what a test decides. What to keep from the sample:
+
+- It claims a CALLRESULT or a CALLERROR only, one that breaks the format included, and one frame at most.
+  A CALL of the peer may have the same id, and is the session's to handle.
+- It gives `aborted` for a signal aborted before the text was written, during its write, or after: the
+  peer may have received the text or not.
+- The end of the connection ends no claim. Without the `session-ended` event, a peer that closes on a
+  wrong frame looks like one that ignores it.
+- A peer that cannot read the id answers with another one, `"-1"` or `null`: a `claim` that only looks for
+  the id sent leaves such a reply to the session, which tells it as `refused-frame` or `late-response`.
+- A valid CALL sent afterwards, and answered, shows that the peer is alive, not that it will never
+  answer the first text: a peer may handle messages at the same time, and answer them in another order.
+  A test that expects a silence needs a time limit, here the `signal`, and says that nothing came within it.
 
 Of `sendRaw`:
 

@@ -11,6 +11,7 @@ import {
   onEvent,
 } from "../src/index.js";
 import { claimFrames, sendRaw } from "../src/rpc/testing.js";
+import { createMemoryLink } from "../src/transports/memory.js";
 import type { SessionEvent } from "../src/index.js";
 import type { ReceivedFrame } from "../src/rpc/testing.js";
 import { drainSession } from "../src/rpc/session.js";
@@ -310,16 +311,97 @@ describe("a raw exchange beside a nominal session", () => {
     const { signal } = new AbortController();
     const text = '[2,"mine","Heartbeat",{"extra":1}]';
     const [reply, nominal] = await Promise.all([
-      exchangeRaw(station, "mine", text, signal),
+      exchangeRaw(stations, station, "mine", text, signal),
       call(station, "Heartbeat", {}),
     ]);
-    expect(reply?.decoded).toMatchObject({
-      ok: true,
-      frame: [4, "mine", expect.any(String), "", {}],
+    expect(reply).toMatchObject({
+      kind: "reply",
+      frame: { decoded: { ok: true, frame: [4, "mine", expect.any(String), "", {}] } },
     });
     expect(nominal).toMatchObject({ ok: true });
     expect(late).toEqual([]);
     expect(raw.sort()).toEqual(["incoming", "outgoing"]);
     await expect(call(station, "Heartbeat", {})).resolves.toMatchObject({ ok: true });
+  });
+
+  it("tells the end of the connection from a silence", async () => {
+    const offers = [defineOffer({ version: "1.6", binding: "json", schemas })] as const;
+    const link = createMemoryLink();
+    const stations = createStation({ offers });
+    const connected = connectMemory(stations, createCsms({ offers }), { link });
+    if (!connected.ok) throw new Error(connected.error.kind);
+    const { station } = connected.value;
+    // No one answers a type that no edition defines.
+    const ignored = (signal: AbortSignal) =>
+      exchangeRaw(stations, station, "mine", '[9,"mine"]', signal);
+    const silence = new AbortController();
+    const silent = ignored(silence.signal);
+    await turn();
+    silence.abort();
+    expect(await silent).toEqual({ kind: "aborted" });
+
+    const { signal } = new AbortController();
+    const cut = ignored(signal);
+    await turn();
+    link.disconnect();
+    expect(await cut).toEqual({ kind: "closed" });
+    expect(await ignored(signal)).toEqual({ kind: "closed" });
+  });
+
+  it("leaves a CALL of the peer with the same id to its handler, and claims one reply", async () => {
+    const offers = [defineOffer({ version: "1.6", binding: "json", schemas })] as const;
+    const stations = createStation({ offers });
+    // Every CALL of this CSMS has the id of the raw one.
+    const connected = connectMemory(stations, createCsms({ offers, ids: { next: () => "mine" } }));
+    if (!connected.ok) throw new Error(connected.error.kind);
+    const { station, csms } = connected.value;
+    onCall(station, "ClearCache", () => ({ status: "Accepted" }));
+    const late: string[] = [];
+    onEvent(stations, "late-response", ({ messageId }) => void late.push(messageId));
+    let outcome: unknown;
+    const { signal } = new AbortController();
+    const exchange = exchangeRaw(stations, station, "mine", '[9,"mine"]', signal);
+    void exchange.then((value) => (outcome = value));
+    expect(await call(csms, "ClearCache", {})).toMatchObject({ ok: true });
+    await turn();
+    expect(outcome).toBeUndefined();
+
+    // Both at once: the exchange has not released its claim yet when the second comes.
+    void sendRaw(csms, '[4,"mine","Malformed"]');
+    void sendRaw(csms, '[3,"mine",{}]');
+    await turn();
+    expect(outcome).toMatchObject({ kind: "reply", frame: { raw: '[4,"mine","Malformed"]' } });
+    expect(late).toEqual(["mine"]);
+  });
+
+  it("is aborted before, during and after the write, and leaves nothing on the signal", async () => {
+    const offers = [defineOffer({ version: "1.6", binding: "json", schemas })] as const;
+    const stations = createStation({ offers });
+    const connected = connectMemory(stations, createCsms({ offers }));
+    if (!connected.ok) throw new Error(connected.error.kind);
+    const { station, csms } = connected.value;
+    onCall(csms, "Heartbeat", () => ({ currentTime: "2026-01-01T00:00:00Z" }));
+    const text = '[2,"mine","Heartbeat",{}]';
+    const before = exchangeRaw(stations, station, "mine", text, AbortSignal.abort());
+    expect(await before).toEqual({ kind: "aborted" });
+    const controller = new AbortController();
+    const during = exchangeRaw(stations, station, "mine", '[9,"mine"]', controller.signal);
+    controller.abort();
+    expect(await during).toEqual({ kind: "aborted" });
+
+    const { signal } = new AbortController();
+    const listeners = new Set<unknown>();
+    const { addEventListener, removeEventListener } = signal;
+    signal.addEventListener = (type: string, listener: never) => {
+      listeners.add(listener);
+      addEventListener.call(signal, type, listener);
+    };
+    signal.removeEventListener = (type: string, listener: never) => {
+      listeners.delete(listener);
+      removeEventListener.call(signal, type, listener);
+    };
+    const replied = await exchangeRaw(stations, station, "mine", text, signal);
+    expect(replied).toMatchObject({ kind: "reply" });
+    expect(listeners.size).toBe(0);
   });
 });

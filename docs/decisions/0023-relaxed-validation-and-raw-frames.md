@@ -87,6 +87,22 @@ or without them. `scripts/check-boundaries.mjs` keeps every other module of the 
   gives one, which a review sees.
 - Neutral, because `HandlerContext` has an optional `failure`, which only middleware can see there.
 
+## Amendment: no helper for a raw exchange (2026-12-26)
+
+The Open OCPP TCK ([#452](https://github.com/open-ocpp-stack/ocpp-ts/issues/452)) asked whether
+`/rpc/testing` should send a raw text and resolve to the reply, a timeout or the close, as the Lab
+does. It does not: the documentation has the function to copy, which a test runs.
+
+- The session cannot know which frame answers a text that it does not understand. A peer that
+  cannot read the id answers `"-1"` or `null`, and SteVe and CitrineOS differ. The Lab correlates by
+  id alone, and its caller sees every other frame; a session handles them.
+- A session has one claim. A helper would take it from the application, or need a second one with an
+  order between them.
+- A test that needs these outcomes and no station has the Lab, and [the Lab page](../lab.md#the-lab-or-a-session)
+  says which one to use.
+
+To revisit when a second consumer writes the same function.
+
 ## Pros and Cons of the Options
 
 ### A mode of the offer or the endpoint
