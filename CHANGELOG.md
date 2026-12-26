@@ -7,6 +7,10 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+### Added
+
+- Every frame of a Lab connection as it passes ([#448](https://github.com/open-ocpp-stack/ocpp-ts/issues/448)): `onFrame`, an option of `connectLab` and `listenLab`, gets each frame sent or received, once and in order, even one that the capture does not keep, so that a trace needs no loop on `next`. What `/lab` captures, HTTP included, has a `timestamp`, the wall-clock time in ISO 8601 and UTC, beside the monotonic `at`. See [Lab](docs/lab.md#tracing).
+
 ## [0.0.1-alpha.5] - 2026-12-26
 
 ### Added

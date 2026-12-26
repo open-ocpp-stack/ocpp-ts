@@ -7,7 +7,7 @@ import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vite-plus/test";
 
 import { connectLab, listenLab } from "../src/lab/index.js";
-import type { LabConnection } from "../src/lab/index.js";
+import type { ConnectLabOptions, LabConnection, LabFrame } from "../src/lab/index.js";
 import { labConnection } from "../src/lab/connection.js";
 import { createVirtualTime } from "../src/testing/index.js";
 import type { ServerAdapter, UpgradeRequest } from "../src/transports/websocket/core/server.js";
@@ -36,7 +36,11 @@ function rawSocket(options: { readonly send?: () => void; readonly close?: () =>
   return { socket, calls, peer: () => listener };
 }
 
-function lab(socket: AcceptedSocket, closeBoundMs = 100) {
+function lab(
+  socket: AcceptedSocket,
+  closeBoundMs = 100,
+  { limits, onFrame }: Pick<ConnectLabOptions, "limits" | "onFrame"> = {},
+) {
   const time = createVirtualTime();
   const ports = {
     clock: time.clock,
@@ -44,7 +48,7 @@ function lab(socket: AcceptedSocket, closeBoundMs = 100) {
     ids: { next: () => "x" },
     closeBoundMs,
   };
-  return { time, connection: labConnection(socket, "ocpp1.6", ports, undefined) };
+  return { time, connection: labConnection(socket, "ocpp1.6", ports, limits, onFrame) };
 }
 
 describe("connectLab", () => {
@@ -55,6 +59,9 @@ describe("connectLab", () => {
       TypeError,
     );
     expect(() => connectLab({ url, client, protocols: "ocpp1.6" as never })).toThrow(TypeError);
+    expect(() => connectLab({ url, client, protocols: [], onFrame: 7 as never })).toThrow(
+      TypeError,
+    );
     expect(() => connectLab({ url, client, protocols: [], open: { tls: {} as never } })).toThrow(
       TypeError,
     );
@@ -142,6 +149,9 @@ describe("listenLab", () => {
     expect(() => listenLab({ server: adapter, onConnection, closeTimeoutMs: 0 })).toThrow(
       TypeError,
     );
+    expect(() => listenLab({ server: adapter, onConnection, onFrame: 7 as never })).toThrow(
+      TypeError,
+    );
     expect(() => listenLab({ server: adapter, onConnection, upgrade: 7 as never })).toThrow(
       TypeError,
     );
@@ -187,6 +197,83 @@ describe("a Lab connection", () => {
       ok: false,
       error: { kind: "closed", code: 1006, clean: false },
     });
+  });
+
+  it("tells every frame, both ways, even those that its capture does not keep", () => {
+    const { socket, peer } = rawSocket();
+    const told: LabFrame[] = [];
+    const { connection } = lab(socket, 100, {
+      limits: { maxCapturedFrames: 1, maxCapturedBytes: 4 },
+      onFrame: (frame) => void told.push(frame),
+    });
+    connection.sendText("a");
+    peer().text("longer than the capture");
+    peer().binary();
+    peer().oversized();
+    expect(
+      told.map(({ sequence, direction, kind, text }) => [sequence, direction, kind, text]),
+    ).toEqual([
+      [1, "sent", "text", "a"],
+      [2, "received", "text", "longer than the capture"],
+      [3, "received", "binary", undefined],
+      [4, "received", "oversized", undefined],
+    ]);
+    expect(connection.frames()).toEqual([told[3]]);
+  });
+
+  it("dates a frame with the wall clock of its clock, or of the system without one", async () => {
+    const { socket, peer } = rawSocket();
+    const { time, connection } = lab(socket);
+    await time.advance(1500);
+    peer().text("a");
+    expect(connection.frames()[0]).toMatchObject({
+      at: 1500,
+      timestamp: "1970-01-01T00:00:01.500Z",
+    });
+    const faulty = labConnection(
+      rawSocket().socket,
+      "",
+      {
+        clock: { now: () => 7, date: () => new Date(Number.NaN) },
+        scheduler: time.scheduler,
+        ids: { next: () => "x" },
+        closeBoundMs: 1,
+      },
+      undefined,
+    );
+    const sent = faulty.sendText("b");
+    expect(sent.ok && Date.parse(sent.value.timestamp)).toBeGreaterThan(Date.UTC(2026, 0));
+  });
+
+  it("goes on without a listener that throws or rejects", async () => {
+    for (const onFrame of [
+      () => {
+        throw new Error("the listener");
+      },
+      () => Promise.reject(new Error("the listener")),
+    ]) {
+      const { socket, calls, peer } = rawSocket();
+      const { connection } = lab(socket, 100, { onFrame });
+      const pending = connection.next({ timeoutMs: 10 });
+      peer().text("a");
+      expect((await pending).ok).toBe(true);
+      expect(connection.sendText("b").ok).toBe(true);
+      expect(calls).toEqual(["send b"]);
+    }
+  });
+
+  it("never enters its listener again, and tells what it sends after the frame", () => {
+    const { socket, peer } = rawSocket();
+    const steps: string[] = [];
+    const { connection } = lab(socket, 100, {
+      onFrame: ({ text }) => {
+        steps.push(`start ${text}`);
+        if (text === "a") connection.sendText("answer");
+        steps.push(`end ${text}`);
+      },
+    });
+    peer().text("a");
+    expect(steps).toEqual(["start a", "end a", "start answer", "end answer"]);
   });
 
   it("gives a pending wait only a frame that matches", async () => {

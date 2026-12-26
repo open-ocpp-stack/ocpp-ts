@@ -175,8 +175,13 @@ export function labConnection(
   protocol: string,
   ports: LabPorts,
   limits: LabCaptureLimits | undefined,
+  onFrame?: (frame: LabFrame, connection: LabConnection) => unknown,
 ): LabConnection {
-  const capture = createCapture<LabFrame, LabClosed>(ports, limits);
+  const capture = createCapture<LabFrame, LabClosed>(
+    ports,
+    limits,
+    onFrame && ((frame) => onFrame(frame, connection)),
+  );
   let resolveClosed!: (closed: LabClosed) => void;
   const closed = new Promise<LabClosed>((resolve) => {
     resolveClosed = resolve;
@@ -184,27 +189,10 @@ export function labConnection(
   const bytesOf = (text: string | undefined) =>
     text === undefined ? 0 : encoder.encode(text).byteLength;
 
-  const receive = (frame: Omit<LabFrame, "sequence" | "at" | "direction">): void => {
+  const receive = (frame: Omit<LabFrame, "sequence" | "at" | "timestamp" | "direction">): void => {
     if (capture.ended !== undefined) return;
     capture.record({ direction: "received", ...frame }, bytesOf(frame.text));
   };
-
-  socket.listen({
-    text: (text) => {
-      const message = readMessage(text);
-      receive({ kind: "text", text, ...(message === undefined ? {} : { message }) });
-    },
-    binary: () => receive({ kind: "binary" }),
-    oversized: () => receive({ kind: "oversized" }),
-    close: (code, clean) => {
-      if (capture.ended !== undefined) return;
-      const ended = Object.freeze({ code, clean });
-      capture.end(ended);
-      resolveClosed(ended);
-    },
-    error: () => undefined,
-    pong: () => undefined,
-  });
 
   const send = (text: string): Result<LabFrame, LabSendFailure> => {
     if (typeof text !== "string") throw new TypeError("A Lab text frame is a string");
@@ -296,5 +284,25 @@ export function labConnection(
     },
     closed,
   };
-  return Object.freeze(connection);
+  Object.freeze(connection);
+
+  // Last: a frame the socket already holds may come at once.
+  socket.listen({
+    text: (text) => {
+      const message = readMessage(text);
+      receive({ kind: "text", text, ...(message === undefined ? {} : { message }) });
+    },
+    binary: () => receive({ kind: "binary" }),
+    oversized: () => receive({ kind: "oversized" }),
+    close: (code, clean) => {
+      if (capture.ended !== undefined) return;
+      const ended = Object.freeze({ code, clean });
+      capture.end(ended);
+      resolveClosed(ended);
+    },
+    error: () => undefined,
+    pong: () => undefined,
+  });
+
+  return connection;
 }
