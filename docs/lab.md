@@ -13,7 +13,8 @@ A Lab connection has no endpoint, no session, no validator and no pending CALL
 of its own: it holds a socket. So nothing it sends or receives can reach a
 nominal session, and the defaults of a nominal session are never weakened by
 it. The package's boundary check enforces it: what `lab/` imports is an
-allowlist, `lab/`, `model/`, `rpc/ports`, `rpc/handshake` (types) and the
+allowlist, `lab/`, `model/`, `rpc/ports`, `rpc/same-json` (the comparison of two
+JSON values), `rpc/handshake` (types) and the
 WebSocket adapter contract (`transports/websocket/core/`). What those reach in
 turn never includes `rpc/endpoint`, `rpc/session`, a schema set or a nominal
 transport, and no other module reaches `lab/`.
@@ -116,7 +117,12 @@ The Lab never assumes nominal correlation. A test states what it waits for:
   `after` defaults to the last frame a wait returned. That cursor is shared,
   so give `after` to waits run concurrently.
 - `awaitReply(messageId, { timeoutMs })` matches a CALLRESULT, CALLERROR or
-  CALLRESULTERROR by id only, whatever else it holds.
+  CALLRESULTERROR by id only, whatever else it holds. The id may be anything
+  that `sendCall` takes, and is compared as JSON: `7` is not `"7"`. A frame has
+  `message.messageId` for a string only, and `message.value[1]` for any id. A
+  peer that refuses an id may answer with another one: SteVe 3.15.0 answers a
+  number with `null`, CitrineOS 2.0.0 with `"-1"`. Wait for these too with
+  `next`, or `awaitReply(null, …)`.
 - `expectSilence({ timeoutMs, match? })` succeeds only when no matching frame
   came and the connection stayed open. A matching frame (`frame`), an end of
   the connection (`closed`, with its code) and a lost frame the silence would

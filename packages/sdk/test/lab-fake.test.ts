@@ -324,6 +324,45 @@ describe("a Lab connection", () => {
     expect(found.ok && found.value).toMatchObject({ sequence: 2, text: "b" });
   });
 
+  it("finds the reply to an id of any type, compared as JSON", async () => {
+    const { socket, peer } = rawSocket();
+    const { time, connection } = lab(socket);
+    const texts = [
+      "{}",
+      "[3]",
+      '[2,7,"Heartbeat",{}]',
+      '[3,"7",{}]',
+      "[3,7,{}]",
+      '[4,null,"FormationViolation","",{}]',
+      '[3,{"b":1,"a":[2]},{}]',
+      '[3,"x",{}]',
+    ];
+    for (const text of texts) peer().text(text);
+    const reply = async (id: unknown) => {
+      const found = await connection.awaitReply(id, { timeoutMs: 10, after: 0 });
+      return found.ok ? found.value.text : found.error.kind;
+    };
+    expect(await reply(7)).toBe("[3,7,{}]");
+    expect(await reply("7")).toBe('[3,"7",{}]');
+    expect(await reply("x")).toBe('[3,"x",{}]');
+    expect(await reply(null)).toBe(texts[5]);
+    // Sent as `null`.
+    expect(await reply(Number.NaN)).toBe(texts[5]);
+    expect(await reply({ a: [2], b: 1 })).toBe(texts[6]);
+    const missing = reply(8);
+    await time.advance(10);
+    expect(await missing).toBe("timeout");
+  });
+
+  it("takes neither the lack of an id nor what JSON cannot carry for one", async () => {
+    const { connection } = lab(rawSocket().socket);
+    const sent = connection.sendCall("Heartbeat", {}, { messageId: 7 });
+    const id = sent.ok ? sent.value.message.messageId : "";
+    expect(id).toBeUndefined();
+    await expect(connection.awaitReply(id, { timeoutMs: 10 })).rejects.toThrow(TypeError);
+    await expect(connection.awaitReply(7n, { timeoutMs: 10 })).rejects.toThrow(TypeError);
+  });
+
   it("does not count a binary frame against the captured bytes", () => {
     const { socket, peer } = rawSocket();
     const time = createVirtualTime();
