@@ -4,10 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, test } from "vite-plus/test";
-import { digests, publishedIntegrity, release } from "./release-npm.mjs";
+import { digests, npmEnabled, publishedIntegrity, release } from "./release-npm.mjs";
 
 const script = fileURLToPath(new URL("./release-npm.mjs", import.meta.url));
-const version = "0.0.1-alpha.4";
+const version = "0.0.1-alpha.5";
 let dir;
 let tarball;
 
@@ -59,7 +59,7 @@ test.each([
 
 test("stages an absent version under next, public", () => {
   const { npm, calls } = fakeNpm(absent);
-  const result = release({ tarball, version, npm });
+  const result = release({ tarball, version, npm, useNpm: true });
   expect(result.outcome).toBe("staged");
   expect(result.output).toBe("+ staged");
   expect(calls).toEqual([
@@ -68,9 +68,9 @@ test("stages an absent version under next, public", () => {
   ]);
 });
 
-test("calls no npm command when it only builds", () => {
+test("calls no npm command by default", () => {
   const { npm, calls } = fakeNpm(absent);
-  const result = release({ tarball, version, npm, buildOnly: true });
+  const result = release({ tarball, version, npm });
   expect(result).toEqual({
     outcome: "built",
     digests: digests(Buffer.from("the verified tarball")),
@@ -78,7 +78,26 @@ test("calls no npm command when it only builds", () => {
   expect(calls).toEqual([]);
 });
 
-test("the CLI writes the evidence of a build-only run", () => {
+test.each([
+  ["a tag push, npm releases enabled", { EVENT: "push", NPM_RELEASES: "enabled" }, true],
+  ["a tag push, the variable absent", { EVENT: "push", NPM_RELEASES: "" }, false],
+  ["a tag push, another value", { EVENT: "push", NPM_RELEASES: "true" }, false],
+  ["a manual run", { EVENT: "workflow_dispatch", NPM_RELEASES: "enabled" }, false],
+  ["a run by hand", {}, false],
+])("decides on npm for %s", (_, env, expected) => {
+  expect(npmEnabled(env)).toBe(expected);
+});
+
+test("the workflow gives the script its event and the repository variable", () => {
+  const workflow = readFileSync(
+    new URL("../.github/workflows/release.yml", import.meta.url),
+    "utf8",
+  );
+  expect(workflow).toContain("EVENT: ${{ github.event_name }}");
+  expect(workflow).toContain("NPM_RELEASES: ${{ vars.NPM_RELEASES }}");
+});
+
+test("the CLI sends nothing to npm for a tag push by default, and writes the evidence", () => {
   const packed = join(dir, "package");
   mkdirSync(packed);
   writeFileSync(join(packed, "package.json"), "{}");
@@ -86,14 +105,16 @@ test("the CLI writes the evidence of a build-only run", () => {
   expect(spawnSync("tar", ["-czf", tarball, "-C", dir, "package"]).status).toBe(0);
   const evidence = join(dir, "evidence.json");
   const summary = join(dir, "summary.md");
-  const { status } = spawnSync(
-    process.execPath,
-    [script, tarball, version, evidence, "--build-only"],
-    {
-      encoding: "utf8",
-      env: { ...process.env, GITHUB_STEP_SUMMARY: summary, GITHUB_SHA: "abc123" },
+  const { status } = spawnSync(process.execPath, [script, tarball, version, evidence], {
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      EVENT: "push",
+      NPM_RELEASES: "",
+      GITHUB_STEP_SUMMARY: summary,
+      GITHUB_SHA: "abc123",
     },
-  );
+  });
   expect(status).toBe(0);
   const written = JSON.parse(readFileSync(evidence, "utf8"));
   expect(written).toMatchObject({
@@ -124,31 +145,37 @@ test("the CLI refuses an unknown flag", () => {
 
 test("never publishes directly", () => {
   const { npm, calls } = fakeNpm(absent);
-  release({ tarball, version, npm });
+  release({ tarball, version, npm, useNpm: true });
   expect(calls.some((args) => args[0] === "publish")).toBe(false);
 });
 
 test("stages nothing for the bootstrap version when npm serves the same bytes", () => {
   const { integrity } = digests(Buffer.from("the verified tarball"));
   const { npm, calls } = fakeNpm({ status: 0, stdout: JSON.stringify(integrity), stderr: "" });
-  expect(release({ tarball, version, npm }).outcome).toBe("already-published");
+  expect(release({ tarball, version, npm, useNpm: true }).outcome).toBe("already-published");
   expect(calls).toHaveLength(1);
 });
 
 test("fails when npm serves other bytes for the version", () => {
   const { npm, calls } = fakeNpm({ status: 0, stdout: '"sha512-other"', stderr: "" });
-  expect(() => release({ tarball, version, npm })).toThrow(/is on npm with sha512-other/);
+  expect(() => release({ tarball, version, npm, useNpm: true })).toThrow(
+    /is on npm with sha512-other/,
+  );
   expect(calls).toHaveLength(1);
 });
 
 test("fails when staging fails", () => {
   const { npm } = fakeNpm(absent, { status: 1, stdout: "", stderr: "npm error code E403" });
-  expect(() => release({ tarball, version, npm })).toThrow(/stage publish failed \(1\): .*E403/);
+  expect(() => release({ tarball, version, npm, useNpm: true })).toThrow(
+    /stage publish failed \(1\): .*E403/,
+  );
 });
 
 test("refuses a tarball of another version", () => {
   const { npm, calls } = fakeNpm(absent);
-  expect(() => release({ tarball, version: "0.0.1-alpha.5", npm })).toThrow(/Expected the tarball/);
+  expect(() => release({ tarball, version: "0.0.1-alpha.6", npm, useNpm: true })).toThrow(
+    /Expected the tarball/,
+  );
   expect(calls).toEqual([]);
 });
 

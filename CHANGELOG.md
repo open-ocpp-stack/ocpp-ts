@@ -7,6 +7,8 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+## [0.0.1-alpha.5] - 2026-12-26
+
 ### Added
 
 - The ids and the payload of an observed SOAP message ([#441](https://github.com/open-ocpp-stack/ocpp-ts/issues/441), [ADR 0024](docs/decisions/0024-observed-messages.md#amendment-the-ids-and-the-payload-of-a-soap-message-2026-12-25)): `message-observed` has `addressing`, the WS-Addressing `MessageID` and `RelatesTo` of the envelope, cut after 512 characters, and with `observation: "raw"` the decoded `payload` of a request or a response, a frozen copy. A trace no longer parses the XML a second time. `messageId` stays the id of the exchange, and OCPP-J events do not change. In the transport SPI, `InboundMessage`, `AsideMessage` and `EncodedMessage` have `envelope`. See [RPC](docs/rpc.md#observed-messages).
@@ -32,6 +34,8 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 - A message id over 36 characters is answered with that id ([#430](https://github.com/open-ocpp-stack/ocpp-ts/issues/430)), so that its sender can tell which CALL was refused: CALLERROR `FormationViolation` on 1.6 (and 1.2 and 1.5), which was silent, and `RpcFrameworkError` on 2.x, which carried `"-1"`; a CALLRESULT of 2.1 likewise with a CALLRESULTERROR. The frame is still refused, and an id that cannot be read is still answered `"-1"`. `encodeFrame` accepts such an id in the error frames, 4 and 5, only. See [OCPP-J codec](docs/ocpp-j-codec.md#decoder-decisions).
 - A payload that is `null`, an array or a scalar has the code of a session in the validator too ([#429](https://github.com/open-ocpp-stack/ocpp-ts/issues/429)): `FormationViolation` on 1.6, `ProtocolError` on 2.x, category `structure`, where `validate` gave `TypeConstraintViolation`. Every mapping that the standard leaves open now has its reason, beside what four implementations do. See [validation](docs/validation.md#why-these-codes).
 - The wire inspector costs little more than the decoding on Node and Bun ([#416](https://github.com/open-ocpp-stack/ocpp-ts/issues/416)): 1.0 to 1.1 times `decodeFrame` on an 8 KB frame, where it cost 2.0 to 2.5 times. The runtime counts the bytes of `size`; the scan stays for browsers and for a text to cut. The observations are the same. See [wire inspection](docs/wire-inspection.md#cost).
+
+- `0.0.1-alpha.4` is not on npm, although its section says that it is the first version there ([#338](https://github.com/open-ocpp-stack/ocpp-ts/issues/338)): it is a GitHub prerelease only, as every `0.0.1-alpha.N` tag now is by default. The release workflow sends a tag to npm only once the owner has enabled it, after the OCA has answered on the redistribution of the schemas; `0.0.1-alpha.5` is the earliest version eligible.
 
 ### Fixed
 
@@ -260,7 +264,8 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 - An in-memory transport and an external example that exchanges OCPP 1.6J BootNotification.
 - OCA provenance and capability data covering OCPP 1.6 JSON and SOAP, 2.0.1 JSON, and 2.1 JSON.
 
-[Unreleased]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.4...main
+[Unreleased]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.5...main
+[0.0.1-alpha.5]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.4...v0.0.1-alpha.5
 [0.0.1-alpha.4]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.3...v0.0.1-alpha.4
 [0.0.1-alpha.3]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.2...v0.0.1-alpha.3
 [0.0.1-alpha.2]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.1...v0.0.1-alpha.2

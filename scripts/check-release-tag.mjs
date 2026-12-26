@@ -6,9 +6,9 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const PRERELEASE = /^0\.0\.1-alpha\.(0|[1-9]\d*)$/;
-// 0.0.1-alpha.1 to .3 are git tags of earlier SDK states, never on npm: the
-// first npm prerelease is a new version, alpha.4 (owner's decision, 2026-12-14).
-const FIRST_NPM_ALPHA = 4;
+// 0.0.1-alpha.1 to .4 are GitHub tags only and never go to npm. This is the
+// earliest version that may, not a promise that it will be the first one there.
+const EARLIEST_NPM_ALPHA = 5;
 
 /**
  * The version a tag publishes, or the reason it may not.
@@ -31,10 +31,10 @@ export function checkReleaseTag(tag, manifest) {
       reason: `Version ${JSON.stringify(version)} is not a 0.0.1-alpha.N prerelease`,
     };
   }
-  if (Number(alpha) < FIRST_NPM_ALPHA) {
+  if (Number(alpha) < EARLIEST_NPM_ALPHA) {
     return {
       ok: false,
-      reason: `Version ${version} predates npm: the first npm prerelease is 0.0.1-alpha.${FIRST_NPM_ALPHA}`,
+      reason: `Version ${version} is a GitHub tag only: the earliest version eligible for npm is 0.0.1-alpha.${EARLIEST_NPM_ALPHA}`,
     };
   }
   if (tag !== `v${version}`) {
