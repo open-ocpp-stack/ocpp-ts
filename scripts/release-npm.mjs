@@ -1,4 +1,4 @@
-// Describes the verified SDK tarball, and sends nothing to npm by default. Once
+// Describes the verified tarball of a package, the SDK or the SOAP one, and sends nothing to npm by default. Once
 // the owner has opened npm to releases, a tag stages that tarball under `next`,
 // or checks that a version already on npm is that tarball (#338). Writes the
 // release evidence in every case.
@@ -18,8 +18,23 @@ import { createHash } from "node:crypto";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
+import { PACKAGES } from "./check-release-tag.mjs";
 
-const NAME = "@open-ocpp-stack/ocpp-ts";
+/** The package a tarball of `version` holds, by the name `npm pack` gives its file. */
+export function packageOf(tarball, version) {
+  const file = basename(tarball);
+  const expected = Object.values(PACKAGES).map((name) => [
+    name,
+    `${name.slice(1).replace("/", "-")}-${version}.tgz`,
+  ]);
+  const found = expected.find(([, candidate]) => candidate === file);
+  if (!found) {
+    throw new Error(
+      `Expected the tarball ${expected.map(([, name]) => name).join(" or ")}, got ${file}`,
+    );
+  }
+  return found[0];
+}
 
 /** The digests of a tarball, `integrity` as npm writes `dist.integrity`. */
 export function digests(bytes) {
@@ -66,31 +81,29 @@ export function npmEnabled({ EVENT, NPM_RELEASES }) {
  * @param {string} release.version the version of the tag
  * @param {(args: string[]) => { status: number | null, stdout: string, stderr: string }} release.npm
  * @param {boolean} [release.useNpm] without it, no npm command is called
- * @returns {{ outcome: "built" | "staged" | "already-published", digests: object, output?: string }}
+ * @returns {{ name: string, outcome: "built" | "staged" | "already-published", digests: object, output?: string }}
  */
 export function release({ tarball, version, npm, useNpm = false }) {
-  const expected = `open-ocpp-stack-ocpp-ts-${version}.tgz`;
-  if (basename(tarball) !== expected) {
-    throw new Error(`Expected the tarball ${expected}, got ${basename(tarball)}`);
-  }
+  const name = packageOf(tarball, version);
   const built = digests(readFileSync(tarball));
-  if (!useNpm) return { outcome: "built", digests: built };
+  if (!useNpm) return { name, outcome: "built", digests: built };
   const published = publishedIntegrity(
-    npm(["view", `${NAME}@${version}`, "dist.integrity", "--json"]),
+    npm(["view", `${name}@${version}`, "dist.integrity", "--json"]),
   );
   if (published !== null) {
     if (published !== built.integrity) {
       throw new Error(
-        `${NAME}@${version} is on npm with ${published}, and the tagged commit builds ${built.integrity}`,
+        `${name}@${version} is on npm with ${published}, and the tagged commit builds ${built.integrity}`,
       );
     }
-    return { outcome: "already-published", digests: built };
+    return { name, outcome: "already-published", digests: built };
   }
   const staged = npm(["stage", "publish", tarball, "--tag", "next", "--access", "public"]);
   if (staged.status !== 0) {
     throw new Error(`npm stage publish failed (${staged.status}): ${staged.stderr.trim()}`);
   }
-  return { outcome: "staged", digests: built, output: (staged.stdout + staged.stderr).trim() };
+  const output = (staged.stdout + staged.stderr).trim();
+  return { name, outcome: "staged", digests: built, output };
 }
 
 /** The files of a tarball, as `tar` lists them. */
@@ -114,7 +127,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const result = release({ tarball, version, npm, useNpm: npmEnabled(process.env) });
     const { GITHUB_SHA, GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID } = process.env;
     const evidence = {
-      package: NAME,
+      package: result.name,
       version,
       distTag: "next",
       outcome: result.outcome,
@@ -129,7 +142,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     };
     writeFileSync(evidencePath, JSON.stringify(evidence, null, 2) + "\n");
     const summary = [
-      `## ${NAME}@${version}: ${result.outcome}`,
+      `## ${result.name}@${version}: ${result.outcome}`,
       "",
       `- commit: \`${evidence.commit}\``,
       `- integrity: \`${evidence.integrity}\``,

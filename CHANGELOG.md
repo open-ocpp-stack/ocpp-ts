@@ -16,6 +16,7 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 
 ### Changed
 
+- The SOAP package is no longer private ([#41](https://github.com/open-ocpp-stack/ocpp-ts/issues/41)): `@open-ocpp-stack/ocpp-ts-soap` is released with the SDK, in the same version, and goes to npm when the SDK does, under `next`. It stays a separate install, which a JSON-only project never gets. It ships a [notice](packages/soap/NOTICE.md) that names the WSDLs its dialects are generated from, and their terms. Nothing is on npm yet: see [publishing a prerelease](CONTRIBUTING.md#publishing-a-prerelease).
 - The documentation says when to use the Lab and when to use the raw frames of a session ([#452](https://github.com/open-ocpp-stack/ocpp-ts/issues/452)), and its sample of a raw exchange tells the end of the connection from a silence. See [Lab](docs/lab.md#the-lab-or-a-session) and [RPC](docs/rpc.md#raw-frames).
 
 ## [0.0.1-alpha.5] - 2026-12-26

@@ -320,7 +320,7 @@ schema directories from their manifests. Whatever the manifests list, no packed
 file may have the extension `.wsdl`, `.xsd`, `.xml`, `.pdf` or `.zip`. The npm
 installs enable engine checks. The verifier reports the tarball size, files and
 dependency trees. Set `OCPP_PACK_DIR` to an absolute directory to retain the
-tarball.
+tarballs, the SOAP package's included.
 
 ```sh
 mise install node@22.13.0 node@24.0.0 node@24.22.3 node@26.0.0

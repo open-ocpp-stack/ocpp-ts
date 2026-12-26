@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { publint } from "publint";
 import { formatMessage } from "publint/utils";
@@ -79,6 +79,7 @@ const spi = ["@open-ocpp-stack/ocpp-ts/rpc/transport"];
 const runtimeImports = { channel: spi, csms: spi, station: spi, http: spi, offer: spi };
 const expected = [
   "LICENSE",
+  "NOTICE.md",
   "README.md",
   "package.json",
   ...modules.flatMap((path) => [`dist/${path}.d.ts`, `dist/${path}.js`]),
@@ -92,6 +93,8 @@ const sdkVersion = JSON.parse(readFileSync(join(sdk, "package.json"), "utf8")).v
 assert.equal(manifest.peerDependencies["@open-ocpp-stack/ocpp-ts"], sdkVersion);
 
 const scratch = mkdtempSync(join(tmpdir(), "ocpp-soap-consumer-"));
+const destination = process.env.OCPP_PACK_DIR ?? scratch;
+assert(isAbsolute(destination), "OCPP_PACK_DIR must be absolute");
 try {
   const pack = (directory) =>
     JSON.parse(
@@ -346,6 +349,10 @@ try {
   console.log(
     JSON.stringify({ artifact: artifact.filename, files: packed, exchange: result }, null, 2),
   );
+  if (destination !== scratch) {
+    mkdirSync(destination, { recursive: true });
+    copyFileSync(archive, join(destination, artifact.filename));
+  }
 } finally {
   rmSync(scratch, { recursive: true, force: true });
 }

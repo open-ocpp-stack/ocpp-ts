@@ -68,10 +68,23 @@ test("stages an absent version under next, public", () => {
   ]);
 });
 
+test("stages the SOAP tarball as its own package", () => {
+  const { npm, calls } = fakeNpm(absent);
+  const soap = join(dir, `open-ocpp-stack-ocpp-ts-soap-${version}.tgz`);
+  writeFileSync(soap, "the verified SOAP tarball");
+  const result = release({ tarball: soap, version, npm, useNpm: true });
+  expect(result).toMatchObject({ name: "@open-ocpp-stack/ocpp-ts-soap", outcome: "staged" });
+  expect(calls).toEqual([
+    ["view", `@open-ocpp-stack/ocpp-ts-soap@${version}`, "dist.integrity", "--json"],
+    ["stage", "publish", soap, "--tag", "next", "--access", "public"],
+  ]);
+});
+
 test("calls no npm command by default", () => {
   const { npm, calls } = fakeNpm(absent);
   const result = release({ tarball, version, npm });
   expect(result).toEqual({
+    name: "@open-ocpp-stack/ocpp-ts",
     outcome: "built",
     digests: digests(Buffer.from("the verified tarball")),
   });
@@ -95,6 +108,12 @@ test("the workflow gives the script its event and the repository variable", () =
   );
   expect(workflow).toContain("EVENT: ${{ github.event_name }}");
   expect(workflow).toContain("NPM_RELEASES: ${{ vars.NPM_RELEASES }}");
+  // The SDK first: the SOAP package has it as a peer.
+  const tarballs = [...workflow.matchAll(/\$OCPP_PACK_DIR\/(\S+)-\$VERSION\.tgz/g)];
+  expect(tarballs.map(([, name]) => name)).toEqual([
+    "open-ocpp-stack-ocpp-ts",
+    "open-ocpp-stack-ocpp-ts-soap",
+  ]);
 });
 
 test("the CLI sends nothing to npm for a tag push by default, and writes the evidence", () => {

@@ -2,11 +2,13 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vite-plus/test";
-import { checkReleaseTag } from "./check-release-tag.mjs";
+import { checkReleaseTag, PACKAGES } from "./check-release-tag.mjs";
 
 const script = fileURLToPath(new URL("./check-release-tag.mjs", import.meta.url));
-const manifest = JSON.parse(
-  readFileSync(new URL("../packages/sdk/package.json", import.meta.url), "utf8"),
+const [manifest, soapManifest] = ["sdk", "soap"].map((directory) =>
+  JSON.parse(
+    readFileSync(new URL(`../packages/${directory}/package.json`, import.meta.url), "utf8"),
+  ),
 );
 const sdk = { name: "@open-ocpp-stack/ocpp-ts", version: "0.0.1-alpha.5" };
 
@@ -40,7 +42,12 @@ test.each([
   ["another prerelease series", "v0.1.0-beta.1", { ...sdk, version: "0.1.0-beta.1" }, "is not"],
   ["a leading zero", "v0.0.1-alpha.05", { ...sdk, version: "0.0.1-alpha.05" }, "is not"],
   ["no version", "v", { name: sdk.name }, "is not"],
-  ["the SOAP manifest", "v0.0.1-alpha.5", { ...sdk, name: "@open-ocpp-stack/ocpp-ts-soap" }, "SDK"],
+  [
+    "the SOAP manifest in the place of the SDK's",
+    "v0.0.1-alpha.5",
+    { ...sdk, name: PACKAGES.soap },
+    "Expected the manifest of @open-ocpp-stack/ocpp-ts, found",
+  ],
   ["a private manifest", "v0.0.1-alpha.5", { ...sdk, private: true }, "private"],
 ])("refuses %s", (_, tag, candidate, reason) => {
   const result = checkReleaseTag(tag, candidate);
@@ -48,10 +55,37 @@ test.each([
   expect(result.reason).toContain(reason);
 });
 
-test("the SDK manifest is publishable under next", () => {
-  expect(manifest.private).toBeUndefined();
-  expect(manifest.publishConfig).toEqual({ access: "public", tag: "next" });
-  expect(manifest.repository.url).toBe("git+https://github.com/open-ocpp-stack/ocpp-ts.git");
+test("checks the SOAP manifest as it does the SDK's", () => {
+  const soap = { ...sdk, name: PACKAGES.soap };
+  expect(checkReleaseTag("v0.0.1-alpha.5", soap, PACKAGES.soap)).toEqual({
+    ok: true,
+    version: "0.0.1-alpha.5",
+  });
+  for (const [candidate, reason] of [
+    [sdk, "Expected the manifest of @open-ocpp-stack/ocpp-ts-soap"],
+    [{ ...soap, private: true }, "ocpp-ts-soap is marked private"],
+    [{ ...soap, version: "0.0.1-alpha.6" }, "does not match v0.0.1-alpha.6"],
+  ]) {
+    const result = checkReleaseTag("v0.0.1-alpha.5", candidate, PACKAGES.soap);
+    expect(result.ok).toBe(false);
+    expect(result.reason).toContain(reason);
+  }
+});
+
+test.each([
+  ["sdk", manifest],
+  ["soap", soapManifest],
+])("the %s manifest is publishable under next", (directory, candidate) => {
+  expect(candidate.name).toBe(PACKAGES[directory]);
+  expect(candidate.private).toBeUndefined();
+  expect(candidate.publishConfig).toEqual({ access: "public", tag: "next" });
+  expect(candidate.repository).toEqual({
+    type: "git",
+    url: "git+https://github.com/open-ocpp-stack/ocpp-ts.git",
+    directory: `packages/${directory}`,
+  });
+  // One tag releases both.
+  expect(candidate.version).toBe(manifest.version);
 });
 
 test("the CLI answers for the SDK manifest as checkReleaseTag does, and refuses another tag", () => {

@@ -1,8 +1,8 @@
 name: Release
-# Builds and verifies a 0.0.1-alpha.N prerelease of the SDK. It sends nothing to
-# npm unless the repository variable NPM_RELEASES is `enabled`: it then stages the
-# tarball under the `next` dist-tag (#338), never `latest`: the stable release is
-# #41. The SOAP package stays private and is not published.
+# Builds and verifies a 0.0.1-alpha.N prerelease of the SDK and of its SOAP
+# package, one version for both. It sends nothing to npm unless the repository
+# variable NPM_RELEASES is `enabled`: it then stages each tarball under the `next` dist-tag (#338), never `latest`: the stable release is
+# #41.
 #
 # Nothing goes live from here. GitHub enforces neither rulesets nor environment
 # reviewers on this private repository (docs/merge-policy.md), so the approval
@@ -10,10 +10,10 @@ name: Release
 #
 # - A tag push builds and verifies the tagged commit, which must be on main,
 #   and stops there: the tag is a GitHub prerelease. With NPM_RELEASES enabled,
-#   it stages that tarball, or, for a version npm already has (the bootstrap
+#   it stages the tarballs, or, for a version npm already has (the bootstrap
 #   one), checks that npm serves these exact bytes.
 # - A manual run on main builds and verifies only, and sends nothing to npm:
-#   it gives the bootstrap tarball (CONTRIBUTING.md).
+#   it gives the bootstrap tarballs (CONTRIBUTING.md).
 on:
   push:
     tags:
@@ -46,7 +46,7 @@ jobs:
           REF: ${{ github.ref }}
         run: |
           if [ "$EVENT" = workflow_dispatch ] && [ "$REF" != refs/heads/main ]; then
-            echo "A manual run builds the bootstrap tarball of main only, not $REF" >&2
+            echo "A manual run builds the bootstrap tarballs of main only, not $REF" >&2
             exit 1
           fi
           git merge-base --is-ancestor HEAD origin/main
@@ -58,7 +58,7 @@ jobs:
       - run: |
           test "$(mise exec -- node --version)" = "v26.15.1"
           test "$(mise exec -- bun --version)" = "1.5.0"
-      - name: Check that the tag is the manifest's prerelease
+      - name: Check that the tag is the prerelease of both manifests
         id: version
         env:
           EVENT: ${{ github.event_name }}
@@ -75,10 +75,10 @@ jobs:
       - run: mise exec -- bun run check
       - run: mise exec -- bun run test
       - run: mise exec -- bun run build
-      # package:verify packs the SDK, installs that tarball in Node and Bun
-      # consumers, and copies it to OCPP_PACK_DIR: the bytes staged below are
+      # package:verify packs both packages, installs the tarballs in Node and Bun
+      # consumers, and copies them to OCPP_PACK_DIR: the bytes staged below are
       # the bytes it verified.
-      - name: Verify the tarball in external Node and Bun projects
+      - name: Verify the tarballs in external Node and Bun projects
         env:
           OCPP_PACK_DIR: ${{ runner.temp }}/release
         run: |
@@ -95,9 +95,12 @@ jobs:
           mise exec -- node scripts/release-npm.mjs \
             "$OCPP_PACK_DIR/open-ocpp-stack-ocpp-ts-$VERSION.tgz" "$VERSION" \
             "$OCPP_PACK_DIR/evidence.json"
+          mise exec -- node scripts/release-npm.mjs \
+            "$OCPP_PACK_DIR/open-ocpp-stack-ocpp-ts-soap-$VERSION.tgz" "$VERSION" \
+            "$OCPP_PACK_DIR/evidence-soap.json"
       # The internal record of the release while npm has no provenance for it:
-      # the commit, the digests and the files of the tarball, and the tarball.
-      - name: Keep the tarball and its evidence
+      # the commit, the digests and the files of each tarball, and the tarballs.
+      - name: Keep the tarballs and their evidence
         if: ${{ !cancelled() && steps.version.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
