@@ -300,7 +300,8 @@ query or userinfo, the headers or the runtime's error message.
 
 The `reason` of `network` is one of a closed list, read from the error code of the
 runtime and never from its message. Only `wsClient` gives it, and only when it knows
-the code: a WHATWG `WebSocket` tells nothing.
+the code: a WHATWG `WebSocket` tells nothing. It says what the runtime reported, and is
+no diagnosis of the server.
 
 | `reason`            | When                                                                                                            |
 | ------------------- | --------------------------------------------------------------------------------------------------------------- |
