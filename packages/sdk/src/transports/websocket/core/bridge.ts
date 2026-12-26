@@ -193,6 +193,10 @@ export function bridgeSocket(
   let toldEnd = false;
   /** Cancels the wait for a pong, while one is awaited. */
   let awaiting: (() => void) | undefined;
+  const stopAwaiting = (): void => {
+    awaiting?.();
+    awaiting = undefined;
+  };
   const timers = new Set<() => void>();
 
   // What it returns forgets the timer too: a timer canceled before it fires
@@ -309,10 +313,7 @@ export function bridgeSocket(
     error: (closing) => {
       if (closing !== undefined) closeBy("protocol", closing);
     },
-    pong: () => {
-      awaiting?.();
-      awaiting = undefined;
-    },
+    pong: stopAwaiting,
   });
 
   const ping = socket.ping?.bind(socket);
@@ -324,16 +325,19 @@ export function bridgeSocket(
     if (ping === undefined || ms === 0 || ours !== undefined || end !== undefined) return;
     const tick = (): void => {
       stopPings = later(ms, tick);
-      try {
-        ping();
-      } catch {
-        // The end of the connection follows.
-        return;
-      }
+      // Before `ping`, within which a socket may tell the pong, or its close.
+      const first = awaiting === undefined;
       awaiting ??= later(limits.pongTimeoutMs, () => {
         awaiting = undefined;
         closeBy("pong-timeout", codes.dropped);
       });
+      try {
+        ping();
+      } catch {
+        // The end of the connection follows. No pong answers a ping not sent,
+        // but one sent before still waits for its own.
+        if (first) stopAwaiting();
+      }
     };
     stopPings = later(ms, tick);
   };

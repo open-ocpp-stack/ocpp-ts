@@ -527,10 +527,12 @@ import { setPingInterval } from "@open-ocpp-stack/ocpp-ts/transports/websocket";
 // one session: with `reconnect`, `onSession` registers it on each.
 onCall(connection.session, "ChangeConfiguration", ({ key, value }) => {
   if (key !== "WebSocketPingInterval") return { status: "NotSupported" };
-  const seconds = Number(value);
-  if (!Number.isInteger(seconds) || seconds < 0) return { status: "Rejected" };
+  // Decimal digits only: `Number` reads "" as 0, which would stop the pings.
+  if (!/^\d+$/.test(value)) return { status: "Rejected" };
   // The variable is in seconds, the interval in milliseconds.
-  setPingInterval(connection, seconds * 1000);
+  const ms = Number(value) * 1000;
+  if (!Number.isSafeInteger(ms)) return { status: "Rejected" };
+  setPingInterval(connection, ms);
   return { status: "Accepted" };
 });
 ```

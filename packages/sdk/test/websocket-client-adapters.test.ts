@@ -14,6 +14,9 @@ import { createStation, onEvent } from "../src/index.js";
 import type { EndpointEvent } from "../src/index.js";
 import { globalClient } from "../src/transports/websocket/adapters/global-client.js";
 import { networkReasonOf, wsClient } from "../src/transports/websocket/adapters/ws-client.js";
+import { createVirtualTime } from "../src/testing/index.js";
+import { bridgeSocket } from "../src/transports/websocket/core/bridge.js";
+import type { SocketEnd } from "../src/transports/websocket/core/bridge.js";
 import type { ClientAdapter, ClientOutcome } from "../src/transports/websocket/core/client.js";
 import { compressionOf } from "../src/transports/websocket/core/socket.js";
 import { close } from "../src/transports/websocket/close.js";
@@ -190,9 +193,17 @@ describe("the pings of the globalClient adapter", () => {
   }
   /** As that of Bun: a pong answers each ping, and `terminate` tells the end. */
   class OfBun extends Plain {
-    ping = () => void this.dispatchEvent(new Event("pong"));
+    ping = (): void => void this.dispatchEvent(new Event("pong"));
     terminate = () =>
       void this.dispatchEvent(Object.assign(new Event("close"), { code: 1006, wasClean: false }));
+  }
+  /** A class that took the place of Bun's: it pings, and cannot terminate. */
+  class PingOnly extends OfBun {
+    override terminate = undefined as never;
+  }
+  /** The other way round. */
+  class TerminateOnly extends OfBun {
+    override ping = undefined as never;
   }
   const stub = (globals: Record<string, unknown>): void => {
     for (const [name, value] of Object.entries(globals)) vi.stubGlobal(name, value);
@@ -205,6 +216,52 @@ describe("the pings of the globalClient adapter", () => {
     socket.ping?.();
     socket.terminate?.();
     expect(told).toStrictEqual(["pong", "close:1006:false"]);
+  });
+
+  it("are kept without a terminate that the socket lacks", async () => {
+    stub({ Bun: {}, WebSocket: PingOnly });
+    const { socket, told } = await opened(globalClient(), "ws://127.0.0.1");
+    expect(socket.terminate).toBeUndefined();
+    socket.ping?.();
+    expect(told).toStrictEqual(["pong"]);
+  });
+
+  it("end a connection by close, without a pong nor a terminate", async () => {
+    const closes: (number | undefined)[] = [];
+    class Mute extends PingOnly {
+      override ping = () => {};
+      override close(code?: number): void {
+        closes.push(code);
+      }
+    }
+    stub({ Bun: {}, WebSocket: Mute });
+    const outcome = await new Promise<ClientOutcome>((resolve) =>
+      globalClient().open("ws://127.0.0.1", ["ocpp1.6"], limits, resolve),
+    );
+    if (outcome.kind !== "open") throw new Error(`Not opened: ${outcome.kind}`);
+    const time = createVirtualTime();
+    const ends: SocketEnd[] = [];
+    const transport = bridgeSocket(outcome.socket, {
+      scheduler: time.scheduler,
+      limits: { pingIntervalMs: 100, pongTimeoutMs: 30 },
+      closeBoundMs: 50,
+      ended: (end) => void ends.push(end),
+    });
+    transport.subscribe({ message: () => {}, closed: () => {} });
+    await time.advance(130);
+    // Without the 1001 of the core, which a WHATWG `WebSocket` refuses.
+    expect(closes).toStrictEqual([undefined]);
+    await time.advance(50);
+    await until(() => ends.length > 0);
+    expect(ends).toStrictEqual([{ code: 1006, clean: false, initiator: "network" }]);
+  });
+
+  it("are absent from a socket under Bun that only terminates", async () => {
+    stub({ Bun: {}, WebSocket: TerminateOnly });
+    const { socket, told } = await opened(globalClient(), "ws://127.0.0.1");
+    expect(socket.ping).toBeUndefined();
+    socket.terminate?.();
+    expect(told).toStrictEqual(["close:1006:false"]);
   });
 
   it.each([

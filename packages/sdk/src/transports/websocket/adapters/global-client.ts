@@ -110,9 +110,21 @@ export function globalTakesTls(scope: RuntimeScope): boolean {
 /** Whether a WHATWG `WebSocket` lets a script close with `code`. */
 const closable = (code: number): boolean => code === 1000 || (code >= 3000 && code <= 4999);
 
-/** Whether `ws` pings and terminates: on Bun, unless another class took the place of its own. */
-const isBunSocket = (ws: WhatwgSocket, scope: RuntimeScope): ws is BunSocket =>
-  scope.Bun !== undefined && typeof (ws as Partial<BunSocket>).ping === "function";
+/**
+ * What `ws` has beyond the WHATWG interface, on Bun alone. Each is read apart:
+ * another class may have taken the place of Bun's own, with one of them only.
+ */
+function bunMethods(
+  ws: WhatwgSocket,
+  scope: RuntimeScope,
+): Pick<ClientSocket, "ping" | "terminate"> {
+  if (scope.Bun === undefined) return {};
+  const { ping, terminate } = ws as Partial<BunSocket>;
+  return {
+    ...(typeof ping === "function" && { ping: () => ping.call(ws) }),
+    ...(typeof terminate === "function" && { terminate: () => terminate.call(ws) }),
+  };
+}
 
 /** The core socket of a WHATWG `WebSocket`, which keeps its events until the core listens. */
 function fromWhatwg(ws: WhatwgSocket, scope: RuntimeScope): ClientSocket {
@@ -139,9 +151,9 @@ function fromWhatwg(ws: WhatwgSocket, scope: RuntimeScope): ClientSocket {
     close: (code, reason) => (closable(code) ? ws.close(code, reason) : ws.close()),
     listen,
   };
-  if (!isBunSocket(ws, scope)) return socket;
-  ws.addEventListener("pong", () => tell((to) => to.pong()));
-  return Object.assign(socket, { ping: () => ws.ping(), terminate: () => ws.terminate() });
+  const methods = bunMethods(ws, scope);
+  if (methods.ping) (ws as BunSocket).addEventListener("pong", () => tell((to) => to.pong()));
+  return Object.assign(socket, methods);
 }
 
 /**

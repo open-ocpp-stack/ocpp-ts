@@ -25,8 +25,16 @@ async function connected(answers: boolean) {
   const server = createServer((socket) => {
     socket.on("error", () => {});
     socket.on("close", () => (dropped = true));
-    socket.once("data", (request) => {
-      const key = /^sec-websocket-key: (.*)$/im.exec(request.toString())![1]!.trim();
+    let held = Buffer.alloc(0);
+    let upgraded = false;
+    /** Answers the request in `held`, once whole. */
+    const upgrade = (): void => {
+      const end = held.indexOf("\r\n\r\n");
+      if (end < 0) return;
+      const request = held.subarray(0, end).toString();
+      held = held.subarray(end + 4);
+      upgraded = true;
+      const key = /^sec-websocket-key: (.*)$/im.exec(request)![1]!.trim();
       const accept = createHash("sha1")
         .update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
         .digest("base64");
@@ -34,13 +42,30 @@ async function connected(answers: boolean) {
         "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
           `Sec-WebSocket-Accept: ${accept}\r\nSec-WebSocket-Protocol: ocpp1.6\r\n\r\n`,
       );
-      // The station writes no CALL: each chunk is one control frame.
-      socket.on("data", ([first]) => {
+    };
+    /**
+     * Takes one whole frame off `held`. The station writes no CALL: each is a
+     * control frame, masked and of 125 bytes at most (RFC 6455 §5.5).
+     */
+    const frame = (): number | undefined => {
+      if (held.length < 2) return undefined;
+      const [first, second] = held as unknown as [number, number];
+      const size = 2 + 4 + (second & 0x7f);
+      if (held.length < size) return undefined;
+      held = held.subarray(size);
+      return first;
+    };
+    // TCP keeps no boundary: a chunk may hold several frames, or a part of one.
+    socket.on("data", (chunk) => {
+      held = Buffer.concat([held, chunk as Buffer]);
+      if (!upgraded) upgrade();
+      if (!upgraded) return;
+      for (let first = frame(); first !== undefined; first = frame()) {
         if (first === PING) {
           pings += 1;
           if (answers) socket.write(Buffer.from([0x8a, 0x00]));
         } else if (first === CLOSE) socket.end(Buffer.from([0x88, 0x02, 0x03, 0xe8]));
-      });
+      }
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
