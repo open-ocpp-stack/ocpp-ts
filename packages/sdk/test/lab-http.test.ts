@@ -166,6 +166,20 @@ describe("sendLabHttp", () => {
   });
 });
 
+describe("the times of the HTTP Lab", () => {
+  it("are the monotonic and the wall-clock ones of its clock", async () => {
+    const { clock, scheduler, advance } = createVirtualTime();
+    await advance(2000);
+    const times = { at: 2000, timestamp: "1970-01-01T00:00:02.000Z" };
+    const fetch: LabFetch = async () => new Response("ok");
+    const sent = await sendLabHttp({ url: "http://127.0.0.1/", fetch, clock, scheduler });
+    expect(sent.ok && [sent.value.request, sent.value.response]).toMatchObject([times, times]);
+    const server = createLabHttpServer({ clock, scheduler });
+    await server.handle({ method: "POST", url: "/", headers: [], body: new Uint8Array() });
+    expect(server.captured()).toMatchObject([times, times]);
+  });
+});
+
 describe("readLabSoapAction", () => {
   it("reads the action of SOAP 1.2, then of SOAP 1.1, from the headers only", () => {
     expect(

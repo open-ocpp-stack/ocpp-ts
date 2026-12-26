@@ -99,8 +99,8 @@ sends of the same id.
 ## Receiving and matching
 
 Each frame, in both directions, is captured with a `sequence` from 1, its
-`direction`, `at` (the monotonic `now()` of the clock: for durations, not a
-timestamp), its `kind` (`text`, `binary` or `oversized`,
+`direction`, `at` (the monotonic `now()` of the clock, for durations),
+`timestamp` (its wall-clock `date()`, in ISO 8601 and UTC), its `kind` (`text`, `binary` or `oversized`,
 a frame the runtime refused beyond `maxFrameBytes`), the text exactly as
 received and, when the text is a JSON array, a lenient `message` reading: the
 first member, the id when it is a string and the action of a CALL or SEND when
@@ -128,6 +128,34 @@ wait began: the capture cannot tell whether it matched. A `timeoutMs` that is
 not finite and above 0, or a `match` that is not a function, rejects with a
 `TypeError`. A `match` that throws rejects that wait with its error, clears its
 timer, and leaves every other wait and the socket untouched.
+
+## Tracing
+
+`onFrame`, an option of `connectLab` and `listenLab`, is called with every frame
+as it is captured, sent or received, once and in the order of `sequence`. A
+trace needs neither a loop on `next` nor the capture, whose bounds then only
+matter to the waits: a frame that the capture evicts was told before.
+
+```ts
+const trace: string[] = [];
+const result = await connectLab({
+  url,
+  client: wsClient(WebSocket),
+  protocols: ["ocpp1.6"],
+  onFrame: ({ timestamp, direction, text }) => {
+    if (text !== undefined) trace.push(`${timestamp} ${direction} ${text}`);
+  },
+});
+```
+
+`listenLab` calls it as `onFrame(frame, connection, info)`, with the `info` of
+`onConnection`. A station may get a frame before `connectLab` resolves. The
+listener only observes: what it throws, or a rejection of the promise that it
+returns, goes nowhere and changes neither the waits nor the socket. A frame that
+it sends is told once it has returned. The waits in flight take a frame before the
+listener is told of it: what it sends or closes then cannot change their outcome,
+and the code that awaits them runs after it. `closed` tells the end of the
+connection.
 
 ## Capture bounds
 
@@ -178,8 +206,8 @@ Deno do.
 
 Any status is an answer: `{ ok: true, value: { request, response } }`, each
 with its headers, `text()` (the body decoded leniently, a byte that is no UTF-8
-reads as U+FFFD), `bytes()` (a copy, byte for byte), and `at`, the clock
-reading. The failures are:
+reads as U+FFFD), `bytes()` (a copy, byte for byte), and `at` and `timestamp`,
+as a captured frame has them. The failures are:
 
 | Failure              | When                                                                                        |
 | -------------------- | ------------------------------------------------------------------------------------------- |

@@ -121,6 +121,41 @@ describe("a Lab station and a Lab CSMS", () => {
     expect(Object.isFrozen(second.ok && second.value.message?.value[3])).toBe(true);
   });
 
+  it("make a whole trace from their listeners alone, on each side", async () => {
+    const { server, url } = await loopback();
+    const csms: string[] = [];
+    const station: string[] = [];
+    later(
+      listenLab({
+        server,
+        // Sent at once: the station has it before `connectLab` resolves, or just after.
+        onConnection: (connection) => void connection.sendCall("Reset", {}, { messageId: "r" }),
+        onFrame: ({ direction, text, message }, connection, { path }) => {
+          csms.push(`${path} ${direction} ${text}`);
+          if (message?.messageId === "h") void connection.close();
+        },
+      }),
+    );
+    const result = await connectLab({
+      url: `${url}/LAB1`,
+      client,
+      protocols: ["ocpp1.6"],
+      onFrame: ({ direction, text, timestamp }) => {
+        expect(new Date(timestamp).toISOString()).toBe(timestamp);
+        station.push(`${direction} ${text}`);
+      },
+    });
+    const connection = unwrap(result);
+    expect((await connection.next({ timeoutMs: 1000 })).ok).toBe(true);
+    connection.sendCall("Heartbeat", {}, { messageId: "h" });
+    await connection.closed;
+    expect(station).toEqual(['received [2,"r","Reset",{}]', 'sent [2,"h","Heartbeat",{}]']);
+    expect(csms).toEqual([
+      '/LAB1 sent [2,"r","Reset",{}]',
+      '/LAB1 received [2,"h","Heartbeat",{}]',
+    ]);
+  });
+
   it("selects a subprotocol that is no OCPP token, or none", async () => {
     const csms = await labCsms(({ protocols }) => ({ accept: true, protocol: protocols.at(-1)! }));
     const station = await labStation(csms.url, ["ocpp1.6", "not-ocpp"]);

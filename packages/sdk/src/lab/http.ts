@@ -10,7 +10,7 @@ import {
   discardBody as discard,
   readBoundedBody as readBody,
 } from "../transports/http-body.js";
-import { createCapture } from "./capture.js";
+import { createCapture, timestampOf } from "./capture.js";
 import type { LabCaptureLimits, LabEntry, LabLost, LabWaitEnd, LabWaitOptions } from "./capture.js";
 
 /** A header as given or received: name and value, in order, repeats kept. */
@@ -232,6 +232,8 @@ export interface LabHttpSent {
   bytes(): Uint8Array;
   /** `clock.now()` when it was handed over. */
   readonly at: number;
+  /** The wall-clock time of the same moment, in ISO 8601 and UTC. */
+  readonly timestamp: string;
 }
 
 /** An answer, read whole. */
@@ -242,6 +244,8 @@ export interface LabHttpReceived {
   bytes(): Uint8Array;
   /** `clock.now()` once its body was read. */
   readonly at: number;
+  /** The wall-clock time of the same moment, in ISO 8601 and UTC. */
+  readonly timestamp: string;
 }
 
 export interface LabHttpExchange {
@@ -342,6 +346,7 @@ export async function sendLabHttp(
     headers: sentHeaders,
     ...body(sentBytes ?? new Uint8Array()),
     at: clock.now(),
+    timestamp: timestampOf(clock),
   });
   try {
     let response: LabFetchResponse;
@@ -406,6 +411,7 @@ export async function sendLabHttp(
       headers: receivedHeaders,
       ...body(read),
       at: clock.now(),
+      timestamp: timestampOf(clock),
     });
     return { ok: true, value: Object.freeze({ request, response: received }) };
   } finally {
@@ -583,7 +589,7 @@ const accepted: LabHttpAnswer = Object.freeze({ status: 202 });
 const noHeaders: readonly LabHttpHeader[] = Object.freeze([]);
 const empty = new Uint8Array();
 
-type Fields<T extends LabEntry> = Omit<T, "sequence" | "at">;
+type Fields<T extends LabEntry> = Omit<T, "sequence" | "at" | "timestamp">;
 
 /**
  * An HTTP endpoint for the Lab, bound to no socket: give its `listener` to a

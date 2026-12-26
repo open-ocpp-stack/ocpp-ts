@@ -6,7 +6,7 @@ import { DEFAULT_MAX_FRAME_BYTES } from "../transports/websocket/core/bridge.js"
 import type { ServerAdapter } from "../transports/websocket/core/server.js";
 import type { ConnectionInfo } from "../transports/websocket/core/socket.js";
 import { checkCaptureLimits, labConnection } from "./connection.js";
-import type { LabCaptureLimits, LabConnection } from "./connection.js";
+import type { LabCaptureLimits, LabConnection, LabFrame } from "./connection.js";
 
 /** What to answer a request to upgrade. */
 export type LabUpgradeAnswer =
@@ -37,6 +37,12 @@ export interface ListenLabOptions {
   readonly onConnection: (connection: LabConnection, info: ConnectionInfo) => unknown;
   /** An error of `onConnection`, with the connection it closed. Default: none kept. */
   readonly onError?: (error: unknown, connection: LabConnection) => void;
+  /**
+   * Each frame of each connection, sent or received, once and in the order of
+   * its `sequence`, even one the capture does not keep. It observes: what it
+   * throws, or a rejection of what it returns, goes nowhere, not to `onError`.
+   */
+  readonly onFrame?: (frame: LabFrame, connection: LabConnection, info: ConnectionInfo) => unknown;
   readonly limits?: LabCaptureLimits & { readonly maxFrameBytes?: number };
   /** Milliseconds a closing handshake may take: default 10,000. */
   readonly closeTimeoutMs?: number;
@@ -78,9 +84,12 @@ export function listenLab(options: ListenLabOptions): () => void {
   } = options;
   if (typeof onConnection !== "function") throw new TypeError("onConnection must be a function");
   if (typeof upgrade !== "function") throw new TypeError("upgrade must be a function");
-  const { onError } = options;
+  const { onError, onFrame } = options;
   if (onError !== undefined && typeof onError !== "function") {
     throw new TypeError("onError must be a function");
+  }
+  if (onFrame !== undefined && typeof onFrame !== "function") {
+    throw new TypeError("onFrame must be a function");
   }
   const maxFrameBytes = positive(
     "maxFrameBytes",
@@ -106,7 +115,13 @@ export function listenLab(options: ListenLabOptions): () => void {
       }
       request.accept(protocol, (socket) => {
         if (socket === undefined) return;
-        const connection = labConnection(socket, protocol ?? "", ports, options.limits);
+        const connection = labConnection(
+          socket,
+          protocol ?? "",
+          ports,
+          options.limits,
+          onFrame && ((frame, from) => onFrame(frame, from, socket.connection)),
+        );
         const failed = (error: unknown) => {
           void connection.close(1011);
           try {

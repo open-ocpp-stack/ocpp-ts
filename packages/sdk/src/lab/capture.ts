@@ -2,6 +2,7 @@
 // and received, what it lost per direction, and waits that say when they cannot
 // answer instead of answering wrong.
 import type { Result } from "../model/index.js";
+import { systemClock } from "../rpc/ports.js";
 import type { Clock, Scheduler } from "../rpc/ports.js";
 
 /** What every captured entry carries, in the order of its exchange. */
@@ -14,6 +15,26 @@ export interface LabEntry {
    * read: for durations, not a timestamp.
    */
   readonly at: number;
+  /** The wall-clock time of the same moment, `date()`, in ISO 8601 and UTC. It may go back. */
+  readonly timestamp: string;
+}
+
+/** The time of the clock, or of the system when the clock given gives none. */
+export function timestampOf(clock: Clock): string {
+  try {
+    return Date.prototype.toISOString.call(clock.date());
+  } catch {
+    return systemClock.date().toISOString();
+  }
+}
+
+/** Gives `entry` to a listener, whose throw or rejection goes nowhere. */
+async function tell<F>(listener: (entry: F) => unknown, entry: F): Promise<void> {
+  try {
+    await listener(entry);
+  } catch {
+    // A listener observes: the exchange goes on without it.
+  }
 }
 
 /**
@@ -87,7 +108,7 @@ export function checkCaptureLimits(limits: LabCaptureLimits | undefined) {
 }
 
 /** The fields of an entry its capture does not set, member by member of a union. */
-type EntryFields<F> = F extends unknown ? Omit<F, "sequence" | "at"> : never;
+type EntryFields<F> = F extends unknown ? Omit<F, "sequence" | "at" | "timestamp"> : never;
 
 type Stop<E> = { readonly ended: E } | LabCaptureOverflow | "timeout";
 type Outcome<F, E> = F | Stop<E>;
@@ -125,6 +146,8 @@ export interface Capture<F extends LabEntry, E> {
 export function createCapture<F extends LabEntry, E>(
   ports: { readonly clock: Clock; readonly scheduler: Scheduler },
   limits: LabCaptureLimits | undefined,
+  /** Given each entry once, in the order of the sequences, after the waits. */
+  listener?: (entry: F) => unknown,
 ): Capture<F, E> {
   const { maxFrames, maxBytes } = checkCaptureLimits(limits);
   // A ring: `kept[head]` is the oldest entry held; every slot before `head` is
@@ -140,6 +163,41 @@ export function createCapture<F extends LabEntry, E>(
   let cursor = 0;
   let ended: { readonly ended: E } | undefined;
   const waiters = new Set<Waiter<F>>();
+  // The listener may send, close or have an entry received at once. It runs after
+  // the waits, whose outcome it cannot change then. What is recorded while it runs,
+  // or while a predicate does, waits: it gets the entries in order, and is never
+  // entered again.
+  const untold: F[] = [];
+  let busy = false;
+  const thenTell = (entry: F, dispatch: () => void) => {
+    if (listener === undefined) return dispatch();
+    untold.push(entry);
+    if (busy) return dispatch();
+    busy = true;
+    try {
+      dispatch();
+    } finally {
+      for (let next = untold.shift(); next !== undefined; next = untold.shift()) {
+        void tell(listener, next);
+      }
+      busy = false;
+    }
+  };
+  /** Gives a received entry to the waits in flight. */
+  const dispatch = (entry: F) => {
+    for (const waiter of waiters) {
+      if (entry.sequence <= waiter.after) continue;
+      let matched: boolean;
+      try {
+        matched = waiter.match(entry);
+      } catch (error) {
+        // The caller's predicate: its error is that wait's, never the exchange's.
+        waiter.fail(error);
+        continue;
+      }
+      if (matched) waiter.settle(entry);
+    }
+  };
 
   const lose = (entry: F) => {
     lostCount[entry.direction] += 1;
@@ -163,7 +221,9 @@ export function createCapture<F extends LabEntry, E>(
 
   const record = (fields: EntryFields<F>, bytes: number): F => {
     sequence += 1;
-    const entry = Object.freeze({ sequence, at: ports.clock.now(), ...fields }) as F;
+    const { clock } = ports;
+    const times = { at: clock.now(), timestamp: timestampOf(clock) };
+    const entry = Object.freeze({ sequence, ...times, ...fields }) as F;
     if (bytes > maxBytes) {
       // Kept, it would leave a gap in the sequences: everything before goes too.
       while (head < kept.length) evict();
@@ -174,20 +234,9 @@ export function createCapture<F extends LabEntry, E>(
       sizes.push(bytes);
       keptBytes += bytes;
     }
-    if (entry.direction === "received") {
-      for (const waiter of waiters) {
-        if (entry.sequence <= waiter.after) continue;
-        let matched: boolean;
-        try {
-          matched = waiter.match(entry);
-        } catch (error) {
-          // The caller's predicate: its error is that wait's, never the exchange's.
-          waiter.fail(error);
-          continue;
-        }
-        if (matched) waiter.settle(entry);
-      }
-    }
+    thenTell(entry, () => {
+      if (entry.direction === "received") dispatch(entry);
+    });
     return entry;
   };
 

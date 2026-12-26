@@ -11,7 +11,7 @@ import type {
   ClientOutcome,
 } from "../transports/websocket/core/client.js";
 import { checkCaptureLimits, labConnection } from "./connection.js";
-import type { LabCaptureLimits, LabConnection } from "./connection.js";
+import type { LabCaptureLimits, LabConnection, LabFrame } from "./connection.js";
 
 export interface ConnectLabOptions {
   /** The whole URL, identity included: the Lab neither builds nor checks it. */
@@ -28,6 +28,13 @@ export interface ConnectLabOptions {
   /** Default 30,000; also bounds the closing handshake. */
   readonly handshakeTimeoutMs?: number;
   readonly limits?: LabCaptureLimits & { readonly maxFrameBytes?: number };
+  /**
+   * Each frame of the connection, sent or received, once and in the order of
+   * `sequence`, from the first one, which may come before `connectLab` resolves,
+   * and even one the capture does not keep. It observes: what it throws, or a
+   * rejection of what it returns, goes nowhere.
+   */
+  readonly onFrame?: (frame: LabFrame) => unknown;
   readonly clock?: Clock;
   readonly scheduler?: Scheduler;
   /** Gives the ids of `sendCall`. */
@@ -72,7 +79,11 @@ export function connectLab(
     scheduler = systemScheduler,
     ids = uuidIds,
     signal,
+    onFrame,
   } = options;
+  if (onFrame !== undefined && typeof onFrame !== "function") {
+    throw new TypeError("onFrame must be a function");
+  }
   if (typeof url !== "string") throw new TypeError("url must be a string");
   if (!Array.isArray(protocols) || !protocols.every((token) => typeof token === "string")) {
     throw new TypeError("protocols must be an array of strings");
@@ -109,7 +120,13 @@ export function connectLab(
           const ports = { clock, scheduler, ids, closeBoundMs: handshakeTimeoutMs };
           return finish({
             ok: true,
-            value: labConnection(outcome.socket, outcome.socket.protocol, ports, options.limits),
+            value: labConnection(
+              outcome.socket,
+              outcome.socket.protocol,
+              ports,
+              options.limits,
+              onFrame && ((frame) => onFrame(frame)),
+            ),
           });
         }
         case "http-status":
