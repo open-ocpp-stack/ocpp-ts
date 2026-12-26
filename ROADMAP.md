@@ -33,8 +33,8 @@ and [Deep verification](https://github.com/open-ocpp-stack/ocpp-ts/actions/runs/
 on that commit. The package remains private: this is a GitHub tag and prerelease,
 without an npm publication or release asset. The stable npm release remains
 with [#41](https://github.com/open-ocpp-stack/ocpp-ts/issues/41); later
-`0.0.1-alpha.N` prereleases go to npm under the `next` dist-tag, so that M5
-consumers install a versioned artifact
+`0.0.1-alpha.N` prereleases go to npm under the `next` dist-tag once the owner
+enables it, so that M5 consumers install a versioned artifact
 ([#338](https://github.com/open-ocpp-stack/ocpp-ts/issues/338)).
 
 The [runtime and interoperability matrix](docs/interop/README.md#supported-runtime-and-interoperability-matrix)

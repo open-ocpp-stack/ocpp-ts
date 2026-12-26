@@ -86,7 +86,8 @@ change alongside the version bump.
 
 ### Publishing a prerelease
 
-A `0.0.1-alpha.N` prerelease of the SDK goes to npm under the `next` dist-tag,
+A `0.0.1-alpha.N` prerelease of the SDK is a tag and a GitHub prerelease. It goes
+to npm only once the owner has enabled npm releases, under the `next` dist-tag,
 never `latest` (#338); the stable release is #41. The SOAP package stays
 private and is never published. Nothing reaches npm without a maintainer's
 2FA: GitHub enforces neither rulesets nor environment reviewers on this
@@ -100,7 +101,21 @@ install on a commit that must be on `main`, runs `check`, `test`, `build` and
 `release-<version>` for 90 days. npm records no provenance statement for a
 private repository: this artifact is the record of what was released.
 
-#### Every release after the first
+#### GitHub only, by default
+
+A pushed tag builds and verifies its commit, and sends nothing to npm, unless the
+repository variable `NPM_RELEASES` is `enabled`. The variable is absent today.
+Set it during the bootstrap below, and not before the OCA has clarified the
+redistribution of the schemas (owner's decision):
+
+```sh
+gh variable set NPM_RELEASES --body enabled
+```
+
+The tag `v0.0.1-alpha.4` carries an older workflow, which stages without asking.
+Do not run that workflow again on it, and do not move the tag.
+
+#### Every npm release after the first
 
 1. Merge the release pull request (the version in `packages/sdk/package.json`
    and `bun.lock`, CHANGELOG), and push the tag `v0.0.1-alpha.N` of its commit
@@ -119,18 +134,18 @@ private repository: this artifact is the record of what was released.
 A version that is staged but not approved is not on npm: a second run of the
 same tag stages it again. Reject the stale one.
 
-#### The first release (bootstrap)
+#### The first npm release (bootstrap)
 
 npm configures a trusted publisher only for a package that exists, and a
 trusted publisher that has not published within 48 hours of being added
 expires. So the first version is published by hand, from a tarball that the
 workflow built, and the trusted publisher is added only with the next release:
 
-No version is on npm yet. `0.0.1-alpha.1` to `.3` are git tags of earlier SDK
-states and never go to npm: `check-release-tag.mjs` refuses them, the manual run
-included. `0.0.1-alpha.4` is a GitHub prerelease only, tagged before any
-publication: the first version on npm is a later one. Nothing is published
-before the OCA has clarified the redistribution of the schemas (owner's decision).
+No version is on npm yet. `0.0.1-alpha.1` to `.4` are GitHub tags only and never
+go to npm: `check-release-tag.mjs` refuses them, the manual run included.
+`0.0.1-alpha.5` is the earliest eligible version, not necessarily the first one
+published. Nothing is published before the OCA has clarified the redistribution
+of the schemas (owner's decision).
 
 1. Merge the release pull request of the first version. Do not tag it yet.
 2. Run the workflow by hand on `main` (`gh workflow run release.yml --ref main`).
@@ -142,7 +157,8 @@ before the OCA has clarified the redistribution of the schemas (owner's decision
    npm publish open-ocpp-stack-ocpp-ts-0.0.1-alpha.N.tgz --tag next --access public
    ```
 
-4. Push the tag `v0.0.1-alpha.N` of the commit that run built. The workflow finds
+4. Set the variable `NPM_RELEASES` to `enabled`, then push the tag
+   `v0.0.1-alpha.N` of the commit that run built. The workflow finds
    the version on npm, stages nothing, and passes only if npm serves the tarball
    it rebuilds from the tag, byte for byte.
 5. When the next release is ready, and not before (48 hours), add the trusted

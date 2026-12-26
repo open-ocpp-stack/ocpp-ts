@@ -1,5 +1,7 @@
-// Stages the verified SDK tarball on npm under `next`, or checks that a version
-// already on npm is that tarball (#338). Writes the release evidence either way.
+// Describes the verified SDK tarball, and sends nothing to npm by default. Once
+// the owner has opened npm to releases, a tag stages that tarball under `next`,
+// or checks that a version already on npm is that tarball (#338). Writes the
+// release evidence in every case.
 //
 // Staged publishing puts nothing live: a maintainer approves the staged version
 // with 2FA on npm (`npm stage approve`), which is the protection of a release
@@ -8,7 +10,7 @@
 //
 // A version already on npm is the bootstrap one, published by hand before a
 // trusted publisher can be configured (CONTRIBUTING.md), from the tarball a
-// `--build-only` run of the workflow built and verified on main: its tag then
+// manual run of the workflow built and verified on main: its tag then
 // stages nothing, and passes only when the tarball built from the tagged commit
 // is byte for byte the one npm serves.
 import { spawnSync } from "node:child_process";
@@ -49,21 +51,30 @@ export function publishedIntegrity({ status, stdout, stderr }) {
 }
 
 /**
- * Stages the tarball, or checks the version npm already has.
+ * Whether a run may call npm: for a tag push only, and only once the repository
+ * variable `NPM_RELEASES` is `enabled`. A tag is a GitHub prerelease otherwise.
+ * @param {{ EVENT?: string, NPM_RELEASES?: string }} env
+ */
+export function npmEnabled({ EVENT, NPM_RELEASES }) {
+  return EVENT === "push" && NPM_RELEASES === "enabled";
+}
+
+/**
+ * Describes the tarball and, with `useNpm`, stages it, or checks the version npm already has.
  * @param {object} release
  * @param {string} release.tarball the path of the tarball package:verify checked
  * @param {string} release.version the version of the tag
  * @param {(args: string[]) => { status: number | null, stdout: string, stderr: string }} release.npm
- * @param {boolean} [release.buildOnly] describe the tarball, and call no npm command
+ * @param {boolean} [release.useNpm] without it, no npm command is called
  * @returns {{ outcome: "built" | "staged" | "already-published", digests: object, output?: string }}
  */
-export function release({ tarball, version, npm, buildOnly = false }) {
+export function release({ tarball, version, npm, useNpm = false }) {
   const expected = `open-ocpp-stack-ocpp-ts-${version}.tgz`;
   if (basename(tarball) !== expected) {
     throw new Error(`Expected the tarball ${expected}, got ${basename(tarball)}`);
   }
   const built = digests(readFileSync(tarball));
-  if (buildOnly) return { outcome: "built", digests: built };
+  if (!useNpm) return { outcome: "built", digests: built };
   const published = publishedIntegrity(
     npm(["view", `${NAME}@${version}`, "dist.integrity", "--json"]),
   );
@@ -90,9 +101,9 @@ function listFiles(tarball) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const [tarball, version, evidencePath, flag] = process.argv.slice(2);
-  if (!tarball || !version || !evidencePath || (flag !== undefined && flag !== "--build-only")) {
-    console.error("Usage: release-npm.mjs <tarball> <version> <evidence.json> [--build-only]");
+  const [tarball, version, evidencePath, ...rest] = process.argv.slice(2);
+  if (!tarball || !version || !evidencePath || rest.length > 0) {
+    console.error("Usage: release-npm.mjs <tarball> <version> <evidence.json>");
     process.exit(2);
   }
   const npm = (args) => {
@@ -100,7 +111,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     return { status, stdout, stderr };
   };
   try {
-    const result = release({ tarball, version, npm, buildOnly: flag === "--build-only" });
+    const result = release({ tarball, version, npm, useNpm: npmEnabled(process.env) });
     const { GITHUB_SHA, GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID } = process.env;
     const evidence = {
       package: NAME,
@@ -126,7 +137,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       `- files: ${evidence.files.length}, ${evidence.bytes} bytes`,
       "",
       {
-        built: "Nothing was sent to npm: this is the bootstrap tarball (CONTRIBUTING.md).",
+        built:
+          "Nothing was sent to npm: only a tag pushed while npm releases are enabled is (CONTRIBUTING.md).",
         staged:
           "Nothing is live yet: check `npm stage download` against these digests, then `npm stage approve <stage-id>` with 2FA.",
         "already-published": "The version npm serves is the tarball of this commit.",

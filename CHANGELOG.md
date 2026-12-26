@@ -35,7 +35,7 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 - A payload that is `null`, an array or a scalar has the code of a session in the validator too ([#429](https://github.com/open-ocpp-stack/ocpp-ts/issues/429)): `FormationViolation` on 1.6, `ProtocolError` on 2.x, category `structure`, where `validate` gave `TypeConstraintViolation`. Every mapping that the standard leaves open now has its reason, beside what four implementations do. See [validation](docs/validation.md#why-these-codes).
 - The wire inspector costs little more than the decoding on Node and Bun ([#416](https://github.com/open-ocpp-stack/ocpp-ts/issues/416)): 1.0 to 1.1 times `decodeFrame` on an 8 KB frame, where it cost 2.0 to 2.5 times. The runtime counts the bytes of `size`; the scan stays for browsers and for a text to cut. The observations are the same. See [wire inspection](docs/wire-inspection.md#cost).
 
-- `0.0.1-alpha.4` is not on npm, although its section says that it is the first version there ([#338](https://github.com/open-ocpp-stack/ocpp-ts/issues/338)): it is a GitHub prerelease only. The first version on npm is a later one, once the OCA has answered on the redistribution of the schemas.
+- `0.0.1-alpha.4` is not on npm, although its section says that it is the first version there ([#338](https://github.com/open-ocpp-stack/ocpp-ts/issues/338)): it is a GitHub prerelease only, as every `0.0.1-alpha.N` tag now is by default. The release workflow sends a tag to npm only once the owner has enabled it, after the OCA has answered on the redistribution of the schemas; `0.0.1-alpha.5` is the earliest version eligible.
 
 ### Fixed
 
