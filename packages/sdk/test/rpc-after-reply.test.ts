@@ -145,6 +145,35 @@ describe("the tasks of afterReply", () => {
 });
 
 describe("afterReply at the end of the connection", () => {
+  it("is told when a listener of the deadline ends the connection", async () => {
+    const x = openHandlers("1.6", "station", { handlers: { deadlineMs: 10 } });
+    const { outcomes, contexts } = told(x, () => {
+      contexts[0]?.signal.addEventListener("abort", x.disconnect);
+      return new Promise(() => {});
+    });
+    await x.receive(x.frame());
+    await x.time.advance(10);
+    expect(outcomes).toEqual([{ kind: "failed" }]);
+    contexts[0]?.afterReply((outcome) => void outcomes.push(outcome));
+    await x.time.advance(0);
+    expect(outcomes).toEqual([{ kind: "failed" }, { kind: "failed" }]);
+    expect(x.raws).toEqual([]);
+  });
+
+  it("is told whatever the listeners of the application stop", async () => {
+    const x = openHandlers("1.6", "station");
+    const outcomes: ReplyOutcome[] = [];
+    x.handle((_, { signal, afterReply }: HandlerContext) => {
+      signal.addEventListener("abort", (event) => event.stopImmediatePropagation());
+      afterReply((outcome) => void outcomes.push(outcome));
+      return new Promise(() => {});
+    });
+    await x.receive(x.frame());
+    x.disconnect();
+    await x.time.advance(0);
+    expect(outcomes).toEqual([{ kind: "failed" }]);
+  });
+
   it("is told at once of the handlers that it gives up, and of what they ask then", async () => {
     const link = createMemoryLink();
     const csms = createCsms({ offers: [offer16] });

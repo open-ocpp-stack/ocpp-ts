@@ -820,6 +820,8 @@ export function createInbound({
           emit({ type: "handler-error", reason: "deadline", messageId, action });
           await answered(fail(incoming));
         }),
+      // A message that the end of the connection gives up has no reply.
+      dropped: () => after.settle(lost),
     });
     tellAll?.(admission.kind === "admitted");
     if (admission.kind === "closed") return;
@@ -834,24 +836,10 @@ export function createInbound({
       return refuse(incoming, "InternalError");
     }
     const { entry } = admission;
-    const { signal } = entry;
-    let watched = false;
-    const afterReply = (task: AfterReplyTask): void => {
-      after.add(task);
-      if (watched) return;
-      watched = true;
-      // A message that the end of the connection gives up has no reply. The deadline
-      // aborts the signal too, and answers.
-      const end = (): void => {
-        if (ended()) after.settle(lost);
-      };
-      if (signal.aborted) end();
-      else signal.addEventListener("abort", end, { once: true });
-    };
     let answer: Answer | undefined;
     let due: boolean;
     try {
-      answer = await run(incoming, payload, entry, afterReply, invalidRequest);
+      answer = await run(incoming, payload, entry, after.add, invalidRequest);
     } finally {
       // Free again before the reply, which its receiver may answer at once.
       due = entry.settle();
