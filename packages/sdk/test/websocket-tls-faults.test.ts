@@ -75,8 +75,16 @@ describe("an SDK station over TLS, through the record relay", () => {
   // A stream that ends or resets in the handshake is a `network` failure: TLS
   // said nothing. A record TLS refuses is a `tls` failure of the protocol.
   it.each<readonly [string, RecordFault, object]>([
-    ["truncates the ServerHello", { kind: "truncate", bytes: 3 }, { kind: "network" }],
-    ["resets the stream at the ServerHello", { kind: "reset" }, { kind: "network" }],
+    [
+      "truncates the ServerHello",
+      { kind: "truncate", bytes: 3 },
+      { kind: "network", reason: "reset" },
+    ],
+    [
+      "resets the stream at the ServerHello",
+      { kind: "reset" },
+      { kind: "network", reason: "reset" },
+    ],
     [
       "sends plaintext HTTP in place of the ServerHello",
       { kind: "replace", bytes: Buffer.from("HTTP/1.1 400 Bad Request\r\n\r\n") },

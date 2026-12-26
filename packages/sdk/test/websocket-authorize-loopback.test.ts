@@ -166,7 +166,7 @@ describe("a profile 2 listener over ws", () => {
     const csms = await listening({ profile: 2 }, () => ({ ok: (asked += 1) > 0 }));
     expect(await station(csms.url, { profile: 1, password: KEY })).toStrictEqual({
       ok: false,
-      error: { kind: "network" },
+      error: { kind: "network", reason: "reset" },
     });
     await until(() => csms.told.length > 0);
     expect(csms.told).toMatchObject([

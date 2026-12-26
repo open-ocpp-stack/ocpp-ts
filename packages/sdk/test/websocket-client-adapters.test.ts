@@ -2,6 +2,8 @@
 // socket of each runtime tells the core, what it sends, and how a handshake
 // ends when the URL is refused or the station gives up.
 import { createHash } from "node:crypto";
+import { createServer as createTcpServer } from "node:net";
+import type { AddressInfo } from "node:net";
 import type { Duplex } from "node:stream";
 
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -11,7 +13,7 @@ import WebSocket, { WebSocketServer } from "ws";
 import { createStation, onEvent } from "../src/index.js";
 import type { EndpointEvent } from "../src/index.js";
 import { globalClient } from "../src/transports/websocket/adapters/global-client.js";
-import { wsClient } from "../src/transports/websocket/adapters/ws-client.js";
+import { networkReasonOf, wsClient } from "../src/transports/websocket/adapters/ws-client.js";
 import type { ClientAdapter, ClientOutcome } from "../src/transports/websocket/core/client.js";
 import { compressionOf } from "../src/transports/websocket/core/socket.js";
 import { close } from "../src/transports/websocket/close.js";
@@ -169,6 +171,49 @@ describe("the compression of the globalClient adapter", () => {
     if (outcome.kind !== "open") throw new Error(`Not opened: ${outcome.kind}`);
     expect(outcome.socket.extensions).toBeUndefined();
     expect(compressionOf(outcome.socket.extensions)).toStrictEqual({ compression: "unknown" });
+  });
+});
+
+describe("why the ws client adapter could not connect", () => {
+  /** A port of the loopback that no one listens to: the one that a server just left. */
+  async function freePort(): Promise<number> {
+    const server = createTcpServer();
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    await new Promise((resolve) => server.close(resolve));
+    return port;
+  }
+
+  it("is told by the code of the runtime, and never with its address", async () => {
+    const cut = createTcpServer((socket) => socket.once("data", () => socket.destroy()));
+    await new Promise<void>((resolve) => cut.listen(0, "127.0.0.1", resolve));
+    later(() => void cut.close());
+    const client = wsClient(WebSocket);
+    const attempt = (url: string) =>
+      new Promise<ClientOutcome>((resolve) => client.open(url, ["ocpp1.6"], limits, resolve));
+    expect(await attempt(`ws://127.0.0.1:${await freePort()}/`)).toStrictEqual({
+      kind: "network",
+      reason: "refused",
+    });
+    expect(await attempt(`ws://127.0.0.1:${(cut.address() as AddressInfo).port}/`)).toStrictEqual({
+      kind: "network",
+      reason: "reset",
+    });
+  });
+
+  it.each([
+    ["ECONNREFUSED", "refused"],
+    ["ENOTFOUND", "name-not-resolved"],
+    ["EAI_AGAIN", "name-not-resolved"],
+    ["EHOSTUNREACH", "unreachable"],
+    ["ENETUNREACH", "unreachable"],
+    ["ETIMEDOUT", "unreachable"],
+    ["ECONNRESET", "reset"],
+    ["EPIPE", "reset"],
+    ["EMFILE", undefined],
+    [undefined, undefined],
+  ])("reads the code %s as %s", (code, reason) => {
+    expect(networkReasonOf(code)).toBe(reason);
   });
 });
 

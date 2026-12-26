@@ -5,6 +5,7 @@ import type { HandshakeFailure } from "../rpc/handshake.js";
 import { systemClock, systemScheduler, uuidIds } from "../rpc/ports.js";
 import type { Clock, IdGenerator, Scheduler } from "../rpc/ports.js";
 import { DEFAULT_MAX_FRAME_BYTES } from "../transports/websocket/core/bridge.js";
+import { networkFailure } from "../transports/websocket/core/client.js";
 import type {
   ClientAdapter,
   ClientOpenOptions,
@@ -142,7 +143,7 @@ export function connectLab(
             },
           });
         default:
-          return finish({ ok: false, error: { kind: "network" } });
+          return finish({ ok: false, error: networkFailure(outcome) });
       }
     };
     let abort: (() => void) | undefined;

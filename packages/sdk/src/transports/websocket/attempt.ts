@@ -7,6 +7,7 @@ import type { EndpointInternals } from "../../rpc/endpoint.js";
 import type { HandshakeFailure } from "../../rpc/handshake.js";
 import { DEFAULT_MAX_FRAME_BYTES } from "./core/bridge.js";
 import type { SocketLimits } from "./core/bridge.js";
+import { networkFailure } from "./core/client.js";
 import type { ClientAdapter, ClientOpenOptions, ClientOutcome } from "./core/client.js";
 import { checkSelected } from "./core/subprotocol.js";
 import { openConnection } from "./open.js";
@@ -82,7 +83,7 @@ export function attemptConnection(
         case "http-status":
           return fail({ kind: "http-status", status: outcome.status });
         case "network":
-          return fail({ kind: "network" });
+          return fail(networkFailure(outcome));
         case "tls":
           return fail({ kind: "tls", reason: outcome.reason });
         case "upgraded": {

@@ -1,5 +1,6 @@
 // What a client adapter gives the core: the outcome of one handshake, which
 // the core checks. Typed structurally, importing no runtime.
+import type { HandshakeFailure, NetworkFailureReason } from "../../../rpc/handshake.js";
 import type { ClientSocket } from "./socket.js";
 
 /** How a handshake ended, as the runtime tells it, never with its message. */
@@ -23,8 +24,27 @@ export type ClientOutcome =
       readonly kind: "tls";
       readonly reason: "certificate" | "identity-mismatch" | "protocol";
     }
-  /** The connection failed, or the runtime cannot tell why. */
-  | { readonly kind: "network" };
+  /**
+   * The connection failed. `reason` says why, when the runtime tells it by a code:
+   * absent otherwise, never guessed. Any other value is dropped.
+   */
+  | { readonly kind: "network"; readonly reason?: NetworkFailureReason };
+
+const REASONS: ReadonlySet<unknown> = new Set<NetworkFailureReason>([
+  "refused",
+  "name-not-resolved",
+  "unreachable",
+  "reset",
+]);
+
+/** The failure of a `network` outcome: a reason of an adapter that is none is dropped. */
+export function networkFailure({
+  reason,
+}: ClientOutcome & { readonly kind: "network" }): HandshakeFailure & { readonly kind: "network" } {
+  return REASONS.has(reason) && reason !== undefined
+    ? { kind: "network", reason }
+    : { kind: "network" };
+}
 
 /** What a client adapter can do beyond the WHATWG `WebSocket`. Absent: it cannot. */
 export interface ClientCapabilities {

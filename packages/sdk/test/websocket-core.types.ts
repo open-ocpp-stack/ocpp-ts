@@ -56,6 +56,10 @@ export const withOther: HandshakeFailure = { kind: "duplicate-identity", connect
 // @ts-expect-error A failure carries no message of the runtime.
 export const withMessage: HandshakeFailure = { kind: "network", message: "ECONNRESET" };
 
+export const withReason: HandshakeFailure = { kind: "network", reason: "refused" };
+// @ts-expect-error A reason is one of a closed list.
+export const withCode: HandshakeFailure = { kind: "network", reason: "ECONNRESET" };
+
 // A WHATWG socket: no completion, no ping.
 export const whatwg: ClientSocket = {
   readyState: 1,

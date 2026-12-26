@@ -294,9 +294,21 @@ query or userinfo, the headers or the runtime's error message.
 | `duplicate-identity`   | the identity has a connection, and the listener refuses duplicates       |
 | `timeout`, `aborted`   | the handshake took longer than `handshakeTimeoutMs`, or was aborted      |
 | `limit`                | `handshakes`, `connections` or `kept`: see [limits](#limits)             |
-| `network`              | the connection failed, or the runtime cannot tell why                    |
+| `network`              | the connection failed, with a `reason` when the runtime tells it         |
 | `auth-refused`         | the Basic header or `authorize` refused the request (CSMS side)          |
 | `tls`                  | `certificate`, `identity-mismatch` or `protocol`: see below              |
+
+The `reason` of `network` is one of a closed list, read from the error code of the
+runtime and never from its message. Only `wsClient` gives it, and only when it knows
+the code: a WHATWG `WebSocket` tells nothing. It says what the runtime reported, and is
+no diagnosis of the server.
+
+| `reason`            | When                                                                                                            |
+| ------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `refused`           | nothing listens on the port, or a firewall refuses it                                                           |
+| `name-not-resolved` | the host name does not exist, or no name server answered                                                        |
+| `unreachable`       | there is no route to the host, or it did not answer the TCP connection in time                                  |
+| `reset`             | the connection was cut before the server answered the upgrade, as a CSMS does that refuses a client certificate |
 
 `duplicate-identity` and `auth-refused` are told on the CSMS side only: the
 station sees the 409 or the 401 as `http-status`. A station on `wsClient` gets
@@ -1253,6 +1265,7 @@ links the evidence for each runtime, adapter and pinned peer.
 | CSMS keepalive pings                                     | yes                      | -                                       | yes, by the SDK (`idleTimeout` 0)                                           | -                   |
 | Station `Authorization` header (profiles 1-2)            | yes                      | yes                                     | yes                                                                         | no (not probed)     |
 | Station TLS material (`ca`, `cert`, `key`, `servername`) | yes                      | no: profile 3 and `tls` need `wsClient` | yes                                                                         | no (not probed)     |
+| Why no connection was made                               | `network` and `reason`   | `network`                               | `network`                                                                   | `network`           |
 | Station TLS failures                                     | `tls` with its reason    | —                                       | `network`: the event has no code                                            | —                   |
 | CSMS tells `secure` (profiles 2-3)                       | yes, over `node:https`   | -                                       | yes, from the scheme `Bun.serve` gives                                      | -                   |
 | CSMS client certificate (profile 3)                      | yes, over `node:https`   | -                                       | no (bun#14097, #16834): profile 3 refuses all                               | -                   |
