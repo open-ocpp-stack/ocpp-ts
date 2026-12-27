@@ -504,6 +504,31 @@ describe("a write that never ends", () => {
     expect(error).not.toBeInstanceOf(NotTransmittedError);
   });
 
+  it("keeps the outcome unknown when the socket's proof comes after the write settled", async () => {
+    // A late proof does not undo what the bridge already told: the socket may
+    // have written part of the text before writeTimeoutMs or the close.
+    const late = async (
+      end: (socket: Fake, time: ReturnType<typeof createVirtualTime>) => Promise<void>,
+    ) => {
+      let done: ((error?: unknown) => void) | undefined;
+      const socket = stuck({ sendWithCompletion: (text, callback) => void (done = callback) });
+      const { time, transport } = bridge(socket, { writeTimeoutMs: 100 });
+      transport.subscribe(listen());
+      const written = transport.write("[1]").catch((e: unknown) => e);
+      await end(socket, time);
+      done?.(new NotTransmittedError("too late"));
+      const error = await written;
+      return error instanceof Error && !(error instanceof NotTransmittedError);
+    };
+    expect(await late((socket, time) => time.advance(100))).toBe(true);
+    expect(
+      await late(async (socket) => {
+        socket.peer.close(1006, false);
+        await settle();
+      }),
+    ).toBe(true);
+  });
+
   it("settles a write pending when the connection ends some other way", async () => {
     const outcomes = async (end: (socket: Fake, close: (code?: number) => void) => void) => {
       const socket = stuck();
