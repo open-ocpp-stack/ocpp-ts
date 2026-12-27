@@ -271,6 +271,7 @@ describe("the divergences of a hand-written schema set", () => {
               diagnostics: [
                 {
                   ...broken,
+                  expected: "date-time",
                   code: "TypeConstraintViolation",
                   rule: "dated",
                 },
