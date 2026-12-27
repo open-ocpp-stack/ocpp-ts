@@ -7,6 +7,8 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+## [0.0.1-alpha.6] - 2026-12-27
+
 ### Added
 
 - The interval of the pings of a station, changed without reconnecting ([#464](https://github.com/open-ocpp-stack/ocpp-ts/issues/464)): `setPingInterval(connection, ms)` of `/transports/websocket`, for a CSMS that sets `WebSocketPingInterval`. 0 stops the pings, and the next reconnections keep the interval. See [WebSocket](docs/websocket.md#liveness).
@@ -280,7 +282,8 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 - An in-memory transport and an external example that exchanges OCPP 1.6J BootNotification.
 - OCA provenance and capability data covering OCPP 1.6 JSON and SOAP, 2.0.1 JSON, and 2.1 JSON.
 
-[Unreleased]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.5...main
+[Unreleased]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.6...main
+[0.0.1-alpha.6]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.5...v0.0.1-alpha.6
 [0.0.1-alpha.5]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.4...v0.0.1-alpha.5
 [0.0.1-alpha.4]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.3...v0.0.1-alpha.4
 [0.0.1-alpha.3]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.2...v0.0.1-alpha.3
