@@ -5,16 +5,24 @@ and its opt-in OCPP-S codec in `packages/soap` ([SOAP codec](docs/soap.md)).
 The SDK supports Node.js 22.13+ within 22.x, Node.js 24.x and 26.x, and Bun
 1.5.0. The workspace and CI pin Node.js 26.15.1 for builds and tooling.
 
-The latest GitHub prerelease is
-[`v0.0.1-alpha.5`](https://github.com/open-ocpp-stack/ocpp-ts/releases/tag/v0.0.1-alpha.5):
-the TypeScript API work of M4.5, and what the first M5 prototypes lacked.
+The latest prerelease is
+[`v0.0.1-alpha.6`](https://github.com/open-ocpp-stack/ocpp-ts/releases/tag/v0.0.1-alpha.6),
+the first one on npm, under the `next` dist-tag:
+
+```sh
+npm install @open-ocpp-stack/ocpp-ts@next
+npm install @open-ocpp-stack/ocpp-ts-soap@next # OCPP 1.2, 1.5 and 1.6 over SOAP only
+```
+
+It has what the TCK prototype and the migration audit of the consumers found missing.
+The TypeScript API work of M4.5 is complete in
+[`v0.0.1-alpha.5`](https://github.com/open-ocpp-stack/ocpp-ts/releases/tag/v0.0.1-alpha.5).
 M4 (SOAP and Lab) is complete in
 [`v0.0.1-alpha.4`](https://github.com/open-ocpp-stack/ocpp-ts/releases/tag/v0.0.1-alpha.4),
 as M3 (WebSocket and observability) was in
 [`v0.0.1-alpha.3`](https://github.com/open-ocpp-stack/ocpp-ts/releases/tag/v0.0.1-alpha.3).
-None has an npm publication or attached artifact. Later prereleases go to npm,
-under the `next` dist-tag, once the owner enables it;
-see [publishing a prerelease](CONTRIBUTING.md#publishing-a-prerelease). See the [runtime and interoperability matrix](docs/interop/README.md#supported-runtime-and-interoperability-matrix)
+These three are GitHub prereleases only. The API may change from one prerelease to the
+next: pin the exact version. See [publishing a prerelease](CONTRIBUTING.md#publishing-a-prerelease). See the [runtime and interoperability matrix](docs/interop/README.md#supported-runtime-and-interoperability-matrix)
 for tested exchanges and limitations, and the [M4 handoff](ROADMAP.md#m4-execution-handoff)
 for the next SOAP and Lab work. No OCA certification is claimed.
 

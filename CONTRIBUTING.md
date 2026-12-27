@@ -88,9 +88,9 @@ change alongside the version bump.
 ### Publishing a prerelease
 
 A `0.0.1-alpha.N` prerelease is a tag and a GitHub prerelease of both packages,
-`@open-ocpp-stack/ocpp-ts` and `@open-ocpp-stack/ocpp-ts-soap`, in one version. It goes
-to npm only once the owner has enabled npm releases, under the `next` dist-tag,
-never `latest` (#338); the stable release is #41. The SOAP package
+`@open-ocpp-stack/ocpp-ts` and `@open-ocpp-stack/ocpp-ts-soap`, in one version. The owner
+enabled npm releases on 2026-12-27: it goes to npm under the `next` dist-tag,
+not `latest` (#338); the stable release is #41. The SOAP package
 stays an install of its own, but is released with the SDK, so that a consumer can
 migrate its SOAP too (owner's decision, 2026-12-26). Nothing reaches npm without a maintainer's
 2FA: the maintainers can bypass the ruleset of `main`, and no environment reviewer is
@@ -108,14 +108,14 @@ install on a commit that must be on `main`, runs `check`, `test`, `build` and
 version comes from trusted publishing. The first version, published by hand, has none:
 this artifact is the record of what was released.
 
-#### GitHub only, by default
+#### The switch of the npm releases
 
 A pushed tag builds and verifies its commit, and sends nothing to npm, unless the
-repository variable `NPM_RELEASES` is `enabled`. The variable is absent today.
-Set it during the bootstrap below:
+repository variable `NPM_RELEASES` is `enabled`. It is since
+2026-12-27. To go back to GitHub only, delete it:
 
 ```sh
-gh variable set NPM_RELEASES --body enabled
+gh variable delete NPM_RELEASES
 ```
 
 The tag `v0.0.1-alpha.4` carries an older workflow, which stages without asking.
@@ -146,17 +146,19 @@ stale one.
 
 npm configures a trusted publisher only for a package that exists, and a
 trusted publisher that has not published within 48 hours of being added
-expires. So the first version is published by hand, from a tarball that the
+expires. So the first version was published by hand, from a tarball that the
 workflow built, and the trusted publisher is added only with the next release:
+step 5 below is still to do.
 
-No version is on npm yet. The first one is to be `0.0.1-alpha.6` (owner's decision,
-2026-12-27). None was to go there before the library had every function
+The first version on npm is `0.0.1-alpha.6`, published on 2026-12-27 (owner's decision).
+npm also gave it the dist-tag `latest`, as the only version of each package. A
+later version staged under `next` does not move `latest`. No version was
+to go to npm before the library had every function
 that the simulator, the TCK and the gateway need to migrate to it (owner's decision,
 2026-12-26), a condition on the functions and not on finished migrations: the
 migration audit found five gaps, fixed in this version (#41, #461 to #464). `0.0.1-alpha.1` to `.4` are GitHub tags only and never
 go to npm: `check-release-tag.mjs` refuses them, the manual run included.
-`0.0.1-alpha.5` is the earliest version that the script accepts. The publication still
-waits for a CI run on the released commit. An answer of the OCA on
+`0.0.1-alpha.5` is the earliest version that the script accepts. An answer of the OCA on
 the redistribution of the schemas is no longer a condition (owner's decision,
 2026-12-26). The [notice](packages/sdk/provenance/NOTICE.md#redistribution) states
 the known terms and what the project has not cleared.
