@@ -202,6 +202,9 @@ divergence rules under these notices, and this record draws no legal conclusion.
 The maintainer decided on 2026-11-23 to ship both and accepted the same residual
 risk for both.
 
+On 2026-12-27, before the repository became public, the maintainer confirmed that both
+are published with it, and that the question is reviewed if someone objects.
+
 ### Consequences
 
 - Good, because every 1.2 and 1.5 schema is regenerated and compared with
