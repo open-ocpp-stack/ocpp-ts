@@ -149,12 +149,14 @@ trusted publisher that has not published within 48 hours of being added
 expires. So the first version is published by hand, from a tarball that the
 workflow built, and the trusted publisher is added only with the next release:
 
-No version is on npm yet, and none goes there before the library has every function
+No version is on npm yet. The first one is to be `0.0.1-alpha.6` (owner's decision,
+2026-12-27). None was to go there before the library had every function
 that the simulator, the TCK and the gateway need to migrate to it (owner's decision,
-2026-12-26). The condition is on the functions, not on finished migrations. `0.0.1-alpha.1` to `.4` are GitHub tags only and never
+2026-12-26), a condition on the functions and not on finished migrations: the
+migration audit found five gaps, fixed in this version (#41, #461 to #464). `0.0.1-alpha.1` to `.4` are GitHub tags only and never
 go to npm: `check-release-tag.mjs` refuses them, the manual run included.
-`0.0.1-alpha.5` is the earliest eligible version, not necessarily the first one
-published. It also waits for a CI run on the released commit. An answer of the OCA on
+`0.0.1-alpha.5` is the earliest version that the script accepts. The publication still
+waits for a CI run on the released commit. An answer of the OCA on
 the redistribution of the schemas is no longer a condition (owner's decision,
 2026-12-26). The [notice](packages/sdk/provenance/NOTICE.md#redistribution) states
 the known terms and what the project has not cleared.

@@ -2,8 +2,15 @@
 
 Prerelease for Node.js 22.13+ within 22.x, Node.js 24.x and 26.x, and Bun 1.5.0.
 The package includes versioned payload types, strict payload validation, an
-OCPP-J codec with passive inspection, a functional session API and an in-memory
-transport.
+OCPP-J codec with passive inspection, a functional session API, and WebSocket and
+in-memory transports. OCPP over SOAP is a package of its own,
+`@open-ocpp-stack/ocpp-ts-soap`.
+
+```sh
+npm install @open-ocpp-stack/ocpp-ts@next
+```
+
+The API may change from one prerelease to the next: pin the exact version.
 
 TypeScript 5.7 or later, with `strict` and NodeNext or Bundler resolution, reads its
 declarations ([details](https://github.com/open-ocpp-stack/ocpp-ts/blob/main/docs/package-boundaries.md#supported-typescript-versions)).

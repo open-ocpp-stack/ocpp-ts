@@ -110,7 +110,7 @@
       "exceptions": [
         {
           "chargeBoxId": "CP-12-CALLBACK",
-          "exceptionMessage": "org.apache.cxf.binding.soap.SoapFault: InternalError"
+          "exceptionMessage": "org.apache.cxf.binding.soap.SoapFault: InternalError: Refused by the interop harness"
         }
       ],
       "successResponses": [],
