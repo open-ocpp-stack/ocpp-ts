@@ -504,6 +504,37 @@ describe("a write that never ends", () => {
     expect(error).not.toBeInstanceOf(NotTransmittedError);
   });
 
+  it("keeps the outcome unknown when the socket's proof comes after the write settled", async () => {
+    // What is pinned is the outcome the caller sees: a late proof does not undo
+    // what the bridge already told, since the socket may have written part of
+    // the text before writeTimeoutMs or the close. A promise ignores a second
+    // settlement, so this cannot show that the bridge discards the callback;
+    // it shows that the write had settled before it came, and arms nothing.
+    const unknown = (error: unknown): boolean =>
+      error instanceof Error && !(error instanceof NotTransmittedError);
+    const late = async (
+      end: (socket: Fake, time: ReturnType<typeof createVirtualTime>) => Promise<void>,
+    ) => {
+      let done: ((error?: unknown) => void) | undefined;
+      const socket = stuck({ sendWithCompletion: (text, callback) => void (done = callback) });
+      const { time, transport } = bridge(socket, { writeTimeoutMs: 100 });
+      transport.subscribe(listen());
+      let outcome: unknown = "pending";
+      const written = transport.write("[1]").catch((e: unknown) => (outcome = e));
+      await end(socket, time);
+      await settle();
+      expect(unknown(outcome)).toBe(true);
+      done?.(new NotTransmittedError("too late"));
+      expect(unknown(await written)).toBe(true);
+      expect(time.pending).toBe(0);
+    };
+    await late((socket, time) => time.advance(100));
+    await late(async (socket) => {
+      socket.peer.close(1006, false);
+      await settle();
+    });
+  });
+
   it("settles a write pending when the connection ends some other way", async () => {
     const outcomes = async (end: (socket: Fake, close: (code?: number) => void) => void) => {
       const socket = stuck();

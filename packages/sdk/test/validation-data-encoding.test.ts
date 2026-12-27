@@ -107,6 +107,7 @@ describe("dataEncoding json on OCPP 1.6", () => {
         {
           instancePath: "/data/level",
           keyword: "maximum",
+          limit: 5,
           category: "value",
           code: "PropertyConstraintViolation",
         },

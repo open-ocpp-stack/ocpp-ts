@@ -321,6 +321,21 @@ v1.0, so do not rely on these verdicts.
   value of the payload. That of `required` also carries `missingProperty`, the name
   of the property that the object at its pointer lacks: two missing properties give
   two different diagnostics. The name comes from the schema, normative or registered.
+- A diagnostic also gives the value of the rule it breaks, read from the schema
+  (normative, registered or of a divergence rule), never from the payload (#475):
+  `expected` names the type of a `type` diagnostic (`integer`, `object`…) and the
+  format of a `format` one (`date-time`, `uri`); `limit` gives the bound of a
+  `maxLength`, `minItems`, `maxItems`, `minimum` or `maximum` diagnostic and the
+  step of a `multipleOf` one. An application can then say what to send instead,
+  for example `/duration must be an integer`, without reading the schema again.
+- An `enum` diagnostic gives no list of the allowed values, on purpose: OCPP 2.x
+  enumerations reach dozens of values, which would make every diagnostic, and
+  every message built from it, as long as the schema. An application that shows
+  them reads them from the schema at the diagnostic's pointer. `maxDepth` and
+  `maxIssues` give no `limit` either: they are the validator's own `limits`,
+  which the application set. Warnings of a divergence rule give neither member,
+  and session events keep leaving them out with `instancePath`: they carry only
+  the `keyword`, `category`, `code` and `rule` of each diagnostic.
 - A diagnostic of `additionalProperties` points at the object that has a property too
   many and does not name it, on purpose: the peer chooses that name, which can hold
   anything, at any length. Two of them on one object are the same. An application

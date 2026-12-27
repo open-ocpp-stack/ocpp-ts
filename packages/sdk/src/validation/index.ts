@@ -179,6 +179,18 @@ export interface ValidationDiagnostic<V extends Version> {
    * too many (`additionalProperties`) is not named: the peer chooses that name.
    */
   readonly missingProperty?: string;
+  /**
+   * Of a `type` diagnostic: the type the schema requires (`integer`, `string`…).
+   * Of a `format` one: the format the schema names (`date-time`, `uri`). Absent
+   * for any other keyword.
+   */
+  readonly expected?: string;
+  /**
+   * Of a `maxLength`, `minItems`, `maxItems`, `minimum` or `maximum` diagnostic:
+   * the schema's bound. Of a `multipleOf` one: the step. Absent for any other
+   * keyword, `enum` included.
+   */
+  readonly limit?: number;
   readonly category: DiagnosticCategory;
   readonly code: ValidationErrorCode<V>;
 }
@@ -437,6 +449,8 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
     keyword,
     rule,
     property,
+    expected,
+    limit,
     category: given,
   }: Issue): ValidationDiagnostic<V> & DivergenceDiagnostic => {
     const category = given ?? categorize(keyword, instancePath);
@@ -444,6 +458,8 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
       instancePath,
       keyword,
       ...(keyword === "required" && property !== undefined && { missingProperty: property }),
+      ...(expected !== undefined && { expected }),
+      ...(limit !== undefined && { limit }),
       category,
       code: codes[category],
       ...(rule !== undefined && { rule: rule.id }),

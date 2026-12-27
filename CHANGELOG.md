@@ -10,6 +10,7 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 ### Added
 
 - Validation without formats ([#476](https://github.com/open-ocpp-stack/ocpp-ts/issues/476)): `createValidator({ ..., formats: "ignore" })` leaves `date-time` and `uri` unchecked and judges the payload on every other rule, with the same diagnostics and codes. The default stays `"check"`, and an offer's validator always checks formats. See [Validation](docs/validation.md#strictness).
+- The value of the rule that a validation diagnostic breaks ([#475](https://github.com/open-ocpp-stack/ocpp-ts/issues/475)), read from the schema and never from the payload: `expected` names the type of a `type` diagnostic and the format of a `format` one, and `limit` gives the bound of a `maxLength`, `minItems`, `maxItems`, `minimum` or `maximum` diagnostic and the step of a `multipleOf` one. An `enum` diagnostic still gives no list of values. Session events leave both members out. See [Validation](docs/validation.md#bounds-and-diagnostics).
 
 ### Fixed
 

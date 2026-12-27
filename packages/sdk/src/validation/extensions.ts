@@ -394,6 +394,10 @@ export interface ExtensionIssue {
    * the second, and no diagnostic shows it.
    */
   readonly property?: string;
+  /** The schema's type name of a `type` issue, or format name of a `format` one. */
+  readonly expected?: string;
+  /** The schema's bound of a size or range issue, or the step of a `multipleOf` one. */
+  readonly limit?: number;
   /** Given by a binding check; else the category of `keyword`. */
   readonly category?: BindingDiagnostic["category"];
 }
@@ -407,6 +411,33 @@ const propertyOf = ({ keyword, params }: SchemaIssue): string | undefined => {
         ? params["additionalProperty"]
         : undefined;
   return typeof name === "string" ? name : undefined;
+};
+
+/**
+ * The schema's value an issue of the engine names, as `expected` or `limit`: the
+ * schema writes it, never the peer, so it reveals nothing of the payload.
+ */
+const constraintOf = ({ keyword, params }: SchemaIssue): { expected?: string; limit?: number } => {
+  let value: unknown;
+  switch (keyword) {
+    case "type":
+    case "format":
+      value = params[keyword];
+      return typeof value === "string" ? { expected: value } : {};
+    case "multipleOf":
+      value = params["multipleOf"];
+      break;
+    case "maxLength":
+    case "minItems":
+    case "maxItems":
+    case "minimum":
+    case "maximum":
+      value = params["limit"];
+      break;
+    default:
+      return {};
+  }
+  return typeof value === "number" ? { limit: value } : {};
 };
 
 const escapePointer = (key: string) => key.replaceAll("~", "~0").replaceAll("/", "~1");
@@ -426,6 +457,7 @@ export function issuesAt(
           instancePath: prefix + issue.instancePath,
           keyword: issue.keyword,
           ...(property !== undefined && { property }),
+          ...constraintOf(issue),
         };
       });
 }

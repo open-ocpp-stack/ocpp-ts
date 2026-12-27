@@ -50,9 +50,10 @@ const warning = (rule: string, instancePath: string, section: string) => ({
   category: "value",
   source: { document: spec15, section },
 });
-const broken = (instancePath: string, rule?: string) => ({
+const broken = (instancePath: string, limit: number, rule?: string) => ({
   instancePath,
   keyword: "maxLength",
+  limit,
   category: "value",
   code: "PropertyConstraintViolation",
   ...(rule !== undefined && { rule }),
@@ -376,7 +377,7 @@ describe("the divergences of a hand-written schema set", () => {
     });
     expect(block.validate("DataTransfer", "request", payload)).toMatchObject({
       ok: false,
-      error: { diagnostics: [broken("/vendorId", "custom")] },
+      error: { diagnostics: [broken("/vendorId", 1, "custom")] },
     });
   });
 });
@@ -526,8 +527,8 @@ describe("failures of the other layers", () => {
     },
   });
   const ruleIssues = [
-    broken("/messageId", "1.5-data-transfer-request-message-id"),
-    broken("/vendorId", "1.5-data-transfer-request-vendor-id"),
+    broken("/messageId", 50, "1.5-data-transfer-request-message-id"),
+    broken("/vendorId", 255, "1.5-data-transfer-request-vendor-id"),
   ];
   const missing = {
     instancePath: "",
@@ -541,7 +542,7 @@ describe("failures of the other layers", () => {
     const validator = validatorOf("1.5", { specificationDivergences: level, extensions });
     const refused = { vendorId, messageId, data };
     expect(validator.validate("DataTransfer", "request", refused)).toStrictEqual(
-      failure([broken("/data")]),
+      failure([broken("/data", 3)]),
     );
     expect(validator.safeParse("DataTransfer", "request", { vendorId, messageId })).toStrictEqual(
       failure([missing]),
@@ -552,13 +553,13 @@ describe("failures of the other layers", () => {
     const validator = validatorOf("1.5", { extensions, limits: { maxIssues: 1 } });
     expect(
       validator.validate("DataTransfer", "request", { vendorId, messageId, data }),
-    ).toStrictEqual(failure([broken("/data")]));
+    ).toStrictEqual(failure([broken("/data", 3)]));
   });
 
   it.each([
     [1, { data }, [ruleIssues[0], cut]],
     [2, { data }, [...ruleIssues, cut]],
-    [3, { data }, [...ruleIssues, broken("/data")]],
+    [3, { data }, [...ruleIssues, broken("/data", 3)]],
     [1, {}, [ruleIssues[0], cut]],
     [2, {}, [...ruleIssues, cut]],
     [3, {}, [...ruleIssues, missing]],
@@ -587,7 +588,7 @@ describe("failures of the other layers", () => {
     });
     const result = validator.validate("GetConfiguration", "response", { configurationKey });
     expect((result as { error: { diagnostics: unknown } }).error.diagnostics).toStrictEqual([
-      broken("/configurationKey/0/key", "1.5-get-configuration-response-configuration-key-key"),
+      broken("/configurationKey/0/key", 50, "1.5-get-configuration-response-configuration-key-key"),
       cut,
     ]);
   });
@@ -596,7 +597,7 @@ describe("failures of the other layers", () => {
     const validator = validatorOf("1.5", { specificationDivergences: "block", extensions });
     expect(() => validator.parse("DataTransfer", "request", { vendorId, messageId, data })).toThrow(
       expect.objectContaining({
-        failure: failure([...ruleIssues, broken("/data")]).error,
+        failure: failure([...ruleIssues, broken("/data", 3)]).error,
       }) as Error,
     );
   });
@@ -730,7 +731,8 @@ describe.each(divergenceCases)("$id", (entry) => {
   });
 
   it(`${id} at block: refused with one diagnostic`, () => {
-    const diagnostics = [{ instancePath, keyword, category, code, rule: id }];
+    const bound = entry.limit === undefined ? {} : { limit: entry.limit };
+    const diagnostics = [{ instancePath, keyword, ...bound, category, code, rule: id }];
     const result = at("block").validate(action, kind, payload);
     expect(result).toStrictEqual({
       ok: false,
@@ -807,7 +809,7 @@ describe("the RemoteStartTransaction connectorId of OCPP 1.2", () => {
     category: "value",
   };
   const presenceDiagnostic = { ...presence, code: "FormationViolation" };
-  const boundDiagnostic = { ...bound, code: "PropertyConstraintViolation" };
+  const boundDiagnostic = { ...bound, limit: 1, code: "PropertyConstraintViolation" };
   const valueLevels = [...levels, undefined];
   /** Both results of the request, at `level`, the second one with its value. */
   const resultsOf = (level: (typeof valueLevels)[number], value: object) => {
@@ -890,6 +892,7 @@ describe("the RemoteStartTransaction connectorId of OCPP 1.2", () => {
           {
             instancePath: "/connectorId",
             keyword: "type",
+            expected: "integer",
             category: "type",
             code: "TypeConstraintViolation",
           } as { readonly code: string },
