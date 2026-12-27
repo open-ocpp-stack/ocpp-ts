@@ -1,43 +1,48 @@
 # Merge policy
 
-How a change reaches `main`, what checks it, and what nothing enforces yet.
+How a change reaches `main`, what checks it, and what GitHub enforces.
 
 ## What is enforced today
 
-Nothing, by GitHub. The repository is private, in an organization on the Free
-plan. On 2026-11-24 at 18:06 UTC:
+The repository is public since 2026-12-27, and its ruleset `main` is active since that
+day. Read back with the API on 2026-12-27, it has every rule of
+[`.github/rulesets/main.json`](../.github/rulesets/main.json):
 
-| Request                                                       | Answer                                                                              |
-| ------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `GET /repos/open-ocpp-stack/ocpp-ts/rulesets`                 | 403, "Upgrade to GitHub Pro or make this repository public to enable this feature." |
-| `GET /repos/open-ocpp-stack/ocpp-ts/branches/main/protection` | 403, the same message                                                               |
+- no deletion, no force push and a linear history;
+- a pull request with one approval, from someone else than the last pusher, dismissed
+  by a push that changes the diff, and a squash merge only;
+- the checks `sdk`, `title`, `workflow-lint` and `sast` of GitHub Actions, on a branch
+  that is up to date.
 
-An organization has
-[rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets)
-and protected branches in its public repositories on the Free plan, and in its
-private ones on Team and Enterprise Cloud. So a red or unreviewed pull request can
-be merged, and both maintainers, who are administrators, can push to `main`,
-rewrite it or delete it. One force push happened on 2026-11-22 at 08:25 UTC
+**One difference with the file: it has a bypass.** The file has no bypass actor. The
+active ruleset lets the repository role 2 (`maintain`) bypass it, always. #467 was
+merged after the last change of the ruleset, without an approval and with its four
+required checks red, so the rules do not stop a maintainer who merges their own pull
+request. For the maintainers, the [interim policy](#interim-policy) is still a rule that
+people follow.
+
+Whether to remove the bypass depends on the review rule to settle with `shiv3`: without
+it, the owner cannot merge a pull request that they pushed and reviewed alone.
+[#109](https://github.com/open-ocpp-stack/ocpp-ts/issues/109) tracks that decision, and
+the [tests of the rules](#test-it-on-a-scratch-branch), which nobody has run yet.
+
+Before the ruleset, one force push of `main` happened on 2026-11-22 at 08:25 UTC
 (`02ddb1b` to `d433c7c`, activity API). Another one, on 2026-11-24 (`fad9320` to
 `7b54004`), is an exception that the owner decided: it gives the squash commits of
 #114 to #118 the author address of their sign-off. No tree and no message changed.
 
-[#109](https://github.com/open-ocpp-stack/ocpp-ts/issues/109) tracks the
-resolution: upgrade to Team, or make the repository public. The second one
-publishes the schemas too, so settle the legal risk of
-[ADR 0008](decisions/0008-derived-json-binding-for-ocpp-12-and-15.md) first. The ruleset
-to apply then is versioned: see [Apply the ruleset](#apply-the-ruleset).
-
 ## Interim policy
 
-These are rules that people follow. **They are not technical enforcement.**
+These are rules that people follow. While the ruleset has a bypass, **GitHub does not
+enforce them on a maintainer.**
 
 - Until the first distributable version, the owner (`juherr`) reviews every pull request, their own included, and gives the
   go-ahead for each merge. This is not an independent review. The owner decided it
   on 2026-11-24, after #115 to #118 were merged with the same go-ahead.
   The first distributable version is the first one on npm: a `0.0.1-alpha.N`
   prerelease under `next` counts (#338), and 0.1.0 is no longer the first.
-  A release is approved on npm, with 2FA, because GitHub enforces nothing here
+  A release is approved on npm, with 2FA, because GitHub does not require a second
+  person here yet
   ([Publishing a prerelease](../CONTRIBUTING.md#publishing-a-prerelease)).
 - From that version on, the other maintainer reviews, and the author does not merge
   an unreviewed pull request. Confirm this rule with `shiv3` before it applies.
@@ -96,13 +101,14 @@ What nothing checks:
 
 ## Squash
 
-Measured on 2026-11-24: merge commits, squash merges and rebase merges are all
-allowed. The default subject is `COMMIT_OR_PR_TITLE`, so a pull request of one
+Measured on 2026-12-27: the settings of the repository still allow merge commits,
+squash merges and rebase merges. The ruleset allows only a squash on `main`, except
+through its bypass. The default subject is `COMMIT_OR_PR_TITLE`, so a pull request of one
 commit lands the subject of that commit and not its title. The default message is
 `COMMIT_MESSAGES`.
 
-The intended settings, **to be applied** by a maintainer once the `title` job is on
-`main`:
+The intended settings, **not applied yet**, for an administrator to apply
+([#109](https://github.com/open-ocpp-stack/ocpp-ts/issues/109)):
 
 ```sh
 gh api --method PATCH repos/open-ocpp-stack/ocpp-ts \
@@ -162,7 +168,7 @@ Do not rewrite `main` to repair a red push check:
 
 ## Bypass, force push, deletion and review
 
-| Subject                     | Interim rule                                     | With the ruleset                                                                                                                                                                                                                 |
+| Subject                     | Interim rule                                     | Ruleset of the file                                                                                                                                                                                                              |
 | --------------------------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | bypass                      | none                                             | no bypass actor: an administrator who can bypass is not stopped by the mistake that the rules are for                                                                                                                            |
 | force push, deletion        | never on `main`                                  | refused, for administrators too                                                                                                                                                                                                  |
@@ -172,15 +178,18 @@ Do not rewrite `main` to repair a red push check:
 | code owners, review threads | none                                             | not required: there is no `CODEOWNERS` file, and with two maintainers the reviewer can withhold the approval                                                                                                                     |
 | renaming `main`             | agree on it first                                | [refused without a bypass](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets#block-force-pushes): disable the ruleset, rename, enable it |
 
-What the ruleset will not do:
+The last column is what `.github/rulesets/main.json` says. The active ruleset differs by
+its [bypass](#what-is-enforced-today).
+
+What the ruleset does not do:
 
 - Owners and administrators can still edit, disable or delete it. GitHub documents
   a [history](https://docs.github.com/en/enterprise-cloud@latest/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/managing-rulesets-for-a-repository#using-ruleset-history)
   of the changes for Enterprise Cloud only: do not count on a trace, read the
   ruleset back.
 - It requires an approval from someone else than the last pusher, so it blocks the
-  pull requests that the owner pushes and reviews alone. Settle the review rule with
-  `shiv3` before you apply it.
+  pull requests that the owner pushes and reviews alone, except through the bypass.
+  Settle the review rule with `shiv3` before you remove the bypass.
 - With two maintainers, an absent one blocks every merge. That is the price of an
   independent review. A merge without it starts with a visible decision to disable
   the ruleset, recorded on the pull request.
@@ -200,8 +209,8 @@ left as is.
 
 A required check is named after its job: `sdk`, not `CI / sdk`. On 2026-11-24 the
 check runs of a pull request of this repository were named that way and came from
-the GitHub Actions app, 15368. `title`, `workflow-lint`, `dependency-scan` and
-`sast` are still to be compared, on the first pull request that runs them.
+the GitHub Actions app, 15368. The names of `title`, `workflow-lint`, `dependency-scan`
+and `sast` were compared on 2026-12-27, on #468 and #469.
 
 `success`, `skipped` and `neutral`
 [all pass](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks),
@@ -221,7 +230,11 @@ again after the merge.
 
 ## Forks and Dependabot
 
-Forking is off. If it is opened one day, the checks use no secret.
+Anyone can fork a public repository. The checks use no secret, and GitHub gives none to
+the workflows of a pull request from a fork. By default, a maintainer
+[approves the runs](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository)
+of a first-time contributor: read the changes of `.github/` and `scripts/` first, since
+a pull request runs its own version of them.
 
 Dependabot pull requests get the same checks, without any secret, and the same
 review.
@@ -233,7 +246,7 @@ own commits.
 ## Stacked pull requests
 
 The ruleset targets `main` only. A pull request based on another branch runs the
-checks, because no branch filter limits them, but nothing will gate it until its
+checks, because no branch filter limits them, but nothing gates it until its
 base is `main`.
 
 1. Merge from the bottom to the top, each one into `main`. Never merge a pull
@@ -245,8 +258,8 @@ base is `main`.
    `git rebase --onto origin/main <last commit of the branch below>`. Do not use
    the merge commit of "Update branch": the checks cover every commit of the pull
    request, and that one has neither a sign-off nor a conventional header.
-3. The push runs the checks again. Once the ruleset is active, it requires the
-   up-to-date branch, and drops an approval whose diff changed.
+3. The push runs the checks again. The ruleset requires the up-to-date branch, and drops
+   an approval whose diff changed.
 
 After any change of base, `sdk` keeps its result for the old base: its sign-off,
 commit and patch-coverage checks did not see the commits between the new base and
@@ -264,8 +277,11 @@ checks on a change of base.
 
 ## Apply the ruleset
 
-`.github/rulesets/main.json` is **not applied**. It is the body of the
+`.github/rulesets/main.json` is the body of the
 [request that creates a ruleset](https://docs.github.com/en/rest/repos/rules#create-a-repository-ruleset).
+The ruleset `main` (id 30623493) exists since 2026-12-27, with a
+[bypass](#what-is-enforced-today) that the file does not have. The tests below have not
+been run.
 
 ### Test it on a scratch branch
 
@@ -318,6 +334,9 @@ branch, and the pull requests that are left.
 
 ### Apply it to main
 
+To remove the bypass, apply the file to the existing ruleset with the `PUT` request at
+the end of this section. The steps below create the ruleset from nothing.
+
 1. Compare the names and the app of the checks of a recent pull request with the
    file:
    `gh api repos/open-ocpp-stack/ocpp-ts/commits/<head>/check-runs --jq '.check_runs[] | [.name, .app.id] | @tsv'`.
@@ -336,8 +355,8 @@ branch, and the pull requests that are left.
    ```
 
 4. Record the results of the tests on
-   [#109](https://github.com/open-ocpp-stack/ocpp-ts/issues/109), and rewrite this
-   page: it must then describe the enforcement.
+   [#109](https://github.com/open-ocpp-stack/ocpp-ts/issues/109), and update
+   [what is enforced today](#what-is-enforced-today).
 
 To change it later, merge the change of the file, then
 `gh api --method PUT repos/open-ocpp-stack/ocpp-ts/rulesets/<id> --input .github/rulesets/main.json`

@@ -1,7 +1,7 @@
 # SDK test plan
 
-The [original inventory](https://app.notion.com/p/41f1c4daf27d818a9c8fd301a7d962a3)
-defines T01–T110. IDs remain stable. The table maps each case to evidence
+The original inventory, a page of the first specification,
+defined T01–T110. IDs remain stable. The table maps each case to evidence
 on `main` at the [migration baseline](../specification/README.md#implemented-on-main),
 commit `36d7604`, or to its next verification task. T01, T04, T15, T19, T27, T52,
 T54, T60, T66, T85 and T109 were reviewed after 0.0.1-alpha.1, and their links
@@ -56,7 +56,7 @@ tracks reproducible evidence and ties it to advertised behavior. See the
 and status definitions.
 
 Third-party tests are design references. The linked revisions were verified
-during migration. The Notion links originally named moving branches. Keep revision, path, license and
+during migration. The links of the Notion page named moving branches. Keep revision, path, license and
 attribution with any later adaptation. See [fixture inventory](../interop/fixtures.md),
 [interop notices](../interop/NOTICE.md) and
 [normative provenance](../normative-provenance.md).

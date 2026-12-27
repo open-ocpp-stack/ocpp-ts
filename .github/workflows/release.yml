@@ -4,8 +4,8 @@ name: Release
 # variable NPM_RELEASES is `enabled`: it then stages each tarball under the `next` dist-tag (#338), never `latest`: the stable release is
 # #41.
 #
-# Nothing goes live from here. GitHub enforces neither rulesets nor environment
-# reviewers on this private repository (docs/merge-policy.md), so the approval
+# Nothing goes live from here. The maintainers can bypass the ruleset of main, and no
+# environment reviewer is documented yet (docs/merge-policy.md), so the approval
 # of a release is npm's: a maintainer approves the staged version with 2FA.
 #
 # - A tag push builds and verifies the tagged commit, which must be on main,
@@ -32,7 +32,7 @@ jobs:
     permissions:
       contents: read
       # npm trusted publishing (OIDC): no long-lived token. The repository is
-      # private, so npm generates no provenance statement for it.
+      # public, so npm generates the provenance statement.
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

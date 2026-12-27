@@ -40,8 +40,9 @@ part of a message.
   the owner's `Signed-off-by` in each commit, beside the author's, with the
   owner's agreement, so that the default squash message keeps it.
 
-GitHub does not enforce these rules on this plan. The
-[merge policy](docs/merge-policy.md) gives the details and the ruleset to apply.
+A ruleset of GitHub enforces the approval, the required checks and the squash on `main`,
+but the maintainers can bypass it. The [merge policy](docs/merge-policy.md) gives the
+details.
 
 ## TypeScript
 
@@ -92,8 +93,9 @@ to npm only once the owner has enabled npm releases, under the `next` dist-tag,
 never `latest` (#338); the stable release is #41. The SOAP package
 stays an install of its own, but is released with the SDK, so that a consumer can
 migrate its SOAP too (owner's decision, 2026-12-26). Nothing reaches npm without a maintainer's
-2FA: GitHub enforces neither rulesets nor environment reviewers on this
-private repository ([merge policy](docs/merge-policy.md)), so the workflow only
+2FA: the maintainers can bypass the ruleset of `main`, and no environment reviewer is
+documented yet
+([merge policy](docs/merge-policy.md)), so the workflow only
 **stages** a version, and an owner approves it on npm.
 
 The `Release` workflow (`.github/workflows/release.yml`) builds from a clean
@@ -101,8 +103,10 @@ install on a commit that must be on `main`, runs `check`, `test`, `build` and
 `package:verify`, and keeps the two verified tarballs with their evidence (commit,
 `sha512` integrity, `sha256`, size and file list; `evidence.json` for the SDK,
 `evidence-soap.json` for the SOAP package) as the artifact
-`release-<version>` for 90 days. npm records no provenance statement for a
-private repository: this artifact is the record of what was released.
+`release-<version>` for 90 days. For a public repository, npm
+[generates a provenance statement](https://docs.npmjs.com/trusted-publishers) when a
+version comes from trusted publishing. The first version, published by hand, has none:
+this artifact is the record of what was released.
 
 #### GitHub only, by default
 
