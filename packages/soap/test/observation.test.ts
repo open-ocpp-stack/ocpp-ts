@@ -17,9 +17,10 @@ import {
   encodeSoapResponse,
   soapContentType,
 } from "../src/index.js";
-import type { SoapMessage } from "../src/index.js";
 import { createSoapCsms, createSoapStation, defineSoapOffer } from "../src/transport.js";
 import type { SoapHttpRequest } from "../src/transport.js";
+import { writeRequest } from "../src/codec.js";
+import { dialect as v15 } from "../src/v15.js";
 import { dialect } from "../src/v16.js";
 
 type Observed = Extract<SessionEvent, { type: "message-observed" }>;
@@ -73,9 +74,9 @@ function station(
   const replies: string[] = [];
   const fetch: SoapFetch = (_, init) => {
     sent.push(init.body);
-    const read = decodeSoap(dialect, init.body, { role: "csms" });
-    const { addressing } = (read as { value: Extract<SoapMessage, { kind: "request" }> }).value;
-    const { status, body, type } = reply(addressing.messageId);
+    // Not decoded: an unchecked request may be one that the codec refuses.
+    const messageId = /<a:MessageID[^>]*>([^<]+)</.exec(init.body)![1]!;
+    const { status, body, type } = reply(messageId);
     replies.push(body);
     const headers = { get: (name: string) => (name === "content-type" ? type : null) };
     return Promise.resolve({ status, headers, body: bodyOf(body) });
@@ -102,6 +103,18 @@ const booted = (relatesTo: string) => ({
       requester: "station",
       action: "BootNotification",
       payload: accepted,
+      addressing: { relatesTo },
+    }),
+  ),
+});
+const metered = (relatesTo: string) => ({
+  status: 200,
+  type: soapContentType(dialect.services.csms.operations.MeterValues!.response.action),
+  body: textOf(
+    encodeSoapResponse(dialect, {
+      requester: "station",
+      action: "MeterValues",
+      payload: {},
       addressing: { relatesTo },
     }),
   ),
@@ -277,6 +290,106 @@ describe("the messages of a SOAP endpoint", () => {
     expect(carried.failure?.diagnostics).toMatchObject([{ keyword: "maxLength" }]);
     await expect(carried.outcome).resolves.toMatchObject({ ok: true });
     expect(sent).toHaveLength(1);
+  });
+
+  it("are the messages that lack only what the WSDL requires", async () => {
+    const replies = [metered, booted];
+    const { session, handle, sent } = station((id) => replies.shift()!(id), "raw");
+    const timestamp = "2026-01-01T00:00:00Z";
+    const unsampled = { connectorId: 1, meterValue: [{ timestamp, sampledValue: [] }] };
+    const empty = submitUnchecked(session, "MeterValues", unsampled);
+    expect(empty.failure?.diagnostics).toMatchObject([
+      { instancePath: "/meterValue/0/sampledValue", keyword: "minOccurs" },
+    ]);
+    await expect(empty.outcome).resolves.toEqual({ ok: true, value: {} });
+    const absent = submitUnchecked(session, "BootNotification", { chargePointModel: "A" });
+    expect(absent.failure?.diagnostics).toMatchObject([
+      { instancePath: "/chargePointVendor", keyword: "minOccurs" },
+    ]);
+    await expect(absent.outcome).resolves.toMatchObject({ ok: true });
+    expect(sent).toHaveLength(2);
+    expect(JSON.stringify(sent[0])).toContain(
+      `<o:meterValue><o:timestamp>${timestamp}</o:timestamp></o:meterValue>`,
+    );
+    expect(JSON.stringify(sent[1])).not.toContain("chargePointVendor");
+
+    onCall(session, "Reset", () => uncheckedResponse({}));
+    const answer = await handle(requestOf().request);
+    expect(answer.status).toBe(200);
+    expect(answer.body).not.toContain("status");
+
+    // The strict functions refuse each: to read what was sent, to write it, and to call.
+    const paths = ["/meterValue/0/sampledValue", "/chargePointVendor", "/status"];
+    const read = [sent[0]!, sent[1]!, answer.body!].map((raw) =>
+      decodeSoap(dialect, raw, { role: "csms" }),
+    );
+    expect(read).toMatchObject(
+      paths.map((path) => ({ ok: false, error: { reason: "invalid-body", path } })),
+    );
+    const addressing = { messageId: "urn:a", to: "https://csms.example/ocpp" };
+    const from = { sender: "station", chargeBoxIdentity: "CP1", addressing } as const;
+    const written = [
+      encodeSoapRequest(dialect, { ...from, action: "MeterValues", payload: unsampled as never }),
+      encodeSoapRequest(dialect, {
+        ...from,
+        action: "BootNotification",
+        payload: { chargePointModel: "A" } as never,
+      }),
+      encodeSoapResponse(dialect, {
+        requester: "csms",
+        action: "Reset",
+        payload: {} as never,
+        addressing: { relatesTo: "urn:a" },
+      }),
+    ];
+    const error = { reason: "invalid-payload", constraint: "minOccurs" };
+    expect(written).toMatchObject(paths.map((path) => ({ ok: false, error: { ...error, path } })));
+    const strict = await call(session, "BootNotification", { chargePointModel: "A" } as never);
+    expect(strict).toMatchObject({ ok: false, error: { kind: "invalid-payload" } });
+    expect(sent).toHaveLength(2);
+  });
+
+  // `chargePointVendor` is missing from each.
+  it.each([
+    ["a value of another type", { chargePointModel: 1 }],
+    ["an element that the WSDL has not", { chargePointModel: "A", other: 1 }],
+    ["a text that XML cannot carry", { chargePointModel: "bell \u0007" }],
+  ])("are not those that lack an element and have %s", async (_, payload) => {
+    const { session, sent, trace } = station(booted, "raw");
+    const refused = submitUnchecked(session, "BootNotification", payload);
+    await expect(refused.outcome).resolves.toEqual({
+      ok: false,
+      error: { kind: "invalid-payload", failure: refused.failure },
+    });
+    expect(sent).toEqual([]);
+    expect(trace()).toEqual([]);
+  });
+
+  it("are not a reply that lacks an element and has one that the WSDL has not", async () => {
+    const { session, handle } = station(booted, "raw");
+    onCall(session, "Reset", () => uncheckedResponse({ other: 1 }));
+    const answer = await handle(requestOf().request);
+    expect(answer.status).toBe(500);
+    expect(answer.body).toContain("InternalError");
+  });
+
+  it("never lack a text, whose absence XML cannot tell from an empty one", () => {
+    const written = writeRequest(
+      v15,
+      {
+        sender: "station",
+        action: "MeterValues",
+        chargeBoxIdentity: "CP1",
+        payload: {
+          connectorId: 1,
+          values: [{ timestamp: "2026-01-01T00:00:00Z", value: [{}] }],
+        } as never,
+        addressing: { messageId: "urn:a", to: "https://csms.example/ocpp" },
+      },
+      true,
+    );
+    const error = { path: "/values/0/value/0/value", constraint: "minOccurs" };
+    expect(written).toMatchObject({ ok: false, error });
   });
 
   it("are the Faults that end a request without its reply", async () => {

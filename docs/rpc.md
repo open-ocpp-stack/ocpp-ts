@@ -1242,8 +1242,8 @@ end of the connection, then keeps the CALL from it. It is false without such a h
 refused for a [bound](#limits), whose `overload` event follows.
 
 Of `submitUnchecked`: the action must still be one that the session may send, and the payload one
-that the binding can carry: a plain object or `null` on JSON, the elements of the WSDL on SOAP. A
-payload that it cannot carry is not sent: the outcome is `transport` on JSON, and `invalid-payload` on
+that the binding can carry: a plain object or `null` on JSON, the elements of the WSDL on SOAP, where
+a required one may be absent and a required list empty, which XML writes alike. A payload that it cannot carry is not sent: the outcome is `transport` on JSON, and `invalid-payload` on
 SOAP, whose failure the operation has too. The response is validated, and an invalid one ends as
 `invalid-response`.
 
@@ -1274,8 +1274,9 @@ Of the replies that are not checked:
 - The code and the description may be any text, of any length. The details are a JSON object.
 - The binding must still carry the reply: a CALLRESULT of an array, a scalar or `null` on JSON, or an
   element that the WSDL has not on SOAP, is answered `InternalError`, with a `handler-error` event, as
-  is a text larger than [`maxBytes`](#bounds). On SOAP, the code is the reason of the Fault, and the
-  description and the details are not sent.
+  is a text larger than [`maxBytes`](#bounds). On SOAP, a response that lacks a required element is
+  sent without it. The code, then the description if there is one, are the reason of the Fault, and
+  the details are not sent.
 - They pass through the [middleware](#middleware) as outcomes of the kinds `unchecked-response` and
   `unchecked-call-error`, and keep the action of their CALL. [`message-observed`](#observed-messages)
   says `tolerated` for one that the session would have refused. No other event tells it.

@@ -1028,7 +1028,7 @@ describe("a request the channel is handed", () => {
     expect(fault).toMatchObject({ addressing: { relatesTo: `urn:uuid:${UUID}` } });
   });
 
-  it("maps any other CALLERROR to a Receiver Fault on HTTP 500, naming only its code", async () => {
+  it("maps any other CALLERROR to a Receiver Fault on HTTP 500, with its description", async () => {
     const { soap, session } = csms();
     onCall(session, "BootNotification", () =>
       callError("InternalError", "the peer said <secret>", {}),
@@ -1038,11 +1038,60 @@ describe("a request the channel is handed", () => {
     const fault = read(answer.body);
     expect(fault).toMatchObject({
       kind: "fault",
-      fault: { code: "Receiver", reasons: [{ text: "InternalError" }] },
+      fault: { code: "Receiver", reasons: [{ text: "InternalError: the peer said <secret>" }] },
     });
     // A known action without a handler is Receiver too (implementation policy).
     const unhandled = csms();
     expect((await unhandled.soap.request(requestOf())).status).toBe(500);
+  });
+
+  it.each([
+    ["PropertyConstraintViolation", "unknown connectorId 9", 400, "Sender"],
+    ["PropertyConstraintViolation", `<connectorId> & "9" > ']]>' é`, 400, "Sender"],
+    ["InternalError", "the connector is locked", 500, "Receiver"],
+  ] as const)(
+    "tells the caller of an SDK station the %s: %s",
+    async (code, text, status, faultCode) => {
+      const { soap, session } = csms();
+      onCall(session, "StatusNotification", () => callError(code, text, {}));
+      const peer = station();
+      const statuses: number[] = [];
+      peer.answers.push(async ({ request }) => {
+        const answer = await soap.request(request);
+        statuses.push(answer.status);
+        return response(answer.status, answer.body, answer.contentType);
+      });
+      const payload = { connectorId: 9, errorCode: "NoError", status: "Available" } as const;
+      expect(await call(peer.session, "StatusNotification", payload)).toEqual({
+        ok: false,
+        error: {
+          kind: "remote",
+          code: faultCode,
+          description: `${code}: ${text}`,
+          details: { subcodes: [] },
+        },
+      });
+      expect(statuses).toEqual([status]);
+    },
+  );
+
+  it.each([
+    ["has no description", () => callError("InternalError")],
+    ["has one that XML cannot carry", () => callError("InternalError", "bell \u0007")],
+    [
+      "is that of a handler that threw",
+      () => {
+        throw new Error("the peer said <secret>");
+      },
+    ],
+  ])("names only the code of a CALLERROR that %s", async (_, handler) => {
+    const { soap, session } = csms();
+    onCall(session, "BootNotification", handler);
+    const answer = await soap.request(requestOf());
+    expect(answer.status).toBe(500);
+    expect(read(answer.body)).toMatchObject({
+      fault: { code: "Receiver", reasons: [{ text: "InternalError" }] },
+    });
   });
 
   const refused: readonly [string, Request, string | undefined][] = [

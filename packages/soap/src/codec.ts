@@ -176,7 +176,12 @@ export interface SoapResponseOptions<
 export interface SoapFaultOptions {
   readonly code: SoapFaultCode;
   readonly subcodes?: readonly SoapQName[];
-  /** The `Reason/Text`. Never put a value the peer sent in it. */
+  /**
+   * The `Reason/Text`, which the peer reads and may log: what the application
+   * chose to tell it, as the description of a `callError`. Never put a secret in
+   * it, nor what the peer sent or an error says without having chosen it. The
+   * diagnostics of the SDK never go in it: its own Faults have constant reasons.
+   */
   readonly reason: string;
   /** Default `en`. */
   readonly lang?: string;
@@ -318,6 +323,18 @@ export function encodeSoapRequest<V extends SoapVersion, S extends Role, A exten
   dialect: SoapDialect<V>,
   options: SoapRequestOptions<V, S, A>,
 ): Result<string, SoapEncodeFailure> {
+  return writeRequest(dialect, options, false);
+}
+
+/**
+ * `encodeSoapRequest`, for the channel. `relaxed`: a required element the
+ * payload lacks, or whose list is empty, is left out instead of refused.
+ */
+export function writeRequest<V extends SoapVersion, S extends Role, A extends ActionOf<V, S>>(
+  dialect: SoapDialect<V>,
+  options: SoapRequestOptions<V, S, A>,
+  relaxed: boolean,
+): Result<string, SoapEncodeFailure> {
   const service = dialect.services[peerOf(options.sender)];
   const operation = Object.hasOwn(service.operations, options.action)
     ? service.operations[options.action]
@@ -350,6 +367,7 @@ export function encodeSoapRequest<V extends SoapVersion, S extends Role, A exten
     operation.request.element,
     operation.request.type,
     options.payload,
+    relaxed,
   );
 }
 
@@ -357,6 +375,15 @@ export function encodeSoapRequest<V extends SoapVersion, S extends Role, A exten
 export function encodeSoapResponse<V extends SoapVersion, S extends Role, A extends ActionOf<V, S>>(
   dialect: SoapDialect<V>,
   options: SoapResponseOptions<V, S, A>,
+): Result<string, SoapEncodeFailure> {
+  return writeResponse(dialect, options, false);
+}
+
+/** `encodeSoapResponse`, for the channel: `relaxed` as in `writeRequest`. */
+export function writeResponse<V extends SoapVersion, S extends Role, A extends ActionOf<V, S>>(
+  dialect: SoapDialect<V>,
+  options: SoapResponseOptions<V, S, A>,
+  relaxed: boolean,
 ): Result<string, SoapEncodeFailure> {
   const service = dialect.services[peerOf(options.requester)];
   const operation = Object.hasOwn(service.operations, options.action)
@@ -372,6 +399,7 @@ export function encodeSoapResponse<V extends SoapVersion, S extends Role, A exte
     operation.response.element,
     operation.response.type,
     options.payload,
+    relaxed,
   );
 }
 
@@ -509,12 +537,13 @@ function envelope(
   name: string,
   type: string,
   payload: unknown,
+  relaxed: boolean,
 ): Result<string, SoapEncodeFailure> {
   const texts = headers.join("");
   if (!isXmlText(texts)) return fail({ reason: "invalid-text" });
   let body: string;
   try {
-    body = writeComplex(service, name, type, payload, "");
+    body = writeComplex(service, name, type, payload, "", relaxed);
   } catch (error) {
     if (error instanceof EncodeError) {
       const { reason, path, constraint } = error;
@@ -541,6 +570,7 @@ function writeComplex(
   type: string,
   value: unknown,
   path: string,
+  relaxed: boolean,
 ): string {
   const fields = service.types[type]!;
   if (!isRecord(value)) throw new EncodeError("invalid-payload", path, "type");
@@ -549,27 +579,28 @@ function writeComplex(
       throw new EncodeError("invalid-payload", pointer(path, key), "element");
     }
   }
+  // Never relaxed: its one required field is its text, whose absence XML cannot tell from "".
   if (fields.some((field) => field.text)) return writeSimpleContent(fields, name, value, path);
   let content = "";
   for (const field of fields) {
     const member = Object.hasOwn(value, field.name) ? value[field.name] : undefined;
     const at = pointer(path, field.name);
     if (member === undefined) {
-      if (field.optional) continue;
+      if (field.optional || relaxed) continue;
       throw new EncodeError("invalid-payload", at, "minOccurs");
     }
     if (field.list) {
       if (!Array.isArray(member)) throw new EncodeError("invalid-payload", at, "type");
-      if (member.length === 0 && !field.optional) {
+      if (member.length === 0 && !field.optional && !relaxed) {
         throw new EncodeError("invalid-payload", at, "minOccurs");
       }
       // An index, not `forEach`: a hole of a sparse array is a missing item.
       for (let index = 0; index < member.length; index += 1) {
-        content += writeField(service, field, member[index], pointer(at, index));
+        content += writeField(service, field, member[index], pointer(at, index), relaxed);
       }
     } else if (Array.isArray(member)) {
       throw new EncodeError("invalid-payload", at, "maxOccurs");
-    } else content += writeField(service, field, member, at);
+    } else content += writeField(service, field, member, at, relaxed);
   }
   return `<o:${name}>${content}</o:${name}>`;
 }
@@ -603,9 +634,15 @@ function writeSimpleContent(
   return `<o:${name}${attributes}>${content}</o:${name}>`;
 }
 
-function writeField(service: SoapService, field: SoapField, value: unknown, path: string): string {
+function writeField(
+  service: SoapService,
+  field: SoapField,
+  value: unknown,
+  path: string,
+  relaxed: boolean,
+): string {
   if (Object.hasOwn(service.types, field.type)) {
-    return writeComplex(service, field.name, field.type, value, path);
+    return writeComplex(service, field.name, field.type, value, path, relaxed);
   }
   return element(`o:${field.name}`, writeText(field, value, path));
 }
@@ -667,6 +704,19 @@ export function decodeSoap(
   text: string,
   options: SoapDecodeOptions,
 ): Result<SoapMessage, SoapDecodeFailure> {
+  return readSoap(dialect, text, options, false);
+}
+
+/**
+ * `decodeSoap`, for the channel. `relaxed`: a required element that is absent is
+ * left out of the payload instead of refused, to read back what `writeRequest` wrote.
+ */
+export function readSoap(
+  dialect: SoapDialect,
+  text: string,
+  options: SoapDecodeOptions,
+  relaxed: boolean,
+): Result<SoapMessage, SoapDecodeFailure> {
   const limits = { ...DEFAULT_LIMITS };
   for (const name of Object.keys(DEFAULT_LIMITS) as (keyof typeof DEFAULT_LIMITS)[]) {
     const limit = options.limits?.[name] ?? DEFAULT_LIMITS[name];
@@ -688,7 +738,7 @@ export function decodeSoap(
   try {
     return {
       ok: true,
-      value: decodeEnvelope(dialect, read.value, options.role, faultActions),
+      value: decodeEnvelope(dialect, read.value, options.role, faultActions, relaxed),
     };
   } catch (error) {
     if (!(error instanceof DecodeError)) throw error;
@@ -709,6 +759,7 @@ function decodeEnvelope(
   root: XmlElement,
   role: Role,
   faultActions: readonly string[],
+  relaxed: boolean,
 ): SoapMessage {
   if (root.local === "Envelope" && root.uri === SOAP11_NAMESPACE) {
     throw refuse("version-mismatch", undefined, "VersionMismatch");
@@ -738,7 +789,7 @@ function decodeEnvelope(
   }
   if (header !== undefined) checkEnvelopeAttributes(header);
   try {
-    return decodeBody(dialect, header, body, role, faultActions);
+    return decodeBody(dialect, header, body, role, faultActions, relaxed);
   } catch (error) {
     if (error instanceof DecodeError) error.reply = replyOf(header, dialect.services[role]);
     throw error;
@@ -768,6 +819,7 @@ function decodeBody(
   body: XmlElement,
   role: Role,
   faultActions: readonly string[],
+  relaxed: boolean,
 ): SoapMessage {
   checkEnvelopeAttributes(body);
   const [content, ...extra] = body.children;
@@ -815,7 +867,7 @@ function decodeBody(
   ) {
     throw refuse("action-mismatch", "Action");
   }
-  const payload = readComplex(service, content, found.shape.type, "");
+  const payload = readComplex(service, content, found.shape.type, "", relaxed);
   if (request !== undefined) {
     if (headers.messageId === undefined) throw refuse("invalid-header", "MessageID");
     if (headers.chargeBoxIdentity === undefined)
@@ -1066,7 +1118,13 @@ function readFault(fault: XmlElement): SoapFault {
   };
 }
 
-function readComplex(service: SoapService, element: XmlElement, type: string, path: string) {
+function readComplex(
+  service: SoapService,
+  element: XmlElement,
+  type: string,
+  path: string,
+  relaxed: boolean,
+) {
   const fields = service.types[type]!;
   if (fields.some((field) => field.text)) return readSimpleContent(fields, element, path);
   if (element.attributes.size > 0 || !isWhitespace(element.text)) {
@@ -1083,12 +1141,14 @@ function readComplex(service: SoapService, element: XmlElement, type: string, pa
         ? pointer(pointer(path, field.name), items.length)
         : pointer(path, field.name);
       if (child.uri !== service.namespace) throw refuse("invalid-body", where);
-      items.push(readField(service, field, child, where));
+      items.push(readField(service, field, child, where, relaxed));
       at += 1;
       if (!field.list && items.length > 1) throw refuse("invalid-body", pointer(path, field.name));
     }
     if (items.length === 0) {
-      if (!field.optional) throw refuse("invalid-body", pointer(path, field.name));
+      if (!field.optional && !relaxed) {
+        throw refuse("invalid-body", pointer(path, field.name));
+      }
       continue;
     }
     result[field.name] = field.list ? items : items[0];
@@ -1121,9 +1181,15 @@ function readSimpleContent(fields: readonly SoapField[], element: XmlElement, pa
   return result;
 }
 
-function readField(service: SoapService, field: SoapField, element: XmlElement, path: string) {
+function readField(
+  service: SoapService,
+  field: SoapField,
+  element: XmlElement,
+  path: string,
+  relaxed: boolean,
+) {
   if (Object.hasOwn(service.types, field.type)) {
-    return readComplex(service, element, field.type, path);
+    return readComplex(service, element, field.type, path, relaxed);
   }
   if (element.children.length > 0 || element.attributes.size > 0) {
     throw refuse("invalid-body", path);

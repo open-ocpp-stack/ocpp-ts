@@ -299,7 +299,7 @@ export function createEngine({
    * an invalid payload is told, and not refused; one that cannot be encoded is.
    */
   function prepare(message: ActionMessage, unchecked = false): Prepared {
-    const encoded = channel.encode(message);
+    const encoded = channel.encode(message, unchecked);
     const kind = message.kind === "call" ? "request" : "send";
     if (!encoded.ok) {
       const failure = refusedBy(encoded.error, message.action, kind);

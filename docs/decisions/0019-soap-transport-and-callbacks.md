@@ -325,6 +325,21 @@ Chosen by the owner on 2026-12-20 (#55), when the sessions gained OCPP 1.2 and 1
 - The idle bound of D2 reads the `heartbeatInterval` of a 1.2 or 1.5
   BootNotification answer, the `interval` of a 1.6 one.
 
+### Amendment: the description of a CALLERROR (2026-12-26)
+
+The migration audit of the simulator
+([#462](https://github.com/open-ocpp-stack/ocpp-ts/issues/462)) found that the text a handler gives
+to `callError` reached a peer on OCPP-J and was lost on SOAP.
+
+- **The reason of the Fault has it.** It is the code, then `: ` and the description:
+  `InternalError: the connector is locked`. A Fault has no place of its own for the OCPP-J code, which
+  the reason keeps first. The details are still not sent.
+- **"No peer content in the reason" is now about the SDK.** The CALLERRORs that the session makes by
+  itself have an empty description, a handler that throws included, and the Faults of the channel have
+  constant reasons. What a handler writes there is the application's, as on OCPP-J.
+- **A description that XML cannot carry** (a control character, a lone surrogate) is dropped, and the
+  Fault names the code alone: the peer still gets its answer.
+
 ### Consequences
 
 - Good: the SOAP package is the only new code a SOAP consumer installs; handlers and

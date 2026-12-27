@@ -28,9 +28,10 @@ import {
   cxfFaultAction,
   decodeSoap,
   encodeSoapFault,
-  encodeSoapRequest,
-  encodeSoapResponse,
+  readSoap,
   soapContentType,
+  writeRequest,
+  writeResponse,
 } from "./codec.js";
 import type {
   SoapEncodeFailure,
@@ -42,6 +43,7 @@ import type {
 } from "./codec.js";
 import { diagnosticOf } from "./validation.js";
 import type { SoapDialect } from "./dialect.js";
+import { isXmlText } from "./xml.js";
 
 /** What the channel hands the injected `fetch`: redirects are never followed. */
 export interface SoapFetchInit {
@@ -437,7 +439,7 @@ export function createSoapChannel(options: SoapChannelOptions): SoapChannel {
       verdict: "valid",
     });
 
-  /** A Fault this side answers with, never naming what the peer sent. */
+  /** A Fault this side answers with. `reason` never names what the peer sent, unless a handler gave it. */
   function fault(
     code: SoapFaultCode,
     reason: string,
@@ -448,29 +450,31 @@ export function createSoapChannel(options: SoapChannelOptions): SoapChannel {
     const action =
       subcodes[0] === INVALID_ADDRESSING ? WSA_ADDRESSING_FAULT_ACTION : WSA_FAULT_ACTION;
     const body = encodeSoapFault({ code, subcodes, reason, addressing, action });
-    // The reasons and subcodes are this module's constants.
+    // Each reason is XML text, and the subcodes are this module's constants.
     if (!body.ok) throw new Error("A Fault of the channel could not be encoded");
     return { status: statusOf(code), contentType: soapContentType(action), body: body.value };
   }
 
   function encodeCall(
     message: Extract<OutboundMessage, { kind: "call" }>,
+    unchecked: boolean,
   ): Result<EncodedMessage, unknown> {
     const target = destination();
     if (target === undefined) {
       return { ok: false, error: new NotTransmittedError("No callback address is accepted") };
     }
     const soapId = soapMessageId(message.messageId);
-    const raw = encodeSoapRequest(dialect, {
+    const request = {
       sender: role,
       action: message.action as never,
       chargeBoxIdentity: identity,
       payload: message.payload as never,
       addressing: { messageId: soapId, to: target.url, ...(from !== undefined && { from }) },
-    });
+    };
+    const raw = writeRequest(dialect, request, unchecked);
     if (!raw.ok) return { ok: false, error: refusalOf(raw.error) };
     // What the peer reads, which the engine checks: not the caller's object.
-    const read = decodeSoap(dialect, raw.value, { role: peer });
+    const read = readSoap(dialect, raw.value, { role: peer }, unchecked);
     if (!read.ok || read.value.kind !== "request") return { ok: false, error: read };
     const meta = new CallMeta(message.action, soapId, target.url);
     const envelope = envelopeOf(read.value);
@@ -492,6 +496,7 @@ export function createSoapChannel(options: SoapChannelOptions): SoapChannel {
 
   function encodeReply(
     message: Extract<OutboundMessage, { kind: "result" | "error" }>,
+    unchecked: boolean,
   ): Result<EncodedMessage, unknown> {
     const waiting = pending.get(message.messageId);
     if (waiting === undefined) {
@@ -500,19 +505,23 @@ export function createSoapChannel(options: SoapChannelOptions): SoapChannel {
     const addressing = replyAddressing(waiting.messageId);
     if (message.kind === "error") {
       const code = SENDER_CODES.has(message.code) ? "Sender" : "Receiver";
-      // The OCPP-J code alone: its description may hold the peer's content.
-      const answer = fault(code, message.code, addressing);
+      // A Fault has no place of its own for the OCPP-J code: the reason starts with it.
+      // What XML cannot carry of a description is dropped with it, never the reply.
+      const described = message.description !== "" && isXmlText(message.description);
+      const reason = described ? `${message.code}: ${message.description}` : message.code;
+      const answer = fault(code, reason, addressing);
       const meta = new ReplyMeta(answer.status, WSA_FAULT_ACTION);
       return { ok: true, value: { raw: answer.body, payload: {}, meta, envelope: { addressing } } };
     }
-    const raw = encodeSoapResponse(dialect, {
+    const response = {
       requester: peer,
       action: waiting.action as never,
       payload: message.payload as never,
       addressing,
-    });
+    };
+    const raw = writeResponse(dialect, response, unchecked);
     if (!raw.ok) return { ok: false, error: raw.error };
-    const read = decodeSoap(dialect, raw.value, { role: peer });
+    const read = readSoap(dialect, raw.value, { role: peer }, unchecked);
     if (!read.ok || read.value.kind !== "response") return { ok: false, error: read };
     const meta = new ReplyMeta(200, own.operations[waiting.action]!.response.action);
     const envelope = envelopeOf(read.value);
@@ -704,10 +713,12 @@ export function createSoapChannel(options: SoapChannelOptions): SoapChannel {
   }
 
   const channel: Channel = {
-    encode(message): Result<EncodedMessage, unknown> {
+    encode(message, unchecked = false): Result<EncodedMessage, unknown> {
       try {
-        if (message.kind === "call") return encodeCall(message);
-        if (message.kind === "result" || message.kind === "error") return encodeReply(message);
+        if (message.kind === "call") return encodeCall(message, unchecked);
+        if (message.kind === "result" || message.kind === "error") {
+          return encodeReply(message, unchecked);
+        }
         return { ok: false, error: new Error(`OCPP-S has no ${message.kind}`) };
       } catch (error) {
         return { ok: false, error };
