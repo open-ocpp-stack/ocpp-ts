@@ -20,6 +20,11 @@ export interface SchemaCompilerOptions {
   /** Draft assumed for a schema document without `$schema`. */
   readonly defaultDraft?: SchemaDraft;
   /**
+   * `"ignore"` leaves every `format` keyword unevaluated; an unknown format is
+   * still refused at compile time. Default `"check"`.
+   */
+  readonly formats?: FormatPolicy;
+  /**
    * Deepest instance nesting level that is validated, the root being level 0.
    * An object or array nested deeper is not descended into and yields one
    * `maxDepth` issue at its pointer. Positive integer, default
@@ -35,6 +40,9 @@ export interface SchemaCompilerOptions {
    */
   readonly maxIssues?: number;
 }
+
+/** Whether `format` keywords are evaluated. */
+type FormatPolicy = "check" | "ignore";
 
 /** Default {@link SchemaCompilerOptions.maxDepth}. */
 export const DEFAULT_MAX_DEPTH = 64;
@@ -98,13 +106,18 @@ function selectDraft(schema: object, defaultDraft: SchemaDraft | undefined): Sch
 /**
  * Creates a compiler with its own cache; compilers share no state.
  *
- * @throws TypeError when `maxDepth` or `maxIssues` is not a positive integer.
+ * @throws TypeError when `maxDepth` or `maxIssues` is not a positive integer,
+ * or `formats` is neither `"check"` nor `"ignore"`.
  */
 export function createSchemaCompiler(options: SchemaCompilerOptions = {}): SchemaCompiler {
   const limits = {
     maxDepth: positiveInteger("maxDepth", options.maxDepth, DEFAULT_MAX_DEPTH),
     maxIssues: positiveInteger("maxIssues", options.maxIssues, DEFAULT_MAX_ISSUES),
   };
+  const formats = options.formats === undefined ? "check" : options.formats;
+  if (formats !== "check" && formats !== "ignore") {
+    throw new TypeError(`formats must be "check" or "ignore", got ${JSON.stringify(formats)}`);
+  }
   const cache = new WeakMap<object, SchemaValidator>();
   return {
     compile(schema) {
@@ -118,6 +131,7 @@ export function createSchemaCompiler(options: SchemaCompilerOptions = {}): Schem
         schema,
         (root) => selectDraft(root, options.defaultDraft),
         limits,
+        formats === "check",
       );
       cache.set(schema as object, validator);
       return validator;

@@ -1,6 +1,7 @@
 # Validation
 
-`/validation` checks OCPP-J messages of one version, strictly. It returns the
+`/validation` checks OCPP-J messages of one version, strictly by default
+(`formats: "ignore"` is the one opt-in, see [Strictness](#strictness)). It returns the
 OCPP error code a receiver would answer with; it sends nothing. Answering a
 CALL, a CALLRESULT or a SEND is the job of a [session](rpc.md).
 
@@ -27,13 +28,13 @@ its registration asks for it on OCPP 1.6, and the CustomData
 
 ## Contracts
 
-| Call                                    | Returns                              | Throws                                                                                                                                                                                                |
-| --------------------------------------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `authorizeAction(input, options?)`      | `Result<void, AuthorizationFailure>` | `TypeError`: non-string action, unknown version, frame or role, a binding the version does not have, `send` before 2.1, a refused registered action                                                   |
-| `validator.validate(a, k, p, context?)` | `Result<void, ValidationFailure>`    | `TypeError`: non-string action, unknown kind, `send` before 2.1, malformed `context`                                                                                                                  |
-| `validator.safeParse(a, k, p)`          | `Result<payload, ValidationFailure>` | same as `validate`                                                                                                                                                                                    |
-| `validator.parse(a, k, p)`              | the payload, unchanged and typed     | same, plus `ValidationError` (carries `.failure`) when invalid                                                                                                                                        |
-| `createValidator(options)`              | a frozen `Validator`                 | `TypeError`: schema set of another version, limit not a positive integer, a refused extension (see Extensions), a refused `specificationDivergences` level, malformed `divergences` in the schema set |
+| Call                                    | Returns                              | Throws                                                                                                                                                                                                                                            |
+| --------------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `authorizeAction(input, options?)`      | `Result<void, AuthorizationFailure>` | `TypeError`: non-string action, unknown version, frame or role, a binding the version does not have, `send` before 2.1, a refused registered action                                                                                               |
+| `validator.validate(a, k, p, context?)` | `Result<void, ValidationFailure>`    | `TypeError`: non-string action, unknown kind, `send` before 2.1, malformed `context`                                                                                                                                                              |
+| `validator.safeParse(a, k, p)`          | `Result<payload, ValidationFailure>` | same as `validate`                                                                                                                                                                                                                                |
+| `validator.parse(a, k, p)`              | the payload, unchanged and typed     | same, plus `ValidationError` (carries `.failure`) when invalid                                                                                                                                                                                    |
+| `createValidator(options)`              | a frozen `Validator`                 | `TypeError`: schema set of another version, limit not a positive integer, `formats` neither `"check"` nor `"ignore"`, a refused extension (see Extensions), a refused `specificationDivergences` level, malformed `divergences` in the schema set |
 
 - An unknown action is a failure, never a throw: any string is accepted as an
   action, `toString` and `__proto__` included.
@@ -248,7 +249,8 @@ throws a `TypeError`.
 - No version conversion: a 2.0.1 validator knows no 2.1 action, and
   `authorizeAction` refuses an action of another version as `unknown-action`.
 - No lenient admission: a payload is checked as received, with no type
-  coercion and no property the schema forbids. `createValidator` takes no
+  coercion and no property the schema forbids. Leaving formats unchecked, below,
+  relaxes no other rule. `createValidator` takes no
   compatibility profile: only sessions run
   [their rules](rpc.md#compatibility), on every version a session has.
 - A 1.2 or 1.5 JSON session runs the profiles of its offer or its connection,
@@ -259,6 +261,17 @@ throws a `TypeError`.
   application renames the property itself before it calls a 1.5 validator.
 - [`multipleOf`](#multipleof) is the exception: it has a deliberate tolerance and three
   numeric limits.
+- Formats are checked by default. `createValidator({ ..., formats: "ignore" })`
+  leaves every `format` keyword (`date-time`, `uri`) unevaluated, in the normative
+  schemas, in those of the extension registries and in the specification
+  divergence rules, and judges the payload on
+  every other rule, with the same diagnostics and codes (#476). It is for a
+  consumer that observes a peer rather than refusing it, such as a test tool
+  that must see what a CSMS does after a malformed date. The option is on the
+  public `/validation` entry because it relaxes no protocol rule of a session:
+  an offer's validator always checks formats, and `defineOffer` takes no such
+  option. A consumer that needs both levels creates two validators. A format the
+  engine does not know is still refused when the schema is compiled.
 
 ## `multipleOf`
 
@@ -308,6 +321,21 @@ v1.0, so do not rely on these verdicts.
   value of the payload. That of `required` also carries `missingProperty`, the name
   of the property that the object at its pointer lacks: two missing properties give
   two different diagnostics. The name comes from the schema, normative or registered.
+- A diagnostic also gives the value of the rule it breaks, read from the schema
+  (normative, registered or of a divergence rule), never from the payload (#475):
+  `expected` names the type of a `type` diagnostic (`integer`, `object`…) and the
+  format of a `format` one (`date-time`, `uri`); `limit` gives the bound of a
+  `maxLength`, `minItems`, `maxItems`, `minimum` or `maximum` diagnostic and the
+  step of a `multipleOf` one. An application can then say what to send instead,
+  for example `/duration must be an integer`, without reading the schema again.
+- An `enum` diagnostic gives no list of the allowed values, on purpose: OCPP 2.x
+  enumerations reach dozens of values, which would make every diagnostic, and
+  every message built from it, as long as the schema. An application that shows
+  them reads them from the schema at the diagnostic's pointer. `maxDepth` and
+  `maxIssues` give no `limit` either: they are the validator's own `limits`,
+  which the application set. Warnings of a divergence rule give neither member,
+  and session events keep leaving them out with `instancePath`: they carry only
+  the `keyword`, `category`, `code` and `rule` of each diagnostic.
 - A diagnostic of `additionalProperties` points at the object that has a property too
   many and does not name it, on purpose: the peer chooses that name, which can hold
   anything, at any length. Two of them on one object are the same. An application

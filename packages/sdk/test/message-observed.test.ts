@@ -364,6 +364,27 @@ describe.each(["1.6", "2.0.1", "2.1"] as const)("the verdict on a CALL, on %s", 
     expect(JSON.stringify(seen)).not.toMatch(/instancePath|Sideways|secret/);
   });
 
+  // The value of a broken rule is the schema's (#475), but an event keeps only the
+  // fields it names: a field added to diagnostics later reaches no event unseen.
+  it("tells each diagnostic by its keyword, category and code alone", async () => {
+    const station = peer(version, "station", { observation: "metadata" });
+    const refusals: unknown[] = [];
+    onEvent(station.session, "invalid-payload", (event) => void refusals.push(event));
+    await station.receive([2, "a", "Reset", { type: 1 }]);
+    const [seen] = station.trace();
+    const told = [
+      (seen!.verdict as unknown as { failure: { diagnostics: object[] } }).failure.diagnostics,
+      (refusals[0] as { failure: { diagnostics: object[] } }).failure.diagnostics,
+    ];
+    for (const diagnostics of told) {
+      expect(diagnostics.map((diagnostic) => Object.keys(diagnostic).sort())).toEqual([
+        ["category", "code", "keyword"],
+        ["category", "code", "keyword"],
+      ]);
+    }
+    expect(JSON.stringify(told)).not.toMatch(/expected|limit/);
+  });
+
   it("is tolerated when a handler takes it, or when it was sent unchecked", async () => {
     const station = peer(version);
     onInvalidCall(station.session, () => accepted);
