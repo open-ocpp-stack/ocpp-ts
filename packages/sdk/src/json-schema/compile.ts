@@ -43,6 +43,8 @@ interface DocumentContext {
   readonly root: SchemaObject;
   readonly definitions: Map<string, Check>;
   readonly maxDepth: number;
+  /** Whether a `format` keyword is evaluated; it is still checked as a keyword. */
+  readonly checkFormats: boolean;
 }
 
 const KEYWORDS = new Set([
@@ -408,11 +410,13 @@ function compileNode(schema: unknown, pointer: string, context: DocumentContext)
       throw invalid("format", `one of ${Object.keys(FORMATS).join(", ")}`);
     }
     const schemaPath = at("format");
-    checks.push((value, path, state) => {
-      if (typeof value === "string" && !test(value)) {
-        fail(state, path, schemaPath, "format", { format });
-      }
-    });
+    if (context.checkFormats) {
+      checks.push((value, path, state) => {
+        if (typeof value === "string" && !test(value)) {
+          fail(state, path, schemaPath, "format", { format });
+        }
+      });
+    }
   }
 
   if (has("definitions")) {
@@ -484,12 +488,18 @@ export function compileDocument(
   root: unknown,
   selectDraft: (root: SchemaObject) => unknown,
   limits: ValidationLimits,
+  checkFormats = true,
 ): SchemaValidator {
   if (!isPlainObject(root)) {
     throw new TypeError("Schema at # must be a plain object");
   }
   selectDraft(root);
-  const context: DocumentContext = { root, definitions: new Map(), maxDepth: limits.maxDepth };
+  const context: DocumentContext = {
+    root,
+    definitions: new Map(),
+    maxDepth: limits.maxDepth,
+    checkFormats,
+  };
   const check = compileNode(root, "#", context);
   rejectReferenceCycles(root);
   return (instance) => {

@@ -6,7 +6,10 @@
  * The entry point loads no schema: pass the set of one version, imported
  * from `./validation/v12`, `./validation/v15`, `./validation/v16`,
  * `./validation/v201` or `./validation/v21`. A validator checks payloads of
- * that version only, with no version conversion and no lenient admission.
+ * that version only, with no version conversion and no lenient admission. It
+ * is strict by default: `formats: "ignore"` is an explicit opt-in that leaves
+ * `date-time` and `uri` unchecked for a standalone validator, and keeps every
+ * other rule. A session's validator, that of its offer, always checks formats.
  *
  * The OCPP 1.2 and 1.5 specifications and WSDLs disagree on some points. The
  * schemas derive from the WSDLs, with one addition from the specification: the
@@ -121,6 +124,15 @@ export interface ValidatorOptions<
    * since a warning always names a rule.
    */
   readonly limits?: { readonly maxDepth?: number; readonly maxIssues?: number };
+  /**
+   * Whether `format` keywords (`date-time`, `uri`) are evaluated, in every schema
+   * of this validator: the normative ones and those of the extension registries.
+   * `"ignore"` judges a payload on every other rule, with the same diagnostics
+   * and codes, for a consumer that observes a peer rather than refusing it. A
+   * consumer that needs both creates two validators. An offer's validator always
+   * checks them. Default `"check"`.
+   */
+  readonly formats?: "check" | "ignore";
   /**
    * Extension registries, copied and frozen at creation. An action name of
    * the version's catalog is refused: extensions never override a normative
@@ -376,7 +388,8 @@ export interface Validator<V extends Version, X extends ActionDescriptor = never
  * `"ignore"`, which does not read them.
  *
  * @throws TypeError when the schema set belongs to another version, a limit
- * is not a positive integer, `specificationDivergences` is not a level of OCPP
+ * is not a positive integer, `formats` is neither `"check"` nor `"ignore"`,
+ * `specificationDivergences` is not a level of OCPP
  * 1.2 or 1.5 or is given to another version, the `divergences` of the set are
  * malformed (not checked at `"ignore"`), or an extension registration is malformed,
  * duplicated, names a catalog action, belongs to a registry the version has no
@@ -394,14 +407,19 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
     );
   }
   const level = divergenceLevel(version, options.specificationDivergences);
-  const compiler = createSchemaCompiler({ ...options.limits });
+  // One policy for every compiler of this validator, the divergence rules' included.
+  const compilerOptions = {
+    ...options.limits,
+    ...(options.formats !== undefined && { formats: options.formats }),
+  };
+  const compiler = createSchemaCompiler(compilerOptions);
   const maxDepth = options.limits?.maxDepth ?? DEFAULT_MAX_DEPTH;
   const maxIssues = options.limits?.maxIssues ?? DEFAULT_MAX_ISSUES;
   const extensions = compileExtensions(version, compiler, options.extensions);
   const checkRules =
     level === "ignore"
       ? () => NO_BROKEN_RULE
-      : createRuleChecker(schemas.divergences, options.limits, maxIssues);
+      : createRuleChecker(schemas.divergences, compilerOptions, maxIssues);
   const codes = categoryCodes[version] as Readonly<
     Record<DiagnosticCategory, ValidationErrorCode<V>>
   >;

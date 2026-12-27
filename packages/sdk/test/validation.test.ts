@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { categoryCodes, keywordCategories } from "../src/validation/codes.js";
-import { ValidationError, createValidator, defineAction } from "../src/validation/index.js";
+import {
+  ValidationError,
+  createValidator,
+  defineAction,
+  defineCustomData,
+  defineDataTransfer,
+} from "../src/validation/index.js";
 import type {
   ValidationFailure,
   ValidatorOptions,
@@ -114,6 +120,151 @@ describe("createValidator", () => {
 });
 
 // ADR 0004: the tolerance accepts a value that is only inexact because it was computed.
+describe("formats (#476)", () => {
+  const strict = createValidator({ version: "1.6", schemas: v16 });
+  const checked = createValidator({ version: "1.6", schemas: v16, formats: "check" });
+  const lenient = createValidator({ version: "1.6", schemas: v16, formats: "ignore" });
+  const update = (location: string, retrieveDate: string, retries: unknown = 1) => ({
+    location,
+    retrieveDate,
+    retries,
+  });
+  const valid = update("https://example.com/fw.bin", "2026-12-27T10:00:00Z");
+  const badFormats = update("not a uri", "tomorrow");
+  const validate = (validator: typeof strict, payload: object) =>
+    validator.validate("UpdateFirmware", "request", payload);
+
+  it("are checked by default and with check", () => {
+    for (const validator of [strict, checked]) {
+      expect(failureOf(validate(validator, badFormats)).diagnostics.map((d) => d.keyword)).toEqual([
+        "format",
+        "format",
+      ]);
+      expect(validate(validator, valid).ok).toBe(true);
+    }
+  });
+
+  it("are not evaluated with ignore: a payload that breaks only them is valid", () => {
+    expect(validate(lenient, badFormats)).toStrictEqual({ ok: true, value: undefined });
+    expect(lenient.parse("UpdateFirmware", "request", badFormats)).toBe(badFormats);
+    const reserve = { connectorId: 1, expiryDate: "soon", idTag: "A", reservationId: 1 };
+    expect(lenient.validate("ReserveNow", "request", reserve).ok).toBe(true);
+    expect(strict.validate("ReserveNow", "request", reserve).ok).toBe(false);
+  });
+
+  it("with ignore, leave every other rule with its diagnostics and codes", () => {
+    for (const payload of [
+      update("https://example.com/fw.bin", "2026-12-27T10:00:00Z", "1"),
+      { location: "not a uri" },
+      { ...badFormats, extra: true },
+      update("not a uri", "tomorrow", -1.5),
+    ]) {
+      const expected = failureOf(validate(strict, payload));
+      const diagnostics = expected.diagnostics.filter((d) => d.keyword !== "format");
+      expect(validate(lenient, payload), JSON.stringify(payload)).toStrictEqual({
+        ok: false,
+        error: { ...expected, code: diagnostics[0]?.code, diagnostics },
+      });
+    }
+  });
+
+  it("with ignore, apply to the schemas of the extension registries too", () => {
+    const probe = defineAction({
+      action: "VendorProbe",
+      request: {
+        $schema: "http://json-schema.org/draft-06/schema#",
+        type: "object",
+        properties: { at: { type: "string", format: "date-time" } },
+      },
+      response: { $schema: "http://json-schema.org/draft-06/schema#", type: "object" },
+      routes: [{ sender: "station", receiver: "csms" }],
+    });
+    const of = (formats: "check" | "ignore") =>
+      createValidator({
+        version: "2.0.1",
+        schemas: v201,
+        formats,
+        extensions: { actions: [probe] },
+      }).validate("VendorProbe", "request", { at: "later" }).ok;
+    expect([of("check"), of("ignore")]).toEqual([false, true]);
+  });
+
+  const DRAFT_06 = "http://json-schema.org/draft-06/schema#";
+  const dated = {
+    $schema: DRAFT_06,
+    type: "object",
+    properties: { vendorId: { type: "string" }, at: { type: "string", format: "date-time" } },
+  } as const;
+
+  it("with ignore, apply to a DataTransfer data decoded as JSON", () => {
+    const registration = defineDataTransfer({
+      vendorId: "acme",
+      messageId: "Dated",
+      dataEncoding: "json",
+      request: dated,
+    });
+    const of = (formats: "check" | "ignore") =>
+      createValidator({
+        version: "1.6",
+        schemas: v16,
+        formats,
+        extensions: { dataTransfer: [registration] },
+      }).validate("DataTransfer", "request", {
+        vendorId: "acme",
+        messageId: "Dated",
+        data: '{"at":"later"}',
+      });
+    expect(failureOf(of("check")).diagnostics).toEqual([
+      expect.objectContaining({ instancePath: "/data/at", keyword: "format" }),
+    ]);
+    expect(of("ignore").ok).toBe(true);
+  });
+
+  it("with ignore, apply to a CustomData registration", () => {
+    const registration = defineCustomData({ vendorId: "acme", schema: dated });
+    const of = (formats: "check" | "ignore") =>
+      createValidator({
+        version: "2.0.1",
+        schemas: v201,
+        formats,
+        extensions: { customData: [registration] },
+      }).validate("Authorize", "request", {
+        idToken: { idToken: "X", type: "Central", customData: { vendorId: "acme", at: "later" } },
+      });
+    expect(failureOf(of("check")).diagnostics).toEqual([
+      expect.objectContaining({ instancePath: "/idToken/customData/at", keyword: "format" }),
+    ]);
+    expect(of("ignore")).toStrictEqual({ ok: true, value: undefined });
+  });
+
+  it("still refuse an unknown format at compile time with ignore", () => {
+    const unknown = defineAction({
+      action: "VendorProbe",
+      request: {
+        $schema: "http://json-schema.org/draft-06/schema#",
+        type: "string",
+        format: "email",
+      },
+      response: { $schema: "http://json-schema.org/draft-06/schema#", type: "object" },
+      routes: [{ sender: "station", receiver: "csms" }],
+    });
+    expect(() =>
+      createValidator({
+        version: "2.0.1",
+        schemas: v201,
+        formats: "ignore",
+        extensions: { actions: [unknown] },
+      }),
+    ).toThrow(TypeError);
+  });
+
+  it.each(["", "lenient", null, true])("refuse %j as the option", (formats) => {
+    expect(() => createValidator({ version: "1.6", schemas: v16, formats } as never)).toThrow(
+      TypeError,
+    );
+  });
+});
+
 describe("multipleOf through createValidator", () => {
   const schedule = (limit: number, minChargingRate: number) => ({
     chargingRateUnit: "W",
