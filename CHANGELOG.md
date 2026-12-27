@@ -7,6 +7,10 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+### Fixed
+
+- A client socket can prove that a text never left ([#471](https://github.com/open-ocpp-stack/ocpp-ts/issues/471)): a `NotTransmittedError` given to the `done` of `sendWithCompletion` fails the CALL as `transport`, not handed over, instead of `outcome-unknown`. Any other error still leaves the outcome unknown. For an adapter that holds texts back, as a simulated link does. See [WebSocket](docs/websocket.md#limits).
+
 ## [0.0.1-alpha.6] - 2026-12-27
 
 ### Added
