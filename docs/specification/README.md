@@ -57,6 +57,8 @@ M3 is complete in [0.0.1-alpha.3](https://github.com/open-ocpp-stack/ocpp-ts/rel
 M4 is complete in [0.0.1-alpha.4](https://github.com/open-ocpp-stack/ocpp-ts/releases/tag/v0.0.1-alpha.4).
 M4.5 is complete in [0.0.1-alpha.5](https://github.com/open-ocpp-stack/ocpp-ts/releases/tag/v0.0.1-alpha.5), which also has what the
 first M5 prototypes lacked.
+[0.0.1-alpha.6](https://github.com/open-ocpp-stack/ocpp-ts/releases/tag/v0.0.1-alpha.6), the first version on npm, has what the
+TCK prototype and the migration audit found missing.
 The [interoperability matrix](../interop/README.md#supported-runtime-and-interoperability-matrix)
 links tested capabilities and runtime limitations to executable evidence.
 SOAP and Lab remain planned in the [M4 handoff](../../ROADMAP.md#m4-execution-handoff).
