@@ -35,6 +35,7 @@ interface AnyOptions {
   readonly limits?: { readonly maxIssues?: number };
   readonly extensions?: ValidationExtensions;
   readonly schemas?: object;
+  readonly formats?: "check" | "ignore";
 }
 /** Untyped on purpose: the runtime checks must hold without the compiler. */
 const validatorOf = (version: Version, options: AnyOptions = {}): AnyValidator =>
@@ -241,6 +242,44 @@ describe("the divergences of a hand-written schema set", () => {
   const accepted = { ok: true, value: undefined };
   const validatorWith = (divergences: unknown, specificationDivergences?: string) =>
     validatorOf("1.5", { schemas: { ...v15, divergences }, specificationDivergences });
+  // The format policy is the validator's, for the rules too (#476).
+  it.each(["warn", "block"] as const)("follow the validator's formats at %s", (level) => {
+    const dated = {
+      ...rule,
+      id: "dated",
+      schema: { properties: { messageId: { format: "date-time" } } },
+    };
+    const request = { vendorId: "acme", messageId: "later" };
+    const of = (formats: "check" | "ignore") =>
+      validatorOf("1.5", {
+        schemas: { ...v15, divergences: [dated] },
+        specificationDivergences: level,
+        formats,
+      }).validate("DataTransfer", "request", request);
+    const broken = { instancePath: "/messageId", keyword: "format", category: "type" };
+    expect(of("check")).toStrictEqual(
+      level === "warn"
+        ? { ...accepted, warnings: [{ rule: "dated", ...broken, source }] }
+        : {
+            ok: false,
+            error: {
+              version: "1.5",
+              action: "DataTransfer",
+              kind: "request",
+              code: "TypeConstraintViolation",
+              diagnostics: [
+                {
+                  ...broken,
+                  code: "TypeConstraintViolation",
+                  rule: "dated",
+                },
+              ],
+            },
+          },
+    );
+    expect(of("ignore")).toStrictEqual(accepted);
+  });
+
   const refused: [label: string, divergences: unknown, message: string][] = [
     ["null", null, "divergences must be an array"],
     ["a string", "MARK", "divergences must be an array"],

@@ -263,7 +263,8 @@ throws a `TypeError`.
   numeric limits.
 - Formats are checked by default. `createValidator({ ..., formats: "ignore" })`
   leaves every `format` keyword (`date-time`, `uri`) unevaluated, in the normative
-  schemas and in those of the extension registries, and judges the payload on
+  schemas, in those of the extension registries and in the specification
+  divergence rules, and judges the payload on
   every other rule, with the same diagnostics and codes (#476). It is for a
   consumer that observes a peer rather than refusing it, such as a test tool
   that must see what a CSMS does after a malformed date. The option is on the
