@@ -651,6 +651,14 @@ or at the latest `handshakeTimeoutMs` after the timeout, `clean: false`. The
 SDK then hears nothing more of that socket, which its runtime may keep until it
 gives up on its own.
 
+A socket that tells when it wrote tells a failure too, and only one kind of
+failure proves anything: a `NotTransmittedError` given to the `done` of
+`sendWithCompletion` says that no byte of the text left, which an adapter that
+holds texts back, as a simulated link does, can know. Its CALL fails as
+`transport`, not handed over, and the adapter's message is not kept. Any other
+error leaves the outcome unknown (`outcome-unknown`, reason `transport`)
+([#471](https://github.com/open-ocpp-stack/ocpp-ts/issues/471)).
+
 `maxBufferedBytes` bounds what a socket without `sendWithCompletion` holds
 unsent: the WHATWG `WebSocket` of `globalClient` (Node.js, Bun, a browser) and
 the socket of `bunServerAdapter`, which take a text at once. Before handing a

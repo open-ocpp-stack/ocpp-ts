@@ -52,7 +52,10 @@ export interface Socket {
   send(text: string): void;
   /**
    * Queues a text frame, and calls `done` once the runtime wrote it, or with an
-   * error when it could not: `ws` has it, the WHATWG `WebSocket` does not.
+   * error when it could not: `ws` has it, the WHATWG `WebSocket` does not. A
+   * `NotTransmittedError` says that no byte of the text left, as an adapter
+   * that holds texts back (a simulated link) can prove: the CALL then fails as
+   * `transport`, not `outcome-unknown`. Any other error leaves it unknown.
    */
   sendWithCompletion?(text: string, done: (error?: unknown) => void): void;
   /** Starts the closing handshake. */

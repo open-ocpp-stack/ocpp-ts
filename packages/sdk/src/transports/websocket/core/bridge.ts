@@ -150,8 +150,9 @@ export function utf8Length(text: string, max = Number.POSITIVE_INFINITY): number
  * rejects with a `NotTransmittedError` when the socket is not open, has started
  * to close or throws on `send`, or, when it does not tell when it wrote, holds
  * bytes unsent that the text would take beyond `maxBufferedBytes`, which ends
- * the connection, and with another error, outcome unknown, when
- * the socket tells that the write failed, or has not told it wrote the text
+ * the connection, or tells with a `NotTransmittedError` that it did not send
+ * it, and with another error, outcome unknown, when
+ * the socket tells that the write failed otherwise, or has not told it wrote the text
  * within `writeTimeoutMs`, which ends the connection, or when the connection
  * ends before it told. Nothing is sent again.
  */
@@ -345,6 +346,9 @@ export function bridgeSocket(
 
   const notTransmitted = (): NotTransmittedError =>
     new NotTransmittedError("The WebSocket is not open");
+  // The socket proved the text did not leave; its own error is not kept.
+  const notSent = (): NotTransmittedError =>
+    new NotTransmittedError("The WebSocket did not send the text");
 
   /**
    * Whether `raw` would take the bytes the socket holds unsent beyond
@@ -390,6 +394,7 @@ export function bridgeSocket(
         try {
           send(raw, (error) => {
             if (error === undefined || error === null) settle();
+            else if (error instanceof NotTransmittedError) settle(notSent());
             else settle(new Error("The WebSocket failed to write the text"));
           });
         } catch {

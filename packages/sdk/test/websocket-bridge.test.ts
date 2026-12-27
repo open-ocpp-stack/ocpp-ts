@@ -368,6 +368,18 @@ describe("a write", () => {
     expect(error).not.toBeInstanceOf(NotTransmittedError);
   });
 
+  it("proves nothing left when the socket tells so with a NotTransmittedError", async () => {
+    const socket = fake({
+      sendWithCompletion: (text, done) =>
+        queueMicrotask(() => done(new NotTransmittedError("secret-xyz"))),
+    });
+    const error: unknown = await bridge(socket)
+      .transport.write("[1]")
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(NotTransmittedError);
+    expect(String(error)).not.toContain("secret-xyz");
+  });
+
   it("carries nothing of the runtime", async () => {
     const throwing = fake({
       send: () => {
