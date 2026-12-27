@@ -14,8 +14,8 @@ explains the choice of the tools.
 | `sast`            | Semgrep CE 1.190.0                                      | JavaScript and TypeScript code of `packages/sdk/src` and `scripts` | yes                                              |
 
 The names of the required checks are `workflow-lint` and `sast`. GitHub does not
-enforce them on this plan (see [GitHub features](#github-features)): whoever
-merges looks at them, as the [merge policy](merge-policy.md) says.
+enforce them while the [ruleset](merge-policy.md#apply-the-ruleset) is not applied:
+whoever merges looks at them, as the [merge policy](merge-policy.md) says.
 
 On pull requests, a required check gives the same verdict for the same commit,
 unless a download fails: each run installs its pinned tools, shellcheck included,
@@ -40,7 +40,7 @@ finding anything fails:
 A pull request can change the checks and their fixtures, and the workflow runs
 the changed version. Review every change of `.github/`, `.semgrep/`,
 `osv-scanner.toml`, `mise.security.toml`, `scripts/check_osv_exemptions.py` and
-`scripts/fixtures/` with that in mind. Nothing on this plan enforces that review
+`scripts/fixtures/` with that in mind. Nothing enforces that review yet
 ([#92](https://github.com/open-ocpp-stack/ocpp-ts/issues/92),
 [#109](https://github.com/open-ocpp-stack/ocpp-ts/issues/109)).
 
@@ -263,21 +263,20 @@ change that shows what Semgrep skips.
 
 ## GitHub features
 
-Measured with the GitHub API on 2026-11-24. The repository is private, in an
-organization on the Free plan.
+The repository is public, which gives it more features than the private repository
+it was on 2026-11-24, when the Dependabot rows were measured with the GitHub API. An
+administrator turns on the ones that are off, in the settings of the repository
+([#109](https://github.com/open-ocpp-stack/ocpp-ts/issues/109)).
 
-| Feature                         | Answer                                                                                         | What it means                                                                                                                                                            |
+| Feature                         | State                                                                                          | What it means                                                                                                                                                            |
 | ------------------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Dependabot alerts               | enabled (204), 0 open alert                                                                    | the dependency graph holds the direct development dependencies only, so no alert can name another package of `bun.lock`; `dependency-scan` covers every package there    |
 | Dependabot security updates     | disabled                                                                                       | no automatic fix; GitHub [does not support them for Bun](https://docs.github.com/en/code-security/reference/supply-chain-security/supported-ecosystems-and-repositories) |
 | Dependabot version updates      | configured for Bun and GitHub Actions in [`.github/dependabot.yml`](../.github/dependabot.yml) | weekly updates, delayed by three days, or seven for npm majors                                                                                                           |
-| Code scanning                   | 403, "Advanced Security must be enabled for this repository to use code scanning."             | no CodeQL and no place for a SARIF report: the results are in the log of the job                                                                                         |
-| Secret scanning                 | 404, "Secret scanning is disabled on this repository."                                         | nothing finds a committed secret; review is the only check                                                                                                               |
-| Private vulnerability reporting | 404                                                                                            | it exists for public repositories only; there is no private form for a reporter                                                                                          |
-| Rulesets and branch protection  | 403                                                                                            | see the [merge policy](merge-policy.md#what-is-enforced-today)                                                                                                           |
-
-[#109](https://github.com/open-ocpp-stack/ocpp-ts/issues/109) tracks these
-features for the day the plan or the visibility changes.
+| Code scanning                   | available, to turn on                                                                          | no CodeQL yet: the results are in the log of the job. Compare its findings with the [SAST rules](#sast-rules) first                                                      |
+| Secret scanning                 | available, to check                                                                            | until it is on, review is the only check for a committed secret                                                                                                          |
+| Private vulnerability reporting | available, to turn on                                                                          | the [security policy](../SECURITY.md) sends reporters to its form, which exists only once it is on                                                                       |
+| Rulesets and branch protection  | available, not applied                                                                         | see the [merge policy](merge-policy.md#what-is-enforced-today)                                                                                                           |
 
 ## Update the tools
 

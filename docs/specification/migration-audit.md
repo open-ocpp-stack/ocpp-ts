@@ -2,7 +2,7 @@
 
 This audit covers the technical content and titled sections of the six
 source pages. Section names are translated and closely related subsections
-share a row. The original links serve provenance. Each technical destination
+share a row. The pages are named without a link. Each technical destination
 is available from the repository. The page introductions and historical
 statuses follow their subject's disposition. Parent database properties,
 relationship records and other portfolio metadata are outside SDK scope.
@@ -15,11 +15,9 @@ a reason.
 
 ## Open OCPP Stack project brief
 
-[Original page](https://app.notion.com/p/41f1c4daf27d81f3bcd9efa38bb0b543)
-
 | Original sections in source order                                                                                   | Disposition           | Repository evidence or rationale                                                                                                                                                                                                                                                                                                                                                       |
 | ------------------------------------------------------------------------------------------------------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 24 November organization update                                                                                     | Excluded              | Organization, collaboration and commercial support planning belong to the parent portfolio. The SDK implications for incremental adoption and post-v1 clustering are on the [roadmap](../../ROADMAP.md).                                                                                                                                                                               |
+| 24 November organization update                                                                                     | Excluded              | Organization planning is outside the SDK. The SDK implications for incremental adoption and post-v1 clustering are on the [roadmap](../../ROADMAP.md).                                                                                                                                                                                                                                 |
 | Implementation order                                                                                                | Migrated              | [Roadmap](../../ROADMAP.md) and [#1][i1] record the standalone SDK-first decision.                                                                                                                                                                                                                                                                                                     |
 | Pre-freeze audit, typed sessions and events, hybrid DX, five architecture proposals and interop                     | Migrated              | [Session and transport contracts](README.md#target-session-and-transport-contracts), [design proposals](design-proposals.md), [matrix proposal](conformance-matrix.md) and [interop follow-ups](../research/interop-and-catalog.md#interoperability).                                                                                                                                  |
 | Quality and DX, tool candidates, generated artifacts, public DX, two-tier CI, priorities                            | Migrated / superseded | [T39–T61](../testing/test-plan.md) and [package checks](../package-boundaries.md#verification) own the gates. [ADR 0004][adr4] records the Ajv evaluation, Dependabot is the current automation and TypeDoc, VitePress, Stryker and advanced checks remain candidates.                                                                                                                 |
@@ -32,8 +30,6 @@ a reason.
 | External sources and catalog                                                                                        | Migrated              | [Reference sources](../reference-sources.md) and [research follow-ups](../research/interop-and-catalog.md).                                                                                                                                                                                                                                                                            |
 
 ## Architecture proposals
-
-[Original page](https://app.notion.com/p/41f1c4daf27d81e1a1eae62a6944403b)
 
 | Original sections in source order                                                                                                                 | Disposition           | Repository evidence or rationale                                                                                                                                                                                                                                                          |
 | ------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -50,8 +46,6 @@ a reason.
 
 ## Test inventory
 
-[Original page](https://app.notion.com/p/41f1c4daf27d818a9c8fd301a7d962a3)
-
 | Original sections in source order                                                       | Disposition           | Repository evidence or rationale                                                                                                                                                                                                                                                                   |
 | --------------------------------------------------------------------------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Strategy, execution inventory, P0, P1 and P2 groups, Lab cases                          | Migrated              | [Test evidence and T01–T38](../testing/test-plan.md) preserve scope, priority and external references. The pinned links are independent of Notion access.                                                                                                                                          |
@@ -62,8 +56,6 @@ a reason.
 
 ## V1 roadmap
 
-[Original page](https://app.notion.com/p/41f1c4daf27d81be9d01cbc987a15ca8)
-
 | Original sections in source order                                                                   | Disposition         | Repository evidence or rationale                                                                                                                                                                                      |
 | --------------------------------------------------------------------------------------------------- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 24 November changes, boundaries, seven milestones                                                   | Migrated / excluded | [Roadmap](../../ROADMAP.md), [scope](README.md#scope-and-boundaries) and [#111][i111]–[#113][i113]. Indicative durations were early planning estimates. GitHub tracks delivery without carrying over those forecasts. |
@@ -72,16 +64,12 @@ a reason.
 
 ## ocpp-interop study
 
-[Original page](https://app.notion.com/p/41f1c4daf27d814c8d82d0197730ac17)
-
 | Original sections in source order                              | Disposition           | Repository evidence or rationale                                                                                                                                                                                                                                                                                |
 | -------------------------------------------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Repository observations, gap and risk analysis                 | Superseded / migrated | [Executed reference spike](../interop/README.md) supplies release/tag/digest evidence and peer limits. [Follow-ups](../research/interop-and-catalog.md#interoperability) retain conditional capabilities and the separate SOAP/security work.                                                                   |
 | Integration proposal, verification spike, provisional decision | Superseded / tracked  | Closed [#12][i12] and [evidence](../interop/README.md) supersede the unexecuted state. SDK adapter runs are recorded in the [interoperability matrix](../interop/README.md#supported-runtime-and-interoperability-matrix) ([#29][i29]). Upstream adapter contribution and broader matrix are still conditional. |
 
 ## External references and provenance catalog
-
-[Original page](https://app.notion.com/p/4211c4daf27d81808065f0e526b37b3a)
 
 | Original sections in source order                                             | Disposition           | Repository evidence or rationale                                                                                                                                                                                                                |
 | ----------------------------------------------------------------------------- | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

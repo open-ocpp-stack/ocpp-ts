@@ -201,18 +201,18 @@ observability, cancellation, reconnect and shutdown.
 
 ## Migration sources
 
-The six Notion pages remain historical sources. Their technical content is
+The specification began as six Notion pages, named below without a link. Their technical content is
 maintained here and in the linked repository documents. The independent SDK
 decision supersedes the initial simulator-extraction or full-fork sequence.
 Portfolio planning and organization-wide discussions stay with their source.
 The [section-by-section migration audit](migration-audit.md) records how the
 technical material was consolidated, superseded, tracked or excluded.
 
-| Notion source                                                                                           | Repository destination                                                                                      |
-| ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| [Open OCPP Stack project brief](https://app.notion.com/p/41f1c4daf27d81f3bcd9efa38bb0b543)              | This specification, the [roadmap](../../ROADMAP.md) and [package boundaries](../package-boundaries.md).     |
-| [Architecture proposals](https://app.notion.com/p/41f1c4daf27d81e1a1eae62a6944403b)                     | This specification, [ADRs](../decisions/README.md) and the feature references above.                        |
-| [Test inventory](https://app.notion.com/p/41f1c4daf27d818a9c8fd301a7d962a3)                             | [T01–T110 test plan](../testing/test-plan.md).                                                              |
-| [V1 roadmap](https://app.notion.com/p/41f1c4daf27d81be9d01cbc987a15ca8)                                 | [Roadmap](../../ROADMAP.md).                                                                                |
-| [ocpp-interop study](https://app.notion.com/p/41f1c4daf27d814c8d82d0197730ac17)                         | [Interop replay](../interop/README.md) and [research follow-ups](../research/interop-and-catalog.md).       |
-| [External references and provenance catalog](https://app.notion.com/p/4211c4daf27d81808065f0e526b37b3a) | [Reference sources](../reference-sources.md) and [research follow-ups](../research/interop-and-catalog.md). |
+| Notion source                              | Repository destination                                                                                      |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| Open OCPP Stack project brief              | This specification, the [roadmap](../../ROADMAP.md) and [package boundaries](../package-boundaries.md).     |
+| Architecture proposals                     | This specification, [ADRs](../decisions/README.md) and the feature references above.                        |
+| Test inventory                             | [T01–T110 test plan](../testing/test-plan.md).                                                              |
+| V1 roadmap                                 | [Roadmap](../../ROADMAP.md).                                                                                |
+| ocpp-interop study                         | [Interop replay](../interop/README.md) and [research follow-ups](../research/interop-and-catalog.md).       |
+| External references and provenance catalog | [Reference sources](../reference-sources.md) and [research follow-ups](../research/interop-and-catalog.md). |

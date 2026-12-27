@@ -6,7 +6,7 @@
   ],
   "type": "module",
   "scripts": {
-    "check": "vp check .changeset .github docs examples normative packages scripts README.md CONTRIBUTING.md CHANGELOG.md AGENTS.md knip.json package.json tsconfig.json vite.config.ts && tsc --noEmit && node scripts/provenance.mjs --check && node scripts/generate-model.mjs --check && node scripts/generate-soap-dialects.mjs --check && node scripts/generate-soap-model.mjs --check && knip",
+    "check": "vp check .changeset .github docs examples normative packages scripts README.md CONTRIBUTING.md SECURITY.md CHANGELOG.md AGENTS.md knip.json package.json tsconfig.json vite.config.ts && tsc --noEmit && node scripts/provenance.mjs --check && node scripts/generate-model.mjs --check && node scripts/generate-soap-dialects.mjs --check && node scripts/generate-soap-model.mjs --check && knip",
     "test": "vp test run",
     "test:coverage": "vp test run --coverage --testTimeout=30000",
     "build": "node scripts/provenance.mjs --check && tsc -p packages/sdk/tsconfig.build.json && tsc -p packages/soap/tsconfig.build.json",

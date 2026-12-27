@@ -4,18 +4,13 @@ How a change reaches `main`, what checks it, and what nothing enforces yet.
 
 ## What is enforced today
 
-Nothing, by GitHub. The repository is private, in an organization on the Free
-plan. On 2026-11-24 at 18:06 UTC:
-
-| Request                                                       | Answer                                                                              |
-| ------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `GET /repos/open-ocpp-stack/ocpp-ts/rulesets`                 | 403, "Upgrade to GitHub Pro or make this repository public to enable this feature." |
-| `GET /repos/open-ocpp-stack/ocpp-ts/branches/main/protection` | 403, the same message                                                               |
-
-An organization has
+Nothing, by GitHub, until the [ruleset is applied](#apply-the-ruleset). The
+repository is public, so its organization has
 [rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets)
-and protected branches in its public repositories on the Free plan, and in its
-private ones on Team and Enterprise Cloud. So a red or unreviewed pull request can
+and protected branches on the Free plan. While the repository was private, that plan
+gave neither.
+
+So a red or unreviewed pull request can
 be merged, and both maintainers, who are administrators, can push to `main`,
 rewrite it or delete it. One force push happened on 2026-11-22 at 08:25 UTC
 (`02ddb1b` to `d433c7c`, activity API). Another one, on 2026-11-24 (`fad9320` to
@@ -23,10 +18,7 @@ rewrite it or delete it. One force push happened on 2026-11-22 at 08:25 UTC
 #114 to #118 the author address of their sign-off. No tree and no message changed.
 
 [#109](https://github.com/open-ocpp-stack/ocpp-ts/issues/109) tracks the
-resolution: upgrade to Team, or make the repository public. The second one
-publishes the schemas too, so settle the legal risk of
-[ADR 0008](decisions/0008-derived-json-binding-for-ocpp-12-and-15.md) first. The ruleset
-to apply then is versioned: see [Apply the ruleset](#apply-the-ruleset).
+enforcement.
 
 ## Interim policy
 
@@ -37,7 +29,7 @@ These are rules that people follow. **They are not technical enforcement.**
   on 2026-11-24, after #115 to #118 were merged with the same go-ahead.
   The first distributable version is the first one on npm: a `0.0.1-alpha.N`
   prerelease under `next` counts (#338), and 0.1.0 is no longer the first.
-  A release is approved on npm, with 2FA, because GitHub enforces nothing here
+  A release is approved on npm, with 2FA, because GitHub enforces nothing here yet
   ([Publishing a prerelease](../CONTRIBUTING.md#publishing-a-prerelease)).
 - From that version on, the other maintainer reviews, and the author does not merge
   an unreviewed pull request. Confirm this rule with `shiv3` before it applies.
@@ -221,7 +213,11 @@ again after the merge.
 
 ## Forks and Dependabot
 
-Forking is off. If it is opened one day, the checks use no secret.
+Anyone can fork a public repository. The checks use no secret, and GitHub gives none to
+the workflows of a pull request from a fork. By default, a maintainer
+[approves the runs](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository)
+of a first-time contributor: read the changes of `.github/` and `scripts/` first, since
+a pull request runs its own version of them.
 
 Dependabot pull requests get the same checks, without any secret, and the same
 review.
