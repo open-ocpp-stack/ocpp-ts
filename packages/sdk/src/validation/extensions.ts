@@ -413,35 +413,31 @@ const propertyOf = ({ keyword, params }: SchemaIssue): string | undefined => {
   return typeof name === "string" ? name : undefined;
 };
 
-/** The keywords whose issue gives the schema's value as `limit`. */
-const LIMIT_KEYWORDS: readonly string[] = [
-  "maxLength",
-  "minItems",
-  "maxItems",
-  "minimum",
-  "maximum",
-];
-
 /**
  * The schema's value an issue of the engine names, as `expected` or `limit`: the
  * schema writes it, never the peer, so it reveals nothing of the payload.
  */
 const constraintOf = ({ keyword, params }: SchemaIssue): { expected?: string; limit?: number } => {
-  const value =
-    keyword === "type"
-      ? params["type"]
-      : keyword === "format"
-        ? params["format"]
-        : keyword === "multipleOf"
-          ? params["multipleOf"]
-          : LIMIT_KEYWORDS.includes(keyword)
-            ? params["limit"]
-            : undefined;
-  return typeof value === "string"
-    ? { expected: value }
-    : typeof value === "number"
-      ? { limit: value }
-      : {};
+  let value: unknown;
+  switch (keyword) {
+    case "type":
+    case "format":
+      value = params[keyword];
+      return typeof value === "string" ? { expected: value } : {};
+    case "multipleOf":
+      value = params["multipleOf"];
+      break;
+    case "maxLength":
+    case "minItems":
+    case "maxItems":
+    case "minimum":
+    case "maximum":
+      value = params["limit"];
+      break;
+    default:
+      return {};
+  }
+  return typeof value === "number" ? { limit: value } : {};
 };
 
 const escapePointer = (key: string) => key.replaceAll("~", "~0").replaceAll("/", "~1");
