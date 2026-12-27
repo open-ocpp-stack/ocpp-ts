@@ -40,8 +40,9 @@ part of a message.
   the owner's `Signed-off-by` in each commit, beside the author's, with the
   owner's agreement, so that the default squash message keeps it.
 
-GitHub does not enforce these rules on this plan. The
-[merge policy](docs/merge-policy.md) gives the details and the ruleset to apply.
+A ruleset of GitHub enforces the approval, the required checks and the squash on `main`,
+but the maintainers can bypass it. The [merge policy](docs/merge-policy.md) gives the
+details.
 
 ## TypeScript
 
@@ -92,7 +93,8 @@ to npm only once the owner has enabled npm releases, under the `next` dist-tag,
 never `latest` (#338); the stable release is #41. The SOAP package
 stays an install of its own, but is released with the SDK, so that a consumer can
 migrate its SOAP too (owner's decision, 2026-12-26). Nothing reaches npm without a maintainer's
-2FA: this repository has no active ruleset and no environment reviewer yet
+2FA: the maintainers can bypass the ruleset of `main`, and no environment reviewer is
+documented yet
 ([merge policy](docs/merge-policy.md)), so the workflow only
 **stages** a version, and an owner approves it on npm.
 

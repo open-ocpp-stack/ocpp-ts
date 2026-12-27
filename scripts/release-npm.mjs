@@ -5,7 +5,7 @@
 //
 // Staged publishing puts nothing live: a maintainer approves the staged version
 // with 2FA on npm (`npm stage approve`), which is the protection of a release
-// while this repository has no active ruleset and no environment reviewer
+// while the maintainers can bypass the ruleset of main and no environment reviewer is documented
 // (docs/merge-policy.md).
 //
 // A version already on npm is the bootstrap one, published by hand before a

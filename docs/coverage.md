@@ -119,15 +119,15 @@ threshold does not skip the changed-lines check, nor the upload.
   [the same commit](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
   of the merge, hence the same first parent, even if the base branch moved. Push or
   rebase to measure against the new one.
-- **Forks and Dependabot**: the gates and the upload use no secret. GitHub runs no
-  workflow for a fork of this repository today: the repository setting is off, and
-  forking is not allowed.
+- **Forks and Dependabot**: the gates and the upload use no secret. See
+  [Forks and Dependabot](merge-policy.md#forks-and-dependabot) for who approves the runs
+  of a fork.
 - **Push to `main`**: the base is the commit before the push. After a forced push
   that commit can be gone, and for a new branch it is all zeros. The script refuses
   both: the job is red. Run `patch-coverage.mjs` by hand with the right base.
 
-Whoever merges looks at this job: GitHub does not enforce it on this plan (see the
-[merge policy](merge-policy.md)).
+The ruleset of `main` requires this job, but the maintainers can bypass it: whoever
+merges looks at it (see the [merge policy](merge-policy.md)).
 
 ### The report
 

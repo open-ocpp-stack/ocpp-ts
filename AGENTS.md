@@ -133,15 +133,15 @@ and do not raise the global timeout.
 
 ## Merging
 
-Follow the [merge policy](docs/merge-policy.md): nothing is enforced by GitHub, so
-the owner (`juherr`) reviews, until the first distributable version, and the merger
+Follow the [merge policy](docs/merge-policy.md): the maintainers can bypass the ruleset
+of `main`, so the owner (`juherr`) reviews, until the first distributable version, and the merger
 looks at the [required checks](docs/merge-policy.md#interim-policy). Merge by squash. The job
 `title` requires a pull request title that is a Conventional Commit header, without
 its number. Update a branch by rebase. Never push to `main` or rewrite it.
 The squash message keeps every commit body: when a later commit corrects an
 earlier body, reword that commit before the last push, or merge with a message
 that drops the wrong claim and keeps every trailer.
-A new or renamed CI job: `.github/rulesets/main.json` (not applied) and
+A new or renamed CI job: `.github/rulesets/main.json` (applied by hand after the merge) and
 `scripts/ruleset.test.mjs`.
 
 ## Architecture
