@@ -35,6 +35,8 @@ export interface OpenConnection {
   readonly session: unknown;
   /** Closes it with `code`, 1000 by default. */
   close(code?: number): void;
+  /** Pings every `ms` from now on, 0 for never. Nothing once it closes. */
+  setPingInterval(ms: number): void;
   /**
    * Makes its session take no more CALL nor SEND of the application, and
    * resolves once nothing is in flight, or once the connection ended.
@@ -153,6 +155,8 @@ export function openConnection(
       if (transport === undefined) early ??= { code };
       else transport.close(code);
     },
+    // Before the bridge exists, it is the limit that the connector changed.
+    setPingInterval: (ms) => transport?.setPingInterval(ms),
     drain: () => (ready ? drained() : Promise.resolve().then(drained)),
     ended,
   };

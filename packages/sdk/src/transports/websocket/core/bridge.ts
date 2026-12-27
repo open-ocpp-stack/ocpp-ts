@@ -179,6 +179,8 @@ export function bridgeSocket(
   },
 ): Transport & {
   close(code?: number): void;
+  /** Pings every `ms` from now on, 0 for never. Nothing once the connection closes. */
+  setPingInterval(ms: number): void;
   /** Drops the texts received that the listener was not given: it is only told the end. */
   discard(): void;
 } {
@@ -191,6 +193,10 @@ export function bridgeSocket(
   let toldEnd = false;
   /** Cancels the wait for a pong, while one is awaited. */
   let awaiting: (() => void) | undefined;
+  const stopAwaiting = (): void => {
+    awaiting?.();
+    awaiting = undefined;
+  };
   const timers = new Set<() => void>();
 
   // What it returns forgets the timer too: a timer canceled before it fires
@@ -307,29 +313,35 @@ export function bridgeSocket(
     error: (closing) => {
       if (closing !== undefined) closeBy("protocol", closing);
     },
-    pong: () => {
-      awaiting?.();
-      awaiting = undefined;
-    },
+    pong: stopAwaiting,
   });
 
   const ping = socket.ping?.bind(socket);
-  if (ping !== undefined && limits.pingIntervalMs > 0) {
+  /** Cancels the next ping. */
+  let stopPings: (() => void) | undefined;
+  const setPingInterval = (ms: number): void => {
+    stopPings?.();
+    stopPings = undefined;
+    if (ping === undefined || ms === 0 || ours !== undefined || end !== undefined) return;
     const tick = (): void => {
-      later(limits.pingIntervalMs, tick);
-      try {
-        ping();
-      } catch {
-        // The end of the connection follows.
-        return;
-      }
+      stopPings = later(ms, tick);
+      // Before `ping`, within which a socket may tell the pong, or its close.
+      const first = awaiting === undefined;
       awaiting ??= later(limits.pongTimeoutMs, () => {
         awaiting = undefined;
         closeBy("pong-timeout", codes.dropped);
       });
+      try {
+        ping();
+      } catch {
+        // The end of the connection follows. No pong answers a ping not sent,
+        // but one sent before still waits for its own.
+        if (first) stopAwaiting();
+      }
     };
-    later(limits.pingIntervalMs, tick);
-  }
+    stopPings = later(ms, tick);
+  };
+  setPingInterval(limits.pingIntervalMs);
 
   const notTransmitted = (): NotTransmittedError =>
     new NotTransmittedError("The WebSocket is not open");
@@ -391,6 +403,7 @@ export function bridgeSocket(
       for (let calls = frames.length + (end ? 1 : 0); calls > 0; calls -= 1) wake();
     },
     close: (code: number = codes.local) => closeBy("local", code),
+    setPingInterval,
     discard: () => void frames.splice(0),
   });
 }

@@ -199,7 +199,9 @@ export function connectWebSocket<const S extends Endpoint<"station", Offers>>(
     segment = encoded.value;
   }
   const target = urlOf(url, segment);
-  const { handshakeTimeoutMs = 10_000, ...socketLimits } = limits;
+  const { handshakeTimeoutMs = 10_000, ...given } = limits;
+  // Read when a connection opens: `setPingInterval` changes it for the next ones.
+  const socketLimits: { -readonly [K in keyof SocketLimits]: SocketLimits[K] } = given;
   if (reconnect !== undefined && typeof reconnect.backoff !== "function") {
     throw new TypeError("The backoff of a reconnection is a function of the attempt");
   }
@@ -234,6 +236,7 @@ export function connectWebSocket<const S extends Endpoint<"station", Offers>>(
   return connectStation(station, identity, attempt, {
     signal,
     scheduler: endpoint.scheduler,
+    pingInterval: (ms) => void (socketLimits.pingIntervalMs = ms),
     ...(reconnect !== undefined && {
       reconnect: {
         backoff: reconnect.backoff,

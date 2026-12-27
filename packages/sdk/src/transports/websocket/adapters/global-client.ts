@@ -6,8 +6,11 @@
 //   that selects a subprotocol not offered, which the runtime fails itself;
 // - a message is buffered whole before it is delivered: only the bridge's own
 //   check of `maxFrameBytes` bounds it, after the runtime read it;
-// - no ping, no completion of a write, and no close code but 1000 and
-//   3000–4999: another code closes with none;
+// - no ping, so no keepalive, and no `terminate`, but on Bun, whose `WebSocket`
+//   has `ping`, a `pong` event and `terminate`, which tells `close` at once with
+//   1006 (probed on Bun 1.5.0, 2026-12, against a raw TCP peer);
+// - no completion of a write, and no close code but 1000 and 3000–4999: another
+//   code closes with none;
 // - headers: the `WebSocket` of Node 22 and later (undici) and that of Bun take
 //   `{ protocols, headers }` (probed on Node 26.13.1 and Bun 1.4.5, 2026-11, with
 //   an `Authorization` header that reached a loopback server); a browser takes
@@ -51,6 +54,14 @@ interface WhatwgSocket {
     type: "close",
     listener: (event: { readonly code: number; readonly wasClean: boolean }) => void,
   ): void;
+}
+
+/** What the `WebSocket` of Bun has besides. */
+interface BunSocket extends WhatwgSocket {
+  ping(): void;
+  terminate(): void;
+  addEventListener: WhatwgSocket["addEventListener"] &
+    ((type: "pong", listener: () => void) => void);
 }
 
 /** The WHATWG `WebSocket` class, with the options of undici and Bun. */
@@ -99,8 +110,24 @@ export function globalTakesTls(scope: RuntimeScope): boolean {
 /** Whether a WHATWG `WebSocket` lets a script close with `code`. */
 const closable = (code: number): boolean => code === 1000 || (code >= 3000 && code <= 4999);
 
+/**
+ * What `ws` has beyond the WHATWG interface, on Bun alone. Each is read apart:
+ * another class may have taken the place of Bun's own, with one of them only.
+ */
+function bunMethods(
+  ws: WhatwgSocket,
+  scope: RuntimeScope,
+): Pick<ClientSocket, "ping" | "terminate"> {
+  if (scope.Bun === undefined) return {};
+  const { ping, terminate } = ws as Partial<BunSocket>;
+  return {
+    ...(typeof ping === "function" && { ping: () => ping.call(ws) }),
+    ...(typeof terminate === "function" && { terminate: () => terminate.call(ws) }),
+  };
+}
+
 /** The core socket of a WHATWG `WebSocket`, which keeps its events until the core listens. */
-function fromWhatwg(ws: WhatwgSocket): ClientSocket {
+function fromWhatwg(ws: WhatwgSocket, scope: RuntimeScope): ClientSocket {
   const { tell, listen } = relay();
   // Never a Blob, which would be read asynchronously: a binary frame is refused unread.
   ws.binaryType = "arraybuffer";
@@ -110,7 +137,7 @@ function fromWhatwg(ws: WhatwgSocket): ClientSocket {
   });
   ws.addEventListener("close", ({ code, wasClean }) => tell((to) => to.close(code, wasClean)));
   ws.addEventListener("error", () => tell((to) => to.error()));
-  return {
+  const socket: ClientSocket = {
     get readyState() {
       return ws.readyState;
     },
@@ -124,6 +151,9 @@ function fromWhatwg(ws: WhatwgSocket): ClientSocket {
     close: (code, reason) => (closable(code) ? ws.close(code, reason) : ws.close()),
     listen,
   };
+  const methods = bunMethods(ws, scope);
+  if (methods.ping) (ws as BunSocket).addEventListener("pong", () => tell((to) => to.pong()));
+  return Object.assign(socket, methods);
 }
 
 /**
@@ -166,7 +196,7 @@ export function globalClient(): ClientAdapter {
         queueMicrotask(() => once({ kind: "network" }));
         return () => void (finished = true);
       }
-      const socket = fromWhatwg(ws);
+      const socket = fromWhatwg(ws, scope);
       ws.addEventListener("open", () => {
         // Read once open, as before it is "": without it, the core reports unknown.
         const { extensions } = ws;

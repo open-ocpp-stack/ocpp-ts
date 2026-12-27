@@ -893,6 +893,70 @@ describe("the keepalive", () => {
     expect(ends).toEqual([{ code: 1006, clean: true, initiator: "network" }]);
   });
 
+  it("keeps a connection whose socket tells the pong within ping", async () => {
+    const socket: Fake = fake({
+      ping: () => {
+        socket.pings += 1;
+        socket.peer.pong();
+      },
+      terminate: () => void (socket.terminated = true),
+    });
+    const { time, ends } = bridge(socket, { pingIntervalMs: 100, pongTimeoutMs: 30 });
+    await time.advance(1000);
+    expect(socket.pings).toBe(10);
+    expect(socket.terminated).toBe(false);
+    expect(ends).toEqual([]);
+    // The next ping alone.
+    expect(time.pending).toBe(1);
+  });
+
+  it("leaves no timer when the socket closes within ping", async () => {
+    const socket: Fake = fake({ ping: () => socket.peer.close(1006, false) });
+    const { time, ends, transport } = bridge(socket, { pingIntervalMs: 100, pongTimeoutMs: 30 });
+    transport.subscribe(listen());
+    await time.advance(100);
+    expect(time.pending).toBe(0);
+    await settle();
+    expect(ends).toEqual([{ code: 1006, clean: false, initiator: "network" }]);
+  });
+
+  it("awaits no pong of a ping that throws, and still that of the ping before", async () => {
+    let broken = true;
+    const socket: Fake = fake({
+      ping: () => {
+        if (broken) throw new Error("not open");
+        socket.pings += 1;
+      },
+      terminate: () => void (socket.terminated = true),
+    });
+    const { time } = bridge(socket, { pingIntervalMs: 100, pongTimeoutMs: 150 });
+    await time.advance(100);
+    // The next ping alone.
+    expect(time.pending).toBe(1);
+    broken = false;
+    await time.advance(100);
+    expect(socket.pings).toBe(1);
+    broken = true;
+    await time.advance(149);
+    expect(socket.terminated).toBe(false);
+    await time.advance(1);
+    expect(socket.terminated).toBe(true);
+    expect(time.pending).toBe(0);
+  });
+
+  it("still ends without the pong of a ping sent before the interval becomes 0", async () => {
+    const socket = pinging();
+    const { time, transport } = bridge(socket, { pingIntervalMs: 100, pongTimeoutMs: 30 });
+    await time.advance(100);
+    transport.setPingInterval(0);
+    expect(time.pending).toBe(1);
+    await time.advance(29);
+    expect(socket.terminated).toBe(false);
+    await time.advance(1);
+    expect(socket.terminated).toBe(true);
+    expect(socket.pings).toBe(1);
+  });
+
   it("pings every 30 s by default, and waits 10 s for a pong", async () => {
     const socket = pinging();
     const { time } = bridge(socket);

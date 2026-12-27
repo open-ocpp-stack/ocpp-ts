@@ -508,8 +508,44 @@ never sent), and the SDK ends the connection when the socket tells its close
 or, at the latest, `handshakeTimeoutMs` after the missed pong: `connection-closed`
 with the code 1006, `clean: false` and the initiator `network`, and nothing
 that socket tells afterwards is heard. That end is the SDK's: the runtime may
-keep the socket itself until it gives up on its own. The WHATWG `WebSocket`
-(the default client) never gets there, since it cannot ping.
+keep the socket itself until it gives up on its own.
+
+The default client, `globalClient`, pings under Bun only, whose `WebSocket` has
+a `ping`. The WHATWG `WebSocket` of Node.js and of a browser has none, so its
+connection has no keepalive: a station that needs one on Node.js takes
+`wsClient`.
+
+A CSMS may change `WebSocketPingInterval` while the station is connected.
+`setPingInterval(connection, ms)` applies it to a station connector without
+closing its connection:
+
+```ts
+import { onCall } from "@open-ocpp-stack/ocpp-ts";
+import { setPingInterval } from "@open-ocpp-stack/ocpp-ts/transports/websocket";
+
+// `connection` is what `connectWebSocket` gave. As every handler, this one is of
+// one session: with `reconnect`, `onSession` registers it on each.
+onCall(connection.session, "ChangeConfiguration", ({ key, value }) => {
+  if (key !== "WebSocketPingInterval") return { status: "NotSupported" };
+  // Decimal digits only: `Number` reads "" as 0, which would stop the pings.
+  if (!/^\d+$/.test(value)) return { status: "Rejected" };
+  // The variable is in seconds, the interval in milliseconds.
+  const ms = Number(value) * 1000;
+  if (!Number.isSafeInteger(ms)) return { status: "Rejected" };
+  setPingInterval(connection, ms);
+  return { status: "Accepted" };
+});
+```
+
+- The next ping leaves `ms` after the call. 0 sends no more of them, and a later
+  call starts them again. A ping already sent still waits for its pong.
+- The connections that `reconnect` opens afterwards have that interval too,
+  also when it is given while the connector waits or connects. A new
+  `connectWebSocket` starts from its own `limits`.
+- It does nothing on a closed connector, nor on a socket that cannot ping. An
+  `ms` that is not a finite number from 0 is a `TypeError`.
+- A listener has no such function: its `pingIntervalMs` holds for all its
+  connections.
 
 There is no idle timeout: "The Client (Charging Station) SHALL keep this
 WebSocket connection open all the time." — J201 §3.1, J21 §3.1.
@@ -576,7 +612,7 @@ without a default).
 | ---------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | `maxFrameBytes`        | 1 MiB (UTF-8) | close 1009                                                                                                                       |
 | binary frames          | refused       | close 1003                                                                                                                       |
-| `pingIntervalMs`       | 30,000        | 0 disables the pings, as a `WebSocketPingInterval` of 0                                                                          |
+| `pingIntervalMs`       | 30,000        | 0 disables the pings, as a `WebSocketPingInterval` of 0; [`setPingInterval`](#liveness) changes it later                         |
 | `pongTimeoutMs`        | 10,000        | the connection is dropped ([liveness](#liveness))                                                                                |
 | `writeTimeoutMs`       | 30,000        | `write`; the connection is terminated (`ws` adapter only)                                                                        |
 | `maxBufferedBytes`     | 4 MiB (UTF-8) | `write`; the text is not handed over and the connection ends (sockets without `sendWithCompletion` only)                         |
@@ -685,8 +721,8 @@ How such a connection ends depends on the socket:
   within it at the latest; a socket with `terminate` ends when its runtime
   tells the close that follows its termination.
 - **Physical termination, of the socket.** A socket with `terminate`, as that
-  of `bunServerAdapter`, is terminated at once: the peer sees 1006. A WHATWG
-  `WebSocket` has none: the SDK asks it to close, with no code since a script
+  of `bunServerAdapter` or the `WebSocket` of Bun, is terminated at once: the
+  peer sees 1006. The WHATWG `WebSocket` of another runtime has none: the SDK asks it to close, with no code since a script
   may give only 1000 and 3000–4999, and its close frame waits behind the bytes
   it holds. A peer that never reads never gets it, so the SDK ends the
   connection itself `handshakeTimeoutMs` later, with 1006, `clean: false` and
@@ -734,9 +770,9 @@ Two of these codes are not told that way:
 - 1011, when the `ids` port throws: no connection was told, so no
   `connection-closed` comes, and `connectWebSocket` rejects with the error of
   the port; the peer receiving 1005 is pinned under Node.js 26.15.1.
-- 1001, which stands in for the `terminate` a WHATWG `WebSocket` lacks after a
-  write beyond `maxBufferedBytes` (`globalClient` has no ping, so no pong is
-  ever missed): `connection-closed` then reports 1006, not clean, initiator
+- 1001, which stands in for the `terminate` that a WHATWG `WebSocket` lacks
+  outside Bun, after a write beyond `maxBufferedBytes` (it has no ping either,
+  so no pong is ever missed): `connection-closed` then reports 1006, not clean, initiator
   `limit`, pinned under Node.js 26.15.1 by
   [`websocket-unreported-writes.test.ts`](../packages/sdk/test/websocket-unreported-writes.test.ts).
 
@@ -1261,7 +1297,7 @@ links the evidence for each runtime, adapter and pinned peer.
 | Frame limit before buffering                             | yes (station and CSMS)   | no: whole message first                 | CSMS: yes; station: no                                                      | no                  |
 | Refused upgrade, station side                            | `http-status` and status | `network`                               | `network`                                                                   | `network`           |
 | Absent and mismatched subprotocol told apart             | yes                      | no: both `network`                      | no: both `network`                                                          | no                  |
-| Station keepalive pings                                  | yes                      | none                                    | none                                                                        | none                |
+| Station keepalive pings                                  | yes                      | none                                    | yes ([liveness](#liveness))                                                 | none                |
 | CSMS keepalive pings                                     | yes                      | -                                       | yes, by the SDK (`idleTimeout` 0)                                           | -                   |
 | Station `Authorization` header (profiles 1-2)            | yes                      | yes                                     | yes                                                                         | no (not probed)     |
 | Station TLS material (`ca`, `cert`, `key`, `servername`) | yes                      | no: profile 3 and `tls` need `wsClient` | yes                                                                         | no (not probed)     |
@@ -1270,10 +1306,10 @@ links the evidence for each runtime, adapter and pinned peer.
 | CSMS tells `secure` (profiles 2-3)                       | yes, over `node:https`   | -                                       | yes, from the scheme `Bun.serve` gives                                      | -                   |
 | CSMS client certificate (profile 3)                      | yes, over `node:https`   | -                                       | no (bun#14097, #16834): profile 3 refuses all                               | -                   |
 | What bounds the writes a socket holds                    | `writeTimeoutMs`         | `maxBufferedBytes`                      | `maxBufferedBytes`; CSMS: Bun's `backpressureLimit` set 1024 bytes above it | `maxBufferedBytes`  |
-| Socket terminated when the SDK ends a connection         | yes                      | no: closed logically                    | CSMS: yes; station: no, closed logically                                    | no                  |
+| Socket terminated when the SDK ends a connection         | yes                      | no: closed logically                    | yes                                                                         | no                  |
 
-A WHATWG `WebSocket` (the Node.js global one, Bun's station socket, a browser)
-cannot be terminated. When the SDK ends its connection, for a limit for
+A WHATWG `WebSocket` (the Node.js global one, a browser) cannot be terminated;
+that of Bun can. When the SDK ends its connection, for a limit for
 instance, and the peer does not answer the close, the closure is logical: the
 session ends and its events are told within the close bound
 (`handshakeTimeoutMs`), as a test of `globalClient` against a peer that never
@@ -1297,7 +1333,7 @@ that never reads, for `bunServerAdapter` and for `globalClient`:
   to the byte by a probe of Bun 1.4.5. A text Bun's `send` answers -1 for is
   taken with backpressure, held in Bun's queue, not sent; on its own, Bun
   lets a socket hold its limit plus one message; and what it holds once the SDK ends the connection
-  is Bun's to release, on the station side until TCP gives up.
+  is Bun's to release.
 
 A profile the adapter cannot honour is refused with `headers-unsupported` or
 `tls-unsupported` before any I/O: dropping the material would widen trust.

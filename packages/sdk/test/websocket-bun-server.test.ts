@@ -584,6 +584,21 @@ describe("the Bun server adapter under Bun", () => {
 });
 
 // maxBufferedBytes over Bun's own sockets (#283), from
+// `websocket-bun-pings.ts` run by `bun`: the keepalive of its own `WebSocket`.
+describe("the pings of globalClient under Bun", () => {
+  it("keep the connection, change of interval, and end it without a pong", () => {
+    const script = fileURLToPath(new URL("websocket-bun-pings.ts", import.meta.url));
+    const ran = spawnSync("bun", [script], { encoding: "utf8", timeout: 20_000 });
+    expect(ran.stderr).toBe("");
+    expect(ran.status).toBe(0);
+    expect(JSON.parse(ran.stdout)).toStrictEqual({
+      answered: { silent: true, state: "connected", ends: ["local:1000:true"] },
+      // Terminated: the peer saw the end of the TCP connection too.
+      unanswered: ["network:1006:false"],
+    });
+  }, 25_000);
+});
+
 // `websocket-bun-backpressure.ts` run by `bun`: what a peer that never reads
 // makes of the SDK's bound, and whether Bun drops a frame first.
 describe("maxBufferedBytes under Bun", () => {
