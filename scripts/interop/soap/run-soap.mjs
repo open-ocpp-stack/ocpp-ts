@@ -674,9 +674,10 @@ export const CALLBACK_REFUSAL = ["InternalError", "Refused by the interop harnes
 const SOAP_FAULT_ACTION = "http://www.w3.org/2005/08/addressing/soap/fault";
 /**
  * How SteVe 3.15.0 reports the station's Fault: as an exception of its CXF
- * client, named by the Fault's subcode, never as an OCPP error response.
+ * client, whose message has the reason of the Fault, the code and its description
+ * (#462), never as an OCPP error response.
  */
-export const STEVE_FAULT_EXCEPTION = "org.apache.cxf.binding.soap.SoapFault: InternalError";
+export const STEVE_FAULT_EXCEPTION = `org.apache.cxf.binding.soap.SoapFault: ${CALLBACK_REFUSAL.join(": ")}`;
 
 /**
  * What SteVe calls a station back with first, by OCPP version: an operation
