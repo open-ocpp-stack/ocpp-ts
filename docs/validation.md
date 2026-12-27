@@ -1,6 +1,7 @@
 # Validation
 
-`/validation` checks OCPP-J messages of one version, strictly. It returns the
+`/validation` checks OCPP-J messages of one version, strictly by default
+(`formats: "ignore"` is the one opt-in, see [Strictness](#strictness)). It returns the
 OCPP error code a receiver would answer with; it sends nothing. Answering a
 CALL, a CALLRESULT or a SEND is the job of a [session](rpc.md).
 
@@ -248,7 +249,8 @@ throws a `TypeError`.
 - No version conversion: a 2.0.1 validator knows no 2.1 action, and
   `authorizeAction` refuses an action of another version as `unknown-action`.
 - No lenient admission: a payload is checked as received, with no type
-  coercion and no property the schema forbids. `createValidator` takes no
+  coercion and no property the schema forbids. Leaving formats unchecked, below,
+  relaxes no other rule. `createValidator` takes no
   compatibility profile: only sessions run
   [their rules](rpc.md#compatibility), on every version a session has.
 - A 1.2 or 1.5 JSON session runs the profiles of its offer or its connection,

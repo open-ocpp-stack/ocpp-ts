@@ -6,7 +6,10 @@
  * The entry point loads no schema: pass the set of one version, imported
  * from `./validation/v12`, `./validation/v15`, `./validation/v16`,
  * `./validation/v201` or `./validation/v21`. A validator checks payloads of
- * that version only, with no version conversion and no lenient admission.
+ * that version only, with no version conversion and no lenient admission. It
+ * is strict by default: `formats: "ignore"` is an explicit opt-in that leaves
+ * `date-time` and `uri` unchecked for a standalone validator, and keeps every
+ * other rule. A session's validator, that of its offer, always checks formats.
  *
  * The OCPP 1.2 and 1.5 specifications and WSDLs disagree on some points. The
  * schemas derive from the WSDLs, with one addition from the specification: the
