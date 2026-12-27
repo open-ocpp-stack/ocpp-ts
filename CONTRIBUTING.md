@@ -148,7 +148,8 @@ npm configures a trusted publisher only for a package that exists, and a
 trusted publisher that has not published within 48 hours of being added
 expires. So the first version was published by hand, from a tarball that the
 workflow built, and the trusted publisher was added only with the next release,
-`0.0.1-alpha.7`, the first version staged by the workflow (step 5 below).
+`0.0.1-alpha.7`, the first version staged by the workflow (step 5 below). Both
+packages have required 2FA and disallowed tokens since that release.
 
 The first version on npm is `0.0.1-alpha.6`, published on 2026-12-27 (owner's decision).
 npm also gave it the dist-tag `latest`, as the only version of each package. A
