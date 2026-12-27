@@ -122,6 +122,15 @@ export interface ValidatorOptions<
    */
   readonly limits?: { readonly maxDepth?: number; readonly maxIssues?: number };
   /**
+   * Whether `format` keywords (`date-time`, `uri`) are evaluated, in every schema
+   * of this validator: the normative ones and those of the extension registries.
+   * `"ignore"` judges a payload on every other rule, with the same diagnostics
+   * and codes, for a consumer that observes a peer rather than refusing it. A
+   * consumer that needs both creates two validators. An offer's validator always
+   * checks them. Default `"check"`.
+   */
+  readonly formats?: "check" | "ignore";
+  /**
    * Extension registries, copied and frozen at creation. An action name of
    * the version's catalog is refused: extensions never override a normative
    * schema.
@@ -364,7 +373,8 @@ export interface Validator<V extends Version, X extends ActionDescriptor = never
  * `"ignore"`, which does not read them.
  *
  * @throws TypeError when the schema set belongs to another version, a limit
- * is not a positive integer, `specificationDivergences` is not a level of OCPP
+ * is not a positive integer, `formats` is neither `"check"` nor `"ignore"`,
+ * `specificationDivergences` is not a level of OCPP
  * 1.2 or 1.5 or is given to another version, the `divergences` of the set are
  * malformed (not checked at `"ignore"`), or an extension registration is malformed,
  * duplicated, names a catalog action, belongs to a registry the version has no
@@ -382,7 +392,10 @@ export function createValidator<V extends Version, X extends ActionDescriptor = 
     );
   }
   const level = divergenceLevel(version, options.specificationDivergences);
-  const compiler = createSchemaCompiler({ ...options.limits });
+  const compiler = createSchemaCompiler({
+    ...options.limits,
+    ...(options.formats !== undefined && { formats: options.formats }),
+  });
   const maxDepth = options.limits?.maxDepth ?? DEFAULT_MAX_DEPTH;
   const maxIssues = options.limits?.maxIssues ?? DEFAULT_MAX_ISSUES;
   const extensions = compileExtensions(version, compiler, options.extensions);

@@ -326,3 +326,7 @@ connectMemory(station201, csms201, {
 });
 // @ts-expect-error Profiles, not one.
 connectMemory(station201, csms201, { compatibility: { csms: { profiles: modern } } });
+
+// An offer's validator always checks formats: `formats` is `createValidator`'s alone (#476).
+// @ts-expect-error an offer takes no formats option
+defineOffer({ ...on201Offer, formats: "ignore" });
