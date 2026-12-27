@@ -238,6 +238,18 @@ describe("diagnostics", () => {
     ["maxIssues", { required: ["a", "b"] }, {}, { maxIssues: 1 }],
   ];
 
+  // The schema's value each trigger breaks (#475); the other keywords give none.
+  const constraints: Readonly<Record<string, object>> = {
+    type: { expected: "string" },
+    format: { expected: "date-time" },
+    minItems: { limit: 1 },
+    maxItems: { limit: 0 },
+    maxLength: { limit: 1 },
+    minimum: { limit: 1 },
+    maximum: { limit: 1 },
+    multipleOf: { limit: 2 },
+  };
+
   it("maps every keyword the engine emits to a category and a code", () => {
     const emitted = new Set<string>();
     for (const [keyword, schema, payload, limits] of triggers) {
@@ -249,6 +261,7 @@ describe("diagnostics", () => {
         instancePath: diagnostic?.instancePath,
         keyword,
         ...(keyword === "required" && { missingProperty: "a" }),
+        ...constraints[keyword],
         category,
         code: categoryCodes["2.0.1"][category],
       });
@@ -271,6 +284,7 @@ describe("diagnostics", () => {
         expect(failure.diagnostics[0]).toEqual({
           instancePath: "",
           keyword: "type",
+          expected: "object",
           category: "structure",
           code,
         });

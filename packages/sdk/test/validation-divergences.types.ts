@@ -217,7 +217,14 @@ export const withRule: FailureDiagnostic<"1.5"> = {
 };
 // @ts-expect-error a diagnostic is read-only
 withRule.rule = "1.5-data-transfer-request-message-id";
-type DiagnosticKeys = "instancePath" | "keyword" | "missingProperty" | "category" | "code";
+type DiagnosticKeys =
+  | "instancePath"
+  | "keyword"
+  | "missingProperty"
+  | "expected"
+  | "limit"
+  | "category"
+  | "code";
 export type Keys12 = Expect<Equal<keyof FailureDiagnostic<"1.2">, DiagnosticKeys | "rule">>;
 export type Keys15 = Expect<Equal<keyof FailureDiagnostic<"1.5">, DiagnosticKeys | "rule">>;
 export type Keys16 = Expect<Equal<keyof FailureDiagnostic<"1.6">, DiagnosticKeys>>;

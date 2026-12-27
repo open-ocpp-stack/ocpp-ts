@@ -243,7 +243,13 @@ describe("DataTransfer registry", () => {
       data: '{"level":2}',
     });
     expect(failureOf(result).diagnostics).toEqual([
-      { instancePath: "/data", keyword: "type", category: "type", code: "TypeConstraintViolation" },
+      {
+        instancePath: "/data",
+        keyword: "type",
+        expected: "object",
+        category: "type",
+        code: "TypeConstraintViolation",
+      },
     ]);
     const bounded = { vendorId: "acme", request: { $schema: DRAFT_06, maxLength: 3 } };
     const strings = validatorOf("1.6", { dataTransfer: [bounded] });
