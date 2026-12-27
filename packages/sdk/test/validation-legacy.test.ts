@@ -142,13 +142,42 @@ const faults = {
   maxLength: { category: "value", code: "PropertyConstraintViolation" },
   action: { category: "unknown-action", code: "NotImplemented" },
 } as const;
-const fault = (keyword: keyof typeof faults, instancePath: string, missingProperty?: string) => ({
+const fault = (
+  keyword: keyof typeof faults,
+  instancePath: string,
+  missingProperty?: string,
+  constraint: { readonly expected?: string; readonly limit?: number } = {},
+) => ({
   instancePath,
   keyword,
   ...(missingProperty !== undefined && { missingProperty }),
+  ...constraint,
   // A payload that is no object at all is not the PDU structure.
   ...faults[keyword === "type" && instancePath === "" ? "additionalProperties" : keyword],
 });
+
+/** The `type` the derived schema declares at `pointer`, read by walking it here (#475). */
+const typeAt = (
+  version: LegacyVersion,
+  { action, kind }: { readonly action: string; readonly kind: "request" | "response" },
+  pointer: string,
+): string => {
+  let schema = (schemaSets[version][kind] as Readonly<Record<string, unknown>>)[action];
+  for (const token of pointer.split("/").slice(1)) {
+    const node = schema as Readonly<Record<string, unknown>>;
+    schema =
+      node["type"] === "array"
+        ? node["items"]
+        : (node["properties"] as Readonly<Record<string, unknown>>)[token];
+  }
+  return (schema as { readonly type: string }).type;
+};
+/** The diagnostic of a value of another type at `pointer`. */
+const typeFault = (
+  version: LegacyVersion,
+  entry: { readonly action: string; readonly kind: "request" | "response" },
+  pointer: string,
+) => fault("type", pointer, undefined, { expected: typeAt(version, entry, pointer) });
 
 const validate = (
   version: LegacyVersion,
@@ -269,7 +298,10 @@ describe("OCPP 1.2 and 1.5 refusals", () => {
         expect(
           diagnosticsOf(entry.version, entry, payload),
           `${pointer} ${JSON.stringify(wrong)}`,
-        ).toEqual([fault("type", pointer), ...(isEnum ? [fault("enum", pointer)] : [])]);
+        ).toEqual([
+          typeFault(entry.version, entry, pointer),
+          ...(isEnum ? [fault("enum", pointer)] : []),
+        ]);
       }
     }
   });
@@ -293,10 +325,14 @@ describe("OCPP 1.2 and 1.5 refusals", () => {
           "2026-13-01T00:00:00Z",
           "2026-11-22T24:00:00Z",
         ])
-          expect(diagnostics(pointer, bad), pointer).toEqual([fault("format", pointer)]);
+          expect(diagnostics(pointer, bad), pointer).toEqual([
+            fault("format", pointer, undefined, { expected: kind }),
+          ]);
       } else if (kind === "uri") {
         for (const bad of ["", "not a uri", "/upload", "logs.example.com"])
-          expect(diagnostics(pointer, bad), pointer).toEqual([fault("format", pointer)]);
+          expect(diagnostics(pointer, bad), pointer).toEqual([
+            fault("format", pointer, undefined, { expected: kind }),
+          ]);
       } else if (kind === "enum") {
         for (const bad of ["", "NoSuchValue", value.toLowerCase() + " "])
           expect(diagnostics(pointer, bad), pointer).toEqual([fault("enum", pointer)]);
@@ -305,7 +341,7 @@ describe("OCPP 1.2 and 1.5 refusals", () => {
       } else {
         expect(diagnostics(pointer, "x".repeat(max)), pointer).toBeUndefined();
         expect(diagnostics(pointer, "x".repeat(max + 1)), pointer).toEqual([
-          fault("maxLength", pointer),
+          fault("maxLength", pointer, undefined, { limit: max }),
         ]);
       }
     }
@@ -401,9 +437,11 @@ describe("OCPP 1.2 and 1.5 names and shapes of other versions", () => {
 
   it("keep the 1.2 and 1.5 meter readings apart", () => {
     const at = (value: unknown) => ({ connectorId: 1, values: [{ timestamp, value }] });
-    const refused = [fault("type", "/values/0/value")];
-    expect(diagnosticsOf("1.2", meterValues, at([{ value: "1" }]))).toEqual(refused);
-    expect(diagnosticsOf("1.5", meterValues, at(1))).toEqual(refused);
+    const refused = (version: LegacyVersion) => [
+      typeFault(version, meterValues, "/values/0/value"),
+    ];
+    expect(diagnosticsOf("1.2", meterValues, at([{ value: "1" }]))).toEqual(refused("1.2"));
+    expect(diagnosticsOf("1.5", meterValues, at(1))).toEqual(refused("1.5"));
   });
 
   it.each([
@@ -447,7 +485,7 @@ describe("OCPP 1.2 and 1.5 names and shapes of other versions", () => {
     expect(validate("1.2", start, { idTag: "A", connectorId: 1 }).ok).toBe(true);
     expect(validate("1.2", start, { idTag: "A" }).ok).toBe(true);
     expect(diagnosticsOf("1.2", start, { idTag: "A", connectorId: "1" })).toEqual([
-      fault("type", "/connectorId"),
+      fault("type", "/connectorId", undefined, { expected: "integer" }),
     ]);
   });
 
