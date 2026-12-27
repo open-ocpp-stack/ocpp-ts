@@ -105,8 +105,8 @@ advertised From, with its WSDL action and a MessageID, and the SDK's answer
 relates to that MessageID. SteVe reads the GetConfiguration answer back as a
 success. The ClearCache handler answers a CALLERROR, `InternalError`, which
 the SDK sends as a `Receiver` Fault on HTTP 500 with the WS-Addressing fault
-action; SteVe reports it as an exception of its CXF client,
-`org.apache.cxf.binding.soap.SoapFault: InternalError`, not as an OCPP error
+action, and its description after the code in the reason ([#462](https://github.com/open-ocpp-stack/ocpp-ts/issues/462)); SteVe reports it as an exception of its CXF client,
+`org.apache.cxf.binding.soap.SoapFault: InternalError: Refused by the interop harness`, not as an OCPP error
 response, and never as a success.
 
 `S-steve-16-unknown` shows how SteVe, on Apache CXF, writes a Fault, and that
@@ -166,7 +166,7 @@ What SteVe 3.15.0 does, as measured:
   form, `urn://Ocpp/Cp/2010/08/:ChargePointService:ChangeConfigurationResponse`,
   which SteVe accepts.
 - The refused ClearCache is reported, on both versions, as on 1.6: the
-  exception `org.apache.cxf.binding.soap.SoapFault: InternalError`.
+  exception `org.apache.cxf.binding.soap.SoapFault: InternalError: Refused by the interop harness`.
 
 This is interoperability with one CSMS, SteVe 3.15.0 on Apache CXF, in the
 station role. The CSMS role of 1.2 and 1.5 is measured against one station,

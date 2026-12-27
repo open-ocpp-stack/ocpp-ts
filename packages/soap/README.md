@@ -8,7 +8,13 @@ SDK does ([details](https://github.com/open-ocpp-stack/ocpp-ts/blob/main/docs/pa
 
 This package is installed on purpose: it depends on `fast-xml-parser`, and the
 JSON packages never import it ([ADR 0017](https://github.com/open-ocpp-stack/ocpp-ts/blob/main/docs/decisions/0017-optional-soap-package-and-xml-policy.md)).
-Install the SDK beside it, in the same version. `/transport` has the station and the
+Install the SDK beside it, in the same version:
+
+```sh
+npm install @open-ocpp-stack/ocpp-ts@next @open-ocpp-stack/ocpp-ts-soap@next
+```
+
+`/transport` has the station and the
 CSMS, and the root the codec: see
 [SOAP](https://github.com/open-ocpp-stack/ocpp-ts/blob/main/docs/soap.md).
 
