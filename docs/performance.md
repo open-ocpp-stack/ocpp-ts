@@ -22,8 +22,8 @@ It measures, on six messages from an empty Heartbeat to a NotifyReport of 100 va
 - the cold start: the imports, then the first message of each kind.
 
 The throughput of the validation engine on every vendored schema, and its memory, are measured
-by `scripts/benchmark-json-schema.mjs`. Saturation, backpressure, the memory of a connection,
-memory over time and hostile input are not measured here: they belong to
+by `scripts/benchmark-json-schema.mjs`. Many connections, their memory and saturation are measured
+[apart](#under-load). Hostile input belongs to
 [#39](https://github.com/open-ocpp-stack/ocpp-ts/issues/39).
 
 ## What the columns say
@@ -239,6 +239,78 @@ is the bench at log level `error`, as a server can run.
 
 The bench advances its clock as fast as it can. At 530 µs, 200 stations that send one frame a
 minute each take about 0.2 % of a core.
+
+## Under load
+
+`node scripts/benchmark-load.mjs [rounds] [section ...]` measures a CSMS that many stations use at
+once ([#39](https://github.com/open-ocpp-stack/ocpp-ts/issues/39)). The CSMS has a process of
+its own, and the stations are plain `ws` sockets in another one, over a loopback WebSocket. A CSMS
+without the SDK, which answers with a fixed text and checks nothing, gives the cost of the
+sockets alone. Measured on `1f8f7e9` (0.0.1-alpha.9), OCPP 1.6, default limits, on the machine of the
+other tables, both processes sharing its 4 CPUs. Medians of 3 rounds for the memory and the
+saturation, of 5 for the rest.
+
+### Memory of a connection
+
+2,000 stations, in KiB each:
+
+| CSMS                     | Heap, Node.js 26 | RSS, Node.js 26 | Heap, Bun 1.5 | RSS, Bun 1.5 |
+| ------------------------ | ---------------: | --------------: | ------------: | -----------: |
+| Sockets alone, idle      |              2.8 |              11 |           0.1 |            1 |
+| SDK, idle                |               30 |              44 |            18 |           20 |
+| SDK, after 50 CALLs each |               30 |             192 |            19 |           27 |
+| SDK, all closed          |              0.6 |             192 |           0.7 |           15 |
+
+- A session takes about 27 KiB of heap on Node.js and 18 KiB on Bun, and CALLs do not make it
+  grow: 10,000 stations would take about 300 MB of heap on Node.js. No part stands out in a heap snapshot: it is
+  the functions and the scopes of the session, some 200 small functions.
+- The RSS of Node.js follows the work done: V8 keeps the memory of the collected objects.
+- After 10,000 reconnections of 500 stations, the heap is within 1.2 MiB of its start on
+  Node.js and 0.2 MiB on Bun.
+- A session that ended is collected once the application holds it no more. One kept in a map by
+  identity keeps its 29 KiB.
+
+### CALLs per second
+
+MeterValues of five values, each station calling again once answered:
+
+| CSMS                 | CALLs/s, Node.js 26 | CPU, µs per CALL | CALLs/s, Bun 1.5 | CPU, µs per CALL |
+| -------------------- | ------------------: | ---------------: | ---------------: | ---------------: |
+| Sockets alone, 1,000 |              33,100 |               26 |           38,307 |               14 |
+| SDK, 100 stations    |               5,945 |              191 |           11,199 |               92 |
+| SDK, 1,000 stations  |               6,042 |              189 |            9,608 |              108 |
+| SDK, 4,000 stations  |               5,674 |              199 |            9,919 |              108 |
+
+The number of stations barely changes the cost of a CALL. At a steady rate over 1,000 stations:
+
+| CALLs per second | Core used, Node.js 26 | p50 / p99, ms | Core used, Bun 1.5 | p50 / p99, ms |
+| ---------------: | --------------------: | ------------: | -----------------: | ------------: |
+|              100 |                   7 % |     0.9 / 1.8 |                6 % |     0.6 / 1.9 |
+|            1,000 |                  34 % |     0.6 / 2.3 |               26 % |     0.4 / 2.3 |
+|            2,500 |                  78 % |     0.7 / 5.7 |               48 % |     0.4 / 2.2 |
+
+A stream of [events](rpc.md#event-streams) that nothing reads costs 5 % more CPU per CALL on Node.js,
+which is within the extremes of the rounds, and 2 % on Bun.
+
+### Saturation
+
+Each case left at most 2.7 MiB of heap once over, but the last, whose stations stay open. The peak is that
+of the RSS over its start.
+
+| Case                                                        | What the CSMS does, Node.js 26                                                                                           | Peak    | What differs on Bun 1.5                                         | Peak   |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------- | --------------------------------------------------------------- | ------ |
+| One station sends 20,000 CALLs at once, handlers of 20 ms   | Answers 96, refuses 9,700 with a CALLERROR, and leaves 10,204 without an answer                                          | 104 MiB | Answers 64 and refuses the rest: none is left without an answer | 32 MiB |
+| One station asks for 2,000 answers of 100 kB and reads none | Keeps at most the bounds of its queue, and drops the other replies. `writeTimeoutMs` would end the connection after 30 s | 105 MiB | Ends the connection, at `maxBufferedBytes`                      | 18 MiB |
+| 10,000 CALLs to a station that never answers                | Refuses 9,935 as `queue-full`; the 65 others end at their deadline                                                       | 94 MiB  | The same                                                        | 38 MiB |
+| 2,000 stations connect at once, without authentication      | Opens them all                                                                                                           | 139 MiB | The same                                                        | 51 MiB |
+
+- The CALLs without an answer are the replies past the [bounds of the queue](rpc.md#bounds): the
+  `queue-full` events count them all.
+- During the first case, another station waits 1.8 ms at the 99th percentile on Node.js, and
+  693 ms on Bun, which probably reads a whole burst before it goes back to the others. Nothing in the SDK
+  limits the rate of the CALLs of a station.
+- `maxConnections` has no default. The memory of a connection above gives one: the heap the
+  process may take, divided by 30 KiB, with room for the work of the application.
 
 ## Leads measured and dropped
 
