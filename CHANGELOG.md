@@ -7,6 +7,10 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+### Added
+
+- The check of a station identity, before any connection ([#485](https://github.com/open-ocpp-stack/ocpp-ts/issues/485)): `encodeStationIdentity(identity, versions)` of `/transports/websocket` gives the percent-encoded path segment, or the `identity` failure that `connectWebSocket` gives, by the same code. For a simulator that opens its own socket, or a gateway that builds the URL of the next hop. The entry point also exports `IdentityFailure`. No option relaxes the check. See [WebSocket](docs/websocket.md#identity).
+
 ## [0.0.1-alpha.7] - 2026-12-27
 
 ### Added
