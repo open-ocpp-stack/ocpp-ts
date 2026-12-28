@@ -254,7 +254,8 @@ export function connectMemory<const S extends Station, const C extends Csms>(
  * Nothing is negotiated: `version` names the version of the connection, as the
  * subprotocol does over WebSocket. A version that the CSMS does not offer gives a
  * `no-common-offer` failure, and leaves the link connected and free. With a
- * `version` that is a union, the session is one too.
+ * `version` that is a union, the session is one too. The caller also names the
+ * `identity` of the station, which a WebSocket listener reads from the URL.
  *
  * All else is as {@link connectMemory} says for its CSMS session: the ids, the
  * events, the end and its `initiator`, a link that has ended, and a session that
@@ -275,8 +276,12 @@ export function acceptMemory<const C extends Csms, const V extends SessionOf<C>[
   options: {
     /** The version that the station speaks. */
     readonly version: V;
-    /** Station identity of the connection. Default: `"station"`. */
-    readonly identity?: string;
+    /**
+     * Station identity of the connection. Required: the link tells none, and two
+     * stations under one identity would share their message-id history and their
+     * orphaned handlers.
+     */
+    readonly identity: string;
     /** As that of {@link connectMemory}. Default: `"insensitive"`. */
     readonly identityCase?: IdentityCase;
     /**
@@ -290,7 +295,7 @@ export function acceptMemory<const C extends Csms, const V extends SessionOf<C>[
   NegotiationFailure | { readonly kind: "disconnected"; readonly cause: unknown }
 > {
   const endpoint = endpointInternals(csms, "csms");
-  const { version, identity = "station", identityCase = "insensitive", compatibility } = options;
+  const { version, identity, identityCase = "insensitive", compatibility } = options;
   if (!isOfferVersion(version)) {
     throw new TypeError("The version of a connection is OCPP 1.2, 1.5, 1.6, 2.0.1 or 2.1");
   }

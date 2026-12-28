@@ -9,7 +9,7 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 
 ### Added
 
-- The session of a CSMS alone on a memory link ([#498](https://github.com/open-ocpp-stack/ocpp-ts/issues/498)): `acceptMemory(csms, link, { version, identity })` of `/transports/memory` opens it on `link.csms` and leaves `link.station`, a raw `Transport`, to a client that is no endpoint of the SDK, such as the one that a simulator tests. The caller names the version, which nothing negotiates. The ids, the events and the end are those of the CSMS session of `connectMemory`. See [RPC](docs/rpc.md#a-client-that-is-no-endpoint).
+- The session of a CSMS alone on a memory link ([#498](https://github.com/open-ocpp-stack/ocpp-ts/issues/498)): `acceptMemory(csms, link, { version, identity })` of `/transports/memory` opens it on `link.csms` and leaves `link.station`, a raw `Transport`, to a client that is no endpoint of the SDK, such as the one that a simulator tests. The caller names the version and the identity of the station, both required, since nothing negotiates them. The ids, the events and the end are those of the CSMS session of `connectMemory`. See [RPC](docs/rpc.md#a-client-that-is-no-endpoint).
 
 ## [0.0.1-alpha.8] - 2026-12-28
 

@@ -161,7 +161,7 @@ const declarationTypes = [
   "export const inferredStation = createStation({ offers: [offer] });",
   "export const inferredCsms = createCsms({ offers: [offer] });",
   "export const connection = connectMemory(inferredStation, inferredCsms);",
-  'export const alone = acceptMemory(inferredCsms, createMemoryLink(), { version: "1.6" });',
+  'export const alone = acceptMemory(inferredCsms, createMemoryLink(), { version: "1.6", identity: "CP1" });',
   "export const aloneSession = alone.ok ? alone.value : undefined;",
   "export const stationSession = connection.ok ? connection.value.station : undefined;",
   "export const copiedEndpointOptions = (given: Parameters<typeof createCsms>[0]) => ({ ...given });",

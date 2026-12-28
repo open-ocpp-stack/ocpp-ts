@@ -31,7 +31,7 @@ if (alone.ok) {
   onCall(alone.value, "Reset", () => ({ status: "Accepted" }));
 }
 declare const either: "1.6" | "2.0.1";
-const union = acceptMemory(csmsBoth, createMemoryLink(), { version: either });
+const union = acceptMemory(csmsBoth, createMemoryLink(), { version: either, identity: "CP1" });
 if (union.ok) {
   const version: "1.6" | "2.0.1" = union.value.version;
   void version;
@@ -40,13 +40,15 @@ if (union.ok) {
   void narrowed;
 }
 // @ts-expect-error The CSMS does not offer the version.
-acceptMemory(csms16, createMemoryLink(), { version: "2.0.1" });
+acceptMemory(csms16, createMemoryLink(), { version: "2.0.1", identity: "CP1" });
 // @ts-expect-error Nothing negotiates the version: it is named.
-acceptMemory(csms16, createMemoryLink(), {});
+acceptMemory(csms16, createMemoryLink(), { identity: "CP1" });
+// @ts-expect-error Nor does the link tell the identity of the station.
+acceptMemory(csms16, createMemoryLink(), { version: "1.6" });
 // @ts-expect-error The endpoint is a CSMS.
-acceptMemory(station16, createMemoryLink(), { version: "1.6" });
+acceptMemory(station16, createMemoryLink(), { version: "1.6", identity: "CP1" });
 // @ts-expect-error The link is given: its other end is the caller's.
-acceptMemory(csms16, undefined, { version: "1.6" });
+acceptMemory(csms16, undefined, { version: "1.6", identity: "CP1" });
 
 const { scheduler } = createVirtualTime();
 const link: MemoryLink = createMemoryLink();

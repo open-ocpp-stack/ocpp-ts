@@ -66,7 +66,9 @@ describe("acceptMemory", () => {
   it("answers the CALLs of a raw client, and calls it", async () => {
     const link = createMemoryLink();
     const { read } = rawStation(link);
-    const session = unwrap(acceptMemory(csmsOf().csms, link, { version: "1.6" }));
+    const session = unwrap(
+      acceptMemory(csmsOf().csms, link, { version: "1.6", identity: "CP001" }),
+    );
     onCall(session, "BootNotification", () => accepted);
 
     await link.station.write(bootCall());
@@ -88,7 +90,9 @@ describe("acceptMemory", () => {
     await link.station.write("not JSON");
     await settle();
 
-    const session = unwrap(acceptMemory(csmsOf().csms, link, { version: "1.6" }));
+    const session = unwrap(
+      acceptMemory(csmsOf().csms, link, { version: "1.6", identity: "CP001" }),
+    );
     const refused: unknown[] = [];
     onEvent(session, "refused-frame", (event) => void refused.push(event));
     onCall(session, "BootNotification", () => accepted);
@@ -100,7 +104,9 @@ describe("acceptMemory", () => {
   it("speaks the version named, whatever the order of the offers", async () => {
     const link = createMemoryLink();
     const { read } = rawStation(link);
-    const session = unwrap(acceptMemory(csmsOf().csms, link, { version: "2.0.1" }));
+    const session = unwrap(
+      acceptMemory(csmsOf().csms, link, { version: "2.0.1", identity: "CP001" }),
+    );
     expect(session.version).toBe("2.0.1");
     onCall(session, "Heartbeat", () => ({ currentTime: "2026-01-01T00:00:00Z" }));
     await link.station.write('[2,"h","Heartbeat",{}]');
@@ -111,13 +117,13 @@ describe("acceptMemory", () => {
   it("gives no-common-offer for a version not offered, and leaves the link free", () => {
     const link = createMemoryLink();
     const { csms, told } = csmsOf();
-    expect(untyped(acceptMemory, csms, link, { version: "2.1" })).toStrictEqual({
+    expect(untyped(acceptMemory, csms, link, { version: "2.1", identity: "CP001" })).toStrictEqual({
       ok: false,
       error: { kind: "no-common-offer", station: ["2.1"], csms: ["1.6", "2.0.1"] },
     });
     expect(link.connected).toBe(true);
     // The first id: the refusal drew none.
-    unwrap(acceptMemory(csms, link, { version: "1.6" }));
+    unwrap(acceptMemory(csms, link, { version: "1.6", identity: "CP001" }));
     expect(told).toMatchObject([{ type: "session-opened", connectionId: "1" }]);
   });
 
@@ -126,10 +132,10 @@ describe("acceptMemory", () => {
     (version) => {
       const link = createMemoryLink();
       const { csms } = csmsOf();
-      expect(() => untyped(acceptMemory, csms, link, { version })).toThrow(
+      expect(() => untyped(acceptMemory, csms, link, { version, identity: "CP001" })).toThrow(
         new TypeError("The version of a connection is OCPP 1.2, 1.5, 1.6, 2.0.1 or 2.1"),
       );
-      expect(acceptMemory(csms, link, { version: "1.6" }).ok).toBe(true);
+      expect(acceptMemory(csms, link, { version: "1.6", identity: "CP001" }).ok).toBe(true);
     },
   );
 
@@ -137,9 +143,11 @@ describe("acceptMemory", () => {
     const link = createMemoryLink();
     const { csms, told } = csmsOf();
     const accept = (options: object, endpoint: unknown = csms, on: unknown = link) =>
-      untyped(acceptMemory, endpoint, on, { version: "1.6", ...options });
+      untyped(acceptMemory, endpoint, on, { version: "1.6", identity: "CP001", ...options });
     expect(() => accept({}, createStation({ offers: [offer16] }))).toThrow("createCsms created");
     expect(() => accept({ identity: "" })).toThrow("The station identity");
+    // No default: two stations would share one.
+    expect(() => accept({ identity: undefined })).toThrow("The station identity");
     expect(() => accept({ identityCase: "upper" })).toThrow("The identityCase");
     expect(() => accept({ compatibility: { mode: "maybe", profiles: [] } })).toThrow("mode");
     // Of another version: refused once the offer is known.
@@ -163,7 +171,9 @@ describe("acceptMemory", () => {
     ] as const) {
       const link = createMemoryLink();
       const { read } = rawStation(link);
-      const session = unwrap(acceptMemory(csms, link, { version: "1.6", ...options }));
+      const session = unwrap(
+        acceptMemory(csms, link, { version: "1.6", identity: "CP001", ...options }),
+      );
       onCall(session, "BootNotification", () => accepted);
       await link.station.write(bootWithNull);
       await settle();
@@ -175,25 +185,71 @@ describe("acceptMemory", () => {
     ]);
   });
 
+  it("tells two stations of one CSMS apart, in its events and to its handlers", async () => {
+    // Each station would skip the "m" of the other if they shared a history.
+    const given = ["c1", "c2", "m", "m"];
+    const { csms, told } = csmsOf({ next: () => given.shift() ?? "spare" });
+    const handled: unknown[] = [];
+    const stations = ["CP001", "CP002"].map((identity) => {
+      const link = createMemoryLink();
+      const { read } = rawStation(link);
+      const session = unwrap(acceptMemory(csms, link, { version: "1.6", identity }));
+      onCall(session, "BootNotification", ({ chargePointModel }, context) => {
+        handled.push([chargePointModel, context.connection.identity]);
+        return accepted;
+      });
+      return { identity, link, read, session };
+    });
+    expect(told).toMatchObject([
+      { type: "session-opened", identity: "CP001", connectionId: "c1" },
+      { type: "session-opened", identity: "CP002", connectionId: "c2" },
+    ]);
+
+    // Each client says who it is, under the same message id.
+    for (const { identity, link, session } of stations) {
+      const payload = { ...boot, chargePointModel: identity };
+      await link.station.write(JSON.stringify([2, "s1", "BootNotification", payload]));
+      void call(session, "ClearCache", {});
+      await settle();
+    }
+    expect(handled).toStrictEqual([
+      ["CP001", "CP001"],
+      ["CP002", "CP002"],
+    ]);
+    for (const { read } of stations) {
+      expect(read).toHaveLength(2);
+      expect(read).toContainEqual([3, "s1", accepted]);
+      expect(read).toContainEqual([2, "m", "ClearCache", {}]);
+    }
+
+    stations[0]?.link.station.close();
+    await settle();
+    expect(told.slice(2)).toMatchObject([
+      { type: "session-ended", identity: "CP001", connectionId: "c1" },
+    ]);
+  });
+
   it("claims the link, for connectMemory too, and is refused one that has sessions", () => {
     const { csms } = csmsOf();
     const station = createStation({ offers: [offer16] });
     const link = createMemoryLink();
-    unwrap(acceptMemory(csms, link, { version: "1.6" }));
-    expect(() => acceptMemory(csms, link, { version: "1.6" })).toThrow(reused);
+    unwrap(acceptMemory(csms, link, { version: "1.6", identity: "CP001" }));
+    expect(() => acceptMemory(csms, link, { version: "1.6", identity: "CP001" })).toThrow(reused);
     expect(() => connectMemory(station, csms, { link })).toThrow(reused);
 
     const connected = createMemoryLink();
     unwrap(connectMemory(station, csms, { link: connected }));
     connected.disconnect();
-    expect(() => acceptMemory(csms, connected, { version: "1.6" })).toThrow(reused);
+    expect(() => acceptMemory(csms, connected, { version: "1.6", identity: "CP001" })).toThrow(
+      reused,
+    );
   });
 
   it("gives a disconnected failure on a link that has ended", () => {
     const { csms, told } = csmsOf();
     const link = createMemoryLink();
     link.disconnect("gone");
-    expect(acceptMemory(csms, link, { version: "1.6" })).toStrictEqual({
+    expect(acceptMemory(csms, link, { version: "1.6", identity: "CP001" })).toStrictEqual({
       ok: false,
       error: { kind: "disconnected", cause: "gone" },
     });
@@ -256,7 +312,7 @@ describe("acceptMemory", () => {
     failing.error = error;
     let thrown: unknown;
     try {
-      acceptMemory(csms, link, { version: "1.6" });
+      acceptMemory(csms, link, { version: "1.6", identity: "CP001" });
     } catch (caught) {
       thrown = caught;
     }
@@ -269,12 +325,14 @@ describe("acceptMemory", () => {
     ]);
     expect(link.connected).toBe(false);
     expect(ends).toHaveLength(1);
-    expect(() => acceptMemory(csms, link, { version: "1.6" })).toThrow(reused);
+    expect(() => acceptMemory(csms, link, { version: "1.6", identity: "CP001" })).toThrow(reused);
   });
 
   it("opens OCPP 2.1 as well", () => {
     const csms = createCsms({ offers: [offer21] });
-    const session = unwrap(acceptMemory(csms, createMemoryLink(), { version: "2.1" }));
+    const session = unwrap(
+      acceptMemory(csms, createMemoryLink(), { version: "2.1", identity: "CP001" }),
+    );
     expect([session.version, session.role]).toStrictEqual(["2.1", "csms"]);
   });
 });

@@ -355,7 +355,9 @@ export function serve(csms: Endpoint<"csms", readonly [Offer<"1.6">]>): Transpor
 }
 ```
 
-Nothing is negotiated: the caller names the version, as the subprotocol does over WebSocket, and a
+Nothing is negotiated: the caller names the version, as the subprotocol does over WebSocket, and the
+`identity` of the station, which a listener reads from the URL. Both are required: give each station
+its own identity, since the CSMS keys its message ids and its orphaned handlers on it. A
 version that the CSMS does not offer gives `no-common-offer`. The ids, the events, the end and
 its `initiator` are those of the CSMS session of `connectMemory`, and `compatibility` is that of
 the CSMS side, given directly. Frames that the client wrote before are read then, in order. The
