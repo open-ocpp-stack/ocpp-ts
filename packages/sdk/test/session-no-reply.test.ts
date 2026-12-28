@@ -175,6 +175,109 @@ describe.each(editions)("a CALL left unanswered, on %s", (version) => {
     expect(errors).toEqual([]);
   });
 
+  it("may come from a middleware that never calls the handler", async () => {
+    const outcomes: ReplyOutcome[] = [];
+    let silent = true;
+    const silence: Middleware = async ({ afterReply }, next) => {
+      afterReply((outcome) => void outcomes.push(outcome));
+      return silent ? noReply() : next();
+    };
+    const { session, written, errors, reset } = open(version, [silence]);
+    let handled = 0;
+    untyped(onCall, session, "Reset", () => {
+      handled += 1;
+      return { status: "Accepted" };
+    });
+    reset("a");
+    await turn();
+    expect(handled).toBe(0);
+    expect(written).toEqual([]);
+    expect(outcomes).toEqual([{ kind: "withheld" }]);
+    // Its place is free.
+    silent = false;
+    reset("b");
+    await turn();
+    expect(written).toEqual([[3, "b", { status: "Accepted" }]]);
+    expect(outcomes).toEqual([{ kind: "withheld" }, { kind: "result" }]);
+    expect(errors).toEqual([]);
+  });
+
+  it.each(["the handler", "an inner middleware"])(
+    "is replaced by the valid response of an outer middleware, given by %s",
+    async (from) => {
+      const outcomes: ReplyOutcome[] = [];
+      const seen: unknown[] = [];
+      const answers: Middleware = async ({ afterReply }, next) => {
+        afterReply((outcome) => void outcomes.push(outcome));
+        seen.push(await next());
+        return { kind: "response", payload: { status: "Rejected" } };
+      };
+      const inner: Middleware = async (_, next) => {
+        const outcome = await next();
+        return from === "the handler" ? outcome : noReply();
+      };
+      const { session, written, errors, reset } = open(version, [answers, inner]);
+      untyped(onCall, session, "Reset", (_: unknown, { afterReply }: HandlerTools) => {
+        afterReply((outcome) => void outcomes.push(outcome));
+        return from === "the handler" ? noReply() : { status: "Accepted" };
+      });
+      // Twice: the first one frees its place.
+      for (const id of ["a", "b"]) {
+        reset(id);
+        await turn();
+      }
+      expect(seen).toEqual([noReply(), noReply()]);
+      expect(written).toEqual([
+        [3, "a", { status: "Rejected" }],
+        [3, "b", { status: "Rejected" }],
+      ]);
+      // Once for each task of each CALL.
+      expect(outcomes).toEqual(Array.from({ length: 4 }, () => ({ kind: "result" })));
+      expect(errors).toEqual([]);
+    },
+  );
+
+  it.each([
+    ["a handler", "response"],
+    ["a handler, under a middleware", "response"],
+    ["a middleware", "middleware"],
+  ])("refuses a copy of it from %s as any invalid outcome", async (from, reason) => {
+    const outcomes: ReplyOutcome[] = [];
+    const layer: Middleware = async (_, next) => {
+      const outcome = await next();
+      return from === "a middleware" ? ({ ...noReply() } as never) : outcome;
+    };
+    const { session, written, errors, reset } = open(version, from === "a handler" ? [] : [layer]);
+    // What the handler gives in place of a response: the reference of what is refused.
+    let given: () => unknown = () => ({ ...noReply() });
+    untyped(onCall, session, "Reset", (_: unknown, { afterReply }: HandlerTools) => {
+      afterReply((outcome) => void outcomes.push(outcome));
+      return from === "a middleware" ? { status: "Accepted" } : given();
+    });
+    reset("a");
+    await turn();
+    given = () => ({ kind: "no such kind" });
+    reset("b");
+    await turn();
+    expect(written).toEqual([
+      [4, "a", "InternalError", "", {}],
+      [4, "b", "InternalError", "", {}],
+    ]);
+    expect(errors).toHaveLength(2);
+    for (const [index, messageId] of ["a", "b"].entries()) {
+      expect(errors[index]).toMatchObject({
+        type: "handler-error",
+        reason,
+        messageId,
+        action: "Reset",
+      });
+    }
+    expect(outcomes).toEqual([
+      { kind: "error", code: "InternalError" },
+      { kind: "error", code: "InternalError" },
+    ]);
+  });
+
   it("is no unchecked reply, and a copy of it is no withheld reply", async () => {
     const { session, written, reset } = open(version);
     const given = noReply();
