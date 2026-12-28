@@ -1,10 +1,12 @@
-import { connectMemory, createMemoryLink } from "../src/transports/memory.js";
+import { acceptMemory, connectMemory, createMemoryLink } from "../src/transports/memory.js";
 import type { MemoryDelivery, MemoryFrame, MemoryLink } from "../src/transports/memory.js";
-import { createCsms, createStation, defineOffer } from "../src/index.js";
+import { createCsms, createStation, defineOffer, onCall } from "../src/index.js";
+import type { Session } from "../src/index.js";
 import type { Role } from "../src/model/index.js";
 import type { Transport } from "../src/rpc/index.js";
 import { createVirtualTime } from "../src/testing/index.js";
 import { schemas as schemas16 } from "../src/validation/v16.js";
+import { schemas as schemas201 } from "../src/validation/v201.js";
 
 const offer16 = defineOffer({ binding: "json", version: "1.6", schemas: schemas16 });
 const station16 = createStation({ offers: [offer16] });
@@ -15,6 +17,36 @@ connectMemory(station16, csms16, { identityCase: "insensitive" });
 connectMemory(station16, csms16, { identityCase: "upper" });
 // @ts-expect-error The case of an identity is named, not a flag.
 connectMemory(station16, csms16, { identityCase: true });
+
+// The session of a CSMS alone has the version that the caller names.
+const offer201 = defineOffer({ binding: "json", version: "2.0.1", schemas: schemas201 });
+const csmsBoth = createCsms({ offers: [offer201, offer16] });
+const alone = acceptMemory(csmsBoth, createMemoryLink(), { version: "1.6", identity: "CP1" });
+if (alone.ok) {
+  const session: Session<"1.6", "json", "csms"> = alone.value;
+  onCall(session, "Authorize", ({ idTag }) => ({
+    idTagInfo: { status: idTag === "" ? "Invalid" : "Accepted" },
+  }));
+  // @ts-expect-error A CSMS does not receive the CALLs that it sends.
+  onCall(alone.value, "Reset", () => ({ status: "Accepted" }));
+}
+declare const either: "1.6" | "2.0.1";
+const union = acceptMemory(csmsBoth, createMemoryLink(), { version: either });
+if (union.ok) {
+  const version: "1.6" | "2.0.1" = union.value.version;
+  void version;
+  // @ts-expect-error Its version is not known: narrow it first.
+  const narrowed: Session<"1.6", "json", "csms"> = union.value;
+  void narrowed;
+}
+// @ts-expect-error The CSMS does not offer the version.
+acceptMemory(csms16, createMemoryLink(), { version: "2.0.1" });
+// @ts-expect-error Nothing negotiates the version: it is named.
+acceptMemory(csms16, createMemoryLink(), {});
+// @ts-expect-error The endpoint is a CSMS.
+acceptMemory(station16, createMemoryLink(), { version: "1.6" });
+// @ts-expect-error The link is given: its other end is the caller's.
+acceptMemory(csms16, undefined, { version: "1.6" });
 
 const { scheduler } = createVirtualTime();
 const link: MemoryLink = createMemoryLink();

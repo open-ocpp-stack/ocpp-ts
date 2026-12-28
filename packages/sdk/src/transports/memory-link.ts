@@ -55,8 +55,8 @@ interface End {
   readonly by?: Role;
 }
 
-/** What `connectMemory` knows of a link. */
-interface LinkInternals {
+/** What `connectMemory` and `acceptMemory` know of a link. */
+export interface LinkInternals {
   /** The end of the link, once it has ended. */
   ended(): End | undefined;
   /** Whether sessions were opened on the link. */
@@ -109,8 +109,8 @@ function createInbox(ended: () => End | undefined): Inbox {
 
 /**
  * Connects a station and a CSMS in memory, with the faults `intercept` asks for.
- * A link ends once, and `connectMemory` opens sessions on it once: to reconnect,
- * create another one.
+ * A link ends once, and `connectMemory` or `acceptMemory` opens sessions on it
+ * once: to reconnect, create another one.
  *
  * Listeners are always called from a microtask, also once a delay falls due. The
  * frames of one direction keep their order, unless they are delayed. Frames

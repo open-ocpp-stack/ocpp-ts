@@ -154,6 +154,8 @@ memory, whose frames a script may lose, delay or duplicate, and which end once.
 The link imports no scheduler: it takes one for its delays, virtual or not. The
 comments on the function state its order and end. `connectMemory` opens its
 sessions over such a link, the one of its `link` option or one without faults.
+`acceptMemory` opens the session of a CSMS alone on its end, and leaves the other to a
+client of the caller ([RPC](rpc.md#a-client-that-is-no-endpoint)).
 
 `/transports/websocket` gives `connectWebSocket` (station) and
 `listenWebSocket` (CSMS), `close`, `retryBackOff` for the reconnection of a

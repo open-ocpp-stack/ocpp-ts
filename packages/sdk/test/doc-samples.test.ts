@@ -35,6 +35,7 @@ const samples: readonly {
       "rpc.ts",
       "session-wrapper.ts",
       "offer-divergences.ts",
+      "accept-memory.ts",
       "refuse-result.ts",
       "after-reply.ts",
       "handler-map.ts",
@@ -55,6 +56,7 @@ const samples: readonly {
       await import("./samples/observed-messages.js");
       // These define functions, and call none.
       await import("./samples/session-wrapper.js");
+      await import("./samples/accept-memory.js");
       await import("./samples/after-reply.js");
       await import("./samples/handler-map.js");
       await import("./samples/raw-frames.js");
