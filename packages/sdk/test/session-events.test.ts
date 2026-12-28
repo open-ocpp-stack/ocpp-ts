@@ -152,6 +152,20 @@ describe("events of a session", () => {
     expect(sequences(events)).toEqual([1, 2, 3, 4]);
   });
 
+  it("are numbered and nothing more while no one gets them", () => {
+    let dates = 0;
+    const clock = { now: () => 0, date: () => (dates++, new Date(start)) };
+    const { session, listener } = openPeer("1.6", "csms", async () => {}, { clock });
+    // What the opening of the session itself told.
+    dates = 0;
+    listener.message('[4,"1","InternalError","",{}]');
+    expect(dates).toBe(0);
+    const events = observe(session);
+    listener.message('[4,"2","InternalError","",{}]');
+    expect(dates).toBe(2);
+    expect(sequences(events)).toEqual([3, 4]);
+  });
+
   it("do not depend on their observers", async () => {
     const { session, listener } = openPeer("1.6", "csms", async () => {});
     const failing = [

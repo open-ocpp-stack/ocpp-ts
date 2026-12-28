@@ -274,7 +274,7 @@ export function openSession<V extends SessionVersion, B extends BindingFor<V>, R
       },
       // Called directly, before the listeners of the session: it cannot throw.
       // Set before the engine subscribes, so a frame read at once is held, not lost.
-      sink: (event) => connection.forward(event),
+      sink: connection,
     });
     states.set(session, { engine, identity });
   } catch (error) {
