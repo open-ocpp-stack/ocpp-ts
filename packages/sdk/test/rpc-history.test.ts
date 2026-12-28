@@ -50,6 +50,34 @@ describe("id history", () => {
     expect(history.has("1")).toBe(true);
   });
 
+  it("keeps what a list from the oldest to the newest keeps, for every short sequence", () => {
+    const ids = [..."abcd"];
+    const steps = ids.flatMap((id) => [
+      { id, isDeletion: false },
+      { id, isDeletion: true },
+    ]);
+    const capacity = 2;
+    // Each number, written in base 8, is five steps.
+    for (let sequence = 0; sequence < steps.length ** 5; sequence += 1) {
+      const history = createHistory<number>(capacity);
+      let model: (readonly [id: string, purpose: number])[] = [];
+      for (let at = 0, rest = sequence; at < 5; at += 1) {
+        const { id, isDeletion } = steps[rest % steps.length]!;
+        rest = Math.floor(rest / steps.length);
+        model = model.filter(([known]) => known !== id);
+        if (isDeletion) history.delete(id);
+        else {
+          history.record(id, at);
+          model = [...model, [id, at] as const].slice(-capacity);
+        }
+      }
+      const kept = ids.flatMap((id) => (history.has(id) ? [`${id}${history.get(id)}`] : []));
+      const expected = model.map(([id, purpose]) => `${id}${purpose}`).toSorted();
+      // One assertion for each of the 32,768 sequences would take most of the test.
+      if (kept.join() !== expected.join()) expect(kept, sequence.toString(8)).toEqual(expected);
+    }
+  });
+
   it.each([0, -1, 1.5, Number.NaN, Infinity])("refuses a capacity of %s", (capacity) => {
     expect(() => createHistory(capacity)).toThrow(RangeError);
   });

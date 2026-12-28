@@ -15,6 +15,10 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 - The bound of the bytes held unsent, for a client adapter that wraps another one ([#484](https://github.com/open-ocpp-stack/ocpp-ts/issues/484)): `connectWebSocket` hands `ClientAdapter.open` its `maxBufferedBytes`, the default of 4 MiB included, in `limits`. An adapter that delays texts hides the socket of `globalClient` from the check of the SDK, and can now make that check itself, with the same bound. The member is optional in the type, as in `ServerAdapter.listen`: `connectLab` has no such bound. See [WebSocket](docs/websocket.md#limits).
 - The check of a station identity, before any connection ([#485](https://github.com/open-ocpp-stack/ocpp-ts/issues/485)): `encodeStationIdentity(identity, versions)` of `/transports/websocket` gives the percent-encoded path segment, or the `identity` failure that `connectWebSocket` gives, by the same code. For a simulator that opens its own socket, or a gateway that builds the URL of the next hop. The entry point also exports `IdentityFailure`. No option relaxes the check. See [WebSocket](docs/websocket.md#identity).
 
+### Changed
+
+- A session takes less CPU for each message: 10 to 27 % less for a CALL and its reply, by runtime and payload, as `scripts/measure-session.mjs` measures it. Encoding, decoding and validation allocate less; what is sent, refused or told is the same. One detail of the ports changes: the clock is not read for an event that has no listener.
+
 ## [0.0.1-alpha.7] - 2026-12-27
 
 ### Added

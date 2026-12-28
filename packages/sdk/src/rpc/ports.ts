@@ -3,7 +3,10 @@ import type { BindingDiagnostic } from "../validation/extensions.js";
 export interface Clock {
   /** Monotonic time in milliseconds, for durations. Its origin is arbitrary. */
   now(): number;
-  /** Wall-clock time, for timestamps. It may go back. */
+  /**
+   * Wall-clock time, for timestamps. It may go back. Not read for an event of a session that
+   * no one gets: count neither on a call for each event, nor on what a call would do.
+   */
   date(): Date;
 }
 

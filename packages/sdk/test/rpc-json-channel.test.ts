@@ -440,6 +440,60 @@ describe("JSON channel, outgoing", () => {
     expect(reads).toBe(1);
   });
 
+  it("gives a payload that no later change of the caller's object reaches", () => {
+    const shared = { list: [1, { deep: "a" }] };
+    const source = { __proto__: null, once: shared, twice: [shared, -0] };
+    const encoded = open("1.6").channel.encode({
+      kind: "call",
+      messageId: "1",
+      action: "Reset",
+      payload: source,
+    });
+    if (!encoded.ok) throw new Error("refused");
+    const { raw, payload } = encoded.value;
+    (shared.list[1] as { deep: string }).deep = "changed";
+    shared.list.push(2);
+    source.twice.length = 0;
+    expect(payload).toStrictEqual((JSON.parse(raw) as unknown[])[3]);
+    expect(raw).toContain('"deep":"a"');
+  });
+
+  it("gives a payload whose parts are apart, where those of the caller are one object", () => {
+    const leaf = { value: 1 };
+    const pair = { left: leaf, right: [leaf] };
+    const encoded = open("1.6").channel.encode({
+      kind: "call",
+      messageId: "1",
+      action: "Reset",
+      payload: { a: pair, b: pair, c: leaf },
+    });
+    if (!encoded.ok) throw new Error("refused");
+    interface Pair {
+      left: { value: number };
+      right: { value: number }[];
+    }
+    const { a, b, c } = encoded.value.payload as unknown as { a: Pair; b: Pair; c: Pair["left"] };
+    a.left.value = 2;
+    a.right.push({ value: 3 });
+    expect([a, b, c]).toStrictEqual([
+      { left: { value: 2 }, right: [{ value: 1 }, { value: 3 }] },
+      { left: { value: 1 }, right: [{ value: 1 }] },
+      { value: 1 },
+    ]);
+    expect(leaf).toEqual({ value: 1 });
+  });
+
+  it("gives the details of an error of any code apart from each other too", () => {
+    const shared = { value: 1 };
+    const message = { kind: "error", messageId: "1", code: "Custom", description: "" } as const;
+    const details = { a: shared, b: shared };
+    const encoded = open("1.6").channel.encode({ ...message, details }, true);
+    if (!encoded.ok) throw new Error("refused");
+    const { a, b } = encoded.value.payload as unknown as Record<"a" | "b", { value: number }>;
+    a.value = 2;
+    expect(b).toEqual({ value: 1 });
+  });
+
   it.each<[string, OutboundMessage]>([
     [
       "a value JSON drops",

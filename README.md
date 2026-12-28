@@ -76,6 +76,7 @@ this project derives for these versions, and compares it with OCPP 1.6.
 validation engine and the codec, and how to replay a failure.
 [Security checks](docs/security-checks.md) describes the CI checks and the triage policy.
 [Coverage](docs/coverage.md) describes what the tests must cover and how CI checks it.
+[Performance](docs/performance.md) describes what the hot paths cost and how to measure them.
 [Security policy](SECURITY.md) says how to report a vulnerability in private.
 [Merge policy](docs/merge-policy.md) describes how a change reaches `main`.
 

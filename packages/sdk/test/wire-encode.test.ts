@@ -765,6 +765,18 @@ describe("encodeFrame reads each value of the frame once (#77)", () => {
     expect(encodeUnchecked(JSON.parse(raw), "1.6")).toStrictEqual({ ok: true, raw });
   });
 
+  it.each<[string, PropertyDescriptor]>([
+    ["a setter", { get: () => "inherited", set: () => expect.unreachable("called") }],
+    ["a value that is not writable", { value: "inherited", writable: false }],
+  ])("keeps a key that Object.prototype has as %s", (_label, descriptor) => {
+    const raw = '[3,"1",{"a":{"b":{"polluted":[1]},"polluted":{"c":2}}}]';
+    const frame: unknown = JSON.parse(raw);
+    const result = withProperty(Object.prototype, "polluted", descriptor, () =>
+      encodeUnchecked(frame, "1.6"),
+    );
+    expect(result).toStrictEqual({ ok: true, raw });
+  });
+
   it("writes keys in the order JSON.stringify does", () => {
     const frame = [3, "1", { b: 1, 10: 2, a: 3, 9: 4 }];
     expect(encodeUnchecked(frame, "1.6")).toStrictEqual({ ok: true, raw: JSON.stringify(frame) });

@@ -513,11 +513,21 @@ export type CapturedContent =
 type Content = WithoutEvent<CapturedContent>;
 type WithoutEvent<C> = C extends unknown ? Omit<C, "type" | "event"> : never;
 
+/** Where the events of a session go before its listeners. */
+export interface EventSink {
+  forward(event: SessionEvent): void;
+  /** Whether anyone would get an event forwarded now. */
+  isHeard(): boolean;
+}
+
 /** The events of one session. */
 export interface SessionEvents {
   /**
-   * Never throws. `content` is read only when there is a capture, after the
-   * listeners: undefined captures nothing.
+   * Never throws. An event that no one would get takes its number, and nothing is
+   * made of it: the clock is not read, so what reading it would do is not done. For any other
+   * event the clock is read first: what it has the session emit is numbered and told before
+   * the event, and the event goes to the listeners there are then. `content` is read only when
+   * there is a capture, after the listeners: undefined captures nothing.
    */
   emit(occurrence: Occurrence, content?: () => Content | undefined): void;
   /** @returns Removes the listener. */
@@ -527,7 +537,7 @@ export interface SessionEvents {
    * and replaces any sink set before. Unlike a listener, `sink` is called as is:
    * it must neither throw nor return a promise that rejects.
    */
-  sink(sink: (event: SessionEvent) => void): void;
+  sink(sink: EventSink): void;
 }
 
 /** Keeps the rejection of what may be a promise from being unhandled. Never rejects. */
@@ -566,7 +576,7 @@ export function createEvents(
   capture?: (content: CapturedContent) => void,
 ): SessionEvents {
   const listeners = new Set<(event: SessionEvent) => void>();
-  let sunk: ((event: SessionEvent) => void) | undefined;
+  let sunk: EventSink | undefined;
   let last = 0;
   // What is emitted while a listener or the capture runs waits for the events
   // emitted before it: every listener gets the events in `sequence` order, and
@@ -594,6 +604,12 @@ export function createEvents(
 
   return {
     emit(occurrence, content) {
+      // Before the clock is read, on purpose: it is a port, whose code may do anything.
+      const isCaptured = capture !== undefined && content !== undefined;
+      if (listeners.size === 0 && !isCaptured && sunk?.isHeard() !== true) {
+        last += 1;
+        return;
+      }
       // Read first: a clock may have the session emit, and what it emits is
       // numbered, and told, before this event.
       const at = timestamp(clock);
@@ -601,7 +617,7 @@ export function createEvents(
       // The listeners of when it is emitted, as before it waited: one added
       // meanwhile gets the next events, one removed meanwhile still gets it.
       pending.push({ event, observers: [...listeners], content });
-      sunk?.(event);
+      sunk?.forward(event);
       if (telling) return;
       telling = true;
       try {

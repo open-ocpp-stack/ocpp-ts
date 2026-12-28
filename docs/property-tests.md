@@ -45,7 +45,9 @@ methods, throwing reads, holes, cycles and foreign prototypes. The expected
 projection is built next to these objects, without the encoder. An unstable value
 counts for its first read, and a second read fails the property. A frame may be
 refused only as its projection is, or for a transformation that the codec page
-refuses, and always with a documented reason.
+refuses, and always with a documented reason. What the session keeps of an accepted
+frame, in place of the text read back, must be what `JSON.parse` gives of this text: the
+same values and order, ordinary prototypes and properties, and no object held twice.
 Every transformation must be met with each pair of a frame kind (as drawn, before any
 edit) and a verdict on the projection, accepted or refused, and with each pair of a
 place (one it applies to, or all of them at once) and a verdict; kinds and places are
