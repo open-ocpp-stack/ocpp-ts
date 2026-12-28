@@ -36,6 +36,9 @@ and the compatibility rules at their budget with `scripts/measure-compatibility.
 JDK's Xerces with `scripts/measure-anyuri.mjs [samples]` (a JDK on the PATH).
 Measure what the public types cost a consumer's compiler with
 `scripts/measure-types.mjs [runs]`: see [compile cost](docs/type-cost.md).
+Measure the hot paths, under Node and Bun, before and after a change with
+`scripts/benchmark-hot-paths.mjs [rounds] [--baseline <checkout>]`: see
+[performance](docs/performance.md).
 
 Import boundaries are checked by `package:verify` only, not by `check` or `test`;
 check them alone with `mise exec -- node scripts/check-boundaries.mjs`.
