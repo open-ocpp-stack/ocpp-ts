@@ -166,7 +166,7 @@ const declarationTypes = [
   // The vendor actions of an offer, which its endpoints and sessions carry, and
   // functions around `call` and `onCalls`.
   'import { defineAction } from "@open-ocpp-stack/ocpp-ts/validation";',
-  'import { call, onCalls } from "@open-ocpp-stack/ocpp-ts/rpc";',
+  'import { call, onCall, onCalls } from "@open-ocpp-stack/ocpp-ts/rpc";',
   'import type { CallArguments, CallHandlers, OutgoingAction, Session as SessionType, SessionOf } from "@open-ocpp-stack/ocpp-ts/rpc";',
   'const anything = { $schema: "http://json-schema.org/draft-04/schema#", type: "object" } as const;',
   'export const ping = defineAction<"VendorPing", { at: string }, { alive: boolean }>({',
@@ -187,6 +187,9 @@ const declarationTypes = [
   ") {",
   "  return call<Station16, A>(session, ...args);",
   "}",
+  // Silence, a reply of `/rpc/testing` that the type of a handler takes.
+  'import { noReply } from "@open-ocpp-stack/ocpp-ts/rpc/testing";',
+  'export const silent = (session: Station16) => onCall(session, "Reset", () => noReply());',
   "export const handlers = {",
   '  Reset: ({ type }) => ({ status: type === "Hard" ? "Accepted" : "Rejected" }),',
   "} satisfies CallHandlers<Station16>;",
@@ -598,17 +601,22 @@ const exchangeResult = ({ csms, station }) => ({
   csms: { code: 0, lines: csms, errors: "" },
   station: { code: 0, lines: station, errors: "" },
 });
-const heartbeatAt = (seconds) => ({ currentTime: "2026-01-01T00:00:0" + seconds + "Z" });
+const heartbeatAt = (seconds) => ({ currentTime: "2026-01-01T00:00:" + seconds + "Z" });
 const exchanged = (send, callResultError) => ({
-  concurrent: [heartbeatAt("0.000"), heartbeatAt("0.000"), { status: "Accepted" }],
+  concurrent: [heartbeatAt("00.000"), heartbeatAt("00.000"), { status: "Accepted" }],
   aborted: ["writing", "canceled"],
-  abortedOutcomes: [heartbeatAt("0.000"), "canceled"],
+  abortedOutcomes: [heartbeatAt("00.000"), "canceled"],
   timeout: "outcome-unknown response-deadline",
   duplicated: { status: "Accepted" },
+  noReply: {
+    ignored: ["outcome-unknown response-deadline"],
+    withheld: 18,
+    raw: { status: "Rejected" },
+  },
   send,
   callResultError,
   disconnected: ["outcome-unknown closed", "closed"],
-  reconnected: [heartbeatAt("1.500"), { status: "Accepted" }],
+  reconnected: [heartbeatAt("18.500"), { status: "Accepted" }],
   events: ["1500 station late-response late Heartbeat", "1500 csms late-response duplicate Reset"],
   pending: 0,
 });

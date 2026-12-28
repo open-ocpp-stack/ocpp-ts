@@ -10,6 +10,7 @@ it("exports what relaxes a session, and nothing else exports it", () => {
   const names = Object.keys(testing).sort();
   expect(names).toEqual([
     "claimFrames",
+    "noReply",
     "onInvalidCall",
     "sendRaw",
     "submitUnchecked",
