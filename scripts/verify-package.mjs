@@ -109,7 +109,7 @@ const wireTypes = [
 // events returned whole, captured content and the options of an endpoint.
 const declarationTypes = [
   'import { createCsms, createStation, defineOffer, onEvent } from "@open-ocpp-stack/ocpp-ts/rpc";',
-  'import { connectMemory } from "@open-ocpp-stack/ocpp-ts/transports/memory";',
+  'import { acceptMemory, connectMemory, createMemoryLink } from "@open-ocpp-stack/ocpp-ts/transports/memory";',
   "import type {",
   "  CapturedContent, CompatibilityOptions, Endpoint, NegotiatedSession, Offer, SessionEvent,",
   '} from "@open-ocpp-stack/ocpp-ts/rpc";',
@@ -161,6 +161,8 @@ const declarationTypes = [
   "export const inferredStation = createStation({ offers: [offer] });",
   "export const inferredCsms = createCsms({ offers: [offer] });",
   "export const connection = connectMemory(inferredStation, inferredCsms);",
+  'export const alone = acceptMemory(inferredCsms, createMemoryLink(), { version: "1.6", identity: "CP1" });',
+  "export const aloneSession = alone.ok ? alone.value : undefined;",
   "export const stationSession = connection.ok ? connection.value.station : undefined;",
   "export const copiedEndpointOptions = (given: Parameters<typeof createCsms>[0]) => ({ ...given });",
   // The vendor actions of an offer, which its endpoints and sessions carry, and

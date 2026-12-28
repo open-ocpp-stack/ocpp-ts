@@ -332,6 +332,38 @@ A CALL whose handler on the peer awaits a CALL of its own can wait for this side
 for the peer, when other CALLs are ahead. Their deadlines end it, or that of the
 [handler](#limits).
 
+### A client that is no endpoint
+
+`acceptMemory(csms, link, { version, identity })`, of `/transports/memory`, opens the session of a
+CSMS alone on `link.csms`, for a station that is not one of `createStation`, such as the client
+that a simulator tests. `link.station` stays a raw `Transport`, on which that client writes and
+reads text:
+
+```ts
+import { onCall } from "@open-ocpp-stack/ocpp-ts";
+import { acceptMemory, createMemoryLink } from "@open-ocpp-stack/ocpp-ts/transports/memory";
+import type { Endpoint, Offer, Transport } from "@open-ocpp-stack/ocpp-ts";
+
+/** Serves OCPP 1.6 to a client of the caller, on the transport returned. */
+export function serve(csms: Endpoint<"csms", readonly [Offer<"1.6">]>): Transport {
+  const link = createMemoryLink();
+  const accepted = acceptMemory(csms, link, { version: "1.6", identity: "CP001" });
+  if (!accepted.ok) throw new Error(accepted.error.kind);
+  onCall(accepted.value, "Heartbeat", () => ({ currentTime: new Date().toISOString() }));
+  // The client writes '[2,"1","Heartbeat",{}]' on it, and reads the reply there.
+  return link.station;
+}
+```
+
+Nothing is negotiated: the caller names the version, as the subprotocol does over WebSocket, and the
+`identity` of the station, which a listener reads from the URL. Both are required: give each station
+its own identity, since the CSMS keys its message ids and its orphaned handlers on it. A
+version that the CSMS does not offer gives `no-common-offer`. The ids, the events, the end and
+its `initiator` are those of the CSMS session of `connectMemory`, and `compatibility` is that of
+the CSMS side, given directly. Frames that the client wrote before are read then, in order. The
+link is claimed: neither function opens another session on it. There is no such function for a
+station session.
+
 ### States of an operation
 
 `submit` returns an operation. Read `state` on the operation itself: a copy does not follow it.

@@ -248,6 +248,10 @@ const offerVersions: readonly unknown[] = [
   "2.1",
 ] satisfies OfferVersion[];
 
+/** Whether an offer can be of `version`. */
+export const isOfferVersion = (version: unknown): version is OfferVersion =>
+  offerVersions.includes(version);
+
 const offers = new WeakMap<object, OfferInternals>();
 const endpoints: Readonly<Record<Role, WeakMap<object, EndpointInternals>>> = {
   station: new WeakMap(),
@@ -297,7 +301,7 @@ export function defineOffer<const V extends OfferVersion, X extends ActionDescri
     capture === undefined || typeof capture === "function",
     "The capture of an offer must be a function",
   );
-  expect(offerVersions.includes(version), "An offer is for OCPP 1.2, 1.5, 1.6, 2.0.1 or 2.1");
+  expect(isOfferVersion(version), "An offer is for OCPP 1.2, 1.5, 1.6, 2.0.1 or 2.1");
   expect(
     (binding as string) !== "soap",
     "defineOffer is for the JSON binding: a SOAP offer is defineSoapOffer's, of @open-ocpp-stack/ocpp-ts-soap",
@@ -659,16 +663,23 @@ export function firstCommonOffer<
 }
 
 /** The first offer of the station whose version the CSMS offers too; all are JSON. */
-export function negotiate(
-  station: EndpointInternals,
-  csms: EndpointInternals,
-): Result<{ readonly station: OfferInternals; readonly csms: OfferInternals }, NegotiationFailure> {
+export function negotiate<
+  S extends { readonly version: Version },
+  C extends { readonly version: Version },
+>(
+  station: { readonly offers: readonly S[] },
+  csms: { readonly offers: readonly C[] },
+): Result<{ readonly station: S; readonly csms: C }, NegotiationFailure> {
   const common = firstCommonOffer(station.offers, csms.offers);
   if (common) return { ok: true, value: common };
-  const versions = (endpoint: EndpointInternals): readonly Version[] =>
-    Object.freeze(endpoint.offers.map(({ version }) => version));
+  const versions = (offers: readonly (S | C)[]): readonly Version[] =>
+    Object.freeze(offers.map(({ version }) => version));
   return {
     ok: false,
-    error: { kind: "no-common-offer", station: versions(station), csms: versions(csms) },
+    error: {
+      kind: "no-common-offer",
+      station: versions(station.offers),
+      csms: versions(csms.offers),
+    },
   };
 }

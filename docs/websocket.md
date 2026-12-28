@@ -1102,9 +1102,9 @@ when it is itself lowercase: 1.6 `abc` and 2.x `ABC` are one station, with
 one history and one orphan bound, while 1.6 `ABC` and 2.x `abc` are two.
 The default, `"insensitive"`, keys every version in lowercase as above. An
 `identityCase` other than these two throws a `TypeError` before listening.
-`connectMemory` takes the same option and keys its CSMS side alike; the
-station side of either transport keys its history and orphans on the identity
-as given ([message ids](rpc.md#message-ids-and-late-replies)).
+`connectMemory` and `acceptMemory` take the same option and key their CSMS side
+alike; the station side of either transport keys its history and orphans on the
+identity as given ([message ids](rpc.md#message-ids-and-late-replies)).
 
 A second connection is considered only once `authorize` allowed it
 ([duplicates after `authorize`](#listener-security-and-authorize)): an

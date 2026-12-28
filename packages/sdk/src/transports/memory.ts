@@ -1,11 +1,13 @@
 import type { Result, Role } from "../model/index.js";
+import type { OfferInternals } from "../rpc/actions.js";
 import {
   checkConnectionCompatibility,
   endpointInternals,
+  isOfferVersion,
   negotiate,
   offerOfConnection,
 } from "../rpc/endpoint.js";
-import type { Offers } from "../rpc/endpoint.js";
+import type { EndpointInternals, Offers } from "../rpc/endpoint.js";
 import type {
   CompatibilityOptions,
   Endpoint,
@@ -16,7 +18,7 @@ import type { Initiator } from "../rpc/events.js";
 import { identityKey } from "../rpc/identity-key.js";
 import { openSession } from "../rpc/session.js";
 import { createMemoryLink, linkInternals } from "./memory-link.js";
-import type { MemoryLink } from "./memory-link.js";
+import type { LinkInternals, MemoryLink } from "./memory-link.js";
 
 export { createMemoryLink } from "./memory-link.js";
 export type { MemoryDelivery, MemoryFrame, MemoryLink } from "./memory-link.js";
@@ -28,6 +30,98 @@ type Csms = Endpoint<"csms", Offers>;
 export interface MemorySessions<S extends Station, C extends Csms> {
   readonly station: Extract<SessionOf<S>, { readonly version: SessionOf<C>["version"] }>;
   readonly csms: Extract<SessionOf<C>, { readonly version: SessionOf<S>["version"] }>;
+}
+
+type IdentityCase = "insensitive" | "sensitive";
+
+function checkIdentity(identity: unknown, identityCase: unknown): void {
+  if (typeof identity !== "string" || identity === "") {
+    throw new TypeError("The station identity must be a string that is not empty");
+  }
+  if (identityCase !== "insensitive" && identityCase !== "sensitive") {
+    throw new TypeError('The identityCase of a connection is "insensitive" or "sensitive"');
+  }
+}
+
+/**
+ * What a link that no session was opened on holds, or its end. The failure is
+ * spelled out: a named type that is not exported would keep a consumer from
+ * emitting declarations of a result.
+ */
+function freeLink(
+  link: MemoryLink,
+): Result<LinkInternals, { readonly kind: "disconnected"; readonly cause: unknown }> {
+  const internals = linkInternals(link);
+  if (internals.claimed) {
+    throw new TypeError("Sessions were already opened on the link");
+  }
+  const end = internals.ended();
+  if (end !== undefined) {
+    return { ok: false, error: { kind: "disconnected", cause: end.cause } };
+  }
+  return { ok: true, value: internals };
+}
+
+/**
+ * Opens the session of `role` on its end of a claimed link. When it fails to
+ * open, closes the link as the transport of that side would (#253), and throws
+ * what the session threw.
+ */
+function openOn(
+  link: MemoryLink,
+  role: Role,
+  side: {
+    readonly endpoint: EndpointInternals;
+    readonly offer: OfferInternals;
+    readonly connectionId: string;
+    readonly identity: string;
+    readonly identityCase: IdentityCase;
+  },
+) {
+  const { endpoint, offer, connectionId, identity, identityCase } = side;
+  const { clock, scheduler, ids, limits, deadlines, middleware, handlers, observation } = endpoint;
+  try {
+    // As over WebSocket: the CSMS keys the identity as its listener would, the
+    // station keeps it as given.
+    const key = role === "csms" ? identityKey(identity, offer.version, identityCase) : identity;
+    const { history, release } = endpoint.historyOf(key);
+    return openSession({
+      offer,
+      binding: "json",
+      role,
+      clock,
+      scheduler,
+      ids,
+      limits,
+      deadlines,
+      history,
+      ended: release,
+      middleware,
+      handlers,
+      orphans: endpoint.orphansOf(key),
+      observation,
+      identity,
+      transport: link[role],
+      endpoint: {
+        events: endpoint.events,
+        connectionId,
+        // Which side ended the link, as `role` sees it: never read from the cause.
+        initiator: (): Initiator => {
+          const by = linkInternals(link).ended()?.by;
+          if (by === undefined) return "network";
+          return by === role ? "local" : "peer";
+        },
+      },
+    });
+  } catch (error) {
+    try {
+      link[role].close();
+    } catch {
+      // The error of the session is the one the caller gets, whatever the
+      // close threw.
+    }
+    throw error;
+  }
 }
 
 /**
@@ -89,7 +183,7 @@ export function connectMemory<const S extends Station, const C extends Csms>(
      * this option. Default: `"insensitive"`. The station keys them by the
      * identity as given, and events carry it as given.
      */
-    readonly identityCase?: "insensitive" | "sensitive";
+    readonly identityCase?: IdentityCase;
     /** The connection. Default: a link without faults. */
     readonly link?: MemoryLink;
     /**
@@ -115,22 +209,11 @@ export function connectMemory<const S extends Station, const C extends Csms>(
     link = createMemoryLink(),
     compatibility,
   } = options;
-  if (typeof identity !== "string" || identity === "") {
-    throw new TypeError("The station identity must be a string that is not empty");
-  }
-  if (identityCase !== "insensitive" && identityCase !== "sensitive") {
-    throw new TypeError('The identityCase of a connection is "insensitive" or "sensitive"');
-  }
+  checkIdentity(identity, identityCase);
   // Read once and checked before negotiation, which gives the version.
   const overrides = checkConnectionCompatibility(compatibility);
-  const internals = linkInternals(link);
-  if (internals.claimed) {
-    throw new TypeError("Sessions were already opened on the link");
-  }
-  const end = internals.ended();
-  if (end !== undefined) {
-    return { ok: false, error: { kind: "disconnected", cause: end.cause } };
-  }
+  const free = freeLink(link);
+  if (!free.ok) return free;
   const negotiated = negotiate(endpoints.station, endpoints.csms);
   if (!negotiated.ok) return negotiated;
   // Before anything opens: a refused compatibility leaves the link free.
@@ -144,73 +227,98 @@ export function connectMemory<const S extends Station, const C extends Csms>(
     csms: endpoints.csms.events.connectionId(),
   };
 
-  internals.claimed = true;
-  // Which side ended the link, as `role` sees it: never read from the cause.
-  const initiator = (role: Role) => (): Initiator => {
-    const by = internals.ended()?.by;
-    if (by === undefined) return "network";
-    return by === role ? "local" : "peer";
-  };
-  const open = (role: Role) => {
-    const {
-      clock,
-      scheduler,
-      ids,
-      limits,
-      deadlines,
-      historyOf,
-      orphansOf,
-      middleware,
-      handlers,
-      observation,
-    } = endpoints[role];
-    // As over WebSocket: the CSMS keys the identity as its listener would, the
-    // station keeps it as given.
-    const key =
-      role === "csms" ? identityKey(identity, offers.csms.version, identityCase) : identity;
-    const { history, release } = historyOf(key);
-    return openSession({
+  free.value.claimed = true;
+  const open = (role: Role) =>
+    openOn(link, role, {
+      endpoint: endpoints[role],
       offer: offers[role],
-      binding: "json",
-      role,
-      clock,
-      scheduler,
-      ids,
-      limits,
-      deadlines,
-      history,
-      ended: release,
-      middleware,
-      handlers,
-      orphans: orphansOf(key),
-      observation,
+      connectionId: connectionIds[role],
       identity,
-      transport: link[role],
-      endpoint: {
-        events: endpoints[role].events,
-        connectionId: connectionIds[role],
-        initiator: initiator(role),
-      },
+      identityCase,
     });
-  };
-  // Both sessions open, or the link is closed (#253): the side whose session
-  // failed closes it as its transport would. When it is the CSMS, the station
-  // session, already open, ends too; when it is the station, the CSMS opens none.
-  const opened = (role: Role): unknown => {
-    try {
-      return open(role);
-    } catch (error) {
-      try {
-        link[role].close();
-      } catch {
-        // The error of the session is the one the caller gets, whatever the
-        // close threw.
-      }
-      throw error;
-    }
-  };
-  const stationSession = opened("station");
-  const csmsSession = opened("csms");
+  // Both sessions open, or the link is closed (#253): when it is the CSMS that
+  // fails, the station session, already open, ends too; when it is the station,
+  // the CSMS opens none.
+  const stationSession = open("station");
+  const csmsSession = open("csms");
   const sessions: unknown = Object.freeze({ station: stationSession, csms: csmsSession });
   return { ok: true, value: sessions as MemorySessions<S, C> };
+}
+
+/**
+ * Opens the session of a CSMS on `link.csms`, for a station that is no endpoint
+ * of this package: `link.station` is left to the caller, whose own client writes
+ * and reads raw text on it. For a station of {@link createStation}, use
+ * {@link connectMemory}.
+ *
+ * Nothing is negotiated: `version` names the version of the connection, as the
+ * subprotocol does over WebSocket. A version that the CSMS does not offer gives a
+ * `no-common-offer` failure, and leaves the link connected and free. With a
+ * `version` that is a union, the session is one too. The caller also names the
+ * `identity` of the station, which a WebSocket listener reads from the URL.
+ *
+ * All else is as {@link connectMemory} says for its CSMS session: the ids, the
+ * events, the end and its `initiator`, a link that has ended, and a session that
+ * fails to open, which closes the link. The link is claimed: no other session
+ * opens on either end. What the client wrote before this call reaches the
+ * session, in order. Register the handlers synchronously after it, before any
+ * frame is read.
+ *
+ * @throws TypeError when the endpoint was not created by `createCsms`, `version`
+ * is no version an offer can have, or the identity, `identityCase`, the link or
+ * the compatibility is refused as by {@link connectMemory}.
+ * @throws Error when the ids of the endpoint give 16 ids in a row that its live
+ * connections have, and what they throw.
+ */
+export function acceptMemory<const C extends Csms, const V extends SessionOf<C>["version"]>(
+  csms: C,
+  link: MemoryLink,
+  options: {
+    /** The version that the station speaks. */
+    readonly version: V;
+    /**
+     * Station identity of the connection. Required: the link tells none, and two
+     * stations under one identity would share their message-id history and their
+     * orphaned handlers.
+     */
+    readonly identity: string;
+    /** As that of {@link connectMemory}. Default: `"insensitive"`. */
+    readonly identityCase?: IdentityCase;
+    /**
+     * What replaces the compatibility of the offer on this connection. Read once.
+     * Default: that of the offer.
+     */
+    readonly compatibility?: CompatibilityOptions;
+  },
+): Result<
+  Extract<SessionOf<C>, { readonly version: V }>,
+  NegotiationFailure | { readonly kind: "disconnected"; readonly cause: unknown }
+> {
+  const endpoint = endpointInternals(csms, "csms");
+  const { version, identity, identityCase = "insensitive", compatibility } = options;
+  if (!isOfferVersion(version)) {
+    throw new TypeError("The version of a connection is OCPP 1.2, 1.5, 1.6, 2.0.1 or 2.1");
+  }
+  checkIdentity(identity, identityCase);
+  // Read once and checked before the offer is looked for.
+  const overrides = checkConnectionCompatibility(
+    compatibility === undefined ? undefined : { csms: compatibility },
+  );
+  const free = freeLink(link);
+  if (!free.ok) return free;
+  const negotiated = negotiate({ offers: [{ version }] }, endpoint);
+  if (!negotiated.ok) return negotiated;
+  // Before anything opens: a refused compatibility leaves the link free.
+  const offer = offerOfConnection(negotiated.value.csms, overrides.csms);
+  const connectionId = endpoint.events.connectionId();
+
+  free.value.claimed = true;
+  const session: unknown = openOn(link, "csms", {
+    endpoint,
+    offer,
+    connectionId,
+    identity,
+    identityCase,
+  });
+  return { ok: true, value: session as Extract<SessionOf<C>, { readonly version: V }> };
 }
