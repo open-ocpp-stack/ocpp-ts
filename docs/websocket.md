@@ -303,8 +303,9 @@ refuses the identity:
 Of its rules:
 
 - The identity must be valid for each of `versions`, as for `connectWebSocket`, and the failure is that
-  of the first one that refuses it. OCPP 1.2 and 1.5 take what 1.6 takes. An empty list or an unknown
-  version throws a `TypeError`: neither has rules to check.
+  of the first one that refuses it. OCPP 1.2 and 1.5 take what 1.6 takes. Anything but a list, an
+  empty one or an unknown version throws a `TypeError`: none has rules to check. `connectWebSocket`
+  never meets it, as an endpoint has an offer at least.
 - It is the check of the station. The `limits.maxIdentityLength` of a listener is the choice of that
   CSMS, and `unknown` the answer of its application: it tells neither.
 - At profiles 1 and 2 an identity with a colon, which 1.6 takes, is refused by the
