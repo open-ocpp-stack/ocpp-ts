@@ -105,7 +105,9 @@
     "./validation/v21": {
       "types": "./dist/validation/v21.d.ts",
       "import": "./dist/validation/v21.js"
-    }
+    },
+    "./provenance/NOTICE.md": "./provenance/NOTICE.md",
+    "./schemas/*": "./schemas/*"
   },
   "publishConfig": {
     "access": "public",

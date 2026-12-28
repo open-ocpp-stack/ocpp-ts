@@ -3,30 +3,32 @@
 The prerelease is one ESM package, `@open-ocpp-stack/ocpp-ts`. Runtime imports are
 side-effect free and portable across Node.js 22.13+, 24.x, 26.x and Bun 1.5.0. Its public exports are:
 
-| Import suffix           | Responsibility                                               |
-| ----------------------- | ------------------------------------------------------------ |
-| none                    | Functional SDK facade                                        |
-| `/model`                | Version, binding, role, message contracts and action catalog |
-| `/model/v12`            | OCPP 1.2 payload types and CALL maps, types only             |
-| `/model/v15`            | OCPP 1.5 payload types and CALL maps, types only             |
-| `/model/v16`            | OCPP 1.6 payload types and CALL maps, types only             |
-| `/model/v201`           | OCPP 2.0.1 payload types and CALL maps, types only           |
-| `/model/v21`            | OCPP 2.1 payload types and CALL maps, types only             |
-| `/wire`                 | Version-aware OCPP-J frame codec and passive inspector       |
-| `/rpc`                  | Offers, endpoints, session operations, events and port types |
-| `/rpc/testing`          | Invalid and raw messages on a session, for simulators        |
-| `/rpc/transport`        | Transport SPI for the SOAP package: logical sessions         |
-| `/compatibility`        | Opt-in profiles of named rules for the deviations of a peer  |
-| `/lab`                  | Raw OCPP-J over WebSocket and raw HTTP for negative tests    |
-| `/testing`              | Virtual time, seeded ids and fault injection, for tests      |
-| `/transports/memory`    | In-process sessions, and a link with injected faults         |
-| `/transports/websocket` | Station and CSMS over WebSocket, adapters for `ws` and Bun   |
-| `/validation`           | Payload validator, action authorization, per-version codes   |
-| `/validation/v12`       | OCPP 1.2 derived JSON schemas, keyed by action, frozen       |
-| `/validation/v15`       | OCPP 1.5 derived JSON schemas, keyed by action, frozen       |
-| `/validation/v16`       | OCPP 1.6 vendored JSON schemas, keyed by action, frozen      |
-| `/validation/v201`      | OCPP 2.0.1 vendored JSON schemas, keyed by action, frozen    |
-| `/validation/v21`       | OCPP 2.1 vendored JSON schemas, keyed by action, frozen      |
+| Import suffix           | Responsibility                                                   |
+| ----------------------- | ---------------------------------------------------------------- |
+| none                    | Functional SDK facade                                            |
+| `/model`                | Version, binding, role, message contracts and action catalog     |
+| `/model/v12`            | OCPP 1.2 payload types and CALL maps, types only                 |
+| `/model/v15`            | OCPP 1.5 payload types and CALL maps, types only                 |
+| `/model/v16`            | OCPP 1.6 payload types and CALL maps, types only                 |
+| `/model/v201`           | OCPP 2.0.1 payload types and CALL maps, types only               |
+| `/model/v21`            | OCPP 2.1 payload types and CALL maps, types only                 |
+| `/wire`                 | Version-aware OCPP-J frame codec and passive inspector           |
+| `/rpc`                  | Offers, endpoints, session operations, events and port types     |
+| `/rpc/testing`          | Invalid and raw messages on a session, for simulators            |
+| `/rpc/transport`        | Transport SPI for the SOAP package: logical sessions             |
+| `/compatibility`        | Opt-in profiles of named rules for the deviations of a peer      |
+| `/lab`                  | Raw OCPP-J over WebSocket and raw HTTP for negative tests        |
+| `/testing`              | Virtual time, seeded ids and fault injection, for tests          |
+| `/transports/memory`    | In-process sessions, and a link with injected faults             |
+| `/transports/websocket` | Station and CSMS over WebSocket, adapters for `ws` and Bun       |
+| `/validation`           | Payload validator, action authorization, per-version codes       |
+| `/validation/v12`       | OCPP 1.2 derived JSON schemas, keyed by action, frozen           |
+| `/validation/v15`       | OCPP 1.5 derived JSON schemas, keyed by action, frozen           |
+| `/validation/v16`       | OCPP 1.6 vendored JSON schemas, keyed by action, frozen          |
+| `/validation/v201`      | OCPP 2.0.1 vendored JSON schemas, keyed by action, frozen        |
+| `/validation/v21`       | OCPP 2.1 vendored JSON schemas, keyed by action, frozen          |
+| `/schemas/*`            | The files of `schemas/` as published: see [below](#schema-files) |
+| `/provenance/NOTICE.md` | The notice of the OCPP sources, as text                          |
 
 The [OCPP-J codec](ocpp-j-codec.md) owns frame decoding and encoding per OCPP
 version, and reports the response a refused frame is owed as data.
@@ -74,6 +76,33 @@ boundary check of the package verifier enforces it: every version has one
 schema directory, and a version without that rule fails. `/validation` loads no
 schema: its validator receives one version's set. The internal JSON Schema
 engine ships in `dist/json-schema/` without an export.
+
+## Schema files
+
+`/schemas/*` gives the files of `schemas/`: `v16/`, `v201/` and `v21/`, `manifest.json` and
+`NOTICE.md`. The schemas are the files that the Open Charge Alliance published for OCPP 1.6,
+2.0.1 and 2.1, byte for byte ([provenance](normative-provenance.md#vendored-json-schemas)). They
+are for an application that serves or archives the published text, which the objects of
+`/validation/<version>` do not keep. To validate a payload, use those objects.
+
+```ts
+// As text, with a bundler or a runtime that has text imports, such as Bun.
+import text from "@open-ocpp-stack/ocpp-ts/schemas/v16/Authorize.json" with { type: "text" };
+import notice from "@open-ocpp-stack/ocpp-ts/schemas/NOTICE.md" with { type: "text" };
+// As JSON, on every runtime.
+import manifest from "@open-ocpp-stack/ocpp-ts/schemas/manifest.json" with { type: "json" };
+```
+
+On Node.js, read the text of the file that `import.meta.resolve` names. The manifest lists every
+schema with its `version`, its `sha256` and its `path` in this repository: without its
+`packages/sdk/` prefix, that is the path to import. A file keeps the name that the OCA gave it,
+which differs between versions (`Authorize.json` in 1.6, `AuthorizeRequest.json` in 2.x).
+
+To redistribute them, leave them unmodified and carry `schemas/NOTICE.md` with them: it gives the
+attribution and the terms of each edition, CC BY-ND 4.0 for the specifications. It also says which
+files state no license of their own, such as those of 1.6. This section is no legal advice either.
+
+The schemas that this project derives for 1.2 and 1.5 are not OCA files, and have no such path.
 
 ## Bundled applications
 

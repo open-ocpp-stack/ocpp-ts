@@ -8,11 +8,13 @@ import { createEvents } from "../src/rpc/events.js";
 import { encodeElements } from "../src/wire/encode.js";
 
 const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
-  readonly exports: Readonly<Record<string, { readonly import: string }>>;
+  readonly exports: Readonly<Record<string, string | { readonly import: string }>>;
 };
-const entries = Object.entries(manifest.exports).map(
-  ([name, { import: path }]) =>
-    [name, path.replace("./dist/", "../src/").replace(/\.js$/, ".ts")] as const,
+// A file that ships as it is, such as a schema, is a path alone.
+const entries = Object.entries(manifest.exports).flatMap(([name, entry]) =>
+  typeof entry === "string"
+    ? []
+    : [[name, entry.import.replace("./dist/", "../src/").replace(/\.js$/, ".ts")] as const],
 );
 
 it.each(entries)("%s exports nothing internal of the codec or of the events", async (_, path) => {
