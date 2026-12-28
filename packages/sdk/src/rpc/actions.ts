@@ -24,7 +24,7 @@ import type {
 } from "../validation/index.js";
 import type { PropertyLookup } from "../validation/extensions.js";
 import type { RpcErrorCode } from "../wire/index.js";
-import type { UncheckedReply } from "./unchecked-reply.js";
+import type { NoReply, UncheckedReply } from "./unchecked-reply.js";
 import type { OfferCompatibility } from "./compatibility.js";
 import type { CapturedContent } from "./events.js";
 import type { CallError } from "./call-error.js";
@@ -167,11 +167,12 @@ export type CallResponse<V extends Version, A, Vendor = never, B extends Binding
 type Settled<V extends Version, Res> =
   | Res
   | CallError<RpcErrorCode<V & SessionVersion>>
-  | UncheckedReply;
+  | UncheckedReply
+  | NoReply;
 
 /**
  * What a handler of version `V` answers: a response, a call error of its edition, or
- * a reply that is not checked, which only a function of its own gives.
+ * a reply that is not checked, or none, which only functions of their own give.
  */
 type Answer<V extends Version, Res> = Settled<V, Res> | Promise<Settled<V, Res>>;
 

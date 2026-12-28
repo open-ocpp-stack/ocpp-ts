@@ -12,6 +12,8 @@ export type ReplyOutcome =
   | { readonly kind: "error"; readonly code: string }
   /** The message is a SEND, which has no reply: its handler has ended. */
   | { readonly kind: "none" }
+  /** The handler or a middleware gave `noReply`: nothing was written, by design. */
+  | { readonly kind: "withheld" }
   /**
    * No reply is known to have been handed over: the connection ended, or the
    * transport failed. The peer may still have it when a write had started.

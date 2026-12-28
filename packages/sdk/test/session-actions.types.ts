@@ -25,7 +25,7 @@ import type {
   SessionOf,
   WriteReceipt,
 } from "../src/index.js";
-import type { UncheckedReply } from "../src/rpc/testing.js";
+import type { NoReply, UncheckedReply } from "../src/rpc/testing.js";
 import type { CallRequest, CallResponse, SendPayload, SentAction } from "../src/rpc/actions.js";
 import type * as v12 from "../src/model/v12.js";
 import type * as v15 from "../src/model/v15.js";
@@ -224,7 +224,8 @@ type HandlerOf<S extends NegotiatedSession, A extends string, Req, Res> = (
   | Res
   | CallError<RpcErrorCode<S["version"]>>
   | UncheckedReply
-  | Promise<Res | CallError<RpcErrorCode<S["version"]>> | UncheckedReply>;
+  | NoReply
+  | Promise<Res | CallError<RpcErrorCode<S["version"]>> | UncheckedReply | NoReply>;
 export type OperationTypes = [
   Expect<Equal<Parameters<typeof call<typeof station16J, "Authorize">>[2], v16.AuthorizeRequest>>,
   Expect<

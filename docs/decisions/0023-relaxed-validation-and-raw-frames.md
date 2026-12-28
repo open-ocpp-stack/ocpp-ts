@@ -117,6 +117,20 @@ on SOAP a `meterValue` with no `sampledValue`, which its firmware quirks send.
   an empty one.
 - `encodeSoapRequest`, `encodeSoapResponse` and `decodeSoap` stay strict, and take no option for it.
 
+## Amendment: a CALL left unanswered (2026-12-28)
+
+The simulator ([#482](https://github.com/open-ocpp-stack/ocpp-ts/issues/482)) leaves a CALL of the
+CSMS unanswered on demand: an inbound policy that ignores it, or a scenario that answers it with a raw
+frame. A handler could not say so. `undefined` is answered `InternalError`, and a promise that never
+settles holds its place, so the CALLs past `maxInFlight` were refused with `GenericError`.
+
+- `noReply()`, in `/rpc/testing` with the two unchecked replies, is a third one: nothing is written,
+  the place is freed at once and the CALL is forgotten. `afterReply` gets `withheld`.
+- A frame that answers it later is the application's, as every raw frame is: the session keeps no
+  record of a CALL it did not answer, so it can neither refuse nor correlate that text.
+- On SOAP the HTTP exchange still needs an answer. It gets the one of a reply that cannot be written,
+  the `Receiver` Fault at `requestMs`, rather than a new rule of the channel.
+
 ## Pros and Cons of the Options
 
 ### A mode of the offer or the endpoint
