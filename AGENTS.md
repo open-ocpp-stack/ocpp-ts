@@ -33,7 +33,9 @@ Benchmark the JSON Schema engine by hand after a build (not in CI):
 `multipleOf` verdicts with `scripts/measure-multiple-of.mjs [runs]` (3 by default),
 and the compatibility rules at their budget with `scripts/measure-compatibility.mjs [runs]`
 (5 by default, under Node and Bun), and the SOAP package's `xsd:anyURI` against the
-JDK's Xerces with `scripts/measure-anyuri.mjs [samples]` (a JDK on the PATH).
+JDK's Xerces with `scripts/measure-anyuri.mjs [samples]` (a JDK on the PATH),
+and what a CALL costs a session with `scripts/measure-session.mjs [runs] [dist]`
+(5 by default, under Node and Bun; `dist` is another build to compare with).
 Measure what the public types cost a consumer's compiler with
 `scripts/measure-types.mjs [runs]`: see [compile cost](docs/type-cost.md).
 Measure the hot paths, under Node and Bun, before and after a change with
