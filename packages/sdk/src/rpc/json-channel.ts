@@ -148,21 +148,27 @@ function anyErrorOf(
 }
 
 /**
- * `raw` as the application sees it. What is decoded of it is a frozen copy, made when
- * it is read: `decoded` itself is what the session goes on with. From `handOver` on, the
- * session may change it, and the copy is that of the text.
+ * `raw` as the application sees it, and what the session goes on with. The first one to
+ * read the decoding that was made has it: the application frozen, when it is read before
+ * `handOver`, and the session as it is. The other one gets that of the text, decoded again.
  */
 function receivedFrame(raw: string, decoded: DecodeResult<Version>, version: Version) {
-  let source: DecodeResult<Version> | undefined = decoded;
-  let copy: DecodeResult<Version> | undefined;
+  let unread: DecodeResult<Version> | undefined = decoded;
+  let shown: DecodeResult<Version> | undefined;
+  /** The decoding made, once, then new ones: nobody else holds what this returns. */
+  const take = (): DecodeResult<Version> => {
+    const taken = unread ?? decodeFrame(raw, { version });
+    unread = undefined;
+    return taken;
+  };
   const frame: ReceivedFrame = Object.freeze({
     raw,
     get decoded() {
-      copy ??= deepFreeze(source ? structuredClone(source) : decodeFrame(raw, { version }));
-      return copy;
+      shown ??= deepFreeze(take());
+      return shown;
     },
   });
-  return { frame, handOver: () => void (source = undefined) };
+  return { frame, handOver: take };
 }
 
 /**
@@ -194,13 +200,13 @@ export function createJsonChannel(transport: Transport, version: Version): Chann
     subscribe(listener) {
       transport.subscribe({
         message(raw) {
-          const decoded = decodeFrame(raw, { version });
+          let decoded = decodeFrame(raw, { version });
           const { claim } = listener;
           if (claim) {
             const head = headOf(decoded.ok ? decoded.frame : decoded.value);
             const { frame, handOver } = receivedFrame(raw, decoded, version);
             if (claim(frame, head)) return;
-            handOver();
+            decoded = handOver();
           }
           const message = decoded.ok
             ? messageOf(decoded.frame, raw)
