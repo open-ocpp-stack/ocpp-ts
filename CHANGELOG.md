@@ -7,6 +7,8 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+## [0.0.1-alpha.9] - 2026-12-28
+
 ### Added
 
 - The session of a CSMS alone on a memory link ([#498](https://github.com/open-ocpp-stack/ocpp-ts/issues/498)): `acceptMemory(csms, link, { version, identity })` of `/transports/memory` opens it on `link.csms` and leaves `link.station`, a raw `Transport`, to a client that is no endpoint of the SDK, such as the one that a simulator tests. The caller names the version and the identity of the station, both required, since nothing negotiates them. The ids, the events and the end are those of the CSMS session of `connectMemory`. See [RPC](docs/rpc.md#a-client-that-is-no-endpoint).
@@ -310,7 +312,8 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 - An in-memory transport and an external example that exchanges OCPP 1.6J BootNotification.
 - OCA provenance and capability data covering OCPP 1.6 JSON and SOAP, 2.0.1 JSON, and 2.1 JSON.
 
-[Unreleased]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.8...main
+[Unreleased]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.9...main
+[0.0.1-alpha.9]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.8...v0.0.1-alpha.9
 [0.0.1-alpha.8]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.7...v0.0.1-alpha.8
 [0.0.1-alpha.7]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.6...v0.0.1-alpha.7
 [0.0.1-alpha.6]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.5...v0.0.1-alpha.6
