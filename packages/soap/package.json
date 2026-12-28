@@ -1,6 +1,6 @@
 {
   "name": "@open-ocpp-stack/ocpp-ts-soap",
-  "version": "0.0.1-alpha.8",
+  "version": "0.0.1-alpha.9",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -46,7 +46,7 @@
     "@open-ocpp-stack/ocpp-ts": "workspace:*"
   },
   "peerDependencies": {
-    "@open-ocpp-stack/ocpp-ts": "0.0.1-alpha.8"
+    "@open-ocpp-stack/ocpp-ts": "0.0.1-alpha.9"
   },
   "engines": {
     "node": "^22.13.0 || ^24.0.0 || ^26.0.0"
