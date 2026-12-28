@@ -15,6 +15,7 @@ import { globalClient } from "../src/transports/websocket/adapters/global-client
 import { close } from "../src/transports/websocket/close.js";
 import { connectWebSocket } from "../src/transports/websocket/connect.js";
 import { closeAll, later, stalledPeer, until } from "./websocket-loopback.js";
+import { delayed } from "./samples/delayed-client.js";
 import { offer21, unwrap } from "./session-peer.js";
 
 afterEach(closeAll);
@@ -81,4 +82,40 @@ describe("a station through globalClient, against a peer that never reads", () =
     expect(told[2]).toMatchObject({ code: 1006, clean: false, initiator: "limit" });
     expect(connection.state).toBe("closed");
   }, 30_000);
+
+  // An adapter that holds the texts back hides the socket from the check of the SDK, and
+  // makes it with the bound that `open` hands it (#484).
+  it.each([
+    ["its default bound", undefined],
+    ["a bound of 64 KiB", bound],
+  ])(
+    "refuses the text past %s behind an adapter that delays them",
+    async (_, maxBufferedBytes) => {
+      const peer = await stalledPeer();
+      const station = createStation({ offers: [offer21] });
+      const connection = unwrap(
+        await connectWebSocket(station, {
+          url: `${peer.url}/ocpp`,
+          identity: "CP1",
+          client: delayed(globalClient(), 0),
+          limits: { pingIntervalMs: 0, handshakeTimeoutMs: 200, maxBufferedBytes },
+        } as Parameters<typeof connectWebSocket>[1]),
+      );
+      later(() => close(connection));
+      let taken = 0;
+      let refused: unknown;
+      while (taken * size < most && refused === undefined) {
+        const result = await send(
+          connection.session as never,
+          "NotifyPeriodicEventStream" as never,
+          stream as never,
+        );
+        if (result.ok) taken += 1;
+        else refused = result.error;
+      }
+      expect(taken * size).toBeGreaterThan(maxBufferedBytes ?? 4 * 1024 * 1024);
+      expect(refused).toMatchObject({ kind: "transport", cause: { name: "NotTransmittedError" } });
+    },
+    30_000,
+  );
 });

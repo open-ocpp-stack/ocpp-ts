@@ -5,7 +5,7 @@ import type { Result } from "../../model/index.js";
 import type { OfferInternals } from "../../rpc/actions.js";
 import type { EndpointInternals } from "../../rpc/endpoint.js";
 import type { HandshakeFailure } from "../../rpc/handshake.js";
-import { DEFAULT_MAX_FRAME_BYTES } from "./core/bridge.js";
+import { DEFAULT_MAX_BUFFERED_BYTES, DEFAULT_MAX_FRAME_BYTES } from "./core/bridge.js";
 import type { SocketLimits } from "./core/bridge.js";
 import { networkFailure } from "./core/client.js";
 import type { ClientAdapter, ClientOpenOptions, ClientOutcome } from "./core/client.js";
@@ -144,7 +144,10 @@ export function attemptConnection(
         abort = client.open(
           target,
           protocols,
-          { maxFrameBytes: socketLimits.maxFrameBytes ?? DEFAULT_MAX_FRAME_BYTES },
+          {
+            maxFrameBytes: socketLimits.maxFrameBytes ?? DEFAULT_MAX_FRAME_BYTES,
+            maxBufferedBytes: socketLimits.maxBufferedBytes ?? DEFAULT_MAX_BUFFERED_BYTES,
+          },
           done,
           options,
         );

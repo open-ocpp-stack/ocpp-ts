@@ -103,6 +103,24 @@ export const wrongBound: Parameters<ServerAdapter["listen"]>[1] = {
   maxBufferedBytes: "4 MiB",
 };
 
+// A client adapter gets the bound too, from `connectWebSocket` only: a caller of its own
+// `open`, as the Lab, may give none.
+type ClientLimits = Parameters<ClientAdapter["open"]>[2];
+export const boundedClient: ClientAdapter = {
+  open(_url, _protocols, { maxBufferedBytes }) {
+    const bound: number | undefined = maxBufferedBytes;
+    // @ts-expect-error The bound may be absent.
+    const always: number = maxBufferedBytes;
+    return () => void [bound, always];
+  },
+};
+export const clientLimits: ClientLimits[] = [
+  { maxFrameBytes: 1024, maxBufferedBytes: 4096 },
+  { maxFrameBytes: 1024 },
+];
+// @ts-expect-error The bound is a number of bytes.
+export const wrongClientBound: ClientLimits = { maxFrameBytes: 1024, maxBufferedBytes: "4 MiB" };
+
 // What an adapter cannot hand the core.
 // @ts-expect-error An open outcome carries its socket.
 export const noSocket: ClientOutcome = { kind: "open" };

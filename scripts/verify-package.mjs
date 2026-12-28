@@ -229,7 +229,9 @@ const declarationTypes = [
   "  listenWebSocket(inferredCsms, { server: bunServer(), security: { profile: 2 }, authorize });",
   // A custom client adapter, typed from the entry point alone.
   'import type { ClientAdapter, ClientOutcome } from "@open-ocpp-stack/ocpp-ts/transports/websocket";',
-  "export const customClient: ClientAdapter = { open: (_url, _protocols, _limits, done) => {",
+  "export const customClient: ClientAdapter = { open: (_url, _protocols, limits, done) => {",
+  "  const bound: number | undefined = limits.maxBufferedBytes;",
+  "  void bound;",
   '  done({ kind: "network" } satisfies ClientOutcome);',
   "  return () => undefined;",
   "} };",
@@ -620,6 +622,29 @@ const rpcExchangeResult = {
     { receipt: { taken: true, replaced: false }, refused: [["Heartbeat", "FormatViolation"]] },
   ),
 };
+// Run by each consumer: what `connectWebSocket` hands a client adapter of its own, which
+// opens nothing. The bound of the bytes held unsent comes resolved, its default included.
+const clientLimits = [
+  'import { createStation, defineOffer } from "@open-ocpp-stack/ocpp-ts/rpc";',
+  'import { connectWebSocket } from "@open-ocpp-stack/ocpp-ts/transports/websocket";',
+  'import { schemas } from "@open-ocpp-stack/ocpp-ts/validation/v16";',
+  "const handed = [];",
+  "const client = { open(_url, _protocols, limits, done) {",
+  "  handed.push(limits);",
+  '  queueMicrotask(() => done({ kind: "network" }));',
+  "  return () => {};",
+  "} };",
+  'const station = createStation({ offers: [defineOffer({ version: "1.6", binding: "json", schemas })] });',
+  'const connect = (limits) => connectWebSocket(station, { url: "ws://h", identity: "CP1", client, limits });',
+  "await connect(undefined);",
+  "await connect({ maxFrameBytes: 1024, maxBufferedBytes: 2048 });",
+  "console.log(JSON.stringify(handed));",
+  "",
+].join("\n");
+const clientLimitsResult = [
+  { maxFrameBytes: 1_048_576, maxBufferedBytes: 4_194_304 },
+  { maxFrameBytes: 1024, maxBufferedBytes: 2048 },
+];
 // A script whose process has not ended by itself by then fails.
 const consumerScriptTimeoutMs = 60_000;
 // Each script runs alone, in its own process: a schema set is loaded alone.
@@ -672,6 +697,7 @@ const consumerScripts = new Map([
   ["testing-controls", { source: testingControls, expected: testingControlsResult }],
   ["memory-link", { source: memoryLink, expected: memoryLinkResult }],
   ["memory-link-errors", { source: memoryLinkErrors, expected: memoryLinkErrorsResult }],
+  ["client-limits", { source: clientLimits, expected: clientLimitsResult }],
   ["rpc-exchange", { source: rpcExchange, expected: rpcExchangeResult }],
 ]);
 const entryPoints = new Map([

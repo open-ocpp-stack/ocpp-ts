@@ -7,6 +7,10 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+### Added
+
+- The bound of the bytes held unsent, for a client adapter that wraps another one ([#484](https://github.com/open-ocpp-stack/ocpp-ts/issues/484)): `connectWebSocket` hands `ClientAdapter.open` its `maxBufferedBytes`, the default of 4 MiB included, in `limits`. An adapter that delays texts hides the socket of `globalClient` from the check of the SDK, and can now make that check itself, with the same bound. The member is optional in the type, as in `ServerAdapter.listen`: `connectLab` has no such bound. See [WebSocket](docs/websocket.md#limits).
+
 ## [0.0.1-alpha.7] - 2026-12-27
 
 ### Added
