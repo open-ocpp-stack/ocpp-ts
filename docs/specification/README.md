@@ -60,7 +60,9 @@ first M5 prototypes lacked.
 [0.0.1-alpha.6](https://github.com/open-ocpp-stack/ocpp-ts/releases/tag/v0.0.1-alpha.6), the first version on npm, has what the
 TCK prototype and the migration audit found missing.
 [0.0.1-alpha.7](https://github.com/open-ocpp-stack/ocpp-ts/releases/tag/v0.0.1-alpha.7), the first version released through
-trusted publishing, has what the simulator migration needs next.
+trusted publishing, has what the simulator migration needed next.
+[0.0.1-alpha.8](https://github.com/open-ocpp-stack/ocpp-ts/releases/tag/v0.0.1-alpha.8) has what the sessions of the
+simulator need to take the CALLs of the CSMS, and takes less CPU for each message.
 The [interoperability matrix](../interop/README.md#supported-runtime-and-interoperability-matrix)
 links tested capabilities and runtime limitations to executable evidence.
 SOAP and Lab remain planned in the [M4 handoff](../../ROADMAP.md#m4-execution-handoff).
