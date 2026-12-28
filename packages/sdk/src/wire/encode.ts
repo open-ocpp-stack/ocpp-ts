@@ -51,19 +51,32 @@ export function encodeFrame<V extends Version>(
   frame: NoInfer<EncodableFrame<V>>,
   options: { readonly version: V },
 ): EncodeResult {
-  const encoded = encodeElements(frame, options);
+  const encoded = writeElements(frame, options);
   return encoded.ok ? { ok: true, raw: encoded.raw } : encoded;
 }
 
 /**
- * As {@link encodeFrame}, with the elements of the frame as their receiver reads them: the
- * value of `JSON.parse(raw)`, but that an object the frame holds twice is held twice. No
- * one else has them.
+ * As {@link encodeFrame}, with the elements of the frame as their receiver reads them: equal
+ * to `JSON.parse(raw)`, and like it a tree, where no object is held twice, even one that the
+ * frame shares. No one else has them.
  */
 export function encodeElements<V extends Version>(
   frame: NoInfer<EncodableFrame<V>>,
   options: { readonly version: V },
-): (Extract<EncodeResult, { ok: true }> & { readonly elements: readonly unknown[] }) | Refusal {
+): Encoded | Refusal {
+  const written = writeElements(frame, options);
+  if (!written.ok || !written.shares) return written;
+  // The text has each reference written out: read back, each has an object of its own.
+  return { ...written, elements: JSON.parse(written.raw) as unknown[] };
+}
+
+type Encoded = Extract<EncodeResult, { ok: true }> & { readonly elements: readonly unknown[] };
+
+/** What {@link encodeElements} gives, but that `elements` hold an object twice when it `shares`. */
+function writeElements(
+  frame: EncodableFrame<Version>,
+  options: { readonly version: Version },
+): (Encoded & { readonly shares: boolean }) | Refusal {
   const { version } = options;
   if (!isVersion(version)) throw new TypeError(`Unknown OCPP version "${String(version)}"`);
   try {
@@ -75,8 +88,9 @@ export function encodeElements<V extends Version>(
     // or rewrite.
     const { length } = source;
     const elements = readEnvelope(source, length);
-    const refusal = check(elements, length, version) ?? copyInto(elements, source);
-    return refusal ?? { ok: true, raw: JSON.stringify(elements), elements };
+    const copied = check(elements, length, version) ?? copyInto(elements, source);
+    if (!copied.ok) return copied;
+    return { ok: true, raw: JSON.stringify(elements), elements, shares: copied.shares };
   } catch {
     // Throwing getters, Proxy traps, and a nesting deeper than JSON.stringify's stack.
     return refuse("invalid-payload", "Frame contains values JSON cannot represent");
@@ -232,9 +246,16 @@ function readRecord(record: Readonly<Slots>, keys: readonly string[]): Slots {
  *
  * The copies are ordinary objects: V8 serialises null-prototype ones
  * recursively, hence less deep.
+ *
+ * An object met again is walked once, and `shares` tells that its one copy is held at each
+ * of its places: to copy it again there could take a time exponential in the depth.
  */
-function copyInto(elements: unknown[], source: readonly unknown[]): Refusal | undefined {
+function copyInto(
+  elements: unknown[],
+  source: readonly unknown[],
+): { readonly ok: true; readonly shares: boolean } | Refusal {
   const copies: Copies = new Map();
+  let shares = false;
   /** Where `toJSON` is not among the values copied: inherited, hidden, or on an array. */
   const withoutToJsonKey: Level[] = [];
 
@@ -269,6 +290,7 @@ function copyInto(elements: unknown[], source: readonly unknown[]): Refusal | un
     const copied = isReference(value) ? copies.get(value) : undefined;
     if (copied) {
       copy[key] = copied;
+      shares = true;
       continue;
     }
     const problem = alteration(value, copies);
@@ -296,7 +318,7 @@ function copyInto(elements: unknown[], source: readonly unknown[]): Refusal | un
   // here until JSON.stringify has read them.
   return providesToJson(Array.prototype) || providesToJson(Object.prototype)
     ? refuseToJson(root)
-    : undefined;
+    : { ok: true, shares };
 }
 
 /** `frame` may hold fewer elements than `length`, the one the source declares. */
