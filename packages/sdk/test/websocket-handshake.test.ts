@@ -311,6 +311,32 @@ describe("encodeStationIdentity", () => {
     expect(encodeStationIdentity("", ["1.6", "2.1"])).toEqual(refused("missing"));
   });
 
+  it.each([
+    ["null", null],
+    ["undefined", undefined],
+    ["a version alone", "1.6"],
+    ["an object with a length", { 0: "1.6", length: 1 }],
+    ["a set", new Set(["1.6"])],
+  ])("throws on versions that are no list: %s", (_, versions) => {
+    const check = () => encodeStationIdentity("CP1", versions as never);
+    expect(check).toThrow(new TypeError("The versions of an identity are a list"));
+  });
+
+  it.each([
+    ["undefined", [undefined]],
+    ["null", [null]],
+    ["a hole", Array(1)],
+    ["a list", [["1.6"]]],
+    ["one after a valid version", ["1.6", undefined]],
+  ])("throws on a list with an entry that is no version: %s", (_, versions) => {
+    // Before the identity is checked: an invalid one hides no invalid entry.
+    for (const identity of ["CP1", ""]) {
+      const check = () => encodeStationIdentity(identity, versions as never);
+      expect(check).toThrow(/^Unknown OCPP version/);
+      expect(check).toThrow(TypeError);
+    }
+  });
+
   it("throws without a version, or with an unknown one", () => {
     expect(() => encodeStationIdentity("CP1", [])).toThrow(TypeError);
     for (const version of ["OCPP-1.6J", "2.0", "toString", undefined]) {

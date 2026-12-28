@@ -176,6 +176,21 @@ describe("connectWebSocket", () => {
     }
   });
 
+  it("never checks an identity against no version: a station always has an offer", () => {
+    expect(() => createStation({ offers: [] as never })).toThrow(TypeError);
+    // A compatibility profile changes the offers of a connection, and removes none.
+    const { client, opened } = fakeClient();
+    const connecting = () =>
+      connectWebSocket(station([offer16]), {
+        url: "ws://h",
+        identity: "CP1",
+        client,
+        compatibility: [] as never,
+      });
+    expect(connecting).toThrow(TypeError);
+    expect(opened).toEqual([]);
+  });
+
   it("throws on a URL that is not a WebSocket one, without the URL", () => {
     const { client } = fakeClient();
     for (const url of ["http://user:secret@h/x", "not a url secret"]) {

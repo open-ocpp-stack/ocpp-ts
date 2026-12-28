@@ -97,12 +97,14 @@ export function encodeIdentity(
  * The identity must be one for every version, as the server may select any of them: the
  * failure is that of the first one, in their order, that refuses it.
  *
- * @throws TypeError when `versions` is empty or has an unknown version.
+ * @throws TypeError when `versions` is no list, is empty or has an unknown version. All
+ * are read before the identity is checked.
  */
 export function encodeStationIdentity(
   identity: string,
   versions: readonly Version[],
 ): Result<string, IdentityFailure> {
+  if (!Array.isArray(versions)) throw new TypeError("The versions of an identity are a list");
   // Without a version there is no rule, and an unknown one would get those of 1.6.
   if (versions.length === 0) throw new TypeError("An identity is checked for a version at least");
   for (const version of versions) subprotocolOf(version);
