@@ -1,7 +1,7 @@
 // The events of an endpoint (ADR 0016): the start and the end of its sessions,
 // and every event of its sessions with the connection it came from.
 import { observe, timestamp } from "./events.js";
-import type { ConnectionLife, EndpointEvent, Initiator, SessionEvent } from "./events.js";
+import type { ConnectionLife, EndpointEvent, EventSink, Initiator } from "./events.js";
 import { drawUnused } from "./outbound.js";
 import type { Clock, IdGenerator } from "./ports.js";
 
@@ -17,7 +17,7 @@ type Report<E = Extract<EndpointEvent, { readonly type: ReportType }>> = E exten
 type ReportType = ConnectionLife["type"];
 
 /** One session, as its endpoint follows it. */
-interface Connection {
+interface Connection extends EventSink {
   /**
    * Tells the `session-opened` numbered when it opened, then what was told
    * since: until this, nothing is given to the listeners. Idempotent.
@@ -27,7 +27,7 @@ interface Connection {
    * Gives the endpoint an event of the session, until the session has ended.
    * With no listener, it is not told, and takes no `endpointSequence`.
    */
-  forward(event: SessionEvent): void;
+  forward: EventSink["forward"];
   /** Tells that the session has ended, once: nothing of it is forwarded after. */
   end(initiator: Initiator): void;
 }
@@ -112,6 +112,7 @@ export function createEndpointEvents(clock: Clock, ids: IdGenerator): EndpointEv
       own({ type: "session-opened" });
       let announced = false;
       let ended = false;
+      const isHeard = (): boolean => !ended && listeners.size > 0;
       return {
         announce() {
           if (announced) return;
@@ -119,8 +120,9 @@ export function createEndpointEvents(clock: Clock, ids: IdGenerator): EndpointEv
           held -= 1;
           drain();
         },
+        isHeard,
         forward(event) {
-          if (ended || listeners.size === 0) return;
+          if (!isHeard()) return;
           tell(Object.freeze({ ...event, ...of, endpointSequence: ++told }));
         },
         end(initiator) {

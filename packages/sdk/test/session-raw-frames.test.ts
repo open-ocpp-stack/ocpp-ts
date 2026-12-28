@@ -272,6 +272,74 @@ describe("claimFrames", () => {
     expect(seen[0]!.decoded).toMatchObject({ frame: [2, "a", "Reset", { type: "Soft" }] });
   });
 
+  it.each([
+    ["at once", true],
+    ["only once the session is done with it", false],
+  ])("keeps for a function that leaves the frames what it reads %s", async (_, atOnce) => {
+    const { session, receive, told, written } = open();
+    const seen: ReceivedFrame[] = [];
+    const kept: unknown[] = [];
+    claimFrames(session, (frame) => {
+      seen.push(frame);
+      if (atOnce) kept.push(frame.decoded);
+      return false;
+    });
+    const requests: unknown[] = [];
+    onCall(session, "SendLocalList", (request) => {
+      const list = request.localAuthorizationList as { idTag: string }[];
+      requests.push(structuredClone(request));
+      // The request is the handler's own, at every depth.
+      list[0]!.idTag = "changed";
+      list.push({ idTag: "more" });
+      return accepted as never;
+    });
+    const list = { listVersion: 1, updateType: "Full", localAuthorizationList: [{ idTag: "A" }] };
+    const answer = { idTagInfo: { status: "Accepted" } };
+    const frames = [
+      [2, "a", "SendLocalList", list],
+      // Refused by the validation, then by the codec, then of no CALL.
+      [2, "b", "SendLocalList", { ...list, listVersion: "1" }],
+      [2, "c", "SendLocalList", [list]],
+      [3, "unknown", answer],
+    ];
+    for (const frame of frames) await receive(frame);
+    const authorized = call(session, "Authorize", { idTag: "A" });
+    await turn();
+    const [, id] = JSON.parse(written.at(-1)!) as [number, string];
+    frames.push([3, id, answer]);
+    await receive(frames.at(-1));
+    const result = await authorized;
+    if (!result.ok) throw new Error(result.error.kind);
+    expect(result.value).toEqual(answer);
+    expect(Reflect.set(result.value.idTagInfo, "status", "Blocked")).toBe(true);
+    await receive([2, "d", "SendLocalList", list]);
+    frames.push([2, "d", "SendLocalList", list]);
+
+    // The session did all that it does without the function.
+    expect(requests).toEqual([list, list]);
+    expect(written).toEqual([
+      '[3,"a",{"status":"Accepted"}]',
+      expect.stringMatching(/^\[4,"b","TypeConstraintViolation"/),
+      expect.stringMatching(/^\[4,"c","FormationViolation"/),
+      `[2,"${id}","Authorize",{"idTag":"A"}]`,
+      '[3,"d",{"status":"Accepted"}]',
+    ]);
+    expect(told().filter(({ type }) => type === "late-response")).toMatchObject([
+      { messageId: "unknown", reply: "unmatched" },
+    ]);
+
+    // What the function kept is that of the texts, whatever became of the messages.
+    const isFrozen = (value: unknown): boolean =>
+      typeof value !== "object" ||
+      value === null ||
+      (Object.isFrozen(value) && Object.values(value).every(isFrozen));
+    const decoded = seen.map((frame) => frame.decoded);
+    expect(decoded.map((one) => (one.ok ? one.frame : one.value))).toEqual(frames);
+    expect(decoded.every(isFrozen)).toBe(true);
+    for (const [index, one] of kept.entries()) expect(decoded[index]).toBe(one);
+    expect(kept).toHaveLength(atOnce ? frames.length : 0);
+  });
+
   it("is one function at a time, and none after the end", async () => {
     const { session, listener, receive } = open();
     const seen: unknown[] = [];

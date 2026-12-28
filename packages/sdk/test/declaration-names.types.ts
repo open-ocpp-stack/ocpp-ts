@@ -61,6 +61,20 @@ export const offerTested = offer instanceof sdk.OfferBrand;
 export const builtStation = new sdk.EndpointBrand();
 // @ts-expect-error a session brand is a type, not a value
 export const sessionValue = sdk.SessionBrand;
+// What the session gives its endpoint, and keeps of a frame, is internal: no entry point,
+// as `package-entries.test.ts` checks of the values, gives the names.
+// @ts-expect-error EventSink is internal
+export type RootSink = import("../src/index.js").EventSink;
+// @ts-expect-error EventSink is internal
+export type RpcSink = import("../src/rpc/index.js").EventSink;
+// @ts-expect-error EventSink is internal
+export type TestingSink = import("../src/rpc/testing.js").EventSink;
+// @ts-expect-error EventSink is internal
+export type TransportSink = import("../src/rpc/transport.js").EventSink;
+// @ts-expect-error encodeElements is internal
+export const rootElements = sdk.encodeElements;
+// @ts-expect-error encodeElements is internal
+export type WireElements = typeof import("../src/wire/index.js").encodeElements;
 // The brand types were named after an identity, which in OCPP is the station's.
 // @ts-expect-error OfferIdentity is now OfferBrand
 export type OldOffer = import("../src/rpc/index.js").OfferIdentity<"1.6", "json", never>;

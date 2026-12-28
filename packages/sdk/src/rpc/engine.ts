@@ -6,7 +6,7 @@ import type { Payload } from "../wire/index.js";
 import { peer, refusalOf } from "./actions.js";
 import type { ActionScope, EngineScope } from "./actions.js";
 import { createEvents, messageTypes, observe as observeWith } from "./events.js";
-import type { SessionEvent, SessionEvents } from "./events.js";
+import type { EventSink, SessionEvent, SessionEvents } from "./events.js";
 import type { History } from "./history.js";
 import { check, createInbound, responseContext } from "./inbound.js";
 import type {
@@ -214,7 +214,7 @@ export function createEngine({
    * Gets every event first, as {@link SessionEvents.sink} does: set before the
    * channel is subscribed, it also gets those of a frame read at once.
    */
-  readonly sink?: Parameters<SessionEvents["sink"]>[0];
+  readonly sink?: EventSink;
 }): Engine {
   const { role, offer } = scope;
   const handlers = new Map<string, Handler>();

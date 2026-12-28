@@ -1,7 +1,7 @@
 // Property test of the lossless contract of encodeFrame (#77) on atypical
 // objects: a frame it accepts decodes, in the same version, to its JSON
 // projection (docs/ocpp-j-codec.md), which is built next to the objects and not
-// read from the text.
+// read from the text. What the session keeps of the frame is what its text gives.
 import { isDeepStrictEqual, types } from "node:util";
 
 import * as fc from "fast-check";
@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { decodeFrame, encodeFrame } from "../src/index.js";
 import type { EncodeReason, Version } from "../src/index.js";
+import { encodeElements } from "../src/wire/encode.js";
 import {
   PROPERTY_TEST_TIMEOUT,
   assertProperty,
@@ -93,6 +94,39 @@ const reasons = {
 } satisfies Record<EncodeReason, true>;
 
 /**
+ * What tells `value` from the outcome of `JSON.parse` of a text, if anything: a prototype,
+ * a property that is not plain data, or an object held twice.
+ */
+function unlikeParsed(value: unknown, held = new Set<object>()): string | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  if (held.has(value)) return "an object held twice";
+  held.add(value);
+  const isArray = Array.isArray(value);
+  if (Object.getPrototypeOf(value) !== (isArray ? Array : Object).prototype) return "a prototype";
+  const descriptors = Object.getOwnPropertyDescriptors(value) as Record<string, PropertyDescriptor>;
+  for (const key of Reflect.ownKeys(value) as string[]) {
+    if (isArray && key === "length") continue;
+    const { writable, enumerable, configurable, value: member } = descriptors[key]!;
+    if (!writable || !enumerable || !configurable) return `property ${key}`;
+    const found = unlikeParsed(member, held);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
+/** What the session keeps of a frame, against the text sent: the same values, in the same order. */
+function checkElements(value: object, version: Version, raw: string) {
+  const kept = encodeElements(value as never, { version });
+  if (!kept.ok) throw new Error(`Refused with its elements: ${kept.message}`);
+  expect(kept.raw).toBe(raw);
+  if (!isDeepStrictEqual(kept.elements, JSON.parse(raw))) {
+    throw new Error(`Expected ${raw}, got ${fc.stringify(kept.elements)}`);
+  }
+  expect(JSON.stringify(kept.elements), "in the order of the text").toBe(raw);
+  expect(unlikeParsed(kept.elements)).toBeUndefined();
+}
+
+/**
  * Checks one case and returns its class. `encoded` is judged by what the codec
  * page says of the transformation and of the projection, an ordinary frame, whose
  * own verdict the other property tests check:
@@ -113,6 +147,8 @@ function check(atypical: Atypical, version: Version, valid: boolean) {
   const encoded = encode(value, version);
   expect(reread(), "a value is read again").toBe(false);
   if (encoded.ok) {
+    // The same objects again, not read yet.
+    checkElements(dress(atypical).value, version, encoded.raw);
     const decoded = decodeFrame(encoded.raw, { version });
     // An error frame may carry the over-long id it answers, which no decoder takes (#430).
     const [type, id] = projection as readonly unknown[];
@@ -267,6 +303,35 @@ describe("transformations", () => {
       );
     });
     expect(new Set(pairs.map((pair) => pair.join(" "))).size).toBe(49);
+  });
+});
+
+describe("what the session keeps of a frame", () => {
+  const read = { count: 0 };
+  const shared = { deep: [{ leaf: "a" }] };
+  it.each<[string, object]>([
+    ["an object at two places", { a: shared, b: shared }],
+    ["an object shared by shared objects", { a: [shared, shared], b: { shared }, c: shared.deep }],
+    [
+      "an accessor",
+      {
+        get at() {
+          return ++read.count;
+        },
+      },
+    ],
+    ["an own __proto__", JSON.parse('{"__proto__":{"a":1},"b":{"__proto__":null}}') as object],
+    ["names that an object inherits", { constructor: 1, toString: { valueOf: "a" } }],
+    ["-0", { zero: -0, list: [-0, 0] }],
+    ["names in the order of the engine", { b: 1, 2: 1, a: 1, 1: 1 }],
+    ["a null prototype", { __proto__: null, a: { __proto__: null } }],
+  ])("is what its text gives, of %s", (_, payload) => {
+    read.count = 0;
+    const encoded = encode([2, "1", "Reset", payload], "1.6");
+    if (!encoded.ok) throw new Error(encoded.message);
+    read.count = 0;
+    checkElements([2, "1", "Reset", payload], "1.6", encoded.raw);
+    expect(read.count).toBeLessThanOrEqual(1);
   });
 });
 

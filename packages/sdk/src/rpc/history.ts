@@ -20,13 +20,18 @@ export function createHistory<Purpose>(capacity = 256): History<Purpose> {
   }
   // From the oldest to the newest.
   const purposes = new Map<string, Purpose>();
+  let newest: string | undefined;
   return Object.freeze({
     record(messageId: string, purpose: Purpose) {
-      purposes.delete(messageId);
+      // The id of an operation that ends is most often the newest: it stays where it is.
+      if (messageId !== newest) purposes.delete(messageId);
       purposes.set(messageId, purpose);
+      newest = messageId;
+      if (purposes.size <= capacity) return;
+      // One id was added at most: one is over the capacity.
       for (const oldest of purposes.keys()) {
-        if (purposes.size <= capacity) break;
         purposes.delete(oldest);
+        break;
       }
     },
     get: (messageId: string) => purposes.get(messageId),

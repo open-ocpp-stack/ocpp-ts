@@ -1746,6 +1746,9 @@ has these fields:
   their types and whether they are observed or not. A listener of one type sees gaps.
 - `at`: the time of the event, in ISO 8601 and UTC, from the `date()` of the clock of the
   endpoint. When `date()` throws or returns no valid date, the system clock dates the event.
+  `date()` is not called for an event of a session that no one gets: no listener, of any type,
+  on the session or its endpoint, and no [capture](#captured-content) of it. The event still
+  takes its `sequence`.
 
 New event types may be added in a minor release: a `switch` on `type` keeps a default branch.
 
@@ -1825,7 +1828,11 @@ New event types may be added in a minor release: a `switch` on `type` keeps a de
   the current one: listeners get the events in `sequence` order, as those of an endpoint do,
   and are not entered again. One that calls from every `message-queued` still stops when the
   [outgoing queue](#bounds) refuses the message. Each event goes to the listeners there were
-  when it was emitted.
+  when it was emitted, once the clock was read.
+- A `date()` that has the session emit, or that adds or removes a listener, does so before the
+  event that it dates: what it emits has the lower `sequence` and is told first, a listener that it adds
+  gets the event, and one that it removes does not. It does nothing for an event that no
+  one gets, since it is not called.
 
 ### Calls without a reply
 
