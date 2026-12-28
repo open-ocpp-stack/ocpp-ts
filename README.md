@@ -6,7 +6,7 @@ The SDK supports Node.js 22.13+ within 22.x, Node.js 24.x and 26.x, and Bun
 1.5.0. The workspace and CI pin Node.js 26.15.1 for builds and tooling.
 
 The latest prerelease is
-[`v0.0.1-alpha.8`](https://github.com/open-ocpp-stack/ocpp-ts/releases/tag/v0.0.1-alpha.8),
+[`v0.0.1-alpha.9`](https://github.com/open-ocpp-stack/ocpp-ts/releases/tag/v0.0.1-alpha.9),
 on npm under the `next` dist-tag:
 
 ```sh
@@ -14,7 +14,11 @@ npm install @open-ocpp-stack/ocpp-ts@next
 npm install @open-ocpp-stack/ocpp-ts-soap@next # OCPP 1.2, 1.5 and 1.6 over SOAP only
 ```
 
-It has what the sessions of the simulator need to take the CALLs of the CSMS: a CALL
+It has what the simulator needs to drop its own RPC and schema packages: a CSMS in
+memory for a client that is not an SDK station, and the schema files of OCPP 1.6, 2.0.1
+and 2.1 as the Open Charge Alliance published them.
+[`v0.0.1-alpha.8`](https://github.com/open-ocpp-stack/ocpp-ts/releases/tag/v0.0.1-alpha.8)
+has what the sessions of the simulator need to take the CALLs of the CSMS: a CALL
 left unanswered on purpose, the buffer limit for a client adapter, and the check of a
 station identity before any connection. A session also takes less CPU for each message.
 [`v0.0.1-alpha.7`](https://github.com/open-ocpp-stack/ocpp-ts/releases/tag/v0.0.1-alpha.7)
