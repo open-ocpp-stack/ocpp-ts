@@ -3,9 +3,11 @@
 // necessary as described in [RFC3986]": J16 §3.1.1 (1.6), J201 §3.1.1 (2.0.1),
 // J21 §3.1.1 (2.1).
 import type { Result, Version } from "../../../model/index.js";
+import { subprotocolOf } from "../../../wire/subprotocol.js";
 import type { HandshakeFailure } from "../../../rpc/handshake.js";
 
-type IdentityFailure = Extract<HandshakeFailure, { readonly kind: "identity" }>;
+/** Why a string is not the identity of a station, for a version of OCPP. */
+export type IdentityFailure = Extract<HandshakeFailure, { readonly kind: "identity" }>;
 
 const failure = (reason: IdentityFailure["reason"]): Result<never, IdentityFailure> => ({
   ok: false,
@@ -84,4 +86,30 @@ export function encodeIdentity(
   } catch {
     return failure("malformed");
   }
+}
+
+/**
+ * The path segment of `identity` in the URL of a connection that offers `versions`,
+ * percent-encoded: what `connectWebSocket` appends to its `url`, and refuses, with the
+ * same verdict. For an application that opens the socket itself, or that wants to know
+ * before it does. Pure: no I/O, and no state.
+ *
+ * The identity must be one for every version, as the server may select any of them: the
+ * failure is that of the first one, in their order, that refuses it.
+ *
+ * @throws TypeError when `versions` is empty or has an unknown version.
+ */
+export function encodeStationIdentity(
+  identity: string,
+  versions: readonly Version[],
+): Result<string, IdentityFailure> {
+  // Without a version there is no rule, and an unknown one would get those of 1.6.
+  if (versions.length === 0) throw new TypeError("An identity is checked for a version at least");
+  for (const version of versions) subprotocolOf(version);
+  let segment = failure("missing") as Result<string, IdentityFailure>;
+  for (const version of versions) {
+    segment = encodeIdentity(identity, version);
+    if (!segment.ok) break;
+  }
+  return segment;
 }

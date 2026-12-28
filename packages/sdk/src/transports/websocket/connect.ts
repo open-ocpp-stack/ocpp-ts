@@ -16,7 +16,7 @@ import { connectStation } from "./connector.js";
 import type { Attempting } from "./connector.js";
 import type { SocketLimits } from "./core/bridge.js";
 import type { ClientAdapter } from "./core/client.js";
-import { encodeIdentity } from "./core/identity.js";
+import { encodeStationIdentity } from "./core/identity.js";
 import { checkDelay, checkSocketLimits } from "./core/limits.js";
 import { subprotocolsOf } from "./core/subprotocol.js";
 import type { OnSession } from "./open.js";
@@ -130,7 +130,8 @@ function urlOf(url: string, segment: string): string {
  * (implementation policy, as no edition says what a station does then).
  *
  * The identity is checked before any I/O, for every version offered, as the
- * server may select any of them (implementation policy). Each failure is a
+ * server may select any of them (implementation policy): `encodeStationIdentity`
+ * gives the same verdict without connecting. Each failure is a
  * `HandshakeFailure` that carries nothing of the URL, the answer or the
  * runtime: no session opens. `client` is `globalClient()` by default.
  *
@@ -192,13 +193,10 @@ export function connectWebSocket<const S extends Endpoint<"station", Offers>>(
   const offers: readonly OfferInternals[] = endpoint.offers.map((offer) =>
     offerOfConnection(offer, overrides.station),
   );
-  let segment = "";
-  for (const { version } of offers) {
-    const encoded = encodeIdentity(identity, version);
-    if (!encoded.ok) return Promise.resolve(encoded);
-    segment = encoded.value;
-  }
-  const target = urlOf(url, segment);
+  const versions = offers.map(({ version }) => version);
+  const segment = encodeStationIdentity(identity, versions);
+  if (!segment.ok) return Promise.resolve(segment);
+  const target = urlOf(url, segment.value);
   const { handshakeTimeoutMs = 10_000, ...given } = limits;
   // Read when a connection opens: `setPingInterval` changes it for the next ones.
   const socketLimits: { -readonly [K in keyof SocketLimits]: SocketLimits[K] } = given;
@@ -209,7 +207,6 @@ export function connectWebSocket<const S extends Endpoint<"station", Offers>>(
   if (onSession !== undefined && typeof onSession !== "function") {
     throw new TypeError("The onSession of a connection must be a function");
   }
-  const versions = offers.map(({ version }) => version);
   const plan = planSecurity(options.security, { url, identity, versions, client });
   if (!plan.ok) return Promise.resolve(plan);
   const security = plan.value;

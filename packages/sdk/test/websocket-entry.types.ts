@@ -9,6 +9,7 @@ import {
   bunServerAdapter,
   close,
   connectWebSocket,
+  encodeStationIdentity,
   globalClient,
   listenWebSocket,
   retryBackOff,
@@ -36,6 +37,7 @@ import type {
   ConnectorState,
   ConnectWebSocketOptions,
   HandshakeFailure,
+  IdentityFailure,
   InvalidState,
   ListenerState,
   ListenWebSocketOptions,
@@ -66,6 +68,16 @@ type Equal<A, B> =
 type Expect<T extends true> = T;
 
 export type SameFailure = Expect<Equal<HandshakeFailure, RpcHandshakeFailure>>;
+
+// The check of an identity, whose failure is one of the handshake.
+export const segment: Result<string, IdentityFailure> = encodeStationIdentity("CP1", ["1.6"]);
+export const asHandshake = (error: IdentityFailure): HandshakeFailure => error;
+// @ts-expect-error An unknown version has no rules.
+encodeStationIdentity("CP1", ["2.0"]);
+// @ts-expect-error The versions are a list: the server may select any one offered.
+encodeStationIdentity("CP1", "1.6");
+// @ts-expect-error An identity is checked for a version.
+encodeStationIdentity("CP1");
 
 declare const http: WsHttpServer;
 const station = createStation({ offers: [offer16] });

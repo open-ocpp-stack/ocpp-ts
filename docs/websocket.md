@@ -279,6 +279,39 @@ tell, with `reason: "unknown-identity"`, which answers that SHOULD
 ([the order of the checks](#listener-security-and-authorize)). The station checks its identity before any I/O, for every
 version it offers, as the CSMS may select any of them (implementation policy).
 
+`encodeStationIdentity(identity, versions)` is that check of the station, alone
+([#485](https://github.com/open-ocpp-stack/ocpp-ts/issues/485)). It gives the path segment that
+`connectWebSocket` appends to its `url`, or the same `identity` failure, and makes no I/O:
+
+```ts
+import { encodeStationIdentity } from "@open-ocpp-stack/ocpp-ts/transports/websocket";
+
+// { ok: true, value: "RDAM%20123" }
+encodeStationIdentity("RDAM 123", ["1.6"]);
+// { ok: false, error: { kind: "identity", reason: "malformed" } }: 2.0.1 has no colon
+encodeStationIdentity("CP:1", ["1.6", "2.0.1"]);
+```
+
+It is for an application that opens the socket itself, and so could send a frame before the SDK
+refuses the identity:
+
+- **A simulator** calls it with every version that the station offers, before it opens anything. An
+  `identity` failure is one of the configuration: another attempt gives the same, so it schedules none.
+- **A gateway** calls it with the identity already decoded, and the version of the connection that it
+  relays, to build the URL of the next hop.
+
+Of its rules:
+
+- The identity must be valid for each of `versions`, as for `connectWebSocket`, and the failure is that
+  of the first one that refuses it. OCPP 1.2 and 1.5 take what 1.6 takes. An empty list or an unknown
+  version throws a `TypeError`: neither has rules to check.
+- It is the check of the station. The `limits.maxIdentityLength` of a listener is the choice of that
+  CSMS, and `unknown` the answer of its application: it tells neither.
+- At profiles 1 and 2 an identity with a colon, which 1.6 takes, is refused by the
+  [configuration](#configuration-errors) (`identity-colon`), not here.
+- No option relaxes it. A test that needs an invalid identity on the wire opens its connection with the
+  [Lab](lab.md), which uses its `url` as given.
+
 ### Failures
 
 A refused handshake is a `HandshakeFailure`, returned to the station and told to
