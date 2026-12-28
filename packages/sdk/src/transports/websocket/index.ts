@@ -19,6 +19,8 @@ export { retryBackOff } from "./backoff.js";
 export type { RetryBackOffOptions } from "./backoff.js";
 export { close } from "./close.js";
 export type { CloseOptions } from "./close.js";
+export { encodeStationIdentity } from "./core/identity.js";
+export type { IdentityFailure } from "./core/identity.js";
 export { connectWebSocket } from "./connect.js";
 export type {
   ConnectFailure,

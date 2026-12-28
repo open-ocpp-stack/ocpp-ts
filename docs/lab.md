@@ -64,7 +64,8 @@ if (sent.ok) {
 }
 ```
 
-- `url` is used as given: the Lab builds and checks no identity.
+- `url` is used as given: the Lab builds and checks no identity. To check one, see
+  [`encodeStationIdentity`](websocket.md#identity).
 - `protocols` may hold any token, OCPP or not. Whatever the server selects,
   or none, is kept in `protocol` (`""` for none) rather than refused.
 - `open` passes headers and TLS material to the adapter as they are: no

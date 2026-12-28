@@ -4,7 +4,11 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { Version } from "../src/index.js";
 import { identityKey } from "../src/rpc/identity-key.js";
-import { decodeIdentity, encodeIdentity } from "../src/transports/websocket/core/identity.js";
+import {
+  decodeIdentity,
+  encodeIdentity,
+  encodeStationIdentity,
+} from "../src/transports/websocket/core/identity.js";
 import {
   checkSelected,
   selectSubprotocol,
@@ -280,6 +284,63 @@ describe("the station identity of a path", () => {
         ok: false,
         error: { kind: "identity", reason: "too-long" },
       });
+    }
+  });
+});
+
+describe("encodeStationIdentity", () => {
+  const refused = (reason: string) => ({ ok: false, error: { kind: "identity", reason } });
+
+  it("takes 48 characters and no colon from 2.0.1, and any on the versions before", () => {
+    const [longest, tooLong] = ["a".repeat(48), "a".repeat(49)];
+    for (const version of ["2.0.1", "2.1"] as const) {
+      expect(encodeStationIdentity(longest, [version])).toEqual({ ok: true, value: longest });
+      expect(encodeStationIdentity(tooLong, [version])).toEqual(refused("too-long"));
+      expect(encodeStationIdentity("CP:1", [version])).toEqual(refused("malformed"));
+    }
+    for (const version of ["1.2", "1.5", "1.6"] as const) {
+      expect(encodeStationIdentity(tooLong, [version])).toEqual({ ok: true, value: tooLong });
+      expect(encodeStationIdentity("CP:1", [version])).toEqual({ ok: true, value: "CP%3A1" });
+    }
+  });
+
+  it("refuses for every version what one of them refuses, with the first failure", () => {
+    expect(encodeStationIdentity("CP:1", ["1.6", "2.1"])).toEqual(refused("malformed"));
+    expect(encodeStationIdentity("CP:1", ["2.1", "1.6"])).toEqual(refused("malformed"));
+    expect(encodeStationIdentity("CP1", ["2.1", "1.6"])).toEqual({ ok: true, value: "CP1" });
+    expect(encodeStationIdentity("", ["1.6", "2.1"])).toEqual(refused("missing"));
+  });
+
+  it.each([
+    ["null", null],
+    ["undefined", undefined],
+    ["a version alone", "1.6"],
+    ["an object with a length", { 0: "1.6", length: 1 }],
+    ["a set", new Set(["1.6"])],
+  ])("throws on versions that are no list: %s", (_, versions) => {
+    const check = () => encodeStationIdentity("CP1", versions as never);
+    expect(check).toThrow(new TypeError("The versions of an identity are a list"));
+  });
+
+  it.each([
+    ["undefined", [undefined]],
+    ["null", [null]],
+    ["a hole", Array(1)],
+    ["a list", [["1.6"]]],
+    ["one after a valid version", ["1.6", undefined]],
+  ])("throws on a list with an entry that is no version: %s", (_, versions) => {
+    // Before the identity is checked: an invalid one hides no invalid entry.
+    for (const identity of ["CP1", ""]) {
+      const check = () => encodeStationIdentity(identity, versions as never);
+      expect(check).toThrow(/^Unknown OCPP version/);
+      expect(check).toThrow(TypeError);
+    }
+  });
+
+  it("throws without a version, or with an unknown one", () => {
+    expect(() => encodeStationIdentity("CP1", [])).toThrow(TypeError);
+    for (const version of ["OCPP-1.6J", "2.0", "toString", undefined]) {
+      expect(() => encodeStationIdentity("", ["1.6", version as never])).toThrow(TypeError);
     }
   });
 });
