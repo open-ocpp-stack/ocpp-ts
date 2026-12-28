@@ -92,20 +92,26 @@ function readEnvelope(source: readonly unknown[], length: number): unknown[] {
   return elements;
 }
 
-/** A value awaiting the walk, with the link to build its pointer on refusal only. */
+/** A place in the frame, with the links to build its pointer on refusal only. */
 type Visit = {
-  readonly value: unknown;
   readonly key: string | number;
   readonly parent: Visit | undefined;
 };
 
-/** Leaving an object or array: its values are accepted and can be copied. */
-type Leave = {
-  readonly leave: object;
+/** An object or array being walked: the values of `copy` before `next` are accepted. */
+type Level = Visit & {
+  readonly parent: Level | undefined;
+  readonly source: object;
+  /** Holds the values read of `source`, each replaced by its own copy as it is accepted. */
+  readonly copy: Slots;
   /** Of an object; an array has none. */
   readonly keys: readonly string[] | undefined;
-  readonly values: unknown[];
+  readonly length: number;
+  next: number;
 };
+
+/** An object or an array, by its own keys: nothing else is ever read or written of it. */
+type Slots = Record<string | number, unknown>;
 
 /** The copy of each source visited; one without a copy yet is an ancestor. */
 type Copies = Map<object, object | undefined>;
@@ -159,8 +165,10 @@ function refuseValue(at: Visit, problem: string): Refusal {
 }
 
 function refuseToJson(at: Visit): Refusal {
-  const visit = { value: undefined, key: "toJSON", parent: at };
-  return refuseValue(visit, "a toJSON method or accessor, which JSON calls");
+  return refuseValue(
+    { key: "toJSON", parent: at },
+    "a toJSON method or accessor, which JSON calls",
+  );
 }
 
 /** Whether `JSON.stringify` would find a `toJSON` method to call on `value`. */
@@ -183,76 +191,90 @@ function providesToJson(prototype: object): boolean {
 }
 
 /**
+ * The properties `keys` of `record`, each read once and in order, as own properties of an
+ * ordinary object. A name that this object inherits is defined, not assigned: `__proto__`
+ * is a key like any other, and no setter of `Object.prototype` runs.
+ */
+function readRecord(record: Readonly<Slots>, keys: readonly string[]): Slots {
+  const copy: Slots = {};
+  for (const key of keys) {
+    const value = record[key];
+    if (key in copy) {
+      Object.defineProperty(copy, key, {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+    } else copy[key] = value;
+  }
+  return copy;
+}
+
+/**
  * Walks every value of the frame without recursion (a deep payload cannot
  * exhaust the stack here), refuses the first one JSON would alter, and
  * replaces each object and array in `elements` by a copy of its checked
- * values. Objects are read through `Object.keys`, as `JSON.stringify` reads
- * them.
+ * values. All the values of an object are read as the walk enters it.
  *
  * The copies are ordinary objects: V8 serialises null-prototype ones
- * recursively, hence less deep. `Object.fromEntries` keeps an own `__proto__`
- * key, which an assignment would lose.
+ * recursively, hence less deep.
  */
 function copyInto(elements: unknown[], source: readonly unknown[]): Refusal | undefined {
   const copies: Copies = new Map();
-  const stack: (Visit | Leave)[] = [];
   /** Where `toJSON` is not among the values copied: inherited, hidden, or on an array. */
-  const withoutToJsonKey: Visit[] = [];
+  const withoutToJsonKey: Level[] = [];
 
-  function enter(visit: Visit, object: object, keys: Leave["keys"], values: unknown[]): void {
+  function enter(
+    key: Level["key"],
+    parent: Level["parent"],
+    object: object,
+    keys: Level["keys"],
+    copy: object,
+  ): Level {
+    const length = keys ? keys.length : (copy as readonly unknown[]).length;
+    const level = { key, parent, source: object, copy: copy as Slots, keys, length, next: 0 };
     copies.set(object, undefined);
-    if (!keys?.includes("toJSON")) withoutToJsonKey.push(visit);
-    stack.push({ leave: object, keys, values });
-    // Pushed in reverse to visit in order.
-    for (let index = values.length - 1; index >= 0; index--) {
-      stack.push({ value: values[index], key: keys?.[index] ?? index, parent: visit });
-    }
+    if (!keys?.includes("toJSON")) withoutToJsonKey.push(level);
+    return level;
   }
 
-  function leave({ leave: object, keys, values }: Leave): void {
-    for (const [index, value] of values.entries()) {
-      if (isReference(value)) values[index] = copies.get(value);
-    }
-    const copy = keys && Object.fromEntries(keys.map((key, index) => [key, values[index]]));
-    copies.set(object, copy ?? values);
-  }
-
-  const root: Visit = { value: source, key: "", parent: undefined };
-  enter(root, source, undefined, elements);
-  for (let item = stack.pop(); item; item = stack.pop()) {
-    if ("leave" in item) {
-      leave(item);
+  const root = enter("", undefined, source, undefined, elements);
+  let level: Level | undefined = root;
+  while (level) {
+    const { copy, keys, next }: Level = level;
+    if (next === level.length) {
+      copies.set(level.source, copy);
+      if (level.parent) level.parent.copy[level.key] = copy;
+      level = level.parent;
       continue;
     }
-    const { value } = item;
+    level.next = next + 1;
+    const key = keys ? keys[next]! : next;
+    const value = copy[key];
     // A shared reference, not a cycle: copied already.
-    if (isReference(value) && copies.get(value)) continue;
+    const copied = isReference(value) ? copies.get(value) : undefined;
+    if (copied) {
+      copy[key] = copied;
+      continue;
+    }
     const problem = alteration(value, copies);
-    if (problem) return refuseValue(item, problem);
+    if (problem) return refuseValue({ key, parent: level }, problem);
+    if (!isReference(value)) continue;
     if (Array.isArray(value)) {
       const array: readonly unknown[] = value;
       // Indexed reads so that holes are seen as undefined.
       const { length } = array;
-      enter(
-        item,
-        array,
-        undefined,
-        Array.from({ length }, (_, index) => array[index]),
-      );
-    } else if (isReference(value)) {
-      const record = value as Readonly<Record<string, unknown>>;
-      const keys = Object.keys(record);
-      enter(
-        item,
-        record,
-        keys,
-        keys.map((key) => record[key]),
-      );
+      const read = Array.from({ length }, (_, index) => array[index]);
+      level = enter(key, level, array, undefined, read);
+    } else {
+      const names = Object.keys(value);
+      level = enter(key, level, value, names, readRecord(value as Readonly<Slots>, names));
     }
   }
   // After the walk, so that any other refusal comes first.
-  for (const visit of withoutToJsonKey) {
-    if (hasToJsonMethod(visit.value)) return refuseToJson(visit);
+  for (const level of withoutToJsonKey) {
+    if (hasToJsonMethod(level.source)) return refuseToJson(level);
   }
   // Last: the copies inherit a method that a getter installed during the walk,
   // or that a source with another prototype did not. No user code may run from
