@@ -228,10 +228,13 @@ export function checkBoundaries() {
     throw new Error(ts.flattenDiagnosticMessageText(config.error.messageText, "\n"));
   const { options } = ts.parseJsonConfigFileContent(config.config, ts.sys, root);
   const entries = new Map(
-    Object.entries(manifest.exports).map(([key, value]) => [
-      key === "." ? manifest.name : manifest.name + key.slice(1),
-      value.import.replace(/^\.\/dist\//, "").replace(/\.js$/, ".ts"),
-    ]),
+    Object.entries(manifest.exports)
+      // A path alone is a file that ships as it is, not a module.
+      .filter(([, value]) => typeof value !== "string")
+      .map(([key, value]) => [
+        key === "." ? manifest.name : manifest.name + key.slice(1),
+        value.import.replace(/^\.\/dist\//, "").replace(/\.js$/, ".ts"),
+      ]),
   );
   const files = readdirSync(sdkSource, { recursive: true, withFileTypes: true });
   const graph = new Map();

@@ -38,6 +38,30 @@ const provenance = ["capabilities.json", "NOTICE.md", "sources.json"];
 const packedPath = (path) => path.replace(/^packages\/sdk\//, "");
 const manifestFiles = (directory) =>
   JSON.parse(readFileSync(join(sdk, directory, "manifest.json"), "utf8")).files;
+
+/** Reads each schema through its public path, by the manifest, and the notices (#500). */
+const schemaFiles = `
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import authorize from "${name}/schemas/v16/Authorize.json" with { type: "json" };
+import manifest from "${name}/schemas/manifest.json" with { type: "json" };
+const read = (path) => readFileSync(fileURLToPath(import.meta.resolve("${name}/" + path)));
+const published = manifest.files.filter(({ path, sha256 }) =>
+  createHash("sha256").update(read(path.replace("packages/sdk/", ""))).digest("hex") === sha256);
+console.log(JSON.stringify({
+  title: authorize.title,
+  files: manifest.files.length,
+  published: published.length,
+  notices: ["schemas/NOTICE.md", "provenance/NOTICE.md"].map((path) => read(path).length > 0),
+}));
+`;
+const schemaFilesResult = {
+  title: "AuthorizeRequest",
+  files: manifestFiles("schemas").length,
+  published: manifestFiles("schemas").length,
+  notices: [true, true],
+};
 // Compiled by each consumer: the type-only payload entry points resolve
 // through the package name and agree with RequestOf.
 const payloadTypes = [
@@ -755,6 +779,7 @@ const consumerScripts = new Map([
   ["client-limits", { source: clientLimits, expected: clientLimitsResult }],
   ["station-identity", { source: stationIdentity, expected: stationIdentityResult }],
   ["rpc-exchange", { source: rpcExchange, expected: rpcExchangeResult }],
+  ["schema-files", { source: schemaFiles, expected: schemaFilesResult }],
 ]);
 const entryPoints = new Map([
   [".", "index"],
@@ -780,6 +805,18 @@ const entryPoints = new Map([
   ["./validation/v201", "validation/v201"],
   ["./validation/v21", "validation/v21"],
 ]);
+/**
+ * What the package exports as published, beside its modules (#500): by name or by
+ * version, so that no other file of these directories becomes public.
+ */
+const exportedFiles = [
+  "./provenance/NOTICE.md",
+  "./schemas/NOTICE.md",
+  "./schemas/manifest.json",
+  "./schemas/v16/*.json",
+  "./schemas/v201/*.json",
+  "./schemas/v21/*.json",
+];
 
 function run(binary, arguments_, cwd = root, env = process.env) {
   try {
@@ -948,12 +985,13 @@ function verifyConsumer(directory, archive, runtime, node = process.execPath, ws
   assert.equal(manifest.engines.node, "^22.13.0 || ^24.0.0 || ^26.0.0");
   assert.deepEqual(
     manifest.exports,
-    Object.fromEntries(
-      [...entryPoints].map(([key, path]) => [
+    Object.fromEntries([
+      ...[...entryPoints].map(([key, path]) => [
         key,
         { types: "./dist/" + path + ".d.ts", import: "./dist/" + path + ".js" },
       ]),
-    ),
+      ...exportedFiles.map((path) => [path, path]),
+    ]),
   );
   checkRuntimeDependencies(manifest);
   for (const { path, sha256 } of manifestFiles("derived-schemas")) {
@@ -1085,6 +1123,46 @@ console.log(JSON.stringify([
   heartbeat.ok ? [] : heartbeat.error.diagnostics.map(({ missingProperty }) => missingProperty),
 ]));
 `;
+/**
+ * Compiles into one file the texts of the schemas and of the notices, as an application
+ * that serves them without `node_modules` does (#500), and digests them away from the
+ * package. A schema must have the digest that the manifest records, not that of the file
+ * beside it, which could change with the package. Three checks make the chain: the archive
+ * audit (`audit-oca-sources.py`, in deep.yml) holds the manifest to the pinned archives of
+ * the OCA, the consumers hold the packed files to the manifest, and this one the texts.
+ */
+function verifySchemaTexts(consumer, output) {
+  // The manifest records neither itself nor the notices: those are the repository's.
+  const expected = new Map([
+    ...["provenance/NOTICE.md", "schemas/NOTICE.md", "schemas/manifest.json"].map((path) => [
+      path,
+      createHash("sha256")
+        .update(readFileSync(join(sdk, path)))
+        .digest("hex"),
+    ]),
+    ...manifestFiles("schemas").map(({ path, sha256 }) => [packedPath(path), sha256]),
+  ]);
+  const paths = [...expected.keys()];
+  const source = join(consumer, "schema-texts.mjs");
+  writeFileSync(
+    source,
+    [
+      'import { createHash } from "node:crypto";',
+      ...paths.map(
+        (path, index) => `import t${index} from "${name}/${path}" with { type: "text" };`,
+      ),
+      `const texts = [${paths.map((_, index) => "t" + index).join(", ")}];`,
+      'const digest = (text) => createHash("sha256").update(text).digest("hex");',
+      "console.log(JSON.stringify(texts.map(digest)));",
+    ].join("\n"),
+  );
+  const bundle = join(output, "schema-texts.js");
+  run("bun", ["build", source, "--target=bun", "--outfile=" + bundle], consumer);
+  const digests = JSON.parse(run("bun", [bundle], output));
+  assert.deepEqual(digests, [...expected.values()], "A schema text is not the published one");
+  console.log(JSON.stringify({ schemaTexts: digests.length }));
+}
+
 /** What a minified bundle keeps: the comment of each schema set it holds. */
 const keptNotices = [
   "OCPP 1.6 JSON schemas, published by the Open Charge Alliance",
@@ -1251,14 +1329,14 @@ try {
     "validation/generated/v201",
     "validation/generated/v21",
   ];
-  const schemaFiles = ["schemas", "derived-schemas"].flatMap((directory) => [
+  const packedSchemas = ["schemas", "derived-schemas"].flatMap((directory) => [
     directory + "/manifest.json",
     directory + "/NOTICE.md",
     ...manifestFiles(directory).map(({ path }) => packedPath(path)),
   ]);
   const expectedFiles = [
     ...fixed,
-    ...schemaFiles,
+    ...packedSchemas,
     ...runtimeFiles.flatMap((path) => ["dist/" + path + ".d.ts", "dist/" + path + ".js"]),
   ];
   assert.deepEqual([...packed].sort(), expectedFiles.sort(), "Packed file allowlist changed");
@@ -1272,7 +1350,10 @@ try {
     [],
     "publint diagnostics",
   );
-  console.log(run("bun", ["run", "--silent", "package:types", archive]));
+  // The notices are texts: they have no types to resolve.
+  const notices = exportedFiles.filter((path) => path.endsWith(".md"));
+  const texts = ["--exclude-entrypoints", ...notices];
+  console.log(run("bun", ["run", "--silent", "package:types", archive, ...texts]));
   console.log(
     JSON.stringify(
       {
@@ -1290,6 +1371,7 @@ try {
   verifyConsumer(join(scratch, "node-consumer"), archive, "node", process.execPath, wsArchive);
   verifyTypeTests(join(scratch, "node-consumer"));
   await verifyBundles(join(scratch, "node-consumer"), join(scratch, "bundles"));
+  verifySchemaTexts(join(scratch, "node-consumer"), join(scratch, "bundles"));
   for (const version of process.argv.slice(2)) {
     assert.match(version, /^\d+\.\d+\.\d+$/, "Expected an exact Node.js version");
     const node = join(run("mise", ["where", "node@" + version]), "bin", "node");
