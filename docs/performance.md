@@ -119,7 +119,36 @@ KiB allocated, Node.js:
 | Imports, 1.6 and 2.0.1 schemas, ms             |    42.8 |  17.4 |
 | First use, 6 messages, ms                      |    9.78 |  15.2 |
 
+## Baseline after #493
+
+Measured on 2026-12-28 on `2ba0af1`, the head of
+[#493](https://github.com/open-ocpp-stack/ocpp-ts/pull/493) merged as `95d67a9`, on the machine and
+the runtimes of the baseline above, medians of 9 rounds. Its processes alternated with those of
+`4ec1c7c`: in brackets, the ratio to what that commit gave in the same run.
+
+| Message                            | Encode, Node.js, µs | Validate, Node.js, µs | Encode, Bun, µs | Validate, Bun, µs |  Encode, KiB | Validate, KiB |
+| ---------------------------------- | ------------------: | --------------------: | --------------: | ----------------: | -----------: | ------------: |
+| Heartbeat 1.6                      |        0.69 (×0.63) |          0.20 (×1.02) |    0.67 (×0.79) |      0.27 (×0.99) | 1.10 (×0.55) |  0.45 (×1.10) |
+| MeterValues 1.6                    |        5.38 (×0.66) |          2.95 (×0.37) |    3.85 (×0.74) |      2.99 (×0.37) | 4.13 (×0.35) |  2.03 (×0.49) |
+| SetChargingProfile 1.6, 24 periods |        12.6 (×0.48) |          7.31 (×0.91) |    9.38 (×0.76) |      8.10 (×0.93) | 10.9 (×0.26) |  7.20 (×0.68) |
+| TransactionEvent 2.0.1             |        5.22 (×0.61) |          3.14 (×0.63) |    3.86 (×0.81) |      3.17 (×0.60) | 4.30 (×0.32) |  2.05 (×0.72) |
+| TransactionEvent 2.0.1, invalid    |        5.11 (×0.58) |          5.40 (×0.75) |    3.80 (×0.80) |      5.27 (×0.72) | 4.28 (×0.32) |  3.74 (×0.92) |
+| NotifyReport 2.0.1, 100 variables  |         276 (×0.58) |           147 (×0.74) |     193 (×0.72) |       172 (×0.79) |  255 (×0.32) |   113 (×0.58) |
+
+| Session                                        |      Node.js |           Bun |
+| ---------------------------------------------- | -----------: | ------------: |
+| Heartbeat 1.6 and its reply, memory link, µs   | 35.1 (×0.73) |  24.0 (×0.88) |
+| MeterValues 1.6 and its reply, memory link, µs | 45.3 (×0.54) |  33.3 (×0.67) |
+| MeterValues over 50 sockets, CALLs per second  | 9438 (×1.26) | 18146 (×1.37) |
+| The same, process CPU µs per CALL              |  160 (×0.84) |  95.8 (×0.81) |
+| The same, latency p50, ms                      | 4.45 (×0.75) |  2.47 (×0.73) |
+| The same, latency p99, ms                      | 12.0 (×0.91) |  5.73 (×0.81) |
+
+Decoding, the SOAP codec and the imports did not change past the noise.
+
 ## Where the time goes
+
+In the baseline of 0.0.1-alpha.7, before #493:
 
 - **Decoding** is `JSON.parse`, plus 0.1 to 0.3 µs for the checks of the envelope, at any size:
   what a large frame adds is within the noise.
@@ -129,8 +158,8 @@ KiB allocated, Node.js:
   copy is what costs, in time and in allocations: 11.9 KiB for a MeterValues whose text is
   0.5 KiB.
 - **Validation** costs most in the enums. A `measurand` has 22 values in OCPP 1.6, and each one
-  is compared with the value in turn. Checking the formats costs 0.2 to 0.4 µs for a small
-  message.
+  was compared with the value in turn; #493 looks it up in a set. Checking the formats costs
+  0.2 to 0.4 µs for a small message.
 - **SOAP** decoding costs 70 to 340 times the JSON one. More than 80 % of it is reading the XML,
   mostly in `fast-xml-parser`; the policy on XML and the reading of the values share the rest.
 - **A session** adds the queues, the timers, the events and the promises. The codec
@@ -140,8 +169,9 @@ KiB allocated, Node.js:
 ## Next to Ajv
 
 The engine reads the schemas at run time, without generated code, in 27 KiB
-([ADR 0004][adr4]). It is slower than Ajv, which compiles each schema to JavaScript. Under the
-same policy, Ajv standalone is 2 to 7 times faster on Node.js, and 4 to 13 times on Bun.
+([ADR 0004][adr4]). It is slower than Ajv, which compiles each schema to JavaScript. In
+0.0.1-alpha.7, under the same policy, Ajv standalone is 2 to 7 times faster on Node.js, and 4 to
+13 times on Bun.
 
 An application that changes from Ajv to this SDK often changes its policy too, and must not
 read that as the cost of the engine. The simulator ran Ajv without the formats, on code
