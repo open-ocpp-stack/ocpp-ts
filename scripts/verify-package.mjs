@@ -805,11 +805,18 @@ const entryPoints = new Map([
   ["./validation/v201", "validation/v201"],
   ["./validation/v21", "validation/v21"],
 ]);
-/** What the package exports as published, beside its modules (#500). */
-const exportedFiles = {
-  "./provenance/NOTICE.md": "./provenance/NOTICE.md",
-  "./schemas/*": "./schemas/*",
-};
+/**
+ * What the package exports as published, beside its modules (#500): by name or by
+ * version, so that no other file of these directories becomes public.
+ */
+const exportedFiles = [
+  "./provenance/NOTICE.md",
+  "./schemas/NOTICE.md",
+  "./schemas/manifest.json",
+  "./schemas/v16/*.json",
+  "./schemas/v201/*.json",
+  "./schemas/v21/*.json",
+];
 
 function run(binary, arguments_, cwd = root, env = process.env) {
   try {
@@ -983,7 +990,7 @@ function verifyConsumer(directory, archive, runtime, node = process.execPath, ws
         key,
         { types: "./dist/" + path + ".d.ts", import: "./dist/" + path + ".js" },
       ]),
-      ...Object.entries(exportedFiles),
+      ...exportedFiles.map((path) => [path, path]),
     ]),
   );
   checkRuntimeDependencies(manifest);
@@ -1118,16 +1125,24 @@ console.log(JSON.stringify([
 `;
 /**
  * Compiles into one file the texts of the schemas and of the notices, as an application
- * that serves them without `node_modules` does (#500), and compares them, away from the
- * package, with the files of the repository.
+ * that serves them without `node_modules` does (#500), and digests them away from the
+ * package. A schema must have the digest that the manifest records, not that of the file
+ * beside it, which could change with the package. Three checks make the chain: the archive
+ * audit (`audit-oca-sources.py`, in deep.yml) holds the manifest to the pinned archives of
+ * the OCA, the consumers hold the packed files to the manifest, and this one the texts.
  */
 function verifySchemaTexts(consumer, output) {
-  const paths = [
-    "provenance/NOTICE.md",
-    "schemas/NOTICE.md",
-    "schemas/manifest.json",
-    ...manifestFiles("schemas").map(({ path }) => packedPath(path)),
-  ];
+  // The manifest records neither itself nor the notices: those are the repository's.
+  const expected = new Map([
+    ...["provenance/NOTICE.md", "schemas/NOTICE.md", "schemas/manifest.json"].map((path) => [
+      path,
+      createHash("sha256")
+        .update(readFileSync(join(sdk, path)))
+        .digest("hex"),
+    ]),
+    ...manifestFiles("schemas").map(({ path, sha256 }) => [packedPath(path), sha256]),
+  ]);
+  const paths = [...expected.keys()];
   const source = join(consumer, "schema-texts.mjs");
   writeFileSync(
     source,
@@ -1144,12 +1159,7 @@ function verifySchemaTexts(consumer, output) {
   const bundle = join(output, "schema-texts.js");
   run("bun", ["build", source, "--target=bun", "--outfile=" + bundle], consumer);
   const digests = JSON.parse(run("bun", [bundle], output));
-  const expected = paths.map((path) =>
-    createHash("sha256")
-      .update(readFileSync(join(sdk, path)))
-      .digest("hex"),
-  );
-  assert.deepEqual(digests, expected, "A schema text is not the published one");
+  assert.deepEqual(digests, [...expected.values()], "A schema text is not the published one");
   console.log(JSON.stringify({ schemaTexts: digests.length }));
 }
 
@@ -1340,8 +1350,9 @@ try {
     [],
     "publint diagnostics",
   );
-  // The notice is a text: it has no types to resolve.
-  const texts = ["--exclude-entrypoints", "./provenance/NOTICE.md"];
+  // The notices are texts: they have no types to resolve.
+  const notices = exportedFiles.filter((path) => path.endsWith(".md"));
+  const texts = ["--exclude-entrypoints", ...notices];
   console.log(run("bun", ["run", "--silent", "package:types", archive, ...texts]));
   console.log(
     JSON.stringify(

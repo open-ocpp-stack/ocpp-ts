@@ -107,7 +107,11 @@
       "import": "./dist/validation/v21.js"
     },
     "./provenance/NOTICE.md": "./provenance/NOTICE.md",
-    "./schemas/*": "./schemas/*"
+    "./schemas/NOTICE.md": "./schemas/NOTICE.md",
+    "./schemas/manifest.json": "./schemas/manifest.json",
+    "./schemas/v16/*.json": "./schemas/v16/*.json",
+    "./schemas/v201/*.json": "./schemas/v201/*.json",
+    "./schemas/v21/*.json": "./schemas/v21/*.json"
   },
   "publishConfig": {
     "access": "public",

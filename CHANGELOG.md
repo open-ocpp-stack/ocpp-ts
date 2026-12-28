@@ -10,7 +10,7 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 ### Added
 
 - The session of a CSMS alone on a memory link ([#498](https://github.com/open-ocpp-stack/ocpp-ts/issues/498)): `acceptMemory(csms, link, { version, identity })` of `/transports/memory` opens it on `link.csms` and leaves `link.station`, a raw `Transport`, to a client that is no endpoint of the SDK, such as the one that a simulator tests. The caller names the version and the identity of the station, both required, since nothing negotiates them. The ids, the events and the end are those of the CSMS session of `connectMemory`. See [RPC](docs/rpc.md#a-client-that-is-no-endpoint).
-- The schema files of the Open Charge Alliance, as published ([#500](https://github.com/open-ocpp-stack/ocpp-ts/issues/500)): `/schemas/*` exports the files of OCPP 1.6, 2.0.1 and 2.1 byte for byte, their `manifest.json` and their `NOTICE.md`, and `/provenance/NOTICE.md` the notice of the sources. For an application that serves the published text, which the objects of `/validation/<version>` do not keep. See [schema files](docs/package-boundaries.md#schema-files).
+- The schema files of the Open Charge Alliance, as published ([#500](https://github.com/open-ocpp-stack/ocpp-ts/issues/500)): `/schemas/v16/*.json`, `/schemas/v201/*.json` and `/schemas/v21/*.json` export them byte for byte, `/schemas/manifest.json` and `/schemas/NOTICE.md` their manifest and notice, and `/provenance/NOTICE.md` the notice of the sources. For an application that serves the published text, which the objects of `/validation/<version>` do not keep. See [schema files](docs/package-boundaries.md#schema-files).
 
 ## [0.0.1-alpha.8] - 2026-12-28
 

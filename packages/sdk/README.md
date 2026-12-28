@@ -103,9 +103,10 @@ Original code is licensed under Apache-2.0. See the bundled
 [provenance notice](provenance/NOTICE.md) for the attribution of the OCPP
 sources.
 
-`@open-ocpp-stack/ocpp-ts/schemas/*` exports the JSON schemas of OCPP 1.6, 2.0.1 and 2.1 as the
-Open Charge Alliance published them, byte for byte, with their `manifest.json`. Redistribute them
-unmodified, with `schemas/NOTICE.md`, which gives their attribution and terms. More in
+`@open-ocpp-stack/ocpp-ts` exports the JSON schemas of OCPP 1.6, 2.0.1 and 2.1 as the Open Charge
+Alliance published them, byte for byte: `/schemas/v16/*.json`, `/schemas/v201/*.json` and
+`/schemas/v21/*.json`, with `/schemas/manifest.json` and `/schemas/NOTICE.md`. Redistribute them
+unmodified, with that notice, which gives their attribution and terms. More in
 [Schema files](https://github.com/open-ocpp-stack/ocpp-ts/blob/main/docs/package-boundaries.md#schema-files).
 
 An application that bundles the package ships neither the license nor the notices
