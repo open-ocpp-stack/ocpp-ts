@@ -7,6 +7,10 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+### Added
+
+- A CALL left unanswered, for a simulator ([#482](https://github.com/open-ocpp-stack/ocpp-ts/issues/482), [ADR 0023](docs/decisions/0023-relaxed-validation-and-raw-frames.md#amendment-a-call-left-unanswered-2026-12-28)): `noReply()` of `/rpc/testing`, which a handler or a middleware returns. The session writes nothing and frees the place of the handler at once, where a handler that never settled held it until new CALLs were refused. On SOAP, the HTTP exchange still ends with its `Receiver` Fault at `requestMs`. **Breaking for types:** `ReplyOutcome` has a new kind, `withheld`, which the tasks of `afterReply` get, and `InboundOutcome` a new one, `no-reply`: a `switch` that lists every kind has two more. See [RPC](docs/rpc.md#relaxed-validation).
+
 ## [0.0.1-alpha.7] - 2026-12-27
 
 ### Added

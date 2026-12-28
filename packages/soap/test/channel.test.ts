@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { NotTransmittedError, call, callError, onCall } from "@open-ocpp-stack/ocpp-ts/rpc";
 import type { CallFailure } from "@open-ocpp-stack/ocpp-ts/rpc";
 import { createSoapEndpoint, openLogicalSession } from "@open-ocpp-stack/ocpp-ts/rpc/transport";
+import { noReply } from "@open-ocpp-stack/ocpp-ts/rpc/testing";
 import { createVirtualTime } from "../../sdk/src/testing/index.js";
 import {
   SoapHttpError,
@@ -1241,6 +1242,37 @@ describe("a request the channel is handed", () => {
     onCall(session, "Heartbeat", () => ({ currentTime: "2026-01-01T00:00:00Z" }));
     const heartbeat = { ...requestOf({}), action: "Heartbeat" } as Request;
     expect((await soap.request(heartbeat)).status).toBe(200);
+  });
+
+  it("answers a CALL that noReply leaves unanswered with its Receiver Fault, at requestMs", async () => {
+    const { soap, session, time } = csms({ requestMs: 1000 });
+    const outcomes: unknown[] = [];
+    let silent = true;
+    onCall(session, "BootNotification", (_, { afterReply }) => {
+      afterReply((outcome) => void outcomes.push(outcome));
+      return silent ? noReply() : accepted;
+    });
+    // One after the other, more than the 16 places of the handlers: none is refused.
+    const ignored: ReturnType<typeof soap.request>[] = [];
+    for (let index = 0; index < 20; index += 1) {
+      ignored.push(soap.request(requestOf(boot, { messageId: `urn:ignored${index}` })));
+      await flush();
+    }
+    // The session is done with them, the HTTP exchanges are not.
+    expect(outcomes).toEqual(Array.from({ length: 20 }, () => ({ kind: "withheld" })));
+    expect(soap.busy).toBe(20);
+    silent = false;
+    expect((await soap.request(requestOf(boot, { messageId: "urn:answered" }))).status).toBe(200);
+    await time.advance(999);
+    expect(soap.busy).toBe(20);
+    await time.advance(1);
+    for (const { status, body } of await Promise.all(ignored)) {
+      expect(status).toBe(500);
+      expect(read(body)).toMatchObject({
+        fault: { code: "Receiver", reasons: [{ text: "No reply in time" }] },
+      });
+    }
+    expect(soap.busy).toBe(0);
   });
 
   it("counts requestMs with timers when given no scheduler", async () => {

@@ -17,7 +17,7 @@ import type {
   RpcErrorCode,
   Session,
 } from "../src/index.js";
-import type { UncheckedReply } from "../src/rpc/testing.js";
+import type { NoReply, UncheckedReply } from "../src/rpc/testing.js";
 import type { CallHandler, Peer, SentAction } from "../src/rpc/actions.js";
 import type { HandlerContext as RpcHandlerContext } from "../src/rpc/index.js";
 import type { ActionDescriptor } from "../src/validation/index.js";
@@ -137,7 +137,8 @@ type Signatures<V extends Edition> = {
         | ResponseOf<V, A>
         | CallError<RpcErrorCode<V>>
         | UncheckedReply
-        | Promise<ResponseOf<V, A> | CallError<RpcErrorCode<V>> | UncheckedReply>
+        | NoReply
+        | Promise<ResponseOf<V, A> | CallError<RpcErrorCode<V>> | UncheckedReply | NoReply>
     >;
   };
 };

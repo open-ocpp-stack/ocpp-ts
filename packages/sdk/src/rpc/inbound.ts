@@ -32,8 +32,13 @@ import type { Outbound } from "./outbound.js";
 import type { Clock, Scheduler } from "./ports.js";
 import { isCallError, callError } from "./call-error.js";
 import type { CallError } from "./call-error.js";
-import { isUncheckedReply, uncheckedCallError, uncheckedResponse } from "./unchecked-reply.js";
-import type { UncheckedReply } from "./unchecked-reply.js";
+import {
+  isNoReply,
+  isUncheckedReply,
+  uncheckedCallError,
+  uncheckedResponse,
+} from "./unchecked-reply.js";
+import type { NoReply, UncheckedReply } from "./unchecked-reply.js";
 
 /** What is known of the peer on a connection. Frozen. */
 export interface ConnectionContext {
@@ -47,6 +52,8 @@ export type InboundOutcome =
   | CallError
   /** What `uncheckedResponse` or `uncheckedCallError` gave. */
   | UncheckedReply
+  /** What `noReply` gave: the CALL is left unanswered. */
+  | NoReply
   /** A SEND was handled. */
   | { readonly kind: "none" };
 
@@ -149,6 +156,9 @@ const errorOutcome = (code: string) =>
 const failed = callError("InternalError", "", Object.freeze({}));
 const lost: ReplyOutcome = Object.freeze({ kind: "failed" });
 const handled = Object.freeze({ kind: "none" } as const);
+const withheld: ReplyOutcome = Object.freeze({ kind: "withheld" });
+/** What `run` gives for a CALL that `noReply` leaves unanswered. */
+const unanswered = Symbol("unanswered");
 
 /** May throw: `outcome` is what an application gave. */
 function replyTo(messageId: string, outcome: InboundOutcome): AnswerMessage | undefined {
@@ -689,7 +699,7 @@ export function createInbound({
     entry: { readonly signal: AbortSignal; readonly active: boolean },
     afterReply: (task: AfterReplyTask) => void,
     invalidRequest: InvalidRequest | undefined,
-  ): Promise<Answer | undefined> {
+  ): Promise<Answer | typeof unanswered | undefined> {
     const { kind, messageId, action } = incoming;
     const { signal } = entry;
     const receivedAt = timestamp(clock);
@@ -709,7 +719,7 @@ export function createInbound({
     // Before the handler, which may change its request.
     const request = responseContext(action, payload);
     /** The outcomes that were checked, with the text that was. */
-    const answers = new Map<InboundOutcome, Answer>();
+    const answers = new Map<InboundOutcome, Answer | typeof unanswered>();
     // Of the outcome refused last, until it is reported: a step that throws has none.
     let refused: Failure | undefined;
     const invalid = (failure: Failure) => {
@@ -738,7 +748,7 @@ export function createInbound({
           const given = await handler(payload, context);
           if (kind === "send") return handled;
           answered =
-            isCallError(given) || isUncheckedReply(given)
+            isCallError(given) || isUncheckedReply(given) || isNoReply(given)
               ? given
               : { kind: "response", payload: given as Payload };
           // Left to the session, which refuses it as it would without this handler.
@@ -747,7 +757,8 @@ export function createInbound({
           }
         }
         // Without middleware nothing else checks it, nor sees it afterwards.
-        if (kind === "call" && middleware.length === 0 && entry.active) {
+        if (isNoReply(answered)) answers.set(answered, unanswered);
+        else if (kind === "call" && middleware.length === 0 && entry.active) {
           const answer = read(incoming, answered, request, invalid);
           if (answer) answers.set(answered, answer);
           // Reading it may have ended the message.
@@ -757,6 +768,10 @@ export function createInbound({
       },
       check(given) {
         if (kind === "send") return isCallError(given) ? given : handled;
+        if (isNoReply(given)) {
+          answers.set(given, unanswered);
+          return given;
+        }
         const answer = read(incoming, given as InboundOutcome, request, invalid);
         if (!answer) return undefined;
         const checked = outcomeOf(answer);
@@ -836,7 +851,7 @@ export function createInbound({
       return refuse(incoming, "InternalError");
     }
     const { entry } = admission;
-    let answer: Answer | undefined;
+    let answer: Answer | typeof unanswered | undefined;
     let due: boolean;
     try {
       answer = await run(incoming, payload, entry, after.add, invalidRequest);
@@ -845,6 +860,8 @@ export function createInbound({
       due = entry.settle();
     }
     if (!due) return;
+    // Nothing is written, and the CALL is forgotten: its place is already free.
+    if (answer === unanswered) return after.settle(withheld);
     await answered(answer ? give(answer, incoming) : fail(incoming));
   }
 

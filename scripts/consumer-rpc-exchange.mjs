@@ -14,6 +14,7 @@ import {
   send,
   submit,
 } from "@open-ocpp-stack/ocpp-ts/rpc";
+import { noReply, sendRaw } from "@open-ocpp-stack/ocpp-ts/rpc/testing";
 import { createSeededIds, createVirtualTime } from "@open-ocpp-stack/ocpp-ts/testing";
 import { connectMemory, createMemoryLink } from "@open-ocpp-stack/ocpp-ts/transports/memory";
 import { schemas as schemas16 } from "@open-ocpp-stack/ocpp-ts/validation/v16";
@@ -99,6 +100,29 @@ async function exchange(version) {
   faults.station.push({ kind: "duplicate" });
   result.duplicated = outcome(await call(first.csms, "Reset", reset));
   await time.advance(0);
+
+  // More CALLs than the 16 places of the handlers, all left unanswered but the last,
+  // which the station answers with a text of its own.
+  const withheld = [];
+  let answersItself = false;
+  const forget = onCall(first.station, "ClearCache", async (_, { afterReply, messageId }) => {
+    afterReply(({ kind }) => void withheld.push(kind));
+    if (answersItself) {
+      await sendRaw(first.station, JSON.stringify([3, messageId, { status: "Rejected" }]));
+    }
+    return noReply();
+  });
+  const ignored = [];
+  for (let index = 0; index < 17; index += 1) {
+    const { outcome: unanswered } = submit(first.csms, "ClearCache", {});
+    await time.advance(1_000);
+    ignored.push(outcome(await unanswered));
+  }
+  answersItself = true;
+  const raw = outcome(await call(first.csms, "ClearCache", {}));
+  await time.advance(0);
+  result.noReply = { ignored: [...new Set(ignored)], withheld: withheld.length, raw };
+  forget();
 
   if (version === "2.1") {
     const received = [];
