@@ -6,15 +6,16 @@
 //   node scripts/benchmark-hot-paths.mjs [rounds] [--baseline <checkout>]
 // `rounds` is 5 by default. `--baseline` names another built checkout: its processes
 // alternate with those of this one, and the tables show before, after and the ratio.
-// Each round runs in its own processes, and the tables show the best one: a busy
-// machine only ever slows a round down. JSON.parse, JSON.stringify and Ajv are the
-// same code before and after: how far their ratio is from 1 is the noise of the run.
+// Each round runs in its own processes. The tables show medians over the rounds, then
+// the best round and the spread. JSON.parse, JSON.stringify and Ajv are the same code
+// before and after: how far their ratio is from 1 is the noise of the run.
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { availableParallelism, cpus } from "node:os";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { GCProfiler } from "node:v8";
 
 const self = fileURLToPath(import.meta.url);
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -23,7 +24,7 @@ const bun = process.versions.bun;
 const WARM_UP_MS = 100;
 const SAMPLES = 9;
 const SAMPLE_MS = 8;
-/** Bytes of one allocation run, kept under the young generation: no collection runs in it. */
+/** Bytes of one allocation run, kept under the young generation: no collection should run. */
 const ALLOCATION_BYTES = 32 * 2 ** 20;
 const YOUNG_GENERATION_MIB = 128;
 /** Sessions that call at once over the loopback WebSocket, and the calls of each. */
@@ -131,7 +132,12 @@ const MESSAGES = {
   },
 };
 
-const median = (values) => values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)];
+/** Of an even number of values, the mean of the two in the middle. */
+function median(values) {
+  const sorted = values.toSorted((a, b) => a - b);
+  const middle = sorted.length / 2;
+  return (sorted[Math.ceil(middle) - 1] + sorted[Math.floor(middle)]) / 2;
+}
 const quantile = (sorted, q) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))];
 
 const importFrom = (checkout, path) => import(pathToFileURL(resolve(checkout, path)).href);
@@ -146,7 +152,35 @@ function repeat(operation, count) {
   for (let index = 0; index < count; index += 1) sink = operation();
 }
 
-/** Wall and CPU microseconds and, under Node, the bytes allocated by one call. */
+/**
+ * How much the heap grew over some runs. That is what they allocated only while nothing is
+ * collected, so undefined when a collection ran.
+ */
+function allocated(operation, runs) {
+  globalThis.gc();
+  const profiler = new GCProfiler();
+  profiler.start();
+  const before = process.memoryUsage().heapUsed;
+  repeat(operation, runs);
+  const grown = process.memoryUsage().heapUsed - before;
+  return profiler.stop().statistics.length === 0 ? grown : undefined;
+}
+
+/** The bytes one call allocates, from as many runs as fit without a collection. */
+function bytesOf(operation) {
+  const sizing = allocated(operation, 100) ?? 0;
+  let runs = Math.max(1, Math.min(100_000, Math.floor((ALLOCATION_BYTES * 100) / (sizing || 1))));
+  for (; runs >= 1; runs = Math.floor(runs / 2)) {
+    const bytes = allocated(operation, runs);
+    if (bytes !== undefined) return bytes / runs;
+  }
+  throw new Error("A collection ran in every allocation run");
+}
+
+/**
+ * Microseconds elapsed, those of the CPU of the whole process, its compiler and collector
+ * threads included, and, under Node, the bytes allocated by one call.
+ */
 function measure(operation) {
   let count = 1;
   const start = performance.now();
@@ -165,16 +199,7 @@ function measure(operation) {
   );
   const { user, system } = process.cpuUsage(cpu);
   const result = { wall, cpu: (user + system) / (SAMPLES * count) };
-  if (bun !== undefined) return result;
-  const bytesOf = (runs) => {
-    globalThis.gc();
-    const before = process.memoryUsage().heapUsed;
-    repeat(operation, runs);
-    return (process.memoryUsage().heapUsed - before) / runs;
-  };
-  // The first run sizes the second one.
-  const runs = Math.floor(ALLOCATION_BYTES / Math.max(1, bytesOf(100)));
-  return { ...result, bytes: Math.max(0, bytesOf(Math.min(100_000, Math.max(1, runs)))) };
+  return bun === undefined ? { ...result, bytes: bytesOf(operation) } : result;
 }
 
 async function measureCodec(checkout) {
@@ -422,18 +447,22 @@ const table = (head, rows, left) => [
 ];
 const digits = (value) => value.toFixed(value < 10 ? 2 : value < 100 ? 1 : 0);
 
-/** The best `pick` of each checkout, then the ratio of the second one when there are two. */
-function cells(samples, pick, best = Math.min) {
-  const values = samples.map((runs) => best(...runs.map(pick)));
+/** A value of each checkout, then the ratio of the second one when there are two. */
+function compared(values) {
   const shown = values.map(digits);
   return values.length === 1 ? shown : [...shown, `×${(values[1] / values[0]).toFixed(2)}`];
 }
 
-/** The spread of the last checkout over the rounds: its slowest process over its fastest. */
-const spread = (samples, pick) => {
+const medians = (samples, pick) => compared(samples.map((runs) => median(runs.map(pick))));
+
+/** The best round of each checkout, then the spread of the last one: its slowest over it. */
+function supplement(samples, pick, best = Math.min) {
   const values = samples.at(-1).map(pick);
-  return `×${(Math.max(...values) / Math.min(...values)).toFixed(2)}`;
-};
+  return [
+    ...compared(samples.map((runs) => best(...runs.map(pick)))),
+    `×${(Math.max(...values) / Math.min(...values)).toFixed(2)}`,
+  ];
+}
 
 function report(rounds, baseline) {
   const checkouts = baseline === undefined ? [root] : [resolve(baseline), root];
@@ -448,39 +477,47 @@ function report(rounds, baseline) {
       return [
         name,
         label,
-        ...cells(of(section), read("wall")),
-        ...cells(of(section), read("cpu")),
+        ...medians(of(section), read("wall")),
+        ...medians(of(section), read("cpu")),
         ...(bytes === undefined
           ? heads("").map(() => "")
-          : cells(of(section), (run) => run[row][2].bytes / 1024)),
-        spread(of(section), read("wall")),
+          : medians(of(section), (run) => run[row][2].bytes / 1024)),
+        ...supplement(of(section), read("wall")),
       ];
     }),
   );
   const rows = (section, fields) =>
     Object.entries(fields).map(([field, label]) => [
       label,
-      ...cells(of(section), (run) => run[field], field === "rate" ? Math.max : Math.min),
-      spread(of(section), (run) => run[field]),
+      ...medians(of(section), (run) => run[field]),
+      ...supplement(of(section), (run) => run[field], field === "rate" ? Math.max : Math.min),
     ]);
   const cpu = cpus()[0]?.model ?? "unknown processor";
   console.log(
     [
-      `${bun === undefined ? `Node ${process.version}` : `Bun ${bun}`}, ${process.platform} ${process.arch}, ${cpu}, ${availableParallelism()} CPUs, best of ${rounds} rounds.`,
-      "The spread is the slowest round over the fastest one.",
+      `${bun === undefined ? `Node ${process.version}` : `Bun ${bun}`}, ${process.platform} ${process.arch}, ${cpu}, ${availableParallelism()} CPUs, medians of ${rounds} rounds.`,
+      "CPU is that of the whole process, runtime threads included. The spread is the slowest round over the fastest one.",
       "",
       ...table(
-        ["Message", "Operation", ...heads("µs"), ...heads("CPU µs"), ...heads("KiB"), "Spread"],
+        [
+          "Message",
+          "Operation",
+          ...heads("µs"),
+          ...heads("process CPU µs"),
+          ...heads("KiB allocated"),
+          ...heads("best round, µs"),
+          "Spread",
+        ],
         timed,
         2,
       ),
       `${SOCKET_SESSIONS} stations that send ${SOCKET_CALLS} MeterValues 1.6 each over a loopback WebSocket, both sides in one process:`,
       "",
       ...table(
-        ["Measure", ...heads("value"), "Spread"],
+        ["Measure", ...heads("median"), ...heads("best round"), "Spread"],
         rows("socket", {
           rate: "CALLs per second",
-          cpu: "CPU µs per CALL",
+          cpu: "Process CPU µs per CALL",
           p50: "Latency p50, ms",
           p95: "Latency p95, ms",
           p99: "Latency p99, ms",
@@ -490,7 +527,7 @@ function report(rounds, baseline) {
       "Cold start, in a new process:",
       "",
       ...table(
-        ["Measure", ...heads("ms"), "Spread"],
+        ["Measure", ...heads("ms"), ...heads("best round, ms"), "Spread"],
         rows("cold", {
           imports: "Import the codec, the validator and the 1.6 and 2.0.1 schemas",
           first: `First encoding, decoding and validation of ${Object.keys(MESSAGES).length} messages`,
