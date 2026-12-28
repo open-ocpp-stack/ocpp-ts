@@ -138,6 +138,14 @@ Do not run that workflow again on it, and do not move the tag.
    npm stage approve <stage-id>    # or reject it: npm stage reject <stage-id>
    ```
 
+The approval does not move `latest`, which `npm install` takes without a tag. The owner
+decides when to move it, by hand and with 2FA, for both packages:
+
+```sh
+npm dist-tag add @open-ocpp-stack/ocpp-ts@0.0.1-alpha.N latest
+npm dist-tag add @open-ocpp-stack/ocpp-ts-soap@0.0.1-alpha.N latest
+```
+
 A version that is staged but not approved is not on npm: a second run of the
 same tag stages it again, the SDK's too when only the SOAP one failed. Reject the
 stale one.
@@ -153,7 +161,8 @@ packages have required 2FA and disallowed tokens since that release.
 
 The first version on npm is `0.0.1-alpha.6`, published on 2026-12-27 (owner's decision).
 npm also gave it the dist-tag `latest`, as the only version of each package. A
-later version staged under `next` does not move `latest`. No version was
+later version staged under `next` does not move `latest`: the owner moved it by hand to
+`0.0.1-alpha.8` on 2026-12-28, for both packages. No version was
 to go to npm before the library had every function
 that the simulator, the TCK and the gateway need to migrate to it (owner's decision,
 2026-12-26), a condition on the functions and not on finished migrations: the
