@@ -7,11 +7,13 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+## [0.0.1-alpha.8] - 2026-12-28
+
 ### Added
 
+- A CALL left unanswered, for a simulator ([#482](https://github.com/open-ocpp-stack/ocpp-ts/issues/482), [ADR 0023](docs/decisions/0023-relaxed-validation-and-raw-frames.md#amendment-a-call-left-unanswered-2026-12-28)): `noReply()` of `/rpc/testing`, which a handler or a middleware returns. The session writes nothing and frees the place of the handler at once, where a handler that never settled held it until new CALLs were refused. On SOAP, the HTTP exchange still ends with its `Receiver` Fault at `requestMs`. **Breaking for types:** `ReplyOutcome` has a new kind, `withheld`, which the tasks of `afterReply` get, and `InboundOutcome` a new one, `no-reply`: a `switch` that lists every kind has two more. See [RPC](docs/rpc.md#relaxed-validation).
 - The bound of the bytes held unsent, for a client adapter that wraps another one ([#484](https://github.com/open-ocpp-stack/ocpp-ts/issues/484)): `connectWebSocket` hands `ClientAdapter.open` its `maxBufferedBytes`, the default of 4 MiB included, in `limits`. An adapter that delays texts hides the socket of `globalClient` from the check of the SDK, and can now make that check itself, with the same bound. The member is optional in the type, as in `ServerAdapter.listen`: `connectLab` has no such bound. See [WebSocket](docs/websocket.md#limits).
 - The check of a station identity, before any connection ([#485](https://github.com/open-ocpp-stack/ocpp-ts/issues/485)): `encodeStationIdentity(identity, versions)` of `/transports/websocket` gives the percent-encoded path segment, or the `identity` failure that `connectWebSocket` gives, by the same code. For a simulator that opens its own socket, or a gateway that builds the URL of the next hop. The entry point also exports `IdentityFailure`. No option relaxes the check. See [WebSocket](docs/websocket.md#identity).
-- A CALL left unanswered, for a simulator ([#482](https://github.com/open-ocpp-stack/ocpp-ts/issues/482), [ADR 0023](docs/decisions/0023-relaxed-validation-and-raw-frames.md#amendment-a-call-left-unanswered-2026-12-28)): `noReply()` of `/rpc/testing`, which a handler or a middleware returns. The session writes nothing and frees the place of the handler at once, where a handler that never settled held it until new CALLs were refused. On SOAP, the HTTP exchange still ends with its `Receiver` Fault at `requestMs`. **Breaking for types:** `ReplyOutcome` has a new kind, `withheld`, which the tasks of `afterReply` get, and `InboundOutcome` a new one, `no-reply`: a `switch` that lists every kind has two more. See [RPC](docs/rpc.md#relaxed-validation).
 
 ### Changed
 
@@ -303,7 +305,8 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 - An in-memory transport and an external example that exchanges OCPP 1.6J BootNotification.
 - OCA provenance and capability data covering OCPP 1.6 JSON and SOAP, 2.0.1 JSON, and 2.1 JSON.
 
-[Unreleased]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.7...main
+[Unreleased]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.8...main
+[0.0.1-alpha.8]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.7...v0.0.1-alpha.8
 [0.0.1-alpha.7]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.6...v0.0.1-alpha.7
 [0.0.1-alpha.6]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.5...v0.0.1-alpha.6
 [0.0.1-alpha.5]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.4...v0.0.1-alpha.5
