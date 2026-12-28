@@ -152,6 +152,86 @@ describe("events of a session", () => {
     expect(sequences(events)).toEqual([1, 2, 3, 4]);
   });
 
+  /** A session whose clock runs `entered` once armed, the next time that it is read. */
+  function openReentrant() {
+    let entered: (() => void) | undefined;
+    const reads = { count: 0 };
+    const date = () => {
+      reads.count += 1;
+      const run = entered;
+      entered = undefined;
+      run?.();
+      return new Date(start);
+    };
+    const peer = openPeer("1.6", "csms", async () => {}, { clock: { now: () => 0, date } });
+    reads.count = 0;
+    return { ...peer, reads, arm: (run: () => void) => void (entered = run) };
+  }
+  const received = (id: string) => `[4,"${id}","InternalError","",{}]`;
+  type Frame = Extract<SessionEvent, { type: "frame" }>;
+  const ids = (events: readonly Frame[]) =>
+    events.map(({ sequence, messageId }) => [sequence, messageId]);
+
+  it("come after those that the clock has the session emit, for every listener", () => {
+    const { session, listener, reads, arm } = openReentrant();
+    const [first, second]: Frame[][] = [[], []];
+    onEvent(session, "frame", (event) => first!.push(event));
+    onEvent(session, "frame", (event) => second!.push(event));
+    arm(() => listener.message(received("inner")));
+    listener.message(received("outer"));
+    expect(reads.count).toBe(4);
+    // Each frame gives a `late-response` too: 2 and 4.
+    expect(ids(first!)).toEqual([
+      [1, "inner"],
+      [3, "outer"],
+    ]);
+    expect(second).toEqual(first);
+  });
+
+  it("go to the listeners there are once the clock is read", () => {
+    const { session, listener, arm } = openReentrant();
+    const [removed, added, kept]: Frame[][] = [[], [], []];
+    const remove = onEvent(session, "frame", (event) => removed!.push(event));
+    onEvent(session, "frame", (event) => kept!.push(event));
+    arm(() => {
+      remove();
+      onEvent(session, "frame", (event) => added!.push(event));
+    });
+    listener.message(received("1"));
+    expect(ids(kept!)).toEqual([[1, "1"]]);
+    expect(added).toEqual(kept);
+    expect(removed).toEqual([]);
+  });
+
+  it("are numbered, and lost, when the clock removes their only listener", () => {
+    const { session, listener, reads, arm } = openReentrant();
+    const events: Frame[] = [];
+    arm(onEvent(session, "frame", (event) => events.push(event)));
+    listener.message(received("1"));
+    expect(reads.count).toBe(1);
+    onEvent(session, "frame", (event) => events.push(event));
+    listener.message(received("2"));
+    expect(ids(events)).toEqual([[3, "2"]]);
+  });
+
+  it("do not enter the clock while no one gets them, whatever it would do", () => {
+    const { session, listener, reads, arm } = openReentrant();
+    const events: Frame[] = [];
+    arm(() => {
+      onEvent(session, "frame", (event) => events.push(event));
+      listener.message(received("inner"));
+    });
+    listener.message(received("1"));
+    expect([reads.count, events]).toEqual([0, []]);
+    // Still armed: with a listener, of any type, the next event enters it.
+    onEvent(session, "receive-error", () => {});
+    listener.message(received("2"));
+    expect(ids(events)).toEqual([
+      [3, "inner"],
+      [5, "2"],
+    ]);
+  });
+
   it("are numbered and nothing more while no one gets them", () => {
     let dates = 0;
     const clock = { now: () => 0, date: () => (dates++, new Date(start)) };

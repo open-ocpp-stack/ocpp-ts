@@ -524,8 +524,10 @@ export interface EventSink {
 export interface SessionEvents {
   /**
    * Never throws. An event that no one would get takes its number, and nothing is
-   * made of it: the clock is not read. `content` is read only when there is a capture, after the
-   * listeners: undefined captures nothing.
+   * made of it: the clock is not read, so what reading it would do is not done. For any other
+   * event the clock is read first: what it has the session emit is numbered and told before
+   * the event, and the event goes to the listeners there are then. `content` is read only when
+   * there is a capture, after the listeners: undefined captures nothing.
    */
   emit(occurrence: Occurrence, content?: () => Content | undefined): void;
   /** @returns Removes the listener. */
@@ -602,6 +604,7 @@ export function createEvents(
 
   return {
     emit(occurrence, content) {
+      // Before the clock is read, on purpose: it is a port, whose code may do anything.
       const isCaptured = capture !== undefined && content !== undefined;
       if (listeners.size === 0 && !isCaptured && sunk?.isHeard() !== true) {
         last += 1;
