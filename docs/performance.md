@@ -1,0 +1,194 @@
+# Performance
+
+What the hot paths of the SDK cost, how to measure them, and where that cost comes from
+([#140](https://github.com/open-ocpp-stack/ocpp-ts/issues/140)). After a build, with the
+runtime to measure:
+
+```sh
+mise exec -- node scripts/benchmark-hot-paths.mjs [rounds] [--baseline <checkout>]
+mise exec -- bun scripts/benchmark-hot-paths.mjs [rounds] [--baseline <checkout>]
+```
+
+It measures, on six messages from an empty Heartbeat to a NotifyReport of 100 variables:
+
+- `decodeFrame` and `encodeFrame`, next to `JSON.parse` and `JSON.stringify`;
+- the validation of a payload, next to Ajv standalone code with the same schemas, the same
+  formats and `allErrors: true`: the reference of the
+  [differential tests](decisions/0004-in-house-json-schema-subset-engine.md), which gives the
+  same verdicts;
+- the SOAP codec;
+- a CALL and its reply over a memory link, both sessions in one process;
+- 50 stations that call at once over a loopback WebSocket: rate and latency;
+- the cold start: the imports, then the first message of each kind.
+
+The throughput of the validation engine on every vendored schema, and its memory, are measured
+by `scripts/benchmark-json-schema.mjs`. Saturation, backpressure, the memory of a connection,
+memory over time and hostile input are not measured here: they belong to
+[#39](https://github.com/open-ocpp-stack/ocpp-ts/issues/39).
+
+## What the columns say
+
+- **µs** is the time elapsed for one call: the median over the rounds, each in its own process.
+  It is the figure to compare.
+- **Process CPU** is the CPU time of the whole process divided by the calls
+  (`process.cpuUsage()`). It includes the threads of the runtime, such as the compiler and the
+  garbage collector, and for a session both of its sides. It is not the latency of a call.
+- **KiB allocated**, under Node.js only, is how much the heap grew in a loop during which no
+  collection ran. A loop in which one ran is thrown away and made again, shorter, because the
+  heap would then have grown by less than what was allocated.
+- **Best round** and **spread**, the slowest round over the fastest one, supplement the median.
+  The best rounds of two columns may be two different runs.
+
+## Reading a regression
+
+The measure is run by hand, before and after a change of a hot path. `--baseline` names a
+checkout of the commit to compare with, built too; its processes alternate with those of the
+change. Compare only runs on the same machine, with the same versions of the runtimes.
+
+- Look at `JSON.parse`, `JSON.stringify` and Ajv first. They are the same code on both sides,
+  so how far their ratio is from 1 is the noise of the run. Past 5 %, run it again, with more
+  rounds: a machine that is slower half of the time needs about nine.
+- The allocations hardly depend on the machine: a rise there is real.
+
+These are thresholds to investigate from, on Node.js or on Bun. They are not CI gates: the
+speed of a shared runner varies more than that.
+
+| Median of                                                            | Threshold |
+| -------------------------------------------------------------------- | --------: |
+| `decodeFrame`, `encodeFrame`, `validate`, SOAP codec, on any message |     +10 % |
+| A CALL and its reply over a memory link, or over a socket            |     +10 % |
+| KiB allocated, on any message                                        |     +10 % |
+| Imports, first message of each kind                                  |     +20 % |
+
+Past one of them, give the tables in the pull request, with the reason. A threshold asks for an
+explanation, it does not refuse a change: a check that conformance or security needs is worth
+its cost.
+
+## Baseline of 0.0.1-alpha.7
+
+Measured on 2026-12-28 on `4ec1c7c`, which has the code of 0.0.1-alpha.7: Node.js 26.15.1 and
+Bun 1.5.0, linux x64, 4 × Intel(R) Xeon(R) Processor @ 2.10GHz, medians of 9 rounds.
+
+This is the reference that later versions are compared with: add their baselines after it, and
+keep this one. The figures say what is dear and what is cheap, not what another machine will show.
+
+Time elapsed, in µs:
+
+| Message                                     | `JSON.parse` | `decodeFrame` | `JSON.stringify` | `encodeFrame` | `validate` | Ajv standalone |
+| ------------------------------------------- | -----------: | ------------: | ---------------: | ------------: | ---------: | -------------: |
+| Heartbeat 1.6, Node.js                      |         0.23 |          0.33 |             0.23 |          1.14 |       0.20 |           0.03 |
+| Heartbeat 1.6, Bun                          |         0.11 |          0.22 |             0.09 |          0.86 |       0.27 |           0.02 |
+| MeterValues 1.6, Node.js                    |         2.24 |          2.46 |             0.79 |          8.29 |       7.76 |           1.11 |
+| MeterValues 1.6, Bun                        |         0.64 |          0.80 |             0.49 |          5.03 |       8.27 |           0.69 |
+| SetChargingProfile 1.6, 24 periods, Node.js |         4.67 |          4.97 |             2.31 |          23.7 |       7.76 |           1.99 |
+| SetChargingProfile 1.6, 24 periods, Bun     |         1.42 |          1.56 |             1.13 |          13.5 |       9.07 |           1.11 |
+| TransactionEvent 2.0.1, Node.js             |         2.09 |          2.34 |             0.83 |          8.62 |       4.87 |           1.97 |
+| TransactionEvent 2.0.1, Bun                 |         0.59 |          0.74 |             0.51 |          5.01 |       5.36 |           1.40 |
+| TransactionEvent 2.0.1, invalid, Node.js    |         2.04 |          2.25 |             0.81 |          8.32 |       7.05 |           2.07 |
+| TransactionEvent 2.0.1, invalid, Bun        |         0.58 |          0.72 |             0.49 |          5.14 |       7.43 |           1.55 |
+| NotifyReport 2.0.1, 100 variables, Node.js  |          105 |           107 |             34.4 |           476 |        191 |           40.3 |
+| NotifyReport 2.0.1, 100 variables, Bun      |         37.4 |          38.4 |             12.0 |           277 |        215 |           23.3 |
+
+KiB allocated, Node.js:
+
+| Message                            | `JSON.parse` | `decodeFrame` | `JSON.stringify` | `encodeFrame` | `validate` | Ajv standalone |
+| ---------------------------------- | -----------: | ------------: | ---------------: | ------------: | ---------: | -------------: |
+| Heartbeat 1.6                      |         0.19 |          0.43 |             0.08 |          2.00 |       0.41 |           0.09 |
+| MeterValues 1.6                    |         0.91 |          1.15 |             0.55 |          11.9 |       4.19 |           1.26 |
+| SetChargingProfile 1.6, 24 periods |         1.97 |          2.21 |             1.14 |          41.5 |       10.5 |           2.46 |
+| TransactionEvent 2.0.1             |         0.91 |          1.15 |             0.54 |          13.6 |       2.85 |           2.57 |
+| TransactionEvent 2.0.1, invalid    |         0.86 |          1.10 |             0.52 |          13.3 |       4.05 |           3.19 |
+| NotifyReport 2.0.1, 100 variables  |         33.6 |          34.1 |             23.3 |           789 |        195 |           93.8 |
+
+| SOAP 1.6, µs                       | Encode, Node.js | Decode, Node.js | Encode, Bun | Decode, Bun |
+| ---------------------------------- | --------------: | --------------: | ----------: | ----------: |
+| Heartbeat 1.6                      |            5.50 |            62.1 |        4.00 |        74.1 |
+| MeterValues 1.6                    |            32.6 |             169 |        29.0 |         167 |
+| SetChargingProfile 1.6, 24 periods |            74.8 |             411 |        66.7 |         402 |
+
+| Session and start                              | Node.js |   Bun |
+| ---------------------------------------------- | ------: | ----: |
+| Heartbeat 1.6 and its reply, memory link, µs   |    43.2 |  26.6 |
+| The same, process CPU µs                       |    76.7 |  53.5 |
+| MeterValues 1.6 and its reply, memory link, µs |    82.2 |  49.2 |
+| The same, process CPU µs                       |     122 |  59.4 |
+| MeterValues over 50 sockets, CALLs per second  |    7419 | 12684 |
+| The same, process CPU µs per CALL              |     196 |   125 |
+| The same, latency p50, ms                      |    6.00 |  3.48 |
+| The same, latency p99, ms                      |    13.9 |  7.28 |
+| Imports, 1.6 and 2.0.1 schemas, ms             |    42.8 |  17.4 |
+| First use, 6 messages, ms                      |    9.78 |  15.2 |
+
+## Where the time goes
+
+- **Decoding** is `JSON.parse`, plus 0.1 to 0.3 µs for the checks of the envelope, at any size:
+  what a large frame adds is within the noise.
+- **Encoding** costs 5 to 14 times `JSON.stringify` on Node.js, 9 to 23 times on Bun. The encoder reads each value once, refuses
+  what JSON would drop or rewrite, and writes a copy of what it has checked: the text is that
+  of the values checked, whatever a getter or a `Proxy` answers next ([ADR 0005][adr5]). The
+  copy is what costs, in time and in allocations: 11.9 KiB for a MeterValues whose text is
+  0.5 KiB.
+- **Validation** costs most in the enums. A `measurand` has 22 values in OCPP 1.6, and each one
+  is compared with the value in turn. Checking the formats costs 0.2 to 0.4 µs for a small
+  message.
+- **SOAP** decoding costs 70 to 340 times the JSON one. More than 80 % of it is reading the XML,
+  mostly in `fast-xml-parser`; the policy on XML and the reading of the values share the rest.
+- **A session** adds the queues, the timers, the events and the promises. The codec
+  and the validation, on both sides, are about a tenth of the time of a Heartbeat and its
+  reply, and a third of that of a MeterValues.
+
+## Next to Ajv
+
+The engine reads the schemas at run time, without generated code, in 27 KiB
+([ADR 0004][adr4]). It is slower than Ajv, which compiles each schema to JavaScript. Under the
+same policy, Ajv standalone is 2 to 7 times faster on Node.js, and 4 to 13 times on Bun.
+
+An application that changes from Ajv to this SDK often changes its policy too, and must not
+read that as the cost of the engine. The simulator ran Ajv without the formats, on code
+compiled at run time. In µs, on Node.js 26.15.1 and Bun 1.5.0, median of 3 runs:
+
+| Validator and policy                               | MeterValues 1.6 | TransactionEvent 2.0.1 | NotifyReport 2.0.1 |
+| -------------------------------------------------- | --------------: | ---------------------: | -----------------: |
+| SDK, formats checked                               |     8.04 / 8.33 |            4.96 / 5.05 |          204 / 214 |
+| SDK, `formats: "ignore"`                           |     7.78 / 7.91 |            4.70 / 4.83 |          201 / 212 |
+| Ajv standalone, formats checked                    |     1.13 / 0.68 |            2.01 / 1.41 |        43.0 / 22.1 |
+| Ajv standalone, formats ignored                    |     0.51 / 0.20 |            0.72 / 0.44 |        44.9 / 19.8 |
+| Ajv compiled at run time, options of the simulator |     0.20 / 0.13 |            0.41 / 0.27 |        18.9 / 29.1 |
+
+## In the simulator
+
+[`scripts/bench/steppedAdvanceBench.ts`][stepped] of the simulator runs 200 stations that
+charge, on a stepped clock, over real WebSockets: one MeterValues a minute each. Its first four
+migration lots ([ocpp-cp-simulator#1817][s1817]) made a frame cost more: 0.23 to 0.30 ms there,
+×1.30. Measured here on the commits before and after them, Bun 1.5.0, the runs alternating:
+
+| Simulator                                                 | Median, µs per frame | Fastest | Runs |
+| --------------------------------------------------------- | -------------------: | ------: | ---: |
+| Before the migration (`343e5c91`)                         |                  166 |     157 |   18 |
+| After lots 1 to 4 (`b432af02`), with the SDK of `4ec1c7c` |                  198 |     189 |   18 |
+| The same, `encodeFrame` replaced by `JSON.stringify`      |                  182 |     178 |    8 |
+| The same, and a validation that accepts everything        |                  176 |     170 |    8 |
+
+The migration costs about 32 µs a frame here, ×1.19. The checked copy of the encoder accounts
+for about 16 µs of it and the validation for about 6 µs. About 10 µs are left with a codec and
+a validation that check nothing: they are in the code of the simulator that adapts to the SDK.
+So no change of the SDK alone brings the simulator back to where it was.
+
+These lots use the codec and the validation, not the sessions. The measure must be made again
+once the simulator runs on the sessions, before the exit of M6.
+
+## Leads measured and dropped
+
+Tried on `4ec1c7c`, Node.js 26 and Bun 1.5. The SOAP codec was profiled and left as it is: its
+time is in the XML parser.
+
+| Lead                                                                | Effect         | Why it was dropped |
+| ------------------------------------------------------------------- | -------------- | ------------------ |
+| Indexed loops instead of `for…of` in the validation engine          | ×0.96 to ×1.03 | Within the noise   |
+| Filling a preallocated array instead of `Array.from` in the encoder | ×0.98 to ×1.07 | No gain            |
+| Defining an item only where the prototype has its index             | ×1.06 to ×1.38 | Slower             |
+
+[adr4]: decisions/0004-in-house-json-schema-subset-engine.md
+[adr5]: decisions/0005-versioned-ocpp-j-codec.md
+[stepped]: https://github.com/shiv3/ocpp-cp-simulator/blob/main/scripts/bench/steppedAdvanceBench.ts
+[s1817]: https://github.com/shiv3/ocpp-cp-simulator/pull/1817
