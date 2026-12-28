@@ -848,12 +848,13 @@ export function takeRemoteStarts(station: Station, canStart: (idTag: string) => 
   still read them in the other order.
 - Each task runs once, whatever happens, with what became of the reply:
 
-  | `kind`   | Meaning                                                                                                                                                                            |
-  | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-  | `result` | A CALLRESULT was handed over.                                                                                                                                                      |
-  | `error`  | A CALLERROR was, with its `code`: that of the handler or of a middleware, or `InternalError` for a response that the session refuses, an exception or the [deadline](#limits).     |
-  | `none`   | The message is a SEND, which has no reply. Its handler has ended, or passed its deadline.                                                                                          |
-  | `failed` | No reply is known to have left: the connection ended, or the write failed, which a `write-failure` event tells. As with that event, the peer may have it when a write had started. |
+  | `kind`     | Meaning                                                                                                                                                                            |
+  | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `result`   | A CALLRESULT was handed over.                                                                                                                                                      |
+  | `error`    | A CALLERROR was, with its `code`: that of the handler or of a middleware, or `InternalError` for a response that the session refuses, an exception or the [deadline](#limits).     |
+  | `none`     | The message is a SEND, which has no reply. Its handler has ended, or passed its deadline.                                                                                          |
+  | `withheld` | The handler or a middleware gave [`noReply`](#relaxed-validation): nothing was written, by design.                                                                                 |
+  | `failed`   | No reply is known to have left: the connection ended, or the write failed, which a `write-failure` event tells. As with that event, the peer may have it when a write had started. |
 
 - Tasks start in the order they were given, and none waits for the one before. A task given once
   the reply has left, by a handler that goes on, starts soon after, with the same outcome.
@@ -1183,6 +1184,8 @@ it as on any other entry point.
   refuses. The operation is that of `submit`, with `failure`, why the payload is invalid.
 - `uncheckedResponse(payload)` and `uncheckedCallError(code, description?, details?)` give a reply
   that a handler returns, or a middleware, to have it sent whether it is valid or not.
+- `noReply()` leaves the CALL unanswered, for a station that stays silent or answers with
+  [`sendRaw`](#raw-frames) (#482).
 
 ```ts
 import { createCsms, createStation, defineOffer, onCall } from "@open-ocpp-stack/ocpp-ts";
@@ -1281,6 +1284,17 @@ Of the replies that are not checked:
   `unchecked-call-error`, and keep the action of their CALL. [`message-observed`](#observed-messages)
   says `tolerated` for one that the session would have refused. No other event tells it.
 - For a text that is no reply of OCPP-J at all, see [raw frames](#raw-frames).
+
+Of a CALL left unanswered with `noReply()`:
+
+- The session writes nothing for it, frees the place of its handler at once, so that it counts
+  toward no [limit](#limits), and forgets it: a frame that answers it, by `sendRaw` or not, is the
+  application's. The tasks of [`afterReply`](#after-the-reply) get `withheld`, and no event tells it.
+- A handler or a middleware returns it, in place of the outcome that it was given too. Only what
+  the function gave counts, and not a copy of it, which is a response like any other. Of a SEND it is
+  a SEND handled.
+- On SOAP the exchange still waits for its reply, as one whose reply cannot be written: the channel
+  answers it with its `Receiver` Fault at `requestMs`.
 
 ## Raw frames
 
