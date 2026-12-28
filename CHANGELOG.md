@@ -7,6 +7,8 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+## [0.0.1-alpha.8] - 2026-12-28
+
 ### Added
 
 - A CALL left unanswered, for a simulator ([#482](https://github.com/open-ocpp-stack/ocpp-ts/issues/482), [ADR 0023](docs/decisions/0023-relaxed-validation-and-raw-frames.md#amendment-a-call-left-unanswered-2026-12-28)): `noReply()` of `/rpc/testing`, which a handler or a middleware returns. The session writes nothing and frees the place of the handler at once, where a handler that never settled held it until new CALLs were refused. On SOAP, the HTTP exchange still ends with its `Receiver` Fault at `requestMs`. **Breaking for types:** `ReplyOutcome` has a new kind, `withheld`, which the tasks of `afterReply` get, and `InboundOutcome` a new one, `no-reply`: a `switch` that lists every kind has two more. See [RPC](docs/rpc.md#relaxed-validation).
@@ -299,7 +301,8 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 - An in-memory transport and an external example that exchanges OCPP 1.6J BootNotification.
 - OCA provenance and capability data covering OCPP 1.6 JSON and SOAP, 2.0.1 JSON, and 2.1 JSON.
 
-[Unreleased]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.7...main
+[Unreleased]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.8...main
+[0.0.1-alpha.8]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.7...v0.0.1-alpha.8
 [0.0.1-alpha.7]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.6...v0.0.1-alpha.7
 [0.0.1-alpha.6]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.5...v0.0.1-alpha.6
 [0.0.1-alpha.5]: https://github.com/open-ocpp-stack/ocpp-ts/compare/v0.0.1-alpha.4...v0.0.1-alpha.5
