@@ -50,7 +50,7 @@ afterEach(() => {
 interface Opened {
   readonly url: string;
   readonly protocols: readonly string[];
-  readonly limits: { readonly maxFrameBytes: number };
+  readonly limits: Parameters<ClientAdapter["open"]>[2];
   readonly done: (outcome: ClientOutcome) => void;
   aborted: boolean;
 }
@@ -106,12 +106,12 @@ describe("connectWebSocket", () => {
     expect(opened[0]).toMatchObject({
       url: "wss://csms.example/ocpp/CP1?token=t",
       protocols: ["ocpp2.1", "ocpp1.6"],
-      limits: { maxFrameBytes: 512 },
+      limits: { maxFrameBytes: 512, maxBufferedBytes: 4 * 1024 * 1024 },
     });
     void connectWebSocket(station(), { url: "ws://csms.example", identity: "CP 1", client });
     expect(opened[1]).toMatchObject({
       url: "ws://csms.example/CP%201",
-      limits: { maxFrameBytes: 1_048_576 },
+      limits: { maxFrameBytes: 1_048_576, maxBufferedBytes: 4 * 1024 * 1024 },
     });
   });
 

@@ -90,15 +90,20 @@ export interface ClientAdapter {
    * Opens a WebSocket to `url`, offering `protocols` in their order, never
    * `permessage-deflate` where the runtime allows it. A runtime that can refuse
    * a frame from its header refuses those beyond `limits.maxFrameBytes`, before
-   * buffering them. It sends `options.headers`, when it declares the
-   * `headers` capability, and uses `options.tls`, when it declares the `tls`
-   * one. `done` is called once, unless the core aborts first.
+   * buffering them. `limits.maxBufferedBytes` is the bound of the bytes a
+   * socket may hold unsent, which `connectWebSocket` always gives, its default
+   * included: the core checks it before each text it hands to a socket without
+   * `sendWithCompletion`. An adapter that gives such a socket one, to delay its
+   * texts, checks it itself when it hands each text over. Without it, as from
+   * the Lab, there is no such bound. The adapter sends `options.headers`, when it
+   * declares the `headers` capability, and uses `options.tls`, when it declares
+   * the `tls` one. `done` is called once, unless the core aborts first.
    * @returns Aborts the handshake: `done` is not called after it.
    */
   open(
     url: string,
     protocols: readonly string[],
-    limits: { readonly maxFrameBytes: number },
+    limits: { readonly maxFrameBytes: number; readonly maxBufferedBytes?: number },
     done: (outcome: ClientOutcome) => void,
     options?: ClientOpenOptions,
   ): () => void;

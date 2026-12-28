@@ -675,6 +675,79 @@ sent. A socket that reports no `bufferedAmount`, as a custom adapter may give,
 is not bounded so, and a socket with `sendWithCompletion` (the `ws` adapters)
 is bounded by `writeTimeoutMs` instead.
 
+An adapter that wraps another one to hold its texts back, as a simulated link does, gives
+its sockets a `sendWithCompletion`, so the SDK no longer checks the socket behind them.
+`connectWebSocket` hands `ClientAdapter.open` the bound that applies, its default included,
+in `limits.maxBufferedBytes`
+([#484](https://github.com/open-ocpp-stack/ocpp-ts/issues/484)), and the adapter makes the
+check when it hands a text to an inner socket without `sendWithCompletion`, not when it takes
+the text from the session:
+
+```ts
+import { NotTransmittedError } from "@open-ocpp-stack/ocpp-ts/rpc";
+import type { ClientAdapter, ClientSocket } from "@open-ocpp-stack/ocpp-ts/transports/websocket";
+
+/** Holds each text `ms` milliseconds before `inner` sends it. */
+export function delayed(inner: ClientAdapter, ms: number): ClientAdapter {
+  return {
+    ...inner,
+    open: (url, protocols, limits, done, options) =>
+      inner.open(
+        url,
+        protocols,
+        limits,
+        (outcome) =>
+          done(
+            outcome.kind === "open"
+              ? { kind: "open", socket: hold(outcome.socket, ms, limits.maxBufferedBytes) }
+              : outcome,
+          ),
+        options,
+      ),
+  };
+}
+
+function hold(socket: ClientSocket, ms: number, max = Number.POSITIVE_INFINITY): ClientSocket {
+  const release = (text: string, done: (error?: unknown) => void): void => {
+    if (socket.readyState !== 1) return done(new NotTransmittedError("Closed while held"));
+    // A socket that tells when it wrote is bounded by `writeTimeoutMs`.
+    if (socket.sendWithCompletion) return socket.sendWithCompletion(text, done);
+    const held = socket.bufferedAmount ?? 0;
+    if (held > 0 && held + new TextEncoder().encode(text).byteLength > max) {
+      done(new NotTransmittedError("Too many bytes unsent"));
+      // As the SDK ends such a connection. Without it, only this text fails.
+      if (socket.terminate) socket.terminate();
+      else socket.close(1001);
+      return;
+    }
+    try {
+      socket.send(text);
+    } catch (error) {
+      return done(error);
+    }
+    done();
+  };
+  return {
+    get readyState() {
+      return socket.readyState;
+    },
+    protocol: socket.protocol,
+    ...(socket.extensions !== undefined && { extensions: socket.extensions }),
+    send: (text) => socket.send(text),
+    sendWithCompletion: (text, done) => void setTimeout(() => release(text, done), ms),
+    close: (code, reason) => socket.close(code, reason),
+    ...(socket.ping && { ping: () => socket.ping?.() }),
+    ...(socket.terminate && { terminate: () => socket.terminate?.() }),
+    listen: (listener) => socket.listen(listener),
+  };
+}
+```
+
+The text fails as not transmitted, as without the wrapper. No `limit` event is told, since the
+SDK did not make the check, and `writeTimeoutMs` counts from the moment the adapter took the
+text, the time it held it included. `limits.maxBufferedBytes` is absent when the caller has no
+such bound, as `connectLab`.
+
 Bun has a limit of its own on a socket of `bunServerAdapter`, which the SDK
 sets so that its bound trips first:
 
