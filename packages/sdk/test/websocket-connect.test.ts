@@ -16,6 +16,7 @@ import { close } from "../src/transports/websocket/close.js";
 import type { ClientAdapter, ClientOutcome } from "../src/transports/websocket/core/client.js";
 import type { ClientSocket, SocketListener } from "../src/transports/websocket/core/socket.js";
 import { connectWebSocket } from "../src/transports/websocket/connect.js";
+import { encodeStationIdentity } from "../src/transports/websocket/core/identity.js";
 import { closeAll, later, loopback, spyClient } from "./websocket-loopback.js";
 import { offer12, offer15, offer16, offer201, offer21, untyped } from "./session-peer.js";
 
@@ -127,6 +128,67 @@ describe("connectWebSocket", () => {
     const empty = await connectWebSocket(station(), { url: "ws://h", identity: "", client });
     expect(empty).toStrictEqual({ ok: false, error: { kind: "identity", reason: "missing" } });
     expect(opened).toHaveLength(0);
+  });
+
+  it.each([
+    ["CP1", "CP1"],
+    ["RDAM 123", "RDAM%20123"],
+    ["a/b?c#d%41", "a%2Fb%3Fc%23d%2541"],
+    ["é*+@|=_-.", "%C3%A9*%2B%40%7C%3D_-."],
+    ["*+@|=_-.", "*%2B%40%7C%3D_-."],
+    ["CP:1", "CP%3A1"],
+    ["a".repeat(48), "a".repeat(48)],
+    ["a".repeat(49), "a".repeat(49)],
+    ["", ""],
+    [".", ""],
+    ["..", ""],
+    ["CP\uD800", ""],
+  ])("gives %o the verdict of encodeStationIdentity, on every offer", async (identity, segment) => {
+    const lists = [
+      [offer12],
+      [offer15],
+      [offer16],
+      [offer201],
+      [offer21],
+      [offer16, offer201],
+      [offer21, offer16],
+    ];
+    for (const offers of lists) {
+      const { client, opened } = fakeClient();
+      const versions = offers.map(({ version }) => version);
+      const checked = encodeStationIdentity(identity, versions);
+      const stopping = new AbortController();
+      const connecting = connectWebSocket(station(offers as never), {
+        url: "ws://h/ocpp",
+        identity,
+        client,
+        signal: stopping.signal,
+      });
+      if (checked.ok) {
+        expect(checked.value).toBe(segment);
+        expect(opened.map(({ url }) => url)).toEqual([`ws://h/ocpp/${segment}`]);
+        stopping.abort();
+        await connecting;
+      } else {
+        expect(await connecting).toStrictEqual(checked);
+        expect(opened).toEqual([]);
+      }
+    }
+  });
+
+  it("never checks an identity against no version: a station always has an offer", () => {
+    expect(() => createStation({ offers: [] as never })).toThrow(TypeError);
+    // A compatibility profile changes the offers of a connection, and removes none.
+    const { client, opened } = fakeClient();
+    const connecting = () =>
+      connectWebSocket(station([offer16]), {
+        url: "ws://h",
+        identity: "CP1",
+        client,
+        compatibility: [] as never,
+      });
+    expect(connecting).toThrow(TypeError);
+    expect(opened).toEqual([]);
   });
 
   it("throws on a URL that is not a WebSocket one, without the URL", () => {

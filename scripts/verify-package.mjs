@@ -213,6 +213,9 @@ const declarationTypes = [
   "  if (result.ok) await close(result.value, { drain: 5000 });",
   "  return result.ok ? result.value.state : result.error.kind;",
   "};",
+  // Its failure is named in the declaration.
+  'import { encodeStationIdentity } from "@open-ocpp-stack/ocpp-ts/transports/websocket";',
+  'export const checkIdentity = (identity: string) => encodeStationIdentity(identity, ["1.6", "2.0.1"]);',
   "export const bunServer = () => bunServerAdapter();",
   "export const bunHandlers = () => ({ fetch: bunServer().fetch, websocket: bunServer().websocket });",
   "export const listenBun = () => listenWebSocket(inferredCsms, { server: bunServer() });",
@@ -653,6 +656,48 @@ const clientLimitsResult = [
   { maxFrameBytes: 1_048_576, maxBufferedBytes: 4_194_304 },
   { maxFrameBytes: 1024, maxBufferedBytes: 2048 },
 ];
+// Run by each consumer: the identity of a station, checked before any connection, with
+// the verdict of `connectWebSocket`, whose client only tells the URLs it is asked for.
+const stationIdentity = [
+  'import { createStation, defineOffer } from "@open-ocpp-stack/ocpp-ts/rpc";',
+  'import { connectWebSocket, encodeStationIdentity } from "@open-ocpp-stack/ocpp-ts/transports/websocket";',
+  'import { schemas as schemas16 } from "@open-ocpp-stack/ocpp-ts/validation/v16";',
+  'import { schemas as schemas201 } from "@open-ocpp-stack/ocpp-ts/validation/v201";',
+  "const offers = {",
+  '  1.6: defineOffer({ version: "1.6", binding: "json", schemas: schemas16 }),',
+  '  "2.0.1": defineOffer({ version: "2.0.1", binding: "json", schemas: schemas201 }),',
+  "};",
+  "const urls = [];",
+  "const client = { open(url, _protocols, _limits, done) {",
+  "  urls.push(url);",
+  '  queueMicrotask(() => done({ kind: "network" }));',
+  "  return () => {};",
+  "} };",
+  "const verdict = (result) => (result.ok ? result.value : result.error.reason);",
+  "const seen = [];",
+  'for (const versions of [["1.6"], ["2.0.1"], ["1.6", "2.0.1"]]) {',
+  '  for (const identity of ["RDAM 1", "CP|1", "CP:1", "a".repeat(48), "a".repeat(49), ""]) {',
+  "    const checked = encodeStationIdentity(identity, versions);",
+  "    const station = createStation({ offers: versions.map((version) => offers[version]) });",
+  "    urls.length = 0;",
+  '    const connected = await connectWebSocket(station, { url: "ws://h", identity, client });',
+  "    // Refused alike and without a connection, or dialled at the segment it gives.",
+  '    const same = checked.ok ? urls[0] === "ws://h/" + checked.value',
+  "      : urls.length === 0 && JSON.stringify(connected) === JSON.stringify(checked);",
+  '    seen.push([versions.join(), verdict(checked).replace(/^a+$/, (all) => "a*" + all.length), same].join(" "));',
+  "  }",
+  "}",
+  "console.log(JSON.stringify(seen));",
+  "",
+].join("\n");
+const stationIdentityResult = [
+  ...["RDAM%201", "CP%7C1", "CP%3A1", "a*48", "a*49", "missing"].map((is) => `1.6 ${is} true`),
+  ...["2.0.1", "1.6,2.0.1"].flatMap((versions) =>
+    ["malformed", "CP%7C1", "malformed", "a*48", "too-long", "missing"].map(
+      (is) => `${versions} ${is} true`,
+    ),
+  ),
+];
 // A script whose process has not ended by itself by then fails.
 const consumerScriptTimeoutMs = 60_000;
 // Each script runs alone, in its own process: a schema set is loaded alone.
@@ -706,6 +751,7 @@ const consumerScripts = new Map([
   ["memory-link", { source: memoryLink, expected: memoryLinkResult }],
   ["memory-link-errors", { source: memoryLinkErrors, expected: memoryLinkErrorsResult }],
   ["client-limits", { source: clientLimits, expected: clientLimitsResult }],
+  ["station-identity", { source: stationIdentity, expected: stationIdentityResult }],
   ["rpc-exchange", { source: rpcExchange, expected: rpcExchangeResult }],
 ]);
 const entryPoints = new Map([
