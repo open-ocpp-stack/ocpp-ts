@@ -440,6 +440,24 @@ describe("JSON channel, outgoing", () => {
     expect(reads).toBe(1);
   });
 
+  it("gives a payload that no later change of the caller's object reaches", () => {
+    const shared = { list: [1, { deep: "a" }] };
+    const source = { __proto__: null, once: shared, twice: [shared, -0] };
+    const encoded = open("1.6").channel.encode({
+      kind: "call",
+      messageId: "1",
+      action: "Reset",
+      payload: source,
+    });
+    if (!encoded.ok) throw new Error("refused");
+    const { raw, payload } = encoded.value;
+    (shared.list[1] as { deep: string }).deep = "changed";
+    shared.list.push(2);
+    source.twice.length = 0;
+    expect(payload).toStrictEqual((JSON.parse(raw) as unknown[])[3]);
+    expect(raw).toContain('"deep":"a"');
+  });
+
   it.each<[string, OutboundMessage]>([
     [
       "a value JSON drops",

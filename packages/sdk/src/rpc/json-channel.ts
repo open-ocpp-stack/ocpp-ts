@@ -2,7 +2,8 @@
 import { deepFreeze } from "../model/deep-freeze.js";
 import type { Version } from "../model/index.js";
 import { isObject, signedCallArity, versionRules } from "../wire/frames.js";
-import { decodeFrame, encodeFrame, readFrameParts } from "../wire/index.js";
+import { encodeElements } from "../wire/encode.js";
+import { decodeFrame, readFrameParts } from "../wire/index.js";
 import type { DecodeResult, EncodableFrame, OcppFrame, Payload } from "../wire/index.js";
 import { messageTypes } from "./events.js";
 import type {
@@ -121,19 +122,19 @@ function refusedMessageOf(
   };
 }
 
-/** The text of a frame. Throws when the codec refuses it. */
-function textOf(message: OutboundMessage, version: Version): string {
-  // `encodeFrame` checks the frame against its version at runtime.
-  const encoded = encodeFrame(frameOf(message) as EncodableFrame<Version>, { version });
+/** The text of a frame and its elements, as read back. Throws when the codec refuses it. */
+function textOf(message: OutboundMessage, version: Version) {
+  // `encodeElements` checks the frame against its version at runtime.
+  const encoded = encodeElements(frameOf(message) as EncodableFrame<Version>, { version });
   if (!encoded.ok) throw new TypeError(`Expected a serializable OCPP frame: ${encoded.message}`);
-  return encoded.raw;
+  return encoded;
 }
 
-/** The text of an error whose code and description may be any text. Throws as `textOf`. */
+/** The same of an error whose code and description may be any text. */
 function anyErrorOf(
   message: Extract<OutboundMessage, { kind: "error" }>,
   version: Version,
-): string {
+): ReturnType<typeof textOf> {
   const { code, description } = message as {
     readonly code: unknown;
     readonly description: unknown;
@@ -142,9 +143,10 @@ function anyErrorOf(
     throw new TypeError("Expected the code and the description of an error to be strings");
   }
   // The codec checks all the rest, on an error that every edition defines.
-  const raw = textOf({ ...message, code: "InternalError", description: "" }, version);
-  const [type, messageId, , , details] = JSON.parse(raw) as readonly unknown[];
-  return JSON.stringify([type, messageId, code, description, details]);
+  const checked = textOf({ ...message, code: "InternalError", description: "" }, version);
+  const [type, messageId, , , details] = checked.elements;
+  const elements = [type, messageId, code, description, details];
+  return { ok: true, raw: JSON.stringify(elements), elements };
 }
 
 /**
@@ -179,12 +181,11 @@ export function createJsonChannel(transport: Transport, version: Version): Chann
   return {
     encode(message, unchecked) {
       try {
-        const raw =
+        const { raw, elements } =
           unchecked && message.kind === "error"
             ? anyErrorOf(message, version)
             : textOf(message, version);
-        const payload: unknown = (JSON.parse(raw) as readonly unknown[]).at(-1);
-        return { ok: true, value: { raw, payload } };
+        return { ok: true, value: { raw, payload: elements.at(-1) } };
       } catch (cause) {
         return { ok: false, error: cause };
       }

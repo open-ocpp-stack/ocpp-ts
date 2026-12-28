@@ -51,6 +51,19 @@ export function encodeFrame<V extends Version>(
   frame: NoInfer<EncodableFrame<V>>,
   options: { readonly version: V },
 ): EncodeResult {
+  const encoded = encodeElements(frame, options);
+  return encoded.ok ? { ok: true, raw: encoded.raw } : encoded;
+}
+
+/**
+ * As {@link encodeFrame}, with the elements of the frame as their receiver reads them: the
+ * value of `JSON.parse(raw)`, but that an object the frame holds twice is held twice. No
+ * one else has them.
+ */
+export function encodeElements<V extends Version>(
+  frame: NoInfer<EncodableFrame<V>>,
+  options: { readonly version: V },
+): (Extract<EncodeResult, { ok: true }> & { readonly elements: readonly unknown[] }) | Refusal {
   const { version } = options;
   if (!isVersion(version)) throw new TypeError(`Unknown OCPP version "${String(version)}"`);
   try {
@@ -63,7 +76,7 @@ export function encodeFrame<V extends Version>(
     const { length } = source;
     const elements = readEnvelope(source, length);
     const refusal = check(elements, length, version) ?? copyInto(elements, source);
-    return refusal ?? { ok: true, raw: JSON.stringify(elements) };
+    return refusal ?? { ok: true, raw: JSON.stringify(elements), elements };
   } catch {
     // Throwing getters, Proxy traps, and a nesting deeper than JSON.stringify's stack.
     return refuse("invalid-payload", "Frame contains values JSON cannot represent");
@@ -260,6 +273,8 @@ function copyInto(elements: unknown[], source: readonly unknown[]): Refusal | un
     }
     const problem = alteration(value, copies);
     if (problem) return refuseValue({ key, parent: level }, problem);
+    // As its text is read.
+    if (Object.is(value, -0)) copy[key] = 0;
     if (!isReference(value)) continue;
     if (Array.isArray(value)) {
       const array: readonly unknown[] = value;
