@@ -204,8 +204,41 @@ for about 16 µs of it and the validation for about 6 µs. About 10 µs are left
 a validation that check nothing: they are in the code of the simulator that adapts to the SDK.
 So no change of the SDK alone brings the simulator back to where it was.
 
-These lots use the codec and the validation, not the sessions. The measure must be made again
-once the simulator runs on the sessions, before the exit of M6.
+These lots use the codec and the validation, not the sessions.
+
+### On the sessions
+
+The same bench once every CALL of the simulator goes through a session of the SDK
+([ocpp-cp-simulator#1831][s1831], not merged at the time), medians of 9 alternating rounds.
+The machine ran slower than for the table above: compare the ratios, not the times. "Log off"
+is the bench at log level `error`, as a server can run.
+
+| Simulator                                                | Median, µs per frame | Fastest to slowest | Ratio | Log off, median | Log off, ratio |
+| -------------------------------------------------------- | -------------------: | -----------------: | ----: | --------------: | -------------: |
+| Before the migration (`343e5c91`)                        |                  371 |         347 to 456 | ×1.00 |             243 |          ×1.00 |
+| After lots 1 to 4 (`b432af02`), with 0.0.1-alpha.9       |                  450 |         404 to 497 | ×1.21 |             302 |          ×1.24 |
+| `main` (`8ccdeb2a`), with its 0.0.1-alpha.7              |                  579 |         558 to 596 | ×1.56 |               – |              – |
+| Fully migrated (`d72660d0`), with 0.0.1-alpha.9          |                  530 |         451 to 573 | ×1.43 |             366 |          ×1.51 |
+| The same, the encoder replaced by `JSON.stringify`       |                  489 |         444 to 536 | ×1.32 |             324 |          ×1.33 |
+| The same, and a validation that accepts everything[^val] |                  436 |         402 to 468 | ×1.18 |             357 |          ×1.47 |
+
+[^val]:
+    7 rounds for the first median. With the log off this row is slower than the one above
+    it, which cannot be: the difference is within the noise, so do not read the cost of the
+    validation from it.
+
+- The full migration costs about half as much again per frame. The first four lots account for
+  about half of it, and the sessions with the code that adapts to them for the rest.
+- The simulator changed for other reasons too between these commits, so the ratio is not that
+  of the SDK alone.
+- In a CPU profile of the migrated simulator, one run with the log on, the SDK takes 22 % of the
+  time: 11 % in the sessions, 7 % in the validation, 4 % in the encoder. No function of it
+  takes more than 1.5 %: no hot spot is left there.
+- About half of that validation is asked by the simulator itself, which checks each request to
+  log a warning before the session checks it again.
+
+The bench advances its clock as fast as it can. At 530 µs, 200 stations that send one frame a
+minute each take about 0.2 % of a core.
 
 ## Leads measured and dropped
 
@@ -222,3 +255,4 @@ time is in the XML parser.
 [adr5]: decisions/0005-versioned-ocpp-j-codec.md
 [stepped]: https://github.com/shiv3/ocpp-cp-simulator/blob/main/scripts/bench/steppedAdvanceBench.ts
 [s1817]: https://github.com/shiv3/ocpp-cp-simulator/pull/1817
+[s1831]: https://github.com/shiv3/ocpp-cp-simulator/pull/1831
