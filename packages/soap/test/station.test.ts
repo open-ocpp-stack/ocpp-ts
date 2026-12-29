@@ -2,8 +2,9 @@
 // requests of the CSMS its ChargePointService answers.
 import { defineSoapOffer } from "../src/offer.js";
 import { describe, expect, it } from "vite-plus/test";
-import { call, onCall } from "@open-ocpp-stack/ocpp-ts/rpc";
+import { call, onCall, onEvent } from "@open-ocpp-stack/ocpp-ts/rpc";
 import { claimFrames, sendRaw } from "@open-ocpp-stack/ocpp-ts/rpc/testing";
+import { EVERY_EVENT_TYPE, expectNoSecret } from "../../sdk/test/secret-leaks.js";
 import { createVirtualTime } from "../../sdk/src/testing/index.js";
 import type { SoapFetch, SoapFetchInit } from "../src/channel.js";
 import {
@@ -107,6 +108,28 @@ describe("a SOAP station", () => {
     expect(sent[0]!.url).toBe(CSMS);
     expect(sent[0]!.init.headers.authorization).toBe("Basic cp1");
     expect(sent[0]!.request.addressing).toMatchObject({ from: OWN, to: CSMS });
+  });
+
+  it.each([
+    ["a line feed in a value", { authorization: "Basic SECRET\nx" }],
+    ["a NUL in a value", { authorization: "Basic SECRET\0" }],
+    ["a value that is no byte string", { authorization: "Basic SECRET\u20ac" }],
+    ["a name that is no token", { "SECRET name": "x" }],
+  ])("fails a CALL as not transmitted for %s, which nothing quotes", async (_, headers) => {
+    const { endpoint, session, sent } = station({ headers });
+    const events: unknown[] = [];
+    for (const type of EVERY_EVENT_TYPE) onEvent(endpoint, type, (event) => events.push(event));
+    const outcome = await call(session, "Heartbeat", {});
+    expect(outcome).toMatchObject({
+      ok: false,
+      error: {
+        kind: "transport",
+        cause: { name: "NotTransmittedError", message: "A header of the destination is not valid" },
+      },
+    });
+    expect(sent).toEqual([]);
+    expect(events.length).toBeGreaterThan(0);
+    expectNoSecret([outcome, ...events], ["SECRET"]);
   });
 
   it("answers a request of its CSMS, authenticated first", async () => {

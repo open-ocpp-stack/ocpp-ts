@@ -651,6 +651,13 @@ export function createSoapChannel(options: SoapChannelOptions): SoapChannel {
         new NotTransmittedError("The callback address changed after the CALL was encoded"),
       );
     }
+    // Before the client runs: fetch quotes the value it refuses in its error, which
+    // would put a credential in the outcome of the CALL.
+    try {
+      new Headers(target.headers);
+    } catch {
+      return Promise.reject(new NotTransmittedError("A header of the destination is not valid"));
+    }
     const controller = new AbortController();
     const exchange: Exchange = { meta, controller };
     const init: SoapFetchInit = {

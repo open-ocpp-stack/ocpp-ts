@@ -4,6 +4,7 @@ import { defineSoapOffer } from "../src/offer.js";
 import { describe, expect, it } from "vite-plus/test";
 import { call, onCall, onEvent } from "@open-ocpp-stack/ocpp-ts/rpc";
 import type { EndpointEvent } from "@open-ocpp-stack/ocpp-ts/rpc";
+import { expectNoSecret } from "../../sdk/test/secret-leaks.js";
 import { createVirtualTime } from "../../sdk/src/testing/index.js";
 import type { SoapFetch, SoapFetchInit, SoapFetchResponse } from "../src/channel.js";
 import {
@@ -752,6 +753,17 @@ describe("the edges of the SOAP CSMS", () => {
     await time.advance(15 * 60_000);
     await flush();
     expect(server.sessions()).toEqual([]);
+  });
+
+  it("fails a callback as not transmitted for a header fetch would refuse, which nothing quotes", async () => {
+    const { server, sessions, sent, auth } = csms({
+      callbackHeaders: () => ({ authorization: "Basic SECRET\nx" }),
+    });
+    expect((await server.handle(post(envelope(), auth))).status).toBe(200);
+    const outcome = await call(sessions[0]!, "Reset", { type: "Soft" });
+    expect(outcome).toMatchObject({ ok: false, error: { kind: "transport" } });
+    expect(sent).toEqual([]);
+    expectNoSecret([outcome], ["SECRET"]);
   });
 
   it("calls back without headers when none are given, through the global fetch by default", async () => {
