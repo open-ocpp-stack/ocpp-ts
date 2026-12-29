@@ -34,4 +34,4 @@ recommends. A decision that is replaced is not edited away: its status becomes
 | [0022](0022-what-a-passive-consumer-reads.md)                     | accepted                                    | What a passive consumer reads of a frame                            |
 | [0023](0023-relaxed-validation-and-raw-frames.md)                 | accepted                                    | Relaxed validation and raw frames on a nominal session              |
 | [0024](0024-observed-messages.md)                                 | accepted                                    | The messages that an endpoint observes                              |
-| [0025](0025-optional-trace-package.md)                            | proposed                                    | An optional package for Open OCPP Trace                             |
+| [0025](0025-optional-trace-package.md)                            | accepted                                    | An optional package for Open OCPP Trace                             |
