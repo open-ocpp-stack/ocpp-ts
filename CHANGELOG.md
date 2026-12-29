@@ -9,7 +9,7 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 
 ### Security
 
-- An invalid HTTP header in the `headers` of a SOAP station or the `callbackHeaders` of a SOAP CSMS, such as a credential with a line feed in it, fails the CALL as `transport`, never sent, with an error that does not quote the header. It was `outcome-unknown`, with the error of `fetch` as its `cause`, which holds the whole value on Node.js: an application that logs the outcome wrote the credential in its log. See [SOAP](docs/soap.md#the-channel-of-a-session).
+- An invalid HTTP header in the `headers` of a SOAP station or the `callbackHeaders` of a SOAP CSMS, such as a credential with a line feed in it, fails the CALL as `transport`, never sent, with an error that does not quote the header. It was `outcome-unknown`, with the error of `fetch` as its `cause`, which holds the whole value on Node.js: an application that logs the outcome wrote the credential in its log. The errors of an injected `fetch` are still given as they are: it must not quote the headers. See [SOAP](docs/soap.md#the-channel-of-a-session).
 
 ## [0.0.1-alpha.9] - 2026-12-28
 

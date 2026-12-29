@@ -66,6 +66,8 @@ export interface SoapFetchResponse {
  * An HTTP client, as `globalThis.fetch`: its TLS, client certificates, proxies
  * and the destination it connects to are its own (ADR 0019, D3 and D4). A
  * rejection with a `NotTransmittedError` proves that no part of the request left.
+ * What it throws or rejects with is kept as it is, as a `cause` in the outcome
+ * of the CALL: a client must not quote the headers it is given in its errors.
  */
 export type SoapFetch = (url: string, init: SoapFetchInit) => Promise<SoapFetchResponse>;
 
@@ -651,8 +653,9 @@ export function createSoapChannel(options: SoapChannelOptions): SoapChannel {
         new NotTransmittedError("The callback address changed after the CALL was encoded"),
       );
     }
-    // Before the client runs: fetch quotes the value it refuses in its error, which
-    // would put a credential in the outcome of the CALL.
+    // Before the client runs: the standard fetch quotes the value it refuses in its
+    // error, which would put a credential in the outcome of the CALL. The errors of
+    // an injected client are its own (SoapFetch).
     try {
       new Headers(target.headers);
     } catch {
