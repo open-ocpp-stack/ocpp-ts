@@ -124,6 +124,11 @@ type Occurrence =
       readonly action?: string;
       /** The code of an error. It may be any string of the peer, cut as `action`. */
       readonly errorCode?: string;
+      /**
+       * Which of the three strings above were cut, absent when none was. One that ends
+       * with `…` and is not named here is the peer's own.
+       */
+      readonly cut?: readonly ("messageId" | "action" | "errorCode")[];
       /** The text, whole, when `observation` is `"raw"`. */
       readonly raw?: string;
       /**
@@ -135,6 +140,8 @@ type Occurrence =
       readonly addressing?: {
         readonly messageId?: string;
         readonly relatesTo?: string;
+        /** Which of the two were cut, absent when neither was. */
+        readonly cut?: readonly ("messageId" | "relatesTo")[];
       };
       /**
        * The payload of a SOAP request or response, decoded, when `observation` is `"raw"`:

@@ -1,5 +1,5 @@
-// Refuses to publish a tag that is not the prerelease of both manifests, the
-// SDK's and the SOAP package's, which are released together (#338, #41). The release workflow publishes under the `next` dist-tag only: a
+// Refuses to publish a tag that is not the prerelease of every manifest, those of
+// the SDK, the SOAP and the trace packages, released together (#338, #41). The release workflow publishes under the `next` dist-tag only: a
 // version outside the `0.0.1-alpha.N` series is a stable release, which #41
 // owns, and must not go out through this channel.
 import { readFileSync } from "node:fs";
@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 export const PACKAGES = {
   sdk: "@open-ocpp-stack/ocpp-ts",
   soap: "@open-ocpp-stack/ocpp-ts-soap",
+  trace: "@open-ocpp-stack/ocpp-ts-trace",
 };
 
 const PRERELEASE = /^0\.0\.1-alpha\.(0|[1-9]\d*)$/;

@@ -5,7 +5,7 @@ import { expect, test } from "vite-plus/test";
 import { checkReleaseTag, PACKAGES } from "./check-release-tag.mjs";
 
 const script = fileURLToPath(new URL("./check-release-tag.mjs", import.meta.url));
-const [manifest, soapManifest] = ["sdk", "soap"].map((directory) =>
+const [manifest, soapManifest, traceManifest] = ["sdk", "soap", "trace"].map((directory) =>
   JSON.parse(
     readFileSync(new URL(`../packages/${directory}/package.json`, import.meta.url), "utf8"),
   ),
@@ -75,6 +75,7 @@ test("checks the SOAP manifest as it does the SDK's", () => {
 test.each([
   ["sdk", manifest],
   ["soap", soapManifest],
+  ["trace", traceManifest],
 ])("the %s manifest is publishable under next", (directory, candidate) => {
   expect(candidate.name).toBe(PACKAGES[directory]);
   expect(candidate.private).toBeUndefined();
@@ -84,7 +85,7 @@ test.each([
     url: "git+https://github.com/open-ocpp-stack/ocpp-ts.git",
     directory: `packages/${directory}`,
   });
-  // One tag releases both.
+  // One tag releases them all.
   expect(candidate.version).toBe(manifest.version);
 });
 

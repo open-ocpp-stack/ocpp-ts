@@ -7,6 +7,11 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+### Added
+
+- Open OCPP Trace records ([#37](https://github.com/open-ocpp-stack/ocpp-ts/issues/37), [ADR 0025](docs/decisions/0025-optional-trace-package.md)): a new optional package, `@open-ocpp-stack/ocpp-ts-trace`, turns what the SDK observes into records of format v1.1. `traceMessage` takes the `message-observed` events of an endpoint or a session, over OCPP-J and SOAP, and `traceObservation` the observations of the wire inspector. A record holds no text and no payload unless `content: "raw"` asks for them, and what the format cannot represent, such as a transport event or a SEND, gives a reason and no record. The package has no dependency, and the SDK does not know it. See [its README](packages/trace/README.md).
+- `cut`, which names the strings of the peer that the SDK cut ([#37](https://github.com/open-ocpp-stack/ocpp-ts/issues/37)): on the `message-observed` event for `messageId`, `action` and `errorCode`, on its `addressing` for `messageId` and `relatesTo`, and on the `metadata` of a `WireObservation`. The mark `…` alone does not tell a cut string from one that the peer ended with it. Absent when nothing was cut. See [wire inspection](docs/wire-inspection.md).
+
 ### Security
 
 - An invalid HTTP header in the `headers` of a SOAP station or the `callbackHeaders` of a SOAP CSMS, such as a credential with a line feed in it, fails the CALL as `transport`, never sent, with an error that does not quote the header. It was `outcome-unknown`, with the error of `fetch` as its `cause`, which holds the whole value on Node.js: an application that logs the outcome wrote the credential in its log. The errors of an injected `fetch` are still given as they are: it must not quote the headers. See [SOAP](docs/soap.md#the-channel-of-a-session).

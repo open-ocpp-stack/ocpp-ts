@@ -1,0 +1,133 @@
+import type { Binding, Role, Version } from "@open-ocpp-stack/ocpp-ts/model";
+import type { EndpointEvent, SessionEvent } from "@open-ocpp-stack/ocpp-ts/rpc";
+
+import {
+  framePartsOf,
+  metadataParts,
+  parse,
+  toRecord,
+  whole,
+  type Envelope,
+  type Parts,
+} from "./record.js";
+import { untraceable, wantsRaw, type TraceOptions, type TraceResult } from "./result.js";
+
+type MessageObserved = Extract<SessionEvent, { readonly type: "message-observed" }>;
+
+/**
+ * A `message-observed` event of the SDK, from a session or from an endpoint.
+ * Only an endpoint tells the connection and the station.
+ */
+export type ObservedMessage = MessageObserved &
+  Partial<
+    Pick<
+      Extract<EndpointEvent, { readonly type: "message-observed" }>,
+      "identity" | "connectionId" | "endpointSequence"
+    >
+  >;
+
+/**
+ * Where an event was observed, which the event does not say. A session of
+ * the SDK is one: `traceMessage(event, session)`.
+ */
+export interface TraceSource {
+  /** The side that observed the message. */
+  readonly role: Role;
+  readonly binding: Binding;
+  /** Left out of the record when it is not given. */
+  readonly version?: Version;
+  /** The station, for the event of a session: that of an endpoint has it. */
+  readonly identity?: string;
+}
+
+/**
+ * The record of a message that an endpoint or a session of the SDK observed.
+ *
+ * Never throws for an event of the SDK. A message that format v1.1 cannot
+ * represent gives a reason, never an approximate record.
+ *
+ * @throws TypeError when `options.content` or `source` is not valid.
+ */
+export function traceMessage(
+  event: ObservedMessage,
+  source: TraceSource,
+  options: TraceOptions = {},
+): TraceResult {
+  const raw = wantsRaw(options);
+  const { role, binding, version } = source;
+  if (role !== "station" && role !== "csms") throw new TypeError("source.role is not a role");
+  if (binding !== "json" && binding !== "soap") {
+    throw new TypeError("source.binding is not a binding");
+  }
+  // For an untyped caller that gives every event of an endpoint.
+  if (event.type !== "message-observed") return untraceable("not-a-message");
+
+  const parts = binding === "soap" ? soapParts(event, raw) : jsonParts(event, raw);
+  if ("ok" in parts) return parts;
+  const envelope: Envelope = {
+    timestamp: event.at,
+    transport: binding,
+    direction:
+      (role === "station") === (event.direction === "outgoing") ? "cp-to-csms" : "csms-to-cp",
+    ocppVersion: version,
+    chargePointId: event.identity ?? source.identity,
+    meta: { ocppTs: metaOf(event, source, raw) },
+  };
+  return toRecord(envelope, parts);
+}
+
+function jsonParts(event: ObservedMessage, raw: boolean): Parts | TraceResult {
+  const metadata = metadataParts(event);
+  if (!raw || event.raw === undefined) return metadata;
+  // No type was read: the text is no OCPP message at all.
+  if (event.messageType === undefined) return untraceable("unknown-message-type");
+  const parts = framePartsOf(parse(event.raw));
+  if ("ok" in parts) return parts;
+  // Only the session knows the action of a reply.
+  return { action: metadata.action, ...parts, raw: event.raw };
+}
+
+/**
+ * The id of a SOAP message is that of its envelopes, which `raw` and the logs
+ * of the peer have, and not the one that the session gives to the exchange.
+ */
+function soapParts(event: ObservedMessage, raw: boolean): Parts {
+  return {
+    ...metadataParts(event),
+    messageId:
+      event.addressing &&
+      whole(event.addressing, event.messageType === 2 ? "messageId" : "relatesTo"),
+    ...(raw && event.payload !== undefined && { payload: event.payload }),
+    ...(raw && event.raw !== undefined && { raw: event.raw }),
+  };
+}
+
+function metaOf(
+  event: ObservedMessage,
+  { role, binding }: TraceSource,
+  raw: boolean,
+): Record<string, unknown> {
+  const { direction, verdict, sequence, endpointSequence, connectionId } = event;
+  return {
+    observer: role,
+    // `outgoing` says that the transport took the text, not that the peer has it.
+    direction,
+    verdict: verdictOf(verdict, raw),
+    sequence,
+    ...(endpointSequence !== undefined && { endpointSequence }),
+    ...(connectionId !== undefined && { connectionId }),
+    ...(binding === "soap" && event.messageId !== undefined && { exchangeId: event.messageId }),
+  };
+}
+
+/** The keys of the peer's payload make the paths of a failure: it goes with the content. */
+function verdictOf(verdict: MessageObserved["verdict"], raw: boolean): Record<string, unknown> {
+  const refused = verdict.kind === "refused" ? verdict : undefined;
+  const failure = raw && "failure" in verdict ? verdict.failure : undefined;
+  return {
+    kind: verdict.kind,
+    ...(refused?.reason !== undefined && { reason: refused.reason }),
+    ...(refused?.code !== undefined && { code: refused.code }),
+    ...(failure !== undefined && { failure }),
+  };
+}

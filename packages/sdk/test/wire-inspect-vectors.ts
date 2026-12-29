@@ -30,6 +30,10 @@ export const fidelityVectors = [
 const bound = (text: string, limit: number) =>
   text.length > limit ? `${text.slice(0, limit)}…` : text;
 
+/** The name of a string that is cut, as the metadata gives it. */
+const cut = <Name extends string>(name: Name, text: string | undefined, limit: number) =>
+  text !== undefined && text.length > limit ? { cut: [name] } : {};
+
 /** What the inspector should report, derived from the codec itself. */
 export function expectedMetadata(raw: string, version: Version): WireObservationMetadata {
   const result = decodeFrame(raw, { version });
@@ -38,17 +42,22 @@ export function expectedMetadata(raw: string, version: Version): WireObservation
     return {
       ...(messageType === undefined ? {} : { messageType }),
       ...(messageId === undefined ? {} : { messageId: bound(messageId, 36) }),
+      ...cut("messageId", messageId, 36),
       diagnostic: reason,
     };
   }
   const [messageType, messageId] = result.frame;
   if (messageType === 2) {
     const action = result.frame.length === 5 ? result.frame[3] : result.frame[2];
-    return { messageType, messageId, action: bound(action, 64) };
+    return { messageType, messageId, action: bound(action, 64), ...cut("action", action, 64) };
   }
-  if (messageType === 6) return { messageType, messageId, action: bound(result.frame[2], 64) };
+  if (messageType === 6) {
+    const action = result.frame[2];
+    return { messageType, messageId, action: bound(action, 64), ...cut("action", action, 64) };
+  }
   if (messageType === 4 || messageType === 5) {
-    return { messageType, messageId, errorCode: bound(result.frame[2], 64) };
+    const code = result.frame[2];
+    return { messageType, messageId, errorCode: bound(code, 64), ...cut("errorCode", code, 64) };
   }
   return { messageType, messageId };
 }

@@ -43,6 +43,16 @@
         "@open-ocpp-stack/ocpp-ts": "0.0.1-alpha.9",
       },
     },
+    "packages/trace": {
+      "name": "@open-ocpp-stack/ocpp-ts-trace",
+      "version": "0.0.1-alpha.9",
+      "devDependencies": {
+        "@open-ocpp-stack/ocpp-ts": "workspace:*",
+      },
+      "peerDependencies": {
+        "@open-ocpp-stack/ocpp-ts": "0.0.1-alpha.9",
+      },
+    },
   },
   "packages": {
     "@andrewbranch/untar.js": ["@andrewbranch/untar.js@1.0.4", "", {}, "sha512-pVXSwPsLuw8IGLo2Di0EaOfsk+ntVvpkk942J/sHYIkwvtKUakEcPh7HBgZ6tuimgzKSEHgCvO4XgQ05DEbwDw=="],
@@ -132,6 +142,8 @@
     "@open-ocpp-stack/ocpp-ts": ["@open-ocpp-stack/ocpp-ts@workspace:packages/sdk"],
 
     "@open-ocpp-stack/ocpp-ts-soap": ["@open-ocpp-stack/ocpp-ts-soap@workspace:packages/soap"],
+
+    "@open-ocpp-stack/ocpp-ts-trace": ["@open-ocpp-stack/ocpp-ts-trace@workspace:packages/trace"],
 
     "@oxc-parser/binding-android-arm-eabi": ["@oxc-parser/binding-android-arm-eabi@0.162.0", "", { "os": "android", "cpu": "arm" }, "sha512-zQPzW27l3cG4C35bgQRErvfJnpeeO3A0Aj8raXQMH7619SS+Wjlg+m3hB2QQXGPrGP+ea3ZyAI9YLwXcwP3aBA=="],
 

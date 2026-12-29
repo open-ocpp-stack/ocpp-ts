@@ -6,8 +6,8 @@ or receives, and gets back an observation: who sent the frame, its size and the
 envelope metadata the [OCPP-J codec](ocpp-j-codec.md) reads from it. The
 inspector never sends, changes or blocks anything, and it never throws.
 
-Native endpoint and RPC events are tracked by #28, Open OCPP Trace export by
-#37 and gateway integration by #36.
+Native endpoint and RPC events are tracked by #28 and gateway integration by
+#36. The export to Open OCPP Trace is [a package of its own](#open-ocpp-trace-v11-mapping).
 
 ## What is observed
 
@@ -103,6 +103,7 @@ A `WireObservation` holds:
 - `action`: on a CALL (element 2, or element 3 of the signed 5-element form,
   P4 §7.1) and on a SEND;
 - `errorCode`: on a CALLERROR and a CALLRESULTERROR;
+- `cut`: which of `messageId`, `action` and `errorCode` were cut, absent when none was;
 - `diagnostic`: the codec's refusal reason (`invalid-json`,
   `invalid-message-id`, ...), set iff `decodeFrame` refused the frame.
 
@@ -110,7 +111,8 @@ These strings come from the peer, so each is bounded: a `messageId` beyond the
 36 UTF-16 code units of a message id (J16 §4.1.4, P4 §4.1.4), which only a
 refused frame can carry, and an `action` or `errorCode` beyond 64, are cut to
 those code units and marked with `…`, one more code unit. A surrogate pair
-across the cut is left out whole. A string within its limit is kept as it was read. The 36
+across the cut is left out whole. A string within its limit is kept as it was read: it may end with `…` too, so `cut`,
+and not the mark, tells a cut string. The 36
 are those of a `refused-frame` event, and the 64 those of the action names in
 the messages of the validator, an implementation policy.
 
@@ -371,7 +373,9 @@ apart.
 are JSON lines described by `schema/trace-v1.schema.json` in that repository;
 the schema allows extra properties. A `WireObservation` holds what a mapper
 needs to write a version 1.1 record. This contract has no dependency on any
-Trace SDK: the mapping and the export are tracked by #37.
+Trace SDK. `traceObservation` of the optional package
+[`@open-ocpp-stack/ocpp-ts-trace`](../packages/trace/README.md) writes the record, and
+`traceMessage` that of a message observed by an endpoint or a session.
 
 | Trace field                          | Required | Source in `WireObservation`                     | Notes                                                                |
 | ------------------------------------ | -------- | ----------------------------------------------- | -------------------------------------------------------------------- |
@@ -379,19 +383,21 @@ Trace SDK: the mapping and the export are tracked by #37.
 | `timestamp`                          | yes      | `timestamp`                                     | `date-time`                                                          |
 | `transport`                          | yes      | constant                                        | `json` or `soap`; always `json` here                                 |
 | `direction`                          | yes      | `direction`                                     | `station-to-csms` to `cp-to-csms`, `csms-to-station` to `csms-to-cp` |
-| `messageType`                        | yes      | `metadata.messageType`                          | 2 to `CALL`, 3 to `CALLRESULT`, 4 to `CALLERROR`; see the gaps below |
+| `messageType`                        | yes      | `metadata.messageType`                          | 2 to `CALL`, 3 to `CALLRESULT`, 4 to `CALLERROR`; see below          |
 | `ocppVersion`                        | no       | `version`                                       |                                                                      |
 | `chargePointId`                      | no       | `connection.chargePointId`                      | Only when the caller supplies it                                     |
 | `connectorId`                        | no       | none                                            | Payload-level, not derivable from the envelope                       |
-| `messageId`                          | no       | `metadata.messageId`                            | Cut beyond 36 code units; see the gaps below                         |
-| `action`                             | no       | `metadata.action`                               | CALL only; cut beyond 64 code units; see the gaps below              |
+| `messageId`                          | no       | `metadata.messageId`                            | Cut beyond 36 code units; see below                                  |
+| `action`                             | no       | `metadata.action`                               | CALL only; cut beyond 64 code units; see below                       |
 | `payload`                            | no       | `decoded`, or `raw` decoded by the mapper       | Decoded or raw capture only                                          |
-| `error.code`                         | no       | `metadata.errorCode`                            | Cut beyond 64 code units; see the gaps below                         |
+| `error.code`                         | no       | `metadata.errorCode`                            | Cut beyond 64 code units; see below                                  |
 | `error.description`, `error.details` | no       | `decoded`, or `raw` decoded by the mapper       | Decoded or raw capture only                                          |
 | `raw`                                | no       | `raw`                                           | Verbatim; must decode to the record's other fields                   |
 | `meta`                               | no       | `encoding`, `connection`, `metadata.diagnostic` |                                                                      |
 
-### Gaps for #37
+### What a mapper must know
+
+The package follows these rules; another mapper has to.
 
 - Message types 5 (CALLRESULTERROR) and 6 (SEND) have no Trace `messageType`
   value: these observations cannot be written as v1.1 records.
@@ -408,11 +414,11 @@ Trace SDK: the mapping and the export are tracked by #37.
   outside 2 to 4.
 - A truncated or metadata-only observation must omit `raw`, and `payload`
   with it, because a record's `raw` must decode to the record's fields.
-- A `messageId`, `action` or `errorCode` cut and marked with `…` no longer
+- A `messageId`, `action` or `errorCode` that `metadata.cut` names no longer
   matches `raw`: a mapper must take that field from `raw`, or omit `raw`, as
   for a truncated observation.
 - `action` on a CALLRESULT or a CALLERROR needs correlation with the CALL,
-  which the stateless inspector does not do (#28, #37).
+  which the stateless inspector does not do: a `message-observed` event has it.
 - The signed CALL of OCPP 2.0.1 and 2.1 (P4-201/P4-21 §7.1,
   `SignedCallFrame` in `packages/sdk/src/wire/frames.ts`) has 5 elements:
   element 2 is the extension object, element 3 the `-Signed` action that

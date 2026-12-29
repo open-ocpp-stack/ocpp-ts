@@ -16,7 +16,10 @@ const sdkEvidence = [
   "docs/interop/evidence/legacy-json/**",
 ];
 
-// The SOAP package's tests run on the SDK's sources, as its type check does
+// The reference traces of Open OCPP Trace, checked against their digests.
+const traceCorpus = ["packages/trace/test/fixtures/open-ocpp-trace/{fixtures,schema}/**"];
+
+// The tests of the SOAP and trace packages run on the SDK's sources, as its type check does
 // (tsconfig.json `paths`): one copy of each class, whose `instanceof` holds.
 const sdkSources = [
   "lab",
@@ -24,8 +27,11 @@ const sdkSources = [
   "rpc",
   "rpc/testing",
   "rpc/transport",
+  "transports/memory",
   "validation",
   "validation/v16",
+  "validation/v21",
+  "wire",
 ].map((entry) => ({
   find: new RegExp(`^@open-ocpp-stack/ocpp-ts/${entry.replace("/", "\\/")}$`),
   replacement: new URL(
@@ -34,9 +40,15 @@ const sdkSources = [
   ).pathname,
 }));
 
+// The examples of the trace package import both packages by name.
+const packageSources = [
+  { find: "@open-ocpp-stack/ocpp-ts-soap/transport", path: "packages/soap/src/transport.ts" },
+  { find: "@open-ocpp-stack/ocpp-ts-trace", path: "packages/trace/src/index.ts" },
+].map(({ find, path }) => ({ find, replacement: new URL(path, import.meta.url).pathname }));
+
 export default defineConfig({
-  resolve: { alias: sdkSources },
-  fmt: { ignorePatterns: [...pinnedSchemas, ...sdkEvidence] },
+  resolve: { alias: [...sdkSources, ...packageSources] },
+  fmt: { ignorePatterns: [...pinnedSchemas, ...sdkEvidence, ...traceCorpus] },
   // The rules on promises read the types: a promise that nobody handles loses its
   // failure.
   lint: {
@@ -78,7 +90,11 @@ export default defineConfig({
       // @vitest/coverage-v8 needs the version of the Vitest inside vite-plus:
       // update both together.
       provider: "v8",
-      include: ["packages/sdk/src/**/*.ts", "packages/soap/src/**/*.ts"],
+      include: [
+        "packages/sdk/src/**/*.ts",
+        "packages/soap/src/**/*.ts",
+        "packages/trace/src/**/*.ts",
+      ],
       exclude: [
         "packages/sdk/src/model/generated/**",
         "packages/sdk/src/validation/generated/**",

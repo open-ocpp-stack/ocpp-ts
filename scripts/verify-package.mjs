@@ -1387,5 +1387,6 @@ try {
 } finally {
   rmSync(scratch, { recursive: true, force: true });
 }
-// The opt-in SOAP package, beside the JSON-only consumers checked above.
+// The opt-in packages, beside the JSON-only consumers checked above.
 console.log(run(process.execPath, ["scripts/verify-soap-package.mjs"]));
+console.log(run(process.execPath, ["scripts/verify-trace-package.mjs"]));

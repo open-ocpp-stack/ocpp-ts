@@ -38,6 +38,10 @@
     "packages/soap": {
       "entry": ["src/index.ts", "src/v16.ts", "src/transport.ts", "test/**/*.test.ts"],
       "project": ["src/**/*.ts", "test/**/*.ts"]
+    },
+    "packages/trace": {
+      "entry": ["src/index.ts", "test/**/*.{test,types}.ts"],
+      "project": ["src/**/*.ts", "test/**/*.ts"]
     }
   }
 }

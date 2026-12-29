@@ -64,7 +64,9 @@ nothing else catches either.
 [rpc](docs/rpc.md#compatibility)), `transports/memory`; each is a public entry
 point in `packages/sdk/package.json` `exports`, and `model` and `validation`
 also export one subpath per edition (`./model/v16`). `json-schema` is internal
-and not exported. See [validation](docs/validation.md) for the payload
+and not exported. `packages/soap` and `packages/trace` are optional packages with the SDK as a peer: the SDK never
+imports them, and `packages/trace` imports only its types
+([ADR 0025](docs/decisions/0025-optional-trace-package.md)). See [validation](docs/validation.md) for the payload
 checks and their error codes, and [wire inspection](docs/wire-inspection.md) for
 passive relays.
 

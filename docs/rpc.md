@@ -1946,7 +1946,8 @@ console.log(trace[1]);
 
 - `action` is that of a CALL or a SEND, or that of the CALL that a reply answers when the session
   knows it. It and `errorCode` may be any string of the peer: they are cut after 64 UTF-16 code
-  units and marked with `…`.
+  units and marked with `…`. `cut` names those of `messageId`, `action` and `errorCode` that were cut,
+  and is absent when none was: a string of the peer may end with `…` of itself.
 - `verdict.kind` is `valid`; `tolerated` when validation refuses the message and the session went on
   with it, for a [compatibility rule](#compatibility) or a [relaxed validation](#relaxed-validation);
   `refused`; or `unchecked` when the session gave no verdict: a copy of a CALL, a CALLRESULT or a
@@ -1966,7 +1967,7 @@ console.log(trace[1]);
   every other event. The ids of WS-Addressing are in `addressing`, with both options: `messageId` is
   the `MessageID` of the envelope, and `relatesTo` its `RelatesTo`, the `MessageID` of the request
   that a response or a Fault answers. The peer chooses its own: each is cut after 512 UTF-16 code
-  units and marked with `…`. The match with the logs of the peer is by these ids.
+  units and marked with `…`, and `addressing.cut` names it. The match with the logs of the peer is by these ids.
 - On SOAP too, `payload` is the payload that the session decoded, of a request or of a response, with
   `"raw"` only: a copy, frozen at every depth. On OCPP-J there is none: `JSON.parse(raw)` gives it.
   A Fault has no `payload`: its code is the `errorCode`, and its Reason and its details are in `raw`

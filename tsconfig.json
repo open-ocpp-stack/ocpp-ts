@@ -18,8 +18,13 @@
       "@open-ocpp-stack/ocpp-ts/rpc": ["./packages/sdk/src/rpc/index.ts"],
       "@open-ocpp-stack/ocpp-ts/rpc/testing": ["./packages/sdk/src/rpc/testing.ts"],
       "@open-ocpp-stack/ocpp-ts/rpc/transport": ["./packages/sdk/src/rpc/transport.ts"],
+      "@open-ocpp-stack/ocpp-ts/transports/memory": ["./packages/sdk/src/transports/memory.ts"],
       "@open-ocpp-stack/ocpp-ts/validation": ["./packages/sdk/src/validation/index.ts"],
-      "@open-ocpp-stack/ocpp-ts/validation/v16": ["./packages/sdk/src/validation/v16.ts"]
+      "@open-ocpp-stack/ocpp-ts/validation/v16": ["./packages/sdk/src/validation/v16.ts"],
+      "@open-ocpp-stack/ocpp-ts/validation/v21": ["./packages/sdk/src/validation/v21.ts"],
+      "@open-ocpp-stack/ocpp-ts/wire": ["./packages/sdk/src/wire/index.ts"],
+      "@open-ocpp-stack/ocpp-ts-soap/transport": ["./packages/soap/src/transport.ts"],
+      "@open-ocpp-stack/ocpp-ts-trace": ["./packages/trace/src/index.ts"]
     }
   },
   "include": ["packages/**/*.ts"],
