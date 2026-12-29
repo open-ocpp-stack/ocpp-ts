@@ -108,11 +108,12 @@ test("the workflow gives the script its event and the repository variable", () =
   );
   expect(workflow).toContain("EVENT: ${{ github.event_name }}");
   expect(workflow).toContain("NPM_RELEASES: ${{ vars.NPM_RELEASES }}");
-  // The SDK first: the SOAP package has it as a peer.
+  // The SDK first: the others have it as a peer.
   const tarballs = [...workflow.matchAll(/\$OCPP_PACK_DIR\/(\S+)-\$VERSION\.tgz/g)];
   expect(tarballs.map(([, name]) => name)).toEqual([
     "open-ocpp-stack-ocpp-ts",
     "open-ocpp-stack-ocpp-ts-soap",
+    "open-ocpp-stack-ocpp-ts-trace",
   ]);
 });
 

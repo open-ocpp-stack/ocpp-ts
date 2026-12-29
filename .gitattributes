@@ -1,2 +1,3 @@
 packages/sdk/schemas/** -text
 packages/sdk/derived-schemas/** -text
+packages/trace/test/fixtures/open-ocpp-trace/** -text

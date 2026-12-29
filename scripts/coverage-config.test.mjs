@@ -98,6 +98,7 @@ test("the measured files are the ones patch-coverage.mjs expects", () => {
 test("a file outside the scope is not a source", () => {
   expect(isSource("packages/sdk/src/index.ts")).toBe(true);
   expect(isSource("packages/soap/src/codec.ts")).toBe(true);
+  expect(isSource("packages/trace/src/index.ts")).toBe(true);
   expect(isSource("packages/soap/test/codec.test.ts")).toBe(false);
   expect(isSource("packages/sdk/test/index.ts")).toBe(false);
   expect(isSource("other/packages/sdk/src/index.ts")).toBe(false);

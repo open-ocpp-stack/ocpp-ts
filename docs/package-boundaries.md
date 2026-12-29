@@ -44,6 +44,10 @@ the SDK imports it. Its codec (the root and `/v16`) imports the SDK for types on
 transport, `/transport` (`createSoapCsms`, `createSoapStation`), loads `/rpc/transport`
 at run time and nothing else of the SDK (ADR 0017, amendment). Its transport opens sessions through the
 [transport SPI](transport-spi.md), `/rpc/transport`, which names no SOAP type. Toolkit will provide application-facing helpers.
+The mapping to Open OCPP Trace is a third package,
+`@open-ocpp-stack/ocpp-ts-trace` ([README](../packages/trace/README.md),
+[ADR 0025](decisions/0025-optional-trace-package.md)): it has no dependency, takes the SDK as a
+peer for its types only, and neither the SDK nor the SOAP package names it.
 [`/lab`](lab.md) exposes opt-in raw test operations, over WebSocket and HTTP: it reaches the WebSocket
 adapter contract, the ports and the bounded HTTP body reader, never an endpoint, a session, a schema set or a
 nominal transport, and no other module reaches it. The viewer, simulator and TCK are
@@ -248,6 +252,10 @@ is a type), and
 runs an exchange, the channel, and a station calling a CSMS through `/transport`, from a clean Node.js consumer with both tarballs.
 It compiles a strict consumer of both packages with each supported TypeScript, with
 NodeNext and with Bundler resolution, and reads the declarations that each emits.
+
+`scripts/verify-trace-package.mjs`, which runs after it, packs the trace package, checks its file
+allowlist and that none of its modules loads the SDK, and runs the two trace examples from clean
+Node.js and Bun consumers of the three tarballs.
 
 ## Verification
 

@@ -2,8 +2,9 @@
 
 ## Supported versions
 
-The SDK (`@open-ocpp-stack/ocpp-ts`) and its SOAP package
-(`@open-ocpp-stack/ocpp-ts-soap`) are in alpha. Only the latest `0.0.1-alpha.N`
+The SDK (`@open-ocpp-stack/ocpp-ts`), its SOAP package
+(`@open-ocpp-stack/ocpp-ts-soap`) and its trace package
+(`@open-ocpp-stack/ocpp-ts-trace`) are in alpha. Only the latest `0.0.1-alpha.N`
 prerelease gets security fixes, in the next prerelease. Older ones are not patched.
 
 ## Report a vulnerability
@@ -29,7 +30,7 @@ no response time is guaranteed.
 
 ## Scope
 
-In scope: the code of both packages, such as
+In scope: the code of these packages, such as
 
 - a peer that gets past the authentication or the TLS checks of a security profile;
 - a message that exhausts memory or CPU in spite of the documented limits;

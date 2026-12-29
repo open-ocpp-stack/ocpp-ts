@@ -1,7 +1,10 @@
 # Open OCPP Stack TypeScript
 
 The monorepo contains the independently consumable TypeScript SDK in `packages/sdk`,
-and its opt-in OCPP-S codec in `packages/soap` ([SOAP codec](docs/soap.md)).
+its opt-in OCPP-S codec in `packages/soap` ([SOAP codec](docs/soap.md)), and an opt-in
+mapping of the messages it observes to
+[Open OCPP Trace](https://github.com/open-ocpp-trace/specification) records in
+[`packages/trace`](packages/trace/README.md), not on npm yet.
 The SDK supports Node.js 22.13+ within 22.x, Node.js 24.x and 26.x, and Bun
 1.5.0. The workspace and CI pin Node.js 26.15.1 for builds and tooling.
 

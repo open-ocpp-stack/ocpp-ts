@@ -80,15 +80,16 @@ For a package change that should ship in a later release, run
 preparing a release, `mise exec -- bun run changeset:version` applies the
 queued version bumps, including to the private alpha SDK. It leaves the alpha
 series: a `minor` bump of `0.0.1-alpha.1` gives `0.1.0`. While the SDK stays in
-that series, write the next `0.0.1-alpha.N` by hand in both `package.json` files
-afterwards, and in the peer range of the SOAP package, then refresh `bun.lock` with `bun install`. The root changelog
+that series, write the next `0.0.1-alpha.N` by hand in every `package.json` file of `packages/`
+afterwards, and in the peer range of the SOAP and trace packages, then refresh `bun.lock` with `bun install`. The root changelog
 is maintained by hand in Keep a Changelog format. Update it in the release
 change alongside the version bump.
 
 ### Publishing a prerelease
 
-A `0.0.1-alpha.N` prerelease is a tag and a GitHub prerelease of both packages,
-`@open-ocpp-stack/ocpp-ts` and `@open-ocpp-stack/ocpp-ts-soap`, in one version. The owner
+A `0.0.1-alpha.N` prerelease is a tag and a GitHub prerelease of three packages,
+`@open-ocpp-stack/ocpp-ts`, `@open-ocpp-stack/ocpp-ts-soap` and
+`@open-ocpp-stack/ocpp-ts-trace`, in one version. The owner
 enabled npm releases on 2026-12-27: it goes to npm under the `next` dist-tag,
 not `latest` (#338); the stable release is #41. The SOAP package
 stays an install of its own, but is released with the SDK, so that a consumer can
@@ -100,9 +101,9 @@ documented yet
 
 The `Release` workflow (`.github/workflows/release.yml`) builds from a clean
 install on a commit that must be on `main`, runs `check`, `test`, `build` and
-`package:verify`, and keeps the two verified tarballs with their evidence (commit,
+`package:verify`, and keeps the verified tarballs with their evidence (commit,
 `sha512` integrity, `sha256`, size and file list; `evidence.json` for the SDK,
-`evidence-soap.json` for the SOAP package) as the artifact
+`evidence-soap.json` and `evidence-trace.json` for the others) as the artifact
 `release-<version>` for 90 days. For a public repository, npm
 [generates a provenance statement](https://docs.npmjs.com/trusted-publishers) when a
 version comes from trusted publishing. The first version, published by hand, has none:
@@ -123,32 +124,46 @@ Do not run that workflow again on it, and do not move the tag.
 
 #### Every npm release after the first
 
-1. Merge the release pull request (the version in both
-   `package.json` files, the peer range of the SOAP package and `bun.lock`, CHANGELOG), and push the tag `v0.0.1-alpha.N` of its commit
+1. Merge the release pull request (the version in every
+   `package.json` file of `packages/`, the peer range of the SOAP and trace packages and `bun.lock`, CHANGELOG), and push the tag `v0.0.1-alpha.N` of its commit
    on `main`. `scripts/check-release-tag.mjs` refuses a tag that is not the
-   prerelease of both manifests.
-2. The workflow stages the two tarballs, the SDK first, with `npm stage publish` under `next`,
+   prerelease of every manifest.
+2. The workflow stages the tarballs, the SDK first, with `npm stage publish` under `next`,
    through trusted publishing: no token.
 3. Check each staged tarball against its evidence, then approve it with 2FA, the SDK
-   first, since the SOAP package has it as a peer:
+   first, since the others have it as a peer:
 
    ```sh
-   npm stage list @open-ocpp-stack/ocpp-ts        # then @open-ocpp-stack/ocpp-ts-soap
+   npm stage list @open-ocpp-stack/ocpp-ts        # then ocpp-ts-soap and ocpp-ts-trace
    npm stage download <stage-id>   # its sha512 must be the evidence's integrity
    npm stage approve <stage-id>    # or reject it: npm stage reject <stage-id>
    ```
 
 The approval does not move `latest`, which `npm install` takes without a tag. The owner
-decides when to move it, by hand and with 2FA, for both packages:
+decides when to move it, by hand and with 2FA, for every package:
 
 ```sh
 npm dist-tag add @open-ocpp-stack/ocpp-ts@0.0.1-alpha.N latest
 npm dist-tag add @open-ocpp-stack/ocpp-ts-soap@0.0.1-alpha.N latest
+npm dist-tag add @open-ocpp-stack/ocpp-ts-trace@0.0.1-alpha.N latest
 ```
 
 A version that is staged but not approved is not on npm: a second run of the
 same tag stages it again, the SDK's too when only the SOAP one failed. Reject the
 stale one.
+
+#### The first version of another package
+
+`@open-ocpp-stack/ocpp-ts-trace` is not on npm yet, so the workflow cannot stage it. Its first
+version is published by hand, before the tag of that release:
+
+1. Merge the release pull request, and run the workflow by hand on `main`.
+2. Check the `sha512` of the trace tarball against `evidence-trace.json`, and publish that file from an
+   npm account with 2FA:
+   `npm publish open-ocpp-stack-ocpp-ts-trace-0.0.1-alpha.N.tgz --tag next --access public`.
+3. Push the tag of the same commit. The workflow stages the SDK and the SOAP package, and
+   passes for the trace package only if npm serves the bytes it rebuilds.
+4. When the next release is ready, add the trusted publisher of the package, as in step 5 below.
 
 #### The first npm release (bootstrap)
 

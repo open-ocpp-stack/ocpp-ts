@@ -1,6 +1,6 @@
 name: Release
-# Builds and verifies a 0.0.1-alpha.N prerelease of the SDK and of its SOAP
-# package, one version for both. It sends nothing to npm unless the repository
+# Builds and verifies a 0.0.1-alpha.N prerelease of the SDK and of its SOAP and
+# trace packages, one version for all. It sends nothing to npm unless the repository
 # variable NPM_RELEASES is `enabled`: it then stages each tarball under the `next` dist-tag (#338), never `latest`: the stable release is
 # #41.
 #
@@ -58,7 +58,7 @@ jobs:
       - run: |
           test "$(mise exec -- node --version)" = "v26.15.1"
           test "$(mise exec -- bun --version)" = "1.5.0"
-      - name: Check that the tag is the prerelease of both manifests
+      - name: Check that the tag is the prerelease of every manifest
         id: version
         env:
           EVENT: ${{ github.event_name }}
@@ -75,7 +75,7 @@ jobs:
       - run: mise exec -- bun run check
       - run: mise exec -- bun run test
       - run: mise exec -- bun run build
-      # package:verify packs both packages, installs the tarballs in Node and Bun
+      # package:verify packs every package, installs the tarballs in Node and Bun
       # consumers, and copies them to OCPP_PACK_DIR: the bytes staged below are
       # the bytes it verified.
       - name: Verify the tarballs in external Node and Bun projects
@@ -98,6 +98,9 @@ jobs:
           mise exec -- node scripts/release-npm.mjs \
             "$OCPP_PACK_DIR/open-ocpp-stack-ocpp-ts-soap-$VERSION.tgz" "$VERSION" \
             "$OCPP_PACK_DIR/evidence-soap.json"
+          mise exec -- node scripts/release-npm.mjs \
+            "$OCPP_PACK_DIR/open-ocpp-stack-ocpp-ts-trace-$VERSION.tgz" "$VERSION" \
+            "$OCPP_PACK_DIR/evidence-trace.json"
       # The internal record of the release while npm has no provenance for it:
       # the commit, the digests and the files of each tarball, and the tarballs.
       - name: Keep the tarballs and their evidence

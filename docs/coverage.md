@@ -9,7 +9,7 @@ property tests set their own timeout.
 
 ## What is measured
 
-Every `.ts` file of `packages/sdk/src` and `packages/soap/src`, imported by a test
+Every `.ts` file of `packages/sdk/src`, `packages/soap/src` and `packages/trace/src`, imported by a test
 or not, except `packages/sdk/src/model/generated/`, `packages/sdk/src/validation/generated/`
 and `packages/soap/src/generated/`. Another folder named `generated` is
 measured. Not measured:
@@ -70,7 +70,7 @@ functions on, a threshold of 99.5 lets one untested function pass.
   `vite.config.ts` that states its reason. Do not write a test that checks nothing
   only to keep a figure.
 
-What hides code is refused in `packages/sdk/src` and `packages/soap/src`, where it would hide it from both
+What hides code is refused in these three folders, where it would hide it from both
 gates: the comments (`v8 ignore`, `c8 ignore`, `istanbul ignore`,
 `node:coverage`, an inline `sourceMappingURL`) and the word `vitest`, because the
 report drops a block under `import.meta.vitest`.
@@ -83,7 +83,7 @@ git fetch origin main
 mise exec -- node scripts/patch-coverage.mjs origin/main
 ```
 
-The second check compares commits: commit the changes of `packages/sdk/src` and `packages/soap/src` first,
+The second check compares commits: commit the changes of the sources first,
 then run the tests again if they changed. The report is in `coverage/`, which Git
 ignores; open `coverage/lcov-report/index.html` to see the lines.
 

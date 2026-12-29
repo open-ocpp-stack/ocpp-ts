@@ -1,4 +1,4 @@
-// Describes the verified tarball of a package, the SDK or the SOAP one, and sends nothing to npm by default. Once
+// Describes the verified tarball of a package of PACKAGES, and sends nothing to npm by default. Once
 // the owner has opened npm to releases, a tag stages that tarball under `next`,
 // or checks that a version already on npm is that tarball (#338). Writes the
 // release evidence in every case.
