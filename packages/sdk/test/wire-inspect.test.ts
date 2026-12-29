@@ -183,6 +183,24 @@ describe("createWireInspector bounds the peer's strings", () => {
     expect(errorCode).toBe(`${"A".repeat(63)}…`);
     for (const bounded of [messageId, errorCode]) expect(bounded).not.toMatch(/\p{Surrogate}/u);
   });
+
+  // The mark alone is ambiguous: a peer may end a string with `…`, at any length.
+  it("names the strings it cut, and no other that ends with the mark", () => {
+    const cutOf = (frame: unknown[]) => metadataOf(JSON.stringify(frame)).cut;
+    expect(cutOf([2, `${id36}x`, "Heartbeat", {}])).toEqual(["messageId"]);
+    expect(cutOf([2, `${"i".repeat(35)}😀`, "Heartbeat", {}])).toEqual(["messageId"]);
+    expect(cutOf([2, `${id36}…`, "Heartbeat", {}])).toEqual(["messageId"]);
+    expect(cutOf([2, "a1", `${"A".repeat(63)}😀`, {}])).toEqual(["action"]);
+    expect(cutOf([4, "a1", `${name64}x`, "", {}])).toEqual(["errorCode"]);
+    expect(cutOf([4, "a1", `${"A".repeat(63)}…`, "", {}])).toBeUndefined();
+    const own = metadataOf(JSON.stringify([2, `${"i".repeat(35)}…`, `${"A".repeat(63)}…`, {}]));
+    expect(own).toStrictEqual({
+      messageType: 2,
+      messageId: `${"i".repeat(35)}…`,
+      action: `${"A".repeat(63)}…`,
+    });
+    expect(Object.isFrozen(cutOf([2, "a1", `${name64}x`, {}]))).toBe(true);
+  });
 });
 
 describe("createWireInspector observation", () => {

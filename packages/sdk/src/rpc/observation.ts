@@ -2,7 +2,7 @@
 import { deepFreeze } from "../model/deep-freeze.js";
 import type { ProtocolProfile } from "../model/index.js";
 import type { ValidationFailure } from "../validation/index.js";
-import { boundId, boundText } from "../wire/frames.js";
+import { boundId, boundText, cutOf, maxMessageIdLength } from "../wire/frames.js";
 import type { DiagnosticReason } from "../wire/index.js";
 import { messageTypes } from "./events.js";
 import type { MessageVerdict, SessionEvent, SessionEvents } from "./events.js";
@@ -106,14 +106,18 @@ function attempt<T>(read: () => T): T | undefined {
   }
 }
 
+const stringOf = (value: unknown) => (typeof value === "string" ? value : undefined);
+
 /** The ids of an envelope, bounded. One that is no string is left out. */
 function addressingOf({ addressing }: MessageEnvelope): Pick<MessageObserved, "addressing"> {
   if (!addressing) return {};
-  const { messageId, relatesTo } = addressing;
+  const messageId = stringOf(addressing.messageId);
+  const relatesTo = stringOf(addressing.relatesTo);
   return {
     addressing: Object.freeze({
-      ...(typeof messageId === "string" && { messageId: boundText(messageId, MAX_URI_LENGTH) }),
-      ...(typeof relatesTo === "string" && { relatesTo: boundText(relatesTo, MAX_URI_LENGTH) }),
+      ...(messageId !== undefined && { messageId: boundText(messageId, MAX_URI_LENGTH) }),
+      ...(relatesTo !== undefined && { relatesTo: boundText(relatesTo, MAX_URI_LENGTH) }),
+      ...cutOf(["messageId", messageId, MAX_URI_LENGTH], ["relatesTo", relatesTo, MAX_URI_LENGTH]),
     }),
   };
 }
@@ -136,6 +140,11 @@ export function createObserver(
       ...(messageId !== undefined && { messageId: boundId(messageId) }),
       ...(action !== undefined && { action: boundText(action, MAX_NAME_LENGTH) }),
       ...(code !== undefined && { errorCode: boundText(code, MAX_NAME_LENGTH) }),
+      ...cutOf(
+        ["messageId", messageId, maxMessageIdLength],
+        ["action", action, MAX_NAME_LENGTH],
+        ["errorCode", code, MAX_NAME_LENGTH],
+      ),
       ...(observation === "raw" && raw !== undefined && { raw }),
       ...(envelope && attempt(() => addressingOf(envelope))),
       ...(envelope && observation === "raw" && attempt(() => payloadOf(envelope))),

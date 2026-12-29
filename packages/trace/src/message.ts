@@ -2,7 +2,6 @@ import type { Binding, Role, Version } from "@open-ocpp-stack/ocpp-ts/model";
 import type { EndpointEvent, SessionEvent } from "@open-ocpp-stack/ocpp-ts/rpc";
 
 import {
-  ADDRESSING_LIMIT,
   framePartsOf,
   metadataParts,
   parse,
@@ -93,10 +92,11 @@ function jsonParts(event: ObservedMessage, raw: boolean): Parts | TraceResult {
  * of the peer have, and not the one that the session gives to the exchange.
  */
 function soapParts(event: ObservedMessage, raw: boolean): Parts {
-  const { messageId, relatesTo } = event.addressing ?? {};
   return {
     ...metadataParts(event),
-    messageId: whole(event.messageType === 2 ? messageId : relatesTo, ADDRESSING_LIMIT),
+    messageId:
+      event.addressing &&
+      whole(event.addressing, event.messageType === 2 ? "messageId" : "relatesTo"),
     ...(raw && event.payload !== undefined && { payload: event.payload }),
     ...(raw && event.raw !== undefined && { raw: event.raw }),
   };

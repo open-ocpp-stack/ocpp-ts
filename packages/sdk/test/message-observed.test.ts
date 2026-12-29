@@ -325,7 +325,12 @@ describe.each(["1.6", "2.0.1", "2.1"] as const)("the verdict on a CALL, on %s", 
       ],
       [
         [2, "a", "X".repeat(65), {}],
-        { ...incoming, action: cut, verdict: { kind: "refused", code: "NotImplemented" } },
+        {
+          ...incoming,
+          action: cut,
+          cut: ["action"],
+          verdict: { kind: "refused", code: "NotImplemented" },
+        },
         "NotImplemented",
       ],
       [
@@ -348,6 +353,7 @@ describe.each(["1.6", "2.0.1", "2.1"] as const)("the verdict on a CALL, on %s", 
           messageType: 4,
           messageId: "a",
           action,
+          ...("cut" in expected && { cut: expected.cut }),
           errorCode,
           raw: station.written.at(-1),
           ...valid,
@@ -512,8 +518,15 @@ describe.each(["1.6", "2.0.1", "2.1"] as const)("the verdict on a CALL, on %s", 
     expect(station.trace()[0]).toMatchObject({
       messageType: 2,
       messageId: `${"i".repeat(36)}…`,
+      cut: ["messageId"],
       verdict: { kind: "refused", reason: "invalid-message-id" },
     });
+    // An id of the peer that ends with the mark is not a cut one.
+    const own = `${"i".repeat(35)}…`;
+    await station.receive([2, own, "Reset", { type: "?" }]);
+    const told = station.trace().find(({ messageId }) => messageId === own);
+    expect(told).toBeDefined();
+    expect(told).not.toHaveProperty("cut");
   });
 });
 

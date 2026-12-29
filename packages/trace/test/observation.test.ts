@@ -86,5 +86,9 @@ describe("traceObservation", () => {
     expect(recordOf(traceObservation(code))).toMatchObject({ error: {} });
     const id = observe(JSON.stringify([3, "i".repeat(37), {}]));
     expect(recordOf(traceObservation(id))).not.toHaveProperty("messageId");
+    // The peer's own mark, at the bound, is no cut.
+    const own = [`${"i".repeat(35)}…`, `${"A".repeat(63)}…`] as const;
+    const whole = recordOf(traceObservation(observe(JSON.stringify([2, ...own, {}]))));
+    expect([whole.messageId, whole.action]).toEqual(own);
   });
 });

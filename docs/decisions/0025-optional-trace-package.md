@@ -42,6 +42,8 @@ SDK as a peer, for its types only. It is released with the SDK, in the same vers
 - What the format cannot represent gives a reason and no record: a transport event, a SEND, a
   CALLRESULTERROR, a text that is no message, and, with its text, a frame that the record would not
   match in full.
+- A string that the SDK cut is left out of the record. The SDK names those strings in `cut`, so that the
+  package copies none of its bounds and does not guess from the mark `…`.
 - Subscribing, buffering, redaction and storage belong to the application.
 
 ### Consequences

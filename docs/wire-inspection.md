@@ -103,6 +103,7 @@ A `WireObservation` holds:
 - `action`: on a CALL (element 2, or element 3 of the signed 5-element form,
   P4 §7.1) and on a SEND;
 - `errorCode`: on a CALLERROR and a CALLRESULTERROR;
+- `cut`: which of `messageId`, `action` and `errorCode` were cut, absent when none was;
 - `diagnostic`: the codec's refusal reason (`invalid-json`,
   `invalid-message-id`, ...), set iff `decodeFrame` refused the frame.
 
@@ -110,7 +111,8 @@ These strings come from the peer, so each is bounded: a `messageId` beyond the
 36 UTF-16 code units of a message id (J16 §4.1.4, P4 §4.1.4), which only a
 refused frame can carry, and an `action` or `errorCode` beyond 64, are cut to
 those code units and marked with `…`, one more code unit. A surrogate pair
-across the cut is left out whole. A string within its limit is kept as it was read. The 36
+across the cut is left out whole. A string within its limit is kept as it was read: it may end with `…` too, so `cut`,
+and not the mark, tells a cut string. The 36
 are those of a `refused-frame` event, and the 64 those of the action names in
 the messages of the validator, an implementation policy.
 
@@ -412,7 +414,7 @@ The package follows these rules; another mapper has to.
   outside 2 to 4.
 - A truncated or metadata-only observation must omit `raw`, and `payload`
   with it, because a record's `raw` must decode to the record's fields.
-- A `messageId`, `action` or `errorCode` cut and marked with `…` no longer
+- A `messageId`, `action` or `errorCode` that `metadata.cut` names no longer
   matches `raw`: a mapper must take that field from `raw`, or omit `raw`, as
   for a truncated observation.
 - `action` on a CALLRESULT or a CALLERROR needs correlation with the CALL,

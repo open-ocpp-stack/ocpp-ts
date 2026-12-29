@@ -259,6 +259,18 @@ const isLowSurrogate = (unit: number) => unit >= 0xdc00 && unit <= 0xdfff;
  */
 export const boundId = (messageId: string) => boundText(messageId, maxMessageIdLength);
 
+/**
+ * The names of the strings that {@link boundText} cuts, each given with its limit, to
+ * spread in what reports them: the mark alone does not tell a cut string from one
+ * that the peer ended with `…`. Nothing when none is cut.
+ */
+export function cutOf<Name extends string>(
+  ...strings: readonly (readonly [name: Name, text: string | undefined, limit: number])[]
+): { readonly cut?: readonly Name[] } {
+  const cut = strings.filter(([, text, limit]) => text !== undefined && text.length > limit);
+  return cut.length === 0 ? {} : { cut: Object.freeze(cut.map(([name]) => name)) };
+}
+
 /** Expected element count per message type (J16 §4.2.1-4.2.3, P4 §4.2.1-4.2.4). */
 export const arity: Readonly<Record<number, number>> = Object.freeze({
   2: 4,

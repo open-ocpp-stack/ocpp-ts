@@ -1,6 +1,14 @@
 import type { Version } from "../model/index.js";
 import { decodeFrame } from "./decode.js";
-import { ACTION_NAME_LIMIT, boundId, boundText, isVersion, signedCallArity } from "./frames.js";
+import {
+  ACTION_NAME_LIMIT,
+  boundId,
+  boundText,
+  cutOf,
+  isVersion,
+  maxMessageIdLength,
+  signedCallArity,
+} from "./frames.js";
 import type { DecodeResult, DiagnosticReason } from "./frames.js";
 
 /** Who sent the frame, named after the peers (matches the model `Role`). */
@@ -30,6 +38,11 @@ export type WireObservationMetadata = {
   readonly action?: string;
   /** CALLERROR and CALLRESULTERROR only. */
   readonly errorCode?: string;
+  /**
+   * Which of the strings above were cut, absent when none was. A string that ends
+   * with `…` and is not named here is the peer's own.
+   */
+  readonly cut?: readonly ("messageId" | "action" | "errorCode")[];
   /** Set iff `decodeFrame` refused the frame. */
   readonly diagnostic?: DiagnosticReason;
 };
@@ -223,7 +236,10 @@ function scan(text: string, limit: number): Measured {
 }
 
 /** An action or an error code read from the peer, bounded as it is reported. */
-const boundName = (name: string) => boundText(name, ACTION_NAME_LIMIT);
+const boundName = <Field extends "action" | "errorCode">(field: Field, name: string) => ({
+  ...({ [field]: boundText(name, ACTION_NAME_LIMIT) } as Record<Field, string>),
+  ...cutOf([field, name, ACTION_NAME_LIMIT]),
+});
 
 /**
  * Envelope metadata from the codec's verdict; payloads are never copied, and
@@ -236,7 +252,7 @@ function describeFrame(result: DecodeResult<Version>): WireObservationMetadata {
     if (messageType !== undefined) metadata.messageType = messageType;
     if (messageId !== undefined) metadata.messageId = boundId(messageId);
     metadata.diagnostic = reason;
-    return metadata;
+    return { ...metadata, ...cutOf(["messageId", messageId, maxMessageIdLength]) };
   }
   const frame = result.frame;
   switch (frame[0]) {
@@ -245,13 +261,13 @@ function describeFrame(result: DecodeResult<Version>): WireObservationMetadata {
       return {
         messageType: 2,
         messageId: frame[1],
-        action: boundName(frame.length === signedCallArity ? frame[3] : frame[2]),
+        ...boundName("action", frame.length === signedCallArity ? frame[3] : frame[2]),
       };
     case 6:
-      return { messageType: 6, messageId: frame[1], action: boundName(frame[2]) };
+      return { messageType: 6, messageId: frame[1], ...boundName("action", frame[2]) };
     case 4:
     case 5:
-      return { messageType: frame[0], messageId: frame[1], errorCode: boundName(frame[2]) };
+      return { messageType: frame[0], messageId: frame[1], ...boundName("errorCode", frame[2]) };
     default:
       return { messageType: frame[0], messageId: frame[1] };
   }

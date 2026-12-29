@@ -437,8 +437,8 @@ describe("the messages of a SOAP endpoint", () => {
     const answer = await handle(requestOf({ messageId }).request);
     const cut = `${messageId.slice(0, 512)}…`;
     expect(seen).toMatchObject([
-      { addressing: { messageId: cut }, payload: { type: "Soft" } },
-      { addressing: { relatesTo: cut } },
+      { addressing: { messageId: cut, cut: ["messageId"] }, payload: { type: "Soft" } },
+      { addressing: { relatesTo: cut, cut: ["relatesTo"] } },
     ]);
     for (const { addressing, payload } of seen) {
       expect([addressing, payload].every(Object.isFrozen)).toBe(true);

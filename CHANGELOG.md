@@ -10,6 +10,7 @@ and versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.h
 ### Added
 
 - Open OCPP Trace records ([#37](https://github.com/open-ocpp-stack/ocpp-ts/issues/37), [ADR 0025](docs/decisions/0025-optional-trace-package.md)): a new optional package, `@open-ocpp-stack/ocpp-ts-trace`, turns what the SDK observes into records of format v1.1. `traceMessage` takes the `message-observed` events of an endpoint or a session, over OCPP-J and SOAP, and `traceObservation` the observations of the wire inspector. A record holds no text and no payload unless `content: "raw"` asks for them, and what the format cannot represent, such as a transport event or a SEND, gives a reason and no record. The package has no dependency, and the SDK does not know it. See [its README](packages/trace/README.md).
+- `cut`, which names the strings of the peer that the SDK cut ([#37](https://github.com/open-ocpp-stack/ocpp-ts/issues/37)): on the `message-observed` event for `messageId`, `action` and `errorCode`, on its `addressing` for `messageId` and `relatesTo`, and on the `metadata` of a `WireObservation`. The mark `…` alone does not tell a cut string from one that the peer ended with it. Absent when nothing was cut. See [wire inspection](docs/wire-inspection.md).
 
 ### Security
 

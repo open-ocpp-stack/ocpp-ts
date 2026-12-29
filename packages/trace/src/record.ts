@@ -103,37 +103,29 @@ export function parse(raw: string): unknown {
   }
 }
 
-/** The mark of the SDK at the end of a string of the peer that it cut. */
-const CUT = "…";
-
-/**
- * A string that the SDK bounds, or `undefined` if it may have been cut after
- * `limit` UTF-16 code units, one fewer when it would split a surrogate pair:
- * a cut value is not the one on the wire, and two of them may be equal.
- */
-export function whole(text: string | undefined, limit: number): string | undefined {
-  return text !== undefined && text.endsWith(CUT) && text.length >= limit ? undefined : text;
-}
-
-/** The bounds of the SDK, in UTF-16 code units. */
-const MESSAGE_ID_LIMIT = 36;
-const NAME_LIMIT = 64;
-export const ADDRESSING_LIMIT = 512;
-
 /** The parts that the SDK tells of a message without its text. */
 export function metadataParts(told: {
   readonly messageType?: number;
   readonly messageId?: string;
   readonly action?: string;
   readonly errorCode?: string;
+  readonly cut?: readonly ("messageId" | "action" | "errorCode")[];
 }): Parts {
-  const code = whole(told.errorCode, NAME_LIMIT);
+  const code = whole(told, "errorCode");
   return {
     messageType: told.messageType,
-    messageId: whole(told.messageId, MESSAGE_ID_LIMIT),
-    action: whole(told.action, NAME_LIMIT),
+    messageId: whole(told, "messageId"),
+    action: whole(told, "action"),
     error: code === undefined ? undefined : { code },
   };
+}
+
+/** A string that the SDK did not cut: a cut one is not that of the wire, and two may be equal. */
+export function whole<Name extends string>(
+  told: { readonly [N in Name]?: string } & { readonly cut?: readonly Name[] },
+  name: Name,
+): string | undefined {
+  return told.cut?.includes(name) ? undefined : told[name];
 }
 
 /** The connector that a CALL names: OCPP 1.x at the top level, 2.x there or in `evse`. */

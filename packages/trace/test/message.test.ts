@@ -1,7 +1,6 @@
 import { createCsms, defineOffer, onEvent, type EndpointEvent } from "@open-ocpp-stack/ocpp-ts/rpc";
 import { acceptMemory, createMemoryLink } from "@open-ocpp-stack/ocpp-ts/transports/memory";
 import { schemas as v21 } from "@open-ocpp-stack/ocpp-ts/validation/v21";
-import { boundText } from "@open-ocpp-stack/ocpp-ts/wire";
 import { describe, expect, it } from "vite-plus/test";
 
 import { traceMessage, type ObservedMessage, type TraceSource } from "../src/index.js";
@@ -134,14 +133,15 @@ describe("traceMessage", () => {
     expect(recordOf(traceMessage(message, JSON_CSMS, RAW))).not.toHaveProperty("connectorId");
   });
 
-  it("keeps no string that ocpp-ts cut, and takes it from the text when it can", () => {
+  it("keeps no string that the SDK cut, and takes it from the text when it can", () => {
     const id = "i".repeat(40);
     const action = "A".repeat(70);
     const cut = {
-      messageId: boundText(id, 36),
-      action: boundText(action, 64),
-      errorCode: boundText("E".repeat(70), 64),
-    };
+      messageId: "i…",
+      action: "A…",
+      errorCode: "E…",
+      cut: ["messageId", "action", "errorCode"],
+    } as const;
     expect(traceMessage(event(cut), JSON_CSMS)).toEqual({ ok: false, reason: "unknown-action" });
     const reply = recordOf(traceMessage(event({ ...cut, messageType: 4 }), JSON_CSMS));
     expect(reply).toMatchObject({ messageType: "CALLERROR", error: {} });
@@ -149,8 +149,25 @@ describe("traceMessage", () => {
     expect(reply).not.toHaveProperty("action");
     const text = incoming(JSON.stringify([2, id, action, {}]), cut);
     expect(recordOf(traceMessage(text, JSON_CSMS, RAW))).toMatchObject({ messageId: id, action });
-    // Within the bound, a string may end as a cut one does.
-    expect(recordOf(traceMessage(event({ messageId: "a…" }), JSON_CSMS)).messageId).toBe("a…");
+  });
+
+  // What the sessions of the SDK tell, at their own bounds: the mark `…` alone proves nothing.
+  it.each([
+    ["an id over the bound", `${"i".repeat(36)}x`, "Heartbeat", ["messageId"]],
+    ["an id whose surrogate pair spans the cut", `${"i".repeat(35)}😀`, "Heartbeat", ["messageId"]],
+    ["an id at the bound that ends with the mark", `${"i".repeat(35)}…`, "Heartbeat", []],
+    ["an action over the bound", "a1", `${"A".repeat(64)}x`, ["action"]],
+    ["an action whose surrogate pair spans the cut", "a1", `${"A".repeat(63)}😀`, ["action"]],
+    ["an action at the bound that ends with the mark", "a1", `${"A".repeat(63)}…`, []],
+  ] as const)("knows %s", async (_, messageId, action, cut) => {
+    const told = await observed([JSON.stringify([2, messageId, action, {}])]);
+    const call = told.find((seen) => seen.type === "message-observed") as ObservedMessage;
+    const result = traceMessage(call, JSON_CSMS);
+    // The codec tells no action of a call whose id it refuses.
+    if (cut.length > 0) expect(result).toEqual({ ok: false, reason: "unknown-action" });
+    else expect(recordOf(result)).toMatchObject({ messageId, action });
+    expect(call.cut ?? []).toEqual(cut);
+    expect(recordOf(traceMessage(call, JSON_CSMS, RAW))).toMatchObject({ messageId, action });
   });
 
   it.each([
@@ -190,7 +207,11 @@ describe("traceMessage", () => {
     expect(id({ addressing, messageType: 3 })).toBe("urn:request");
     expect(id({ addressing, messageType: 4 })).toBe("urn:request");
     expect(id({})).toBeUndefined();
-    expect(id({ addressing: { messageId: boundText("u".repeat(600), 512) } })).toBeUndefined();
+    const own = `${"u".repeat(511)}…`;
+    expect(id({ addressing: { messageId: own } })).toBe(own);
+    expect(id({ addressing: { messageId: "u…", cut: ["messageId"] } })).toBeUndefined();
+    const relatesTo = { relatesTo: "u…", cut: ["relatesTo"] } as const;
+    expect(id({ addressing: relatesTo, messageType: 3 })).toBeUndefined();
     const { meta } = recordOf(traceMessage(event({ addressing }), SOAP_CSMS));
     expect(meta).toMatchObject({ ocppTs: { exchangeId: "m1" } });
   });
